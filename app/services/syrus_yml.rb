@@ -100,7 +100,13 @@ class SyrusYml
   # auto-triggered deploys); parsed here as a plain positive integer, not a
   # duration string, matching `timeout_minutes`/`hitmap_ttl_days` elsewhere
   # in this file.
-  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes)
+  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes, :credentials)
+  # One credential-store handle leased for the deploy command. Same
+  # declaration shape as a script's credential, with exactly one
+  # materialization target: `env` (value as an ENV var) or `file_env` (path to
+  # a temporary 0600 file, exported as an ENV var).
+  DeployCredentialRequirement = Data.define(:name, :credential, :type, :env, :file_env, :purpose, :tool, :target)
+  DEPLOY_ENV_NAME_PATTERN = /\A[A-Z_][A-Z0-9_]*\z/
   # Modeled on docs/plans/complete/delivery-tracks-and-promotion.md. `delivery:` is
   # optional the same way `deploy:`/`formatters:`/`generated:` are: absence
   # means "current behavior," never a parse error.
@@ -1350,8 +1356,41 @@ class SyrusYml
       mode: mode,
       run: run,
       allow_unapproved: ActiveModel::Type::Boolean.new.cast(raw["allow_unapproved"]) || false,
-      min_interval_minutes: parse_deploy_min_interval_minutes(raw["min_interval_minutes"])
+      min_interval_minutes: parse_deploy_min_interval_minutes(raw["min_interval_minutes"]),
+      credentials: parse_deploy_credentials(raw["credentials"])
     )
+  end
+
+  def parse_deploy_credentials(raw)
+    return [] if raw.nil?
+    raise ParseError, "deploy.credentials: must be an array" unless raw.is_a?(Array)
+
+    seen_env = Set.new
+    raw.each_with_index.map do |item, index|
+      label = "deploy.credentials[#{index}]"
+      raise ParseError, "#{label}: must be a mapping" unless item.is_a?(Hash)
+      raise ParseError, "#{label}.wrapper: is not supported" if item.key?("wrapper")
+
+      shared = begin
+        parse_script_credentials([ item.except("env", "file_env") ], "deploy.credentials").first
+      rescue ParseError => e
+        raise ParseError, e.message.sub("deploy.credentials[0]", label)
+      end
+      env = item["env"].to_s.strip.presence
+      file_env = item["file_env"].to_s.strip.presence
+      raise ParseError, "#{label}: exactly one of env or file_env is required" if env.nil? == file_env.nil?
+
+      target_name = env || file_env
+      unless target_name.match?(DEPLOY_ENV_NAME_PATTERN)
+        raise ParseError, "#{label}.#{env ? 'env' : 'file_env'}: must be an ENV variable name like DEPLOY_TOKEN"
+      end
+      raise ParseError, "#{label}: duplicate ENV variable #{target_name}" unless seen_env.add?(target_name)
+
+      DeployCredentialRequirement.new(
+        name: shared.name, credential: shared.credential, type: shared.type,
+        env: env, file_env: file_env, purpose: shared.purpose, tool: shared.tool, target: shared.target
+      )
+    end
   end
 
   def parse_deploy_min_interval_minutes(raw)

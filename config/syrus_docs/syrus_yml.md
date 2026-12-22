@@ -1410,6 +1410,7 @@ Omitting `deploy` entirely disables the feature for the repository — the same 
 | `mode` | no | `manual` | `manual` or `continuous` |
 | `allow_unapproved` | no | `false` | Allow deploying a Job that hasn't been approved |
 | `min_interval_minutes` | no | — | Positive integer; throttles auto-triggered deploys in `continuous` mode only |
+| `credentials` | no | `[]` | Credential-store handles leased for the deploy command (`env:` / `file_env:` targets); see [`deploy.md`](deploy.md#deploy-credentials) |
 
 `mode: manual` deploys only run when explicitly launched. `mode: continuous` additionally auto-triggers a deploy after a landing Workflow succeeds, throttled by `min_interval_minutes` when set. `min_interval_minutes` is a plain integer count of minutes — not a duration string — matching `timeout_minutes` and `hitmap_ttl_days` elsewhere in this file.
 

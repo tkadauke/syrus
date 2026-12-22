@@ -23,6 +23,28 @@ deploy:
 
 Omitting `deploy:` disables the feature for the repository — the same safe default `formatters:`/`generated:` use. See [`syrus_yml.md`](syrus_yml.md#deploy) for how this fits alongside the rest of the `.syrus.yml` schema, including why it is independent of `deployment_stages`' read-only tag tracking.
 
+## Deploy credentials
+
+A deploy command often needs secrets that must not live in the repository (an App Store Connect API key, an upload token). Name credential-store handles under `deploy.credentials` and Syrus leases them for the deploy command only, using the same declaration shape as a script's `credentials:`:
+
+```yaml
+deploy:
+  run: bin/deploy
+  credentials:
+    - name: upload-token
+      credential: internal-store-token
+      type: credential_store.generic
+      env: UPLOAD_TOKEN          # value exported as $UPLOAD_TOKEN
+    - name: asc-key
+      credential: asc-api-key
+      type: credential_store.generic
+      file_env: ASC_KEY_PATH     # path to a temporary 0600 file, exported as $ASC_KEY_PATH
+      target:
+        host: appstoreconnect.apple.com
+```
+
+Each item takes exactly one of `env` or `file_env`, plus optional `purpose`, `tool` (default `credential.exec`) and `target`. The credential must opt in to the raw wrapper (`credential.exec` in its allowed tools) and allow the `workflow` surface; scope, type and target constraints are enforced as for `syrus credential exec`, and each lease appears in the credential store's audit trail. A credential that is out of scope, revoked, or of the wrong type fails the deploy step before the command runs, with the broker's reason. Leased values are exposed only to the deploy command and are scrubbed from the Job log, the `deploy_failure` artifact and its output tail. Requires the Credential Store plugin.
+
 ## The `deploy` Workflow
 
 The `deploy` Workflow is a short, entirely non-agentic chain:

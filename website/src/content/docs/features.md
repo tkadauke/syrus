@@ -845,6 +845,11 @@ optionally throttles how often auto-triggered deploys can happen — a burst of
 several merges inside the throttle window still results in exactly one
 deploy of the latest code once the window opens, never a dropped deploy.
 
+A deploy that needs secrets can list credential-store handles under
+`deploy.credentials` (as `env:` or `file_env:` targets). Syrus leases them
+through the credential broker for the deploy command only, audits each lease,
+and scrubs the values from the Job log and failure output.
+
 ## Epics
 
 Epics group related Jobs inside one repository. They are useful when a
