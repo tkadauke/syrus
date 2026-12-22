@@ -131,7 +131,7 @@ RSpec.describe ChatGoalWakeup, type: :service do
     end
 
     it "treats an epic_blocked event as blocked" do
-      expect(publish(kind: "epic_blocked", summary: "x", work_state: { "state" => "archived" })).to eq(1)
+      expect(publish(kind: "epic_blocked", summary: "x", work_state: { "state" => "running" })).to eq(1)
     end
   end
 
