@@ -52,6 +52,14 @@ class RetryFailedStepEnqueuer
     new(workflow: workflow, failed_step: failed_step).resume_eligibility
   end
 
+  # Whether retrying this failed step can actually run. The Job page offers
+  # Retry from this answer, so it must be the same check the retry itself
+  # makes: offering a retry that resume_eligibility then refuses leaves the
+  # operator with a button that only ever fails.
+  def self.resumable?(workflow:, failed_step:)
+    new(workflow:).resume_eligibility(failed_step).eligible?
+  end
+
   def self.fresh_workflow_required_for?(step)
     classification = failure_evidence_run(step)&.run_failure_classification&.classification
     return false if classification.blank?

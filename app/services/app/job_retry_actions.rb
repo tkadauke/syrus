@@ -68,7 +68,7 @@ module App
       return if branch_divergence_resolved?
       return unless latest_workflow&.retry_available?
       return unless failed_step
-      return if RetryFailedStepEnqueuer.fresh_workflow_required_for?(failed_step)
+      return unless RetryFailedStepEnqueuer.resumable?(workflow: latest_workflow, failed_step:)
       return if merge_train_dispatch_blocked?
       return if failed_step_blocker
 

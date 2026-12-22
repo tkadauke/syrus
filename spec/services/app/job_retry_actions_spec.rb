@@ -161,6 +161,22 @@ RSpec.describe App::JobRetryActions do
     expect(actions[:implementation]).to be_nil
   end
 
+  # Regression: an adversarial review failed with a problem whose remediation
+  # is escalate. The Job page still offered Retry, and the retry was refused
+  # at once because escalate cannot resume in place.
+  describe "when a review fails with a problem that cannot resume in place" do
+    it "does not offer a retry that would be refused" do
+      job = Factories.job_record(user: user, repository: repo, state: "failed")
+      workflow, step = build_failed_workflow(job, failed_step_kind: "adversarial_review")
+      classify_failure(step, classification: "provider_prompt_too_long")
+
+      expect(RetryFailedStepEnqueuer.resume_eligibility(workflow:, failed_step: step)).not_to be_eligible
+      expect(actions_for(job)[:failed_step]).to be_nil
+      serialized = App::JobDetailPayload.workflow_summaries(job:, user:).fetch(:workflows).find { |entry| entry[:id] == workflow.id }
+      expect(serialized[:retry_available]).to be(false)
+    end
+  end
+
   describe "when a post-implementation step fails with no failure classification recorded" do
     it "keeps today's behavior: no implementation retry, retry-in-place is offered" do
       job = Factories.job_record(user: user, repository: repo, state: "failed")
