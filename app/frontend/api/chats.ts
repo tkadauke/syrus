@@ -1021,6 +1021,8 @@ export type ChatPreviewPanelFileContent = {
 
 export type ChatPreviewPanelAccessToken = {
   token: string
+  // The disposable origin this token is valid on.
+  url: string
   expires_in: number
 }
 

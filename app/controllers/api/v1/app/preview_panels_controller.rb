@@ -77,7 +77,12 @@ module Api
             return render_error("validation_failed", "Public panels don't require an access token.", status: :unprocessable_content)
           end
 
-          render json: { token: PreviewPanel::AccessToken.issue(panel), expires_in: PreviewPanel::AccessToken::TTL.to_i }
+          token = PreviewPanel::AccessToken.issue(panel)
+          render json: {
+            token: token,
+            url: panel.preview_session_url(ENV.fetch("SYRUS_PREVIEW_BASE_DOMAIN", "lvh.me"), PreviewPanel::AccessToken.session_id_for(token), scheme: request.scheme),
+            expires_in: PreviewPanel::AccessToken::TTL.to_i
+          }
         end
 
         private

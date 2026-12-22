@@ -325,11 +325,13 @@ function previewVersionUrl(
   panel: PreviewPanelPayload,
   versionId: number | null,
   accessToken: string | null,
-  mode: PreviewExecutionMode = "interactive"
+  mode: PreviewExecutionMode = "interactive",
+  sessionUrl: string | null = null
 ) {
-  if (!versionId && !accessToken && mode === "interactive") return panel.url
+  const baseUrl = sessionUrl ?? panel.url
+  if (!versionId && !accessToken && mode === "interactive") return baseUrl
 
-  const url = new URL(panel.url)
+  const url = new URL(baseUrl)
   if (mode !== "interactive") url.searchParams.set("mode", mode)
   if (versionId) url.searchParams.set("v", String(versionId))
   if (accessToken) url.searchParams.set("token", accessToken)
@@ -658,7 +660,7 @@ export function PreviewPanelFrame({
 
   const [executionMode, setExecutionMode] = useState<PreviewExecutionMode>(panel.execution_mode ?? "interactive")
   const iframeSandbox = panel.execution_modes?.[executionMode] ?? (executionMode === "static" ? "" : "allow-scripts")
-  const versionedUrl = previewVersionUrl(panel, selectedVersionId, token, executionMode)
+  const versionedUrl = previewVersionUrl(panel, selectedVersionId, token, executionMode, isPrivate ? (accessToken.data?.url ?? null) : null)
   const exportUrl = previewExportUrl(panel, selectedVersionId)
   const openUrl = htmlViewer ? versionedUrl : rawEntryUrl
 

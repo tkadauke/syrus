@@ -8,6 +8,10 @@ RSpec.describe PreviewProxyMiddleware do
   let(:middleware) { described_class.new(inner_app) }
   let(:job) { Factories.job }
 
+  def session_host(panel, token)
+    "preview-panel-#{panel.id}-#{PreviewPanel::AccessToken.session_id_for(token)}.lvh.me"
+  end
+
   def env_for(host:, path: "/", method: "GET", body: nil, query: nil, cookie: nil)
     url = "http://#{host}#{path}"
     url += "?#{query}" if query
@@ -624,7 +628,7 @@ RSpec.describe PreviewProxyMiddleware do
       panel.create_version!("index.html" => "<h1>hi</h1>")
       token = PreviewPanel::AccessToken.issue(panel)
 
-      _, headers, _ = middleware.call(env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "token=#{Rack::Utils.escape(token)}"))
+      _, headers, _ = middleware.call(env_for(host: session_host(panel, token), query: "token=#{Rack::Utils.escape(token)}"))
 
       cookies = Array(headers["set-cookie"]).join("\n")
       expect(cookies).to include("#{described_class::PANEL_ACCESS_COOKIE}=")
@@ -789,7 +793,7 @@ RSpec.describe PreviewProxyMiddleware do
       token = PreviewPanel::AccessToken.issue(panel)
       allow(PreviewPanel::AccessToken).to receive(:expires_at_for).and_return(1.minute.ago)
 
-      status, = middleware.call(env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "token=#{token}"))
+      status, = middleware.call(env_for(host: session_host(panel, token), query: "token=#{token}"))
 
       expect(status).to eq(401)
     end
@@ -798,7 +802,7 @@ RSpec.describe PreviewProxyMiddleware do
       panel = create_panel(visibility: "private")
       token = PreviewPanel::AccessToken.issue(panel)
 
-      status, headers, body = middleware.call(env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "token=#{token}"))
+      status, headers, body = middleware.call(env_for(host: session_host(panel, token), query: "token=#{token}"))
 
       expect(status).to eq(200)
       expect(body.join).to eq("<h1>hi</h1>")
@@ -813,7 +817,7 @@ RSpec.describe PreviewProxyMiddleware do
       token = PreviewPanel::AccessToken.issue(panel)
 
       status, _, body = middleware.call(env_for(
-        host: "preview-panel-#{panel.id}.lvh.me",
+        host: session_host(panel, token),
         cookie: "_syrus_preview_panel_access=#{token}"
       ))
 
@@ -825,12 +829,49 @@ RSpec.describe PreviewProxyMiddleware do
       panel = create_panel(visibility: "private")
       token = PreviewPanel::AccessToken.issue(panel)
 
-      env = env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "token=#{token}")
+      env = env_for(host: session_host(panel, token), query: "token=#{token}")
       env["HTTPS"] = "on"
       _, headers, _ = middleware.call(env)
 
       set_cookie = Array(headers["set-cookie"] || headers["Set-Cookie"]).join("; ")
       expect(set_cookie).to include("secure")
+    end
+    it "rejects a valid token presented on the legacy stable host" do
+      panel = create_panel(visibility: "private")
+      token = PreviewPanel::AccessToken.issue(panel)
+
+      status, = middleware.call(env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "token=#{token}"))
+
+      expect(status).to eq(401)
+    end
+
+    it "rejects a token on another session's origin of the same panel" do
+      panel = create_panel(visibility: "private")
+      token = PreviewPanel::AccessToken.issue(panel)
+      other = PreviewPanel::AccessToken.issue(panel)
+
+      status, = middleware.call(env_for(host: session_host(panel, other), query: "token=#{token}"))
+
+      expect(status).to eq(401)
+    end
+
+    it "gives every issued token its own disposable origin" do
+      panel = create_panel(visibility: "private")
+
+      sessions = Array.new(2) { PreviewPanel::AccessToken.session_id_for(PreviewPanel::AccessToken.issue(panel)) }
+
+      expect(sessions.uniq.size).to eq(2)
+      expect(sessions).to all(match(/\A[0-9a-f]{16}\z/))
+    end
+
+    it "does not forward a session-origin cookie to a different session origin" do
+      panel = create_panel(visibility: "private")
+      token = PreviewPanel::AccessToken.issue(panel)
+
+      status, = middleware.call(env_for(host: session_host(panel, PreviewPanel::AccessToken.issue(panel)),
+                                        cookie: "_syrus_preview_panel_access=#{token}"))
+
+      expect(status).to eq(401)
     end
   end
 end
