@@ -123,6 +123,12 @@ RSpec.describe "Provider-routing holds model conformance", :ci_only do
   def cleanup_for(job)
     lambda do
       user = job.user
+      intents = WorkIntent.where(scope_type: "job", scope_id: job.id)
+      units = WorkUnit.where(work_intent_id: intents.select(:id))
+      WorkUnitLock.where(work_unit_id: units.select(:id)).delete_all
+      WorkUnitMember.where(work_unit_id: units.select(:id)).delete_all
+      units.delete_all
+      intents.delete_all
       job.repository.destroy!
       complete_memory_offboarding!(user)
     end

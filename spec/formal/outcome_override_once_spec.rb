@@ -3,6 +3,18 @@ require "rails_helper"
 RSpec.describe "outcome-override single-use interleaving", :ci_only do
   self.use_transactional_tests = false
 
+  after do
+    WorkflowOutcomeOverride.delete_all
+    intents = WorkIntent.where(scope_type: "job", scope_id: Job.select(:id))
+    units = WorkUnit.where(work_intent_id: intents.select(:id))
+    WorkUnitLock.where(work_unit_id: units.select(:id)).delete_all
+    WorkUnitMember.where(work_unit_id: units.select(:id)).delete_all
+    units.delete_all
+    intents.delete_all
+    User.find_each { |user| complete_memory_offboarding!(user) }
+    ActiveRecord::Base.connection_handler.clear_all_connections!
+  end
+
   it "records one row when concurrent recorders observe the same fingerprint" do
     user = Factories.user
     job = Factories.job(user:)
