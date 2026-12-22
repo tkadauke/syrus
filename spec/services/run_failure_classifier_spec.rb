@@ -784,6 +784,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.classification).not_to eq("rate_limited")
   end
 
+  # An opaque GitError is no longer assumed to be a corrupt workspace; only a
+  # declared git_state_corrupt Problem or AgentBrokeGitState says so.
   it "does not classify Git's ambiguous HEAD help text as provider rate-limit evidence" do
     run.update!(state: "failed", agent_provider: "claude")
     diagnostic(
@@ -797,7 +799,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
 
     result = classification
 
-    expect(result.classification).to eq("git_state_corrupt")
+    expect(result.classification).to eq("git_failure")
     expect(result.retryable).to eq(false)
   end
 
@@ -1223,21 +1225,30 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(false)
   end
 
-  it "classifies rspec checkout lock contention as retryable infrastructure contention" do
+  it "does not read an agent's CannotProceed reason as provider auth evidence" do
+    run.update!(state: "failed")
+    diagnostic("Steps::Base::CannotProceed", "curl returned 403 Forbidden and permission denied from the app under test")
+
+    expect(classification.classification).not_to eq("provider_auth_or_config")
+  end
+
+  it "classifies a declared checkout-contention Problem as retryable, and ignores the same words in grade logs" do
     run.step.update!(kind: "grader")
     run.update!(state: "failed")
-    diagnostic("Steps::Base::StepFailed", "grader rspec failed (exit 1)")
+    run_diagnostic = diagnostic("Steps::Base::StepFailed", "grader rspec failed (exit 1)")
     JobLog.append!(
       run: run,
       chunk: "Another bin/rspec-fast run is already active in this checkout; refusing to share SQLite test databases.",
-      kind: "system"
+      kind: "grade_log"
     )
 
+    expect(classification.classification).not_to eq("database_lock")
+
+    run_diagnostic.update!(problem_code: "database_lock")
     result = classification
 
     expect(result.classification).to eq("database_lock")
     expect(result.retryable).to eq(true)
-    expect(result.reason).to include("another test run")
   end
 
   it "classifies ActiveRecord connection exhaustion as retryable database contention" do
