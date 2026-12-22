@@ -16,6 +16,13 @@ class Coworkers::ProvisioningAttempt < Syrus::Host::Record
     where(state: "cleanup_pending").or(where(state: "provisioning", updated_at: ...cutoff))
   }
 
+  # Unresolved recovery work: in-flight provisioning, pending cleanup, and
+  # manual-attention attempts nobody has acknowledged yet.
+  scope :unresolved, -> {
+    where(state: %w[provisioning cleanup_pending])
+      .or(where(state: "manual_attention", acknowledged_at: nil))
+  }
+
   def public_status
     attributes.slice("id", "handle", "branch", "state", "retry_count", "last_error", "updated_at",
       "completed_at", "cleaned_at", "manual_attention_at", "acknowledged_at")
