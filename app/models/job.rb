@@ -2209,7 +2209,7 @@ class Job < ApplicationRecord
   def create_initial_run_unless_started
     return if cron?
     return if infrastructure_job?
-    return if workflows.where.not(state: "cancelled").exists?
+    return if current_attempt_workflows.where.not(state: "cancelled").exists?
     return if WorkUnits::Ownership.active_for_job_kind?(self, initial_work_kind)
 
     create_initial_run
@@ -2217,6 +2217,19 @@ class Job < ApplicationRecord
     return if e.lock_key == "job:#{id}:#{initial_work_kind}"
 
     raise
+  end
+
+  # The workflows of the Job's current attempt. A reset discards every earlier
+  # attempt, failed ones included -- a failed Workflow cannot be cancelled, so
+  # counting it would make the reset's fresh start find the Job "already
+  # started", leave it queued with nothing to run, and let the reconciler put
+  # it back to failed. The reset's own transition row is written before its
+  # after-callbacks run, so it bounds the attempt here and for a reset that
+  # waits behind an Epic block first.
+  def current_attempt_workflows
+    reset_at = StateTransition.where(subject_type: Job.polymorphic_name, subject_id: id, event_name: "reset_from_scratch")
+      .maximum(:created_at)
+    reset_at ? workflows.where(created_at: reset_at..) : workflows
   end
 
   def initial_work_kind

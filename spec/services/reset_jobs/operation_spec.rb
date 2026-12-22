@@ -20,6 +20,23 @@ RSpec.describe ResetJobs::Operation do
     expect(job.workflows.where(trigger_kind: "initial")).to exist
   end
 
+  # Regression: a failed Job always has its failed Workflow. Reset left that
+  # Workflow failed, so the fresh start found the Job already started and
+  # created nothing; the Job sat queued until the reconciler put it back to
+  # failed.
+  it "starts a fresh initial Workflow for a failed Job whose last attempt failed" do
+    job = Factories.job_with_run(user:, repository:, state: "failed",
+      workflow_attrs: { state: "failed" }, step_attrs: { state: "failed" }, run_attrs: { state: "failed" })
+    failed_workflow = job.workflows.sole
+
+    described_class.new(job:, user:, reason: "Start over", pending_action: action).call
+
+    expect(job.reload).to be_queued
+    fresh = job.workflows.where.not(id: failed_workflow.id)
+    expect(fresh.where(trigger_kind: "initial")).to exist
+    expect(failed_workflow.reload).to be_failed
+  end
+
   it "cancels active runtime history, every active WorkUnit, and releases its locks" do
     job = Factories.job_with_run(user:, repository:, state: "running",
       workflow_attrs: { state: "running" }, step_attrs: { state: "running" }, run_attrs: { state: "running" })
