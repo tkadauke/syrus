@@ -1589,6 +1589,36 @@ Supported members:
 - `lockfiles`
 - `new`
 
+### `Syrus::Host::EcosystemDeployCommand`
+
+Since: `0.1.16`
+
+Carries one named shell command of an expanded typed deploy. Only the listed members are supported.
+
+Supported members:
+
+- `name`
+- `new`
+- `run`
+
+### `Syrus::Host::EcosystemDeployPlan`
+
+Since: `0.1.16`
+
+Carries what a typed deploy expands to: ordered commands, placement capabilities, timeout, credential-store handles, environment and collected outputs. Only the listed members are supported.
+
+Supported members:
+
+- `capabilities`
+- `commands`
+- `credentials`
+- `env`
+- `label`
+- `new`
+- `outputs`
+- `script`
+- `timeout_minutes`
+
 ### `Syrus::Host::EcosystemGraderCoverage`
 
 Since: `0.1.16`

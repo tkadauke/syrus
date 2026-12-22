@@ -100,7 +100,17 @@ class SyrusYml
   # auto-triggered deploys); parsed here as a plain positive integer, not a
   # duration string, matching `timeout_minutes`/`hitmap_ttl_days` elsewhere
   # in this file.
-  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes)
+  #
+  # A deploy may instead name a plugin-provided `type:` (see
+  # `ecosystem.deploy_types`); `run` is then the script core derived from the
+  # type's expansion and `plan` is that expansion's data (placement,
+  # timeout, credential handles, outputs) for the layers that apply it.
+  # Untyped deploys have `type` and `plan` nil.
+  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes, :type, :plan) do
+    def initialize(type: nil, plan: nil, **rest)
+      super(type: type, plan: plan, **rest)
+    end
+  end
   # Modeled on docs/plans/complete/delivery-tracks-and-promotion.md. `delivery:` is
   # optional the same way `deploy:`/`formatters:`/`generated:` are: absence
   # means "current behavior," never a parse error.
@@ -1340,8 +1350,11 @@ class SyrusYml
     return nil if raw.nil?
     raise ParseError, "deploy: must be a mapping" unless raw.is_a?(Hash)
 
-    run = raw["run"].to_s.strip
+    type = raw["type"]&.to_s&.strip.presence
+    plan = expand_deploy_type(type, raw) if type
+    run = plan ? plan.script : raw["run"].to_s.strip
     raise ParseError, "deploy.run: is required" if run.empty?
+    raise ParseError, "deploy.run: cannot be combined with deploy.type" if plan && raw["run"].present?
 
     mode = raw.key?("mode") ? raw["mode"].to_s.strip : DEFAULT_DEPLOY_MODE
     raise ParseError, "deploy.mode: must be one of #{DEPLOY_MODES.join(', ')}" unless DEPLOY_MODES.include?(mode)
@@ -1350,8 +1363,25 @@ class SyrusYml
       mode: mode,
       run: run,
       allow_unapproved: ActiveModel::Type::Boolean.new.cast(raw["allow_unapproved"]) || false,
-      min_interval_minutes: parse_deploy_min_interval_minutes(raw["min_interval_minutes"])
+      min_interval_minutes: parse_deploy_min_interval_minutes(raw["min_interval_minutes"]),
+      type: type,
+      plan: plan
     )
+  end
+
+  # Typed deploys mirror typed graders: the `ecosystem` family's
+  # `deploy_types` capability, keyed by `type`, returns a DeployPlan. A
+  # provider that rejects the configuration raises ArgumentError, reported
+  # as a parse error naming the type.
+  def expand_deploy_type(type, raw)
+    context = Syrus::Plugin::Context::DeployContext.new(
+      config: raw.deep_stringify_keys, workspace_path: @workspace_root&.to_s, project_path: @project_path
+    )
+    Syrus::Plugin::Dispatch.call(:ecosystem, :deploy_types, context, key: type)
+  rescue Syrus::Plugin::Dispatch::MissingKey
+    raise ParseError, "deploy.type: unknown deploy type #{type.inspect}"
+  rescue Syrus::Plugin::Dispatch::ValidationError, ArgumentError => e
+    raise ParseError, "deploy.type #{type.inspect}: #{e.message}"
   end
 
   def parse_deploy_min_interval_minutes(raw)

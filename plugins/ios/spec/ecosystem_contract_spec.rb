@@ -31,3 +31,16 @@ RSpec.describe Ios::SwiftpmEcosystem do
     contexts: -> { { grader_types: Syrus::Plugin::Context::GraderContext.new(config: {}, default_failures: "fail") } },
     decline_contexts: -> { { grader_types: Syrus::Plugin::Context::GraderContext.new } }
 end
+
+RSpec.describe Ios::ZealotEcosystem do
+  subject { described_class }
+
+  it_behaves_like "a valid ecosystem provider",
+    plugin: "ios", provider: "Ios::ZealotEcosystem",
+    contexts: -> { { deploy_types: Syrus::Plugin::Context::DeployContext.new(config: valid_config) } },
+    decline_contexts: -> { { deploy_types: Syrus::Plugin::Context::DeployContext.new } }
+
+  def valid_config
+    { "type" => "zealot_ios", "project" => "App.xcodeproj", "scheme" => "App" }
+  end
+end
