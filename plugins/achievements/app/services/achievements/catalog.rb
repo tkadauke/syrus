@@ -5,6 +5,11 @@ module Achievements
   # here: their persisted unlocks remain as internal history, while every
   # collection and reveal surface treats them as unknown.
   module Catalog
+    # Identifies the set of Honors whose history was reconciled. Bump it when a
+    # later catalog needs its own one-time reconciliation; the previous
+    # version's marker stays completed and is never rerun.
+    RECONCILIATION_VERSION = "founding-1".freeze
+
     def self.definitions = production
 
     def self.production

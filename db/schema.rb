@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_21_025630) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_22_023555) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -44,6 +44,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_025630) do
     t.index ["key", "owner_key"], name: "idx_achievements_progress_key_owner", unique: true
   end
 
+  create_table "achievements_reconciliations", force: :cascade do |t|
+    t.string "catalog_version", null: false
+    t.string "state", default: "pending", null: false
+    t.datetime "lease_expires_at"
+    t.datetime "completed_at"
+    t.json "completed_keys"
+    t.json "skips"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["catalog_version"], name: "idx_achievements_reconciliations_version", unique: true
+  end
+
+  create_table "achievements_replays", force: :cascade do |t|
+    t.bigint "unlock_id", null: false
+    t.bigint "user_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["unlock_id", "user_id"], name: "idx_achievements_replays_unlock_user", unique: true
+    t.index ["user_id"], name: "index_achievements_replays_on_user_id"
+  end
+
   create_table "achievements_unlocks", force: :cascade do |t|
     t.string "definition_key", null: false
     t.integer "definition_version", null: false
@@ -56,6 +77,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_025630) do
     t.datetime "unlocked_at", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "award_source", default: "event", null: false
+    t.datetime "materialized_at"
     t.index ["definition_key", "owner_key"], name: "idx_achievements_unlocks_definition_owner", unique: true
     t.index ["subject_type", "subject_id"], name: "idx_achievements_unlocks_subject"
     t.index ["user_id"], name: "index_achievements_unlocks_on_user_id"
