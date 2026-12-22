@@ -327,6 +327,30 @@ describe("CredentialsRoute (provider cards)", () => {
     expect(screen.queryByRole("button", { name: "Add subscription" })).not.toBeInTheDocument()
   })
 
+  it("never renders the subscription manager while the setup status is pending", async () => {
+    const base = mockRoutes(makePayload())
+    void base
+    const spy = vi.mocked(window.fetch)
+    const original = spy.getMockImplementation()!
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    spy.mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/api/v1/app/setup")) await gate
+      return original(input, init)
+    })
+    renderCredentials()
+
+    expect(await screen.findByTestId("credential-card-github")).toBeInTheDocument()
+    expect(screen.queryByTestId("provider-accounts-panel")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add subscription" })).not.toBeInTheDocument()
+
+    release()
+    expect(await screen.findByTestId("credential-card-claude")).toBeInTheDocument()
+    expect(screen.queryByTestId("provider-accounts-panel")).not.toBeInTheDocument()
+  })
+
   it("shows only GitHub and the subscription manager after onboarding completes", async () => {
     mockRoutes(makePayload(), { setupComplete: true })
     renderCredentials()

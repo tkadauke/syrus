@@ -17,7 +17,7 @@ import type { BootstrapPayload } from "../api/bootstrap"
 import { useT } from "../hooks/useT"
 import { usePageTitle } from "../hooks/usePageTitle"
 import { NoticeToast } from "../components/NoticeToast"
-import { OnboardingEmptyState, useSetupStatus } from "../components/OnboardingEmptyState"
+import { OnboardingEmptyState, useSetupStatusState } from "../components/OnboardingEmptyState"
 import {
   AgyCredentialCard,
   cacheCredentials,
@@ -146,7 +146,7 @@ function CredentialsView({
 }) {
   const { t } = useT("settings")
   const location = useLocation()
-  const setupStatus = useSetupStatus()
+  const { setupStatus, loading: setupLoading } = useSetupStatusState()
   const prefix = routePrefix(location.pathname)
 
   if (section === "credentials") {
@@ -175,7 +175,7 @@ function CredentialsView({
             <AgyCredentialCard onNotice={onNotice} payload={payload} />
           </>
         ) : null}
-        {onboarding ? null : <ProviderAccountsPanel onNotice={onNotice} payload={payload} />}
+        {onboarding || setupLoading ? null : <ProviderAccountsPanel onNotice={onNotice} payload={payload} />}
         <ProviderRoutingRulesEditor
           basePath="/api/v1/app/credentials/provider_routing_rules"
           description={t("provider_routing.account_description")}
