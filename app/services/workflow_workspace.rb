@@ -739,13 +739,14 @@ class WorkflowWorkspace
     checkout_main_sha!
   end
 
-  PERMANENT_CHECKOUT_FAILURE_PATTERN =
-    /permission denied|operation not permitted|read-only file system|invalid path|file(?:name)? too long|filename collision|would overwrite/i
-  # A full disk is a property of the host, not of the work: the prune job
-  # frees it. It gets the one local reconstruction like any transient failure,
-  # and a failure caused by it never blocks the Workflow's later setups
-  # (NY50).
-  CAPACITY_CHECKOUT_FAILURE_PATTERN = /no space left on device|disk quota exceeded/i
+  # What a write probe of the workspace filesystem reports after a clone
+  # checkout failure (see #checkout_filesystem_state). A full disk is a
+  # property of the host, not of the work: the prune job frees it. It gets the
+  # one local reconstruction like any transient failure, and a failure caused
+  # by it never blocks the Workflow's later setups (NY50). A filesystem that
+  # refuses writes will refuse the reconstruction too.
+  CAPACITY_ERRNOS = [ Errno::ENOSPC, Errno::EDQUOT ].freeze
+  PERMISSION_ERRNOS = [ Errno::EACCES, Errno::EPERM, Errno::EROFS ].freeze
 
   def clone_from_host!(retry_env)
     @git.run(
@@ -767,7 +768,8 @@ class WorkflowWorkspace
       raise clone_checkout_terminal_error(
         error,
         diagnostic,
-        "the single local recovery attempt failed: #{recovery_error.class}: #{recovery_error.message}"
+        "the single local recovery attempt failed: #{recovery_error.class}: #{recovery_error.message}",
+        cause: recovery_error
       )
     end
 
@@ -783,9 +785,35 @@ class WorkflowWorkspace
     error.clone_checkout_failed?
   end
 
-  def transient_clone_checkout_failure?(error)
-    output = error.output.to_s
-    !output.match?(PERMANENT_CHECKOUT_FAILURE_PATTERN)
+  # Git's checkout wording is not read. A failure that is deterministic in
+  # the tree (an invalid path, a filename collision) has no structured
+  # signal; it is decided by attempting the one local reconstruction, which
+  # fails the same way and ends in the terminal error. Only a filesystem that
+  # refuses writes is known up front to make the attempt pointless.
+  def transient_clone_checkout_failure?(_error)
+    checkout_filesystem_state != :permission
+  end
+
+  # Writes a block-sized file beside the workspace and reports what the
+  # filesystem answers with: :capacity (ENOSPC/EDQUOT), :permission
+  # (EACCES/EPERM/EROFS) or :ok.
+  def checkout_filesystem_state
+    probe_dir = path.parent
+    probe_dir = probe_dir.parent until probe_dir.exist? || probe_dir.root?
+    probe = probe_dir.join(".syrus-write-probe-#{Process.pid}-#{SecureRandom.hex(4)}")
+    File.open(probe.to_s, "wb") do |file|
+      file.write("\0" * 4096)
+      file.fsync
+    end
+    :ok
+  rescue *CAPACITY_ERRNOS
+    :capacity
+  rescue *PERMISSION_ERRNOS
+    :permission
+  rescue SystemCallError
+    :ok
+  ensure
+    FileUtils.rm_f(probe.to_s) if probe
   end
 
   def retain_clone_checkout_failure!(error)
@@ -817,7 +845,8 @@ class WorkflowWorkspace
     raise clone_checkout_terminal_error(
       error,
       { root: path, worktree: path },
-      "could not safely retain the failed checkout: #{diagnostic_error.class}: #{diagnostic_error.message}"
+      "could not safely retain the failed checkout: #{diagnostic_error.class}: #{diagnostic_error.message}",
+      cause: diagnostic_error
     )
   end
 
@@ -857,8 +886,8 @@ class WorkflowWorkspace
     raise "reconstructed HEAD #{actual_sha} does not match requested #{expected_sha}" unless actual_sha == expected_sha
   end
 
-  def clone_checkout_terminal_error(original, diagnostic, reason)
-    capacity = capacity_clone_checkout_failure?(original, reason)
+  def clone_checkout_terminal_error(original, diagnostic, reason, cause: nil)
+    capacity = capacity_clone_checkout_failure?(cause)
     # Retained partial clones are diagnostics; on a full disk they are also
     # the problem. Keep the logs and metadata, drop the worktree, so repeated
     # attempts do not keep filling the disk they are waiting on.
@@ -879,8 +908,11 @@ class WorkflowWorkspace
     GitRunner::GitError.new(original.command, original.exit_status, output)
   end
 
-  def capacity_clone_checkout_failure?(original, reason)
-    original.output.to_s.match?(CAPACITY_CHECKOUT_FAILURE_PATTERN) || reason.to_s.match?(CAPACITY_CHECKOUT_FAILURE_PATTERN)
+  # The Errno of the failed recovery step, else a write probe.
+  def capacity_clone_checkout_failure?(cause)
+    return true if CAPACITY_ERRNOS.any? { |errno| cause.is_a?(errno) }
+
+    checkout_filesystem_state == :capacity
   end
 
   def discard_retained_worktree!(diagnostic)
