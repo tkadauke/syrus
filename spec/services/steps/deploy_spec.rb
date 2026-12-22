@@ -126,6 +126,26 @@ RSpec.describe Steps::Deploy do
       end
     end
 
+    context "when a declared output is a symlink to a file outside the workspace" do
+      let(:outputs) { { "release_url" => "build/out/url.txt" } }
+      let(:script) { "true" }
+
+      it "refuses to read it" do
+        outside = Pathname.new(Dir.mktmpdir("syrus-outside")).join("secret.txt")
+        File.write(outside, "top-secret-value")
+        FileUtils.mkdir_p(@ws_path.join("build/out"))
+        File.symlink(outside, @ws_path.join("build/out/url.txt"))
+
+        handler.call
+
+        expect(workflow.reload.artifact("deploy_outputs")).to be_nil
+        expect(logs).not_to include("top-secret-value")
+        expect(logs).to include("was not produced")
+      ensure
+        FileUtils.rm_rf(outside.dirname) if outside
+      end
+    end
+
     it "exposes the previous successful deploy's sha and outputs to the script" do
       previous = Workflows::Deploy.instantiate(job: Factories.job(repository: job.repository))
       previous.set_artifact!("deploy_sha", "abc123")
@@ -178,6 +198,29 @@ RSpec.describe Steps::Deploy do
         expect(Dir.glob(@ws_path.join(".syrus/deploy-credentials/*"))).to be_empty
       end
 
+      context "when the output echoes a secret split across chunks, and a short secret" do
+        let(:secrets) { { "tok" => "s3cr3t-token-value", "key" => "ab" } }
+        let(:script) { "true" }
+
+        it "redacts across chunk boundaries and redacts short values" do
+          allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **kwargs|
+            callback = kwargs[:on_output_chunk]
+            kwargs[:on_output_chunk] = ->(chunk) {
+              callback.call("x s3cr3t-tok")
+              callback.call("en-value y ab z\n")
+            }
+            original.call(**kwargs)
+          end
+
+          handler.call
+
+          expect(logs).to include("[credential redacted]")
+          expect(logs).not_to include("s3cr3t")
+          expect(logs).not_to include("en-value")
+          expect(logs).not_to match(/\bab\b/)
+        end
+      end
+
       it "fails the step, naming the variable, when no provider resolves a handle" do
         secrets.delete("tok")
 
@@ -191,5 +234,20 @@ RSpec.describe Steps::Deploy do
         expect { handler.call }.to raise_error(Steps::Base::StepFailed, /credential revoked/)
       end
     end
+  end
+end
+
+RSpec.describe Steps::Deploy::StreamRedactor do
+  it "redacts a secret split across feeds and flushes held text on finish" do
+    redactor = described_class.new([ "hunter2" ])
+    out = redactor.feed("pw=hun") + redactor.feed("ter2 and hun") + redactor.finish
+
+    expect(out).to eq("pw=[credential redacted] and hun")
+  end
+
+  it "redacts one-character secrets" do
+    redactor = described_class.new([ "z" ])
+
+    expect(redactor.feed("abz") + redactor.finish).to eq("ab[credential redacted]")
   end
 end
