@@ -881,6 +881,35 @@ RSpec.describe PreviewProxyMiddleware do
       expect(status).to eq(403)
     end
 
+    it "rejects a mode param that conflicts with the mode the token is bound to" do
+      panel = create_panel(visibility: "private")
+      panel.create_version!("index.html" => "<h1>hi</h1>")
+      token = PreviewPanel::AccessToken.issue(panel, mode: "static")
+
+      status, = middleware.call(env_for(host: session_host(panel, token), query: "token=#{token}&mode=interactive"))
+
+      expect(status).to eq(403)
+    end
+
+    it "serves a static-bound token with the static policy even without a mode param, including assets" do
+      panel = create_panel(visibility: "private")
+      panel.create_version!("index.html" => "<h1>hi</h1>", "app.js" => "x()")
+      token = PreviewPanel::AccessToken.issue(panel, mode: "static")
+      host = session_host(panel, token)
+
+      _, doc_headers, = middleware.call(env_for(host: host, query: "token=#{token}"))
+      _, asset_headers, = middleware.call(env_for(host: host, path: "/app.js", cookie: "_syrus_preview_panel_access=#{token}"))
+
+      [ doc_headers, asset_headers ].each do |headers|
+        expect(headers["Content-Security-Policy"]).to include("script-src 'none'")
+      end
+    end
+
+    it "binds interactive mode by default" do
+      panel = create_panel(visibility: "private")
+      expect(PreviewPanel::AccessToken.mode_for(PreviewPanel::AccessToken.issue(panel))).to eq("interactive")
+    end
+
     it "gives every issued token its own disposable origin" do
       panel = create_panel(visibility: "private")
 

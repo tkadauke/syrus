@@ -1852,8 +1852,12 @@ export function updateChatPreviewPanelVisibility(path: string, visibility: ChatP
   return patchJson<ChatPayload>(path, { visibility })
 }
 
-export function fetchChatPreviewPanelAccessToken(path: string, versionId?: number | null) {
-  return postJson<ChatPreviewPanelAccessToken>(versionId ? `${path}?${new URLSearchParams({ version_id: String(versionId) })}` : path)
+export function fetchChatPreviewPanelAccessToken(path: string, versionId?: number | null, mode?: string | null) {
+  const params = new URLSearchParams()
+  if (versionId) params.set("version_id", String(versionId))
+  if (mode) params.set("mode", mode)
+  const query = params.toString()
+  return postJson<ChatPreviewPanelAccessToken>(query ? `${path}?${query}` : path)
 }
 
 export function fetchPreviewPanelHistory(panelId: number) {

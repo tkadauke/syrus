@@ -603,11 +603,11 @@ function PreviewShareControl({
 // "I can already open this chat" across that origin boundary. Fetched once
 // per mount/panel id; no silent background refresh (see preview_panels.md) —
 // on expiry the panel just stops resolving until the chat is reloaded.
-function usePreviewPanelAccessToken(panel: PreviewPanelPayload, versionId: number | null, enabled = true) {
+function usePreviewPanelAccessToken(panel: PreviewPanelPayload, versionId: number | null, mode: PreviewExecutionMode, enabled = true) {
   const isPrivate = panel.visibility !== "public"
   return useQuery({
-    queryKey: ["preview_panel_access_token", panel.id, versionId],
-    queryFn: () => fetchChatPreviewPanelAccessToken(panel.app_token_path, versionId),
+    queryKey: ["preview_panel_access_token", panel.id, versionId, mode],
+    queryFn: () => fetchChatPreviewPanelAccessToken(panel.app_token_path, versionId, mode),
     enabled: isPrivate && enabled,
     staleTime: Infinity,
     retry: false
@@ -654,11 +654,11 @@ export function PreviewPanelFrame({
   const rawEntryUrl = chatPreviewPanelFileUrl(panel.app_file_base_path, entryPath, selectedVersionId, true)
   const htmlViewer = viewerKind === "html"
   const isPrivate = panel.visibility !== "public"
-  const accessToken = usePreviewPanelAccessToken(panel, selectedVersionId, htmlViewer)
+  const [executionMode, setExecutionMode] = useState<PreviewExecutionMode>(panel.execution_mode ?? "interactive")
+  const accessToken = usePreviewPanelAccessToken(panel, selectedVersionId, executionMode, htmlViewer)
   const token = isPrivate ? (accessToken.data?.token ?? null) : null
   const canRenderPreview = !htmlViewer || !isPrivate || !!token
 
-  const [executionMode, setExecutionMode] = useState<PreviewExecutionMode>(panel.execution_mode ?? "interactive")
   const iframeSandbox = panel.execution_modes?.[executionMode] ?? (executionMode === "static" ? "" : "allow-scripts")
   const versionedUrl = previewVersionUrl(panel, selectedVersionId, token, executionMode, isPrivate ? (accessToken.data?.url ?? null) : null)
   const exportUrl = previewExportUrl(panel, selectedVersionId)
