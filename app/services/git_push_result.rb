@@ -43,7 +43,8 @@ class GitPushResult
   end
 
   def self.classify(error)
-    return Outcome.new(kind: :not_a_push, refs: []) unless error.respond_to?(:command) && error.command.include?("push")
+    argv = error.respond_to?(:command) ? Array(error.command) : []
+    return Outcome.new(kind: :not_a_push, refs: []) unless argv.include?("push")
 
     refs = parse(error.output)
     rejected = refs.select(&:rejected?)
