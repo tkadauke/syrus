@@ -182,7 +182,7 @@ RSpec.describe WorkIntents::JobWakeup do
       actor: user,
       source_type: "spec"
     )
-    error = ActiveRecord::StatementInvalid.new(
+    error = ActiveRecord::RecordNotUnique.new(
       "Mysql2::Error: Duplicate entry 'job:#{job.id}:initial' for key 'work_units.idx_work_units_active_dedup_key_unique'"
     )
     allow(WorkIntents::Scheduler).to receive(:start_ready!).with(intent).and_raise(error)

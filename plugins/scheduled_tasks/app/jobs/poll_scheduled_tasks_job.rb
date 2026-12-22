@@ -8,11 +8,11 @@ class PollScheduledTasksJob < PluginJob
   # failed; the next minute's poll fires whatever is still due.
   class ScanFailed < StandardError; end
 
+  # MySQL ER_OUT_OF_SORTMEMORY, surfaced as a generic StatementInvalid.
+  SORT_MEMORY_ERROR_NUMBER = 1038
   BATCH_SIZE = 200
   MAX_ATTEMPTS = 3
   RETRY_BASE_DELAY = 0.2
-
-  TRANSIENT_ERROR_PATTERN = /Out of sort memory|Lock wait timeout|Deadlock found/i
 
   # Recurring scheduler for ScheduledTask. Runs every minute, scans
   # alive+active tasks, hands the ones whose next scheduled time has
@@ -124,8 +124,19 @@ class PollScheduledTasksJob < PluginJob
   end
 
   def transient_error?(error)
-    error.is_a?(ActiveRecord::LockWaitTimeout) ||
-      error.is_a?(ActiveRecord::Deadlocked) ||
-      error.message.to_s.match?(TRANSIENT_ERROR_PATTERN)
+    causes(error).any? do |cause|
+      cause.is_a?(ActiveRecord::LockWaitTimeout) ||
+        cause.is_a?(ActiveRecord::Deadlocked) ||
+        (defined?(Mysql2::Error) && cause.is_a?(Mysql2::Error) && cause.error_number == SORT_MEMORY_ERROR_NUMBER)
+    end
+  end
+
+  def causes(error)
+    chain = []
+    while error && !chain.include?(error)
+      chain << error
+      error = error.cause
+    end
+    chain
   end
 end
