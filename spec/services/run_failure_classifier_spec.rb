@@ -558,6 +558,13 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(false)
   end
 
+  it "classifies the adapter's structured prompt-too-long outcome without any log text" do
+    run.update!(state: "failed", agent_provider: "claude", agent_outcome: "provider_prompt_too_long")
+
+    expect(classification.classification).to eq("provider_prompt_too_long")
+    expect(classification.retryable).to eq(false)
+  end
+
   it "classifies provider prompt-size rejections before missing-tool or sidecar failures" do
     run.step.update!(kind: "adversarial_review")
     run.update!(state: "failed", agent_provider: "claude", agent_outcome: "invalid_request")
