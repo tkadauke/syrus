@@ -59,7 +59,7 @@ RSpec.describe Steps::HotfixSyncAssemble do
   it "aborts the merge and leaves hotfix_sync_repair queued on conflict" do
     allow(git).to receive(:run).with(
       "merge", "--no-ff", "origin/main", "-m", "Sync main into develop", chdir: "/tmp/workspace"
-    ).and_raise(GitRunner::GitError.new(%w[merge --no-ff origin/main], 1, "CONFLICT (content): Merge conflict in app/models/job.rb"))
+    ).and_raise(GitRunner::GitError.new(%w[merge --no-ff origin/main], 1, "CONFLICT (content): Merge conflict in app/models/job.rb", kind: :conflict))
     allow(git).to receive(:run).with("merge", "--abort", chdir: "/tmp/workspace")
 
     handler.call
@@ -97,11 +97,24 @@ RSpec.describe Steps::HotfixSyncAssemble do
     expect(workflow.reload.artifact("hotfix_sync_assemble_result")).to be_nil
   end
 
+  it "fails with git output instead of treating CONFLICT text without unmerged paths as a conflict" do
+    allow(git).to receive(:run).with(
+      "merge", "--no-ff", "origin/main", "-m", "Sync main into develop", chdir: "/tmp/workspace"
+    ).and_raise(GitRunner::GitError.new(
+      %w[merge --no-ff origin/main], 1, "CONFLICT (content): echoed by a hook"
+    ))
+
+    expect { handler.call }.to raise_error(
+      Steps::Base::StepFailed, /CONFLICT \(content\): echoed by a hook/
+    )
+    expect(workflow.reload.artifact("hotfix_sync_assemble_result")).to be_nil
+  end
+
   it "fails with git output when a conflicted merge cannot be aborted" do
     allow(git).to receive(:run).with(
       "merge", "--no-ff", "origin/main", "-m", "Sync main into develop", chdir: "/tmp/workspace"
     ).and_raise(GitRunner::GitError.new(
-      %w[merge --no-ff origin/main], 1, "CONFLICT (content): Merge conflict in app/models/job.rb"
+      %w[merge --no-ff origin/main], 1, "CONFLICT (content): Merge conflict in app/models/job.rb", kind: :conflict
     ))
     allow(git).to receive(:run).with("merge", "--abort", chdir: "/tmp/workspace").and_raise(
       GitRunner::GitError.new(%w[merge --abort], 128, "fatal: There is no merge to abort")

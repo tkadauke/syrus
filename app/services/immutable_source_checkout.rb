@@ -433,7 +433,7 @@ class ImmutableSourceCheckout
   end
 
   def missing_remote_ref?(error)
-    error.output.to_s.match?(/couldn't find remote ref|remote ref does not exist|not our ref/i)
+    error.respond_to?(:kind) && error.kind == :ref_missing
   end
 
   def raise_base_ref_unavailable!
