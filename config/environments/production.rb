@@ -47,13 +47,17 @@ Rails.application.configure do
   # proxy boundary unless an alternate deploy explicitly opts out.
   config.assume_ssl = env_boolean.call("SYRUS_ASSUME_SSL", "true")
   config.force_ssl = env_boolean.call("SYRUS_FORCE_SSL", "true")
-  healthcheck_path = ->(request) { request.path.in?(%w[/up /readyz]) }
-  config.ssl_options = { redirect: { exclude: healthcheck_path } }
+  # Paths that in-cluster clients reach by pod IP, so with an IP Host header
+  # and over plain HTTP: kubelet probes (/up, /readyz) and the Prometheus
+  # scrape (/metrics), which Rails would otherwise answer with 403 "Blocked
+  # host". /metrics keeps its own guard (MetricsController#authorize_scrape).
+  in_cluster_path = ->(request) { request.path.in?(%w[/up /readyz /metrics]) }
+  config.ssl_options = { redirect: { exclude: in_cluster_path } }
 
   # Enable DNS rebinding protection and other `Host` header attacks. Add extra
   # ingress names with SYRUS_ALLOWED_HOSTS as a comma-separated list.
   config.hosts.concat(allowed_hosts)
-  config.host_authorization = { exclude: healthcheck_path }
+  config.host_authorization = { exclude: in_cluster_path }
 
   # Log to STDOUT with the current request id as a default log tag.
   # MCP sidecars use stdout as the JSON-RPC protocol stream, so any
