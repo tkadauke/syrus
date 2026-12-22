@@ -672,29 +672,29 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.classification).not_to eq("provider_auth_or_config")
   end
 
+  # Deliberately dropped legacy behaviour: undeclared StandardError rows whose
+  # message merely says "OAuth token expired" or "403 Forbidden" used to be
+  # classified from that text. The message can carry agent or tool prose, so
+  # only declared problems and structured exception classes decide now.
   [
-    "fatal: Authentication failed for 'https://github.com/acme/widgets.git/'",
     "OAuth token expired",
-    "auth error: provider rejected the request"
+    "auth error: provider rejected the request",
+    "Request failed: the access token is invalid, please reauthorize.",
+    "invalid provider credential",
+    "403 Forbidden",
+    "Permission denied @ rb_sysopen"
   ].each do |message|
-    it "still classifies #{message.inspect} as provider auth/config" do
+    it "does not infer provider auth/config from the free text #{message.inspect}" do
       run.update!(state: "failed")
       diagnostic("StandardError", message)
 
-      expect(classification.classification).to eq("provider_auth_or_config")
+      expect(classification.classification).not_to eq("provider_auth_or_config")
     end
   end
 
-  it "still classifies a genuine invalid/expired/missing token message as provider auth/config" do
+  it "classifies AgentProviders::ConfigurationError as provider auth/config" do
     run.update!(state: "failed")
-    diagnostic("StandardError", "Request failed: the access token is invalid, please reauthorize.")
-
-    expect(classification.classification).to eq("provider_auth_or_config")
-  end
-
-  it "still classifies an invalid provider credential as provider auth/config" do
-    run.update!(state: "failed")
-    diagnostic("StandardError", "invalid provider credential")
+    diagnostic("AgentProviders::ConfigurationError", "api key missing")
 
     expect(classification.classification).to eq("provider_auth_or_config")
   end
