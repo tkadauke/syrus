@@ -7,6 +7,10 @@ RSpec.describe Coworkers::PushFailure do
     expect(described_class.for(failure("fatal: unable to access 'https://example.test/': connection reset"))).to be_transient
     expect(described_class.for(failure(ref_line("!", "[remote failure] (internal error)")))).to be_transient
   end
+  it "keeps authentication failures permanent even when progress output has 5xx-looking numbers" do
+    output = "Writing objects: 100% (523/523), done.\nfatal: Authentication failed for 'https://example.test/'"
+    expect(described_class.for(failure(output))).not_to be_transient
+  end
   it "keeps remote-declined and rejected refs permanent, whatever the message says" do
     [ ref_line("!", "[remote rejected] (protected branch hook declined)"),
       ref_line("!", "[remote rejected] (HTTP 503 Internal Server Error)"),
