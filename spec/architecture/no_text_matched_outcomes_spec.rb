@@ -19,7 +19,17 @@ RSpec.describe "text-matched outcomes" do
   TEXT_TEXTY = /(?:error|err|e|message|msg|output|stderr|stdout|reason|summary|transcript|response|failure|detail|details|text|diagnostic|log|[a-z_]+_(?:text|message|output|log|reason|detail|summary)|(?:error|failure|diagnostic)_[a-z_]+)/
   TEXT_CHAIN = /(?:(?:&?\.[a-z_]+\??(?:\([^()]*\))?)*)/
   TEXT_MATCH_OPS = /(?:match\?|match|include\?|start_with\?|end_with\?)/
-  TEXT_MATCH = /(?<![\w.@:])#{TEXT_TEXTY}#{TEXT_CHAIN}&?\.#{TEXT_MATCH_OPS}(?![a-z_])|(?<![\w.@:])#{TEXT_TEXTY}#{TEXT_CHAIN}\s*=~/
+  # Member access on another object (`result.final_text.match?`) and text
+  # composed from parts (`[a, b].compact.join(" ").match?`) are the same
+  # decision as a bare variable; the lookbehind on TEXT_TEXTY would skip them.
+  TEXT_MEMBERS = /(?:final_text|outcome|output|stderr|stdout|error_message|error_text|failure_text|last_message|message|reason|summary|text)/
+  TEXT_JOINED = /\]\.(?:compact\.)?join\([^()]*\)(?:\.[a-z_]+\??(?:\([^()]*\))?)*/
+  TEXT_MATCH = Regexp.union(
+    /(?<![\w.@:])#{TEXT_TEXTY}#{TEXT_CHAIN}&?\.#{TEXT_MATCH_OPS}(?![a-z_])/,
+    /(?<![\w.@:])#{TEXT_TEXTY}#{TEXT_CHAIN}\s*=~/,
+    /(?<=\w|\))&?\.#{TEXT_MEMBERS}#{TEXT_CHAIN}&?\.#{TEXT_MATCH_OPS}(?![a-z_])/,
+    /#{TEXT_JOINED}&?\.#{TEXT_MATCH_OPS}(?![a-z_])/
+  )
   TEXT_GLOBS = "{app/services,app/jobs,plugins/*/app}/**/*.rb".freeze
 
   TEXT_ALLOWLIST = {
@@ -28,10 +38,12 @@ RSpec.describe "text-matched outcomes" do
     "app/jobs/run_job.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/admin/overview_payload.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/agentic_waiting_no_diff_detector.rb" => { count: 4, reason: TEXT_OUTCOME },
+    "app/services/app/repository_feature_recommendations.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/app/dashboard_payload.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/auto_rebase.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/auto_retry_failure_classifier.rb" => { count: 4, reason: TEXT_OUTCOME },
     "app/services/bot_identity.rb" => { count: 1, reason: TEXT_PARSING },
+    "app/services/chat_sessions/creator.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/chat_context_compactor.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/chat_goal_command.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/chat_goal_wakeup.rb" => { count: 1, reason: TEXT_OUTCOME },
@@ -83,6 +95,7 @@ RSpec.describe "text-matched outcomes" do
     "app/services/runtime_images/builds/runner.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/runtime_images/oci_registry/diagnostics.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/skills/add_ci_workflow.rb" => { count: 1, reason: TEXT_PARSING },
+    "app/services/storage_connectivity.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/steps/base.rb" => { count: 3, reason: TEXT_OUTCOME },
     "app/services/steps/hotfix_sync_assemble.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/steps/merge_train_land.rb" => { count: 2, reason: TEXT_OUTCOME },
@@ -90,7 +103,7 @@ RSpec.describe "text-matched outcomes" do
     "app/services/steps/promotion_assemble.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/steps/test_plan.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/syrus_mcp/submit_visual_artifact_tool.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/services/work_engine/reconciler.rb" => { count: 2, reason: TEXT_OUTCOME },
+    "app/services/work_engine/reconciler.rb" => { count: 4, reason: TEXT_OUTCOME },
     "app/services/work_engine/repair_executor.rb" => { count: 2, reason: TEXT_OUTCOME },
     "app/services/work_units/launcher.rb" => { count: 3, reason: TEXT_OUTCOME },
     "app/services/worker_capabilities.rb" => { count: 2, reason: TEXT_PARSING },
@@ -109,7 +122,7 @@ RSpec.describe "text-matched outcomes" do
     "plugins/coworkers/app/services/coworkers/home_branch_persistence.rb" => { count: 1, reason: TEXT_OUTCOME },
     "plugins/coworkers/app/services/coworkers/push_failure.rb" => { count: 1, reason: TEXT_OUTCOME },
     "plugins/design_docs/app/models/design_docs/design_doc.rb" => { count: 1, reason: TEXT_PARSING },
-    "plugins/design_docs/app/services/design_docs/create_suggestion.rb" => { count: 1, reason: TEXT_PARSING },
+    "plugins/design_docs/app/services/design_docs/create_suggestion.rb" => { count: 2, reason: TEXT_PARSING },
     "plugins/design_docs/app/services/design_docs/markdown_blocks.rb" => { count: 2, reason: TEXT_PARSING },
     "plugins/design_docs/app/services/design_docs/propose_design_doc_tool.rb" => { count: 1, reason: TEXT_PARSING },
     "plugins/discord/app/jobs/discord/gateway_connection_job.rb" => { count: 1, reason: TEXT_PARSING },
@@ -117,6 +130,8 @@ RSpec.describe "text-matched outcomes" do
     "plugins/global_search/app/controllers/api/v1/app/search_controller.rb" => { count: 1, reason: TEXT_OUTCOME },
     "plugins/linear_source/app/models/input_sources/linear.rb" => { count: 1, reason: TEXT_PARSING },
     "plugins/mail/app/services/syrus_mail/fake_adapter.rb" => { count: 1, reason: TEXT_PARSING },
+    "plugins/muse_agent/app/services/agent_providers/muse.rb" => { count: 1, reason: "decides a fresh-session retry by matching context-exhaustion wording in the result text; replace with a structured provider error code" },
+    "plugins/muse_agent/app/services/chat_providers/muse.rb" => { count: 2, reason: "decides a stale-session retry by matching resume wording in the result text; replace with a structured provider error code" },
     "plugins/muse_agent/app/services/muse_invocation.rb" => { count: 3, reason: TEXT_OUTCOME },
     "plugins/mysql_db_browser/app/services/mysql_db_browser/query_executor.rb" => { count: 2, reason: TEXT_OUTCOME },
     "plugins/mysql_db_browser/app/services/mysql_db_browser/schema_inspector.rb" => { count: 1, reason: TEXT_OUTCOME },
@@ -148,7 +163,10 @@ RSpec.describe "text-matched outcomes" do
         'return :retry if e.output.to_s.include?("CONFLICT")',
         'text.start_with?("Error:")',
         'agent_text =~ /done/',
-        'patterns.any? { |pattern| stderr.match?(pattern) }'
+        'patterns.any? { |pattern| stderr.match?(pattern) }',
+        'result.final_text.match?(/too long/i)',
+        'result.error.message.include?("boom")',
+        '[ result.outcome, result.final_text ].compact.join(" ").match?(/session/i)'
       ].each { |line| expect(self.class.text_match?(line)).to be(true), line }
     end
 
