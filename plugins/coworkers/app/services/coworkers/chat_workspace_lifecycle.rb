@@ -286,7 +286,7 @@ class Coworkers::ChatWorkspaceLifecycle
       git_run("push", @remote_url, "HEAD:refs/heads/#{push_guard.allow!(home_branch)}", chdir: dir, env: @env)
       :merged
     rescue Syrus::Host::GitRunner::GitError => error
-      raise unless error.output.match?(/non-fast-forward|fetch first|failed to push some refs/i)
+      raise unless error.kind == :push_rejected
       :retry
     end
   end
