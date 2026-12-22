@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Admin GitHub App registration", type: :request do
-  let(:admin) { Factories.user }
+  let(:admin) { Factories.user(admin: true) }
   let(:pem) { OpenSSL::PKey::RSA.generate(2048).to_pem }
 
   before { sign_in_as(admin) }
