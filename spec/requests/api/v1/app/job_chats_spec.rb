@@ -65,8 +65,8 @@ RSpec.describe "App API job chats", type: :request do
 
       expect {
         post path(job), as: :json
-      }.not_to change(ChatMessage, :count)
-      expect(ChatSession.count).to eq(1)
+      }.to change(ChatMessage, :count).by(0)
+        .and change(ChatSession, :count).by(0)
 
       expect(ChatTurnJob).not_to have_been_enqueued
       expect(parse_body["redirect_to"]).to eq("/chats/#{existing_chat.id}")

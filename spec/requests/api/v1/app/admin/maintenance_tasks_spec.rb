@@ -21,7 +21,7 @@ RSpec.describe "API: /api/v1/app/admin/maintenance_tasks", type: :request do
   end
 
   it "returns maintenance task log entries paginated at 100 per page" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     task = maintenance_task
     105.times do |index|
       task.events.create!(
@@ -56,7 +56,7 @@ RSpec.describe "API: /api/v1/app/admin/maintenance_tasks", type: :request do
   end
 
   it "includes checkpointed unresolved landing details on the task detail payload" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     task = maintenance_task(
       definition_key: "landed_commits_backfill",
       task_key: "spec:landed-commits",
@@ -105,7 +105,7 @@ RSpec.describe "API: /api/v1/app/admin/maintenance_tasks", type: :request do
   end
 
   it "returns the index with shared table pagination and sorting metadata" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     old_task = maintenance_task(title: "Old task", updated_at: 2.days.ago)
     new_task = maintenance_task(title: "New task", updated_at: 1.day.ago)
     sign_in_as(admin)
@@ -131,7 +131,7 @@ RSpec.describe "API: /api/v1/app/admin/maintenance_tasks", type: :request do
   end
 
   it "returns a conflict when a stale start action is no longer runnable" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     task = maintenance_task(state: "succeeded")
     sign_in_as(admin)
 
@@ -143,7 +143,7 @@ RSpec.describe "API: /api/v1/app/admin/maintenance_tasks", type: :request do
   end
 
   it "does not append another event when an already-dismissed task is dismissed again" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     task = maintenance_task(state: "dismissed", dismissed_at: 1.hour.ago, dismissed_by_user: admin)
     task.events.create!(level: "info", message: "Dismissed previously.")
     dismissed_at = task.dismissed_at
@@ -157,7 +157,7 @@ RSpec.describe "API: /api/v1/app/admin/maintenance_tasks", type: :request do
   end
 
   it "does not disguise unrelated discovery argument errors as action conflicts" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     sign_in_as(admin)
     allow(MaintenanceTasks::Discovery).to receive(:call).and_raise(ArgumentError, "invalid discovery definition")
 
