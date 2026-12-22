@@ -1770,7 +1770,10 @@ describe("ChatWorkspacePanel preview panels", () => {
     fireEvent.click(screen.getAllByRole("option")[1])
 
     await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("src")).toBe("http://preview-panel-7-0123456789abcdef.lvh.me/?v=101&token=tok"))
-    expect(screen.getByRole("link", { name: "Open Layout mockup in new tab" })).toHaveAttribute("href", "http://preview-panel-7-0123456789abcdef.lvh.me/?v=101&token=tok")
+    expect(screen.getByRole("link", { name: "Open Layout mockup in new tab" })).toHaveAttribute(
+      "href",
+      "http://preview-panel-7-0123456789abcdef.lvh.me/?v=101&token=tok"
+    )
     expect(screen.getByRole("link", { name: "Export Layout mockup as zip" })).toHaveAttribute("href", "/api/v1/app/chats/1/preview_panels/7/export?v=101")
   })
 
@@ -1987,7 +1990,11 @@ describe("ChatWorkspacePanel preview panel sharing", () => {
   }
 
   it("shows the current visibility and switches to public through the API", async () => {
-    vi.mocked(fetchChatPreviewPanelAccessToken).mockResolvedValue({ token: "signed-token", url: "http://preview-panel-7-0123456789abcdef.lvh.me", expires_in: 86400 })
+    vi.mocked(fetchChatPreviewPanelAccessToken).mockResolvedValue({
+      token: "signed-token",
+      url: "http://preview-panel-7-0123456789abcdef.lvh.me",
+      expires_in: 86400
+    })
     vi.mocked(updateChatPreviewPanelVisibility).mockResolvedValue({
       ...payloadWithPanelVisibility("public"),
       preview_panels: [{ ...payloadWithPrivatePanel().preview_panels[0], visibility: "public" }]
