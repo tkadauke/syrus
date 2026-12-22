@@ -33,7 +33,7 @@ module Achievements
     class OmnibusHoris < Production
       private def earned?(_definition, adapter)
         return false unless adapter.event[:closure_reason].to_s.in?(EventAdapters::JobClosed::LANDED_REASONS)
-        hour = adapter.event.occurred_at.in_time_zone(Rails.configuration.x.server_time_zone).hour
+        hour = adapter.event.occurred_at.in_time_zone(Rails.configuration.x.server_time_zone.name).hour
         Progress.observe!(key: "landing_hours", owner_key: "instance", event_key: hour, threshold: 24) == 24
       end
     end

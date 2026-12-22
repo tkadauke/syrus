@@ -95,10 +95,10 @@ timestamps, never evidence or subject references:
 | Route | Effect |
 |---|---|
 | `GET /achievements` | Visible unlocks with this user's acknowledgment state |
-| `GET /achievements/pending` | Visible unlocks this user has not acknowledged |
+| `GET /achievements/pending` | Visible live unlocks this user has not acknowledged; historical unlocks only after this user replayed them |
 | `GET /achievements/pending?subject_type=job&subject_id=<id>` | Pending reveals about one Job or Epic; empty unless the user can access it |
 | `POST /achievements/:id/acknowledge` | Acknowledge one unlock |
-| `POST /achievements/:id/replay` | Make one reveal pending again for this user |
+| `POST /achievements/:id/replay` | Make one reveal pending again for this user (also for a historical Honor) |
 | `POST /achievements/reset_acknowledgments` | Clear this user's acknowledgments |
 | `POST /admin/achievements/reset_acknowledgments` | Admin only: clear everyone's; requires `confirm=reset_all_acknowledgments` |
 
@@ -128,15 +128,50 @@ their emblem metadata and artwork entirely. Full-motion reveals stage the
 medallion, title, inscription, and seal in sequence, while reduced motion shows
 the completed composition immediately.
 
-Replay and reset change acknowledgments only. They never delete or recreate an
+Replay and reset change per-user reveal state only. They never delete or recreate an
 unlock or alter its `unlocked_at` or evidence. While the plugin is disabled the
 routes are not served and events are not evaluated.
 
-## Launch behavior: no backfill
+## Silent historical recognition
 
-Enabling the plugin does **not** award achievements for history. Only events
-that happen after it is enabled are evaluated, so a first enable starts with an
-empty set. Any future backfill will be a separate, explicit operator action.
+The first time the founding catalog becomes active on an installation, Syrus
+silently recognizes every Honor that retained records can prove. This happens
+once per catalog version: on enabling the plugin, and at the first boot after
+upgrading an installation that already had it enabled. Ordinary disable and
+re-enable never reruns it, a future catalog version gets its own pass, and an
+interrupted pass resumes where it stopped without duplicating anything.
+
+- Recognized Honors are normal unlocks. Instance Honors appear in the Annals
+  and personal Honors on the right member's profile immediately.
+- They are **silent**: each is marked `award_source: "historical"` and is never
+  a pending reveal, globally or for a Job, for existing or later-created users.
+  Nothing is queued, mounted, or animated, and no acknowledgments are created
+  for anyone. Honors earned by qualifying events after activation still arrive
+  as normal pending reveals.
+- `unlocked_at` is the original qualifying time when it can be established
+  (a Job's creation or closing time, an Epic's completion); `materialized_at`
+  records when Syrus recognized it. Where only the fact is retained (the first
+  third-party plugin), the recognition time is used and the evidence says so.
+- Threshold Honors use the exact qualifying record: Job 100, 1,000 and 10,000,
+  the hundredth Epic, the landing that completes the 24th hour, the hundredth
+  credited landing or recurring success. Composite counters are seeded from
+  history, so live progress continues rather than restarting.
+- Personal Honors keep the live attribution rules and are awarded only when the
+  retained records prove the exact person: the operator who started a direct
+  Job, created an Epic, was the sole approver, created a recurring task, or is
+  recorded on a reopen transition. Ownership, viewing, closing, agents,
+  coworkers, and scheduled identities never earn credit. When provenance was not
+  retained (the author of feedback behind Caveat Inventum, the requester of a
+  retry) the unlock is skipped, and the skip is logged as
+  `reconciliation_skip` with a reason and kept on the reconciliation marker.
+- An existing live unlock is never replaced: the first writer wins.
+- The explicit **Replay** action works on a historical Honor and makes the
+  reveal pending for the requesting user only. Viewing a profile or the Annals
+  never does. Historical Honors respect user deletion, plugin disablement, and
+  purge exactly like other unlocks, and their evidence links still require
+  access to the Job or Epic.
+
+An empty installation receives nothing.
 
 ## Development workbench
 

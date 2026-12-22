@@ -26,6 +26,8 @@ export type AchievementUnlock = {
   visibility: "visible" | "hidden"
   presentation: AchievementPresentation
   unlocked_at: string
+  award_source?: "event" | "historical"
+  materialized_at?: string | null
   acknowledged: boolean
   acknowledged_at: string | null
   evidence_link?: AchievementEvidenceLink | null

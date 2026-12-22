@@ -23,6 +23,20 @@ RSpec.describe Achievements::DataCleanup do
     expect(instance_unlock.acknowledgments.pluck(:user_id)).to eq([ other.id ])
   end
 
+  it "removes a destroyed user's historical unlocks and replays but keeps historical instance unlocks" do
+    user = Factories.user
+    personal, = Achievements::Unlock.record!("honor.initium", user_id: user.id, award_source: "historical")
+    instance, = Achievements::Unlock.record!("honor.genesis", award_source: "historical")
+    Achievements::Replay.create!(unlock: personal, user_id: user.id)
+    Achievements::Replay.create!(unlock: instance, user_id: user.id)
+
+    complete_memory_offboarding!(user)
+
+    expect(Achievements::Unlock.exists?(personal.id)).to be(false)
+    expect(Achievements::Unlock.exists?(instance.id)).to be(true)
+    expect(Achievements::Replay.where(user_id: user.id)).to be_empty
+  end
+
   it "keeps an unlock and its evidence when the job subject is destroyed" do
     job = Factories.job
     unlock, = Achievements::Unlock.record!("honor.initium", user_id: Factories.user.id, subject: job, evidence: { "k" => 1 })

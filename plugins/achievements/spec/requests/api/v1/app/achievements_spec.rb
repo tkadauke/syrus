@@ -197,4 +197,46 @@ RSpec.describe "App API achievements", type: :request do
       expect(Achievements::Unlock.order(:id).map(&:attributes)).to eq(snapshot)
     end
   end
+
+  describe "historical unlocks" do
+    let(:subject_job) { Factories.job }
+    let!(:historical_instance) do
+      Achievements::Unlock.record!("honor.genesis", subject: subject_job, at: 1.year.ago, award_source: "historical").first
+    end
+    let!(:historical_personal) do
+      Achievements::Unlock.record!("honor.architectus", user_id: user.id, subject: Factories.epic, at: 2.years.ago, award_source: "historical").first
+    end
+
+    before { sign_in_as(user) }
+
+    it "lists them in collections as already seen, without making them pending" do
+      get "/api/v1/app/achievements/annals"
+      row = body["achievements"].find { |entry| entry["key"] == "honor.genesis" }
+      expect(row).to include("award_source" => "historical", "acknowledged" => true)
+      expect(row["materialized_at"]).to be_present
+
+      get "/api/v1/app/achievements/profiles/#{user.id}"
+      expect(body["achievements"].map { |entry| entry["key"] }).to include("honor.architectus")
+
+      get "/api/v1/app/achievements/pending"
+      expect(body["achievements"].map { |entry| entry["key"] }).not_to include("honor.genesis", "honor.architectus")
+
+      get "/api/v1/app/achievements/pending", params: { subject_type: "job", subject_id: subject_job.id }
+      expect(body["achievements"]).to be_empty
+      expect(Achievements::Acknowledgment.where(unlock_id: [ historical_instance.id, historical_personal.id ])).to be_empty
+    end
+
+    it "makes only the requester's replay pending" do
+      post "/api/v1/app/achievements/#{historical_instance.id}/replay"
+      expect(response).to have_http_status(:ok)
+      expect(body.dig("achievement", "acknowledged")).to be(false)
+
+      get "/api/v1/app/achievements/pending"
+      expect(body["achievements"].map { |entry| entry["key"] }).to include("honor.genesis")
+
+      sign_in_as(other_user)
+      get "/api/v1/app/achievements/pending"
+      expect(body["achievements"].map { |entry| entry["key"] }).not_to include("honor.genesis")
+    end
+  end
 end

@@ -421,9 +421,13 @@ installation; per-user accomplishments are credited only to the operator who
 started the work, never to automated work or incidental interaction. Each user
 acknowledges reveals separately and can replay one reveal or reset their own
 acknowledgments; an admin can reset everyone's acknowledgments after an explicit
-confirmation. Resets never delete unlocks or change their timestamps. Enabling
-the plugin does not backfill history: only events after enablement are
-evaluated, and any future backfill will be a separate explicit operation.
+confirmation. Resets never delete unlocks or change their timestamps. The first time the
+founding catalog becomes active, Syrus silently recognizes every Honor that
+retained records can prove: they appear in the Annals and on the right profiles
+with their original dates, but never as a reveal or animation, and a later
+disable and re-enable does not repeat it. Honors that cannot be proven, such as
+credit for feedback whose author was never recorded, are skipped rather than
+guessed. Replaying a historical Honor shows its ceremony for you only.
 
 The plugin adds **Honors** to member profiles and **Annals** to the core **About
 this Syrus** page. Profiles show only that member's unlocked personal Honors;

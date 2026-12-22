@@ -2511,9 +2511,11 @@ replay personal Honors; instance acknowledgment and replay remain per viewer.
 The founding catalog contains sixteen honors covering installation Job and
 Epic milestones, around-the-clock landing coverage, scheduled and non-PR work,
 plugin adoption, clean large Epics, and human-authored initiation, feedback,
-recovery, approval, and recurring-task accomplishments. Only qualifying events
-observed while the plugin is enabled count; enabling it never scans or awards
-historical work.
+recovery, approval, and recurring-task accomplishments. When the catalog first
+becomes active, Honors already earned are recognized silently from retained
+records: they appear in collections with their original dates but never play a
+ceremony. Honors earned afterwards reveal normally, and only an explicit replay
+shows a historical ceremony, for the requesting user alone.
 
 ### Coworkers (experimental)
 

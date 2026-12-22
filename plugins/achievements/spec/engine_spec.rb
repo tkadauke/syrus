@@ -32,9 +32,10 @@ RSpec.describe Achievements do
     end
   end
 
-  it "runs its only job on the plugin queue, which workers consume" do
+  it "runs its jobs on the plugin queue, which workers consume" do
     jobs = Dir[Rails.root.join("plugins/achievements/app/jobs/**/*.rb")].map { |path| File.basename(path, ".rb") }
-    expect(jobs).to eq([ "evaluation_retry_job" ])
+    expect(jobs).to contain_exactly("evaluation_retry_job", "reconciliation_job")
     expect(Achievements::EvaluationRetryJob.new.queue_name).to eq("plugin_achievements")
+    expect(Achievements::ReconciliationJob.new.queue_name).to eq("plugin_achievements")
   end
 end
