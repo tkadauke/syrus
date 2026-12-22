@@ -458,6 +458,7 @@ module SyrusMcp
                 url: window.location.href,
                 path: window.location.pathname + window.location.search + window.location.hash,
                 title: document.title,
+                status: (performance.getEntriesByType("navigation")[0] || {}).responseStatus || null,
                 viewport: {
                   width: window.innerWidth,
                   height: window.innerHeight,
@@ -556,7 +557,8 @@ module SyrusMcp
         page = {
           "url" => metadata["url"].presence,
           "path" => metadata["path"].presence,
-          "title" => metadata["title"].presence
+          "title" => metadata["title"].presence,
+          "status" => (metadata["status"].to_i if metadata["status"].to_i.positive?)
         }.compact
         viewport = metadata["viewport"].is_a?(Hash) ? metadata["viewport"].slice("width", "height", "deviceScaleFactor", "device_scale_factor").compact : {}
 

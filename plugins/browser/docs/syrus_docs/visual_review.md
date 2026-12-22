@@ -44,7 +44,7 @@ Syrus expects evidence for the actual changed route, screen, or component state.
 
 - `approved` — the changed surfaces were exercised and look correct.
 - `needs_work` — findings are actionable and enter the repair loop.
-- `skipped` — the change is not visually testable or an external environment blocker prevents review.
+- `skipped` — the change is not visually testable or an external environment blocker prevents review. A skipped submission must carry a `skip_reason` (`environment_blocked`, `not_ui_relevant`, or `other`); only `environment_blocked` holds automation with a blocked-evidence warning.
 
 A visual review that approves without capturing usable screenshots raises a `visual_review_blocked_evidence` warning. While that warning is pending, auto-approval rules (including main branch repair auto-approval) do not approve the Job, and a Job a rule already approved does not land; the landing queue shows "Landing held: visual review approved without usable screenshots". Before a rule approves the Job, a person can still approve it themselves; a person's approval is not held. Once a rule has approved it, dismissing the warning or overriding that landing blocker releases it. An override applies only to the warnings it was granted for, so a later warning holds the Job again.
 
