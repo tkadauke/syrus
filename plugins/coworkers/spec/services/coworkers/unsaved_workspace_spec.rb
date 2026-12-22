@@ -17,9 +17,16 @@ RSpec.describe Coworkers::UnsavedWorkspace do
   end
   it "does not promise automatic retry for permanent failures" do
     allow(Coworkers::WorkspaceSaveRetryJob).to receive(:set)
-    expect(attempt { raise GitRunner::GitError.new([ "push" ], 1, "Authentication failed") }).to eq(:unsaved)
+    expect(attempt { raise GitRunner::GitError.new([ "push", "--porcelain" ], 1, "!\trefs/heads/x:refs/heads/x\t[remote rejected] (protected branch hook declined)") }).to eq(:unsaved)
     expect(Coworkers::WorkspaceSaveRetryJob).not_to have_received(:set)
     expect(chat.messages.last.content.fetch("text")).to include("needs your attention")
+  end
+  it "does not treat a 5xx-looking number in git progress output as transient" do
+    allow(Coworkers::WorkspaceSaveRetryJob).to receive(:set)
+    progress = "Writing objects: 100% (523/523), done.\n!\trefs/heads/x:refs/heads/x\t[remote rejected] (protected branch)"
+    expect(attempt { raise GitRunner::GitError.new([ "push", "--porcelain" ], 1, progress) }).to eq(:unsaved)
+    expect(link.reload.unsaved_workspace_failure_kind).to eq("permanent")
+    expect(Coworkers::WorkspaceSaveRetryJob).not_to have_received(:set)
   end
   it "counts each workspace push failure by handle and bounded failure kind" do
     counter = instance_double(Syrus::Metrics::Counter, increment: nil)
@@ -27,7 +34,7 @@ RSpec.describe Coworkers::UnsavedWorkspace do
     allow(Syrus::Metrics).to receive(:counter).and_call_original
     allow(Syrus::Metrics).to receive(:counter).with(:syrus_coworkers_workspace_push_failures_total).and_return(counter)
 
-    attempt { raise GitRunner::GitError.new([ "push" ], 1, "Authentication failed") }
+    attempt { raise GitRunner::GitError.new([ "push", "--porcelain" ], 1, "!\trefs/heads/x:refs/heads/x\t[remote rejected] (protected branch hook declined)") }
 
     expect(counter).to have_received(:increment).with(tags: { coworker: "maya-unsaved", kind: "permanent" }).once
   end
