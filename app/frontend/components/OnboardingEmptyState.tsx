@@ -21,6 +21,12 @@ export function useSetupStatus() {
   return useQuery({ queryKey: ["setup"], queryFn: fetchSetup }).data ?? null
 }
 
+/** Like useSetupStatus, but also reports whether the first fetch is still pending. */
+export function useSetupStatusState() {
+  const query = useQuery({ queryKey: ["setup"], queryFn: fetchSetup })
+  return { setupStatus: query.data ?? null, loading: query.isPending }
+}
+
 export function OnboardingEmptyState({
   fallbackActionPath,
   fallbackActionText,
