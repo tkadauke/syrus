@@ -10,6 +10,14 @@ module Mcp::Tools
       separate defaults array. Choice questions still accept a free-form answer. Immediately end your
       turn after calling this tool. Use report_cannot_proceed only for genuine capability gaps that an
       operator answer cannot resolve.
+
+      Every option you offer must be executable by this Run immediately after the answer: answering
+      resumes this Run right away and nothing schedules a later retry. Do not offer options that claim you
+      will wait for an external event, resume or re-run yourself or the Job later, or create a follow-up
+      only after something lands. If an option depends on the operator retrying, holding, or changing Job
+      state later, state that plainly as an operator action. propose_job creates a real, operator-gated Job
+      in triaging now (optionally ordered after existing Jobs via depends_on_job_ids); it is not a delayed
+      continuation and must not defer acceptance criteria of the current Job.
     DESC
 
     input_schema(

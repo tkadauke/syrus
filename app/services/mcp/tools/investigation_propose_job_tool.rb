@@ -41,13 +41,27 @@ module Mcp::Tools
             source: { type: "string", description: "Decision provenance. Defaults to explicit for investigation-authored proposals." }
           },
           description: "Explicit primary implementation placement. planned_execution.capabilities is required."
+        },
+        depends_on_job_ids: { type: "array", items: { type: "integer" }, description: "Optional existing Job IDs the follow-up depends on. Bare IDs use satisfaction_mode success, not landed." },
+        dependency_requirements: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              job_id: { type: "integer", description: "Existing Job ID this follow-up depends on." },
+              satisfaction_mode: { type: "string", enum: JobDependency::SATISFACTION_MODES, description: "Defaults to success. Use landed only when the change must be durably merged; deployment_stage requires required_deployment_stage_name." },
+              required_deployment_stage_name: { type: "string", description: "Required only for deployment_stage dependencies." }
+            },
+            required: %w[job_id]
+          },
+          description: "Optional per-dependency requirements for existing Jobs."
         }
       },
       required: %w[title description planned_execution]
     )
 
     class << self
-      def call(title:, description:, planned_execution:, server_context:)
+      def call(title:, description:, planned_execution:, server_context:, depends_on_job_ids: [], dependency_requirements: [])
         run = Mcp::Tools.run_from_context(server_context)
         context = McpToolContext.from_run(run)
         return Mcp::Tools.not_authorized unless McpToolPolicy.capability_permitted?(context, :propose_job)
@@ -60,8 +74,18 @@ module Mcp::Tools
         planned_execution_attrs = planned_execution_attributes(planned_execution)
         return Mcp::Tools.invalid(planned_execution_attrs) if planned_execution_attrs.is_a?(String)
 
+        requirements = ProposalJobDependencyRequirements.normalize(
+          dependency_requirements, depends_on_job_ids: depends_on_job_ids
+        )
+        if requirements.any? { |requirement| requirement["job_id"].blank? }
+          return Mcp::Tools.invalid("dependency_requirements must reference existing Jobs by job_id")
+        end
+
         workflow = run.workflow
         source_job = run.job
+        if requirements.any? { |requirement| requirement["job_id"] == source_job.id }
+          return Mcp::Tools.invalid("a follow-up cannot depend on the Job that proposes it")
+        end
         investigation = run.step&.kind.in?(INVESTIGATION_STEP_KINDS)
         existing = previously_proposed_job(source_job, title)
         return success_response(existing, source_job, already_proposed: true) if existing
@@ -72,6 +96,8 @@ module Mcp::Tools
           scope = investigation ? "an investigation workflow" : "a workflow"
           return Mcp::Tools.invalid("#{scope} may propose at most #{limit} Jobs")
         end
+
+        ProposalJobDependencyRequirements.validate!(user: source_job.user, requirements: requirements)
 
         job = nil
         ApplicationRecord.transaction do
@@ -88,6 +114,17 @@ module Mcp::Tools
             triaging_reason: "proposed_job",
             **planned_execution_attrs
           )
+          requirements.each do |requirement|
+            target = Job.visible_to(source_job.user).find(requirement.fetch("job_id"))
+            JobDependency.create!(
+              job: job,
+              depends_on_job: target,
+              source: "manual",
+              created_by_user: source_job.user,
+              satisfaction_mode: requirement.fetch("satisfaction_mode"),
+              required_deployment_stage_name: requirement["required_deployment_stage_name"]
+            )
+          end
           workflow.set_artifact!("proposed_job_ids", proposed_ids.push(job.id))
         end
 
@@ -124,6 +161,14 @@ module Mcp::Tools
           triaging_reason: job.triaging_reason,
           planned_execution: job.planned_execution_json,
           already_proposed: already_proposed,
+          dependencies: job.dependencies.includes(:depends_on_job).order(:id).map do |dependency|
+            {
+              job_id: dependency.depends_on_job_id,
+              slug: dependency.depends_on_job&.slug,
+              satisfaction_mode: dependency.satisfaction_mode,
+              required_deployment_stage_name: dependency.required_deployment_stage_name
+            }.compact
+          end,
           source_job: {
             id: source_job.id,
             slug: source_job.slug,
