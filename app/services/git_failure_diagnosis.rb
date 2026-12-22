@@ -150,7 +150,6 @@ class GitFailureDiagnosis
     if @exit_status == 1
       return Result.new(kind: :push_rejected, missing_ref: nil) if remote_ahead?
 
-      return NONE
     end
 
     diagnose_remote(positional.first, nil, service: "git-receive-pack")
