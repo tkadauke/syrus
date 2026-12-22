@@ -197,7 +197,7 @@ function CredentialsView({
       {section === "agent" ? (
         <p className="text-sm text-text-secondary" data-testid="agent-subscriptions-link">
           {t("provider_accounts.manage_elsewhere")}{" "}
-          <Link className="text-brand underline hover:no-underline" to={withRoutePrefix("/settings/credentials", prefix)}>
+          <Link className="text-brand underline hover:no-underline" to={withRoutePrefix("/credentials", prefix)}>
             {t("provider_accounts.manage_link")}
           </Link>
         </p>
