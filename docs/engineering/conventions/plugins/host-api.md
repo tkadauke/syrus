@@ -3693,6 +3693,28 @@ Supported members:
 - `OUTCOME`
 - `detect?`
 
+### `Syrus::Host::ProviderPolicyRefusal`
+
+Since: `0.1.16`
+
+Names the OUTCOME a run records when the provider's structured terminal event reports a policy refusal. Only the listed members are supported.
+
+Supported members:
+
+- `OUTCOME`
+- `outcome?`
+
+### `Syrus::Host::ProviderPromptTooLong`
+
+Since: `0.1.16`
+
+Names the OUTCOME a run records when the provider rejects a prompt that exceeds the model context budget. Only the listed members are supported.
+
+Supported members:
+
+- `OUTCOME`
+- `outcome?`
+
 ### `Syrus::Host::ProviderQuotaReset`
 
 Since: `0.1.16`
