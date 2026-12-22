@@ -1007,6 +1007,7 @@
   "deploy_failed_status": "Explicatio defecit",
   "deploy_cancelled": "Explicatio abrupta",
   "deploy_view": "Vide explicationem",
+  "deploy_release_link": "Aperi emissionem",
   "deploy_failed": "Explicatio incipi non potuit",
   "delivery": {
     "heading": "Traditio",

@@ -146,6 +146,8 @@ module Syrus
         context: Context::GraderContext, returns: Array
       capability :deploy_types, composition: :keyed, absent: :configuration_error, decline: nil, tier: :provisional,
         context: Context::DeployContext, returns: Ecosystem::DEPLOY_PLAN
+      capability :deploy_credential, composition: :first_claim, absent: nil, decline: nil, tier: :provisional,
+        context: Context::DeployCredentialContext, returns: [ String, NilClass ]
       capability :grader_diagnostics, composition: :collect, absent: [], tier: :stable,
         context: Context::GraderContext, returns: [ Array, NilClass ]
       capability :review_criteria, composition: :collect, absent: [], tier: :stable,
