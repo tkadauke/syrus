@@ -95,6 +95,11 @@ RSpec.describe Ios::ZealotDeployType do
         "ci_url=", "changelog=<build/syrus/changelog.txt", "channel_key=")
     end
 
+    it "remembers the channel key from the previous successful deploy when none is configured" do
+      expect(upload).to include("ZEALOT_CHANNEL_KEY=\"${ZEALOT_CHANNEL_KEY:-${SYRUS_DEPLOY_PREVIOUS_OUTPUT_ZEALOT_CHANNEL_KEY:-}}\"")
+      expect(plan.outputs).to include("zealot_channel_key" => "build/syrus/zealot_channel_key.txt")
+    end
+
     it "keeps the token out of argv by sending it through a curl config on stdin" do
       expect(upload).to include("curl --silent --show-error --fail-with-body -K -")
       expect(upload).not_to match(/curl[^\n]*token/)
