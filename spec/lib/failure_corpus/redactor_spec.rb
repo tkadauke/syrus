@@ -109,12 +109,12 @@ RSpec.describe FailureCorpus::Exporter do
   let(:job) { Factories.job }
   let(:run) { job.initial_run }
 
-  def fail_run!(message:, logs: [])
+  def fail_run!(message:, logs: [], problem_code: "git_transport_transient")
     run.update_columns(state: "failed", finished_at: Time.current)
     logs.each_with_index do |chunk, index|
       JobLog.create!(run: run, sequence: 1_000 + index, chunk: chunk, kind: "system", created_at: 2.minutes.ago)
     end
-    run.create_run_diagnostic!(error_class: "GitRunner::GitError", error_message: message)
+    run.create_run_diagnostic!(error_class: "GitRunner::GitError", error_message: message, problem_code: problem_code)
     RunFailureClassifier.persist!(run.reload)
     run.reload
   end
