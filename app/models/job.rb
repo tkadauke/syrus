@@ -1598,8 +1598,7 @@ class Job < ApplicationRecord
   end
 
   def landing_failure_kind
-    LandingFailureCode.resolve(landing_failure_code) ||
-      LandingFailureCode.legacy_from_reason(landing_failure_reason)
+    LandingFailureCode.resolve(landing_failure_code)
   end
   # The closure reason an operator (or the close_job chat
   # tool) applies to an investigation Job after reviewing its submitted

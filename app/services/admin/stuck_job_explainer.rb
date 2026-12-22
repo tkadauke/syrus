@@ -464,7 +464,7 @@ module Admin
         },
         landing_failure_reason: job.landing_failure_reason,
         no_effective_ci_repair: no_effective_ci_repair?,
-        stale_merge_train_validation: LandingFailureHandler.stale_merge_train_base?(job.landing_failure_reason)
+        stale_merge_train_validation: LandingFailureHandler.stale_merge_train_base?(job.landing_failure_code)
       }
     end
 

@@ -279,7 +279,6 @@ class MergeTrainFailureHandler
 
   def failure_code
     @failure_code ||= LandingFailureCode.from_problem(failure_problem) ||
-      LandingFailureCode.legacy_from_reason(failure_reason) ||
       LandingFailureCode.fetch(LandingFailureCode::ATTRIBUTABLE_FAILURE)
   end
 
@@ -531,7 +530,7 @@ class MergeTrainFailureHandler
     train.members.includes(:job).each do |member|
       job = member.job
       if member.job_id == agent_withdrawn_job_id
-        LandingFailureHandler.call(job: job, reason: reason, run: nil) if job&.landing?
+        LandingFailureHandler.call(job: job, reason: reason, code: LandingFailureCode::ATTRIBUTABLE_FAILURE) if job&.landing?
       elsif job&.landing? && job.may_defer_landing?
         job.landing_failure_reason = "merge_train_agent withdrew another member; rederive train without it"
         job.defer_landing!
