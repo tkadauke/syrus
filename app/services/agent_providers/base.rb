@@ -177,6 +177,9 @@ module AgentProviders
       updates[:output_tokens] = result.output_tokens if result.output_tokens
       updates[:cache_creation_input_tokens] = result.cache_creation_input_tokens if result.cache_creation_input_tokens
       updates[:cache_read_input_tokens] = result.cache_read_input_tokens if result.cache_read_input_tokens
+      if result.quota_reset_at.present?
+        updates[:artifacts] = @run.artifacts.to_h.merge(ProviderQuotaReset::ARTIFACT_KEY => result.quota_reset_at)
+      end
       @run.update!(updates) if updates.any?
 
       SessionStore.new(run: @run, log: log).capture!(session_capture(result))

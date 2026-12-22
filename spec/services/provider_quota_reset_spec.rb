@@ -6,30 +6,23 @@ RSpec.describe ProviderQuotaReset do
   let(:workflow) { job.latest_workflow }
   let(:run) { workflow.first_step.runs.first }
 
-  it "parses Claude reset times with an explicit timezone from the failure time" do
+  it "uses the structured reset time recorded from Claude's rate_limit_event" do
+    reset_at = Time.zone.parse("2026-08-01 17:00:00 UTC")
+    run.update!(agent_provider: "claude", artifacts: { described_class::ARTIFACT_KEY => reset_at.iso8601 })
+
+    expect(described_class.retry_after_for_run(run, now: now)).to eq(reset_at + 5.minutes)
+  end
+
+  it "ignores reset-looking text in diagnostics and logs" do
     run.update!(agent_provider: "claude", finished_at: Time.zone.parse("2026-08-01 08:30:00 UTC"))
     RunDiagnostic.create!(
       run: run,
       error_class: "Steps::Base::StepFailed",
-      error_message: "You're out of extra usage · resets 7am (America/New_York)"
+      error_message: "You're out of extra usage · resets 7am (America/New_York); token resets in 5 minutes"
     )
+    run.job_logs.create!(chunk: "token resets in 5 minutes", kind: "tool_result", sequence: 1) if run.respond_to?(:job_logs)
 
-    retry_after = described_class.retry_after_for_run(run, now: now)
-
-    expect(retry_after).to eq(Time.find_zone("America/New_York").parse("2026-08-01 07:05:00"))
-  end
-
-  it "uses the next matching time when reset text is earlier than the failure time" do
-    run.update!(agent_provider: "claude", finished_at: Time.zone.parse("2026-08-01 18:00:00 UTC"))
-    RunDiagnostic.create!(
-      run: run,
-      error_class: "Steps::Base::StepFailed",
-      error_message: "Claude API error: usage limit reached, resets at 1pm"
-    )
-
-    retry_after = described_class.retry_after_for_run(run, now: now)
-
-    expect(retry_after).to eq(Time.zone.parse("2026-08-02 13:05:00"))
+    expect(described_class.retry_after_for_run(run, now: now)).to be_nil
   end
 
   it "prefers Codex structured usage reset windows over log text" do

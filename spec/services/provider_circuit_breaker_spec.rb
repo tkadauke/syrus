@@ -451,7 +451,10 @@ RSpec.describe ProviderCircuitBreaker do
       model: "claude-sonnet-4",
       message: "You're out of extra usage · resets 7am (America/New_York)"
     )
-    run.update!(finished_at: Time.zone.parse("2026-08-01 08:30:00 UTC"))
+    run.update!(
+      finished_at: Time.zone.parse("2026-08-01 08:30:00 UTC"),
+      artifacts: { ProviderQuotaReset::ARTIFACT_KEY => Time.zone.parse("2026-08-01 11:00:00 UTC").iso8601 }
+    )
     replace_failure_classification!(
       run,
       classification: "provider_usage_limit",
@@ -465,7 +468,7 @@ RSpec.describe ProviderCircuitBreaker do
     closed_decision = described_class.call("claude", now: Time.zone.parse("2026-08-01 11:06:00 UTC"))
 
     expect(open_decision).to be_open
-    expect(open_decision.retry_after).to eq(Time.find_zone("America/New_York").parse("2026-08-01 07:05:00"))
+    expect(open_decision.retry_after).to eq(Time.zone.parse("2026-08-01 11:05:00 UTC"))
     expect(closed_decision).not_to be_open
   end
 
