@@ -255,6 +255,30 @@ RSpec.describe WorkUnits::Ownership do
     expect(described_class.active_unit_for_lock_key("landing:repository:#{job.repository_id}")).to eq(unit)
   end
 
+  # Regression: sorting whole work_units rows pulled blocked_details through
+  # MySQL's sort buffer, and a large one failed the lookup with "Out of sort
+  # memory". The ordered query selects ids only.
+  it "never sorts whole WorkUnit rows to find a lock owner" do
+    job = Factories.job_record(issue_number: 297)
+    workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "running")
+    unit = attach_work_unit(workflow, member_jobs: [ job ], kind: "initial")
+    unit.work_unit_locks.create!(lock_key: "job:#{job.id}")
+    queries = []
+    callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/ORDER BY/i) }
+
+    owners = nil
+    owner = nil
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      owner = described_class.active_unit_for_lock_key("job:#{job.id}")
+      owners = described_class.active_units_for_lock_keys([ "job:#{job.id}" ])
+    end
+
+    expect(owner).to eq(unit)
+    expect(owners).to eq("job:#{job.id}" => unit)
+    expect(queries).not_to be_empty
+    expect(queries.grep(/SELECT\s+"work_units"\.\*/i)).to be_empty
+  end
+
   it "reports active units for persisted lock keys in one batch" do
     first_job = Factories.job_record(issue_number: 298)
     second_job = Factories.job_record(repository: first_job.repository, issue_number: 299)

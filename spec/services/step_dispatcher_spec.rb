@@ -175,6 +175,27 @@ RSpec.describe StepDispatcher, :ci_only do
       expect(s1.runs.last.effort_level).to be_nil
     end
 
+    # Regression: the stored block carried every live worker's full
+    # capability report. On a production pool that was 265 KB of JSON on the
+    # WorkUnit, and the lock check that re-read it ran out of sort memory on
+    # every recheck, so the Workflow could never start again.
+    it "stores only each live worker's summary when no capable worker is live" do
+      clear_live_worker_queues!
+      live_capable_worker_queue!("runs", capabilities: { "os" => [ "linux" ] })
+      workflow.update!(
+        planned_execution_capabilities: { "os" => [ "macos" ] },
+        planned_execution_source: "explicit"
+      )
+
+      described_class.start_workflow(workflow)
+
+      # The WorkUnit's blocked_details is recorded from these same details.
+      workers = workflow.reload.artifact("start_blocked_details").fetch("live_workers")
+      expect(workers).not_to be_empty
+      expect(workers).to all(satisfy { |worker| !worker.key?("capabilities") && !worker.key?("capability_diagnostics") })
+      expect(workers.first).to include("hostname", "eligible" => false)
+    end
+
     it "blocks capability-specific workflows before creating the first Run when no compatible worker is live" do
       clear_live_worker_queues!
       workflow.update!(

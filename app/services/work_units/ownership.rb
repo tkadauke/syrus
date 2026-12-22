@@ -198,9 +198,12 @@ module WorkUnits
       scope = WorkUnit
         .joins(:work_unit_locks)
         .where(state: ACTIVE_STATES, work_unit_locks: { lock_key: key, released_at: nil })
-        .includes(:workflow)
       scope = scope.where(kind: Array(kinds).map(&:to_s)) if kinds.present?
-      scope.order(created_at: :desc, id: :desc).first
+      # Sort ids only, then load the row: sorting whole rows drags their JSON
+      # columns through MySQL's sort buffer, and a large blocked_details made
+      # this fail with "Out of sort memory" on every recheck.
+      id = scope.order(created_at: :desc, id: :desc).limit(1).pluck(:id).first
+      id && WorkUnit.includes(:workflow).find_by(id: id)
     end
 
     def self.active_units_for_lock_keys(lock_keys, kinds: nil)
@@ -210,12 +213,14 @@ module WorkUnits
       scope = WorkUnitLock
         .joins(:work_unit)
         .where(lock_key: keys, released_at: nil, work_units: { state: ACTIVE_STATES })
-        .includes(work_unit: :workflow)
       scope = scope.where(work_units: { kind: Array(kinds).map(&:to_s) }) if kinds.present?
 
-      scope.order("work_units.created_at DESC, work_units.id DESC").each_with_object({}) do |lock, owners|
-        owners[lock.lock_key] ||= lock.work_unit
-      end
+      # As above: sort narrow columns, then load the owners by id.
+      owner_ids = scope.order("work_units.created_at DESC, work_units.id DESC")
+        .pluck(:lock_key, :work_unit_id)
+        .each_with_object({}) { |(lock_key, unit_id), ids| ids[lock_key] ||= unit_id }
+      units = WorkUnit.includes(:workflow).where(id: owner_ids.values.uniq).index_by(&:id)
+      owner_ids.transform_values { |unit_id| units[unit_id] }.compact
     end
 
     def self.nonblocking_main_branch_repair_repository_lock?(owner, lock_key)

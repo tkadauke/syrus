@@ -1064,7 +1064,10 @@ class StepDispatcher
       return false
     end
 
-    details = decision.details.merge(
+    # The compact form: the full details carry every live worker's
+    # capability report, hundreds of kilobytes on a large pool, and this is
+    # stored on the Workflow and its WorkUnit and re-read on every recheck.
+    details = decision.history_details.merge(
       "reason" => decision.blocked_reason,
       "phase_step_id" => step.id,
       "phase_step_kind" => step.kind,
