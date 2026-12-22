@@ -78,6 +78,8 @@ RSpec.describe "API: /api/v1/app/bootstrap", type: :request do
       agent_max_turns: 123
     )
     sign_in_as(user)
+    Feature.where(slug: %w[coding_mode local_mode]).update_all(enabled: false)
+    Feature.clear_enabled_cache!
 
     get api_v1_app_bootstrap_path
 
