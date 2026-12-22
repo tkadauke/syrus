@@ -92,7 +92,7 @@ RSpec.describe VisualDiffSubmission do
       repository: repository,
       state: "implemented",
       issue_title: "Review the Credential Store route",
-      issue_body: "The changed surface is Credential Store."
+      issue_body: "The changed surface is Credential Store at /credential_store."
     )
     after_workflow_for(job, artifacts: [ sign_in_after_artifact ])
 

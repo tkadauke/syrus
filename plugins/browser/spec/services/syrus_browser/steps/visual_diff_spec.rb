@@ -80,7 +80,7 @@ RSpec.describe SyrusBrowser::VisualDiffStep do
   it "rejects invalid after artifacts before prompting for baselines" do
     job = Factories.job_record(
       issue_title: "Review the Credential Store route",
-      issue_body: "The changed surface is Credential Store."
+      issue_body: "The changed surface is Credential Store at /credential_store."
     )
     run = visual_diff_run_for(job, artifacts: [ credential_store_sign_in_artifact ])
     handler = described_class.new(run)
@@ -99,7 +99,7 @@ RSpec.describe SyrusBrowser::VisualDiffStep do
   it "does not pair a rejected after artifact with a matching sign-in baseline" do
     job = Factories.job_record(
       issue_title: "Review the Credential Store route",
-      issue_body: "The changed surface is Credential Store."
+      issue_body: "The changed surface is Credential Store at /credential_store."
     )
     run = visual_diff_run_for(job, artifacts: [ credential_store_sign_in_artifact ])
     handler = described_class.new(run)
