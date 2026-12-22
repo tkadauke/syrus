@@ -15,7 +15,7 @@ module Achievements
 
     def self.for_version(version)
       find_by(catalog_version: version.to_s) || create!(catalog_version: version.to_s)
-    rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
+    rescue ActiveRecord::RecordNotUnique
       # Another worker created the marker first.
       find_by!(catalog_version: version.to_s)
     end

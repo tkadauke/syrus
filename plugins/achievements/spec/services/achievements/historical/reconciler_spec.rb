@@ -190,6 +190,22 @@ RSpec.describe Achievements::Historical::Reconciler do
       expect(Achievements::Unlock.where(definition_key: "honor.post_fata_resurgo").pluck(:user_id, :subject_id)).to eq([ [ owner.id, failed.id ] ])
     end
 
+    it "looks up prior closings in one query regardless of the number of reopens" do
+      jobs = Array.new(3) { job(closed_at: Time.utc(2026, 5, 1), closure_reason: "too_many_failures") }
+      jobs.each do |record|
+        StateTransition.create!(subject: record, from_state: "closed", to_state: "running", event_name: "reopen", source: "operator",
+          user_id: owner.id, created_at: Time.utc(2026, 5, 2))
+      end
+      queries = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        queries << payload[:sql] if payload[:sql].include?("state_transitions") && payload[:sql].include?("'closed'")
+      end
+      reconcile
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+
+      expect(queries.size).to be <= 3
+    end
+
     it "credits Ianitor at the exact hundredth landed Job of a sole approver" do
       approver = Factories.user
       jobs = Array.new(101) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours) }
