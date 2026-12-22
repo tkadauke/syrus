@@ -114,10 +114,9 @@ RSpec.describe "API: /api/v1/app/mockups", type: :request do
     proxy = PreviewProxyMiddleware.new(->(_env) { [ 200, {}, [ "upstream" ] ] })
     base_domain = ENV.fetch("SYRUS_PREVIEW_BASE_DOMAIN", "lvh.me")
     token = PreviewPanel::AccessToken.issue(mockup.preview_panel)
-    env = Rack::MockRequest.env_for(
-      "http://preview-panel-#{mockup.preview_panel_id}.#{base_domain}/?token=#{Rack::Utils.escape(token)}"
-    )
-    env["HTTP_HOST"] = "preview-panel-#{mockup.preview_panel_id}.#{base_domain}"
+    host = "preview-panel-#{mockup.preview_panel_id}-#{PreviewPanel::AccessToken.session_id_for(token)}.#{base_domain}"
+    env = Rack::MockRequest.env_for("http://#{host}/?token=#{Rack::Utils.escape(token)}")
+    env["HTTP_HOST"] = host
     status, _, body = proxy.call(env)
     expect(status).to eq(200)
     expect(body.join).to eq("<h1>saved mockup</h1>")
