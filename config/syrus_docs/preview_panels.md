@@ -24,13 +24,16 @@ the previewed page:
 - **Static**: scripts and every other active capability are disabled; the page
   is inert.
 
-Private panels get a disposable origin per access token
-(`preview-panel-<id>-<session id>`): a token works only on the origin it was
-issued for, and the origin stops serving when the token expires. The token is
-also bound to one immutable version, so relative assets always come from that
-version and a conflicting `v` parameter is refused. Selecting another version
-or opening the panel again mints a new origin. Public panels keep one stable
-origin per panel.
+Every panel session, private or public, gets a disposable origin per signed
+session token (`preview-panel-<id>-<session id>`): a token works only on the
+origin it was issued for, and the origin stops serving when the token expires.
+The token is also bound to one immutable version and one execution mode, so
+relative assets always come from that version and the page cannot escalate by
+navigating itself to another `v` or `mode`; conflicting parameters are
+refused. Selecting another version or mode from the toolbar mints a new
+origin. For public panels the token only pins the session and is not an access
+credential; the bare public URL always serves the current version in the
+default mode and refuses `v` or `mode` parameters.
 
 Relative assets resolve only from the exact published version being shown.
 Paths that try to leave the version, such as `../` in any encoding, are

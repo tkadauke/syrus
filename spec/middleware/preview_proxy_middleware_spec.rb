@@ -487,6 +487,14 @@ RSpec.describe PreviewProxyMiddleware do
       PreviewPanel.create!({ chat_session: chat_session, title: "Widget preview", visibility: "public" }.merge(attrs))
     end
 
+    # Version and mode are only selectable through a signed session token on
+    # its own disposable host, never through bare-host query parameters.
+    def session_env(panel, version: nil, mode: nil, path: "/")
+      token = PreviewPanel::AccessToken.issue(panel, version: version, mode: mode)
+      sid = PreviewPanel::AccessToken.session_id_for(token)
+      env_for(host: "preview-panel-#{panel.id}-#{sid}.lvh.me", path: path, query: "token=#{token}")
+    end
+
     it "streams the index.html attachment for the panel root path" do
       panel = create_panel
       panel.create_version!("index.html" => "<h1>hello</h1>")
@@ -514,7 +522,7 @@ RSpec.describe PreviewProxyMiddleware do
       first_version = panel.create_version!({ "notes.md" => "# V1" }, entry_file: "notes.md")
       panel.create_version!({ "report.pdf" => "%PDF-1.4" }, entry_file: "report.pdf")
 
-      status, headers, body = middleware.call(env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "v=#{first_version.id}"))
+      status, headers, body = middleware.call(session_env(panel, version: first_version))
 
       expect(status).to eq(200)
       expect(headers["Content-Type"]).to eq("text/markdown")
@@ -537,19 +545,19 @@ RSpec.describe PreviewProxyMiddleware do
       first_version = panel.create_version!("index.html" => "<h1>v1</h1>")
       panel.create_version!("index.html" => "<h1>v2</h1>")
 
-      status, _, body = middleware.call(env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "v=#{first_version.id}"))
+      status, _, body = middleware.call(session_env(panel, version: first_version))
 
       expect(status).to eq(200)
       expect(body.join).to eq("<h1>v1</h1>")
     end
 
-    it "returns 404 for an unknown version id" do
+    it "rejects a bare-host version choice outright" do
       panel = create_panel
       panel.create_version!("index.html" => "<h1>v1</h1>")
 
       status, _, _ = middleware.call(env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "v=999999"))
 
-      expect(status).to eq(404)
+      expect(status).to eq(403)
     end
 
     it "returns 404 for a panel with no versions yet" do
@@ -597,7 +605,7 @@ RSpec.describe PreviewProxyMiddleware do
       panel = create_panel
       panel.create_version!("index.html" => "<script>alert(1)</script>")
 
-      _, headers, _ = middleware.call(env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "mode=static"))
+      _, headers, _ = middleware.call(session_env(panel, mode: "static"))
 
       expect(headers["Content-Security-Policy"]).to include("script-src 'none'")
       expect(headers["Content-Security-Policy"]).not_to include("allow-scripts")
@@ -607,7 +615,7 @@ RSpec.describe PreviewProxyMiddleware do
       panel = create_panel
       panel.create_version!("index.html" => "<h1>hi</h1>")
 
-      _, headers, _ = middleware.call(env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "mode=bogus"))
+      _, headers, _ = middleware.call(session_env(panel, mode: "bogus"))
 
       expect(headers["Content-Security-Policy"]).to eq(PreviewSession::Policy.for("interactive").content_security_policy)
     end
@@ -739,6 +747,36 @@ RSpec.describe PreviewProxyMiddleware do
 
       expect(status).to eq(200)
       expect(body.join).to eq("<h1>hi</h1>")
+    end
+
+    it "binds a public panel's historical version and mode to its session token" do
+      panel = create_panel(visibility: "public")
+      old = panel.current_version
+      panel.create_version!("index.html" => "<script src='app.js'></script>", "app.js" => "old()")
+      panel.create_version!("index.html" => "new", "app.js" => "new()")
+      token = PreviewPanel::AccessToken.issue(panel, version: old, mode: "static")
+      sid = PreviewPanel::AccessToken.session_id_for(token)
+      host = "preview-panel-#{panel.id}-#{sid}.lvh.me"
+
+      status, = middleware.call(env_for(host: host, path: "/app.js", query: "token=#{token}"))
+      expect(status).to eq(404)
+
+      status, = middleware.call(env_for(host: host, path: "/index.html", query: "token=#{token}&mode=interactive"))
+      expect(status).to eq(403)
+      status, = middleware.call(env_for(host: host, path: "/index.html", query: "token=#{token}&v=#{panel.current_version.id}"))
+      expect(status).to eq(403)
+      status, headers, = middleware.call(env_for(host: host, path: "/index.html", query: "token=#{token}"))
+      expect(status).to eq(200)
+      expect(headers["Content-Security-Policy"]).not_to include("script-src 'self'")
+    end
+
+    it "refuses a public session host without a token and a public bare host choosing mode or version" do
+      panel = create_panel(visibility: "public")
+      sid = "0123456789abcdef"
+
+      expect(middleware.call(env_for(host: "preview-panel-#{panel.id}-#{sid}.lvh.me")).first).to eq(401)
+      expect(middleware.call(env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "mode=interactive")).first).to eq(403)
+      expect(middleware.call(env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "v=#{panel.current_version.id}")).first).to eq(403)
     end
 
     it "rejects a private panel with no token" do

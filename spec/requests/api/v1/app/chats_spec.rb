@@ -6304,7 +6304,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(parse_body["url"]).to eq("http://preview-panel-#{panel.id}-#{sid}.lvh.me")
   end
 
-  it "does not mint an access token for a public panel" do
+  it "mints a session token for a public panel" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, last_message_at: Time.current)
     panel = PreviewPanel::Service.open!(chat_session: chat, title: "Layout mockup", files: { "index.html" => "<p>hi</p>" })
@@ -6312,7 +6312,8 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
     post "/api/v1/app/chats/#{chat.id}/preview_panels/#{panel.id}/token"
 
-    expect(response).to have_http_status(:unprocessable_content)
+    expect(response).to have_http_status(:ok)
+    expect(parse_body["token"]).to be_present
   end
 
   it "404s minting a preview panel access token for a chat the user cannot access" do
