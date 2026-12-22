@@ -189,14 +189,14 @@ module AgentProviders
       end
     end
 
-    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil)
+    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil, provider_account: nil)
       Tempfile.create([ "syrus-one-shot-mcp", ".json" ]) do |config|
         config.write(JSON.generate(mcpServers: mcp_servers))
         config.flush
         ClaudeInvocation.new(
           workspace_path,
           prompt: prompt,
-          oauth_token: user.claude_oauth_token,
+          oauth_token: provider_account&.credential(:claude_oauth_token) || user.claude_oauth_token,
           log_sink: log_sink,
           runner: runner,
           timeout: timeout,

@@ -35,8 +35,13 @@ For relay and storage implementation details, see
 
 Syrus Chat can run turns through Claude, Codex, or any enabled plugin-provided
 chat provider such as Muse or Antigravity. Each chat stores a concrete
-`chat_provider` when it is created. The seed value comes from the user's chat
-provider setting, then the user's default agent provider, then Claude.
+`chat_provider` when it is created. The seed value comes from the first matching
+chat-role provider routing rule (for example `chat:planner`), including its usage
+conditions, ordered candidates, and account-specific fallbacks; the routed
+account is pinned too and is used for both the title and the first turn. With no
+matching rule it comes from the user's chat provider setting, then the user's
+default agent provider, then Claude. An explicitly selected provider overrides
+routing.
 
 Touch and pen users can long-press a live message to reveal the same timestamp,
 copy, and applicable pin or bookmark actions available on desktop hover. Run transcript
