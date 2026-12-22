@@ -52,7 +52,7 @@ describe("show_preview tool card", () => {
     expect(screen.getByText("3")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Open Landing page" }))
     const dialog = screen.getByRole("dialog", { name: "Landing page" })
-    expect(within(dialog).getByTitle("Landing page preview")).toHaveAttribute("sandbox", "allow-forms allow-modals allow-scripts")
+    expect(within(dialog).getByTitle("Landing page preview")).toHaveAttribute("sandbox", "allow-scripts")
     const link = within(dialog).getByRole("link", { name: "Open mockup" })
     expect(link).toHaveAttribute("href", "/mockups/abc123")
   })
