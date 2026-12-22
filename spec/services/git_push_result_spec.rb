@@ -24,7 +24,16 @@ RSpec.describe GitPushResult do
   it "classifies other rejections as rejected and server-side failures as transport" do
     expect(described_class.classify(error(ref_line("!", "[rejected] (already exists)"))).kind).to eq(:rejected)
     expect(described_class.classify(error(ref_line("!", "[remote failure] (unpack failed)"))).kind).to eq(:transport)
-    expect(described_class.classify(error("fatal: Could not read from remote repository")).kind).to eq(:transport)
+    expect(described_class.classify(error("fatal: unable to access 'https://x/': connection reset")).kind).to eq(:transport)
+  end
+
+  it "keeps ref-less authentication and permission failures permanent, even with progress numbers" do
+    [ "fatal: Authentication failed for 'https://x/'", "remote: Permission denied\nfatal: Could not read from remote repository",
+      "Writing objects: 100% (523/523)\nfatal: Authentication failed" ].each do |output|
+      outcome = described_class.classify(error(output))
+      expect(outcome.kind).to eq(:failed)
+      expect(outcome).to be_permanent
+    end
   end
 
   it "reports commands other than push as :not_a_push" do
