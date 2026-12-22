@@ -202,9 +202,8 @@ RSpec.describe "Mcp::Tools chat search tools", :full_chat_access do
     end
 
     it "sorts the primary-database fallback on ids only, never full message rows" do
-      allow(SearchRecord.connection).to receive(:exec_query).and_raise(
-        ActiveRecord::StatementInvalid, "no such table: chat_message_fts"
-      )
+      allow(SyrusSearchDatabaseTasks).to receive(:table_exists?).and_call_original
+      allow(SyrusSearchDatabaseTasks).to receive(:table_exists?).with("chat_message_fts").and_return(false)
       3.times { |i| message(chat_session, text: "fallbackneedle #{i}") }
 
       queries = capture_sql do
@@ -215,6 +214,16 @@ RSpec.describe "Mcp::Tools chat search tools", :full_chat_access do
       ordered = queries.grep(/FROM .chat_messages. .*ORDER BY/mi).grep(/LIKE/i)
       expect(ordered).not_to be_empty
       expect(ordered).to all(match(/SELECT .chat_messages.\..id. FROM/i))
+    end
+
+    it "does not fall back on a backend error whose message merely names the missing table" do
+      allow(SearchRecord.connection).to receive(:exec_query).and_raise(
+        ActiveRecord::StatementInvalid, "no such table: chat_message_fts"
+      )
+
+      response = call_tool("search_chats", query: "needle")
+
+      expect(response_payload(response).dig(:error, :code)).to be_present
     end
 
     it "respects limit and caps it at 50" do

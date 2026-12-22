@@ -13,13 +13,7 @@ module ChatLockErrors
   end
 
   def transient_chat_lock_error?(error)
-    error_chain(error).any? do |candidate|
-      candidate.is_a?(ActiveRecord::LockWaitTimeout) ||
-        candidate.is_a?(ActiveRecord::Deadlocked) ||
-        candidate.is_a?(ActiveRecord::StatementTimeout) ||
-        candidate.class.name == "SQLite3::BusyException" ||
-        candidate.message.match?(/SQLite3::BusyException|database is locked|LockWaitTimeout|Deadlocked|StatementTimeout/i)
-    end
+    TransientDatabaseError.lock_contention?(error) || TransientDatabaseError.statement_timeout?(error)
   end
 
   def error_chain(error)
