@@ -26,13 +26,27 @@ RSpec.describe GraderOutcome do
     expect(result.outcome).to eq("infrastructure_failed")
   end
 
-  it "treats database lock timeouts as infrastructure even with a non-zero exit" do
-    result = classify({ "exit_code" => 1, "output" => "SQLite3::BusyException: database is locked" })
-    expect(result.outcome).to eq("infrastructure_failed")
+  it "keeps a non-zero exit a test failure even when its output names a resource error" do
+    [
+      "SQLite3::BusyException: database is locked",
+      "An error occurred while installing nokogiri",
+      "Cannot allocate memory",
+      "No space left on device"
+    ].each do |text|
+      result = classify({ "exit_code" => 1, "output" => text })
+      expect(result.outcome).to eq("test_failed"), text
+    end
   end
 
-  it "treats dependency-install failures as infrastructure" do
-    result = classify({ "exit_code" => 5, "output" => "An error occurred while installing nokogiri" })
+  it "still treats a worker_died or disk_full run outcome as infrastructure" do
+    %w[worker_died disk_full].each do |run_outcome|
+      result = classify({ "exit_code" => 1, "output" => "x" }, run_outcome: run_outcome)
+      expect(result.outcome).to eq("infrastructure_failed")
+    end
+  end
+
+  it "still reads a persisted infrastructure outcome from earlier rows" do
+    result = described_class.for_entry("outcome" => "infrastructure_failed", "outcome_reason" => "infrastructure_output")
     expect(result.outcome).to eq("infrastructure_failed")
   end
 
