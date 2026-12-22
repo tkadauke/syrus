@@ -333,7 +333,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
   end
 
   it "classifies Claude transient provider failures from result text" do
-    run.update!(state: "failed", agent_provider: "claude", agent_summary: "Claude is overloaded, please retry later.")
+    run.update!(state: "failed", agent_provider: "claude")
+    diagnostic("Steps::Base::StepFailed", "Claude is overloaded, please retry later.")
 
     expect(classification.classification).to eq("provider_transient")
     expect(classification.retryable).to eq(true)
@@ -427,7 +428,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
   end
 
   it "classifies Codex auth/config failures from final payload text" do
-    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed", agent_summary: "CODEX_API_KEY is invalid or not configured.")
+    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed")
+    diagnostic("StandardError", "CODEX_API_KEY is invalid or not configured.")
 
     expect(classification.classification).to eq("provider_auth_or_config")
   end
@@ -770,7 +772,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
 
     result = classification
 
-    expect(result.classification).to eq("validation_or_user_error")
+    # Pending-migration prose in grader output no longer decides the outcome.
+    expect(result.classification).not_to eq("validation_or_user_error")
     expect(result.retryable).to eq(false)
   end
 
@@ -1863,6 +1866,48 @@ RSpec.describe RunFailureClassifier, :ci_only do
                 inputs: { "run_state" => "failed", "step_kind" => "implement" })
 
       expect(classification.reason).to include("unclassified application error")
+    end
+  end
+
+  describe "agent-authored text never decides the outcome" do
+    before do
+      run.update!(
+        state: "failed", agent_provider: "claude", agent_outcome: nil,
+        agent_summary: "resolved the merge conflict; 403 Forbidden; can't be blank; nothing to commit",
+        agent_pr_title: "Fix merge conflict", agent_pr_body: "cannot be blank, permission denied"
+      )
+      diagnostic("Steps::Base::StepFailed", "agent exited 1")
+    end
+
+    %w[assistant_text tool_result tool_use].each do |kind|
+      it "ignores #{kind} log text" do
+        run.job_logs.create!(sequence: 900, kind: kind, chunk: <<~TEXT)
+          nothing to commit, working tree clean
+          resolved the merge conflict in x.rb
+          403 Forbidden
+          Permission denied @ rb_sysopen
+          Validation failed: Name can't be blank, must be present, pending migration
+        TEXT
+
+        result = classification
+        expect(result.classification).to eq("provider_transient")
+        expect(result.retryable).to eq(true)
+      end
+    end
+
+    it "still classifies from structured signals" do
+      run.update!(agent_outcome: "git_state_corrupt")
+      expect(classification.classification).to eq("git_state_corrupt")
+    end
+
+    it "classifies git's own empty-commit output from the diagnostic" do
+      run.run_diagnostic.update!(error_class: "GitRunner::GitError", error_message: "git commit failed: nothing to commit, working tree clean")
+      expect(classification.classification).to eq("empty_commit")
+    end
+
+    it "classifies a recorded RecordInvalid as a validation error" do
+      run.run_diagnostic.update!(error_class: "ActiveRecord::RecordInvalid", error_message: "Validation failed")
+      expect(classification.classification).to eq("validation_or_user_error")
     end
   end
 end
