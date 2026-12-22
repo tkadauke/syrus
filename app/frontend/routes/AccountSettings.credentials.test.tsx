@@ -272,7 +272,7 @@ describe("CredentialsRoute (provider cards)", () => {
     renderAgentSettings()
 
     const link = await screen.findByRole("link", { name: "Manage subscriptions" })
-    expect(link).toHaveAttribute("href", "/settings/credentials")
+    expect(link).toHaveAttribute("href", "/credentials")
     expect(screen.queryByTestId("provider-accounts-panel")).not.toBeInTheDocument()
   })
 
