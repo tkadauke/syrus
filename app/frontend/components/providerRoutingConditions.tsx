@@ -617,11 +617,14 @@ const repository: ConditionType = {
   }
 }
 
+/** Chat invocations have no workflow origin, so this condition is unavailable for chat-role rules. */
+export const WORKFLOW_ORIGIN_KEY = "workflow_trigger_kind"
+
 const CONDITION_TYPES: ConditionType[] = [workflowTrigger, usage, dayTime, jobMetadata, repository]
 
 /** Condition types offered at the given scope (repository is redundant inside a repository or job rule set). */
-function typesForScope(scope: ConditionScope) {
-  return CONDITION_TYPES.filter((type) => !type.hiddenAtScopes?.includes(scope))
+function typesForScope(scope: ConditionScope, workflowOrigin = true) {
+  return CONDITION_TYPES.filter((type) => !type.hiddenAtScopes?.includes(scope) && (workflowOrigin || type.key !== WORKFLOW_ORIGIN_KEY))
 }
 
 export function conditionTypes() {
@@ -633,8 +636,8 @@ export function conditionType(key: string) {
 }
 
 /** Registered conditions currently on the rule, in registry order. */
-export function activeConditionTypes(conditions: ProviderRoutingConditions, scope: ConditionScope = "user") {
-  return typesForScope(scope).filter((type) => type.key in conditions)
+export function activeConditionTypes(conditions: ProviderRoutingConditions, scope: ConditionScope = "user", workflowOrigin = true) {
+  return typesForScope(scope, workflowOrigin).filter((type) => type.key in conditions)
 }
 
 /** First validation error among the registered conditions present on the rule, or null. */
@@ -656,8 +659,8 @@ export function pruneEmptyConditions(conditions: ProviderRoutingConditions): Pro
   return next
 }
 
-export function availableConditionTypes(conditions: ProviderRoutingConditions, scope: ConditionScope = "user") {
-  return typesForScope(scope).filter((type) => !(type.key in conditions))
+export function availableConditionTypes(conditions: ProviderRoutingConditions, scope: ConditionScope = "user", workflowOrigin = true) {
+  return typesForScope(scope, workflowOrigin).filter((type) => !(type.key in conditions))
 }
 
 /** Unknown keys (budget is hidden entirely) that the UI cannot render; they are preserved on save. */
