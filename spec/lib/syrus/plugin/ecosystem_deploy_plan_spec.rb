@@ -1,4 +1,6 @@
 require "rails_helper"
+require "open3"
+require "tmpdir"
 
 RSpec.describe Syrus::Plugin::Ecosystem::DeployPlan do
   let(:command) { Syrus::Plugin::Ecosystem::DeployCommand.new(name: "build", run: "make\n") }
@@ -8,8 +10,20 @@ RSpec.describe Syrus::Plugin::Ecosystem::DeployPlan do
     script = described_class.new(commands: [ command, second ]).script
 
     expect(script.lines.first).to eq("set -euo pipefail\n")
-    expect(script).to include("echo \"[deploy] build\"\nmake\n", "echo \"[deploy] ship\"\nmake ship\n")
-    expect(script.index("[deploy] build")).to be < script.index("[deploy] ship")
+    expect(script).to include("printf '%s\\n' \\[deploy\\]\\ build\nmake\n", "printf '%s\\n' \\[deploy\\]\\ ship\nmake ship\n")
+    expect(script.index("build")).to be < script.index("ship")
+  end
+
+  it "treats command names as data, never as shell" do
+    evil = Syrus::Plugin::Ecosystem::DeployCommand.new(name: "x $(touch pwned) `touch pwned2`", run: "true")
+    script = described_class.new(commands: [ evil ]).script
+
+    Dir.mktmpdir do |dir|
+      out, status = Open3.capture2e("bash", "-c", script, chdir: dir)
+      expect(status).to be_success
+      expect(out).to include("[deploy] x $(touch pwned) `touch pwned2`")
+      expect(Dir.children(dir)).to be_empty
+    end
   end
 
   it "normalizes credentials to handle and delivery, defaulting delivery to env" do
