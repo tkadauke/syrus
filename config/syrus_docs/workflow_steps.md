@@ -476,6 +476,23 @@ the Job body, and waits for an operator to Accept or Reject it on the Job page
 before anything starts. It requires explicit `planned_execution.capabilities`
 using the same placement rule as chat proposals.
 
+Workflow `propose_job` also accepts `depends_on_job_ids` and typed
+`dependency_requirements` (`job_id`, `satisfaction_mode`,
+`required_deployment_stage_name`) naming Jobs that already exist and are visible
+to the proposing user. Bare IDs use the ordinary `success` mode, never `landed`.
+The Job and its dependency edges are created in one transaction and validated
+like chat proposals (unknown/inaccessible targets, self-dependency, cycles,
+satisfaction mode and deployment stage); the result lists the recorded
+dependencies. After the operator accepts the proposal it waits while its
+dependencies are unsatisfied and starts once they are. It is still created now
+and operator-gated, not a delayed continuation of the current Job.
+
+Workflow questions (`ask_user_question`) resume the same Run as soon as they are
+answered. Workers are told to offer only options the Run can carry out
+immediately, and never "wait until prerequisites land, then re-run": nothing
+schedules a later retry. Options that need the operator to retry, hold or change
+Job state later must say so as an operator action.
+
 The same tool is available on `implement`, `respond` and `analyze_and_fix`
 steps, for work an agent finds that is outside the Job it is working on. It is
 not a way to defer part of the current Job: the adversarial review prompt lists
