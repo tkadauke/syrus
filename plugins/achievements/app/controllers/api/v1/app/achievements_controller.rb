@@ -69,6 +69,12 @@ module Api
 
         def reveals = @reveals ||= Achievements::Reveals.new(Current.user)
 
+        # A historical unlock has nothing to acknowledge until this user asks
+        # for a replay, so it never shows as "new".
+        def silent?(unlock)
+          unlock.historical? && !reveals.replayed_unlock_ids.include?(unlock.id)
+        end
+
         # Hidden definitions that are still locked carry only their scope.
         def locked_json(definition)
           return { hidden: true, scope: definition.scope } if definition.hidden?
@@ -89,7 +95,9 @@ module Api
             visibility: definition.visibility,
             presentation: definition.presentation,
             unlocked_at: unlock.unlocked_at.iso8601,
-            acknowledged: acknowledged_at.present?,
+            award_source: unlock.award_source,
+            materialized_at: unlock.materialized_at&.iso8601,
+            acknowledged: acknowledged_at.present? || silent?(unlock),
             acknowledged_at: acknowledged_at&.iso8601,
             evidence_link: evidence_link
           }

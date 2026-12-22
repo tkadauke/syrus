@@ -23,11 +23,16 @@ module Achievements
     end
 
     # Unlocks the user has not yet acknowledged, oldest first, limited to
-    # definitions that still exist.
+    # definitions that still exist. Historical unlocks are silent: they are
+    # pending only for a user who explicitly replayed them.
     def pending
       acknowledged = Acknowledgment.where(user_id: @user.id).select(:unlock_id)
-      known(visible_unlocks.where.not(id: acknowledged))
+      replayed = Replay.where(user_id: @user.id).select(:unlock_id)
+      unacknowledged = visible_unlocks.where.not(id: acknowledged)
+      known(unacknowledged.live.or(unacknowledged.historical.where(id: replayed)))
     end
+
+    def replayed_unlock_ids = @replayed_unlock_ids ||= Replay.where(user_id: @user.id).pluck(:unlock_id).to_set
 
     def listing
       listing_for(visible_unlocks)
@@ -91,17 +96,25 @@ module Achievements
     def acknowledge!(unlock_id)
       unlock = find!(unlock_id)
       unlock.acknowledge!(@user.id)
+      Replay.where(unlock_id: unlock.id, user_id: @user.id).delete_all
+      @replayed_unlock_ids = nil
       unlock
     end
 
-    # Make one reveal pending again for this user only.
+    # Make one reveal pending again for this user only. For a historical
+    # unlock, which has no acknowledgments to clear, this is the single place a
+    # reveal is ever created, and only for the requester.
     def replay!(unlock_id)
       unlock = find!(unlock_id)
       Acknowledgment.where(unlock_id: unlock.id, user_id: @user.id).delete_all
+      unlock.replays.create_or_find_by!(user_id: @user.id) if unlock.historical?
+      @replayed_unlock_ids = nil
       unlock
     end
 
     def reset_own!
+      @replayed_unlock_ids = nil
+      Replay.where(user_id: @user.id).delete_all
       Acknowledgment.where(user_id: @user.id).delete_all
     end
 
@@ -110,6 +123,7 @@ module Achievements
     def self.reset_all!(confirmation:)
       raise ArgumentError, "confirmation required" unless confirmation == CONFIRM_RESET_ALL
 
+      Replay.delete_all
       Acknowledgment.delete_all
     end
 
