@@ -7,6 +7,7 @@
   "card": { "weekly_spend": "${{amount}} this week" },
   "coming_later": "Coming later",
   "archive": {
+    "danger_zone": "Danger zone",
     "title": "Archive coworker",
     "summary": "Take this coworker offline while preserving their identity, chats, workspace, configuration, and history.",
     "action": "Archive coworker",
