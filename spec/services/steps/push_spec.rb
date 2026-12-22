@@ -99,7 +99,7 @@ RSpec.describe Steps::Push do
     push_error = GitRunner::GitError.new(
       [ "push", push_url, "HEAD:refs/heads/syrus/issue-42" ],
       1,
-      "! [rejected] HEAD -> syrus/issue-42 (fetch first)"
+      "! [rejected] HEAD -> syrus/issue-42 (fetch first)", kind: :push_rejected
     )
 
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -152,12 +152,12 @@ RSpec.describe Steps::Push do
     push_error = GitRunner::GitError.new(
       [ "push", push_url, "HEAD:refs/heads/syrus/issue-42" ],
       1,
-      "! [rejected] HEAD -> syrus/issue-42 (fetch first)"
+      "! [rejected] HEAD -> syrus/issue-42 (fetch first)", kind: :push_rejected
     )
     rebase_error = GitRunner::GitError.new(
       [ "rebase", "refs/remotes/origin/syrus/issue-42" ],
       1,
-      "CONFLICT (content): Merge conflict"
+      "CONFLICT (content): Merge conflict", kind: :conflict
     )
 
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -249,7 +249,7 @@ RSpec.describe Steps::Push do
     push_error = GitRunner::GitError.new(
       [ "push", push_url, "HEAD:refs/heads/dependabot/bundler/rack-3.1.1" ],
       1,
-      "! [rejected] HEAD -> dependabot/bundler/rack-3.1.1 (non-fast-forward)"
+      "! [rejected] HEAD -> dependabot/bundler/rack-3.1.1 (non-fast-forward)", kind: :push_rejected
     )
 
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -289,7 +289,7 @@ RSpec.describe Steps::Push do
     git = instance_double(GitRunner)
     client = instance_double(GithubClient, access_token: "token")
     push_url = "https://push.example/repo.git"
-    push_error = GitRunner::GitError.new([ "push" ], 1, "! [rejected] HEAD -> syrus/issue-42 (non-fast-forward)")
+    push_error = GitRunner::GitError.new([ "push" ], 1, "! [rejected] HEAD -> syrus/issue-42 (non-fast-forward)", kind: :push_rejected)
 
     allow(handler).to receive(:workspace).and_return(workspace)
     allow(handler).to receive(:streaming_git).and_return(git)

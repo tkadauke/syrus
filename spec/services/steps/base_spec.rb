@@ -21,8 +21,8 @@ RSpec.describe Steps::Base, :ci_only do
   let(:handler) { handler_class.new(run) }
 
   describe "#push_rejected?" do
-    def git_error(output)
-      GitRunner::GitError.new([ "push" ], 1, output)
+    def git_error(output, kind: nil)
+      GitRunner::GitError.new([ "push" ], 1, output, kind: kind)
     end
 
     # Each reason token in isolation, exactly as git renders it — in
@@ -31,7 +31,7 @@ RSpec.describe Steps::Base, :ci_only do
     # re-raised as a raw GitError instead of the intended StepFailed.
     [ "non-fast-forward", "fetch first", "stale info", "needs force" ].each do |reason|
       it "classifies a #{reason.inspect} rejection" do
-        expect(handler.send(:push_rejected?, git_error("! [rejected]        HEAD -> branch (#{reason})"))).to be(true)
+        expect(handler.send(:push_rejected?, git_error("! [rejected]        HEAD -> branch (#{reason})", kind: :push_rejected))).to be(true)
       end
     end
 
@@ -63,7 +63,14 @@ RSpec.describe Steps::Base, :ci_only do
         error: failed to push some refs to 'github.com:owner/repo.git'
       OUTPUT
 
-      expect(handler.send(:push_rejected?, git_error(message))).to be(true)
+      expect(handler.send(:push_rejected?, git_error(message, kind: :push_rejected))).to be(true)
+    end
+
+    # Regression: text that used to match no longer decides. A server hook
+    # echoing git's reason token is not evidence that the remote moved.
+    it "does not classify output that merely says (non-fast-forward) when no structured signal says so" do
+      expect(handler.send(:push_rejected?, git_error("remote: hook says (non-fast-forward)"))).to be(false)
+      expect(handler.send(:push_rejected?, git_error("remote: hook says (fetch first)", kind: :transport_transient))).to be(false)
     end
   end
 
