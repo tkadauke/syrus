@@ -3,6 +3,8 @@
   "title": "Coworkers",
   "loading": "Loading coworkers…",
   "error": "Coworkers could not be loaded.",
+  "start_chat": "Start a chat",
+  "start_chat_error": "Could not start a chat.",
   "built_in": "Built-in · engineer",
   "card": { "weekly_spend": "${{amount}} this week" },
   "coming_later": "Coming later",
@@ -460,9 +462,7 @@
     "choose_chat": "Choose a chat",
     "on_roster": "added",
     "main_chat": "Main chat",
-    "account_default": "Account default",
-    "engineer_capabilities": "Fixed engineer capabilities",
-    "existing_link": "Open this feature from its existing Syrus page."
+    "account_default": "Account default"
   },
   "edit": { "title": "Edit coworker", "save": "Save changes", "saving": "Saving…" }
 }

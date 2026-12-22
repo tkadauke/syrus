@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { FormEvent, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react"
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom"
 import { Avatar } from "@app/components/Avatar"
 import { AvatarPicker } from "@app/components/AvatarPicker"
 import { ColorPicker } from "@app/components/ColorPicker"
@@ -56,8 +56,12 @@ import {
   type CoworkerConversation,
   type CoworkerSchedule,
   type CoworkerWorkspacePayload,
+  type BuiltInCoworkerSummary,
   type CoworkerSummary
 } from "../api/coworkers"
+import { createEmptyChat } from "@app/api/chats"
+import { updateRecentChatCache } from "@app/lib/chatCache"
+import { firstUnstartedChatInRecentCaches } from "@app/lib/unstartedChat"
 
 const ENVIRONMENT_ACTION_REASON_MAX_LENGTH = 500
 
@@ -66,6 +70,7 @@ export default function CoworkersRoute() {
   const location = useLocation()
   if (location.pathname.endsWith("/new")) return <NewCoworker />
   if (id && location.pathname.endsWith("/edit")) return <EditCoworker id={id} />
+  if (id === "syrus") return <Navigate replace to={withRoutePrefix("/coworkers", location.pathname.startsWith("/app-shell") ? "/app-shell" : "")} />
   if (id) return <CoworkerPage id={id} />
   return <CoworkerList />
 }
@@ -133,7 +138,7 @@ function CoworkerList() {
             ))}
           </div>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {view === "current" ? <CoworkerCard coworker={query.data.syrus} prefix={prefix} /> : null}
+            {view === "current" ? <BuiltInSyrusCard coworker={query.data.syrus} prefix={prefix} /> : null}
             {visibleCoworkers.map((coworker) => (
               <CoworkerCard coworker={coworker} prefix={prefix} key={coworker.id} />
             ))}
@@ -161,6 +166,41 @@ function CoworkerCard({ coworker, prefix }: { coworker: CoworkerSummary; prefix:
         </div>
       </div>
     </Link>
+  )
+}
+
+function BuiltInSyrusCard({ coworker, prefix }: { coworker: BuiltInCoworkerSummary; prefix: string }) {
+  const { t } = useT("coworkers")
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const startChat = useMutation({
+    mutationFn: async () => {
+      const unstarted = firstUnstartedChatInRecentCaches(queryClient)
+      if (unstarted) return unstarted.chat_path
+      const created = await createEmptyChat()
+      updateRecentChatCache(queryClient, created.chat, { prepend: true })
+      return created.redirect_to
+    },
+    onSuccess: (path) => navigate(withRoutePrefix(path, prefix))
+  })
+  return (
+    <div className="rounded border border-border bg-surface p-4" style={{ borderLeftWidth: 4 }} data-testid="built-in-syrus-card">
+      <div className="flex gap-3">
+        <Avatar avatarUrl={coworker.avatar_url} avatarKey={coworker.avatar_key} accentHex={coworker.accent_hex} name={coworker.name} />
+        <div>
+          <div className="font-semibold text-text-primary">{coworker.name}</div>
+          <div className="text-sm text-text-secondary">@{coworker.handle}</div>
+          <div className="mt-2 text-sm text-text-secondary">{coworker.role_summary}</div>
+          <span className="mt-2 inline-block rounded bg-surface-subtle px-2 py-0.5 text-xs">{t("built_in")}</span>
+        </div>
+      </div>
+      <div className="mt-3">
+        <button className={buttonClasses("secondary", "sm")} disabled={startChat.isPending} onClick={() => startChat.mutate()} type="button">
+          {t("start_chat")}
+        </button>
+        {startChat.isError ? <span className="ml-2 text-sm text-danger">{t("start_chat_error")}</span> : null}
+      </div>
+    </div>
   )
 }
 
@@ -468,7 +508,7 @@ function CoworkerPage({ id }: { id: string }) {
   const queryClient = useQueryClient()
   const requestedTab = new URLSearchParams(location.search).get("tab")
   const legacyTab = requestedTab === "profile" || requestedTab === "memory" ? "workspace" : requestedTab
-  const [tab, setTab] = useState(id === "syrus" ? "chats" : legacyTab || "chat")
+  const [tab, setTab] = useState(legacyTab || "chat")
   useEffect(() => {
     if (requestedTab !== "profile" && requestedTab !== "memory") return
     const params = new URLSearchParams(location.search)
@@ -477,12 +517,12 @@ function CoworkerPage({ id }: { id: string }) {
     if (requestedTab === "memory") params.set("path_prefix", "memory")
     navigate({ search: `?${params}` }, { replace: true })
   }, [location.search, navigate, requestedTab])
-  const query = useQuery({ queryKey: ["coworkers", id], queryFn: () => fetchCoworker(id), enabled: id !== "syrus" })
+  const query = useQuery({ queryKey: ["coworkers", id], queryFn: () => fetchCoworker(id), })
   const detailTab = ({ chat: "chats", capabilities: "capabilities", schedule: "schedules" } as const)[tab as "chat" | "capabilities" | "schedule"]
   const tabQuery = useQuery({
     queryKey: ["coworkers", id, detailTab],
     queryFn: () => fetchCoworkerTab(id, detailTab!),
-    enabled: id !== "syrus" && Boolean(detailTab)
+    enabled: Boolean(detailTab)
   })
   const sideChat = useMutation({
     mutationFn: () => createSideChat(Number(id)),
@@ -495,7 +535,6 @@ function CoworkerPage({ id }: { id: string }) {
       navigate(withRoutePrefix(data.chat_path, prefix))
     }
   })
-  if (id === "syrus") return <SyrusPage tab={tab} setTab={setTab} />
   if (query.isPending) return <PanelMessage>{t("loading")}</PanelMessage>
   if (!query.data) return <PanelMessage>{t("error")}</PanelMessage>
   if (detailTab && tabQuery.isPending) return <PanelMessage>{t("loading")}</PanelMessage>
@@ -2449,37 +2488,5 @@ function Tabs({ active, setActive, labels }: { active: string; setActive: (value
         </button>
       ))}
     </div>
-  )
-}
-function SyrusPage({ tab, setTab }: { tab: string; setTab: (value: string) => void }) {
-  const { t } = useT("coworkers")
-  const prefix = usePrefix()
-  return (
-    <Page.Root gutter="responsive" size="wide">
-      <Page.Header>
-        <PageHeading>Syrus</PageHeading>
-        <p className="text-text-secondary">{t("built_in")}</p>
-      </Page.Header>
-      <Tabs active={tab} setActive={setTab} labels={["chats", "profile", "capabilities", "schedule", "memory"]} />
-      {tab === "profile" ? (
-        <PanelMessage>{t("detail.account_default")}</PanelMessage>
-      ) : tab === "capabilities" ? (
-        <PanelMessage>{t("detail.engineer_capabilities")}</PanelMessage>
-      ) : tab === "chats" ? (
-        <Link className="text-brand underline" to={`${prefix}/chats/search`}>
-          {t("tabs.chats")}
-        </Link>
-      ) : tab === "schedule" ? (
-        <Link className="text-brand underline" to={`${prefix}/scheduled_tasks`}>
-          {t("tabs.schedule")}
-        </Link>
-      ) : tab === "memory" ? (
-        <Link className="text-brand underline" to={`${prefix}/memories`}>
-          {t("tabs.memory")}
-        </Link>
-      ) : (
-        <PanelMessage>{t("detail.existing_link")}</PanelMessage>
-      )}
-    </Page.Root>
   )
 }

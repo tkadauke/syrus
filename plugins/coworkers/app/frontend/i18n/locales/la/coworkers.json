@@ -3,6 +3,8 @@
   "title": "Collegae",
   "loading": "Collegae onerantur…",
   "error": "Collegae onerari non potuerunt.",
+  "start_chat": "Colloquium incipe",
+  "start_chat_error": "Colloquium incipi non potuit.",
   "built_in": "Inclusus · machinator",
   "card": { "weekly_spend": "${{amount}} hac hebdomade" },
   "coming_later": "Postea veniet",
@@ -466,9 +468,7 @@
     "choose_chat": "Colloquium elige",
     "on_roster": "additus",
     "main_chat": "Colloquium principale",
-    "account_default": "Praedefinitum rationis",
-    "engineer_capabilities": "Facultates machinatoriae fixae",
-    "existing_link": "Hanc facultatem ex pagina Syrus iam exstante aperi."
+    "account_default": "Praedefinitum rationis"
   },
   "edit": { "title": "Collegam emenda", "save": "Mutationes serva", "saving": "Servatur…" }
 }
