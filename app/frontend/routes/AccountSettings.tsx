@@ -175,7 +175,7 @@ function CredentialsView({
             <AgyCredentialCard onNotice={onNotice} payload={payload} />
           </>
         ) : null}
-        <ProviderAccountsPanel onNotice={onNotice} payload={payload} />
+        {onboarding ? null : <ProviderAccountsPanel onNotice={onNotice} payload={payload} />}
         <ProviderRoutingRulesEditor
           basePath="/api/v1/app/credentials/provider_routing_rules"
           description={t("provider_routing.account_description")}
