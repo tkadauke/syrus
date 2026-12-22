@@ -116,10 +116,26 @@ describe("renderChatMessages tool grouping", () => {
   })
 
   describe("dismissed event turn with progress commentary", () => {
-    const trigger = { type: "message", id: 1, role: "system", content: { text: "Merged" }, text: "Merged", bookmarkable: false, scoped_event_turn: dismissedEvent } as ChatMessageItem
+    const trigger = {
+      type: "message",
+      id: 1,
+      role: "system",
+      content: { text: "Merged" },
+      text: "Merged",
+      bookmarkable: false,
+      scoped_event_turn: dismissedEvent
+    } as ChatMessageItem
     const baseTurn = (): ChatMessageItem[] => [
       trigger,
-      { type: "message", id: 2, role: "assistant", content: { text: "I'm verifying this merge notification" }, text: "I'm verifying this merge notification", bookmarkable: false, scoped_event_turn: dismissedEvent },
+      {
+        type: "message",
+        id: 2,
+        role: "assistant",
+        content: { text: "I'm verifying this merge notification" },
+        text: "I'm verifying this merge notification",
+        bookmarkable: false,
+        scoped_event_turn: dismissedEvent
+      },
       toolUse(3, { toolUseId: "tu_read", toolName: "read_job", scoped_event_turn: dismissedEvent }),
       toolResult(4, { toolUseId: "tu_read", content: "merged", scoped_event_turn: dismissedEvent }),
       toolUse(5, { toolUseId: "tu_dismiss", toolName: "dismiss_chat_event", scoped_event_turn: dismissedEvent }),
@@ -147,10 +163,40 @@ describe("renderChatMessages tool grouping", () => {
 
     it.each([
       ["active question", toolUse(7, { toolUseId: "q", toolName: "ask_user_question", scoped_event_turn: dismissedEvent })],
-      ["pending confirmation", toolUse(7, { toolUseId: "p", toolName: "reopen_job", scoped_event_turn: dismissedEvent, pending_action: { id: 9 } as ChatMessageItem["pending_action"] })],
+      [
+        "pending confirmation",
+        toolUse(7, {
+          toolUseId: "p",
+          toolName: "reopen_job",
+          scoped_event_turn: dismissedEvent,
+          pending_action: { id: 9 } as ChatMessageItem["pending_action"]
+        })
+      ],
       ["tool error", toolResult(7, { toolUseId: "e", isError: true, scoped_event_turn: dismissedEvent })],
-      ["warning system message", { type: "message", id: 7, role: "system", content: { text: "w", system_tone: "warning" }, text: "w", bookmarkable: false, scoped_event_turn: dismissedEvent } as ChatMessageItem],
-      ["error system message", { type: "message", id: 7, role: "system", content: { text: "e", system_tone: "error" }, text: "e", bookmarkable: false, scoped_event_turn: dismissedEvent } as ChatMessageItem],
+      [
+        "warning system message",
+        {
+          type: "message",
+          id: 7,
+          role: "system",
+          content: { text: "w", system_tone: "warning" },
+          text: "w",
+          bookmarkable: false,
+          scoped_event_turn: dismissedEvent
+        } as ChatMessageItem
+      ],
+      [
+        "error system message",
+        {
+          type: "message",
+          id: 7,
+          role: "system",
+          content: { text: "e", system_tone: "error" },
+          text: "e",
+          bookmarkable: false,
+          scoped_event_turn: dismissedEvent
+        } as ChatMessageItem
+      ],
       ["needs_attention", toolResult(7, { toolUseId: "n", content: { needs_attention: true }, scoped_event_turn: dismissedEvent })],
       ["requires_attention", toolResult(7, { toolUseId: "r", content: { requires_attention: true }, scoped_event_turn: dismissedEvent })],
       ["operator_action_required", toolResult(7, { toolUseId: "o", content: { operator_action_required: true }, scoped_event_turn: dismissedEvent })]
@@ -161,7 +207,9 @@ describe("renderChatMessages tool grouping", () => {
 
     it("stays expanded when the event has an active operator question", () => {
       const messages = baseTurn()
-      expect(collapseDismissedScopedEventTurns(messages, renderChatMessages(messages), new Set([dismissedEvent.id])).some((i) => i.type === "scoped_event_audit")).toBe(false)
+      expect(
+        collapseDismissedScopedEventTurns(messages, renderChatMessages(messages), new Set([dismissedEvent.id])).some((i) => i.type === "scoped_event_audit")
+      ).toBe(false)
     })
   })
 
