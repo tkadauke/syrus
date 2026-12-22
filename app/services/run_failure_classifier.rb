@@ -180,6 +180,8 @@ class RunFailureClassifier
       result("branch_diverged", 0.95, false, "The PR branch changed before Syrus could push this workflow.")
     when empty_commit?
       result("empty_commit", 0.85, false, "A git commit or amend was rejected because it would be empty (not a corrupt workspace).")
+    when git_auth_denied?
+      result("provider_auth_or_config", 0.80, false, "The provider authentication or configuration was invalid.")
     when git_state_corrupt?
       result("git_state_corrupt", 0.85, false, "The workspace git state was corrupt or unsafe.")
     when max_turns?
@@ -654,7 +656,15 @@ class RunFailureClassifier
   # only Syrus's own recorded exception, never agent or tool log text.
   def auth_or_config?
     diagnostic&.error_class.to_s.match?(/AgentProviders::ConfigurationError/) ||
-      (git_error_diagnostic? && FailureProblems::Git.auth_denied_output?(diagnostic.error_message))
+      git_auth_denied? ||
+      diagnostic_text.match?(/\b(?:o?auth(?:entication|orization)?)[\s_-]*(?:failed|failure|error|required|denied|rejected|invalid|expired)|token.{0,20}(?:invalid|expired|revoked|missing|not[\s_-]*found)|(?:invalid|expired|revoked|missing|no)[\s_-]*(?:access[\s_-]*)?token|api key|unauthorized|forbidden|permission denied|not configured|misconfigur|invalid configuration|missing.+credential|invalid.+credential|mcp.+(?:failed|error).+initialize|connection closed: initialize/i)
+  end
+
+  # A GitError whose own output is git's authentication refusal. Checked before
+  # the coarse GitError => git_state_corrupt rule so a refused credential is not
+  # reported as a corrupt workspace.
+  def git_auth_denied?
+    git_error_diagnostic? && FailureProblems::Git.auth_denied_output?(diagnostic.error_message)
   end
 
   def argument_list_too_long?
