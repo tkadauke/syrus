@@ -110,26 +110,15 @@ module LandingFailureCode
 
   def values = BY_CODE.keys.freeze
 
+  # A declared Problem decides the landing outcome on its own: retryable ones
+  # defer (TRANSIENT_BLOCKER) and every other one is the change's fault
+  # (ATTRIBUTABLE_FAILURE) unless it is named above or aliased. The reason text
+  # is never consulted, so a grader failure whose output mentions a rate limit
+  # still fails the landing.
   def from_problem(problem)
     return unless problem
 
     resolve(PROBLEM_CODE_ALIASES.fetch(problem.code, problem.code)) ||
-      (resolve(TRANSIENT_BLOCKER) if problem.retryable?)
-  end
-
-  # Compatibility for rows written before landing failures had structured
-  # codes. Current handlers persist a code before control-flow decisions, and
-  # new callers should pass/read that code instead of depending on prose.
-  def legacy_from_reason(reason)
-    text = reason.to_s
-    return resolve(NO_CAPABLE_WORKER) if text.start_with?(NO_CAPABLE_WORKER)
-    return resolve(MERGE_TRAIN_REBUILD_REQUIRED) if LandingFailureHandler.merge_train_rebuild_required?(text)
-    return resolve(LANDING_START_BLOCKED) if LandingQueueReentry.legacy_landing_start_blocker_reason?(text)
-    return resolve(INFRASTRUCTURE_BLOCKER) if LandingFailureHandler.infrastructure_blocker?(text)
-    return resolve(REBASE_CAP_REACHED) if text.match?(/rebase cap reached/i)
-    return resolve(TRANSIENT_BLOCKER) if LandingFailureHandler.transient_blocker?(text)
-    return resolve(TRANSIENT_BLOCKER) if text.start_with?(MergeTrain::STALE_RUNTIME_FAILURE_REASON)
-
-    nil
+      resolve(problem.retryable? ? TRANSIENT_BLOCKER : ATTRIBUTABLE_FAILURE)
   end
 end
