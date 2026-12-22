@@ -139,8 +139,6 @@ class RunFailureClassifier
       result("muse_rules_context_too_large", 1.0, false, "Muse refused to start because the workspace rules file exceeds its startup context limit.")
     when stdin_race_failed?
       result("stdin_race_failed", 0.90, true, "The agent process started before its stdin prompt was delivered; retrying should rerun the invocation with the same prompt.")
-    when test_checkout_contention?
-      result("database_lock", 0.85, true, "The run failed because another test run was already active in the same checkout; retry when the checkout is free.")
     when mcp_invocation_ended?
       result("run_invocation_ended", 0.95, false, "The agent's MCP calls were rejected because its Run had already ended; that earlier outcome, not credentials, is what stopped the run.")
     when provider_auth_expired?
@@ -383,11 +381,6 @@ class RunFailureClassifier
 
   def stdin_race_failed?
     text_match?(/no stdin data received|Input must be provided either through stdin|No deferred tool marker found in the resumed session/i)
-  end
-
-  def test_checkout_contention?
-    %w[grader preflight_grader].include?(run.step&.kind.to_s) &&
-      text_match?(/Another bin\/rspec-fast run is already active in this checkout/i)
   end
 
   # Syrus's own MCP server refusing a call because the Run it was issued for
@@ -643,7 +636,7 @@ class RunFailureClassifier
 
   def git_state_corrupt?
     run.agent_outcome == "git_state_corrupt" ||
-      diagnostic&.error_class.to_s.match?(/GitRunner::GitError|AgentBrokeGitState/)
+      diagnostic&.error_class.to_s.match?(/AgentBrokeGitState/)
   end
 
   def max_turns?
@@ -657,7 +650,13 @@ class RunFailureClassifier
   def auth_or_config?
     diagnostic&.error_class.to_s.match?(/AgentProviders::ConfigurationError/) ||
       git_auth_denied? ||
-      diagnostic_text.match?(/\b(?:o?auth(?:entication|orization)?)[\s_-]*(?:failed|failure|error|required|denied|rejected|invalid|expired)|token.{0,20}(?:invalid|expired|revoked|missing|not[\s_-]*found)|(?:invalid|expired|revoked|missing|no)[\s_-]*(?:access[\s_-]*)?token|api key|unauthorized|forbidden|permission denied|not configured|misconfigur|invalid configuration|missing.+credential|invalid.+credential|mcp.+(?:failed|error).+initialize|connection closed: initialize/i)
+      (!agent_authored_diagnostic? && diagnostic_text.match?(/\b(?:o?auth(?:entication|orization)?)[\s_-]*(?:failed|failure|error|required|denied|rejected|invalid|expired)|token.{0,20}(?:invalid|expired|revoked|missing|not[\s_-]*found)|(?:invalid|expired|revoked|missing|no)[\s_-]*(?:access[\s_-]*)?token|api key|unauthorized|forbidden|permission denied|not configured|misconfigur|invalid configuration|missing.+credential|invalid.+credential|mcp.+(?:failed|error).+initialize|connection closed: initialize/i))
+  end
+
+  # CannotProceed carries the agent's own stated reason as its message, so it
+  # is agent prose even though it arrives as a Syrus exception.
+  def agent_authored_diagnostic?
+    diagnostic&.error_class.to_s.match?(/CannotProceed/)
   end
 
   # A GitError whose own output is git's authentication refusal. Checked before
@@ -847,8 +846,8 @@ class RunFailureClassifier
     @diagnostic ||= run.run_diagnostic
   end
 
-  # The text provider_transient? reads: the searchable text minus Syrus's own
-  # system log lines and Ruby backtrace frames. A deterministic `mysql2` build
+  # The text provider_transient? reads: the outcome and Syrus's own recorded
+  # exception, minus Ruby backtrace frames (no log lines at all). A deterministic `mysql2` build
   # failure in prepare was classified transient, and retried a dozen times
   # an hour, because the log held "Bundler::Settings#temporary" (a backtrace
   # frame) and Syrus's own "deferred landing after a transient failure" --
