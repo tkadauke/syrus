@@ -1,7 +1,4 @@
 class GithubAuthenticatedGit
-  AUTHENTICATED_GIT_FAILURE_PATTERN =
-    /Invalid username or token|Authentication failed|could not read Username|terminal prompts disabled|repository not found/i.freeze
-
   def self.run(repository:, user:, git:, operation_type:, log: nil)
     new(repository: repository, user: user, git: git, operation_type: operation_type, log: log).run { |url| yield(url) }
   end
@@ -94,7 +91,6 @@ class GithubAuthenticatedGit
   end
 
   def git_auth_failure?(error)
-    text = "#{error.message}\n#{error.output}"
-    text.match?(AUTHENTICATED_GIT_FAILURE_PATTERN)
+    error.kind == :auth_denied
   end
 end

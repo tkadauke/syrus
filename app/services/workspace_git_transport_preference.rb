@@ -40,7 +40,7 @@ module WorkspaceGitTransportPreference
       rescue GitRunner::GitError => error
         # Object transfer completed; the workspace owns a bounded local
         # checkout recovery and must retain this destination for diagnostics.
-        raise if error.output.to_s.match?(/clone succeeded, but checkout failed/i)
+        raise if error.clone_checkout_failed?
       rescue RepositoryContent::Error
         nil
       end
@@ -95,10 +95,10 @@ module WorkspaceGitTransportPreference
       # A clone whose transfer completed is handled by the workspace using
       # its on-disk object database. A second remote clone would discard the
       # most useful diagnostic state and bypass that recovery's strict budget.
-      raise if e.output.to_s.match?(/clone succeeded, but checkout failed/i)
+      raise if e.clone_checkout_failed?
 
       delay = HOSTING_PLATFORM_CLONE_RETRY_DELAYS[attempt]
-      raise unless delay && GitTransportErrors.transient?(e.message)
+      raise unless delay && e.transient?
 
       attempt += 1
       Rails.logger.warn("[WorkspaceGitTransportPreference] transient clone failure, retrying (#{attempt}/#{HOSTING_PLATFORM_CLONE_RETRY_DELAYS.size}) over HTTP/1.1: #{e.message.lines.last.to_s.strip}")

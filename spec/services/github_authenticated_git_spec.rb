@@ -41,7 +41,8 @@ RSpec.describe GithubAuthenticatedGit do
     auth_error = GitRunner::GitError.new(
       [ "fetch", expired_url, "refs/heads/main" ],
       128,
-      "remote: Invalid username or token.\nfatal: Authentication failed"
+      "remote: Invalid username or token.\nfatal: Authentication failed",
+      kind: :auth_denied
     )
     stub_installation_token(token: "ghs_fresh")
     allow(git).to receive(:run).with("fetch", expired_url, "refs/heads/main").and_raise(auth_error)
@@ -62,8 +63,8 @@ RSpec.describe GithubAuthenticatedGit do
     expired_url = "https://x-access-token:ghs_expired@github.com/acme/widgets.git"
     fresh_url = "https://x-access-token:ghs_fresh@github.com/acme/widgets.git"
     pat_url = "https://x-access-token:ghp_pat@github.com/acme/widgets.git"
-    expired_error = GitRunner::GitError.new([ "push", expired_url ], 128, "fatal: Authentication failed")
-    fresh_error = GitRunner::GitError.new([ "push", fresh_url ], 128, "remote: Invalid username or token.")
+    expired_error = GitRunner::GitError.new([ "push", expired_url ], 128, "fatal: Authentication failed", kind: :auth_denied)
+    fresh_error = GitRunner::GitError.new([ "push", fresh_url ], 128, "remote: Invalid username or token.", kind: :auth_denied)
     stub_installation_token(token: "ghs_fresh")
     allow(git).to receive(:run).with("push", expired_url).and_raise(expired_error)
     allow(git).to receive(:run).with("push", fresh_url).and_raise(fresh_error)
@@ -96,8 +97,8 @@ RSpec.describe GithubAuthenticatedGit do
     Thread.current[:syrus_current_run] = run
     expired_url = "https://x-access-token:ghs_expired@github.com/acme/widgets.git"
     fresh_url = "https://x-access-token:ghs_fresh@github.com/acme/widgets.git"
-    expired_error = GitRunner::GitError.new([ "push", expired_url ], 128, "fatal: Authentication failed")
-    fresh_error = GitRunner::GitError.new([ "push", fresh_url ], 128, "remote: Invalid username or token.")
+    expired_error = GitRunner::GitError.new([ "push", expired_url ], 128, "fatal: Authentication failed", kind: :auth_denied)
+    fresh_error = GitRunner::GitError.new([ "push", fresh_url ], 128, "remote: Invalid username or token.", kind: :auth_denied)
     stub_installation_token(token: "ghs_fresh")
     allow(git).to receive(:run).with("push", expired_url).and_raise(expired_error)
     allow(git).to receive(:run).with("push", fresh_url).and_raise(fresh_error)
@@ -111,5 +112,25 @@ RSpec.describe GithubAuthenticatedGit do
     expect(run.job.reload.credential_mode).to eq("app")
   ensure
     Thread.current[:syrus_current_run] = nil
+  end
+
+  # The words "Authentication failed" in output are not a signal: only the
+  # structured kind (the endpoint refused the same credential) triggers a
+  # token refresh and PAT fallback.
+  it "does not refresh or fall back for a failure whose output merely mentions authentication" do
+    expired_url = "https://x-access-token:ghs_expired@github.com/acme/widgets.git"
+    hook_error = GitRunner::GitError.new(
+      [ "push", expired_url ], 1,
+      "remote: Authentication failed for deploy hook\nremote: Repository not found in manifest"
+    )
+    allow(git).to receive(:run).with("push", expired_url).and_raise(hook_error)
+
+    expect {
+      described_class.run(repository: repository, user: user, git: git, operation_type: "git_push") do |url|
+        git.run("push", url)
+      end
+    }.to raise_error(hook_error)
+
+    expect(GithubAuthFallbackDiagnostic.count).to eq(0)
   end
 end
