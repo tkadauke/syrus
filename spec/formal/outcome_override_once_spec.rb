@@ -3,6 +3,15 @@ require "rails_helper"
 RSpec.describe "outcome-override single-use interleaving", :ci_only do
   self.use_transactional_tests = false
 
+  after do
+    # Non-transactional: overrides are append-only (destroy raises, and Job
+    # restricts deletion while they exist), so they would otherwise block
+    # every later non-transactional spec's cleanup. Delete them past the model.
+    WorkflowOutcomeOverride.delete_all
+    User.find_each { |user| complete_memory_offboarding!(user) }
+    ActiveRecord::Base.connection_handler.clear_all_connections!
+  end
+
   it "records one row when concurrent recorders observe the same fingerprint" do
     user = Factories.user
     job = Factories.job(user:)
