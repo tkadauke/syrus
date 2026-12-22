@@ -109,9 +109,10 @@ RSpec.describe Steps::ExternalPrMerge do
   end
 
   it "passes the graded external PR head SHA to GitHub so stale heads are rejected" do
-    allow(client).to receive(:merge_pull_request).and_raise(
-      Octokit::UnprocessableEntity.new(status: 422, body: { message: "Head branch was modified. Review and try the merge again." })
-    )
+    allow(client).to receive(:merge_pull_request) do
+      allow(client).to receive(:pull_request).and_return(pr(head_sha: "moved"))
+      raise Octokit::UnprocessableEntity.new(status: 422, body: { message: "Unrelated text" })
+    end
 
     expect {
       described_class.new(run).call
@@ -459,6 +460,14 @@ RSpec.describe Steps::ExternalPrMerge do
     expect {
       described_class.new(run).call
     }.to raise_error(Steps::Base::StepFailed, /GitHub merge failed/)
+  end
+
+  it "fails when a race-sounding refusal arrives but the PR head and state are unchanged" do
+    allow(client).to receive(:merge_pull_request).and_raise(
+      Octokit::UnprocessableEntity.new(status: 422, body: { message: "Head branch was modified. Review and try the merge again." })
+    )
+
+    expect { described_class.new(run).call }.to raise_error(Steps::Base::StepFailed, /GitHub merge failed/)
   end
 
   it "raises StepFailed on MethodNotAllowed (e.g. repo doesn't support rebase merges)" do
