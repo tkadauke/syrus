@@ -785,6 +785,7 @@ grade:
         - spec/models/authorized_invocation_concurrency_spec.rb
         - spec/models/pending_action_transition_concurrency_spec.rb
         - spec/formal/multi_item_authorization_conformance_spec.rb
+        - spec/formal/authorization_checkpoint_continuation_conformance_spec.rb
         - spec/jobs/run_job_parallel_grader_projection_spec.rb
         - spec/services/internal_cli_runtime_smoke_spec.rb
     when_files_changed:
