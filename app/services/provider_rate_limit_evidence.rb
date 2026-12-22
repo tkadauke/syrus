@@ -8,46 +8,15 @@ class ProviderRateLimitEvidence
     /\brate[ -](?:limit(?:ed|ing)?|limited?)\b/i
   ].freeze
 
-  def self.direct?(run, text: nil, include_logs: true, provider_only: false)
-    new(run, text: text, include_logs: include_logs, provider_only: provider_only).direct?
+  # Whether the Run's typed agent outcome says the provider rate-limited it.
+  # Run text and job logs are deliberately not consulted: agent tool output and
+  # GitHub API `rate_limited` log rows are not provider evidence.
+  def self.direct?(run)
+    OUTCOMES.include?(run.agent_outcome.to_s)
   end
 
+  # Wording match for probe output only (public host API); never for Run text.
   def self.text_match?(text)
     TEXT_PATTERNS.any? { |pattern| text.to_s.match?(pattern) }
-  end
-
-  def initialize(run, text: nil, include_logs: true, provider_only: false)
-    @run = run
-    @text = text
-    @include_logs = include_logs
-    @provider_only = provider_only
-  end
-
-  def direct?
-    return true if OUTCOMES.include?(run.agent_outcome.to_s)
-
-    return false if provider_only? && !provider_run?
-
-    explicit_rate_limited_log? || text.present? && self.class.text_match?(text)
-  end
-
-  private
-
-  attr_reader :run, :text
-
-  def provider_run?
-    run.step.nil? || run.step&.agentic? == true
-  end
-
-  def explicit_rate_limited_log?
-    include_logs? && run.job_logs.where(kind: "rate_limited").exists?
-  end
-
-  def include_logs?
-    @include_logs
-  end
-
-  def provider_only?
-    @provider_only
   end
 end

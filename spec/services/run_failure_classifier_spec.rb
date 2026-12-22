@@ -720,11 +720,17 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(false)
   end
 
-  it "classifies rate limits from structured JobLog rows" do
-    run.update!(state: "failed")
-    JobLog.append!(run: run, chunk: "Provider paused this request", kind: "rate_limited")
+  it "classifies rate limits from the typed agent outcome" do
+    run.update!(state: "failed", agent_outcome: "rate_limit")
 
     expect(classification.classification).to eq("rate_limited")
+  end
+
+  it "does not treat GitHub API rate_limited log rows as provider rate-limit evidence" do
+    run.update!(state: "failed")
+    JobLog.append!(run: run, chunk: "GitHub API rate limit", kind: "rate_limited")
+
+    expect(classification.classification).not_to eq("rate_limited")
   end
 
   # A grader killed on time and a grader that failed its assertions are
@@ -804,18 +810,18 @@ RSpec.describe RunFailureClassifier, :ci_only do
   # the end of a long run was never seen.
   it "reads the run's most recent log lines, not its first ones" do
     run.update!(state: "failed", agent_provider: "claude")
+    run.step.update!(kind: "implement")
     29.times { |index| JobLog.append!(run: run, chunk: "step #{index} ok", kind: "system") }
-    JobLog.append!(run: run, chunk: "Claude API error: HTTP 429 too many requests", kind: "system")
+    JobLog.append!(run: run, chunk: "Claude API error: Your monthly usage limit for model claude-sonnet-4 has been exhausted.", kind: "system")
 
-    expect(classification.classification).to eq("rate_limited")
+    expect(classification.classification).to eq("provider_usage_limit")
   end
 
-  it "classifies provider terminal log rate-limit text" do
+  it "does not classify provider terminal log rate-limit text without a typed outcome" do
     run.update!(state: "failed", agent_provider: "claude")
     JobLog.append!(run: run, chunk: "Claude API error: HTTP 429 too many requests", kind: "system")
 
-    expect(classification.classification).to eq("rate_limited")
-    expect(classification.retryable).to eq(true)
+    expect(classification.classification).not_to eq("rate_limited")
   end
 
   # Regression: a main grader's `npm ci` hit ECONNRESET. `auth` matched the
