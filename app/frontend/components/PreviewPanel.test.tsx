@@ -547,6 +547,26 @@ describe("PreviewPanel Deploy controls", () => {
     expect(screen.queryByRole("button", { name: "Deploy again" })).not.toBeInTheDocument()
   })
 
+  it("links to the release a typed deploy produced", () => {
+    renderPanel({
+      canStart: false,
+      initialPreview: null,
+      canDeploy: true,
+      initialDeploy: deploy({ state: "succeeded", outputs: { zealot_release_url: "https://apps.example.com/releases/9" } })
+    })
+    expect(screen.getByRole("link", { name: "Open release" })).toHaveAttribute("href", "https://apps.example.com/releases/9")
+  })
+
+  it("does not link a non-http release output", () => {
+    renderPanel({
+      canStart: false,
+      initialPreview: null,
+      canDeploy: true,
+      initialDeploy: deploy({ state: "succeeded", outputs: { zealot_release_url: "javascript:alert(1)" } })
+    })
+    expect(screen.queryByRole("link", { name: "Open release" })).not.toBeInTheDocument()
+  })
+
   it("links to the deploy workflow", () => {
     renderPanel({ canStart: false, initialPreview: null, canDeploy: true, initialDeploy: deploy({ path: "/jobs/42?tab=workflows#workflow-7" }) })
     expect(screen.getByRole("link", { name: "View deploy" })).toHaveAttribute("href", "/jobs/42?tab=workflows#workflow-7")
