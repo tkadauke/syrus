@@ -473,6 +473,7 @@ RSpec.describe "API: coworkers", type: :request do
     expect(response).to have_http_status(:ok)
     body = JSON.parse(response.body)
     expect(body.dig("syrus", "built_in")).to be(true)
+    expect(body["syrus"]).not_to include("id", "path")
     expect(body.fetch("coworkers")).to contain_exactly(include("id" => mine.id, "handle" => "maya"))
     get "/api/v1/app/coworkers/options"
     expect(response.parsed_body.fetch("model_options")).to include(

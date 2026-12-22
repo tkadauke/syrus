@@ -578,7 +578,7 @@ module Api
         end
 
         def syrus_json
-          { id: "syrus", name: "Syrus", handle: "syrus", role_summary: "Engineer", state: "active", accent_hex: "#FBCFD3", avatar_key: nil, avatar_url: nil, path: "/coworkers/syrus", built_in: true, chat_model: nil }
+          { name: "Syrus", handle: "syrus", role_summary: "Engineer", state: "active", accent_hex: "#FBCFD3", avatar_key: nil, avatar_url: nil, built_in: true }
         end
 
         def model_options_json
