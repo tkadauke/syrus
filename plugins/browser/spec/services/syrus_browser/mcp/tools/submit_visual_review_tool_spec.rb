@@ -11,8 +11,8 @@ RSpec.describe Mcp::Tools::SubmitVisualReviewTool do
     step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
   end
 
-  def call(critique: "The banner overlaps the nav on mobile.", verdict: "needs_work")
-    described_class.call(critique: critique, verdict: verdict, server_context: { run: run })
+  def call(critique: "The banner overlaps the nav on mobile.", verdict: "needs_work", skip_reason: nil)
+    described_class.call(critique: critique, verdict: verdict, skip_reason: skip_reason, server_context: { run: run })
   end
 
   def visual_run_for(job)
@@ -21,7 +21,7 @@ RSpec.describe Mcp::Tools::SubmitVisualReviewTool do
     step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, prompt: "Review /credential_store.")
   end
 
-  def add_visual_screenshot(target_run, path:, title:, text: nil)
+  def add_visual_screenshot(target_run, path:, title:, status: nil)
     target_run.workflow.set_artifact!("typed_artifacts", [
       {
         "type" => "visual_review_screenshot_run_#{target_run.id}_1",
@@ -38,9 +38,9 @@ RSpec.describe Mcp::Tools::SubmitVisualReviewTool do
           "page" => {
             "url" => "http://127.0.0.1:3000#{path}",
             "path" => path,
-            "title" => title
-          },
-          "text" => text
+            "title" => title,
+            "status" => status
+          }.compact
         }
       }
     ])
@@ -219,32 +219,57 @@ RSpec.describe Mcp::Tools::SubmitVisualReviewTool do
     response = described_class.call(
       critique: "Could not reach /credential_store; the browser was redirected to /session/new.",
       verdict: "skipped",
+      skip_reason: "environment_blocked",
       server_context: { run: credential_run }
     )
 
     expect(response).not_to be_error
-    expect(credential_run.workflow.reload.artifact("visual_review_iterations").last).to include("verdict" => "skipped")
+    expect(credential_run.workflow.reload.artifact("visual_review_iterations").last).to include(
+      "verdict" => "skipped", "skip_reason" => "environment_blocked"
+    )
   end
 
-  it "preserves a blocked-evidence classification after screenshot text is stripped" do
+  it "flags a screenshot whose main document returned an error status" do
     chat_job = Factories.job(issue_title: "Review chat", issue_body: "Review /chats/1.")
     chat_run = visual_run_for(chat_job)
-    add_visual_screenshot(
-      chat_run,
-      path: "/chats/1",
-      title: "Chat",
-      text: "Codex credentials are required."
-    )
+    add_visual_screenshot(chat_run, path: "/chats/1", title: "Chat", status: 500)
 
-    described_class.call(
-      critique: "The chat layout looks correct.",
-      verdict: "approved",
-      server_context: { run: chat_run }
-    )
+    described_class.call(critique: "The chat layout looks correct.", verdict: "approved", server_context: { run: chat_run })
 
     iteration = chat_run.workflow.reload.artifact("visual_review_iterations").last
-    expect(iteration["blocked_evidence_reason"]).to include("credentials")
-    expect(iteration.fetch("artifacts").first).not_to have_key("text")
+    expect(iteration["blocked_evidence_reason"]).to include("error wall")
+  end
+
+  it "does not treat wall-like words in a title or critique as a wall" do
+    chat_job = Factories.job(issue_title: "Review chat", issue_body: "Review /chats/1.")
+    chat_run = visual_run_for(chat_job)
+    add_visual_screenshot(chat_run, path: "/chats/1", title: "Sign in to continue - page not found", status: 200)
+
+    described_class.call(critique: "Credentials are required nowhere; layout fine.", verdict: "approved", server_context: { run: chat_run })
+
+    expect(chat_run.workflow.reload.artifact("visual_review_iterations").last).not_to have_key("blocked_evidence_reason")
+  end
+
+  it "requires a skip_reason when the verdict is skipped" do
+    response = call(critique: "Nothing to review.", verdict: "skipped")
+
+    expect(response).to be_error
+    expect(response.content.first[:text]).to include("skip_reason")
+    expect(run.workflow.reload.artifact("visual_review_iterations")).to be_nil
+  end
+
+  it "does not hold automation for a not-UI-relevant skip whose critique mentions a session and a need" do
+    call(critique: "No UI changes; a preview session is not needed.", verdict: "skipped", skip_reason: "not_ui_relevant")
+
+    expect(run.workflow.reload.artifact("visual_review_iterations").last).to include("skip_reason" => "not_ui_relevant")
+    expect(run.workflow.artifact("visual_review_iterations").last).not_to have_key("blocked_evidence_reason")
+  end
+
+  it "flags an environment_blocked skip from the structured reason alone" do
+    call(critique: "Could not review.", verdict: "skipped", skip_reason: "environment_blocked")
+
+    expect(run.workflow.reload.artifact("visual_review_iterations").last["blocked_evidence_reason"])
+      .to include("preview environment was blocked")
   end
 
   it "allows approval when the intended surface is itself sign-in" do
@@ -286,7 +311,7 @@ RSpec.describe Mcp::Tools::SubmitVisualReviewTool do
   end
 
   it "accepts the skipped verdict for changes that aren't visually testable" do
-    call(critique: "This change is a backend-only refactor with no UI surface.", verdict: "skipped")
+    call(critique: "This change is a backend-only refactor with no UI surface.", verdict: "skipped", skip_reason: "not_ui_relevant")
 
     artifact = run.workflow.reload.artifact("visual_review_iterations").last
     expect(artifact).to include("verdict" => "skipped")
@@ -305,7 +330,7 @@ RSpec.describe Mcp::Tools::SubmitVisualReviewTool do
   end
 
   it "does not warn when a visual review is skipped without screenshots" do
-    response = call(critique: "This change is not visually testable.", verdict: "skipped")
+    response = call(critique: "This change is not visually testable.", verdict: "skipped", skip_reason: "other")
 
     expect(response).not_to be_error
     expect(response.content.first[:text]).to eq("Saved.")

@@ -537,6 +537,7 @@ module SyrusBrowser::Prompts
         When finished, call the `submit_visual_review` MCP tool exposed by `syrus-mcp-sidecar` with the exact name shown in your tool list. Do not call bare `submit_visual_review` unless that exact bare name is available.
         - critique: concise Markdown describing concrete visual findings, a short note that you found no blocking issues, or the reason visual review doesn't apply.
         - verdict: "needs_work" when implementation changes are needed, "approved" when the change looks correct, "skipped" when the change isn't visually testable.
+        - skip_reason: required with verdict "skipped": "environment_blocked" when the preview, auth, credentials, seed data or tooling blocked the review, "not_ui_relevant" when the change has no visual surface, otherwise "other".
 
         The verdict is recorded for future workflow control but is not acted on yet.
 

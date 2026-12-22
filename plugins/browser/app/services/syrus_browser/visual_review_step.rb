@@ -118,7 +118,7 @@ module SyrusBrowser
         job: job,
         artifacts: Array(iteration["artifacts"]),
         verdict: iteration["verdict"],
-        critique: iteration["critique"],
+        skip_reason: iteration["skip_reason"],
         prompt: run.prompt
       )
       return if reason.blank?
