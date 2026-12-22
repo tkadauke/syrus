@@ -1934,10 +1934,10 @@ describe("ChatWorkspacePanel preview panel sharing", () => {
     expect(document.querySelector("iframe")).toBeNull()
     expect(screen.getByText("Requesting access…")).toBeInTheDocument()
 
-    resolveToken({ token: "signed-token", expires_in: 86400 })
+    resolveToken({ token: "signed-token", url: "http://preview-panel-7-0123456789abcdef.lvh.me", expires_in: 86400 })
 
     await waitFor(() => {
-      expect(document.querySelector("iframe")?.getAttribute("src")).toBe("http://preview-panel-7.lvh.me/?token=signed-token")
+      expect(document.querySelector("iframe")?.getAttribute("src")).toBe("http://preview-panel-7-0123456789abcdef.lvh.me/?token=signed-token")
     })
   })
 
@@ -1974,7 +1974,7 @@ describe("ChatWorkspacePanel preview panel sharing", () => {
   }
 
   it("shows the current visibility and switches to public through the API", async () => {
-    vi.mocked(fetchChatPreviewPanelAccessToken).mockResolvedValue({ token: "signed-token", expires_in: 86400 })
+    vi.mocked(fetchChatPreviewPanelAccessToken).mockResolvedValue({ token: "signed-token", url: "http://preview-panel-7-0123456789abcdef.lvh.me", expires_in: 86400 })
     vi.mocked(updateChatPreviewPanelVisibility).mockResolvedValue({
       ...payloadWithPanelVisibility("public"),
       preview_panels: [{ ...payloadWithPrivatePanel().preview_panels[0], visibility: "public" }]

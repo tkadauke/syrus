@@ -6300,6 +6300,8 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(response).to have_http_status(:ok)
     expect(parse_body["expires_in"]).to eq(PreviewPanel::AccessToken::TTL.to_i)
     expect(PreviewPanel::AccessToken.panel_id_for(parse_body["token"])).to eq(panel.id)
+    sid = PreviewPanel::AccessToken.session_id_for(parse_body["token"])
+    expect(parse_body["url"]).to eq("http://preview-panel-#{panel.id}-#{sid}.lvh.me")
   end
 
   it "does not mint an access token for a public panel" do

@@ -172,7 +172,7 @@ describe("MockupsPage", () => {
     vi.spyOn(window, "fetch").mockImplementation((input) => {
       const path = String(input)
       if (path === "/api/v1/app/preview_panels/4/token") {
-        return Promise.resolve(jsonResponse({ token: "fresh-token", expires_in: 86400 }))
+        return Promise.resolve(jsonResponse({ token: "fresh-token", url: "http://preview-panel-4-0123456789abcdef.lvh.me", expires_in: 86400 }))
       }
       if (path.startsWith("/api/v1/app/mockups/")) {
         return Promise.resolve(jsonResponse(detail({ visibility: "private" })))
@@ -190,7 +190,7 @@ describe("MockupsPage", () => {
     renderPage("/mockups/MOCKUP-1")
 
     await waitFor(() => {
-      expect(screen.getByTitle("Nav sketch")).toHaveAttribute("src", "http://preview-panel-4.lvh.me/?v=9&token=fresh-token")
+      expect(screen.getByTitle("Nav sketch")).toHaveAttribute("src", "http://preview-panel-4-0123456789abcdef.lvh.me/?v=9&token=fresh-token")
     })
   })
 

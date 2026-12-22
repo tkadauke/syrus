@@ -12,9 +12,9 @@ class PreviewSession
 
   ACCESS_SCOPES = %w[ public token ].freeze
 
-  attr_reader :source, :entry_file, :revision, :access_scope, :owner, :policy, :origin, :expires_at
+  attr_reader :source, :entry_file, :revision, :access_scope, :owner, :policy, :origin, :session_id, :expires_at
 
-  def initialize(source:, entry_file:, revision:, access_scope:, owner:, execution_mode:, origin:, expires_at: nil)
+  def initialize(source:, entry_file:, revision:, access_scope:, owner:, execution_mode:, origin:, session_id: nil, expires_at: nil)
     raise ArgumentError, "unknown access scope #{access_scope.inspect}" unless ACCESS_SCOPES.include?(access_scope)
 
     @source = source
@@ -24,12 +24,21 @@ class PreviewSession
     @owner = owner
     @policy = Policy.for(execution_mode)
     @origin = origin.to_s.freeze
+    @session_id = session_id
     @expires_at = expires_at
     freeze
   end
 
   def execution_mode = policy.mode
   def expired?(now = Time.current) = expires_at.present? && expires_at <= now
+
+  # Whether a request host is this session's own origin. Sessions are only
+  # ever served from the origin they were minted for.
+  def serves_host?(host)
+    URI.parse(origin).host == host.to_s
+  rescue URI::InvalidURIError
+    false
+  end
 
   # Resolves a request path inside the bound source. A blank path is the entry
   # file. Raises Forbidden for anything that tries to leave the source and

@@ -4,17 +4,28 @@ class PreviewSession
   module ForPanel
     module_function
 
-    def build(panel, version:, mode: nil, request: nil, expires_at: nil)
+    def build(panel, version:, mode: nil, request: nil, expires_at: nil, session_id: nil)
       new_session(
         panel: panel,
         version: version,
         mode: Policy.normalize_mode(mode),
         expires_at: expires_at,
-        origin: request ? "#{request.scheme}://#{request.host_with_port}" : panel.preview_url(ENV.fetch("SYRUS_PREVIEW_BASE_DOMAIN", "lvh.me"))
+        session_id: session_id,
+        origin: origin_for(panel, session_id, request)
       )
     end
 
-    def new_session(panel:, version:, mode:, origin:, expires_at: nil)
+    # The origin is derived from the panel and session id, never copied from
+    # the request, so serving can check that the request really arrived on it.
+    def origin_for(panel, session_id, request)
+      base_domain = ENV.fetch("SYRUS_PREVIEW_BASE_DOMAIN", "lvh.me")
+      scheme = request&.scheme || "http"
+      return panel.preview_url(base_domain, scheme: scheme) if session_id.blank?
+
+      panel.preview_session_url(base_domain, session_id, scheme: scheme)
+    end
+
+    def new_session(panel:, version:, mode:, origin:, session_id: nil, expires_at: nil)
       PreviewSession.new(
         source: ContentSource::AttachmentBundle.new(version),
         entry_file: version.entry_file,
@@ -23,6 +34,7 @@ class PreviewSession
         owner: panel.chat_session,
         execution_mode: mode,
         origin: origin,
+        session_id: session_id,
         expires_at: panel.public? ? nil : (expires_at || PreviewPanel::AccessToken::TTL.from_now)
       )
     end

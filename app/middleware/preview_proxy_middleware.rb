@@ -38,14 +38,14 @@ class PreviewProxyMiddleware
     @app = app
     @base_domain = ENV.fetch("SYRUS_PREVIEW_BASE_DOMAIN", "lvh.me")
     @host_pattern = /\Apreview-(\d+)\.#{Regexp.escape(@base_domain)}(?::\d+)?\z/
-    @panel_host_pattern = /\Apreview-panel-(\d+)\.#{Regexp.escape(@base_domain)}(?::\d+)?\z/
+    @panel_host_pattern = /\Apreview-panel-(\d+)(?:-([0-9a-f]{16}))?\.#{Regexp.escape(@base_domain)}(?::\d+)?\z/
   end
 
   def call(env)
     host = env["HTTP_HOST"].to_s
 
     panel_match = @panel_host_pattern.match(host)
-    return rescuing_proxy_errors { serve_panel(env, panel_match[1].to_i) } if panel_match
+    return rescuing_proxy_errors { serve_panel(env, panel_match[1].to_i, panel_match[2]) } if panel_match
 
     match = @host_pattern.match(host)
     # Not a preview host, so hand the request to the rest of the stack
@@ -249,21 +249,22 @@ class PreviewProxyMiddleware
   # to the iframe src, or as the follow-up access cookie set below — this is
   # the only authorization check this middleware performs, since the panel
   # subdomain never reaches the main app's session-based auth.
-  def serve_panel(env, panel_id)
+  def serve_panel(env, panel_id, host_session_id = nil)
     panel = PreviewPanel.find_by(id: panel_id)
     panel = nil unless panel && (panel.open? || retained_preview_panel?(panel))
     return panel_not_found_response unless panel
 
     request = Rack::Request.new(env)
-    access_token = panel.public? ? nil : panel_access_token(request, panel)
+    access_token = panel.public? ? nil : panel_access_token(request, panel, host_session_id)
     return panel_unauthorized_response unless panel.public? || access_token
 
     version = resolve_panel_version(panel, request.params["v"])
     return panel_not_found_response unless version
 
     session = PreviewSession::ForPanel.build(panel, version: version, mode: request.params["mode"], request: request,
-                                          expires_at: PreviewPanel::AccessToken.expires_at_for(access_token))
-    return panel_unauthorized_response if session.expired?
+                                          expires_at: PreviewPanel::AccessToken.expires_at_for(access_token),
+                                          session_id: host_session_id)
+    return panel_unauthorized_response if session.expired? || !session.serves_host?(request.host)
 
     file = begin
       session.resolve(request.path)
@@ -294,9 +295,16 @@ class PreviewProxyMiddleware
   # requests for CSS/JS/images — which never carry the original query-string
   # token — stay authorized without it being rewritten into every internal
   # link. Falls back to the query param for the first request.
-  def panel_access_token(request, panel)
+  #
+  # A token is only honored on the disposable origin it was issued for: its
+  # session id must equal the one in the request host.
+  def panel_access_token(request, panel, host_session_id)
+    return nil if host_session_id.blank?
+
     [ request.cookies[PANEL_ACCESS_COOKIE], request.params["token"] ].find do |candidate|
-      candidate.present? && PreviewPanel::AccessToken.panel_id_for(candidate) == panel.id
+      candidate.present? &&
+        PreviewPanel::AccessToken.panel_id_for(candidate) == panel.id &&
+        PreviewPanel::AccessToken.session_id_for(candidate) == host_session_id
     end
   end
 
