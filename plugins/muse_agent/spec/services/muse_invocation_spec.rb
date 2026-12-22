@@ -664,9 +664,9 @@ RSpec.describe MuseInvocation do
     expect(result.final_text).to include("killed by an operator")
   end
 
-  it "maps auth failures to the shared provider auth outcome" do
+  it "maps structured auth codes to the shared provider auth outcome" do
     lines = [
-      { record_type: "event", payload_type: "run.terminal.failed", sequence: 1, stream: "stdout", payload: { message: "HTTP 401 Unauthorized: invalid api key muse-secret" } }.to_json
+      { record_type: "event", payload_type: "run.terminal.failed", sequence: 1, stream: "stdout", payload: { code: "invalid_api_key", message: "HTTP 401 Unauthorized: invalid api key muse-secret" } }.to_json
     ]
     stub_process_runners(lines: lines)
 
@@ -677,7 +677,29 @@ RSpec.describe MuseInvocation do
     expect(result.final_text).not_to include("muse-secret")
   end
 
-  it "maps usage-limit text to the shared provider usage outcome" do
+  it "does not map auth-looking text or an unlisted code like oauth_scope_missing to an auth outcome" do
+    lines = [
+      { record_type: "event", payload_type: "run.terminal.failed", sequence: 1, stream: "stdout", payload: { code: "oauth_scope_missing", message: "401 Unauthorized invalid api key" } }.to_json
+    ]
+    stub_process_runners(lines: lines)
+
+    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+
+    expect(result.outcome).to eq("run_failed")
+  end
+
+  it "maps context and unknown-session codes to their outcomes" do
+    { "context_length_exceeded" => "context_exhausted", "session_not_found" => "session_not_found" }.each do |code, outcome|
+      lines = [ { record_type: "event", payload_type: "run.terminal.failed", sequence: 1, stream: "stdout", payload: { code: code, message: "x" } }.to_json ]
+      stub_process_runners(lines: lines)
+
+      result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+
+      expect(result.outcome).to eq(outcome)
+    end
+  end
+
+  it "does not map usage-limit text to the shared provider usage outcome" do
     lines = [
       { record_type: "event", payload_type: "run.terminal.failed", sequence: 1, stream: "stdout", payload: { message: "weekly usage limit for model llama-test has been exhausted" } }.to_json
     ]
@@ -685,7 +707,7 @@ RSpec.describe MuseInvocation do
 
     result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
-    expect(result.outcome).to eq("provider_usage_limit")
+    expect(result.outcome).to eq("run_failed")
     expect(result.final_text).to include("weekly usage limit")
   end
 
