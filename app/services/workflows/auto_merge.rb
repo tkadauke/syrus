@@ -50,6 +50,10 @@ module Workflows
       )
     end
 
+    # Structured landing failure code recorded when a landing is failed before
+    # any Run exists (StepDispatcher.fail_unstartable_landing_workflow!).
+    LANDING_FAILURE_CODE_ARTIFACT = "landing_failure_code".freeze
+
     def self.after_success(workflow)
       LandingQueueProcessor.try_land!
       DeployContinuousTrigger.after_landing!(workflow.job.repository)
@@ -61,7 +65,10 @@ module Workflows
       LandingWorkJobState.ensure_landing!(job: job, workflow: workflow, reason: "auto_merge_failed") if job && !job.landing?
       return unless job&.landing?
 
-      LandingFailureHandler.call(job: job, reason: failure_reason_for(workflow), run: latest_failed_run(workflow))
+      LandingFailureHandler.call(
+        job: job, reason: failure_reason_for(workflow), run: latest_failed_run(workflow),
+        code: workflow.artifact(LANDING_FAILURE_CODE_ARTIFACT).presence
+      )
     end
 
     # Without this hook, a cancelled auto_merge workflow (e.g. the operator
