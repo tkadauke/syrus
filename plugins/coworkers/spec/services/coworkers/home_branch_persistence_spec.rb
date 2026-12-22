@@ -60,7 +60,7 @@ RSpec.describe Coworkers::HomeBranchPersistence do
   it "rebases a clean unpublished commit after a non-fast-forward push and retries" do
     allow(ChatWorkspace).to receive(:uncommitted_changes?).with(path).and_return(false)
     allow(git).to receive(:run).with("rev-list", "--count", "origin/coworkers/maya..HEAD", chdir: path.to_s).and_return("1\n")
-    rejected = GitRunner::GitError.new([ "push" ], 1, "! [rejected] HEAD -> coworkers/maya (non-fast-forward)")
+    rejected = GitRunner::GitError.new([ "push" ], 1, "! [rejected] HEAD -> coworkers/maya (non-fast-forward)", kind: :push_rejected)
     push_attempts = 0
     allow(git).to receive(:run)
       .with("push", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya", chdir: path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" }) do
@@ -84,8 +84,8 @@ RSpec.describe Coworkers::HomeBranchPersistence do
   it "preserves a conflicting rebase and reports the files that need edits" do
     allow(ChatWorkspace).to receive(:uncommitted_changes?).with(path).and_return(false)
     allow(git).to receive(:run).with("rev-list", "--count", "origin/coworkers/maya..HEAD", chdir: path.to_s).and_return("1\n")
-    rejected = GitRunner::GitError.new([ "push" ], 1, "rejected (fetch first)")
-    conflict = GitRunner::GitError.new([ "rebase" ], 1, "CONFLICT (content): Merge conflict in SOUL.md")
+    rejected = GitRunner::GitError.new([ "push" ], 1, "rejected (fetch first)", kind: :push_rejected)
+    conflict = GitRunner::GitError.new([ "rebase" ], 1, "CONFLICT (content): Merge conflict in SOUL.md", kind: :conflict)
     allow(git).to receive(:run)
       .with("push", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya", chdir: path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" })
       .and_raise(rejected)
