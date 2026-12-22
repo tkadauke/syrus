@@ -13,7 +13,10 @@ models:
       (an external service): the spec declares which statements really write, and
       the stand-in applies a write outside a transaction and refuses it inside START
       TRANSACTION READ ONLY, which is the MySQL behaviour the model assumes. Outside
-      the model: a blank statement raises BlankStatement before any connection; a
+      the model: a blank statement raises BlankStatement before any connection, and a read
+      that locks or sleeps (FOR UPDATE, GET_LOCK, SLEEP and kin, found by locking_statement?
+      on the token stream) raises LockingStatementNotAllowed the same way, before
+      any connection, so it never reaches the model; a
       read the classifier takes for a write (e.g. a SELECT carrying a harmless /*!
       */ comment) is reachable and is gated like a write, so it is rejected or runs
       without changing data, which the model has no kind for; connection and credential
