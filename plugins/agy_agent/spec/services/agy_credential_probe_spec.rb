@@ -59,7 +59,7 @@ RSpec.describe AgyCredentialProbe do
 
   it "classifies auth rejection without leaking the key" do
     allow(ProcessRunner).to receive(:new) do |kwargs|
-      kwargs[:on_output_chunk].call("401 unauthorized for AIza-secret\n")
+      kwargs[:on_output_chunk].call({ type: "error", message: "rejected AIza-secret", code: 401, status: "UNAUTHENTICATED" }.to_json + "\n")
       instance_double(ProcessRunner, run: runner_result(exit_status: 1))
     end
 
@@ -69,6 +69,21 @@ RSpec.describe AgyCredentialProbe do
     expect(result.details).to include(status: "auth_error")
     expect(result.message).to include("[redacted]")
     expect(result.message).not_to include("AIza-secret")
+  end
+
+  it "classifies exhausted and rate-limited from structured codes only" do
+    {
+      { type: "error", error: { status: "RESOURCE_EXHAUSTED" } } => "exhausted",
+      { type: "error", code: 429 } => "warning",
+      { type: "error", message: "401 unauthorized, usage limit, 429 rate limit" } => "probe_inconclusive"
+    }.each do |event, status|
+      allow(ProcessRunner).to receive(:new) do |kwargs|
+        kwargs[:on_output_chunk].call(event.to_json + "\n")
+        instance_double(ProcessRunner, run: runner_result(exit_status: 1))
+      end
+
+      expect(CredentialProbe.call(user: user, credential: "agy").details).to include(status: status)
+    end
   end
 
   it "reports timeout/network/process failures as inconclusive" do
