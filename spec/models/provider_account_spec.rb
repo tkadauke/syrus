@@ -127,4 +127,66 @@ RSpec.describe ProviderAccount do
     expect(session).not_to be_valid
     expect(session.errors[:provider_account]).to include("must belong to the resumable user and match the session provider")
   end
+
+  describe "subscription names" do
+    def id_token_for(email)
+      payload = Base64.urlsafe_encode64({ email: email }.to_json, padding: false)
+      "header.#{payload}.signature"
+    end
+
+    it "generates deterministic provider-specific names for credentials without an email" do
+      names = 3.times.map do |position|
+        create_account(position: position, credential_payload: { "claude_oauth_token" => "t#{position}" }).label
+      end
+
+      expect(names).to eq([ "Claude Code - Subscription 1", "Claude Code - Subscription 2", "Claude Code - Subscription 3" ])
+    end
+
+    it "skips generated numbers already taken by renamed or custom accounts" do
+      create_account(position: 0, label: "claude code - subscription 2")
+      second = create_account(position: 1)
+
+      expect(second.label).to eq("Claude Code - Subscription 3")
+    end
+
+    it "names accounts after the provider identity email and resolves duplicates" do
+      first = described_class.new(user: user, provider_key: "claude", authentication_kind: "claude_oauth_token", credential_payload: { "claude_oauth_token" => "a" }, position: 0)
+      first.identity_email = "thomas@example.com"
+      first.save!
+      second = described_class.new(user: user, provider_key: "claude", authentication_kind: "claude_oauth_token", credential_payload: { "claude_oauth_token" => "b" }, position: 1)
+      second.identity_email = "Thomas@example.com"
+      second.save!
+
+      expect(first.label).to eq("Claude Code - thomas@example.com")
+      expect(second.label).to eq("Claude Code - Thomas@example.com (2)")
+    end
+
+    it "derives the email for Codex ChatGPT logins from the id_token" do
+      auth_json = { tokens: { id_token: id_token_for("dev@example.com") } }.to_json
+      account = create_account(
+        provider_key: "codex",
+        authentication_kind: "chatgpt_login",
+        credential_payload: { "codex_auth_mode" => "chatgpt_login", "codex_auth_json" => auth_json }
+      )
+
+      expect(account.label).to eq("Codex - dev@example.com")
+    end
+
+    it "allows the same generated name for different users and providers" do
+      other = Factories.user
+      create_account(label: "Work")
+
+      expect(described_class.new(user: other, provider_key: "claude", authentication_kind: "x", credential_payload: {}, position: 0, label: "Work")).to be_valid
+      expect(described_class.new(user: user, provider_key: "codex", authentication_kind: "x", credential_payload: {}, position: 0, label: "Work")).to be_valid
+    end
+
+    it "does not require a name on legacy rows that never had one" do
+      account = create_account
+      account.update_column(:label, nil)
+
+      expect(account.reload.update(enabled: false)).to be(true)
+      expect(account.display_label).to eq("Claude Code 1")
+      expect(account.update(label: "")).to be(false)
+    end
+  end
 end
