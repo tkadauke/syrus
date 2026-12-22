@@ -195,6 +195,14 @@ module Deploy
     def flux_suspend_slack = duration("FLUX_SUSPEND_SLACK", "5m")
     def flux_watchdog_image = fetch("FLUX_WATCHDOG_IMAGE", "alpine/k8s:1.31.13")
     def flux_image_field_manager = fetch("FLUX_IMAGE_FIELD_MANAGER", "flux-client-side-apply")
+
+    # Flux's kustomize-controller strips fields that kubectl's own field
+    # managers set on the objects it applies, on every reconcile of their
+    # parent. A deploy's suspension and ownership annotations written with a
+    # plain `kubectl patch` were removed mid-rollout that way, and the deploy
+    # then rolled itself back. Every write to a Flux-managed object uses the
+    # field manager the flux CLI uses, which Flux leaves in place.
+    def flux_field_manager = flux_image_field_manager
     # The Helm release that owns the workloads, when the chart deploys them.
     def helm_release = fetch("HELM_RELEASE", "syrus")
     # The ConfigMap the HelmRelease reads image.tag from. The deploy owns it;

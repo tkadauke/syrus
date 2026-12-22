@@ -138,6 +138,26 @@ RSpec.describe Deploy::HelmRelease do
     expect(fake.actions.grep(/helmrelease/)).to be_empty
   end
 
+  # Regression: Flux re-applied the HelmRelease from git mid-rollout and
+  # dropped the suspension and owner annotation a plain `kubectl patch` had
+  # written, so the deploy could not accept its own tag and rolled back.
+  it "writes every HelmRelease claim, suspension and resume with Flux's own field manager" do
+    helm, fake = build({ "helmrelease syrus" => release, "configmap syrus-image-tag" => tag_map("old") })
+
+    helm.suspend!(ttl: 600)
+    helm.pin_image_tag!
+    helm.verify_image_tag!
+    helm.accept_image_tag!
+    helm.resume!
+
+    release_patches = fake.writes.select { |write| write.key?(:patch) && write[:action][0..1] == %w[patch helmrelease] }
+    expect(release_patches).not_to be_empty
+    expect(release_patches.map { |write| write[:field_manager] }).to all(eq("flux-client-side-apply"))
+    watchdog = fake.writes.find { |write| write.dig(:manifest, "kind") == "Job" }.fetch(:manifest)
+    expect(watchdog.dig("spec", "template", "spec", "containers", 0, "args", 0))
+      .to include("patch helmrelease syrus --field-manager flux-client-side-apply")
+  end
+
   it "pins image.tag in the deploy-owned ConfigMap and resumes with a reconcile request" do
     helm, fake = build({ "helmrelease syrus" => release, "configmap syrus-image-tag" => tag_map("old") })
 

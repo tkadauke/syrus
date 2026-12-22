@@ -83,7 +83,8 @@ module Deploy
       claim = kubectl.patch(
         "kustomization", config.flux_kustomization,
         patch: { "metadata" => { "annotations" => { OWNER_ANNOTATION => @owner_token } },
-                 "spec" => { "suspend" => true } }
+                 "spec" => { "suspend" => true } },
+        field_manager: config.flux_field_manager
       )
       raise "flux rejected the deploy claim: #{claim.stderr.strip}" unless claim.success?
 
@@ -204,7 +205,7 @@ module Deploy
       patch << release_ownership_operation unless value
       kubectl.patch(
         "kustomization", config.flux_kustomization,
-        patch: patch, type: "json"
+        patch: patch, type: "json", field_manager: config.flux_field_manager
       )
     end
 
@@ -212,7 +213,8 @@ module Deploy
       path = "/metadata/annotations/#{name.gsub("~", "~0").gsub("/", "~1")}"
       kubectl.patch(
         "kustomization", config.flux_kustomization,
-        patch: guarded_patch(path, value, operation: "add"), type: "json"
+        patch: guarded_patch(path, value, operation: "add"), type: "json",
+        field_manager: config.flux_field_manager
       )
     end
 
@@ -349,7 +351,7 @@ module Deploy
       patch = JSON.generate(watchdog_patch)
       <<~SH
         sleep #{ttl}
-        if kubectl -n #{config.flux_namespace} patch kustomization #{config.flux_kustomization} --type json -p '#{patch}'; then
+        if kubectl -n #{config.flux_namespace} patch kustomization #{config.flux_kustomization} --field-manager #{config.flux_field_manager} --type json -p '#{patch}'; then
           echo "watchdog resumed kustomization/#{config.flux_kustomization}"
         else
           echo "watchdog ownership is stale; leaving kustomization/#{config.flux_kustomization} to its current deploy"

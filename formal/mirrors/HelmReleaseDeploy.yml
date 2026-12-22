@@ -25,7 +25,7 @@ models:
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: suspend!
-    sha: 229c849fb322d964
+    sha: 256593e612d5f413
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: pin_image_tag!
@@ -49,11 +49,11 @@ models:
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: patch_suspend
-    sha: 0accc5fd5dbdb6a8
+    sha: 20e04bf51448f963
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: guarded_annotation
-    sha: 2c9737276da41f9d
+    sha: 13d831bc69124e23
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: guarded_patch
@@ -73,7 +73,7 @@ models:
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: schedule_watchdog!
-    sha: 00d36fedd9bf945f
+    sha: 0c5ec1eb8cbc1c4a
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: last_converged_tag

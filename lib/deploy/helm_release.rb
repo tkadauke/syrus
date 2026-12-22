@@ -79,7 +79,8 @@ module Deploy
             }
           },
           "spec" => { "suspend" => true }
-        }
+        },
+        field_manager: config.flux_field_manager
       )
       raise "helmrelease rejected the deploy claim: #{claim.stderr.strip}" unless claim.success?
 
@@ -193,14 +194,15 @@ module Deploy
     def patch_suspend(value)
       patch = guarded_patch("/spec/suspend", value)
       patch << release_ownership_operation unless value
-      kubectl.patch("helmrelease", name, patch: patch, type: "json")
+      kubectl.patch("helmrelease", name, patch: patch, type: "json", field_manager: config.flux_field_manager)
     end
 
     def guarded_annotation(annotation, value)
       path = "/metadata/annotations/#{escape_json_pointer(annotation)}"
       kubectl.patch(
         "helmrelease", name,
-        patch: guarded_patch(path, value, operation: "add"), type: "json"
+        patch: guarded_patch(path, value, operation: "add"), type: "json",
+        field_manager: config.flux_field_manager
       )
     end
 
@@ -305,7 +307,7 @@ module Deploy
                   "args" => [ <<~SH ]
                     sleep #{Shellwords.escape(@ttl.to_s)}
                     if kubectl -n #{Shellwords.escape(kubectl.namespace)} patch configmap #{Shellwords.escape(configmap)} --type json -p #{Shellwords.escape(JSON.generate(watchdog_tag_patch))} && \
-                       kubectl -n #{Shellwords.escape(kubectl.namespace)} patch helmrelease #{Shellwords.escape(name)} --type json -p #{Shellwords.escape(JSON.generate(watchdog_resume_patch))}; then
+                       kubectl -n #{Shellwords.escape(kubectl.namespace)} patch helmrelease #{Shellwords.escape(name)} --field-manager #{Shellwords.escape(config.flux_field_manager)} --type json -p #{Shellwords.escape(JSON.generate(watchdog_resume_patch))}; then
                       echo "watchdog restored and resumed its HelmRelease"
                     else
                       echo "watchdog ownership is stale; leaving the HelmRelease to its current deploy"

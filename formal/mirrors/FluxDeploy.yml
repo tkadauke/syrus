@@ -29,7 +29,7 @@ models:
   - path: lib/deploy/flux.rb
     owner: Flux
     method: suspend!
-    sha: ac47425e799517c9
+    sha: 25a2a147518b5cfa
   - path: lib/deploy/flux.rb
     owner: Flux
     method: pin_desired_images!
@@ -45,7 +45,7 @@ models:
   - path: lib/deploy/flux.rb
     owner: Flux
     method: watchdog_script
-    sha: d5e1bb4c258e5bba
+    sha: fff6d933bf38de71
   - path: lib/deploy/flux.rb
     owner: Flux
     method: accept_desired_images!
@@ -61,11 +61,11 @@ models:
   - path: lib/deploy/flux.rb
     owner: Flux
     method: patch_suspend
-    sha: 229efaefb9b5e889
+    sha: 9ad7eb97542af1ab
   - path: lib/deploy/flux.rb
     owner: Flux
     method: guarded_annotation
-    sha: 8ae840f5b96570d5
+    sha: 8d1091f277c34e4d
   - path: lib/deploy/flux.rb
     owner: Flux
     method: guarded_patch

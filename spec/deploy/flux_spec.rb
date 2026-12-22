@@ -158,6 +158,25 @@ RSpec.describe Deploy::Flux do
     end
   end
 
+  # Regression: Flux's kustomize-controller strips fields that kubectl's own
+  # field managers own whenever the parent Kustomization reconciles. A
+  # deploy's suspension written with a plain `kubectl patch` vanished
+  # mid-rollout, and the deploy rolled itself back as superseded.
+  it "writes every claim, suspension and resume with Flux's own field manager" do
+    flux, fake = build({ "kustomization apps" => kustomization })
+
+    flux.configure_ttl!(1)
+    flux.suspend!
+    flux.resume!
+
+    kustomization_patches = fake.writes.select { |write| write.key?(:patch) }
+    expect(kustomization_patches).not_to be_empty
+    expect(kustomization_patches.map { |write| write[:field_manager] }).to all(eq("flux-client-side-apply"))
+    watchdog = fake.writes.find { |write| write.dig(:manifest, "kind") == "Job" }.fetch(:manifest)
+    expect(watchdog.dig("spec", "template", "spec", "containers", 0, "args").join(" "))
+      .to include("--field-manager flux-client-side-apply")
+  end
+
   describe "resuming" do
     it "patches suspend off and asks for an immediate reconcile" do
       flux, fake = build({ "kustomization apps" => kustomization })
