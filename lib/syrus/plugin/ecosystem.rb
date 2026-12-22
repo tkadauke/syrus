@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "shellwords"
+
 module Syrus
   module Plugin
     # Language and toolchain contributions.
@@ -106,7 +108,7 @@ module Syrus
         # The one bash script core runs: strict mode, then each command under a
         # `[name]` banner so the Job log shows which stage is running.
         def script
-          body = commands.map { |command| "echo \"[deploy] #{command.name}\"\n#{command.run.chomp}" }
+          body = commands.map { |command| "printf '%s\\n' #{"[deploy] #{command.name}".shellescape}\n#{command.run.chomp}" }
           ([ "set -euo pipefail" ] + body).join("\n\n") + "\n"
         end
       end
