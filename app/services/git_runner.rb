@@ -35,16 +35,25 @@ class GitRunner
   end
 
   class GitError < StandardError
-    attr_reader :command, :exit_status, :output
+    attr_reader :command, :exit_status, :output, :kind, :missing_ref
 
     OUTPUT_TAIL_LIMIT = 1500 # chars; enough to surface git's "fatal: ..." line(s)
 
-    def initialize(command, exit_status, output)
+    # `kind` is what GitFailureDiagnosis established from exit codes and
+    # probes when the command failed (see its header for the vocabulary).
+    # It is nil for a failure with no structured signal; nothing may infer
+    # one from #output, which carries whatever git and the server printed.
+    def initialize(command, exit_status, output, kind: nil, missing_ref: nil)
       @command = command.map { |a| GitRunner.redact(a) }
       @exit_status = exit_status
       @output = GitRunner.redact(output)
+      @kind = kind&.to_sym
+      @missing_ref = missing_ref
       super(build_message)
     end
+
+    def transient? = kind == :transport_transient
+    def clone_checkout_failed? = kind == :checkout_failed
 
     private
 
@@ -150,6 +159,8 @@ class GitRunner
       log_sink.call(line)
     end
 
+    dest_preexisting = clone_destination_present?(args, chdir)
+
     result = ProcessRunner.new(
       env: @env.merge(env),
       command: cmd,
@@ -165,7 +176,12 @@ class GitRunner
     ).run
 
     unless result.success?
-      raise GitError.new(args, result.exit_status || -1, output.to_s)
+      status = result.exit_status || -1
+      diagnosis = GitFailureDiagnosis.call(
+        git: self, args: args, exit_status: status, chdir: chdir,
+        env: @env.merge(env), dest_preexisting: dest_preexisting
+      )
+      raise GitError.new(args, status, output.to_s, kind: diagnosis.kind, missing_ref: diagnosis.missing_ref)
     end
 
     record_branch_publication(args, chdir: chdir, workflow: process_workflow)
@@ -228,6 +244,14 @@ class GitRunner
   end
 
   private
+
+  # Whether `clone`'s destination already held a repository before the command
+  # ran, so a surviving checkout afterwards can be attributed to the clone.
+  def clone_destination_present?(args, chdir)
+    return false unless args.first.to_s == "clone" && args.last.present?
+
+    File.exist?(File.join(File.expand_path(args.last.to_s, chdir&.to_s || Dir.pwd), ".git"))
+  end
 
   def network_profile_for(args)
     REMOTE_NETWORK_SUBCOMMANDS.include?(args.first.to_s) ? "git_fetch" : "grader"
