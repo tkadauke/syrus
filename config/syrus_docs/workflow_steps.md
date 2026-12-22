@@ -53,10 +53,15 @@ Disabled rules are skipped and the first enabled matching rule wins. Hold action
 show their reason and manual, condition-based, or timed resumption policy; Job
 detail also shows active holds and their next wake where applicable.
 
-The rule editor's "Only when" section can add workflow trigger, provider usage,
+The rule editor's "Only when" section can add "Workflow started by" (the workflow origin, such as initial
+implementation, PR feedback, retry, or rebase), provider usage,
 day and time, job type, and repository conditions. Day and time windows use the
 server time zone and must not cross midnight (start after end is rejected by the
-editor and the API; use two rules instead). Job type matches kinds, priorities,
+editor and the API; use two rules instead). The rule's top-level "Applies to"
+selector chooses the agent invocation (any invocation, a specific agentic step,
+or a chat role); "Workflow started by" is a separate condition and is not
+available for chat-role rules (the editor removes it when you switch to a chat
+role and the API rejects it). Job type matches kinds, priorities,
 and investigation Jobs. The repository condition is only offered for user-level
 rules, since repository and Job rule sets already apply to one repository.
 
@@ -294,7 +299,7 @@ through the API, but the resolver skips them; reorder requests must still name
 every enabled and disabled rule in the scope exactly once. Existing `task_key` rows continue to work through a
 legacy trigger shape, but new rules store a structured `trigger` for actual
 agent invocations: agentic `Step::Kind` values or chat
-`AgentRole::CHAT_ROLES`. Workflow trigger kind, usage and budget predicates,
+`AgentRole::CHAT_ROLES`. The workflow-started-by (`workflow_trigger_kind`) condition, usage and budget predicates,
 day/time windows, repository predicates, and Job metadata predicates live in
 the structured `conditions` payload. Provider selection lives in the
 structured `action` payload. Route actions use `type: route` with ordered
@@ -379,7 +384,7 @@ Candidate providers come from the enabled agent-provider plugin catalog,
 model choices come from that provider's `.available_models`, and
 `effort_level` can be left blank to use the provider default. Editor options
 come from the same live registries: chat roles from `AgentRole`, agentic step
-kinds from `Step::Kind` including plugin-provided entries, workflow trigger
+kinds from `Step::Kind` including plugin-provided entries, workflow-origin
 conditions from `Workflow::TriggerKind`, and provider/model/effort data from
 the provider catalog.
 
