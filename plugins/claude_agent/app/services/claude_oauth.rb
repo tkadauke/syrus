@@ -74,6 +74,12 @@ class ClaudeOauth
   # raw query-string value or the `code#state` form from the paste flow.
   # Returns the access token string. Raises ClaudeOauth::Error on any failure.
   def self.exchange(code:, verifier:, state:, redirect_uri:)
+    exchange_with_identity(code: code, verifier: verifier, state: state, redirect_uri: redirect_uri).first
+  end
+
+  # Like .exchange, but also returns the account email the token response
+  # reports (nil when absent): [token, email].
+  def self.exchange_with_identity(code:, verifier:, state:, redirect_uri:)
     raw_code, embedded_state = code.to_s.split("#", 2)
     raw_code = raw_code.to_s.strip
     raise Error.new("Missing authorization code.", reason: :missing_code) if raw_code.blank?
@@ -97,7 +103,8 @@ class ClaudeOauth
     token = response["access_token"].to_s
     raise Error, "Claude did not return an access token." if token.blank?
 
-    token
+    email = response.dig("account", "email_address").to_s.strip.presence if response["account"].is_a?(Hash)
+    [ token, email ]
   end
 
   def self.post_json(url, body)
