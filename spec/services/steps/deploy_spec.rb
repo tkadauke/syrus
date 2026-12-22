@@ -99,6 +99,21 @@ RSpec.describe Steps::Deploy do
     expect { handler.call }.to raise_error(Steps::Base::StepFailed, /\.syrus\.yml could not be parsed/)
   end
 
+  it "fails the step when deploy.credentials is configured but no plugin provides credential leases" do
+    File.write(@ws_path.join(".syrus.yml"), <<~YAML)
+      deploy:
+        run: echo hi
+        credentials:
+          - credential: asc-token
+            type: credential_store.generic
+            env: ASC_TOKEN
+    YAML
+    allow(Syrus::PluginRegistry).to receive(:providers_for).and_call_original
+    allow(Syrus::PluginRegistry).to receive(:providers_for).with(:step_environment).and_return([])
+
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /no enabled plugin provides credential leases/)
+  end
+
   describe "a typed deploy plan" do
     let(:credentials) { {} }
     let(:outputs) { { "release_url" => "build/out/url.txt" } }

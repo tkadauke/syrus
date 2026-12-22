@@ -149,11 +149,12 @@ RSpec.describe Syrus::Plugin::Declarations do
     it "accepts forwarded names, a computing class, or both" do
       expect(normalize(:step_environment, forwarded_env_keys: %w[ACME_TOKEN ACME_TOKEN])[:forwarded_env_keys]).to eq(%w[ACME_TOKEN])
       expect(normalize(:step_environment, extra_env: "Acme::Env")).to include(extra_env: "Acme::Env")
+      expect(normalize(:step_environment, credential_leases: "Acme::Leases")).to include(credential_leases: "Acme::Leases")
     end
 
     it "rejects lowercase names, an empty declaration and a bad class" do
       expect { normalize(:step_environment, forwarded_env_keys: %w[acme_token]) }.to raise_error(described_class::InvalidDeclaration, /forwarded_env_keys must be ENV names/)
-      expect { normalize(:step_environment) }.to raise_error(described_class::InvalidDeclaration, /must declare forwarded_env_keys or an extra_env class/)
+      expect { normalize(:step_environment) }.to raise_error(described_class::InvalidDeclaration, /must declare forwarded_env_keys, an extra_env class or a credential_leases class/)
       expect { normalize(:step_environment, extra_env: "nope") }.to raise_error(described_class::InvalidDeclaration, /extra_env must be a constant name/)
     end
   end

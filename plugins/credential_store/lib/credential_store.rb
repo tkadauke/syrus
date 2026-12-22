@@ -39,6 +39,7 @@ module CredentialStore
       { path: %w[credential_store types], summary: "List credential type names", handler: "CredentialStore::Cli::Types", flags: [ { name: "json", type: :boolean, default: false } ] },
       { path: %w[credential_store credentials], summary: "List accessible credential handles", handler: "CredentialStore::Cli::Credentials", flags: [ { name: "json", type: :boolean, default: false }, { name: "type" } ] }
     ]
+    step_environment credential_leases: "CredentialStore::StepCredentials"
     data_policy purge_contributors: "CredentialStore::PurgeContributor"
     provides ecosystem: "CredentialStore::DeployCredentialEcosystem", key: :credential_store, provisional: %i[deploy_credential]
     provides admin_pages: "CredentialStore::AdminPages",

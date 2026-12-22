@@ -47,7 +47,7 @@ module Syrus
       slug_type: "Data declaration of a canonical identifier prefix, label and link template, with a resolver constant name for record lookup.",
       problem_provider: "Data declaration of a problem namespace and its stable problem kinds.",
       repository_configuration: "Data declaration of a namespaced `.syrus.yml` key, schema version and legacy keys, with a parser constant name.",
-      step_environment: "Data declaration of ENV names forwarded into step subprocesses, with an optional per-scope extra_env constant name.",
+      step_environment: "Data declaration of ENV names forwarded into step subprocesses, with optional per-scope extra_env and credential_leases constant names.",
       worker_capability_probe: "Data declaration of the worker capability dimension and token a probe may report, with a probe constant name."
     }.freeze
 
