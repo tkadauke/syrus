@@ -119,7 +119,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `admin_unpause_user_scheduling` | chat | essential | write | yes | - | - | - | - | gated (operational) |
 | `admin_version` | chat | essential | read | yes | - | - | - | - | deniable (instance wide observability) |
 | `adopt_current_pr_head` | chat | essential | write | yes | - | - | - | - | gated (operational, external_write) |
-| `answer_agent_question` | chat | essential | write | no | - | - | - | - | deniable (material control) |
+| `answer_agent_question` | chat | essential | write | no | - | - | - | - | essential |
 | `approve_job` | chat | essential | write | no | - | - | - | - | deniable (material control) |
 | `ask_user_question` | chat | essential | write | no | - | - | - | - | essential |
 | `attach_repository` | chat | essential | write | no | - | - | - | - | essential |
@@ -312,7 +312,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `admin_unpause_user_scheduling` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.operations` | - | gated (operational) |
 | `admin_version` | coworker | essential | read | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_diagnostics` | - | deniable (instance wide observability) |
 | `adopt_current_pr_head` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational, external_write) |
-| `answer_agent_question` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.jobs` | - | deniable (material control) |
+| `answer_agent_question` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.jobs` | - | essential |
 | `approve_job` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.jobs` | - | deniable (material control) |
 | `ask_user_question` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `chat.message_owner` | - | essential |
 | `attach_repository` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `code.read` | - | essential |

@@ -58,7 +58,7 @@ module Permissions
 
     ESSENTIAL = {
       chat: (CONTEXT + AUTHORITY_REDUCTION + RESEARCH + %w[
-        propose_job propose_epic_with_jobs propose_epic list_chat_media attach_repository detach_repository submit_artifact
+        propose_job propose_epic_with_jobs propose_epic answer_agent_question list_chat_media attach_repository detach_repository submit_artifact
         schedule_wakeup
         create_tag add_job_tag remove_job_tag
         runtime_inspect runtime_wait runtime_status runtime_list_sessions runtime_logs
@@ -88,7 +88,7 @@ module Permissions
         add_epic_dependency remove_epic_dependency add_job_dependency remove_job_dependency replace_job_dependency
         select_job_delivery_track mark_ci_repair_noop repair_provider_circuit_evidence
         retire_terminal_work_unit create_coding_job
-        request_workflow_outcome_override answer_agent_question
+        request_workflow_outcome_override
       ],
       privilege_change: %w[grant_permission deny_permission revoke_permission create_permission_lease apply_permission_preset],
       shared_state: %w[create_repo_document],
