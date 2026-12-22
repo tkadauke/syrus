@@ -117,6 +117,10 @@ la:
       unland_confirmation:
         job: "%{subject} revocare? Confirmatio operatoris requiritur."
         epic: "%{subject} revocare? Confirmatio operatoris requiritur."
+      answer_agent_question_confirmation:
+        message: "Responsum ad quaestionem workflow in %{job} dare?"
+        label: "Responsum ad quaestionem in %{job}"
+        detail_line: "%{question} → %{answer}"
       hold_job_confirmation:
         message: "%{job} retinere?"
         label: "%{job} retinere"
