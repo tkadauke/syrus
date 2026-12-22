@@ -1246,7 +1246,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     JobLog.append!(
       run: run,
       chunk: "Another bin/rspec-fast run is already active in this checkout; refusing to share SQLite test databases.",
-      kind: "grade_log"
+      kind: "system"
     )
 
     expect(classification.classification).not_to eq("database_lock")
