@@ -7,8 +7,8 @@ require "rails_helper"
 RSpec.describe "InvocationLiveness model conformance" do
   cases = FormalConformance.cases("invocation_liveness")
 
-  let(:repository) { Factories.repository }
   let(:user) { Factories.user }
+  let(:repository) { Factories.repository(user:) }
   let(:chat_session) { ChatSession.create!(user:, repository:) }
   let!(:fallback_message) { chat_session.messages.create!(role: "user", content: { "text" => "current" }) }
   let!(:other_message) { chat_session.messages.create!(role: "assistant", content: { "text" => "other" }) }
