@@ -965,6 +965,60 @@ RSpec.describe Steps::Grader, :ci_only do
     expect(WorkflowWarning.where(kind: "formatter_like_grader_failure")).to be_empty
   end
 
+  describe "formatter detection" do
+    def formatter_like?(command)
+      handler.send(:formatter_like_grader?, name: "g", command: command)
+    end
+
+    it "matches the executable of the parsed command" do
+      expect(formatter_like?("usort check .")).to be(true)
+      expect(formatter_like?("FOO=1 bundle exec rubocop")).to be(true)
+      expect(formatter_like?("npx prettier --check .")).to be(true)
+      expect(formatter_like?("cargo fmt --check")).to be(true)
+    end
+
+    it "ignores formatter words that only appear in arguments or names" do
+      expect(formatter_like?("bundle exec rspec spec/black-box-tests")).to be(false)
+      expect(formatter_like?("cargo test")).to be(false)
+    end
+  end
+
+  describe "disk exhaustion" do
+    it "is decided from free space, not from output text" do
+      allow(handler).to receive(:disk_nearly_full?).and_return(false)
+      fake_result = ProcessRunner::Result.new(
+        exit_status: 1, timed_out: false, stopped: false,
+        silent_timed_out: false, operator_killed: false,
+        aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil
+      )
+      allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader")) do |**kwargs|
+        kwargs[:on_output_chunk]&.call("expected error: No space left on device (ENOSPC)")
+        instance_double(ProcessRunner, run: fake_result)
+      end
+
+      error = nil
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |e| error = e }
+      expect(error.problem.code).to eq("grader_failure")
+    end
+
+    it "fails as disk_full when the mount is nearly full" do
+      allow(handler).to receive(:disk_nearly_full?).and_return(true)
+      fake_result = ProcessRunner::Result.new(
+        exit_status: 1, timed_out: false, stopped: false,
+        silent_timed_out: false, operator_killed: false,
+        aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil
+      )
+      allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader")) do |**kwargs|
+        kwargs[:on_output_chunk]&.call("boom")
+        instance_double(ProcessRunner, run: fake_result)
+      end
+
+      error = nil
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |e| error = e }
+      expect(error.problem.code).to eq("disk_full")
+    end
+  end
+
   it "runs base-revision retry before returning and accepts inherited JUnit failures as a warning" do
     workflow.update!(trigger_kind: "auto_merge")
     job.update!(mergeability_base_sha: "base123")
