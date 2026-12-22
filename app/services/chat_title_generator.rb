@@ -32,8 +32,18 @@ class ChatTitleGenerator
       runner: @runner,
       schema: %w[title],
       timeout: @timeout,
-      max_turns: 1
+      max_turns: 1,
+      provider_account: routed_provider_account
     )
+  end
+
+  # The account provider routing pinned for this chat, so the title is
+  # generated with the same account the first chat turn will use.
+  def routed_provider_account
+    account_id = @chat_session.pinned_provider_account_id
+    return nil if account_id.blank? || @chat_session.chat_provider.to_s != @chat_provider
+
+    @chat_session.user.enabled_provider_accounts(@chat_provider).find_by(public_id: account_id)
   end
 
   def parse(judgment)

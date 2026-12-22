@@ -34,7 +34,7 @@ class Judgment
   # Syrus grows a JSON-schema validator.
   def initialize(scope:, prompt:, user:, provider:, schema: [], runner: nil,
                  timeout: DEFAULT_TIMEOUT_SECONDS, max_turns: DEFAULT_MAX_TURNS,
-                 cost_ceiling_usd: DEFAULT_COST_CEILING_USD, log_sink: nil)
+                 cost_ceiling_usd: DEFAULT_COST_CEILING_USD, log_sink: nil, provider_account: nil)
     @scope = scope
     @prompt = prompt
     @user = user
@@ -45,6 +45,7 @@ class Judgment
     @max_turns = max_turns
     @cost_ceiling_usd = cost_ceiling_usd
     @log_sink = log_sink || ->(*, **) { }
+    @provider_account = provider_account
   end
 
   def call
@@ -76,7 +77,8 @@ class Judgment
       log_sink: @log_sink,
       timeout: @timeout,
       max_turns: @max_turns,
-      job: Thread.current[:syrus_current_job]
+      job: Thread.current[:syrus_current_job],
+      provider_account: @provider_account
     )
   end
 

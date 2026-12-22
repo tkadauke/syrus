@@ -20,11 +20,11 @@ module AgentProviders
       "mcp__#{normalized_server}__#{tool_name}"
     end
 
-    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil)
+    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil, provider_account: nil)
       MuseInvocation.new(
         workspace_path,
         prompt: prompt,
-        api_key: user.muse_api_key,
+        api_key: provider_account&.credential(:muse_api_key) || user.muse_api_key,
         log_sink: log_sink,
         runner: runner,
         timeout: timeout,
