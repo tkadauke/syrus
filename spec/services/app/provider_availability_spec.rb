@@ -140,11 +140,15 @@ RSpec.describe App::ProviderAvailability do
   end
 
   it "uses known provider reset times and clears exhausted state after the reset" do
-    failed_run(
+    run = failed_run(
       provider: "claude",
       outcome: "provider_usage_limit",
       message: "You're out of extra usage · resets 7am (America/New_York)"
-    ).update!(finished_at: Time.zone.parse("2026-08-01 08:30:00 UTC"))
+    )
+    run.update!(
+      finished_at: Time.zone.parse("2026-08-01 08:30:00 UTC"),
+      artifacts: run.artifacts.to_h.merge(ProviderQuotaReset::ARTIFACT_KEY => "2026-08-01T11:00:00Z")
+    )
 
     before_reset = described_class.for_user(user, "claude", now: Time.zone.parse("2026-08-01 10:00:00 UTC"), cached: false)
     after_reset = described_class.for_user(user, "claude", now: Time.zone.parse("2026-08-01 11:06:00 UTC"), cached: false)
