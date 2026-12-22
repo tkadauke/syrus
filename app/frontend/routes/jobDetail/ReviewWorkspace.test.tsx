@@ -3009,7 +3009,15 @@ describe("ReviewWorkspace", () => {
         })
       ]
     })
-    vi.mocked(fetchJobSourceDiff).mockResolvedValueOnce(initial).mockRejectedValueOnce(new apiClient.ApiError("not found", { status: 404, code: "unknown_revision", payload: { error: { code: "unknown_revision", refs: ["syrus/stale-branch"] } } }))
+    vi.mocked(fetchJobSourceDiff)
+      .mockResolvedValueOnce(initial)
+      .mockRejectedValueOnce(
+        new apiClient.ApiError("not found", {
+          status: 404,
+          code: "unknown_revision",
+          payload: { error: { code: "unknown_revision", refs: ["syrus/stale-branch"] } }
+        })
+      )
     vi.mocked(fetchDiffReviewComments).mockResolvedValue(commentsPayload([], 300))
 
     renderWorkspace()
