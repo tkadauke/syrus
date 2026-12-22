@@ -46,7 +46,7 @@ class AgenticWaitingNoDiffDetector
   # A background command is pending unless the transcript shows it finish.
   # Claude returns a shell id immediately, so a missing result proves nothing;
   # a shell counts as finished only once a later BashOutput reports a terminal
-  # status or a KillShell targets it. Backgrounded commands that carry no
+  # status or a KillShell targeting it returns a successful result. Backgrounded commands that carry no
   # trackable id (Codex, `nohup`, `&`) have no completion event at all.
   def background_work_pending?
     background_starts.any? { |start| pending_background_start?(start) }
@@ -81,14 +81,21 @@ class AgenticWaitingNoDiffDetector
       next [] if id.blank?
 
       if SHELL_KILL_TOOL_NAMES.include?(name)
-        [ id ]
+        successful_result?(tool_results_by_use_id[event.data[:id]]) ? [ id ] : []
       elsif SHELL_POLL_TOOL_NAMES.include?(name)
-        status = result_text(tool_results_by_use_id[event.data[:id]]).match(SHELL_STATUS_RESULT_PATTERN)&.captures&.first
+        result = tool_results_by_use_id[event.data[:id]]
+        next [] unless successful_result?(result)
+
+        status = result_text(result).match(SHELL_STATUS_RESULT_PATTERN)&.captures&.first
         FINISHED_SHELL_STATUSES.include?(status.to_s.downcase) ? [ id ] : []
       else
         []
       end
     end
+  end
+
+  def successful_result?(result)
+    result.present? && !result.data[:error]
   end
 
   def shell_id_from_input(input)
