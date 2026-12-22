@@ -845,7 +845,17 @@ describe("CredentialsRoute (subscription manager)", () => {
     proactive_pause_threshold: null,
     effective_proactive_pause_threshold: 10,
     removable: true,
-    availability: { provider: "claude", label: "Claude", model: null, state: "available", open: false, usage_exhausted: false, retry_after: null, reason: null, message: "Available" }
+    availability: {
+      provider: "claude",
+      label: "Claude",
+      model: null,
+      state: "available",
+      open: false,
+      usage_exhausted: false,
+      retry_after: null,
+      reason: null,
+      message: "Available"
+    }
   })
 
   function interceptProviderAccounts(handler: (url: string, init?: RequestInit) => Response | null) {
@@ -854,7 +864,9 @@ describe("CredentialsRoute (subscription manager)", () => {
   }
 
   it("renames a subscription and shows the new name", async () => {
-    mockRoutes(makePayload({ provider_accounts: [subscription("a1", "Claude - thomas@example.com"), subscription("a2", "Claude - Subscription 2")] }), { setupComplete: true })
+    mockRoutes(makePayload({ provider_accounts: [subscription("a1", "Claude - thomas@example.com"), subscription("a2", "Claude - Subscription 2")] }), {
+      setupComplete: true
+    })
     const bodies: unknown[] = []
     interceptProviderAccounts((url, init) => {
       if (!url.endsWith("/api/v1/app/provider_accounts/a1") || init?.method !== "PATCH") return null
