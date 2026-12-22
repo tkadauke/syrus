@@ -580,12 +580,7 @@ function DeployControls({
 
   const releaseUrl = safeHttpUrl(deploy?.outputs?.zealot_release_url)
   const releaseLink = releaseUrl ? (
-    <a
-      className="text-xs font-medium text-brand-emphasis underline underline-offset-2"
-      href={releaseUrl}
-      rel="noopener noreferrer"
-      target="_blank"
-    >
+    <a className="text-xs font-medium text-brand-emphasis underline underline-offset-2" href={releaseUrl} rel="noopener noreferrer" target="_blank">
       {t("deploy_release_link")}
     </a>
   ) : null
