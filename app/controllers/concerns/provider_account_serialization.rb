@@ -13,6 +13,7 @@ module ProviderAccountSerialization
     {
       id: account.public_id,
       provider_key: account.provider_key,
+      name: account.display_label,
       label: account.label,
       display_label: account.display_label,
       authentication_kind: account.authentication_kind,

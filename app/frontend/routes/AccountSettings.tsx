@@ -168,6 +168,7 @@ function CredentialsView({
         <MuseCredentialCard onNotice={onNotice} payload={payload} />
         <GeminiCredentialCard onNotice={onNotice} payload={payload} />
         <AgyCredentialCard onNotice={onNotice} payload={payload} />
+        <ProviderAccountsPanel onNotice={onNotice} payload={payload} />
         <ProviderRoutingRulesEditor
           basePath="/api/v1/app/credentials/provider_routing_rules"
           description={t("provider_routing.account_description")}
@@ -186,7 +187,14 @@ function CredentialsView({
 
   return (
     <>
-      {section === "agent" ? <ProviderAccountsPanel onNotice={onNotice} payload={payload} /> : null}
+      {section === "agent" ? (
+        <p className="text-sm text-text-secondary" data-testid="agent-subscriptions-link">
+          {t("provider_accounts.manage_elsewhere")}{" "}
+          <Link className="text-brand underline hover:no-underline" to={withRoutePrefix("/settings/credentials", prefix)}>
+            {t("provider_accounts.manage_link")}
+          </Link>
+        </p>
+      ) : null}
       <CredentialsForm key={`${payload.user.id}:${section}`} onNotice={onNotice} payload={payload} prefix={prefix} section={section} />
       {section === "profile" ? (
         <AccountSecurityPanel emailAddress={payload.user.email_address} identities={payload.sign_in_identities || []} onNotice={onNotice} />
