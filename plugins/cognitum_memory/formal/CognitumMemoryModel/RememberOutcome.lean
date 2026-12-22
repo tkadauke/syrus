@@ -3,60 +3,52 @@
 
 `cognitum_write_memory` tells the user "Saved to Cognitum." only for the
 status `saved` that `CognitumMemory::Client#normalize_remember` derives
-from Cognitum's answer. A structured status or flag decides when present.
-Without one, the status is read from the message: confirmation wording is
-pending, draft wording drafted, reject wording rejected, and "saved",
-"stored", "remembered" or "created" counted as saved. That last rule ignored
-negation, so "The memory could not be saved." was reported as saved
-(`before_negated_save`). A negated message now reads as unknown ("Cognitum
-did not verify that the memory was saved").
+from Cognitum's answer. Only structured fields decide it: the `status`
+value (with its synonyms), or the `requires_confirmation`, `draft`, `saved`
+and `rejected` flags. The message text is never read. An answer with no
+recognised status is `unknown` ("Cognitum did not verify that the memory
+was saved"), whatever its wording says. Before, a message such as "The
+memory could not be saved." was parsed for save words and could be reported
+as saved.
 
-Proved over every combination of message features (confirmation, draft,
-reject, negation and save wording) with no structured status: the outcome
-is `saved` only for save wording with no negation, rejection, draft or
-confirmation wording (`saved_only_when_affirmed`), and the tool's reply
-claims a save only for `saved` (`reply_claims_save_only_when_saved`).
+Proved over every kind of status value: the outcome is `saved` only for a
+saved status (`saved_only_when_structured`), the tool's reply claims a save
+only for `saved` (`reply_claims_save_only_when_saved`), and an absent or
+unrecognised status is `unknown` (`unstructured_is_unknown`).
 -/
 
 namespace CognitumMemoryModel
 namespace RememberOutcome
 
-structure Msg where
-  confirm : Bool
-  draft : Bool
-  reject : Bool
-  negation : Bool
-  saveWord : Bool
+/-- The kind of structured status Cognitum's answer carries. -/
+inductive Raw where | saved | pending | draft | rejected | absent | other
   deriving DecidableEq, Repr
 
 inductive St where | saved | pending | drafted | rejected | unknown deriving DecidableEq, Repr
 
-/-- The message branch of `normalize_remember`; `fix` adds the negation
-rule. (Ruby's "not saved"/"not stored" check is part of `reject`.) -/
-def classify (fix : Bool) (m : Msg) : St :=
-  if m.confirm then .pending
-  else if m.draft then .drafted
-  else if m.reject then .rejected
-  else if fix && m.negation then .unknown
-  else if m.saveWord then .saved
-  else .unknown
+/-- `normalize_remember`: a structured status maps to its outcome; anything
+else is `unknown`. -/
+def classify : Raw → St
+  | .saved => .saved
+  | .pending => .pending
+  | .draft => .drafted
+  | .rejected => .rejected
+  | .absent => .unknown
+  | .other => .unknown
 
 /-- The tool's reply claims a save. -/
 def claimsSave : St → Bool | .saved => true | _ => false
 
-def bools : List Bool := [true, false]
-def msgs : List Msg :=
-  bools.flatMap fun a => bools.flatMap fun b => bools.flatMap fun c => bools.flatMap fun d => bools.map fun e => ⟨a, b, c, d, e⟩
+def raws : List Raw := [.saved, .pending, .draft, .rejected, .absent, .other]
 
-theorem saved_only_when_affirmed :
-    msgs.all (fun m => classify true m != .saved ||
-      (m.saveWord && !m.negation && !m.reject && !m.draft && !m.confirm)) = true := by decide
+theorem saved_only_when_structured :
+    raws.all (fun r => classify r != .saved || r == .saved) = true := by decide
 
 theorem reply_claims_save_only_when_saved :
-    msgs.all (fun m => !claimsSave (classify true m) || classify true m == .saved) = true := by decide
+    raws.all (fun r => !claimsSave (classify r) || classify r == .saved) = true := by decide
 
-theorem before_negated_save :
-    classify false ⟨false, false, false, true, true⟩ = .saved := by decide
+theorem unstructured_is_unknown :
+    classify .absent = .unknown ∧ classify .other = .unknown := by decide
 
 end RememberOutcome
 end CognitumMemoryModel

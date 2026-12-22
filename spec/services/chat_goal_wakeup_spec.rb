@@ -102,6 +102,39 @@ RSpec.describe ChatGoalWakeup, type: :service do
     expect(ChatTurnJob).not_to have_been_enqueued
   end
 
+  describe "blocked boundaries" do
+    def publish(kind:, summary:, work_state:)
+      described_class.publish_work_event!(
+        goal: goal, kind: kind, subject: "Subject", summary: summary, repository: repository,
+        work_state: work_state, dedupe_key: "goal:#{goal.id}:#{SecureRandom.hex(4)}"
+      )
+      goal.reload.consecutive_blocked_events
+    end
+
+    it "does not treat blocked/failed/cancelled wording in the summary as a blocked boundary" do
+      count = publish(kind: "job_implemented", summary: "blocked failed cancelled archived",
+                      work_state: { "state" => "implemented" })
+
+      expect(count).to eq(0)
+    end
+
+    it "treats a gave_up or cancelled closure reason as blocked" do
+      expect(publish(kind: "job_closed", summary: "closed",
+                     work_state: { "state" => "closed", "closure_reason" => "too_many_failures" })).to eq(1)
+      expect(publish(kind: "job_closed", summary: "closed",
+                     work_state: { "state" => "closed", "closure_reason" => "operator_cancelled" })).to eq(1) # new signature restarts the count
+    end
+
+    it "does not treat a delivered closure reason as blocked" do
+      expect(publish(kind: "job_closed", summary: "closed with pr_merged",
+                     work_state: { "state" => "closed", "closure_reason" => "pr_merged" })).to eq(0)
+    end
+
+    it "treats an epic_blocked event as blocked" do
+      expect(publish(kind: "epic_blocked", summary: "x", work_state: { "state" => "archived" })).to eq(1)
+    end
+  end
+
   it "preserves the no-op iteration counter across non-blocked wakeups" do
     goal.update!(
       consecutive_no_op_iterations: 2,

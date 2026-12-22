@@ -7,6 +7,11 @@ module Api
             render_error("invalid_plugin_package", error.message, status: :unprocessable_content)
           end
 
+          rescue_from PluginInstaller::AmbiguousRelease do |error|
+            render json: { error: { code: "plugin_release_ambiguous", message: error.message, registries: error.registries } },
+              status: :unprocessable_content
+          end
+
           def index = render(json: payload)
 
           def catalog

@@ -270,4 +270,14 @@ RSpec.describe "App API job source diff browser", type: :request do
     expect(response).to have_http_status(:content_too_large)
     expect(parse_body.dig("error", "message")).to include("100 MiB")
   end
+
+  it "renders an unresolvable ref as the unknown_revision code with the requested refs" do
+    allow(::App::JobSourceDiffPayload).to receive(:build)
+      .and_raise(RepositoryContent::UnknownRevision, "revision could not be found anywhere")
+
+    get "/api/v1/app/jobs/#{job.id}/source_diff", params: { base: "gone-base", head: "gone-head" }
+
+    expect(response).to have_http_status(:not_found)
+    expect(parse_body.fetch("error")).to include("code" => "unknown_revision", "refs" => [ "gone-base", "gone-head" ])
+  end
 end

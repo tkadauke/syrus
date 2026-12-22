@@ -249,6 +249,10 @@ module Api
           return unless stale?(etag: payload_etag("source-diff", payload), public: false)
 
           render json: payload
+        rescue RepositoryContent::UnknownRevision
+          refs = [ params[:base], params[:head] ].map(&:to_s).compact_blank
+          render json: { error: { code: "unknown_revision", message: t("api.jobs.errors.ref_not_found"), refs: refs } },
+            status: :not_found
         end
 
         def source_file_diff
