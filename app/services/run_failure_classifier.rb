@@ -645,18 +645,11 @@ class RunFailureClassifier
 
   # Provider configuration failures declare provider_auth_or_config at the
   # raise site (AgentProviders::ConfigurationError) and git auth refusals
-  # declare git_auth_denied via FailureProblems::Git. The legacy fallback reads
-  # only Syrus's own recorded exception, never agent or tool log text.
+  # declare git_auth_denied via FailureProblems::Git. There is deliberately no
+  # free-text fallback: exception messages can carry agent, tool or external
+  # service text ("403 Forbidden", "permission denied").
   def auth_or_config?
-    diagnostic&.error_class.to_s.match?(/AgentProviders::ConfigurationError/) ||
-      git_auth_denied? ||
-      (!agent_authored_diagnostic? && diagnostic_text.match?(/\b(?:o?auth(?:entication|orization)?)[\s_-]*(?:failed|failure|error|required|denied|rejected|invalid|expired)|token.{0,20}(?:invalid|expired|revoked|missing|not[\s_-]*found)|(?:invalid|expired|revoked|missing|no)[\s_-]*(?:access[\s_-]*)?token|api key|unauthorized|forbidden|permission denied|not configured|misconfigur|invalid configuration|missing.+credential|invalid.+credential|mcp.+(?:failed|error).+initialize|connection closed: initialize/i))
-  end
-
-  # CannotProceed carries the agent's own stated reason as its message, so it
-  # is agent prose even though it arrives as a Syrus exception.
-  def agent_authored_diagnostic?
-    diagnostic&.error_class.to_s.match?(/CannotProceed/)
+    diagnostic&.error_class.to_s.match?(/AgentProviders::ConfigurationError/) || git_auth_denied?
   end
 
   # A GitError whose own output is git's authentication refusal. Checked before
