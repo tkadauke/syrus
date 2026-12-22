@@ -294,8 +294,8 @@ module Steps
       state.to_s == "open"
     end
 
-    # GitHub answers a merge with 405 "Base branch was modified. Review and try
-    # the merge again" while it is still recomputing mergeability -- for
+    # GitHub answers a merge with a 405 while it is still recomputing
+    # mergeability -- it says "Base branch was modified" -- for
     # example right after the integration branch was pushed -- even when the
     # base has not moved. Treating that as a conflict closed a fully graded
     # train's integration PR and threw away four rounds of landing fixes.
@@ -317,7 +317,7 @@ module Steps
           sha: expected_sha
         )
       rescue Octokit::MethodNotAllowed => e
-        if transient_base_modified?(e) && attempts < BASE_MODIFIED_RETRY_DELAYS.size &&
+        if attempts < BASE_MODIFIED_RETRY_DELAYS.size &&
             fetch_current_base_sha(train, client) == workflow.artifact(BASE_SHA_ARTIFACT).to_s.presence
           delay = BASE_MODIFIED_RETRY_DELAYS[attempts]
           attempts += 1
@@ -328,10 +328,6 @@ module Steps
 
         handle_refused_integration_merge(train, client, pr, e)
       end
-    end
-
-    def transient_base_modified?(error)
-      error.message.to_s.match?(/base branch was modified/i)
     end
 
     def handle_refused_integration_merge(train, client, pr, e)
