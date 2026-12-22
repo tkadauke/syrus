@@ -427,11 +427,18 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(false)
   end
 
-  it "classifies Codex auth/config failures from final payload text" do
+  it "classifies Codex auth/config failures from the structured ConfigurationError class" do
+    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed")
+    diagnostic("AgentProviders::ConfigurationError", "CODEX_API_KEY is invalid or not configured.")
+
+    expect(classification.classification).to eq("provider_auth_or_config")
+  end
+
+  it "does not infer provider_auth_or_config from an undeclared StandardError message" do
     run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed")
     diagnostic("StandardError", "CODEX_API_KEY is invalid or not configured.")
 
-    expect(classification.classification).to eq("provider_auth_or_config")
+    expect(classification.classification).not_to eq("provider_auth_or_config")
   end
 
   it "classifies expired provider auth before downstream MCP sidecar cleanup failures" do
