@@ -63,7 +63,6 @@ describe("renderChatMessages tool grouping", () => {
   it.each([
     ["active", {}],
     ["failed", {}],
-    ["visible response", { disposition: "dismissed", role: "assistant" }],
     ["pending action", { disposition: "dismissed", pending_action: { id: 2 } }],
     ["tool failure", { disposition: "dismissed", toolError: true }]
   ] as Array<[string, { disposition?: string; role?: ChatMessageItem["role"]; pending_action?: { id: number }; toolError?: boolean }]>)(
@@ -114,6 +113,56 @@ describe("renderChatMessages tool grouping", () => {
     const messages = [prompt, attentionMessage]
 
     expect(collapseDismissedScopedEventTurns(messages, renderChatMessages(messages)).some((item) => item.type === "scoped_event_audit")).toBe(false)
+  })
+
+  describe("dismissed event turn with progress commentary", () => {
+    const trigger = { type: "message", id: 1, role: "system", content: { text: "Merged" }, text: "Merged", bookmarkable: false, scoped_event_turn: dismissedEvent } as ChatMessageItem
+    const baseTurn = (): ChatMessageItem[] => [
+      trigger,
+      { type: "message", id: 2, role: "assistant", content: { text: "I'm verifying this merge notification" }, text: "I'm verifying this merge notification", bookmarkable: false, scoped_event_turn: dismissedEvent },
+      toolUse(3, { toolUseId: "tu_read", toolName: "read_job", scoped_event_turn: dismissedEvent }),
+      toolResult(4, { toolUseId: "tu_read", content: "merged", scoped_event_turn: dismissedEvent }),
+      toolUse(5, { toolUseId: "tu_dismiss", toolName: "dismiss_chat_event", scoped_event_turn: dismissedEvent }),
+      toolResult(6, { toolUseId: "tu_dismiss", content: "dismissed", scoped_event_turn: dismissedEvent })
+    ]
+
+    it("stays expanded while the event is active, then collapses once dismissed, and survives a fresh payload", () => {
+      const active = baseTurn().map((m) => ({ ...m, scoped_event_turn: { ...dismissedEvent, disposition: "active" as never } }))
+      expect(collapseDismissedScopedEventTurns(active, renderChatMessages(active)).some((i) => i.type === "scoped_event_audit")).toBe(false)
+
+      const messages = baseTurn()
+      for (const payload of [messages, JSON.parse(JSON.stringify(messages)) as ChatMessageItem[]]) {
+        const items = collapseDismissedScopedEventTurns(payload, renderChatMessages(payload))
+        expect(items).toHaveLength(1)
+        const audit = items[0]
+        if (audit.type !== "scoped_event_audit") throw new Error("expected audit")
+        expect(audit.event.dismissal_reason).toBe("No operator-facing change.")
+        expect(audit.items.map((i) => i.type)).toEqual(["message", "message", "tool_group", "tool_group"])
+        expect(audit.items[1]).toMatchObject({ role: "assistant", id: 2 })
+        const tools = audit.items.filter((i) => i.type === "tool_group") as ChatToolGroupItem[]
+        expect(tools.flatMap((t) => t.calls.map((c) => c.tool_name))).toEqual(["read_job", "dismiss_chat_event"])
+        expect(tools.every((t) => t.calls.every((c) => c.result_settled))).toBe(true)
+      }
+    })
+
+    it.each([
+      ["active question", toolUse(7, { toolUseId: "q", toolName: "ask_user_question", scoped_event_turn: dismissedEvent })],
+      ["pending confirmation", toolUse(7, { toolUseId: "p", toolName: "reopen_job", scoped_event_turn: dismissedEvent, pending_action: { id: 9 } as ChatMessageItem["pending_action"] })],
+      ["tool error", toolResult(7, { toolUseId: "e", isError: true, scoped_event_turn: dismissedEvent })],
+      ["warning system message", { type: "message", id: 7, role: "system", content: { text: "w", system_tone: "warning" }, text: "w", bookmarkable: false, scoped_event_turn: dismissedEvent } as ChatMessageItem],
+      ["error system message", { type: "message", id: 7, role: "system", content: { text: "e", system_tone: "error" }, text: "e", bookmarkable: false, scoped_event_turn: dismissedEvent } as ChatMessageItem],
+      ["needs_attention", toolResult(7, { toolUseId: "n", content: { needs_attention: true }, scoped_event_turn: dismissedEvent })],
+      ["requires_attention", toolResult(7, { toolUseId: "r", content: { requires_attention: true }, scoped_event_turn: dismissedEvent })],
+      ["operator_action_required", toolResult(7, { toolUseId: "o", content: { operator_action_required: true }, scoped_event_turn: dismissedEvent })]
+    ])("stays expanded with commentary plus %s", (_label, artifact) => {
+      const messages = [...baseTurn(), artifact]
+      expect(collapseDismissedScopedEventTurns(messages, renderChatMessages(messages)).some((i) => i.type === "scoped_event_audit")).toBe(false)
+    })
+
+    it("stays expanded when the event has an active operator question", () => {
+      const messages = baseTurn()
+      expect(collapseDismissedScopedEventTurns(messages, renderChatMessages(messages), new Set([dismissedEvent.id])).some((i) => i.type === "scoped_event_audit")).toBe(false)
+    })
   })
 
   it("anchors temporal markers to a collapsed audit turn", () => {
