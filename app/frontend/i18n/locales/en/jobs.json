@@ -1017,6 +1017,7 @@
   "deploy_failed_status": "Deploy failed",
   "deploy_cancelled": "Deploy cancelled",
   "deploy_view": "View deploy",
+  "deploy_release_link": "Open release",
   "deploy_failed": "Deploy could not be started",
   "delivery": {
     "heading": "Delivery",

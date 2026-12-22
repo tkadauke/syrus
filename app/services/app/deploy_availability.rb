@@ -25,7 +25,8 @@ module App
     # as attributes `Workflows::Base` accepts as `planned_execution_requirements:`;
     # nil keeps the Job's own placement.
     def self.planned_execution_requirements(repository, user: nil)
-      capabilities = deploy_config(repository, user: user)&.capabilities
+      config = deploy_config(repository, user: user)
+      capabilities = config&.capabilities || plan_capabilities(config&.plan)
       return nil if capabilities.nil? || capabilities.to_h.blank?
 
       PlannedExecutionRequirement.new(
@@ -34,6 +35,17 @@ module App
         capabilities: capabilities,
         source: "inferred"
       ).to_h
+    end
+
+    # A typed deploy declares its placement in its plan (for example `os: macos`);
+    # an explicit `deploy.capabilities` still wins.
+    def self.plan_capabilities(plan)
+      raw = plan&.capabilities
+      return nil if raw.blank?
+
+      TargetGraph::ExecutionCapabilities.new(
+        os: Array(raw["os"]), arch: Array(raw["arch"]), toolchain: Array(raw["toolchain"]), runtime: Array(raw["runtime"])
+      )
     end
 
     def self.deploy_config(repository, user: nil)
