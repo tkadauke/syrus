@@ -258,7 +258,17 @@ class PreviewProxyMiddleware
     access_token = panel.public? ? nil : panel_access_token(request, panel, host_session_id)
     return panel_unauthorized_response unless panel.public? || access_token
 
-    version = resolve_panel_version(panel, request.params["v"])
+    if access_token
+      # The token fixes the version for this origin; a different ?v= cannot
+      # re-point an immutable session at other content.
+      bound = PreviewPanel::AccessToken.version_id_for(access_token)
+      requested = request.params["v"]
+      return panel_forbidden_response if requested.present? && requested.to_s != bound.to_s
+
+      version = bound && panel.preview_panel_versions.find_by(id: bound)
+    else
+      version = resolve_panel_version(panel, request.params["v"])
+    end
     return panel_not_found_response unless version
 
     session = PreviewSession::ForPanel.build(panel, version: version, mode: request.params["mode"], request: request,
