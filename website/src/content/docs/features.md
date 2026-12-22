@@ -1666,9 +1666,14 @@ artifacts; the operator does not need to add another GitHub comment.
 Attached repository checkouts are read-only for the chat agent. Chat can run
 through Claude, Codex, Antigravity, or Muse when the corresponding plugin and
 user credentials are configured. Syrus stores a concrete provider on each chat
-when it is created, seeded from the operator's current chat provider setting
-and then the default agent provider, so later user-default changes do not
-silently move the conversation between providers. When multiple providers are
+when it is created. A new chat first evaluates the matching chat-role
+provider-routing rules (ordered, first match, with usage conditions and
+account-specific candidates), so a rule such as "Codex remaining below 25% →
+Claude, then Codex" picks Claude for the new chat. With no matching rule it
+falls back to the operator's chat provider setting and then the default agent
+provider. The routed account is pinned with the provider and is also used for
+the chat's title generation and first turn, so later usage or user-default
+changes do not silently move the conversation. When multiple providers are
 configured, a new chat's composer shows an inline provider dropdown next to
 the mode/model controls until the first message is sent; picking a different
 provider there switches the still-unstarted chat immediately, with no
