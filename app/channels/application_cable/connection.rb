@@ -3,6 +3,24 @@ module ApplicationCable
     identified_by :current_user
     attr_reader :credential_password_digest
 
+    class SessionCredential
+      def initialize(session) = @session_id = session.id
+
+      def current_for?(user, lock: false)
+        scope = Session.where(id: @session_id, user_id: user.id)
+        scope = scope.lock if lock
+        scope.exists?
+      end
+    end
+
+    class ApiTokenCredential
+      def initialize(token) = @token = token
+
+      def current_for?(user, lock: false)
+        lock ? user.api_token == @token : User.where(id: user.id, api_token: @token).exists?
+      end
+    end
+
     before_command :require_current_credentials
 
     # Per-process live connection counts, so "five tabs from one user" is
@@ -52,7 +70,25 @@ module ApplicationCable
     end
 
     def credentials_current?
-      current_user && User.where(id: current_user.id, password_digest: credential_password_digest).exists?
+      !!(current_user && @credential&.current_for?(current_user) &&
+        User.where(id: current_user.id, password_digest: credential_password_digest).exists?)
+    rescue ActiveRecord::ActiveRecordError
+      false
+    end
+
+    # Hold the same rows that credential revocation mutates until Action Cable
+    # has accepted the frame. A completed revocation therefore sorts entirely
+    # before the freshness check or entirely after the hand-off.
+    def with_current_credentials
+      return false unless current_user && @credential
+
+      User.transaction do
+        user = User.lock.find_by(id: current_user.id, password_digest: credential_password_digest)
+        next false unless user && @credential.current_for?(user, lock: true)
+
+        yield
+        true
+      end
     rescue ActiveRecord::ActiveRecordError
       false
     end
@@ -61,10 +97,12 @@ module ApplicationCable
       def set_current_user
         if session = Session.find_by(id: cookies.signed[:session_id])
           self.current_user = session.user
+          @credential = SessionCredential.new(session)
         # Query authentication remains temporarily compatible with older CLI
         # releases; current clients send the token only in this header.
         elsif token = bearer_token || request.params[:api_token].presence
           self.current_user = User.find_by(api_token: token)
+          @credential = ApiTokenCredential.new(token) if current_user
         end
 
         @credential_password_digest = current_user&.password_digest

@@ -1,0 +1,65 @@
+models:
+- model: BranchCleanup.lean
+  mirrors:
+  - path: app/services/branch_cleanup/reconciler.rb
+    owner: Reconciler
+    method: unsafe_reason
+    sha: 3fee31b731af044c
+  - path: app/services/pull_request_merge_closer.rb
+    owner: PullRequestMergeCloser
+    method: delete_branch
+    sha: 13b79cd1f351fbaf
+  - path: app/jobs/workflow_workspace_prune_job.rb
+    owner: WorkflowWorkspacePruneJob
+    method: db_sweep
+    sha: 1fc947e03df618a5
+  - path: app/services/branch_cleanup/job_branch.rb
+    owner: JobBranch
+    method: call
+    sha: b41a5adbf73d6724
+  - path: app/services/abandoned_job_cleanup.rb
+    owner: AbandonedJobCleanup
+    method: self.applicable?
+    sha: ab20ca3f2f79826e
+  - path: app/services/chat_workspace.rb
+    owner: ChatWorkspace
+    method: cancel_coding_checkout!
+    sha: 3d52807da7ef562d
+  - path: app/services/chat_workspace.rb
+    owner: ChatWorkspace
+    method: ensure_job_branch_checkout!
+    sha: 205f90f5f069b544
+  - path: app/services/job_coding_mode/takeover.rb
+    owner: Takeover
+    method: call
+    sha: 678fbbb3142b04de
+  - path: app/services/job_coding_mode/cancel_takeover.rb
+    owner: CancelTakeover
+    method: call
+    sha: 1293f7001d22d898
+  conformance:
+    mode: fixture
+    oracle: branch_cleanup
+    spec: spec/formal/branch_cleanup_conformance_spec.rb
+    domain: "The fixture exhausts all 256 combinations of the eight facts read by
+      Reconciler#unsafe_reason. Repository/branch equality is a caller premise:
+      the four deletion paths pass job.repository and job.branch_name, verified by
+      this conformance spec. That premise does not establish that Syrus created the
+      remote ref; creation provenance is assumed. Remote SHA movement, final-snapshot materialization,
+      API failure, dry runs and already-missing refs can prevent a deletion but
+      cannot enable one, so they are abstracted away. The proof covers every input
+      in this lookup-snapshot domain. The model separately exhibits the reachable
+      schedule where a concurrent user appears after its lookup and before GitHub
+      deletion; Ruby holds no cross-system lock, so the full property remains
+      partial. The accepted scope does not add database-only fencing because an
+      externally created GitHub PR cannot participate in it. The pre-fix theorem
+      retains the merged-fork external-PR counterexample fixed by the external-Job
+      guard. The Coding Mode protocol abstracts branch names to the Job-owned
+      branch and one chat-created scratch branch. It proves arbitrary-length
+      schedules of successful takeover, push and cancel transitions, with
+      validation/git/API failures represented as stuttering transitions. The
+      Job remains nonterminal (and therefore visible to live_job_branch?)
+      throughout. Push is an explicit environment transition that publishes
+      the recorded checkout; the fixture conforms takeover and both cancellation
+      entry points against Ruby. Other actors and cross-system races remain in
+      the partial cleanup result above."

@@ -49,7 +49,8 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
   end
 
   it "returns the admin overview rollup for admin users" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
+    prior_active_run_count = Run.active.count
     job = Factories.job(user: admin)
     run = job.initial_run
     run.update_columns(state: "running", started_at: 10.minutes.ago, last_heartbeat_at: 10.minutes.ago)
@@ -74,7 +75,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
       "workers",
       "recurring"
     )
-    expect(body["active_runs"]["total"]).to eq(1)
+    expect(body["active_runs"]["total"]).to eq(prior_active_run_count + 1)
     expect(body["time_zones"]).to include(
       "rails_zone" => Rails.application.config.time_zone,
       "server_zone" => Rails.application.config.x.server_time_zone.name,
@@ -92,7 +93,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
   end
 
   it "surfaces stalled classifier-pending Jobs on the admin overview" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     repo = Factories.repository(user: admin)
     job = Job.create!(user: admin, repository: repo, issue_number: 4846)
     job.update_columns(created_at: 20.minutes.ago, updated_at: 20.minutes.ago)
@@ -110,7 +111,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
   end
 
   it "keeps the default overview query budget off recurring execution history" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     task = SolidQueue::RecurringTask.create!(
       key: "poll_repositories",
       class_name: "PollAllInputSourcesJob",
@@ -149,7 +150,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
   end
 
   it "returns cadence-aware recurring overdue tasks for the recurring diagnostics page" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     travel_to Time.zone.parse("2026-06-05 12:00:00 UTC") do
       five_minute_task = SolidQueue::RecurringTask.create!(
         key: "poll_repositories",
@@ -194,7 +195,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
   end
 
   it "does not show stale false Codex model-list decode failures as provider usage circuits" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     job = Factories.job(user: admin, agent_provider: "codex")
     run = job.initial_run
     message = "failed to refresh available models: stream disconnected before completion: failed to decode models response: unknown variant `max`, expected none/minimal/low/medium/high/xhigh"
@@ -226,7 +227,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
   end
 
   it "keeps raw worker health metrics out of the overview payload" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     InstanceVersion.create!(
       hostname: "worker-a",
       role: "worker",
@@ -255,7 +256,14 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
   end
 
   it "returns resource admission diagnostics only when requested for the subpage" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
+    resource_admission = {
+      windows: { recent_hours: 24, delayed_hours: 6 },
+      active_consumers: [],
+      recent_top_consumers: []
+    }
+    allow(Admin::ResourceAdmissionDiagnosticsPayload).to receive(:new)
+      .and_return(instance_double(Admin::ResourceAdmissionDiagnosticsPayload, as_json: resource_admission))
     allow(Admin::StuckItemsCache).to receive(:read).and_return(cached_stuck_snapshot([]))
     sign_in_as(admin)
 
@@ -272,7 +280,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
   end
 
   it "returns scoped chat event diagnostics only when requested for the subpage" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     allow(Admin::StuckItemsCache).to receive(:read).and_return(cached_stuck_snapshot([]))
     sign_in_as(admin)
 
@@ -301,7 +309,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
   end
 
   it "includes per-worker data-root usage only when requested" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     sign_in_as(admin)
 
     get api_v1_app_admin_overview_path

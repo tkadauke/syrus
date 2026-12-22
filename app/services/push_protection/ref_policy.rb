@@ -3,15 +3,12 @@ module PushProtection
   # place; synthesized or shared refs (merge-train / integration / promotion /
   # hotfix history) are quarantined and routed back to the originating Job.
   class RefPolicy
-    SHARED_PATTERN = %r{\Arefs/heads/(?:.*(?:merge-train|integration|promotion|hotfix-sync|speculative)).*}i
-
     def self.for(ref:, job: nil)
       normalized = ref.to_s.start_with?("refs/") ? ref.to_s : "refs/heads/#{ref}"
-      return SharedRef.new if normalized.match?(SHARED_PATTERN)
+      owned_ref = "refs/heads/#{job&.branch_name}"
+      return MutableJobRef.new if job&.branch_name.present? && normalized == owned_ref
 
-      # The Job's branch, its checkpoints, handoff branches and source
-      # snapshots all carry only this Job's own commits.
-      MutableJobRef.new
+      SharedRef.new
     end
 
     class MutableJobRef < RefPolicy

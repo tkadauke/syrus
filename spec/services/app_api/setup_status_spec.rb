@@ -18,7 +18,8 @@ RSpec.describe AppApi::SetupStatus do
   end
 
   it "reports a first admin before credentials or repositories are configured" do
-    user = Factories.user
+    user = Factories.user(admin: true)
+    allow(User).to receive(:order).with(:id).and_return(User.where(id: user.id))
 
     expect(setup_status_for(user)).to include(
       state: "first_admin",

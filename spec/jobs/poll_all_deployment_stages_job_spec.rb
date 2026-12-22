@@ -9,8 +9,8 @@ RSpec.describe PollAllDeploymentStagesJob do
 
     enabled_plan = RepoDeploymentStagesReader::Result.new(stages: [ SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil) ], source: ".syrus.yml", note: nil)
     disabled_plan = RepoDeploymentStagesReader::Result.new(stages: [], source: "none", note: "no deployment_stages configured")
+    allow(RepoDeploymentStagesReader).to receive(:for_repository).and_return(disabled_plan)
     allow(RepoDeploymentStagesReader).to receive(:for_repository).with(configured).and_return(enabled_plan)
-    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(unconfigured).and_return(disabled_plan)
 
     expect {
       described_class.perform_now

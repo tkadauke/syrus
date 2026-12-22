@@ -1,4 +1,5 @@
 import SyrusModel.AutoApproval
+import SyrusModel.BranchCleanup
 import SyrusModel.BranchTruthPublication
 import SyrusModel.ChatTurns
 import SyrusModel.TrainEvidence
@@ -21,6 +22,10 @@ import SyrusModel.RecoveryEffectSafety
 import SyrusModel.RepositoryRoles
 import SyrusModel.WorkspaceCheckoutSource
 import SyrusModel.EmergencyLand
+import SyrusModel.LandingLaneRecipients
+import SyrusModel.PendingActionMoot
+import SyrusModel.PushProtectionRecovery
+import SyrusModel.PushOwnership
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -163,6 +168,73 @@ def branchTruthPublication : Model :=
     (branchTruthRelationTable.flatMap fun (relation, _) =>
       freshnessTable.flatMap fun (localFresh, _) => freshnessTable.flatMap fun (remoteFresh, _) =>
          pushFormTable.map fun (form, _) => ⟨relation, localFresh, remoteFresh, form⟩)
+/-! ## `branch_cleanup`: `BranchCleanup::Reconciler#unsafe_reason` -/
+
+structure BranchCleanupInput where
+  external_job : Bool
+  syrus_namespace : Bool
+  default_branch : Bool
+  live_job : Bool
+  active_workflow : Bool
+  active_train : Bool
+  required_by_open_work : Bool
+  open_pull_request : Bool
+  coding_action : String
+  coding_checkout : Option String
+  job_remote : Bool
+  scratch_remote : Bool
+  deriving ToJson, FromJson
+
+structure BranchCleanupOutput where
+  may_delete : Bool
+  next_checkout : Option String
+  next_job_remote : Bool
+  next_scratch_remote : Bool
+  deriving ToJson, FromJson
+
+def codingBranchOf? : Option String → Option BranchCleanup.CodingBranch
+  | some "job" => some .job
+  | some "scratch" => some .scratch
+  | _ => none
+
+def codingBranchName : Option BranchCleanup.CodingBranch → Option String
+  | some .job => some "job"
+  | some .scratch => some "scratch"
+  | none => none
+
+def codingActionOf : String → BranchCleanup.CodingAction
+  | "takeover" => .takeover
+  | "push" => .push
+  | "cancel_workspace" | "cancel_takeover" => .cancel
+  | _ => .stutter
+
+def branchCleanup : Model :=
+  let bools := [true, false]
+  Model.ofFn "branch_cleanup" .fixture
+    (fun (i : BranchCleanupInput) =>
+      let facts : BranchCleanup.Facts :=
+        { externalJob := i.external_job, syrusNamespace := i.syrus_namespace,
+          defaultBranch := i.default_branch, liveJob := i.live_job,
+          activeWorkflow := i.active_workflow, activeTrain := i.active_train,
+          requiredByOpenWork := i.required_by_open_work,
+          openPullRequest := i.open_pull_request }
+      let state : BranchCleanup.CodingState :=
+        { checkout := codingBranchOf? i.coding_checkout, jobRemote := i.job_remote,
+          scratchRemote := i.scratch_remote }
+      let next := BranchCleanup.codingStep state (codingActionOf i.coding_action)
+      ({ may_delete := BranchCleanup.mayDelete facts,
+         next_checkout := codingBranchName next.checkout,
+         next_job_remote := next.jobRemote,
+         next_scratch_remote := next.scratchRemote } : BranchCleanupOutput))
+    ((bools.flatMap fun e => bools.flatMap fun n => bools.flatMap fun d =>
+      bools.flatMap fun j => bools.flatMap fun w => bools.flatMap fun t =>
+      bools.flatMap fun r => bools.map fun p =>
+        ⟨e, n, d, j, w, t, r, p, "decision", none, true, false⟩) ++
+      ([none, some "job", some "scratch"].flatMap fun checkout =>
+        bools.flatMap fun jobRemote => bools.flatMap fun scratchRemote =>
+          ["takeover", "push", "cancel_workspace", "cancel_takeover"].map fun action =>
+            ⟨false, true, false, action != "cancel_workspace" && action != "cancel_takeover",
+              false, false, false, false, action, checkout, jobRemote, scratchRemote⟩))
 
 /-! ## `recovery_effect_safety`: automatic recovery decision chain -/
 
@@ -257,6 +329,41 @@ def platformIdentityLinking : Model :=
          owner_after := state.owner.getD 0 } : PlatformIdentityLinkingOutput))
     ([true, false].flatMap fun fresh => [true, false].flatMap fun matching =>
       [0, 1, 2].map fun owner => ⟨fresh, matching, owner⟩)
+
+def pendingActionMootEventTable : List (PendingActionMoot.Event × String) :=
+  [(.withdraw, "withdraw"), (.lapse, "lapse"), (.supersede, "supersede")]
+instance : ToJson PendingActionMoot.Event := ⟨enumToJson pendingActionMootEventTable⟩
+instance : FromJson PendingActionMoot.Event :=
+  ⟨enumFromJson "pending action moot event" pendingActionMootEventTable⟩
+
+structure PendingActionMootInput where
+  event : PendingActionMoot.Event
+  deriving ToJson, FromJson
+
+structure PendingActionMootOutput where
+  state : String
+  card_pending : Bool
+  can_confirm : Bool
+  deriving ToJson, FromJson
+
+def pendingActionMoot : Model :=
+  Model.ofFn "pending_action_moot" .fixture
+    (fun (i : PendingActionMootInput) =>
+      let settled := PendingActionMoot.settle i.event
+      ({ state := if settled.phase = .cancelled then "cancelled" else "other",
+         card_pending := PendingActionMoot.cardPending settled,
+         can_confirm := PendingActionMoot.canConfirm settled } : PendingActionMootOutput))
+    (pendingActionMootEventTable.map fun (event, _) => ⟨event⟩)
+
+def pushContextTable : List (PushOwnership.Context × String) :=
+  [(.workflow, "workflow"), (.chat, "chat")]
+instance : ToJson PushOwnership.Context := ⟨enumToJson pushContextTable⟩
+instance : FromJson PushOwnership.Context := ⟨enumFromJson "push context" pushContextTable⟩
+
+def pushTargetTable : List (PushOwnership.Target × String) :=
+  [(.defaultBranch, "default"), (.nondefaultBranch, "nondefault")]
+instance : ToJson PushOwnership.Target := ⟨enumToJson pushTargetTable⟩
+instance : FromJson PushOwnership.Target := ⟨enumFromJson "push target" pushTargetTable⟩
 
 /-! ## Codecs for the models' enumerations -/
 
@@ -807,6 +914,74 @@ def emergencyLand : Model :=
       bools.flatMap fun ready => bools.flatMap fun merged => events.map fun event =>
          ⟨direct, captured, current, ready, merged, event⟩)
 
+/-! ## `push_protection_recovery`: recovery and final publication gates -/
+
+structure PushProtectionRecoveryInput where
+  publish : Bool
+  owns_ref : Bool
+  already_rejected : Bool
+  attempts_exhausted : Bool
+  anchor_available : Bool
+  upstream_contaminated : Bool
+  deriving ToJson, FromJson
+
+structure PushProtectionRecoveryOutput where
+  decision : String
+  deriving ToJson, FromJson
+
+def pushProtectionDecisionName : PushProtectionRecovery.Decision → String
+  | .repair => "repair"
+  | .quarantine => "quarantine"
+  | .operatorReview => "operator_review"
+  | .upstream => "upstream"
+  | .push => "push"
+  | .refuse => "refuse"
+
+def pushProtectionRecovery : Model :=
+  let bools := [false, true]
+  Model.ofFn "push_protection_recovery" .fixture
+    (fun (i : PushProtectionRecoveryInput) =>
+      let ref := if i.owns_ref then PushProtectionRecovery.RefOwnership.job else .other
+      let answer := if i.publish then
+        PushProtectionRecovery.publish ref i.already_rejected
+      else
+        PushProtectionRecovery.recover ref i.already_rejected i.attempts_exhausted
+          i.anchor_available i.upstream_contaminated
+      ({ decision := pushProtectionDecisionName answer } : PushProtectionRecoveryOutput))
+    (bools.flatMap fun publish => bools.flatMap fun ownsRef => bools.flatMap fun rejected =>
+      bools.flatMap fun exhausted => bools.flatMap fun anchor => bools.map fun upstream =>
+        ⟨publish, ownsRef, rejected, exhausted, anchor, upstream⟩)
+
+structure PushOwnershipInput where
+  context : PushOwnership.Context
+  target : PushOwnership.Target
+  current_matches_recorded : Bool
+  branch_has_job : Bool
+  holds_job_claim : Bool
+  deriving ToJson, FromJson
+
+structure PushOwnershipOutput where
+  decision : String
+  deriving ToJson, FromJson
+
+def pushOwnershipDecisionName : PushOwnership.Decision → String
+  | .branch => "branch"
+  | .tag => "tag"
+  | .refuse => "refuse"
+
+/-- Every combination of context, ref class, checkout/record agreement, and
+Coding Mode claim (32 cases). -/
+def pushOwnership : Model :=
+  let bools := [false, true]
+  Model.ofFn "push_ownership" .fixture
+    (fun (i : PushOwnershipInput) =>
+      let attempt : PushOwnership.Attempt :=
+        ⟨i.context, i.target, i.current_matches_recorded, i.branch_has_job, i.holds_job_claim⟩
+      ({ decision := pushOwnershipDecisionName (PushOwnership.decide attempt) } : PushOwnershipOutput))
+    (pushContextTable.flatMap fun (context, _) => pushTargetTable.flatMap fun (target, _) =>
+      bools.flatMap fun agrees => bools.flatMap fun hasJob =>
+        bools.map fun claim => ⟨context, target, agrees, hasJob, claim⟩)
+
 /-! ## `plugin_removal`: `Admin::PluginSourceBoundaryAudit#removed_plugin_names_for` -/
 
 structure PluginRemovalInput where
@@ -926,15 +1101,43 @@ def repositoryRoles : Model :=
     ([false, true].flatMap fun globalAdmin => roles.flatMap fun direct =>
       roles.map fun team => ⟨globalAdmin, direct, team⟩)
 
+/-! ## `landing_lane_recipients`: event fanout and RepositoryPolicy::Scope -/
+
+structure LandingLaneRecipientsInput where
+  global_admin : Bool
+  direct_role : String
+  team_role : String
+  deriving ToJson, FromJson
+
+structure LandingLaneRecipientsOutput where
+  recipient : Bool
+  policy_scope : Bool
+  deriving ToJson, FromJson
+
+def landingLaneRecipientsAnswer (i : LandingLaneRecipientsInput) : Except String LandingLaneRecipientsOutput := do
+  let decode (name : String) := enumFromJson "repository role" repositoryRoleTable (toJson name)
+  let direct ← decode i.direct_role
+  let team ← decode i.team_role
+  pure {
+    recipient := LandingLaneRecipients.recipient i.global_admin direct team
+    policy_scope := LandingLaneRecipients.policyScope i.global_admin direct team
+  }
+
+def landingLaneRecipients : Model :=
+  let roles := repositoryRoleTable.map (fun pair => pair.2)
+  Model.ofPartial "landing_lane_recipients" .fixture landingLaneRecipientsAnswer
+    ([false, true].flatMap fun globalAdmin => roles.flatMap fun direct =>
+      roles.map fun team => ⟨globalAdmin, direct, team⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [workspaceCheckoutSource, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles]
+  [branchCleanup, pendingActionMoot, workspaceCheckoutSource, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, landingLaneRecipients, pushProtectionRecovery, pushOwnership]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [11, 20, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [304, 3, 11, 20, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32, 64, 32]
 
 end Oracle
 end SyrusModel

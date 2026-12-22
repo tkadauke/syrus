@@ -1091,42 +1091,59 @@ class ChatWorkspace
   # Raises if a push fails, so the caller keeps the on-disk checkout.
   def backup_coding_checkout!(repository, path, branch)
     url = authenticated_url(repository)
-    current = self.class.git_value(path, "branch", "--show-current").presence || branch
+    repository.with_lock do
+      current = self.class.git_value(path, "branch", "--show-current").presence || branch
 
-    if current == repository.default_branch
-      backup_default_branch_checkout!(repository, url, path, repository.default_branch)
-      return current
+      if current == repository.default_branch
+        backup_default_branch_checkout!(repository, url, path, repository.default_branch)
+        return current
+      end
+
+      with_chat_push_ownership!(repository, current) do
+        # Preserve any unpushed real commits on the active non-default branch.
+        @git.push_owned_branch(
+          url, branch: current, default_branch: repository.default_branch,
+          chdir: path.to_s, env: @env
+        )
+      end
+
+      # Snapshot uncommitted work (git status --porcelain includes untracked;
+      #    .gitignored files like node_modules are excluded, so deps aren't backed
+      #    up — they're re-installed on restore).
+      unless self.class.uncommitted_changes?(path)
+        delete_remote_wip_tag!(url, path) if remote_wip_tag_exists?(repository)
+        return current
+      end
+
+      push_wip_snapshot!(url, path)
+      current
     end
-
-    assert_chat_owns_branch!(repository, current, branch)
-
-    # Preserve any unpushed real commits on the active non-default branch.
-    @git.push_owned_branch(url, branch: current, chdir: path.to_s, env: @env)
-
-    # Snapshot uncommitted work (git status --porcelain includes untracked;
-    #    .gitignored files like node_modules are excluded, so deps aren't backed
-    #    up — they're re-installed on restore).
-    unless self.class.uncommitted_changes?(path)
-      delete_remote_wip_tag!(url, path) if remote_wip_tag_exists?(repository)
-      return current
-    end
-
-    push_wip_snapshot!(url, path)
-    current
   end
 
-  def assert_chat_owns_branch!(repository, current, recorded)
+  def with_chat_push_ownership!(repository, current, &)
+    @chat_session.with_lock do
+      with_chat_branch_ownership!(repository, current, @chat_session.coding_checkout_branch, &)
+    end
+  end
+
+  def with_chat_branch_ownership!(repository, current, recorded)
     unless current == recorded
       raise GitRunner::BranchOwnershipError,
             "refusing to push #{current}: this chat owns only #{recorded}"
     end
 
     branch_job = Job.find_by(repository_id: repository.id, branch_name: current)
-    return unless branch_job
-    return if branch_job.linked_chat_id == @chat_session.id && branch_job.coding?
+    return yield unless branch_job
 
-    raise GitRunner::BranchOwnershipError,
-          "refusing to push #{current}: this chat does not hold that Job's Coding Mode claim"
+    branch_job.with_lock do
+      unless branch_job.branch_name == current && branch_job.repository_id == repository.id &&
+          branch_job.linked_chat_id == @chat_session.id && branch_job.coding?
+        raise GitRunner::BranchOwnershipError,
+              "refusing to push #{current}: this chat does not hold that Job's Coding Mode claim"
+      end
+
+      yield
+    end
   end
 
   # For default-branch chat work, never push `HEAD:refs/heads/<default>`.

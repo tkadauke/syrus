@@ -43,12 +43,13 @@ RSpec.describe "workflow outcome overrides", type: :request do
     get "/api/v1/app/jobs/#{job.id}/workflow_outcome_overrides"
     expect(JSON.parse(response.body).fetch("candidates").sole).to include("policy" => "deny")
 
-    post "/api/v1/app/jobs/#{job.id}/workflow_outcome_overrides", params: {
-      fingerprint_digest: digest, reason: "Read-only member"
-    }
+    expect {
+      post "/api/v1/app/jobs/#{job.id}/workflow_outcome_overrides", params: {
+        fingerprint_digest: digest, reason: "Read-only member"
+      }
+    }.not_to change(WorkflowOutcomeOverride, :count)
 
     expect(response).to have_http_status(:forbidden)
-    expect(WorkflowOutcomeOverride.count).to eq(0)
   end
 
   it "accepts the Job display reference the route allows" do
