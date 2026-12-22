@@ -10,6 +10,8 @@ module Achievements
     EVIDENCE_MAX_DEPTH = 3
     EVIDENCE_MAX_STRING = 500
     INSTANCE_OWNER = "instance".freeze
+    AWARD_SOURCES = %w[event historical].freeze
+    HISTORICAL = "historical".freeze
 
     # Registry the definition is validated against; `record!` sets it so a
     # custom registry is honoured consistently. Defaults to the bundled catalog.
@@ -17,15 +19,20 @@ module Achievements
 
     has_many :acknowledgments, class_name: "Achievements::Acknowledgment",
       foreign_key: :unlock_id, inverse_of: :unlock, dependent: :delete_all
+    has_many :replays, class_name: "Achievements::Replay",
+      foreign_key: :unlock_id, inverse_of: :unlock, dependent: :delete_all
 
     validates :definition_key, :definition_version, :scope, :owner_key, :unlocked_at, presence: true
     validates :owner_key, uniqueness: { scope: :definition_key }
+    validates :award_source, inclusion: { in: AWARD_SOURCES }
     validate :definition_matches_registry
     validate :owner_matches_scope
     validate :subject_is_complete
     validate :evidence_is_bounded_primitive_json
 
     scope :for_user, ->(user_id) { where(user_id: user_id) }
+    scope :historical, -> { where(award_source: HISTORICAL) }
+    scope :live, -> { where.not(award_source: HISTORICAL) }
     scope :instance_wide, -> { where(scope: "instance") }
 
     def self.owner_key_for(definition, user_id)
@@ -35,7 +42,12 @@ module Achievements
     # Idempotent: returns [unlock, created]. A second call for the same
     # definition and owner returns the original row untouched, keeping the
     # first-unlock evidence. Races are resolved by the unique index.
-    def self.record!(definition_key, user_id: nil, subject: nil, evidence: nil, registry: Achievements::Registry.default, at: Time.current)
+    #
+    # `award_source: "historical"` marks silent recognition reconstructed from
+    # retained records: `at` is then the original qualifying time and
+    # `materialized_at` records when Syrus wrote the unlock.
+    def self.record!(definition_key, user_id: nil, subject: nil, evidence: nil, registry: Achievements::Registry.default, at: Time.current,
+                     award_source: "event", materialized_at: nil)
       definition = registry.fetch(definition_key)
       owner_key = owner_key_for(definition, user_id)
       existing = find_by(definition_key: definition.key, owner_key: owner_key)
@@ -46,7 +58,8 @@ module Achievements
         scope: definition.scope.to_s, owner_key: owner_key,
         user_id: definition.user_scoped? ? user_id : nil,
         subject_type: subject && subject_kind(subject), subject_id: subject&.id,
-        evidence: evidence, unlocked_at: at
+        evidence: evidence, unlocked_at: at, award_source: award_source.to_s,
+        materialized_at: award_source.to_s == HISTORICAL ? (materialized_at || Time.current) : nil
       )
       unlock.registry = registry
       unlock.save!
@@ -56,6 +69,8 @@ module Achievements
     end
 
     def self.subject_kind(subject) = subject.is_a?(Achievements::Subject) ? subject.kind.to_s : subject.class.name.underscore
+
+    def historical? = award_source == HISTORICAL
 
     def acknowledged_by?(user_id) = acknowledgments.exists?(user_id: user_id)
 

@@ -18,6 +18,7 @@ module Achievements
       scope.effect("user unlocks and acknowledgments") do
         Syrus::DataCleanup.register("User", "achievements.user_data") do |user|
           Achievements::Acknowledgment.where(user_id: user.id).delete_all
+          Achievements::Replay.where(user_id: user.id).delete_all
           Achievements::Unlock.for_user(user.id).find_each(&:destroy)
           owner_key = "user:#{user.id}"
           Achievements::Observation.where(owner_key: owner_key).delete_all
