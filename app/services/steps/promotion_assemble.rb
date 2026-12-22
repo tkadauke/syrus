@@ -63,7 +63,7 @@ module Steps
     end
 
     def merge_conflict?(error)
-      error.exit_status == 1 && error.output.to_s.match?(/\bCONFLICT\b/)
+      error.respond_to?(:kind) && error.kind == :conflict
     end
 
     # Searches forward by kind rather than checking step.next_step directly:
