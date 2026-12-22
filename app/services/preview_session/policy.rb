@@ -97,9 +97,9 @@ class PreviewSession
 
       private
 
-      # https: lets a mockup pull a widget library from a CDN; it can load
-      # code but every connection, form and navigation sink stays denied.
-      def script_directives = [ "script-src 'self' 'unsafe-inline' 'unsafe-eval' https: blob:" ]
+      # Scripts come only from the bound bundle (or inline/blob): a remote
+      # script URL would be an arbitrary outbound channel for page data.
+      def script_directives = [ "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:" ]
     end
   end
 end
