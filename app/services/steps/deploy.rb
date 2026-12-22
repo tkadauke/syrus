@@ -49,6 +49,7 @@ module Steps
     # chunk, so a value split across two reads is still caught.
     def run_shell(cmd, leased_env: {}, secrets: [])
       redactor = ->(text) { redact(text, secrets) }
+      hold = [ secrets.map { |secret| secret.to_s.length }.max.to_i - 1, 0 ].max
       buffer = new_log_buffer
       tail = +""
       result = ProcessRunner.new(
@@ -63,7 +64,7 @@ module Steps
         on_output_chunk: ->(chunk) {
           append_output_tail(tail, chunk, max_bytes: OUTPUT_TAIL_BYTES)
           tail.replace(redactor.call(tail)) if secrets.any?
-          stream_buffered_chunk(buffer, chunk, redactor)
+          stream_buffered_chunk(buffer, chunk, redactor, hold: hold)
         }
       ).run
       flush_log_buffer(buffer, redactor)
@@ -122,17 +123,23 @@ module Steps
       { content: +"", last_flush: Time.current }
     end
 
-    def stream_buffered_chunk(buffer, chunk, redactor = nil)
+    def stream_buffered_chunk(buffer, chunk, redactor = nil, hold: 0)
       buffer[:content] << chunk
-      flush_log_buffer(buffer, redactor) if buffer[:content].bytesize >= LOG_FLUSH_MAX_BUF
+      flush_log_buffer(buffer, redactor, hold: hold) if buffer[:content].bytesize >= LOG_FLUSH_MAX_BUF
     end
 
-    def flush_log_buffer(buffer, redactor = nil)
+    # `hold` keeps that many trailing characters (after redaction) in the
+    # buffer instead of logging them, so a secret split across two flushes
+    # is still whole when the next flush redacts it. The final flush uses
+    # hold: 0.
+    def flush_log_buffer(buffer, redactor = nil, hold: 0)
       return if buffer[:content].empty?
 
-      text = buffer[:content].chomp
-      log(redactor ? redactor.call(text) : text, kind: "system")
-      buffer[:content].clear
+      text = redactor ? redactor.call(buffer[:content]) : buffer[:content].dup
+      kept = hold.positive? && text.length > hold ? text[-hold..] : +""
+      emit = hold.positive? ? text[0, text.length - kept.length] : text
+      log(emit.chomp, kind: "system") unless emit.empty?
+      buffer[:content].replace(kept)
       buffer[:last_flush] = Time.current
     end
 
@@ -165,7 +172,7 @@ module Steps
     def redact(text, secrets)
       return text if secrets.blank?
 
-      secrets.reject { |secret| secret.to_s.bytesize < 4 }.sort_by { |secret| -secret.bytesize }.reduce(text.to_s) do |scrubbed, secret|
+      secrets.reject { |secret| secret.to_s.empty? }.sort_by { |secret| -secret.bytesize }.reduce(text.to_s) do |scrubbed, secret|
         scrubbed.gsub(secret, "[credential redacted]")
       end
     end
