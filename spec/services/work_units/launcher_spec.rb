@@ -398,7 +398,6 @@ RSpec.describe WorkUnits::Launcher do
       }.to raise_error(WorkUnits::Launcher::LockConflict, /job:#{job.id}:initial/)
     end
   end
-  end
 
   it "blocks feedback workflows for sibling jobs in the same epic" do
     epic = Factories.epic(user: user, repository: repository)
