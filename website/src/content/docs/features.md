@@ -824,6 +824,8 @@ deploy:
   run: "bin/deploy" # required
   allow_unapproved: false # default false
   min_interval_minutes: 15 # optional, continuous-only
+  capabilities: # optional, where the deploy runs
+    os: macos
 ```
 
 Once configured, a Job's detail page shows a **Deploy** button next to
@@ -844,6 +846,12 @@ deploy is already running, it doesn't pile up. `min_interval_minutes`
 optionally throttles how often auto-triggered deploys can happen — a burst of
 several merges inside the throttle window still results in exactly one
 deploy of the latest code once the window opens, never a dropped deploy.
+
+`deploy.capabilities` (same shape as `project.capabilities`, `os` only) declares
+where the deploy runs. It overrides the Job's own placement for the deploy
+Workflow only, so a Linux repository can ship from a macOS worker — for
+example to build and upload an iOS app. Omit it and the deploy keeps the
+Job's placement.
 
 ## Epics
 
