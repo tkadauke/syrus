@@ -1847,6 +1847,22 @@ RSpec.describe SyrusYml do
       expect(config.deploy.mode).to eq("manual")
     end
 
+    it "defaults deploy.timeout_minutes to 15" do
+      expect(parse("deploy:\n  run: bin/deploy\n").deploy.timeout_minutes).to eq(15)
+    end
+
+    it "parses a configured deploy.timeout_minutes" do
+      expect(parse("deploy:\n  run: bin/deploy\n  timeout_minutes: 45\n").deploy.timeout_minutes).to eq(45)
+    end
+
+    [ "0", "-5", "soon", "1.5" ].each do |bad|
+      it "rejects deploy.timeout_minutes: #{bad}" do
+        expect {
+          parse("deploy:\n  run: bin/deploy\n  timeout_minutes: #{bad}\n")
+        }.to raise_error(SyrusYml::ParseError, /deploy\.timeout_minutes: must be a positive integer/)
+      end
+    end
+
     it "rejects a non-positive min_interval_minutes" do
       expect {
         parse("deploy:\n  run: bin/deploy\n  min_interval_minutes: 0\n")
