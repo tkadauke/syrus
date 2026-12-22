@@ -317,7 +317,7 @@ RSpec.describe Steps::ExternalPrMerge do
 
     reject_error = GitRunner::GitError.new(
       [ "push", push_url, "HEAD:refs/heads/contributor-branch" ], 1,
-      "! [rejected] HEAD -> contributor-branch (fetch first)"
+      "! [rejected] HEAD -> contributor-branch (fetch first)", kind: :push_rejected
     )
 
     expect(push_git).to receive(:run).with(
@@ -370,7 +370,7 @@ RSpec.describe Steps::ExternalPrMerge do
 
     reject_error = GitRunner::GitError.new(
       [ "push", push_url, "HEAD:refs/heads/contributor-branch" ], 1,
-      "! [rejected] HEAD -> contributor-branch (fetch first)"
+      "! [rejected] HEAD -> contributor-branch (fetch first)", kind: :push_rejected
     )
     rebase_conflict_error = GitRunner::GitError.new(
       [ "rebase", "refs/remotes/origin/contributor-branch" ], 1,

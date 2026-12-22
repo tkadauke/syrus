@@ -85,7 +85,7 @@ RSpec.describe Coworkers::HomeBranchPersistence do
     allow(ChatWorkspace).to receive(:uncommitted_changes?).with(path).and_return(false)
     allow(git).to receive(:run).with("rev-list", "--count", "origin/coworkers/maya..HEAD", chdir: path.to_s).and_return("1\n")
     rejected = GitRunner::GitError.new([ "push" ], 1, "!\tHEAD:refs/heads/coworkers/maya\t[rejected] (fetch first)")
-    conflict = GitRunner::GitError.new([ "rebase" ], 1, "CONFLICT (content): Merge conflict in SOUL.md")
+    conflict = GitRunner::GitError.new([ "rebase" ], 1, "CONFLICT (content): Merge conflict in SOUL.md", kind: :conflict)
     allow(git).to receive(:run)
       .with("push", "--porcelain", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya", chdir: path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" })
       .and_raise(rejected)

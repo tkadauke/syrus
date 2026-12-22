@@ -107,7 +107,7 @@ RSpec.describe Steps::PromotionPublish do
 
     it "raises StepFailed when the target branch moved since the promotion started" do
       allow(git).to receive(:run).with("push", "https://push.example/repo.git", "HEAD:refs/heads/main", chdir: "/tmp/workspace")
-        .and_raise(GitRunner::GitError.new(%w[push], 1, "! [rejected] HEAD -> main (fetch first)"))
+        .and_raise(GitRunner::GitError.new(%w[push], 1, "! [rejected] HEAD -> main (fetch first)", kind: :push_rejected))
 
       expect { handler.call }.to raise_error(Steps::Base::StepFailed, /main moved since this promotion started/)
       expect(job.pr_links.find_by(role: JobPrLink::ROLE_PROMOTION)).to be_nil
@@ -216,7 +216,7 @@ RSpec.describe Steps::PromotionPublish do
     it "turns an integration-branch push rejection into a useful step failure" do
       stub_policy(mode: "auto_pr", approval_required: false)
       allow(git).to receive(:run).with("push", "https://push.example/repo.git", "HEAD:refs/heads/#{branch_name}", chdir: "/tmp/workspace")
-        .and_raise(GitRunner::GitError.new(%w[push], 1, "! [rejected] HEAD -> branch (fetch first)"))
+        .and_raise(GitRunner::GitError.new(%w[push], 1, "! [rejected] HEAD -> branch (fetch first)", kind: :push_rejected))
 
       expect { handler.call }.to raise_error(Steps::Base::StepFailed, /integration branch .* moved/)
     end

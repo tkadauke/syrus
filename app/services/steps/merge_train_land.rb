@@ -16,13 +16,6 @@ module Steps
     MISSING_BASE_FAILURE_PREFIX = "merge_train: missing built base SHA"
     INTEGRATION_CONFLICT_FAILURE_PREFIX = "merge_train: integration PR has merge conflicts"
 
-    # git's message when `merge-base --is-ancestor` (or any rev-walk) is
-    # given a SHA that simply isn't in the local object database, as opposed
-    # to a SHA that resolves fine but genuinely isn't an ancestor. The two
-    # look identical as a bare GitRunner::GitError -- this distinguishes them
-    # so a missing local object is never treated as proof of a failed land.
-    MISSING_LOCAL_OBJECT_PATTERN = /fatal: Not a valid (?:commit|object) name/i
-
     # Raised when the base moved and an incremental rebase may recover without
     # a full rebuild. The Try node in Workflows::MergeTrain catches this failure
     # code and inserts merge_train_rebase → merge_train_agent_rebase → graders
@@ -674,13 +667,7 @@ module Steps
     end
 
     def genuine_answer?(error)
-      return false if missing_local_object?(error)
-
       error.exit_status == NOT_AN_ANCESTOR_STATUS
-    end
-
-    def missing_local_object?(error)
-      error.message.to_s.match?(MISSING_LOCAL_OBJECT_PATTERN)
     end
 
     # Falls back to the same positive-evidence check
