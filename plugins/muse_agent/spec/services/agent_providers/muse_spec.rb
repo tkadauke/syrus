@@ -153,7 +153,7 @@ RSpec.describe AgentProviders::Muse do
         turns: 0,
         exit_status: 1,
         is_error: true,
-        outcome: "context_length_exceeded",
+        outcome: "context_exhausted",
         final_text: "The maximum context length was exceeded",
         session_id: "muse-parent"
       ),
@@ -172,6 +172,19 @@ RSpec.describe AgentProviders::Muse do
     expect(calls.map { |_path, kwargs| kwargs[:session_id] }).to eq([ "muse-parent", nil ])
     expect(calls.map { |_path, kwargs| kwargs[:prompt] }).to eq([ "repair the failing graders", "repair the failing graders" ])
     expect(logs).to include(a_string_including("exhausted its context window", "fresh session"))
+  end
+
+  it "does not retry when only the failure text mentions context" do
+    invocation = instance_double(
+      MuseInvocation,
+      run: result_fixture(exit_status: 1, is_error: true, outcome: "run_failed", final_text: "prompt is too long, context window exhausted")
+    )
+    expect(MuseInvocation).to receive(:new).once.and_return(invocation)
+
+    result = described_class.new(run: run, workspace: workspace, parent_session_id: "muse-parent")
+      .run(prompt: "repair", log_sink: ->(*, **) { })
+
+    expect(result.outcome).to eq("run_failed")
   end
 
   it "does not retry a non-context Muse workflow failure" do
