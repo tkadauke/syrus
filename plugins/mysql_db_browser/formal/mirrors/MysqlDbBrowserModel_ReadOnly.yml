@@ -24,7 +24,7 @@ models:
   - path: app/services/mysql_db_browser/query_executor.rb
     owner: QueryExecutor
     method: execute
-    sha: 52a068d0bc268d6e
+    sha: e99d71ea38613804
   - path: app/services/mysql_db_browser/query_executor.rb
     owner: QueryExecutor
     method: read_only_statement?

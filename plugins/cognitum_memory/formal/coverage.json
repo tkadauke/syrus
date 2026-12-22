@@ -22,7 +22,7 @@
       "simulator": [],
       "status": "done",
       "done_by": "F236",
-      "notes": "RememberOutcome.saved_only_when_affirmed and reply_claims_save_only_when_saved over every combination of message features. Before, a negated message such as 'could not be saved' was reported as saved."
+      "notes": "RememberOutcome.saved_only_when_structured, reply_claims_save_only_when_saved and unstructured_is_unknown over every kind of status. Before, a message such as 'could not be saved' was parsed for save words and could be reported as saved."
     }
   ],
   "needs_you": []

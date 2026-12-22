@@ -62,17 +62,16 @@ RSpec.describe CognitumMemory::Client do
       .to include("status" => "pending_confirmation")
   end
 
-  # Regression: with no structured status, the outcome was read from the
-  # message, and any message mentioning "saved" or "stored" counted as a save
-  # unless it said literally "not saved"/"not stored". A failure such as
-  # "could not be saved" was reported to the user as saved.
+  # Regression: the outcome used to be guessed from the message when no
+  # structured status was present, so wording decided whether a write counted
+  # as saved, drafted or rejected. Only structured fields decide it now.
   [
+    "Memory saved.",
+    "Saved as draft pending approval",
     "The memory could not be saved.",
-    "Memory was never stored.",
-    "Unable to save: this memory wasn't stored.",
     "Nothing was created."
   ].each do |text|
-    it "does not report a save for the negated message #{text.inspect}" do
+    it "reports unknown, not a text-derived outcome, for the unstructured message #{text.inspect}" do
       stub_request(:post, described_class::ENDPOINT.to_s).to_return(
         { status: 200, body: fixture("initialize"), headers: { "Mcp-Session-Id" => "session-1" } },
         { status: 202, body: "" },
@@ -80,19 +79,32 @@ RSpec.describe CognitumMemory::Client do
           result: { content: [ { type: "text", text: text } ] }) }
       )
 
-      expect(described_class.new(token: "secret-key").remember(text: "remember me").fetch("status")).not_to eq("saved")
+      expect(described_class.new(token: "secret-key").remember(text: "remember me").fetch("status")).to eq("unknown")
     end
   end
 
-  it "still reads an affirmative plain-text message as a save" do
+  it "maps an RPC error by code only, ignoring auth or rate-limit wording in the message" do
     stub_request(:post, described_class::ENDPOINT.to_s).to_return(
       { status: 200, body: fixture("initialize"), headers: { "Mcp-Session-Id" => "session-1" } },
       { status: 202, body: "" },
       { status: 200, body: JSON.generate(jsonrpc: "2.0", id: 2,
-        result: { content: [ { type: "text", text: "Memory saved." } ] }) }
+        error: { code: -32602, message: "unauthorized rate limit timeout" }) }
     )
 
-    expect(described_class.new(token: "secret-key").remember(text: "remember me").fetch("status")).to eq("saved")
+    expect { described_class.new(token: "secret-key").remember(text: "remember me") }
+      .to raise_error(described_class::ToolError)
+  end
+
+  it "does not read a tool error's wording as a confirmation or rejection" do
+    stub_request(:post, described_class::ENDPOINT.to_s).to_return(
+      { status: 200, body: fixture("initialize"), headers: { "Mcp-Session-Id" => "session-1" } },
+      { status: 202, body: "" },
+      { status: 200, body: JSON.generate(jsonrpc: "2.0", id: 2,
+        result: { isError: true, content: [ { type: "text", text: "needs approval, rejected" } ] }) }
+    )
+
+    expect { described_class.new(token: "secret-key").remember(text: "remember me") }
+      .to raise_error(described_class::ToolError, "Cognitum could not save the memory")
   end
 
   it "maps JSON-RPC authorization errors without returning sensitive upstream data" do

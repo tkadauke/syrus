@@ -30,6 +30,7 @@ module MysqlDbBrowser
     class Unavailable < StandardError; end
     class WriteNotAllowed < StandardError; end
     class FilesystemWriteNotAllowed < WriteNotAllowed; end
+    class LockingStatementNotAllowed < WriteNotAllowed; end
     class BlankStatement < StandardError; end
 
     class_attribute :client_factory, default: ->(options) { Mysql2::Client.new(**options) }
@@ -61,6 +62,13 @@ module MysqlDbBrowser
       end
 
       read_only = read_only_statement?(statement)
+      if read_only && locking_statement?(statement)
+        message = "Locking reads (FOR UPDATE, FOR SHARE, LOCK IN SHARE MODE) and lock/sleep functions " \
+                  "(GET_LOCK, SLEEP, BENCHMARK, ...) can hold locks or connections, so they are not " \
+                  "permitted through this read-only console."
+        audit!(statement: statement, read_only: false, user: user, success: false, error_message: "Rejected: #{message}")
+        raise LockingStatementNotAllowed, message
+      end
       unless read_only
         if context&.role.in?([ Syrus::Host::AgentRole::COWORKER_CHAT, Syrus::Host::AgentRole::COWORKER ])
           audit!(statement: statement, read_only: false, user: user, success: false, error_message: "Rejected: coworker MySQL access is read-only.")
@@ -162,6 +170,18 @@ module MysqlDbBrowser
     # read-only envelope regardless of the connection's allow_writes flag.
     def filesystem_write_statement?(statement)
       sql_without_comments(statement).match?(/\bINTO\s+(OUTFILE|DUMPFILE)\b/i)
+    end
+
+    LOCKING_CLAUSE = /\bFOR\s+(?:UPDATE|SHARE)\b|\bLOCK\s+IN\s+SHARE\s+MODE\b/i
+    LOCK_OR_SLEEP_FUNCTION = /\b(?:GET_LOCK|RELEASE_LOCK|RELEASE_ALL_LOCKS|IS_FREE_LOCK|IS_USED_LOCK|SLEEP|BENCHMARK|WAIT_FOR_EXECUTED_GTID_SET|SOURCE_POS_WAIT|MASTER_POS_WAIT)\s*\(/i
+
+    # Reads run in a read-only transaction, which stops data writes but not
+    # row locks, named locks, or long sleeps. Decided from the statement with
+    # comments removed and quoted text masked, so literal content cannot
+    # trigger or hide a match.
+    def locking_statement?(statement)
+      normalized = sql_without_comments(statement)
+      normalized.match?(LOCKING_CLAUSE) || normalized.match?(LOCK_OR_SLEEP_FUNCTION)
     end
 
     # MySQL treats ordinary comments as token whitespace, but executes the
