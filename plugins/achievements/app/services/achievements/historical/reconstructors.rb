@@ -218,9 +218,11 @@ module Achievements
           skips = []
           claims = {}
           marks = []
+          closings = ::StateTransition.where(subject_type: "Job", to_state: "closed", subject_id: reopens.map(&:subject_id).uniq)
+            .order(:created_at, :id).to_a.group_by(&:subject_id)
           reopens.each do |reopen|
             next unless context.credit?(reopen.user_id)
-            next unless failed_before?(reopen)
+            next unless failed_before?(reopen, closings[reopen.subject_id] || [])
 
             owner = "user:#{reopen.user_id}"
             marks << [ "reopened_job", owner, reopen.subject_id.to_s ]
@@ -239,9 +241,8 @@ module Achievements
 
         private
 
-        def failed_before?(reopen)
-          closing = ::StateTransition.where(subject_type: "Job", subject_id: reopen.subject_id, to_state: "closed")
-            .where("created_at <= ?", reopen.created_at).order(:created_at, :id).last
+        def failed_before?(reopen, closings)
+          closing = closings.select { |row| row.created_at <= reopen.created_at }.last
           reason = closing&.metadata.to_h["closure_reason"]
           reason.present? && !::Job::SUCCESSFUL_CLOSURE_REASONS.include?(::Job::ClosureReason.normalize(reason))
         end
