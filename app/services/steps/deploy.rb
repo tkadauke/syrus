@@ -11,7 +11,46 @@ module Steps
     OUTPUT_TAIL_BYTES = 8.kilobytes
 
     CREDENTIAL_DIR = ".syrus/deploy-credentials".freeze
-    MIN_SCRUBBED_SECRET_LENGTH = 4
+    REDACTION = "[credential redacted]".freeze
+
+    # Redacts secrets from streamed output even when a secret is split across
+    # callback chunks: it withholds the trailing text that could still be the
+    # start of a secret until the next chunk (or `finish`) resolves it.
+    class StreamRedactor
+      def initialize(secrets)
+        @secrets = secrets.map(&:to_s).reject(&:empty?).uniq.sort_by { |s| -s.length }
+        @pending = +""
+      end
+
+      def feed(chunk)
+        text = @pending + chunk.to_s
+        text = redact(text)
+        keep = held_back_length(text)
+        @pending = text[(text.length - keep)..].to_s
+        text[0, text.length - keep].to_s
+      end
+
+      def finish
+        text = redact(@pending)
+        @pending = +""
+        text
+      end
+
+      private
+
+      def redact(text)
+        @secrets.reduce(text) { |t, secret| t.gsub(secret, REDACTION) }
+      end
+
+      # Longest suffix of text that is a proper prefix of some secret.
+      def held_back_length(text)
+        max = [ (@secrets.map(&:length).max || 1) - 1, text.length ].min
+        max.downto(1).find do |len|
+          suffix = text[-len..]
+          @secrets.any? { |secret| secret.length > len && secret.start_with?(suffix) }
+        end || 0
+      end
+    end
 
     def call
       workspace.setup
@@ -94,12 +133,6 @@ module Steps
       path
     end
 
-    def scrub(chunk)
-      @secrets.to_a.reduce(chunk) do |text, secret|
-        secret.length >= MIN_SCRUBBED_SECRET_LENGTH ? text.gsub(secret, "[credential redacted]") : text
-      end
-    end
-
     # Reads each file the plan declares as an output (paths are relative to the
     # workspace and may not escape it), records them as the workflow's
     # `deploy_outputs` artifact, and surfaces the first URL-shaped value. A
@@ -107,10 +140,10 @@ module Steps
     def collect_outputs!
       return if plan.nil? || plan.outputs.empty?
 
-      root = workspace.path.expand_path
+      root = workspace.path.realpath
       outputs = plan.outputs.each_with_object({}) do |(name, relative), collected|
-        path = root.join(relative).expand_path
-        unless path.to_s.start_with?("#{root}/") && path.file?
+        path = resolve_output_path(root, relative)
+        unless path&.file?
           log("[deploy] output #{name}: #{relative} was not produced", kind: "system")
           next
         end
@@ -122,6 +155,15 @@ module Steps
 
       workflow.set_artifact!("deploy_outputs", outputs)
       outputs.each { |name, value| log("[deploy] output #{name}: #{value}", kind: "system") }
+    end
+
+    # Resolves symlinks before the containment check so a declared output
+    # cannot point outside the workspace; nil when missing or escaping.
+    def resolve_output_path(root, relative)
+      real = root.join(relative).realpath
+      real.to_s.start_with?("#{root}/") ? real : nil
+    rescue SystemCallError
+      nil
     end
 
     # What a script may learn about the deploy it runs in, and what the
@@ -178,6 +220,13 @@ module Steps
     def run_shell(cmd, credential_env = {})
       buffer = new_log_buffer
       tail = +""
+      redactor = StreamRedactor.new(@secrets.to_a)
+      emit = ->(text) {
+        next if text.empty?
+
+        append_output_tail(tail, text, max_bytes: OUTPUT_TAIL_BYTES)
+        stream_buffered_chunk(buffer, text)
+      }
       result = ProcessRunner.new(
         env: env.merge(credential_env),
         command: [ "bash", "-c", cmd ],
@@ -187,12 +236,9 @@ module Steps
         kind: "deploy",
         run: run,
         workflow: workflow,
-        on_output_chunk: ->(chunk) {
-          chunk = scrub(chunk)
-          append_output_tail(tail, chunk, max_bytes: OUTPUT_TAIL_BYTES)
-          stream_buffered_chunk(buffer, chunk)
-        }
+        on_output_chunk: ->(chunk) { emit.call(redactor.feed(chunk)) }
       ).run
+      emit.call(redactor.finish)
       flush_log_buffer(buffer)
       publish_command_completed!(step_kind: "deploy", label: cmd)
 
