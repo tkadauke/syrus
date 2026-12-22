@@ -2187,18 +2187,6 @@ function CoworkerWorkspace({ id, remote }: { id: string; remote: string }) {
           )}
         </article>
       </div>
-      <div className="rounded border border-border bg-surface p-4">
-        <h2 className="mb-3 font-semibold">{t("workspace.history")}</h2>
-        {workspace.commits.length === 0 ? <p className="text-sm text-text-muted">{t("workspace.no_commits")}</p> : null}
-        <ol className="space-y-2">
-          {workspace.commits.map((commit) => (
-            <li className="text-sm" key={commit.sha}>
-              <code>{commit.sha.slice(0, 7)}</code> {commit.message}
-              <span className="ml-2 text-text-muted">{t(`workspace.${commit.source}_source`, { id: commit.source_id })}</span>
-            </li>
-          ))}
-        </ol>
-      </div>
     </section>
   )
 }

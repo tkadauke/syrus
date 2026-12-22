@@ -1291,7 +1291,7 @@ it("keeps unsaved recovery visible when the remote workspace is unavailable", as
   )
 })
 
-it("renders chat, run, and unavailable commit provenance honestly", async () => {
+it("does not render a commit history section in the workspace tab", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
@@ -1317,9 +1317,10 @@ it("renders chat, run, and unavailable commit provenance honestly", async () => 
   await screen.findByRole("heading", { name: "Maya" })
   fireEvent.click(screen.getByRole("button", { name: "Workspace" }))
 
-  expect(await screen.findByText("Chat 91")).toBeInTheDocument()
-  expect(screen.getByText("Run 42")).toBeInTheDocument()
-  expect(screen.getByText("Source unavailable")).toBeInTheDocument()
+  await screen.findByText("coworkers/maya")
+  expect(screen.queryByText("Commit history")).not.toBeInTheDocument()
+  expect(screen.queryByText("Chat change")).not.toBeInTheDocument()
+  expect(screen.queryByText("Chat 91")).not.toBeInTheDocument()
 })
 
 it("lists and manages schedules on the coworker page", async () => {
