@@ -114,8 +114,15 @@ export function JobsDashboardTable({
   return (
     <div className="space-y-3">
       <BulkJobActions controls={controls} items={items} selectedIds={selectedArray} />
-      {landingQueueStatus ? <LandingQueueSummary status={landingQueueStatus} prefix={prefix} /> : null}
-      {landingQueueVisible ? <LandingLanesStrip prefix={prefix} /> : null}
+      {landingQueueVisible ? (
+        <LandingLanesStrip
+          fallback={landingQueueStatus ? <LandingQueueSummary status={landingQueueStatus} prefix={prefix} /> : null}
+          prefix={prefix}
+          status={landingQueueStatus}
+        />
+      ) : landingQueueStatus ? (
+        <LandingQueueSummary status={landingQueueStatus} prefix={prefix} />
+      ) : null}
       <JobDashboardNoticePanels panels={uiPanels} prefix={prefix} t={t} />
       <JobsTable
         allSelected={allSelected}
