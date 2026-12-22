@@ -32,6 +32,9 @@ RSpec.describe "MultiItemAuthorization model conformance", :ci_only do
 
   after do
     chat_session.destroy! if chat_session.persisted?
+    # Non-transactional: the operator's permanent rule outlives its owner.
+    PermissionRule.where(owner_user_id: User.where(email_address: email).select(:id)).delete_all
+    PermissionRuleAuditEvent.delete_all if defined?(PermissionRuleAuditEvent)
     complete_memory_offboarding!(User.find_by(email_address: email)) if User.exists?(email_address: email)
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
