@@ -46,14 +46,14 @@ module AgentInvocation
                 :final_text, :session_id, :transcript_jsonl, :transcript_path,
                 :cost_usd, :input_tokens, :output_tokens,
                 :cache_creation_input_tokens, :cache_read_input_tokens,
-                :process_outcome, :spawned_process_id, :silent_timed_out,
+                :quota_reset_at, :process_outcome, :spawned_process_id, :silent_timed_out,
                 :stopped, :operator_killed, :aliveness_failed
 
     def initialize(turns:, exit_status:, timed_out:, is_error:, outcome:,
                    final_text:, session_id:, transcript_jsonl: nil,
                    transcript_path: nil, cost_usd: nil, input_tokens: nil,
                    output_tokens: nil, cache_creation_input_tokens: nil,
-                   cache_read_input_tokens: nil, process_outcome: nil,
+                   cache_read_input_tokens: nil, quota_reset_at: nil, process_outcome: nil,
                    spawned_process_id: nil, silent_timed_out: false,
                    stopped: false, operator_killed: false,
                    aliveness_failed: false)
@@ -71,6 +71,7 @@ module AgentInvocation
       @output_tokens = output_tokens
       @cache_creation_input_tokens = cache_creation_input_tokens
       @cache_read_input_tokens = cache_read_input_tokens
+      @quota_reset_at = quota_reset_at
       @process_outcome = process_outcome
       @spawned_process_id = spawned_process_id
       @silent_timed_out = silent_timed_out

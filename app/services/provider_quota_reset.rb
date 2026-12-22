@@ -1,27 +1,8 @@
 class ProviderQuotaReset
   RETRY_BUFFER = 5.minutes
-  RESET_AT_PATTERN = /
-    \bresets?
-    (?:\s+at)?
-    \s+
-    (?<hour>\d{1,2})
-    (?::(?<minute>\d{2}))?
-    \s*
-    (?<meridian>am|pm)
-    \b
-    (?:\s*\((?<timezone>[^)]+)\))?
-  /ix
-
-  RELATIVE_RESET_PATTERN = /
-    \bresets?
-    \s+
-    in
-    \s+
-    (?<amount>\d+)
-    \s*
-    (?<unit>seconds?|minutes?|hours?)
-    \b
-  /ix
+  # Key under Run#artifacts where an adapter records the provider-reported
+  # time its exhausted usage window resets (ISO8601).
+  ARTIFACT_KEY = "provider_quota_reset_at".freeze
 
   def self.retry_after_for_run(run, now: Time.current) = new(run, now: now).retry_after
 
@@ -31,7 +12,7 @@ class ProviderQuotaReset
   end
 
   def retry_after
-    structured_codex_reset || textual_reset
+    structured_codex_reset || recorded_reset
   end
 
   private
@@ -79,59 +60,9 @@ class ProviderQuotaReset
     remaining.present? ? remaining <= 0.0 : used.present? && used >= 100.0
   end
 
-  def textual_reset
-    text = diagnostic_text
-    absolute_reset(text) || relative_reset(text)
-  end
-
-  def absolute_reset(text)
-    match = text.match(RESET_AT_PATTERN)
-    return unless match
-
-    zone = Time.find_zone(match[:timezone].presence) || Time.zone
-    local_anchor = anchor_time.in_time_zone(zone)
-    hour = match[:hour].to_i
-    minute = match[:minute].presence&.to_i || 0
-    meridian = match[:meridian].downcase
-    hour = 0 if hour == 12
-    hour += 12 if meridian == "pm"
-
-    reset_at = zone.local(local_anchor.year, local_anchor.month, local_anchor.day, hour, minute)
-    reset_at += 1.day unless reset_at > local_anchor
-    reset_at + RETRY_BUFFER
-  end
-
-  def relative_reset(text)
-    match = text.match(RELATIVE_RESET_PATTERN)
-    return unless match
-
-    amount = match[:amount].to_i
-    duration = case match[:unit].downcase
-    when /\Aseconds?/ then amount.seconds
-    when /\Aminutes?/ then amount.minutes
-    when /\Ahours?/ then amount.hours
-    end
-    duration ? anchor_time + duration + RETRY_BUFFER : nil
-  end
-
-  def anchor_time
-    run&.finished_at || run&.updated_at || now
-  end
-
-  def diagnostic_text
-    [
-      run&.agent_outcome,
-      run&.run_failure_classification&.classification,
-      run&.run_diagnostic&.error_class,
-      run&.run_diagnostic&.error_message,
-      recent_log_text
-    ].compact.join(" ")
-  end
-
-  def recent_log_text
-    return unless run
-
-    run.job_logs.reorder(sequence: :desc).limit(10).pluck(:chunk).join(" ")
+  def recorded_reset
+    reset_at = time_from_value(run&.artifacts.to_h[ARTIFACT_KEY])
+    reset_at ? reset_at + RETRY_BUFFER : nil
   end
 
   def time_from_value(value)
