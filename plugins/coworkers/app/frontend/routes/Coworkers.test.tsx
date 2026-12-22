@@ -802,7 +802,10 @@ it("offers every policy for a database grant without a worker-confinement warnin
       grant_catalog: [...grantCatalog, descriptor]
     }
   }
-  vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(payload)))
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => jsonResponse(payload))
+  )
 
   renderRoute("/coworkers/7")
   await screen.findByRole("heading", { name: "Maya" })
