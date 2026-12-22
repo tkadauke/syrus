@@ -99,14 +99,17 @@ RSpec.describe "API: /api/v1/app/preview_panels", type: :request do
     expect(JSON.parse(response.body)["token"]).to be_present
   end
 
-  it "refuses a token for a public panel, which needs none" do
+  it "mints a session token for a public panel, pinning its version and mode" do
     panel = panel_for(user)
     panel.update!(visibility: "public")
     sign_in_as(user)
 
-    post "/api/v1/app/preview_panels/#{panel.id}/token"
+    post "/api/v1/app/preview_panels/#{panel.id}/token", params: { mode: "static" }
 
-    expect(response).to have_http_status(:unprocessable_content)
+    expect(response).to have_http_status(:ok)
+    token = JSON.parse(response.body)["token"]
+    expect(PreviewPanel::AccessToken.mode_for(token)).to eq("static")
+    expect(PreviewPanel::AccessToken.version_id_for(token)).to eq(panel.current_version.id)
   end
 
   it "does not expose a panel from a chat the viewer cannot see" do
