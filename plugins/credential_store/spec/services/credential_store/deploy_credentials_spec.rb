@@ -77,6 +77,28 @@ RSpec.describe "deploy credentials through the credential store" do
     expect { handler.call }.to raise_error(Steps::Base::StepFailed, /raw-wrapper opt-in missing/)
   end
 
+  it "rejects a repository-supplied tool so it cannot impersonate a typed consumer" do
+    create_credential(name: "asc-token", payload: token)
+    write_config(
+      "echo should-not-run",
+      [ { "credential" => "asc-token", "type" => "credential_store.generic", "env" => "ASC_TOKEN", "tool" => "credential_store_ssh_exec" } ]
+    )
+
+    expect { handler.call }.to raise_error(StandardError, /tool: not supported/)
+  end
+
+  it "always leases as the raw credential.exec consumer, whatever the requirement names" do
+    create_credential(name: "key", payload: "-----BEGIN-----", credential_type: "ssh_private_key", allowed_tools: [ "deploy.push" ])
+    requirement = SyrusYml::DeployCredentialRequirement.new(
+      name: "key", credential: "key", type: "ssh_private_key", env: "DEPLOY_KEY", file_env: nil,
+      purpose: nil, tool: "credential_store_ssh_exec", target: nil
+    )
+
+    expect {
+      CredentialStore::StepCredentials.with_credentials(requirements: [ requirement ], run: run) { |_env, _secrets| raise "leased" }
+    }.to raise_error(Syrus::Plugin::StepEnvironment::CredentialError, /raw-wrapper opt-in missing/)
+  end
+
   it "fails the step when the credential type does not match" do
     create_credential(name: "asc-token", payload: token)
     write_config("true", [ { "credential" => "asc-token", "type" => "token", "env" => "ASC_TOKEN" } ])
