@@ -70,8 +70,6 @@ RSpec.describe "Frontend locale keys", type: :unit do
       "tags.col_jobs" => "approved domain noun",
       "github_token.step_app_label" => "product name",
       "add_repository.field_repository" => "approved domain noun",
-      "provider_routing.trigger_step" => "product terminology with placeholder",
-      "provider_routing.trigger_chat_role" => "product terminology with placeholder",
       "provider_routing.workflow_condition_pill" => "approved domain noun with placeholder",
       "provider_routing.conditions.repository" => "approved domain noun",
       "provider_routing.test.job" => "approved domain noun",
@@ -754,7 +752,7 @@ RSpec.describe "Frontend locale keys", type: :unit do
     expect(dig_key(german, "profile.jobs")).to eq("Jobs")
     expect(dig_key(german, "repository.health_repair_start")).to eq("Reparatur-Job starten")
     expect(dig_key(german, "delivery.heading")).to eq("Auslieferung")
-    expect(dig_key(german, "provider_routing.trigger")).to eq("Auslöser")
+    expect(dig_key(german, "provider_routing.trigger")).to eq("Gilt für")
     expect(dig_key(german, "configure_agent.exchange_error")).to eq(
       "Das von Claude zurückgegebene Token hat nicht funktioniert. Versuche es erneut."
     )
