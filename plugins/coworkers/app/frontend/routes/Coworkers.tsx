@@ -517,7 +517,7 @@ function CoworkerPage({ id }: { id: string }) {
     if (requestedTab === "memory") params.set("path_prefix", "memory")
     navigate({ search: `?${params}` }, { replace: true })
   }, [location.search, navigate, requestedTab])
-  const query = useQuery({ queryKey: ["coworkers", id], queryFn: () => fetchCoworker(id), })
+  const query = useQuery({ queryKey: ["coworkers", id], queryFn: () => fetchCoworker(id) })
   const detailTab = ({ chat: "chats", capabilities: "capabilities", schedule: "schedules" } as const)[tab as "chat" | "capabilities" | "schedule"]
   const tabQuery = useQuery({
     queryKey: ["coworkers", id, detailTab],

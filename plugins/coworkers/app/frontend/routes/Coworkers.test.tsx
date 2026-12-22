@@ -1382,7 +1382,10 @@ it("redirects /coworkers/syrus to the Coworkers index without fetching a detail"
 })
 
 it("redirects /app-shell/coworkers/syrus to the prefixed Coworkers index", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(summaryPayload)))
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => jsonResponse(summaryPayload))
+  )
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -1418,7 +1421,10 @@ it("renders the built-in Syrus card as informational with a Start a chat action"
 })
 
 it("keeps custom coworker cards linked to their detail routes", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(summaryPayload)))
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => jsonResponse(summaryPayload))
+  )
   renderRoute("/coworkers")
   expect(await screen.findByRole("link", { name: /Maya/ })).toHaveAttribute("href", "/coworkers/7")
 })
