@@ -858,6 +858,11 @@ Workflow only, so a Linux repository can ship from a macOS worker — for
 example to build and upload an iOS app. Omit it and the deploy keeps the
 Job's placement.
 
+A deploy that needs secrets can list credential-store handles under
+`deploy.credentials` (as `env:` or `file_env:` targets). Syrus leases them
+through the credential broker for the deploy command only, audits each lease,
+and scrubs the values from the Job log and failure output.
+
 ## Epics
 
 Epics group related Jobs inside one repository. They are useful when a
