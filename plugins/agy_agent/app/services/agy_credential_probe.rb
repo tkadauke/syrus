@@ -132,18 +132,23 @@ class AgyCredentialProbe
   end
 
   def failure_details(output)
-    text = output.to_s
     status =
-      if Syrus::Host::ProviderAuthFailure.detect?(text)
-        "auth_error"
-      elsif Syrus::Host::ProviderUsageLimit.detect?(text)
-        "exhausted"
-      elsif Syrus::Host::ProviderRateLimitEvidence.text_match?(text)
-        "warning"
-      else
-        "probe_inconclusive"
+      case AgyErrorClassification.kind(last_error_event(output))
+      when :auth then "auth_error"
+      when :exhausted then "exhausted"
+      when :rate_limit then "warning"
+      else "probe_inconclusive"
       end
     { status: status, shared_credential: "gemini_api_key", snapshot: {} }
+  end
+
+  def last_error_event(output)
+    output.to_s.lines.filter_map do |line|
+      event = JSON.parse(line)
+      event if event.is_a?(Hash) && ((event["type"] || event["event"]).to_s == "error" || event["is_error"] == true || event["subtype"].to_s == "error")
+    rescue JSON::ParserError
+      nil
+    end.last
   end
 
   def parse_usage(output)

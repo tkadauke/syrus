@@ -329,19 +329,32 @@ RSpec.describe AgyInvocation do
         usage = described_class.new("/tmp/wkt", prompt: "P", agy_home: home)
         _, usage_result = capture_popen(
           usage,
-          lines: [ { event: "result", is_error: true, result: "monthly usage limit exceeded" } ],
+          lines: [ { event: "result", is_error: true, result: "quota hit", error: { code: 429, status: "RESOURCE_EXHAUSTED" } } ],
           exitstatus: 1
         )
 
         auth = described_class.new("/tmp/wkt", prompt: "P", agy_home: home)
         _, auth_result = capture_popen(
           auth,
-          lines: [ { event: "error", message: "401 unauthorized" } ],
+          lines: [ { event: "error", message: "denied", code: 401, status: "UNAUTHENTICATED" } ],
           exitstatus: 1
         )
 
         expect(usage_result.outcome).to eq(ProviderUsageLimit::OUTCOME)
         expect(auth_result.outcome).to eq(ProviderAuthFailure::OUTCOME)
+      end
+    end
+
+    it "does not classify failures from message prose" do
+      Dir.mktmpdir do |home|
+        invocation = described_class.new("/tmp/wkt", prompt: "P", agy_home: home)
+        _, result = capture_popen(
+          invocation,
+          lines: [ { event: "error", message: "401 unauthorized: monthly usage limit exceeded" } ],
+          exitstatus: 1
+        )
+
+        expect(result.outcome).to eq("error")
       end
     end
 
