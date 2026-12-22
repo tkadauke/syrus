@@ -73,10 +73,6 @@ module Api
           panel = find_manageable_panel
           return if performed?
 
-          if panel.public?
-            return render_error("validation_failed", "Public panels don't require an access token.", status: :unprocessable_content)
-          end
-
           version = params[:version_id].present? ? panel.preview_panel_versions.find_by(id: params[:version_id]) : panel.current_version
           if params[:version_id].present? && version.nil?
             render_error("not_found", "Preview panel version not found.", status: :not_found)
