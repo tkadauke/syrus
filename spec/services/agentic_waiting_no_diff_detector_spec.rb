@@ -16,7 +16,7 @@ RSpec.describe AgenticWaitingNoDiffDetector do
     )
   end
 
-  it "detects a no-diff run that backgrounded a command and waited for notification" do
+  it "detects a backgrounded command regardless of the agent's wording" do
     capture_transcript!(
       {
         "type" => "assistant",
@@ -30,7 +30,7 @@ RSpec.describe AgenticWaitingNoDiffDetector do
         "type" => "assistant",
         "message" => {
           "content" => [
-            { "type" => "text", "text" => "I'll wait for the completion notification before doing anything else." }
+            { "type" => "text", "text" => "Moving on." }
           ]
         }
       }
@@ -118,6 +118,68 @@ RSpec.describe AgenticWaitingNoDiffDetector do
           ]
         }
       }
+    )
+
+    expect(described_class.detect?(run)).to be(false)
+  end
+
+  def bg_start(id: "u1")
+    { "type" => "assistant", "message" => { "content" => [
+      { "type" => "tool_use", "name" => "Bash", "id" => id, "input" => { "command" => "bin/rspec", "run_in_background" => true } }
+    ] } }
+  end
+
+  def tool_result(id, text)
+    { "type" => "user", "message" => { "content" => [
+      { "type" => "tool_result", "tool_use_id" => id, "content" => text }
+    ] } }
+  end
+
+  def tool_use(name, id, input)
+    { "type" => "assistant", "message" => { "content" => [
+      { "type" => "tool_use", "name" => name, "id" => id, "input" => input }
+    ] } }
+  end
+
+  it "does not flag waiting wording when no background work was started" do
+    capture_transcript!(
+      tool_use("Bash", "u1", { "command" => "bin/rspec" }),
+      { "type" => "assistant", "message" => { "content" => [
+        { "type" => "text", "text" => "I'll wait for the completion notification; they'll notify me." }
+      ] } }
+    )
+
+    expect(described_class.detect?(run)).to be(false)
+  end
+
+  it "detects a background shell that was never observed to finish" do
+    capture_transcript!(
+      bg_start,
+      tool_result("u1", "Command running in background with ID: bash_1"),
+      tool_use("BashOutput", "u2", { "bash_id" => "bash_1" }),
+      tool_result("u2", "<status>running</status>")
+    )
+
+    expect(described_class.detect?(run)).to be(true)
+  end
+
+  it "does not flag a background shell later seen to complete" do
+    capture_transcript!(
+      bg_start,
+      tool_result("u1", "Command running in background with ID: bash_1"),
+      tool_use("BashOutput", "u2", { "bash_id" => "bash_1" }),
+      tool_result("u2", "<status>completed</status>")
+    )
+
+    expect(described_class.detect?(run)).to be(false)
+  end
+
+  it "does not flag a background shell that was killed" do
+    capture_transcript!(
+      bg_start,
+      tool_result("u1", [ { "type" => "text", "text" => "Command running in background with ID: bash_1" } ]),
+      tool_use("KillShell", "u2", { "shell_id" => "bash_1" }),
+      tool_result("u2", "killed")
     )
 
     expect(described_class.detect?(run)).to be(false)

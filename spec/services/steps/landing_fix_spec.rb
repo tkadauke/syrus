@@ -211,7 +211,7 @@ RSpec.describe Steps::LandingFix, :ci_only do
           "type" => "assistant",
           "message" => {
             "content" => [
-              { "type" => "text", "text" => "I'll wait for the completion notification." }
+              { "type" => "text", "text" => "Done." }
             ]
           }
         }.to_json
