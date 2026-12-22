@@ -926,13 +926,16 @@ module Steps
     def disk_nearly_full?(threshold: Steps::Grader::DISK_FULL_FREE_BYTES_THRESHOLD)
       paths = [ workspace.path.to_s, ENV["SYRUS_DATA_ROOT"], Dir.tmpdir ].compact_blank.select { |p| File.directory?(p) }
       paths.any? do |path|
-        out, status = Open3.capture2("df", "-Pk", path, err: File::NULL)
-        next false unless status.success?
+        capture = ProcessRunner.new(
+          env: {}, command: [ "df", "-Pk", path ], mounts: ProcessRunner.mounts(path),
+          network: "grader", timeout: 30, kind: "filesystem"
+        ).capture
+        next false unless capture.success?
 
-        available_kb = out.lines.last.to_s.split[3]
+        available_kb = capture.stdout.lines.last.to_s.split[3]
         available_kb.to_s.match?(/\A\d+\z/) && available_kb.to_i * 1024 < threshold
       end
-    rescue SystemCallError
+    rescue StandardError
       false
     end
 
