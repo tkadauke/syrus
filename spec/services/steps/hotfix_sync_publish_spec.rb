@@ -113,7 +113,7 @@ RSpec.describe Steps::HotfixSyncPublish do
 
     it "raises StepFailed when the target branch moved since the sync started" do
       allow(git).to receive(:run).with("push", "https://push.example/repo.git", "HEAD:refs/heads/develop", chdir: "/tmp/workspace")
-        .and_raise(GitRunner::GitError.new(%w[push], 1, "! [rejected] HEAD -> develop (fetch first)"))
+        .and_raise(GitRunner::GitError.new(%w[push], 1, "! [rejected] HEAD -> develop (fetch first)", kind: :push_rejected))
 
       expect { handler.call }.to raise_error(Steps::Base::StepFailed, /develop moved since this hotfix sync started/)
       expect(job.pr_links.find_by(role: JobPrLink::ROLE_HOTFIX_SYNC)).to be_nil

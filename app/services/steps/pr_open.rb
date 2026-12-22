@@ -885,7 +885,7 @@ module Steps
     end
 
     def missing_remote_ref?(error)
-      error.output.to_s.match?(/couldn't find remote ref|could not find remote ref|fatal:.*remote ref/i)
+      error.respond_to?(:kind) && error.kind == :ref_missing
     end
 
     def pr_base_repository
@@ -1027,7 +1027,7 @@ module Steps
       )
       git.run("rev-parse", "refs/remotes/origin/#{branch}", chdir: workspace.path.to_s).strip
     rescue GitRunner::GitError => e
-      return nil if e.output.to_s.match?(/couldn't find remote ref|could not find remote ref|fatal:.*remote ref/i)
+      return nil if missing_remote_ref?(e)
 
       raise
     end

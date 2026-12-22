@@ -65,7 +65,7 @@ RSpec.describe Steps::StackForcePush do
       GitRunner::GitError.new(
         [ "push", "--force-with-lease=refs/heads/syrus/direct-5004:abc123" ],
         1,
-        "! [rejected]        HEAD -> syrus/direct-5004 (stale info)"
+        "! [rejected]        HEAD -> syrus/direct-5004 (stale info)", kind: :push_rejected
       )
     )
 
@@ -81,7 +81,7 @@ RSpec.describe Steps::StackForcePush do
     workflow.set_artifact!(StackRebasePlan::AGENT_PUSHES_ARTIFACT, [
       { "job_id" => job.id, "branch_name" => "syrus/direct-5004", "pre_sha" => "abc123", "post_sha" => "def456" }
     ])
-    rejection = GitRunner::GitError.new([ "push" ], 1, "! [rejected]        HEAD -> syrus/direct-5004 (stale info)")
+    rejection = GitRunner::GitError.new([ "push" ], 1, "! [rejected]        HEAD -> syrus/direct-5004 (stale info)", kind: :push_rejected)
     allow(git).to receive(:run).with("push", any_args).and_raise(rejection)
     allow(git).to receive(:run).with("fetch", any_args).and_return("")
     allow(git).to receive(:run).with("rev-parse", "refs/remotes/origin/syrus/direct-5004", chdir: "/tmp/workspace").and_return("fff999\n")
