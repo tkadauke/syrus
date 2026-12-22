@@ -52,6 +52,7 @@ outcomes:
     merge_train_build:
       status: failure
       error_class: Steps::Base::StepFailed
+      problem_code: merge_train_rebuild_required
       error_message: "merge_train: base moved from 1111111 to 2222222 during build; rebuild required"
 expect:
   jobs:
