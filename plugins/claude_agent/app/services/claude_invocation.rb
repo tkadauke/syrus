@@ -437,8 +437,15 @@ class ClaudeInvocation
   # A rate_limit_event with status "rejected" means the subscription window
   # (rateLimitType five_hour, seven_day, overage, ...) is exhausted; a 429
   # without one is a transient rate limit and keeps its own outcome.
+  #
+  # Only the known quota-window types count; a rejected event of any other
+  # (or missing) type is treated as transient and stays a rate_limit.
+  USAGE_WINDOW_TYPES = %w[five_hour seven_day seven_day_opus seven_day_sonnet overage].freeze
+
   def usage_window_exhausted?
-    @rate_limit_info.is_a?(Hash) && @rate_limit_info["status"].to_s == "rejected"
+    @rate_limit_info.is_a?(Hash) &&
+      @rate_limit_info["status"].to_s == "rejected" &&
+      USAGE_WINDOW_TYPES.include?(@rate_limit_info["rateLimitType"].to_s)
   end
 
   # resetsAt is epoch seconds; returned as an ISO8601 string so it survives
