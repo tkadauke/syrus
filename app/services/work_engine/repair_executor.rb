@@ -2402,7 +2402,7 @@ module WorkEngine
             train.members.each do |member|
               next if member.state == "merged"
 
-              LandingFailureHandler.call(job: member.job, reason: reason) if member.job&.landing?
+              LandingFailureHandler.call(job: member.job, reason: reason, code: LandingFailureCode::MERGE_TRAIN_REBUILD_REQUIRED) if member.job&.landing?
               member.update!(state: "failed", reason: reason)
             end
           end
