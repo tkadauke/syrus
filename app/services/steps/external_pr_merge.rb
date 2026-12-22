@@ -181,20 +181,12 @@ module Steps
         merge_method: "rebase",
         sha: expected_sha
       )
-    rescue Octokit::MethodNotAllowed => e
-      if retryable_merge_race_error?(e)
-        defer_after_transient_error!(e)
-        return nil
-      end
+    rescue Octokit::MethodNotAllowed, Octokit::UnprocessableEntity => e
+      verdict, = merge_refusal_verdict(client, job.external_pr_number, expected_sha)
+      raise StepFailed, "external_pr_merge: GitHub merge failed: #{e.message}" unless retryable_merge_refusal?(verdict)
 
-      raise StepFailed, "external_pr_merge: GitHub merge failed: #{e.message}"
-    rescue Octokit::UnprocessableEntity => e
-      if retryable_merge_race_error?(e)
-        defer_after_transient_error!(e)
-        return nil
-      end
-
-      raise StepFailed, "external_pr_merge: GitHub merge failed: #{e.message}"
+      defer_after_transient_error!(e)
+      nil
     rescue *TRANSIENT_MERGE_ERRORS => e
       defer_after_transient_error!(e)
       nil
