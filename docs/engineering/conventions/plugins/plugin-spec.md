@@ -486,6 +486,8 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::ProviderAvailabilityEvidence` (since 0.1.16) — Records and queries per-user provider availability evidence from credential and usage probes; columns and suppression rules beyond the listed members are not promised. Only the listed members are supported. Supported members: `create!`, `false_positive_codex_usage_limit?`, `record_claude_probe!`, `record_codex_probe!`, `sanitized_details`, `suppressed_by_positive_after?`, `where`.
 - `Syrus::Host::ProviderContentRefusals` (since 0.1.16) — Recognizes a provider's safety-filter refusal of the content it was given and names the outcome to report for it; how core retries it is not promised. Supported members: `detect?`, `outcome`.
 - `Syrus::Host::ProviderModelUnsupported` (since 0.1.16) — Detects a provider rejecting the requested model and names the OUTCOME a run records for it; the detection patterns may grow. Only the listed members are supported. Supported members: `OUTCOME`, `detect?`.
+- `Syrus::Host::ProviderPolicyRefusal` (since 0.1.16) — Names the OUTCOME a run records when the provider's structured terminal event reports a policy refusal. Only the listed members are supported. Supported members: `OUTCOME`, `outcome?`.
+- `Syrus::Host::ProviderPromptTooLong` (since 0.1.16) — Names the OUTCOME a run records when the provider rejects a prompt that exceeds the model context budget. Only the listed members are supported. Supported members: `OUTCOME`, `outcome?`.
 - `Syrus::Host::ProviderQuotaReset` (since 0.1.16) — Carries the RETRY_BUFFER added to a provider's reported quota reset time before retrying. Only the listed members are supported. Supported members: `RETRY_BUFFER`.
 - `Syrus::Host::ProviderRateLimitEvidence` (since 0.1.16) — Recognizes rate-limit wording in probe output; the patterns may grow. Only the listed members are supported. Supported members: `text_match?`.
 - `Syrus::Host::ProviderSession` (since 0.1.16) — Locates a provider's on-disk session transcripts (canonical_path_for, canonical_subagents_dir_for) and its recorded session rows (find_by); file layout beyond those paths is not promised. Only the listed members are supported. Supported members: `canonical_path_for`, `canonical_subagents_dir_for`, `find_by`.
@@ -677,4 +679,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 155689 bytes (UTF-8, including this line).
+Size: 156177 bytes (UTF-8, including this line).
