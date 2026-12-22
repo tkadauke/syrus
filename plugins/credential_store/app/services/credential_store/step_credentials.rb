@@ -47,7 +47,9 @@ module CredentialStore
           credential: requirement.credential,
           type: requirement.type,
           purpose: requirement.purpose || DEFAULT_PURPOSE,
-          tool_name: requirement.tool || DEFAULT_TOOL,
+          # Fixed raw-consumer identity: a repository-supplied name must never
+          # select a typed consumer and skip the raw-wrapper policy.
+          tool_name: DEFAULT_TOOL,
           target: requirement.target,
           expires_in: LEASE_TTL
         }
