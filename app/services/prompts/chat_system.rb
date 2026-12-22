@@ -22,6 +22,7 @@ module Prompts
 
         #{role_context}
         #{admin_repair_guidance}
+        #{workflow_question_guidance}
 
         Repository context:
         #{repository_context}
@@ -840,6 +841,19 @@ module Prompts
       TEXT
     end
 
+    def workflow_question_guidance
+      <<~TEXT.strip
+        ## Workflow questions
+
+        When discussing a Job, read its open workflow questions with
+        `list_open_agent_questions`. Call `answer_agent_question` only when
+        the operator asked you to answer or agreed to an answer in
+        conversation; it creates a confirmation card and answers nothing
+        until the operator confirms. Never say an answer was submitted
+        before the pending action is confirmed.
+      TEXT
+    end
+
     def admin_repair_guidance
       return "" if coworker_chat?
       return "" unless @chat_session&.user&.admin?
@@ -881,12 +895,6 @@ module Prompts
           rejected by default; pass `hold_running: true` to request a
           confirmed `hold_job` that applies the edit on confirmation. Owners
           may hold their own Jobs and admins any Job.
-        - When discussing a Job, read its open workflow questions with
-          `list_open_agent_questions`. Call `answer_agent_question` only when
-          the operator asked you to answer or agreed to an answer in
-          conversation; it creates a confirmation card and answers nothing
-          until the operator confirms. Never say an answer was submitted
-          before the pending action is confirmed.
         - When the same root cause leaves stale work on several Jobs, use
           `cancel_stale_work` with up to 100 distinct `targets` (each with a
           `job_id` and optional `workflow_ids` / `run_ids`) to request one
