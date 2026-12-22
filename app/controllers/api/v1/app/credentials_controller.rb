@@ -158,7 +158,7 @@ module Api
             return
           end
 
-          token = oauth.exchange(
+          token, identity_email = oauth.exchange_with_identity(
             code: pasted,
             verifier: stash["verifier"],
             state: stash["state"],
@@ -169,7 +169,8 @@ module Api
               provider_key: "claude",
               authentication_kind: "claude_oauth_token",
               credential_payload: { "claude_oauth_token" => token },
-              target: stash
+              target: stash,
+              identity_email: identity_email
             )
             session.delete(:claude_oauth)
             return render_oauth_provider_account(account)
@@ -314,7 +315,7 @@ module Api
             ActiveModel::Type::Boolean.new.cast(target[:provider_account] || target["provider_account"])
         end
 
-        def save_oauth_provider_account!(provider_key:, authentication_kind:, credential_payload:, target:)
+        def save_oauth_provider_account!(provider_key:, authentication_kind:, credential_payload:, target:, identity_email: nil)
           public_id = target[:provider_account_id].presence || target["provider_account_id"].presence
           account = if public_id
             Current.user.provider_accounts.find_by!(public_id: public_id, provider_key: provider_key)
@@ -322,7 +323,10 @@ module Api
             position = (Current.user.provider_accounts.where(provider_key: provider_key).maximum(:position) || -1) + 1
             Current.user.provider_accounts.build(provider_key: provider_key, position: position)
           end
-          account.label = target[:label].presence || target["label"].presence if account.new_record?
+          if account.new_record?
+            account.label = target[:label].presence || target["label"].presence
+            account.identity_email = identity_email
+          end
           account.authentication_kind = authentication_kind
           account.credential_payload = credential_payload
           account.save!

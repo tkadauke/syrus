@@ -123,6 +123,7 @@ export type SignInIdentity = {
 export type ProviderAccount = {
   id: string
   provider_key: string
+  name: string
   label: string | null
   display_label: string
   authentication_kind: string
