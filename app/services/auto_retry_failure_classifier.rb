@@ -100,16 +100,16 @@ class AutoRetryFailureClassifier
       reason = classification.reason.presence || "run failure classifier marked #{classification.classification}"
       return classification.retryable? ? retryable(classification.classification, reason) : non_retryable(classification.classification, reason)
     end
-    outcome = run.agent_outcome.to_s.presence
-    return provider_result(run, Problem[ProviderAuthFailure::CLASSIFICATION], nil) if outcome == ProviderAuthFailure::OUTCOME
-    return non_retryable(outcome, NON_RETRYABLE_AGENT_OUTCOMES.fetch(outcome)) if NON_RETRYABLE_AGENT_OUTCOMES.key?(outcome)
-    return retryable(outcome, RETRYABLE_AGENT_OUTCOMES.fetch(outcome)) if RETRYABLE_AGENT_OUTCOMES.key?(outcome)
-
     stored = run.run_failure_classification
     if stored && stored.classification != RunFailureClassifier::UNCLASSIFIED
       reason = stored.reason.presence || "run failure classifier marked #{stored.classification}"
       return stored.retryable? ? retryable(stored.classification, reason) : non_retryable(stored.classification, reason)
     end
+
+    outcome = run.agent_outcome.to_s.presence
+    return provider_result(run, Problem[ProviderAuthFailure::CLASSIFICATION], nil) if outcome == ProviderAuthFailure::OUTCOME
+    return non_retryable(outcome, NON_RETRYABLE_AGENT_OUTCOMES.fetch(outcome)) if NON_RETRYABLE_AGENT_OUTCOMES.key?(outcome)
+    return retryable(outcome, RETRYABLE_AGENT_OUTCOMES.fetch(outcome)) if RETRYABLE_AGENT_OUTCOMES.key?(outcome)
 
     if diagnostic && retryable_error_class?(diagnostic.error_class)
       return retryable(diagnostic.error_class, "retryable exception class")

@@ -39,7 +39,7 @@ RSpec.describe AutoRetryFailureClassifier do
     result = described_class.call(workflow: workflow)
 
     expect(result).not_to be_retryable
-    expect(result.reason).to eq("agent exhausted max turns")
+    expect(result.reason).to eq("The agent stopped after reaching the configured turn limit.")
   end
 
   it "classifies oversized Muse workspace rules as non-retryable" do
@@ -59,6 +59,23 @@ RSpec.describe AutoRetryFailureClassifier do
 
     expect(result).not_to be_retryable
     expect(result.classification).to eq("no_changes_produced")
+  end
+
+  it "trusts a stored non-retryable classification over a retryable legacy agent outcome" do
+    fail_run!(agent_outcome: "server_error")
+    run.run_failure_classification&.destroy!
+    run.create_run_failure_classification!(
+      classification: "prompt_rejected",
+      retryable: false,
+      confidence: 0.9,
+      reason: "prompt was rejected",
+      classified_at: Time.current
+    )
+
+    result = described_class.call(workflow: workflow)
+
+    expect(result).not_to be_retryable
+    expect(result.classification).to eq("prompt_rejected")
   end
 
   it "uses the persisted retryable run classification before non-retryable message patterns" do
@@ -222,8 +239,7 @@ RSpec.describe AutoRetryFailureClassifier do
     result = described_class.call(workflow: workflow)
 
     expect(result).to be_retryable
-    expect(result.classification).to eq("mcp_sidecar_failed")
-    expect(result.reason).to eq("MCP sidecar failed to start or connect")
+    expect(result.classification).to eq("mcp_sidecar_failure")
   end
 
   it "classifies provider server_error outcomes as retryable" do
@@ -232,8 +248,7 @@ RSpec.describe AutoRetryFailureClassifier do
     result = described_class.call(workflow: workflow)
 
     expect(result).to be_retryable
-    expect(result.classification).to eq("server_error")
-    expect(result.reason).to eq("provider reported a server-side transient error")
+    expect(result.classification).to eq("provider_transient")
   end
 
   it "classifies GitHub bad-gateway diagnostics as retryable" do
@@ -362,7 +377,7 @@ RSpec.describe AutoRetryFailureClassifier do
     result = described_class.call(workflow: workflow)
 
     expect(result).to be_retryable
-    expect(result.classification).to eq("turn_failed")
+    expect(result.classification).to eq("provider_transient")
   end
 
   it "keeps unrelated transient turn failures retryable" do
@@ -372,6 +387,6 @@ RSpec.describe AutoRetryFailureClassifier do
     result = described_class.call(workflow: workflow)
 
     expect(result).to be_retryable
-    expect(result.classification).to eq("turn_failed")
+    expect(result.classification).to eq("provider_transient")
   end
 end
