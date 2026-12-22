@@ -24,6 +24,11 @@ the previewed page:
 - **Static**: scripts and every other active capability are disabled; the page
   is inert.
 
+Private panels get a disposable origin per access token
+(`preview-panel-<id>-<session id>`): a token works only on the origin it was
+issued for, and the origin stops serving when the token expires. Opening the
+panel again mints a new origin. Public panels keep one stable origin per panel.
+
 Relative assets resolve only from the exact published version being shown.
 Paths that try to leave the version, such as `../` in any encoding, are
 rejected. Switching versions or modes reloads the preview with the matching

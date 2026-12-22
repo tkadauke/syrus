@@ -47,6 +47,9 @@ class PreviewPanel < ApplicationRecord
   # URL) or browsers block the iframe load as mixed active content.
   def preview_url(base_domain, scheme: "http") = "#{scheme}://preview-panel-#{id}.#{base_domain}"
 
+  # The disposable origin one access token is served from.
+  def preview_session_url(base_domain, session_id, scheme: "http") = "#{scheme}://preview-panel-#{id}-#{session_id}.#{base_domain}"
+
   # preview_panel_versions is newest-first (PreviewPanelVersion's default
   # scope), so the first row is always the latest published snapshot.
   def current_version
