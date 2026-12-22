@@ -24,6 +24,7 @@ RSpec.describe PreviewSession do
       expect(csp).to include("script-src", "connect-src 'none'", "form-action 'none'", "frame-src 'none'", "worker-src 'none'")
       expect(csp).to include("sandbox allow-scripts")
       expect(csp).not_to include("allow-same-origin")
+      expect(csp[/script-src[^;]*/]).not_to match(/https?:|\*/)
       expect(policy.permissions_policy).to include("camera=()", "geolocation=()", "microphone=()")
     end
 
@@ -89,6 +90,16 @@ RSpec.describe PreviewSession do
       expect(session.resolve("/css/a.css").content_type).to eq("text/css")
       expect(session.resolve("/nope.js")).to be_nil
       expect { session.resolve("/../x") }.to raise_error(PreviewSession::Forbidden)
+    end
+
+    it "inherits a fixed expiry instead of renewing it per request" do
+      version = panel.create_version!("index.html" => "<h1>x</h1>")
+      fixed = 5.minutes.from_now
+
+      session = described_class.build(panel, version: version, expires_at: fixed)
+
+      expect(session.expires_at).to eq(fixed)
+      expect(session.expired?(fixed + 1.second)).to be(true)
     end
 
     it "maps public panels to a public scope without expiry and honours static mode" do

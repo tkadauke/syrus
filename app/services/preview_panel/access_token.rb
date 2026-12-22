@@ -11,7 +11,18 @@ class PreviewPanel::AccessToken
   TTL = ENV.fetch("SYRUS_PREVIEW_PANEL_TOKEN_TTL_HOURS", "24").to_i.hours
 
   def self.issue(panel)
-    verifier.generate({ "panel_id" => panel.id }, expires_in: TTL, purpose: PURPOSE)
+    verifier.generate({ "panel_id" => panel.id, "exp" => TTL.from_now.to_i }, expires_in: TTL, purpose: PURPOSE)
+  end
+
+  # The fixed expiry the token was issued with; a preview session bound to
+  # this token inherits it instead of getting a fresh TTL on every request.
+  def self.expires_at_for(token)
+    return nil if token.blank?
+
+    exp = verifier.verify(token.to_s, purpose: PURPOSE)["exp"]
+    exp && Time.zone.at(exp)
+  rescue ActiveSupport::MessageVerifier::InvalidSignature, TypeError
+    nil
   end
 
   def self.panel_id_for(token)
