@@ -780,7 +780,6 @@ de:
         preview_version_not_found: "Die Vorschauversion wurde nicht gefunden."
         preview_file_not_found: "Die Vorschaudatei wurde nicht gefunden."
         invalid_visibility: "Ungültige Sichtbarkeit. Erlaubt sind: %{visibilities}."
-        public_panel_token_unnecessary: "Öffentliche Ansichten benötigen kein Zugriffstoken."
         empty_chat_bookmark: "Ein leerer Chat kann nicht als Lesezeichen gespeichert werden."
         message_not_pinnable: "Diese Nachricht kann nicht angeheftet werden."
         pending_action_inactive: "Die ausstehende Aktion ist nicht mehr aktiv."

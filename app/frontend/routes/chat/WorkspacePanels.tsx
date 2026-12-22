@@ -740,15 +740,15 @@ function PreviewModeControl({ mode, onChange }: { mode: PreviewExecutionMode; on
   const { t } = useT("chat")
   const next: PreviewExecutionMode = mode === "interactive" ? "static" : "interactive"
   return (
-    <button
+    <Button
       aria-label={t("preview_mode_label")}
-      className="rounded border border-gray-200 px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
       onClick={() => onChange(next)}
+      size="sm"
       title={t(mode === "interactive" ? "preview_mode_hint_interactive" : "preview_mode_hint_static")}
-      type="button"
+      variant="secondary"
     >
       {t(mode === "interactive" ? "preview_mode_interactive" : "preview_mode_static")}
-    </button>
+    </Button>
   )
 }
 
