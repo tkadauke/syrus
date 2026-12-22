@@ -62,7 +62,10 @@ module Steps
 
       log("[deploy] $ #{command}")
       with_plan_credentials do |credential_env|
-        run_shell(command, credential_env)
+        with_leased_credentials(config.credentials) do |leased_env, leased_secrets|
+          @secrets.concat(leased_secrets)
+          run_shell(command, credential_env.merge(leased_env))
+        end
       end
       log("[deploy] deploy command completed successfully")
       collect_outputs!
@@ -217,6 +220,9 @@ module Steps
     # JobLog one buffered chunk at a time so the operator can watch the
     # deploy live. Hard timeout via a watcher thread that SIGTERMs the
     # process tree if it exceeds the budget.
+    #
+    # Plan and leased (`deploy.credentials`) secret values are scrubbed from
+    # the streamed log, the output tail and everything derived from it.
     def run_shell(cmd, credential_env = {})
       buffer = new_log_buffer
       tail = +""
@@ -294,17 +300,44 @@ module Steps
       { content: +"", last_flush: Time.current }
     end
 
-    def stream_buffered_chunk(buffer, chunk)
+    def stream_buffered_chunk(buffer, chunk, redactor = nil)
       buffer[:content] << chunk
-      flush_log_buffer(buffer) if buffer[:content].bytesize >= LOG_FLUSH_MAX_BUF
+      flush_log_buffer(buffer, redactor) if buffer[:content].bytesize >= LOG_FLUSH_MAX_BUF
     end
 
-    def flush_log_buffer(buffer)
+    def flush_log_buffer(buffer, redactor = nil)
       return if buffer[:content].empty?
 
-      log(buffer[:content].chomp, kind: "system")
+      text = buffer[:content].chomp
+      log(redactor ? redactor.call(text) : text, kind: "system")
       buffer[:content].clear
       buffer[:last_flush] = Time.current
+    end
+
+    # Leases `deploy.credentials` through the plugin that provides
+    # `credential_leases` on the :step_environment point and yields the env
+    # for the deploy command plus the exact secret values to scrub. Nothing
+    # is leased when none are declared. A denied or unknown credential fails
+    # the step with the broker's reason; no secret is ever in that message.
+    def with_leased_credentials(requirements)
+      return yield({}, []) if requirements.blank?
+
+      provider = Syrus::PluginRegistry.providers_for(:step_environment).find { |candidate| candidate.respond_to?(:with_credentials) }
+      if provider.nil?
+        raise StepFailed, "deploy.credentials is configured but no enabled plugin provides credential leases (enable the Credential Store plugin)"
+      end
+
+      failure = nil
+      provider.with_credentials(requirements: requirements, run: run) do |leased_env, secrets|
+        # StepFailed raised here would be rewrapped by the broker's redaction
+        # guard, so carry it out of the lease and raise after release.
+        yield(leased_env, secrets)
+      rescue StepFailed => e
+        failure = e
+      end
+      raise failure if failure
+    rescue Syrus::Plugin::StepEnvironment::CredentialError => e
+      raise StepFailed, "deploy credential lease failed: #{e.message}"
     end
 
     def env

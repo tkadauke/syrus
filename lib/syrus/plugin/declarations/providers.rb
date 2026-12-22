@@ -178,6 +178,13 @@ module Syrus
         class StepEnvironment < Base
           def initialize(plugin, entry)
             super
+            if entry[:credential_leases]
+              # Optional likewise: only declarations naming a credential_leases
+              # class answer `respond_to?(:with_credentials)`.
+              define_singleton_method(:with_credentials) do |requirements:, run:, &block|
+                Providers.resolve(entry[:credential_leases]).with_credentials(requirements:, run:, &block)
+              end
+            end
             return unless entry[:extra_env]
 
             # Optional on the contract: only a declaration that names a computing
@@ -189,7 +196,7 @@ module Syrus
           end
 
           def forwarded_env_keys = entry[:forwarded_env_keys]
-          def implementation_names = [ entry[:extra_env] ].compact
+          def implementation_names = [ entry[:extra_env], entry[:credential_leases] ].compact
         end
 
         class WorkerCapabilityProbe < Base
