@@ -173,9 +173,19 @@ class ChatGoalWakeup
     "Goal continuation started."
   end
 
+  BLOCKED_SOURCE_KINDS = %w[goal_epic_blocked].freeze
+  BLOCKED_WORK_STATES = %w[archived].freeze
+  BLOCKED_CLOSURE_CATEGORIES = %w[gave_up cancelled].freeze
+
+  # Decided from structured fields only: the event's source kind, the
+  # work_state state, and the closure reason's registered category.
   def blocked_boundary?(event)
-    text = [ event.source_kind, event.payload["summary"], event.payload.dig("work_state", "state") ].compact.join(" ")
-    text.match?(/blocked|failed|cancelled|closed_without_merge|archived/i)
+    return true if event.source_kind.in?(BLOCKED_SOURCE_KINDS)
+    return true if event.payload.dig("work_state", "state").in?(BLOCKED_WORK_STATES)
+
+    reason = event.payload.dig("work_state", "closure_reason")
+    category = Job::ClosureReason.find(Job::ClosureReason.normalize(reason))&.category if reason.present?
+    category.in?(BLOCKED_CLOSURE_CATEGORIES)
   end
 
   def continuation_prompt(event)

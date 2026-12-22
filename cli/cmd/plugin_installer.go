@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -86,7 +87,13 @@ func stageStoredPluginRelease(command *cobra.Command, reference string, registry
 	body, _ := json.Marshal(payload)
 	var change pluginInstallerChange
 	err = pluginInstallerJSON(command, http.MethodPost, creds, "/api/v1/app/admin/plugin_installer/stage_release", bytes.NewReader(body), "application/json", &change)
-	if err != nil && registry == "" && strings.Contains(strings.ToLower(err.Error()), "ambiguous") {
+	var apiErr *pluginInstallerError
+	if err != nil && registry == "" && errors.As(err, &apiErr) && apiErr.Code == pluginReleaseAmbiguousCode {
+		if len(apiErr.Registries) > 0 {
+			choices := slices.Clone(apiErr.Registries)
+			sort.Strings(choices)
+			return pluginInstallerChange{}, fmt.Errorf("plugin release is ambiguous; choose --registry from: %s", strings.Join(choices, ", "))
+		}
 		catalog, catalogErr := newPluginRegistryAPI(creds).Search(command.Context(), name, "")
 		if catalogErr == nil {
 			choices := make([]string, 0)
@@ -199,6 +206,21 @@ func printPluginChange(out io.Writer, change pluginInstallerChange) {
 	}
 }
 
+const pluginReleaseAmbiguousCode = "plugin_release_ambiguous"
+
+// pluginInstallerError is a non-2xx installer response. Callers branch on
+// Code, the server's machine-readable error code, never on the message.
+type pluginInstallerError struct {
+	Status     string
+	Code       string
+	Registries []string
+	Raw        string
+}
+
+func (e *pluginInstallerError) Error() string {
+	return fmt.Sprintf("plugin installer failed (%s): %s", e.Status, e.Raw)
+}
+
 func pluginInstallerJSON(command *cobra.Command, method string, creds config.Credentials, path string, body io.Reader, contentType string, target any) error {
 	request, err := http.NewRequestWithContext(command.Context(), method, strings.TrimRight(creds.URL, "/")+path, body)
 	if err != nil {
@@ -214,8 +236,21 @@ func pluginInstallerJSON(command *cobra.Command, method string, creds config.Cre
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		message, _ := io.ReadAll(response.Body)
-		return fmt.Errorf("plugin installer failed (%s): %s", response.Status, strings.TrimSpace(string(message)))
+		raw, _ := io.ReadAll(response.Body)
+		apiErr := &pluginInstallerError{Status: response.Status, Raw: strings.TrimSpace(string(raw))}
+		var envelope struct {
+			Error struct {
+				Code       string   `json:"code"`
+				Registries []string `json:"registries"`
+			} `json:"error"`
+		}
+		// The body's error may be a plain string on older servers; only the
+		// structured envelope carries a code to branch on.
+		if json.Unmarshal(raw, &envelope) == nil {
+			apiErr.Code = envelope.Error.Code
+			apiErr.Registries = envelope.Error.Registries
+		}
+		return apiErr
 	}
 	return json.NewDecoder(response.Body).Decode(target)
 }

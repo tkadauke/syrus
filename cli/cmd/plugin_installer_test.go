@@ -130,7 +130,7 @@ func TestPluginInstallStagesStoredVersionAndConfirms(t *testing.T) {
 func TestPluginInstallAmbiguityListsRegistryChoices(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
-		_, _ = io.WriteString(w, `{"error":"plugin release is ambiguous"}`)
+		_, _ = io.WriteString(w, `{"error":{"code":"plugin_release_ambiguous","message":"x"}}`)
 	}))
 	defer server.Close()
 	writePluginTestCredentials(t, server.URL)
@@ -141,6 +141,42 @@ func TestPluginInstallAmbiguityListsRegistryChoices(t *testing.T) {
 	previous := newPluginRegistryAPI
 	newPluginRegistryAPI = func(config.Credentials) pluginRegistryAPI { return api }
 	t.Cleanup(func() { newPluginRegistryAPI = previous })
+	command := NewRootCommand()
+	command.SetArgs([]string{"plugin", "install", "weather@1.0.0", "--yes"})
+	err := command.Execute()
+	if err == nil || !strings.Contains(err.Error(), "community, partners") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestPluginInstallAmbiguousWordingWithoutCodeIsNotTreatedAsAmbiguity(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = io.WriteString(w, `{"error":{"code":"invalid_plugin_package","message":"manifest is ambiguous"}}`)
+	}))
+	defer server.Close()
+	writePluginTestCredentials(t, server.URL)
+	api := &fakePluginRegistryAPI{catalog: pluginRegistryCatalog{Entries: []pluginCatalogEntry{
+		{Name: "weather", Version: "1.0.0", RegistryName: "partners"},
+	}}}
+	previous := newPluginRegistryAPI
+	newPluginRegistryAPI = func(config.Credentials) pluginRegistryAPI { return api }
+	t.Cleanup(func() { newPluginRegistryAPI = previous })
+	command := NewRootCommand()
+	command.SetArgs([]string{"plugin", "install", "weather@1.0.0", "--yes"})
+	err := command.Execute()
+	if err == nil || strings.Contains(err.Error(), "choose --registry") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestPluginInstallAmbiguityUsesRegistriesFromTheServer(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = io.WriteString(w, `{"error":{"code":"plugin_release_ambiguous","message":"x","registries":["partners","community"]}}`)
+	}))
+	defer server.Close()
+	writePluginTestCredentials(t, server.URL)
 	command := NewRootCommand()
 	command.SetArgs([]string{"plugin", "install", "weather@1.0.0", "--yes"})
 	err := command.Execute()

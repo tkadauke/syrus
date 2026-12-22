@@ -564,6 +564,32 @@ RSpec.describe MysqlDbBrowser::QueryExecutor do
       )
     end
 
+    it "rejects locking reads and lock/sleep functions without opening a connection" do
+      described_class.client_factory = ->(**) { raise "should not connect" }
+
+      [
+        "SELECT * FROM users FOR UPDATE",
+        "SELECT * FROM users FOR /* c */ SHARE",
+        "SELECT * FROM users LOCK IN SHARE MODE",
+        "SELECT GET_LOCK('x', 60)",
+        "SELECT sleep (30)",
+        "SELECT BENCHMARK(1000000000, MD5('a'))"
+      ].each do |statement|
+        expect {
+          described_class.new(connection).execute(statement, user: user)
+        }.to raise_error(described_class::LockingStatementNotAllowed), statement
+      end
+    end
+
+    it "does not refuse a read because quoted text mentions a lock or sleep" do
+      client = fake_client(rows: [ { "note" => "x" } ])
+      described_class.client_factory = ->(**) { client }
+
+      payload = described_class.new(connection).execute("SELECT 'FOR UPDATE SLEEP(1)' AS note", user: user)
+
+      expect(payload[:read_only]).to be(true)
+    end
+
     it "classifies FilesystemWriteNotAllowed as a WriteNotAllowed so existing callers' rescues still catch it" do
       expect(described_class::FilesystemWriteNotAllowed.ancestors).to include(described_class::WriteNotAllowed)
     end
