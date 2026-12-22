@@ -31,6 +31,8 @@ RSpec.describe "Column writes that can reopen a record" do
     "app/services/work_engine/simulation/runner.rb#Runner#simulate_workspace_recovery!" =>
       "simulator harness",
     # Not engine records.
+    "plugins/achievements/app/models/achievements/reconciliation.rb#Reconciliation#claim!" =>
+      "a plugin marker, not an engine record: pending to running under an atomic conditional UPDATE that never touches a completed row",
     "app/services/retry_workflow_enqueuer.rb#RetryWorkflowEnqueuer#restore_non_failed_retry_state!" =>
       "a Job, not an engine record: puts implemented back after the retry start, only from queued or running, under the Job lock"
   }.freeze
