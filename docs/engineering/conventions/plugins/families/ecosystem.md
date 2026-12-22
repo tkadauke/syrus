@@ -43,6 +43,15 @@ Use `it_behaves_like "a valid ecosystem provider"` from `syrus/plugin/test_kit`,
 - Context: `Syrus::Plugin::Context::WorkspaceContext`
 - Return shape: `Syrus::Plugin::Ecosystem::DependencyAuditPlan or NilClass`
 
+### `deploy_credential`
+
+- Composition: `first_claim`
+- Absent result: `nil`
+- Provider decline: `nil`
+- Tier: `provisional`
+- Context: `Syrus::Plugin::Context::DeployCredentialContext`
+- Return shape: `String or NilClass`
+
 ### `deploy_types`
 
 - Composition: `keyed`

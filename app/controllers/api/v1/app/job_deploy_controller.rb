@@ -60,6 +60,7 @@ module Api
             created_at: workflow.created_at&.iso8601,
             started_at: workflow.started_at&.iso8601,
             finished_at: workflow.finished_at&.iso8601,
+            outputs: workflow.artifact("deploy_outputs") || {},
             path: "#{job_path(workflow.job)}?tab=workflows#workflow-#{workflow.id}"
           }
         end
