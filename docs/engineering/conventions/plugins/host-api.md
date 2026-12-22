@@ -2393,6 +2393,7 @@ Supported members:
 - `new`
 - `outcome`
 - `output_tokens`
+- `quota_reset_at`
 - `session_id`
 - `success?`
 - `timed_out`
