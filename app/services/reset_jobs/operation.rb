@@ -82,9 +82,13 @@ module ResetJobs
       runs.find_each { |run| run.update!(artifacts: run.artifacts.to_h.merge(reset_artifacts)) }
     end
 
+    # The step ids are read first on purpose. `job_id = ? OR step_id IN
+    # (subquery)` cannot use an index on MySQL and scanned the whole runs
+    # table for minutes; with literal ids each side uses its own index.
     def runs_for_reset(workflows)
-      workflow_step_ids = Step.where(workflow_id: workflows.map(&:id)).select(:id)
-      Run.where(job_id: job.id).or(Run.where(step_id: workflow_step_ids))
+      step_ids = Step.where(workflow_id: workflows.map(&:id)).pluck(:id)
+      runs = Run.where(job_id: job.id)
+      step_ids.empty? ? runs : runs.or(Run.where(step_id: step_ids))
     end
 
     def remove_remote_state!

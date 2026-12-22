@@ -37,6 +37,22 @@ RSpec.describe ResetJobs::Operation do
     expect(failed_workflow.reload).to be_failed
   end
 
+  # Regression: the runs query used `job_id = ? OR step_id IN (subquery)`,
+  # which MySQL cannot serve from an index; a production reset scanned the
+  # whole runs table for minutes and the request timed out.
+  it "selects the Job's runs without an OR over a step subquery" do
+    job = Factories.job_with_run(user:, repository:, state: "failed",
+      workflow_attrs: { state: "failed" }, step_attrs: { state: "failed" }, run_attrs: { state: "failed" })
+    queries = []
+    callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?(%("runs")) }
+
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      described_class.new(job:, user:, reason: "Start over", pending_action: action).call
+    end
+
+    expect(queries.grep(/"runs"\."job_id" = .* OR .*"runs"\."step_id" IN \(SELECT/i)).to be_empty
+  end
+
   it "cancels active runtime history, every active WorkUnit, and releases its locks" do
     job = Factories.job_with_run(user:, repository:, state: "running",
       workflow_attrs: { state: "running" }, step_attrs: { state: "running" }, run_attrs: { state: "running" })
