@@ -118,4 +118,34 @@ RSpec.describe "deploy credentials through the credential store" do
     expect(logs).not_to include(key_file)
     expect(logs).to include("[credential redacted]")
   end
+  it "redacts a very short secret from the log, failure artifact and message" do
+    create_credential(name: "short", payload: "abc")
+    write_config(
+      'echo "value=$SHORT_SECRET"; exit 3',
+      [ { "credential" => "short", "type" => "credential_store.generic", "env" => "SHORT_SECRET", "name" => "short" } ]
+    )
+
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.message).not_to include("value=abc")
+    }
+    expect(step.reload.details["deploy_failure"].to_json).not_to include("value=abc")
+    expect(run.reload.job_logs.pluck(:chunk).join("\n")).not_to include("value=abc")
+  end
+
+  it "does not leak a secret split across a size-triggered log flush" do
+    secret = "SPLIT-SECRET-VALUE-123"
+    redactor = ->(text) { handler.send(:redact, text, [ secret ]) }
+    hold = secret.length - 1
+    buffer = handler.send(:new_log_buffer)
+    filler = "x" * (Steps::Deploy::LOG_FLUSH_MAX_BUF - 5)
+
+    handler.send(:stream_buffered_chunk, buffer, filler + secret[0, 6], redactor, hold: hold)
+    handler.send(:stream_buffered_chunk, buffer, secret[6..] + "\ndone\n", redactor, hold: hold)
+    handler.send(:flush_log_buffer, buffer, redactor)
+
+    logs = run.reload.job_logs.pluck(:chunk).join("\n")
+    expect(logs).not_to include(secret)
+    expect(logs).not_to include(secret[0, 6])
+    expect(logs).to include("[credential redacted]")
+  end
 end
