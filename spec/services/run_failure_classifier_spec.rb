@@ -315,6 +315,23 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.classification).not_to eq("provider_transient")
   end
 
+  # Regression: words in the agent's own output ("refusal", "safety") marked
+  # a run as a non-retryable provider policy refusal.
+  it "does not read a policy refusal from the agent's log text" do
+    run.update!(state: "failed", agent_provider: "claude", agent_outcome: "error_max_turns")
+    run.job_logs.create!(sequence: 900, kind: "assistant_text",
+                         chunk: "The cache enforces eviction refusal without a durable copy, a key safety property.")
+
+    expect(classification.classification).not_to eq("provider_policy_refusal")
+  end
+
+  it "classifies the provider's structured policy refusal outcome as non-retryable" do
+    run.update!(state: "failed", agent_provider: "claude", agent_outcome: "provider_policy_refusal")
+
+    expect(classification.classification).to eq("provider_policy_refusal")
+    expect(classification.retryable).to eq(false)
+  end
+
   it "classifies Claude transient provider failures from result text" do
     run.update!(state: "failed", agent_provider: "claude", agent_summary: "Claude is overloaded, please retry later.")
 

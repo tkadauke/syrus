@@ -379,8 +379,7 @@ class RunFailureClassifier
   end
 
   def provider_policy_refusal?
-    run.agent_outcome.to_s == ProviderPolicyRefusal::OUTCOME ||
-      ProviderPolicyRefusal.detect?(provider_failure_text)
+    ProviderPolicyRefusal.outcome?(run.agent_outcome)
   end
 
   def stdin_race_failed?

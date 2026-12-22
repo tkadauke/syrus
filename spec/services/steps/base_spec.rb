@@ -333,10 +333,10 @@ RSpec.describe Steps::Base, :ci_only do
       handler.send(:run_agent, prompt: "summarize")
     end
 
-    it "turns a successful process carrying an explicit policy refusal into a typed non-retryable failure" do
+    it "turns the provider's structured policy refusal into a typed non-retryable failure" do
       refusal = AgentInvocation::Result.new(
-        turns: 1, exit_status: 0, timed_out: false, is_error: false, outcome: "success",
-        final_text: "I can't assist with this request because it is disallowed by our safety policy.", session_id: nil
+        turns: 1, exit_status: 0, timed_out: false, is_error: false, outcome: "provider_policy_refusal",
+        final_text: "", session_id: nil
       )
       fake_adapter = instance_double(AgentProviders::Base, run: refusal)
       allow(handler).to receive(:agent_adapter).and_return(fake_adapter)
@@ -346,6 +346,27 @@ RSpec.describe Steps::Base, :ci_only do
         .to raise_error(Steps::Base::StepFailed, /provider refused/) { |error|
           expect(error.problem).to have_attributes(code: "provider_policy_refusal", retryable?: false)
         }
+    end
+
+    # Regression: an adversarial reviewer approved a change and summarized it
+    # as enforcing "eviction refusal" among other "safety properties". Reading
+    # that prose for refusal words failed the approved review as a
+    # non-retryable provider policy refusal.
+    [
+      "Review submitted as approved. The code enforces eviction refusal without a verified durable copy and other safety properties.",
+      "I can't assist with this request because it is disallowed by our safety policy."
+    ].each do |final_text|
+      it "never reads a refusal into a successful run's text (#{final_text.truncate(40)})" do
+        result = AgentInvocation::Result.new(
+          turns: 15, exit_status: 0, timed_out: false, is_error: false, outcome: "success",
+          final_text: final_text, session_id: nil
+        )
+        fake_adapter = instance_double(AgentProviders::Base, run: result)
+        allow(handler).to receive(:agent_adapter).and_return(fake_adapter)
+        allow(fake_adapter).to receive(:record_result!).and_return(result)
+
+        expect(handler.send(:run_agent, prompt: "review")).to eq(result)
+      end
     end
 
     it "logs MCP sidecar stderr when the agent reports sidecar startup failure" do

@@ -1,15 +1,16 @@
+# A provider declining a request under its usage policy. Only the provider's
+# own structured outcome says so: an adapter reports OUTCOME when the
+# provider's terminal event names a refusal.
+#
+# This is never inferred from what the agent wrote. A reviewer that approves
+# code which "enforces refusal ... as a safety property" is not refusing
+# anything, and reading prose for refusal words once failed exactly such an
+# approved review as a non-retryable policy refusal.
 class ProviderPolicyRefusal
   OUTCOME = "provider_policy_refusal".freeze
   CLASSIFICATION = "provider_policy_refusal".freeze
 
-  PATTERNS = [
-    /\b(?:can't|cannot|won't|will not) (?:help|assist|comply) with (?:that|this) (?:request|task)\b/i,
-    /\b(?:request|task) (?:violates|is disallowed by) (?:our|the) (?:safety )?policy\b/i,
-    /\brefus(?:e|ed|al)\b.{0,100}\b(?:policy|safety)\b/i,
-    /\b(?:policy|safety)\b.{0,100}\brefus(?:e|ed|al)\b/i
-  ].freeze
-
-  def self.detect?(text)
-    PATTERNS.any? { |pattern| text.to_s.match?(pattern) }
+  def self.outcome?(outcome)
+    outcome.to_s == OUTCOME
   end
 end
