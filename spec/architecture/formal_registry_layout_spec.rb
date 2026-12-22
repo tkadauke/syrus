@@ -20,7 +20,7 @@ RSpec.describe "Formal registry layout" do
     coverage = Syrus::FormalCoverage.load(Rails.root.join("formal/coverage"))
 
     expect(coverage.fetch("areas").size).to eq(18)
-    expect(coverage.fetch("items").size).to eq(212)
+    expect(coverage.fetch("items").size).to eq(213)
     expect(coverage.fetch("needs_you").size).to eq(55)
   end
 
