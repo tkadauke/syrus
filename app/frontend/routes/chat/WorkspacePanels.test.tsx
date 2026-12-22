@@ -1930,7 +1930,7 @@ describe("ChatWorkspacePanel preview panel sharing", () => {
 
     renderWorkspacePanel(payloadWithPrivatePanel(), { activeTab: "preview:7" as WorkspaceTab })
 
-    expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/chats/1/preview_panels/7/token")
+    expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/chats/1/preview_panels/7/token", null)
     expect(document.querySelector("iframe")).toBeNull()
     expect(screen.getByText("Requesting access…")).toBeInTheDocument()
 

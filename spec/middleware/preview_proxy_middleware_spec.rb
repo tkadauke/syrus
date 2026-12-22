@@ -855,6 +855,32 @@ RSpec.describe PreviewProxyMiddleware do
       expect(status).to eq(401)
     end
 
+    it "serves relative assets from the version the token is bound to, without a v param" do
+      panel = create_panel(visibility: "private")
+      old = panel.create_version!("index.html" => "<script src=app.js></script>", "app.js" => "old()")
+      panel.create_version!("index.html" => "<h1>new</h1>", "app.js" => "new()")
+      token = PreviewPanel::AccessToken.issue(panel, version: old)
+      host = session_host(panel, token)
+
+      _, _, doc = middleware.call(env_for(host: host, query: "token=#{token}&v=#{old.id}"))
+      status, _, asset = middleware.call(env_for(host: host, path: "/app.js", cookie: "_syrus_preview_panel_access=#{token}"))
+
+      expect(doc.join).to include("app.js")
+      expect(status).to eq(200)
+      expect(asset.join).to eq("old()")
+    end
+
+    it "rejects a v param that conflicts with the version the token is bound to" do
+      panel = create_panel(visibility: "private")
+      old = panel.create_version!("index.html" => "<h1>v1</h1>")
+      newer = panel.create_version!("index.html" => "<h1>v2</h1>")
+      token = PreviewPanel::AccessToken.issue(panel, version: old)
+
+      status, = middleware.call(env_for(host: session_host(panel, token), query: "token=#{token}&v=#{newer.id}"))
+
+      expect(status).to eq(403)
+    end
+
     it "gives every issued token its own disposable origin" do
       panel = create_panel(visibility: "private")
 
