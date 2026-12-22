@@ -1425,6 +1425,9 @@ class SyrusYml
       rescue ParseError => e
         raise ParseError, e.message.sub("deploy.credentials[0]", label)
       end
+      if item["tool"].present?
+        raise ParseError, "#{label}.tool: not supported; deploy credentials always lease as the raw credential.exec consumer"
+      end
       env = item["env"].to_s.strip.presence
       file_env = item["file_env"].to_s.strip.presence
       raise ParseError, "#{label}: exactly one of env or file_env is required" if env.nil? == file_env.nil?
@@ -1437,7 +1440,7 @@ class SyrusYml
 
       DeployCredentialRequirement.new(
         name: shared.name, credential: shared.credential, type: shared.type,
-        env: env, file_env: file_env, purpose: shared.purpose, tool: shared.tool, target: shared.target
+        env: env, file_env: file_env, purpose: shared.purpose, tool: nil, target: shared.target
       )
     end
   end
