@@ -68,7 +68,7 @@ module Workflows
       cleanup_unrepaired_workspace(workflow)
       return unless job&.landing?
 
-      LandingFailureHandler.call(job: job, reason: "operator stopped landing", run: nil)
+      LandingFailureHandler.call(job: job, reason: "operator stopped landing", code: LandingFailureCode::ATTRIBUTABLE_FAILURE)
     end
 
     def self.cleanup_unrepaired_workspace(workflow)

@@ -635,7 +635,7 @@ module Throughput
     def failed_train_with_cooldown?(attempt)
       attempt.merge_train? &&
         attempt.failed? &&
-        !Syrus::Host::LandingFailureHandler.stale_merge_train_base?(attempt.train&.failure_reason)
+        !Syrus::Host::LandingFailureHandler.stale_merge_train_base?(attempt.train&.failure_code)
     end
 
     def rate_payload(count, hours, sample_count:)
