@@ -192,6 +192,30 @@ RSpec.describe ChatProviders::Muse do
       mcp_config&.close!
     end
 
+    it "keeps the resume session when only the failure text mentions a missing session" do
+      calls = []
+      allow(MuseInvocation).to receive(:new) do |_path, **kwargs|
+        calls << kwargs
+        instance_double(MuseInvocation, run: result_fixture(
+          session_id: kwargs[:session_id], turns: 0, is_error: true,
+          outcome: "run_failed", final_text: "Muse session not found expired"
+        ))
+      end
+      mcp_config = Tempfile.new([ "syrus-chat-mcp", ".json" ])
+      mcp_config.write({ mcpServers: { "syrus-chat-sidecar" => { command: "/app/bin/syrus-chat-sidecar" } } }.to_json)
+      mcp_config.flush
+
+      described_class.new(chat: chat).invoke(
+        workspace_path: "/tmp/chat-workspace", prompt: "Continue.", log_sink: ->(*, **) { },
+        mcp_config: mcp_config.path, resume_session_id: "s1",
+        stop_requested: -> { false }, process_started: ->(_p) { }
+      )
+
+      expect(calls.size).to eq(1)
+    ensure
+      mcp_config&.close!
+    end
+
     it "retries as a fresh Muse session when resume fails before any turn runs" do
       mcp_config = Tempfile.new([ "syrus-chat-mcp", ".json" ])
       mcp_config.write({ mcpServers: { "syrus-chat-sidecar" => { command: "/app/bin/syrus-chat-sidecar" } } }.to_json)
