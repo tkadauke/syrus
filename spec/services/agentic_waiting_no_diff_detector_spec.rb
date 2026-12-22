@@ -184,4 +184,27 @@ RSpec.describe AgenticWaitingNoDiffDetector do
 
     expect(described_class.detect?(run)).to be(false)
   end
+
+  it "still flags a background shell whose kill call has no result" do
+    capture_transcript!(
+      bg_start,
+      tool_result("u1", "Command running in background with ID: bash_1"),
+      tool_use("KillShell", "u2", { "shell_id" => "bash_1" })
+    )
+
+    expect(described_class.detect?(run)).to be(true)
+  end
+
+  it "still flags a background shell whose kill call errored" do
+    capture_transcript!(
+      bg_start,
+      tool_result("u1", "Command running in background with ID: bash_1"),
+      tool_use("KillShell", "u2", { "shell_id" => "bash_1" }),
+      { "type" => "user", "message" => { "content" => [
+        { "type" => "tool_result", "tool_use_id" => "u2", "content" => "failed to kill", "is_error" => true }
+      ] } }
+    )
+
+    expect(described_class.detect?(run)).to be(true)
+  end
 end
