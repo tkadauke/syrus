@@ -127,6 +127,6 @@ class Coworkers::HomeBranchPersistence
   end
 
   def non_fast_forward?(error)
-    error.message.match?(/non-fast-forward|fetch first|rejected.*behind/i)
+    error.kind == :push_rejected
   end
 end
