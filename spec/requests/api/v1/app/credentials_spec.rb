@@ -81,7 +81,8 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
     get "/api/v1/app/credentials/options"
     expect(response).to have_http_status(:ok)
-    expect(response.headers["Cache-Control"]).to include("max-age=86400", "private")
+    expect(response.headers["Cache-Control"]).to include("private")
+    expect(response.headers["Cache-Control"]).not_to include("max-age=86400")
     etag = response.headers.fetch("ETag")
     body = parse_body
     expect(body.dig("options", "chat_providers")).to eq(%w[claude codex muse])
@@ -106,6 +107,24 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
     get "/api/v1/app/credentials/options", headers: { "If-None-Match" => etag }
     expect(response).to have_http_status(:not_modified)
+  end
+
+  it "refreshes the options ETag when a provider account is renamed" do
+    sign_in_as(user)
+    account = ProviderAccount.create!(
+      user: user, provider_key: "claude", authentication_kind: "api_key", label: "Claude - Subscription 2",
+      credential_payload: { "claude_auth_mode" => "api_key", "claude_api_key" => "sk-rename" }, position: 1
+    )
+    get "/api/v1/app/credentials/options"
+    etag = response.headers.fetch("ETag")
+
+    travel 1.minute do
+      account.update!(label: "Work Max")
+    end
+
+    get "/api/v1/app/credentials/options", headers: { "If-None-Match" => etag }
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include("Work Max")
   end
 
   it "lists personal documents separately from credentials" do

@@ -115,7 +115,7 @@ function CredentialsAccountPanel({ onNotice, section }: { onNotice: (message: st
     queryKey,
     queryFn: fetchCredentials
   })
-  const options = useQuery({ queryKey: optionsQueryKey, queryFn: fetchCredentialOptions, staleTime: 24 * 60 * 60 * 1000 })
+  const options = useQuery({ queryKey: optionsQueryKey, queryFn: fetchCredentialOptions })
   const routing = useQuery({ queryKey: routingQueryKey, queryFn: fetchAccountProviderRoutingRules })
 
   useEffect(() => {

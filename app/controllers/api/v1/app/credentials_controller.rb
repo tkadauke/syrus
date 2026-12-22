@@ -17,8 +17,11 @@ module Api
         end
 
         def options
-          expires_in 1.day, public: false
-          return unless stale?(etag: [ "credentials-options", Current.user.cache_key_with_version ])
+          # Options embed provider-account names (routing candidate selectors), so
+          # the ETag must track account changes and clients must revalidate.
+          accounts = Current.user.provider_accounts
+          return unless stale?(etag: [ "credentials-options", Current.user.cache_key_with_version,
+                                       accounts.count, accounts.maximum(:updated_at)&.utc&.iso8601(6) ])
 
           render json: { options: credentials_options(Current.user) }
         end
