@@ -31,6 +31,16 @@ RSpec.describe "bin/simulator", :ci_only do
       .reject { |part| part.to_s.empty? }.uniq.join("-")
   end
 
+  def simulator_database_built?(db_path)
+    return false unless File.exist?(db_path)
+
+    SQLite3::Database.new(db_path) do |db|
+      !db.get_first_value("SELECT value FROM ar_internal_metadata WHERE key = 'schema_sha1'").nil?
+    end
+  rescue SQLite3::Exception
+    false
+  end
+
   def run_simulator(*args, env: {})
     # Clear TEST_ENV_NUMBER unless an example sets one: under parallel_rspec
     # it holds this worker's number, and the simulator would then run
@@ -166,10 +176,15 @@ RSpec.describe "bin/simulator", :ci_only do
   # it: a required landing grader failing with a message pointing at the work
   # engine instead of at its own database.
   it "reloads its database when the schema it was built from has moved on" do
-    _stdout, stderr, status = run_simulator("spec/fixtures/work_engine_simulations/single_initial_success.yml")
-    expect(status).to be_success, stderr
-
     db_path = File.join(root, "storage", "test#{simulator_db_suffix}.sqlite3")
+    # The example only needs a built simulator database to age. An earlier
+    # example in the same pass has usually left one behind, and booting the
+    # simulator again just to recreate it costs a full Rails boot; build it
+    # only when it is missing or was never stamped with a schema.
+    unless simulator_database_built?(db_path)
+      _stdout, stderr, status = run_simulator("spec/fixtures/work_engine_simulations/single_initial_success.yml")
+      expect(status).to be_success, stderr
+    end
     expect(File.exist?(db_path)).to be(true)
     SQLite3::Database.new(db_path) do |db|
       db.execute("UPDATE ar_internal_metadata SET value = ? WHERE key = 'schema_sha1'", [ "0" * 40 ])
