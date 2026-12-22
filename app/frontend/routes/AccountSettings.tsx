@@ -150,9 +150,13 @@ function CredentialsView({
   const prefix = routePrefix(location.pathname)
 
   if (section === "credentials") {
+    // The guided per-provider cards belong to first-run setup. Once setup is
+    // done (or its state is unknown) the subscription manager is the single
+    // place to manage agent-provider accounts.
+    const onboarding = Boolean(setupStatus && !setupStatus.first_successful_job_completed)
     return (
       <>
-        {setupStatus && !setupStatus.first_successful_job_completed ? (
+        {onboarding ? (
           <OnboardingEmptyState
             fallbackDescription={t("account_settings.setup_credentials_description")}
             fallbackTitle={t("account_settings.setup_title")}
@@ -160,14 +164,17 @@ function CredentialsView({
             setupStatus={setupStatus}
           />
         ) : null}
-        {/* One card per provider, each owning its own state, actions, and
-            errors — the same guided components the setup flow uses. */}
         <GithubCredentialCard onNotice={onNotice} payload={payload} />
-        <ClaudeCredentialCard onNotice={onNotice} payload={payload} />
-        <CodexCredentialCard onNotice={onNotice} payload={payload} />
-        <MuseCredentialCard onNotice={onNotice} payload={payload} />
-        <GeminiCredentialCard onNotice={onNotice} payload={payload} />
-        <AgyCredentialCard onNotice={onNotice} payload={payload} />
+        {onboarding ? (
+          <>
+            {/* Guided first-run cards, unchanged from the setup flow. */}
+            <ClaudeCredentialCard onNotice={onNotice} payload={payload} />
+            <CodexCredentialCard onNotice={onNotice} payload={payload} />
+            <MuseCredentialCard onNotice={onNotice} payload={payload} />
+            <GeminiCredentialCard onNotice={onNotice} payload={payload} />
+            <AgyCredentialCard onNotice={onNotice} payload={payload} />
+          </>
+        ) : null}
         <ProviderAccountsPanel onNotice={onNotice} payload={payload} />
         <ProviderRoutingRulesEditor
           basePath="/api/v1/app/credentials/provider_routing_rules"

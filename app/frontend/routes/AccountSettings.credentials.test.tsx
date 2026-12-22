@@ -98,11 +98,23 @@ function withoutMessage(payload: CredentialsPayload): CredentialsPayload {
 }
 
 // Stateful router mirrors the three read slices composed by fetchCredentials.
-function mockRoutes(initialPayload: CredentialsPayload, routes: { clear?: () => Response; patch?: () => Response; test?: () => Response } = {}) {
+function setupPayload(firstSuccessfulJobCompleted: boolean) {
+  return {
+    first_successful_job_completed: firstSuccessfulJobCompleted,
+    next_step: null,
+    credential_status: { github: true, github_pat: true, github_app: false, agent: true, active_agent_provider: "claude" }
+  }
+}
+
+function mockRoutes(
+  initialPayload: CredentialsPayload,
+  routes: { clear?: () => Response; patch?: () => Response; test?: () => Response; setupComplete?: boolean } = {}
+) {
   const state = { payload: initialPayload }
   const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
     const url = String(input)
     const method = init?.method ?? "GET"
+    if (url.endsWith("/api/v1/app/setup")) return jsonResponse(setupPayload(routes.setupComplete ?? false))
     if (url.endsWith("/api/v1/app/credentials") && method === "GET") return jsonResponse(state.payload)
     if (url.endsWith("/api/v1/app/credentials/options") && method === "GET") return jsonResponse({ options: state.payload.options })
     if (url.endsWith("/api/v1/app/credentials/provider_routing_rules") && method === "GET") {
@@ -299,7 +311,7 @@ describe("CredentialsRoute (provider cards)", () => {
     renderCredentials()
 
     expect(await screen.findByTestId("credential-card-github")).toBeInTheDocument()
-    expect(screen.getByTestId("credential-card-claude")).toBeInTheDocument()
+    expect(await screen.findByTestId("credential-card-claude")).toBeInTheDocument()
     expect(screen.getByTestId("credential-card-codex")).toBeInTheDocument()
     expect(screen.getByTestId("credential-card-muse")).toBeInTheDocument()
     expect(screen.getByTestId("credential-card-gemini")).toBeInTheDocument()
@@ -310,6 +322,17 @@ describe("CredentialsRoute (provider cards)", () => {
     // and Agy both read the same gemini_api_key flag, so both show Connected.
     expect(screen.getAllByText("Connected")).toHaveLength(6)
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument()
+  })
+
+  it("shows only GitHub and the subscription manager after onboarding completes", async () => {
+    mockRoutes(makePayload(), { setupComplete: true })
+    renderCredentials()
+
+    expect(await screen.findByTestId("credential-card-github")).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Add subscription" })).toBeInTheDocument()
+    for (const provider of ["claude", "codex", "muse", "gemini", "agy"]) {
+      expect(screen.queryByTestId(`credential-card-${provider}`)).not.toBeInTheDocument()
+    }
   })
 
   it("shows user default routing rules on the credentials page", async () => {
