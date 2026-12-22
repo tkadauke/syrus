@@ -1950,6 +1950,18 @@ Supported members:
 
 - `register!`
 
+### `Syrus::Host::GitPushResult`
+
+Since: `0.1.16`
+
+Classifies a failed `git push --porcelain` GitError from its command and per-ref porcelain status (non_fast_forward, rejected, transport); progress and message text is never inspected. Callers must push with --porcelain.
+
+Supported members:
+
+- `classify`
+- `non_fast_forward?`
+- `parse`
+
 ### `Syrus::Host::GitRunner`
 
 Since: `0.1.16`

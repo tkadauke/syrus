@@ -331,6 +331,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::GateResult` (since 0.1.16) — Value a plugin gate returns to let a start proceed or to hold it, with an optional reason, retry time and details; the scheduling that consumes it is not promised. Only the listed members are supported. Supported members: `block`, `blocked?`, `details`, `pass`, `pass?`, `reason`, `retry_at`.
 - `Syrus::Host::GatedToolSet` (since 0.1.16) — Bases tool sets exposed only when agentic access is enabled; gating internals are not promised. Only the listed members are supported. Supported members: `available_for?`, `available_for_context?`, `available_for_coworker?`, `coworker_discovery_state`, `coworker_grant`, `coworker_grants`, `find_tool_class`, `gated?`, `gated_by`, `tool_classes`, `tool_definitions`.
 - `Syrus::Host::GitMergeDrivers` (since 0.1.16) — Registers plugin-owned git merge drivers in a workspace checkout. Supported members: `register!`.
+- `Syrus::Host::GitPushResult` (since 0.1.16) — Classifies a failed `git push --porcelain` GitError from its command and per-ref porcelain status (non_fast_forward, rejected, transport); progress and message text is never inspected. Callers must push with --porcelain. Supported members: `classify`, `non_fast_forward?`, `parse`.
 - `Syrus::Host::GitRunner` (since 0.1.16) — Runs git inside a workflow workspace and reports failures as GitError; command construction and logging are not promised. Only the listed members are supported. Supported members: `GitError`, `new`, `redact`, `run`.
 - `Syrus::Host::GithubApiUsageRollup` (since 0.1.16) — GitHub-specific: queries hourly GitHub API usage rollups. Slated to move behind the source-host abstraction. Supported members: `where`.
 - `Syrus::Host::GithubAuthenticatedGit` (since 0.1.16) — GitHub-specific: runs a git operation with an authenticated remote URL. Slated to move behind the source-host abstraction. Supported members: `run`.
@@ -677,4 +678,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 155689 bytes (UTF-8, including this line).
+Size: 156021 bytes (UTF-8, including this line).
