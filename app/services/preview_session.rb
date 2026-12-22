@@ -1,0 +1,47 @@
+# An immutable, origin-isolated HTML preview.
+#
+# A session binds together everything needed to serve one preview and nothing
+# else: an entry file, a jailed content source (a versioned mockup bundle
+# today, a repository snapshot later), the source revision it was resolved at,
+# an owner/access scope, an execution mode, an expiry and the disposable
+# origin it is served from. Serving never reaches outside the bound source, and
+# every response header that governs what the previewed page may do comes from
+# the session's policy object -- not from a constant at the call site.
+class PreviewSession
+  class Forbidden < StandardError; end
+
+  ACCESS_SCOPES = %w[ public token ].freeze
+
+  attr_reader :source, :entry_file, :revision, :access_scope, :owner, :policy, :origin, :expires_at
+
+  def initialize(source:, entry_file:, revision:, access_scope:, owner:, execution_mode:, origin:, expires_at: nil)
+    raise ArgumentError, "unknown access scope #{access_scope.inspect}" unless ACCESS_SCOPES.include?(access_scope)
+
+    @source = source
+    @entry_file = entry_file.to_s.freeze
+    @revision = revision
+    @access_scope = access_scope
+    @owner = owner
+    @policy = Policy.for(execution_mode)
+    @origin = origin.to_s.freeze
+    @expires_at = expires_at
+    freeze
+  end
+
+  def execution_mode = policy.mode
+  def expired?(now = Time.current) = expires_at.present? && expires_at <= now
+
+  # Resolves a request path inside the bound source. A blank path is the entry
+  # file. Raises Forbidden for anything that tries to leave the source and
+  # returns nil when the path is simply absent.
+  def resolve(request_path)
+    relative = PathJail.normalize(request_path)
+    relative = entry_file if relative.blank?
+    source.read(relative)
+  end
+
+  # Headers governing the previewed document, from the policy alone.
+  def response_headers(content_type:)
+    policy.response_headers.merge("Content-Type" => content_type)
+  end
+end
