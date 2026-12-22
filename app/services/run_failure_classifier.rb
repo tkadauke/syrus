@@ -593,7 +593,8 @@ class RunFailureClassifier
     # benign situation (e.g. relabeling an empty "re-trigger CI" commit), NOT
     # workspace corruption. Must be checked before git_state_corrupt?, which
     # matches every GitRunner::GitError.
-    text_match?(/would make it empty|nothing to commit|no changes added to commit/i)
+    # Only git's own output (the diagnostic), never agent/tool log text.
+    diagnostic_text.match?(/would make it empty|nothing to commit|no changes added to commit/i)
   end
 
   # Remote transport failures can happen during any operation that contacts
@@ -639,7 +640,7 @@ class RunFailureClassifier
   def git_state_corrupt?
     run.agent_outcome == "git_state_corrupt" ||
     diagnostic&.error_class.to_s.match?(/GitRunner::GitError|AgentBrokeGitState/) ||
-      text_match?(/git state corrupt|merge conflict|conflict markers|orphan|detached head|no common ancestor|not a git repository|unmerged files|refusing to fetch|merge-base|bad revision|unrelated histories/i)
+      diagnostic_text.match?(/git state corrupt|merge conflict|conflict markers|orphan|detached head|no common ancestor|not a git repository|unmerged files|refusing to fetch|merge-base|bad revision|unrelated histories/i)
   end
 
   def max_turns?
@@ -658,7 +659,11 @@ class RunFailureClassifier
     # matched `webauthn` in a dependency-install log, and even the whole word
     # `OAuth` appears in grader output as a test name. Only an auth *failure*
     # phrasing counts ("Authentication failed", "auth error", ...).
-    text_match?(/\b(?:o?auth(?:entication|orization)?)[\s_-]*(?:failed|failure|error|required|denied|rejected|invalid|expired)|token.{0,20}(?:invalid|expired|revoked|missing|not[\s_-]*found)|(?:invalid|expired|revoked|missing|no)[\s_-]*(?:access[\s_-]*)?token|api key|unauthorized|forbidden|permission denied|not configured|misconfigur|invalid configuration|missing.+credential|invalid.+credential|mcp.+(?:failed|error).+initialize|connection closed: initialize/i)
+    # New failures declare provider_auth_or_config (AgentProviders::ConfigurationError)
+    # or git_auth_denied at the raise site. This legacy fallback reads only
+    # Syrus's own recorded exception, never agent or tool log text.
+    diagnostic&.error_class.to_s.match?(/AgentProviders::ConfigurationError/) ||
+      diagnostic_text.match?(/\b(?:o?auth(?:entication|orization)?)[\s_-]*(?:failed|failure|error|required|denied|rejected|invalid|expired)|token.{0,20}(?:invalid|expired|revoked|missing|not[\s_-]*found)|(?:invalid|expired|revoked|missing|no)[\s_-]*(?:access[\s_-]*)?token|api key|unauthorized|forbidden|permission denied|not configured|misconfigur|invalid configuration|missing.+credential|invalid.+credential|mcp.+(?:failed|error).+initialize|connection closed: initialize/i)
   end
 
   def argument_list_too_long?
@@ -667,8 +672,7 @@ class RunFailureClassifier
   end
 
   def validation_or_user_error?
-    diagnostic&.error_class.to_s.match?(/ActiveRecord::RecordInvalid|ActiveModel::ValidationError|ArgumentError|URI::InvalidURIError/) ||
-      text_match?(/validation_failed|record invalid|invalid params|invalid input|cannot be blank|must be present|bad request|unprocessable|pending migration|ActiveRecord::PendingMigrationError/i)
+    diagnostic&.error_class.to_s.match?(/ActiveRecord::RecordInvalid|ActiveModel::ValidationError|ArgumentError|URI::InvalidURIError|Octokit::UnprocessableEntity/)
   end
 
   def pr_open_no_commits_between?
@@ -753,6 +757,10 @@ class RunFailureClassifier
     diagnostic&.error_class.to_s.include?("Git") || text_match?(/\bgit\b.*(failed|error|fatal)/i)
   end
 
+  def diagnostic_text
+    [diagnostic&.error_class, diagnostic&.error_message].compact.join("\n")
+  end
+
   def text_match?(pattern)
     searchable_text.match?(pattern)
   end
@@ -760,15 +768,12 @@ class RunFailureClassifier
   def searchable_text
     @searchable_text ||= [
       run.agent_outcome,
-      run.agent_summary,
-      run.agent_pr_title,
-      run.agent_pr_body,
       diagnostic&.error_class,
       diagnostic&.error_message,
       diagnostic&.error_backtrace,
       diagnostic&.repo_snapshot&.dig("run_outcome"),
       diagnostic&.repo_snapshot&.dig("workflow_failure_reason"),
-      recent_logs.map(&:chunk)
+      non_agent_logs.map(&:chunk)
     ].flatten.compact.join("\n")
   end
 
@@ -782,8 +787,17 @@ class RunFailureClassifier
       diagnostic&.error_class,
       diagnostic&.error_message,
       diagnostic&.error_backtrace,
-      recent_logs.map(&:chunk)
+      non_agent_logs.map(&:chunk)
     ].flatten.compact.join("\n")
+  end
+
+  # Log kinds whose content the agent (or a tool it ran) wrote. Free text in
+  # them can say anything -- "resolved the merge conflict", a `git status`
+  # "nothing to commit", a curl "403 Forbidden" -- so it never decides an outcome.
+  AGENT_AUTHORED_LOG_KINDS = %w[assistant_text tool_result tool_use thinking result].freeze
+
+  def non_agent_logs
+    recent_logs.reject { |log| AGENT_AUTHORED_LOG_KINDS.include?(log.kind.to_s) }
   end
 
   def provider_terminal_log_text
@@ -847,10 +861,9 @@ class RunFailureClassifier
   def provider_transient_text
     @provider_transient_text ||= [
       run.agent_outcome,
-      run.agent_summary,
       diagnostic&.error_class,
       diagnostic&.error_message,
-      recent_logs.reject { |log| log.kind.to_s == "system" }.map(&:chunk)
+      non_agent_logs.reject { |log| log.kind.to_s == "system" }.map(&:chunk)
     ].flatten.compact.join("\n")
       .gsub(WRAPPED_BACKTRACE_FRAME, "")
       .lines.grep_v(BACKTRACE_FRAME).join
