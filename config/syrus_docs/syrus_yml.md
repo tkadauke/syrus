@@ -1396,6 +1396,8 @@ deploy:
   run: "bin/deploy"
   allow_unapproved: false
   min_interval_minutes: 15
+  capabilities:
+    os: macos
 ```
 
 `deploy` is an **independent trigger mechanism** from `deployment_stages` above — it is not built on `deployment_stages`' read-only tag tracking. `deployment_stages` only observes an external pipeline's progress via git tags Syrus never writes; `deploy` actually invokes `run` to perform the deployment. A repository can configure either, both, or neither.
@@ -1411,6 +1413,7 @@ Omitting `deploy` entirely disables the feature for the repository — the same 
 | `allow_unapproved` | no | `false` | Allow deploying a Job that hasn't been approved |
 | `min_interval_minutes` | no | — | Positive integer; throttles auto-triggered deploys in `continuous` mode only |
 | `timeout_minutes` | no | `15` | Positive integer; the deploy command is killed (recorded as `timed_out`) after this many minutes |
+| `capabilities` | no | — | `os` only, same shape as `project.capabilities` (e.g. `capabilities: { os: macos }`). Places the deploy Workflow on a matching worker, overriding the Job's own placement for that Workflow only; implementation and graders keep the Job's placement. Omit to keep the Job's placement. |
 
 `mode: manual` deploys only run when explicitly launched. `mode: continuous` additionally auto-triggers a deploy after a landing Workflow succeeds, throttled by `min_interval_minutes` when set. `min_interval_minutes` is a plain integer count of minutes — not a duration string — matching `timeout_minutes` and `hitmap_ttl_days` elsewhere in this file.
 
