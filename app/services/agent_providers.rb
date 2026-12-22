@@ -22,7 +22,7 @@ module AgentProviders
   # Runs a one-shot agent invocation without workflow context. Callers may
   # supply a bounded MCP surface explicitly (for example, contract evals).
   # scope names the tmpdir prefix and the Codex agent_home sub-path.
-  def self.run_one_shot(provider:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, agent: nil, job: nil, mcp_servers: nil)
+  def self.run_one_shot(provider:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, agent: nil, job: nil, mcp_servers: nil, provider_account: nil)
     Dir.mktmpdir("syrus-#{scope}") do |workspace_path|
       prior_agent = Thread.current[:syrus_current_agent]
       prior_job = Thread.current[:syrus_current_job]
@@ -41,6 +41,7 @@ module AgentProviders
           max_turns: max_turns
         }
         options[:mcp_servers] = mcp_servers if mcp_servers
+        options[:provider_account] = provider_account if provider_account
         klass.invoke_one_shot(**options)
       end
       return Syrus::PluginInvocation.value(result) unless result.is_a?(Syrus::PluginInvocation::Failed)
