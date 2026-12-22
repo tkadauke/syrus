@@ -28,7 +28,9 @@ RSpec.describe "text-matched outcomes" do
     /(?<![\w.@:])#{TEXT_TEXTY}#{TEXT_CHAIN}&?\.#{TEXT_MATCH_OPS}(?![a-z_])/,
     /(?<![\w.@:])#{TEXT_TEXTY}#{TEXT_CHAIN}\s*=~/,
     /(?<=\w|\))&?\.#{TEXT_MEMBERS}#{TEXT_CHAIN}&?\.#{TEXT_MATCH_OPS}(?![a-z_])/,
-    /#{TEXT_JOINED}&?\.#{TEXT_MATCH_OPS}(?![a-z_])/
+    /(?<=\w|\))&?\.#{TEXT_MEMBERS}#{TEXT_CHAIN}\s*=~/,
+    /#{TEXT_JOINED}&?\.#{TEXT_MATCH_OPS}(?![a-z_])/,
+    /#{TEXT_JOINED}\s*=~/
   )
   TEXT_GLOBS = "{app/services,app/jobs,plugins/*/app}/**/*.rb".freeze
 
@@ -165,6 +167,8 @@ RSpec.describe "text-matched outcomes" do
         'agent_text =~ /done/',
         'patterns.any? { |pattern| stderr.match?(pattern) }',
         'result.final_text.match?(/too long/i)',
+        'result.final_text =~ /too long/i',
+        '[result.outcome, result.final_text].compact.join(" ") =~ /session/i',
         'result.error.message.include?("boom")',
         '[ result.outcome, result.final_text ].compact.join(" ").match?(/session/i)'
       ].each { |line| expect(self.class.text_match?(line)).to be(true), line }
