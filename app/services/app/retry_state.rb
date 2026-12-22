@@ -109,8 +109,9 @@ module App
     end
 
     def retryable?
-      explicit = boolean_value(first_present(RETRYABLE_KEYS))
-      return explicit unless explicit.nil?
+      # A stored flag is classification evidence only: it can withhold Retry
+      # but never grants it past the executor's own checks below.
+      return false if boolean_value(first_present(RETRYABLE_KEYS)) == false
       return false unless latest_failed_workflow || latest_failed_run
       return false if auto_retry_exhausted?
       return false if non_retryable_failure?
@@ -137,10 +138,12 @@ module App
       @retry_unavailable_message = begin
         workflow = latest_failed_workflow
         step = workflow && RetryFailedStepEnqueuer.failed_step_for(workflow)
-        eligibility = step && RetryFailedStepEnqueuer.resume_eligibility(workflow: workflow, failed_step: step)
-        eligibility&.message unless eligibility.nil? || eligibility.eligible?
-      rescue ArgumentError
-        nil
+        if workflow && step.nil?
+          "No failed step to retry."
+        elsif step
+          eligibility = RetryFailedStepEnqueuer.resume_eligibility(workflow: workflow, failed_step: step)
+          eligibility.message unless eligibility.eligible?
+        end
       end
     end
 

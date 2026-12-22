@@ -95,6 +95,7 @@ RSpec.describe App::RetryState do
         finished_at: 1.minute.ago
       )
       job.initial_run.update_columns(state: "failed", finished_at: 1.minute.ago)
+      job.initial_run.step.update_columns(state: "failed")
 
       expect(described_class.for(job.reload)).to include(
         classification: "git_failure",
@@ -177,8 +178,11 @@ RSpec.describe App::RetryState do
       job.latest_workflow.update!(state: "failed", failure_reason: reason, failure_count: 1, finished_at: 1.minute.ago)
       job.initial_run.update_columns(state: "failed", finished_at: 1.minute.ago)
       job.initial_run.create_run_diagnostic!(error_class: "Steps::Base::StepFailed", error_message: reason)
+      job.initial_run.step.update_columns(state: "failed")
 
-      expect(described_class.for(job.reload)).to include(retryable: true)
+      state = described_class.for(job.reload)
+      expect(state[:classification]).not_to eq("non_retryable_failure")
+      expect(state[:classification_label]).to eq("Unclassified")
     end
 
     it "exposes the executor's active-work blocker and withholds retry" do
@@ -206,6 +210,26 @@ RSpec.describe App::RetryState do
 
       expect(state[:retryable]).to be(false)
       expect(state[:retry_unavailable_message]).to eq("cannot be resumed in place")
+    end
+
+    it "gates an explicit failure_retryable: true through the executor checks" do
+      job = Factories.job
+      job.latest_workflow.update!(state: "failed", artifacts: { "failure_retryable" => true }, failure_count: 1, finished_at: 1.minute.ago)
+      job.initial_run.update_columns(state: "failed", finished_at: 1.minute.ago)
+      allow(RetryFailedStepEnqueuer).to receive(:preflight).and_return(
+        RetryFailedStepEnqueuer::Blocker.new(reason_code: "active_work_lock", workflow_id: 9, workflow_slug: "WF-9", work_unit_id: nil)
+      )
+
+      expect(described_class.for(job.reload)).to include(retryable: false)
+    end
+
+    it "reports no retryable step when the executor finds no failed step" do
+      job = Factories.job
+      job.latest_workflow.update!(state: "failed", artifacts: { "failure_retryable" => true }, failure_count: 1, finished_at: 1.minute.ago)
+      job.initial_run.update_columns(state: "failed", finished_at: 1.minute.ago)
+      allow(RetryFailedStepEnqueuer).to receive(:failed_step_for).and_return(nil)
+
+      expect(described_class.for(job.reload)).to include(retryable: false, retry_unavailable_message: "No failed step to retry.")
     end
   end
 end
