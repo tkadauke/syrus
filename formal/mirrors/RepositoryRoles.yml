@@ -14,7 +14,10 @@ models:
       and scoped relations that exclude the repository are outside the model;
       validations/schema constraints and existing nil-user specs cover those
       translations. Monotonicity theorems cover arbitrary single direct or
-      best-team role raises within this finite role lattice.
+      best-team role raises within this finite role lattice. Global admin is
+      intentionally a per-record authorization bypass: accessible and policy
+      listing scopes remain membership-backed so they do not expose every
+      repository through ordinary product surfaces.
   mirrors:
   - path: app/models/repository.rb
     owner: Repository
@@ -27,7 +30,7 @@ models:
   - path: app/models/repository.rb
     owner: Repository
     method: self.accessible_repository_ids_for
-    sha: 98ecb28c4ee2ff7b
+    sha: f0d9bb33330b7b4e
   - path: app/models/repository.rb
     owner: Repository
     method: self.writable_by
@@ -47,4 +50,4 @@ models:
   - path: app/policies/repository_policy.rb
     owner: Scope
     method: resolve
-    sha: 288f203244204b26
+    sha: 80d8f338f5ceec3d
