@@ -145,25 +145,17 @@ RSpec.describe "App API unified search", type: :request do
     expect(results).to contain_exactly(include("type" => "job", "id" => job.id))
   end
 
-  it "returns 422 when an FTS source still raises a syntax error" do
-    provider = Class.new do
-      def self.search_type = "widget"
-      def self.filter_subject = :job
-      def self.row_id_key = :widget_id
-      def self.search_rows(query:, user:, limit:)
-        raise ActiveRecord::StatementInvalid, "SQLite3::SQLException: fts5: syntax error"
-      end
-      def self.result_json(row:, user:) = { id: row.fetch(:widget_id) }
+  # The query is tokenized and quoted into a valid FTS5 expression before it
+  # reaches MATCH, so text that is FTS5 syntax never produces a parse error.
+  ['deploy AND', '(deploy', 'deploy:', 'NEAR('].each do |hostile|
+    it "answers 200 for the FTS5-syntax query #{hostile.inspect} instead of a parse error" do
+      job = Factories.job_record(user: user, repository: repository, issue_title: "Deploy job")
+      GlobalSearch::JobIndex.upsert(job)
+
+      get "/api/v1/app/search", params: { query: hostile, types: [ "job" ] }
+
+      expect(response).to have_http_status(:ok)
     end
-    Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil, name: "syntax_error_search_plugin", version: "1.0.0", provides: { "global_search:source" => provider })
-
-    get "/api/v1/app/search", params: { query: "deploy", types: [ "widget" ] }
-
-    expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.fetch("error")).to include(
-      "code" => "invalid_search_query",
-      "message" => "Search query could not be parsed."
-    )
   end
 
   it "falls back to legacy plain-text q when query is absent" do

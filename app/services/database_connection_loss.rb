@@ -15,11 +15,15 @@ module DatabaseConnectionLoss
   # loss; classes are compared by name, so it is excluded.
   UNREACHABLE_ERROR_CLASS_NAMES = (LOST_ERROR_CLASS_NAMES + %w[ActiveRecord::ConnectionNotEstablished]).freeze
 
-  # What the MySQL client says when the connection went away under it. Only
-  # read from an ActiveRecord or Mysql2 exception's own message, never from
-  # step output: a grader's test suite losing *its* test database is a grader
-  # failure.
-  LOST_MESSAGE = /Lost connection to (?:MySQL )?server|MySQL server has gone away|server has gone away/i
+  # MySQL client error numbers for a connection that went away under the
+  # worker: CR_SERVER_GONE_ERROR (2006, "server has gone away") and
+  # CR_SERVER_LOST (2013, "lost connection during query"). Read from
+  # Mysql2::Error#error_number, never from a message.
+  LOST_ERROR_NUMBERS = [ 2006, 2013 ].freeze
+  # Key under which CaptureRunDiagnostic records the vendor number in the
+  # diagnostic's problem evidence, since only class and message are otherwise
+  # stored and the live exception is gone by the time a Run is classified.
+  ERROR_NUMBER_EVIDENCE_KEY = "database_error_number".freeze
 
   module_function
 
@@ -28,21 +32,34 @@ module DatabaseConnectionLoss
   # only safe answer is to deliver the Run again.
   def unreachable?(exception)
     chain(exception).any? do |error|
-      error.class.name.in?(UNREACHABLE_ERROR_CLASS_NAMES) || lost?(error.class.name, error.message)
+      error.class.name.in?(UNREACHABLE_ERROR_CLASS_NAMES) || lost_error_number?(vendor_error_number(error))
     end
   end
 
-  # A recorded (or live) error says the connection dropped mid-run.
-  def lost?(error_class, error_message)
-    class_name = error_class.to_s
-    return true if class_name.in?(LOST_ERROR_CLASS_NAMES)
-    return false unless class_name.start_with?("ActiveRecord::", "Mysql2::")
-
-    error_message.to_s.match?(LOST_MESSAGE)
+  # A recorded error says the connection dropped mid-run: its class, or the
+  # vendor error number captured with the diagnostic. Diagnostics recorded
+  # before the number was captured are still read by class; Rails already
+  # translates 2006 and 2013 into ActiveRecord::ConnectionFailed.
+  def lost?(error_class, error_number = nil)
+    error_class.to_s.in?(LOST_ERROR_CLASS_NAMES) || lost_error_number?(error_number)
   end
 
   def lost_exception?(exception)
-    chain(exception).any? { |error| lost?(error.class.name, error.message) }
+    chain(exception).any? { |error| lost?(error.class.name, vendor_error_number(error)) }
+  end
+
+  # The Mysql2 error number found on the exception or anything it wraps, for
+  # recording alongside a diagnostic.
+  def error_number_for(exception)
+    chain(exception).filter_map { |error| vendor_error_number(error) }.first
+  end
+
+  def lost_error_number?(number)
+    number.to_i.in?(LOST_ERROR_NUMBERS)
+  end
+
+  def vendor_error_number(error)
+    error.error_number if defined?(Mysql2::Error) && error.is_a?(Mysql2::Error)
   end
 
   def chain(exception)

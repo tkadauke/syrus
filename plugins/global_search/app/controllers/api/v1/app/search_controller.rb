@@ -68,10 +68,6 @@ module Api
             }
           end
           render json: payload
-        rescue ActiveRecord::StatementInvalid => e
-          raise unless fts_syntax_error?(e)
-
-          render_error("invalid_search_query", "Search query could not be parsed.", status: :unprocessable_content)
         end
 
         private
@@ -146,10 +142,6 @@ module Api
 
         def controls_only_requested?
           params[:controls] == "only"
-        end
-
-        def fts_syntax_error?(error)
-          error.message.match?(/fts5: syntax error|malformed MATCH expression/i)
         end
 
         def typed_rows(type, query, limit)
