@@ -148,6 +148,10 @@ en:
       unland_confirmation:
         job: "Unland %{subject}? Operator confirmation is required."
         epic: "Unland %{subject}? Operator confirmation is required."
+      answer_agent_question_confirmation:
+        message: "Answer the workflow question on %{job}?"
+        label: "Answer workflow question on %{job}"
+        detail_line: "%{question} → %{answer}"
       hold_job_confirmation:
         message: "Hold %{job}?"
         label: "Hold %{job}"

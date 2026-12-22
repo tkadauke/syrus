@@ -24,8 +24,7 @@ module AgentQuestionSchema
     end
   end
 
-  private
-
+  # Non-mutating: the normalized answers, or nil when they do not fit the questions.
   def normalize_answers(answers)
     return unless questions.is_a?(Array) && answers.is_a?(Array) && answers.length == questions.length
 
