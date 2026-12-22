@@ -17,6 +17,8 @@ class ProviderRoutingRule::Trigger
   def matches?(_invocation) = false
   def panel_capable? = false
   def reviewer_target? = false
+  # Whether a workflow-origin (workflow_trigger_kind) condition is meaningful for this invocation.
+  def workflow_origin_conditions? = true
   def reviewer_target_required? = false
 
   private

@@ -153,6 +153,11 @@ class ProviderRoutingRule < ApplicationRecord
     value = conditions["workflow_trigger_kind"]
     return if value.blank?
 
+    unless trigger_definition.workflow_origin_conditions?
+      errors.add(:conditions, :workflow_trigger_kind_not_allowed_for_trigger)
+      return
+    end
+
     invalid = Array(value) - Workflow::TriggerKind.values
     errors.add(:conditions, :unknown_workflow_trigger_kinds, values: invalid.join(", ")) if invalid.any?
   end
@@ -367,6 +372,8 @@ class ProviderRoutingRule < ApplicationRecord
 
   def workflow_trigger_condition_matches?(workflow_trigger_kind)
     expected = conditions["workflow_trigger_kind"]
+    return false if expected.present? && !trigger_definition.workflow_origin_conditions?
+
     expected.blank? || (workflow_trigger_kind.present? && Array(expected).include?(workflow_trigger_kind.to_s))
   end
 
