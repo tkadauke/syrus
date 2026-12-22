@@ -1,7 +1,6 @@
 class RunCheckpointPublisher
   MAX_PUBLISH_ATTEMPTS = 3
   RETRY_DELAYS = [ 0.25, 1.0 ].freeze
-  TRANSIENT_GIT_FAILURE = /(?:internal server error|http 5\d\d|http 429|too many requests|timed? out|timeout|connection (?:reset|refused)|could not resolve host|temporary failure|remote end hung up|service unavailable)/i
   MUTATION_STEP_KINDS = %w[
     implement
     respond
@@ -58,7 +57,7 @@ class RunCheckpointPublisher
       attempt += 1
       publish_ref!(checkpoint)
     rescue GitRunner::GitError => e
-      raise unless e.message.match?(TRANSIENT_GIT_FAILURE) && attempt < MAX_PUBLISH_ATTEMPTS
+      raise unless e.transient? && attempt < MAX_PUBLISH_ATTEMPTS
 
       delay = RETRY_DELAYS.fetch(attempt - 1)
       log("checkpoint: transient failure publishing #{checkpoint.remote_ref} (#{e.class}, attempt #{attempt}/#{MAX_PUBLISH_ATTEMPTS}); retrying in #{delay}s", kind: "system")
