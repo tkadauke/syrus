@@ -159,7 +159,10 @@ describe("MockupsPage", () => {
     // The html panel renders in a sandboxed iframe titled after the mockup.
     expect(await screen.findByTitle("Nav sketch")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Open chat" })).toHaveAttribute("href", "/chats/2")
-    expect(screen.getByRole("link", { name: "Open Nav sketch in new tab" })).toHaveAttribute("href", "http://preview-panel-4-0123456789abcdef.lvh.me/?v=9&token=session-token")
+    expect(screen.getByRole("link", { name: "Open Nav sketch in new tab" })).toHaveAttribute(
+      "href",
+      "http://preview-panel-4-0123456789abcdef.lvh.me/?v=9&token=session-token"
+    )
     expect(screen.getByRole("link", { name: "Export Nav sketch as zip" })).toHaveAttribute("href", "/api/v1/app/preview_panels/4/export?v=9")
   })
 
