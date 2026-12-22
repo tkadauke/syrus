@@ -125,20 +125,6 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(true)
   end
 
-  it "preserves transient Git transport classification through an immutable checkout wrapper" do
-    run.update!(state: "failed")
-    diagnostic(
-      "WorkflowSourceSnapshots::InfrastructureStateError",
-      "immutable source checkout missing ref refs/syrus/source-snapshots/runs/123: " \
-      "fatal: Failed to connect to github.com port 443: Could not connect to server"
-    )
-
-    expect(classification).to have_attributes(
-      classification: "git_transport_transient",
-      retryable: true
-    )
-  end
-
   it "does not treat a wrapped missing immutable snapshot ref as transient transport" do
     run.update!(state: "failed")
     diagnostic(
@@ -1443,30 +1429,6 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(false)
   end
 
-  it "classifies a GitHub 5xx '[remote rejected]' push failure as retryable, not git_state_corrupt" do
-    run.update!(state: "failed")
-    # Same shape as the empty_commit regression above: a
-    # GitRunner::GitError whose error_class alone would match
-    # git_state_corrupt?, but the message is a transient server-side push
-    # refusal (not a real non-fast-forward/lease conflict, and not corrupt
-    # local git state) — git_transport_transient? must win.
-    diagnostic(
-      "GitRunner::GitError",
-      "git push --force-with-lease=refs/heads/syrus/direct-5004:abc123 " \
-      "https://x-access-token:redacted@github.com/owner/repo.git " \
-      "syrus/direct-5004:refs/heads/syrus/direct-5004 exited 1\n" \
-      "remote: Internal Server Error\n" \
-      "To github.com:owner/repo.git\n" \
-      " ! [remote rejected] syrus/direct-5004 -> syrus/direct-5004 (Internal Server Error)\n" \
-      "error: failed to push some refs to 'github.com:owner/repo.git'"
-    )
-
-    result = classification
-
-    expect(result.classification).to eq("git_transport_transient")
-    expect(result.retryable).to eq(true)
-  end
-
   # Regression: a grader_collect whose workflow directory vanished (the spawn's
   # chdir raised ENOENT on the root, graders ended missing_exit_status) was a
   # "timeout" only because its log prints configured_timeout=, and became an
@@ -1503,47 +1465,21 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification).to have_attributes(classification: "github_api_transient", retryable: true)
   end
 
-  # Regression: an earlier, harmless fetch of a branch that did not exist yet
-  # ("couldn't find remote ref", routine before a first push) sat in the
-  # recent logs, and the permanent-failure veto read all of them, so the
-  # GitHub 500 on the push itself became a non-retryable git_state_corrupt.
-  # Only the failing command's own output decides.
-  it "decides a Git failure's transience from the failing command's output, not unrelated earlier log lines" do
-    run.update!(state: "failed")
-    JobLog.create!(run: run, sequence: 900, kind: "system", chunk: "fatal: couldn't find remote ref refs/heads/syrus/direct-5004")
-    diagnostic(
-      "GitRunner::GitError",
-      "git push --force-with-lease=refs/heads/syrus/direct-5004 https://x-access-token:redacted@github.com/owner/repo.git " \
-      "HEAD:refs/heads/syrus/direct-5004 exited 1\n" \
-      "remote: Internal Server Error\n" \
-      " ! [remote rejected]     HEAD -> syrus/direct-5004 (Internal Server Error)\n" \
-      "error: failed to push some refs to 'https://github.com/owner/repo.git'"
-    )
-
-    expect(classification).to have_attributes(classification: "git_transport_transient", retryable: true)
-  end
-
-  {
-    "ls-remote connection failure" =>
-      "git ls-remote --heads https://github.com/owner/repo.git refs/heads/topic exited 128\n" \
-      "fatal: unable to access 'https://github.com/owner/repo.git/': Failed to connect to github.com port 443: Could not connect to server",
-    "clone DNS failure" =>
-      "git clone https://github.com/owner/repo.git /tmp/repo exited 128\n" \
-      "fatal: unable to access 'https://github.com/owner/repo.git/': Could not resolve host: github.com",
-    "fetch connection reset" =>
-      "git fetch origin refs/heads/main exited 128\n" \
-      "fatal: unable to access 'https://github.com/owner/repo.git/': Recv failure: Connection reset by peer",
-    "fetch HTTP 503" =>
-      "git fetch origin refs/heads/main exited 128\n" \
-      "fatal: unable to access 'https://github.com/owner/repo.git/': The requested URL returned error: 503"
-  }.each do |example, message|
-    it "classifies #{example} as a retryable Git transport failure" do
+  # Rows recorded before git failures declared their kind at the source were
+  # classified here from the failure text. The text is no longer read: a git
+  # failure is retried only when GitFailureDiagnosis established a transport
+  # problem (declared_problem), and words like "Connection reset" or
+  # "HTTP 503" in a recorded message decide nothing.
+  [
+    "git fetch origin refs/heads/main exited 128\nfatal: unable to access 'https://github.com/owner/repo.git/': Recv failure: Connection reset by peer",
+    "git fetch origin refs/heads/main exited 128\nfatal: unable to access 'https://github.com/owner/repo.git/': The requested URL returned error: 503",
+    "git clone https://github.com/owner/repo.git /tmp/repo exited 128\nfatal: Could not resolve host: github.com"
+  ].each do |message|
+    it "does not infer a Git transport failure from recorded text: #{message.lines.last.strip}" do
       run.update!(state: "failed")
       diagnostic("GitRunner::GitError", message)
 
-      result = classification
-
-      expect(result).to have_attributes(classification: "git_transport_transient", retryable: true)
+      expect(classification.classification).not_to eq("git_transport_transient")
     end
   end
 

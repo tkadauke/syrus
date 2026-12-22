@@ -681,7 +681,8 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       auth_error = GitRunner::GitError.new(
         [ "fetch", expired_url, "refs/heads/master" ],
         128,
-        "remote: Invalid username or token.\nfatal: Authentication failed for 'https://github.com/acme/widgets.git/'"
+        "remote: Invalid username or token.\nfatal: Authentication failed for 'https://github.com/acme/widgets.git/'",
+        kind: :auth_denied
       )
       allow(git).to receive(:run)
         .with("fetch", expired_url, "refs/heads/master", chdir: "/tmp/ws")

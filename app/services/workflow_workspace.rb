@@ -739,7 +739,6 @@ class WorkflowWorkspace
     checkout_main_sha!
   end
 
-  CLONE_CHECKOUT_FAILURE_PATTERN = /clone succeeded, but checkout failed/i
   PERMANENT_CHECKOUT_FAILURE_PATTERN =
     /permission denied|operation not permitted|read-only file system|invalid path|file(?:name)? too long|filename collision|would overwrite/i
   # A full disk is a property of the host, not of the work: the prune job
@@ -781,12 +780,12 @@ class WorkflowWorkspace
   end
 
   def clone_checkout_failure?(error)
-    error.output.to_s.match?(CLONE_CHECKOUT_FAILURE_PATTERN)
+    error.clone_checkout_failed?
   end
 
   def transient_clone_checkout_failure?(error)
     output = error.output.to_s
-    !output.match?(PERMANENT_CHECKOUT_FAILURE_PATTERN) && !output.match?(GitTransportErrors::PERMANENT_PATTERN)
+    !output.match?(PERMANENT_CHECKOUT_FAILURE_PATTERN)
   end
 
   def retain_clone_checkout_failure!(error)
