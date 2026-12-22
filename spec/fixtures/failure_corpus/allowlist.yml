@@ -125,3 +125,30 @@
     - 7f6656182b95-62d2871ce6f123db
     - eceebb53f81d-3c2177c14d12759f
     - fb138a9562dd-bfdbddf5c87c3db9
+
+- status: intentional
+  to: git_state_corrupt/final
+  reason: >-
+    A GitRunner::GitError recorded before git failures carried a structured
+    kind (exit codes and probes) has no signal left to read: its output is
+    evidence, no longer a classifier input. It used to be called a
+    retryable transport failure from wording alone ("early EOF", "remote:
+    Internal Server Error"). New failures declare git_transport_transient at
+    the source from the diagnosed kind, so only these pre-change rows
+    change verdict.
+  cases:
+    - 9bb750e95486-6d3c8749e6ff3f26
+    - 9bb750e95486-f369dab60360b595
+    - ba6d708d8545-293b5e95858a4141
+    - ba6d708d8545-6ee0918088ae8cc0
+    - synthetic-push-remote-rejected-500
+
+- status: intentional
+  to: recheck:skip
+  reason: >-
+    The retryability recheck of a pre-change GitError row with no structured
+    kind no longer reads its wording, so the recheck skips it; see the
+    git_state_corrupt entry above.
+  cases:
+    - ba6d708d8545-293b5e95858a4141
+    - ba6d708d8545-6ee0918088ae8cc0
