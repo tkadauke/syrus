@@ -255,8 +255,13 @@ class PreviewProxyMiddleware
     return panel_not_found_response unless panel
 
     request = Rack::Request.new(env)
-    access_token = panel.public? ? nil : panel_access_token(request, panel, host_session_id)
-    return panel_unauthorized_response unless panel.public? || access_token
+    # A token is the signed session identity (version, mode, expiry). For
+    # private panels it is also the access credential; for public panels it
+    # only pins the session. A session host without a valid token is never
+    # served, and a public bare host serves nothing but the defaults.
+    access_token = panel_access_token(request, panel, host_session_id)
+    return panel_unauthorized_response if host_session_id.present? && !access_token
+    return panel_unauthorized_response if !panel.public? && !access_token
 
     if access_token
       # The token fixes the version for this origin; a different ?v= cannot
@@ -273,8 +278,12 @@ class PreviewProxyMiddleware
 
       version = bound && panel.preview_panel_versions.find_by(id: bound)
     else
-      mode = request.params["mode"]
-      version = resolve_panel_version(panel, request.params["v"])
+      # Public bare host: no signed session, so content may not choose its
+      # own version or mode (it could self-navigate to ?mode=interactive).
+      return panel_forbidden_response if request.params["mode"].present? || request.params["v"].present?
+
+      mode = nil
+      version = panel.current_version
     end
     return panel_not_found_response unless version
 

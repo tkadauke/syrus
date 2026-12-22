@@ -604,11 +604,10 @@ function PreviewShareControl({
 // per mount/panel id; no silent background refresh (see preview_panels.md) —
 // on expiry the panel just stops resolving until the chat is reloaded.
 function usePreviewPanelAccessToken(panel: PreviewPanelPayload, versionId: number | null, mode: PreviewExecutionMode, enabled = true) {
-  const isPrivate = panel.visibility !== "public"
   return useQuery({
     queryKey: ["preview_panel_access_token", panel.id, versionId, mode],
     queryFn: () => fetchChatPreviewPanelAccessToken(panel.app_token_path, versionId, mode),
-    enabled: isPrivate && enabled,
+    enabled,
     staleTime: Infinity,
     retry: false
   })
@@ -653,14 +652,13 @@ export function PreviewPanelFrame({
   const viewerKind = selectedVersion?.entry_viewer_kind ?? panel.entry_viewer_kind
   const rawEntryUrl = chatPreviewPanelFileUrl(panel.app_file_base_path, entryPath, selectedVersionId, true)
   const htmlViewer = viewerKind === "html"
-  const isPrivate = panel.visibility !== "public"
   const [executionMode, setExecutionMode] = useState<PreviewExecutionMode>(panel.execution_mode ?? "interactive")
   const accessToken = usePreviewPanelAccessToken(panel, selectedVersionId, executionMode, htmlViewer)
-  const token = isPrivate ? (accessToken.data?.token ?? null) : null
-  const canRenderPreview = !htmlViewer || !isPrivate || !!token
+  const token = accessToken.data?.token ?? null
+  const canRenderPreview = !htmlViewer || !!token
 
   const iframeSandbox = panel.execution_modes?.[executionMode] ?? (executionMode === "static" ? "" : "allow-scripts")
-  const versionedUrl = previewVersionUrl(panel, selectedVersionId, token, executionMode, isPrivate ? (accessToken.data?.url ?? null) : null)
+  const versionedUrl = previewVersionUrl(panel, selectedVersionId, token, executionMode, accessToken.data?.url ?? null)
   const exportUrl = previewExportUrl(panel, selectedVersionId)
   const openUrl = htmlViewer ? versionedUrl : rawEntryUrl
 

@@ -907,10 +907,6 @@ module Api
           return if performed?
 
           panel = chat_session.preview_panels.find(params[:panel_id])
-          if panel.public?
-            render_error("validation_failed", t("api.chats.errors.public_panel_token_unnecessary"), status: :unprocessable_content)
-            return
-          end
 
           version = params[:version_id].present? ? panel.preview_panel_versions.find_by(id: params[:version_id]) : panel.current_version
           if params[:version_id].present? && version.nil?
