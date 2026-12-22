@@ -56,7 +56,7 @@ A plugin is a gem loaded as trusted in-process code and requires a Syrus restart
 - `slug_type` — Data declaration of a canonical identifier prefix, label and link template, with a resolver constant name for record lookup.
 - `source_host` — SourceHost service-family source-control, input-source, repository-content, and git-transport services.
 - `speech_to_text` — SpeechToText service-family transcription providers.
-- `step_environment` — Data declaration of ENV names forwarded into step subprocesses, with an optional per-scope extra_env constant name.
+- `step_environment` — Data declaration of ENV names forwarded into step subprocesses, with optional per-scope extra_env and credential_leases constant names.
 - `suggests_enabling` — Evidence callback for suggesting a disabled plugin.
 - `surface` — Surface-family pages, tabs, slots, artifact and preview renderers, and filter registrations.
 - `tick_interval` — Optional control-plane tick interval.
@@ -682,4 +682,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 157299 bytes (UTF-8, including this line).
+Size: 157319 bytes (UTF-8, including this line).
