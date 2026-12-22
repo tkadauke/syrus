@@ -460,6 +460,15 @@ RSpec.describe ClaudeInvocation do
         expect(update).to include(outcome: "rate_limit")
       end
 
+      it "keeps a 429 as rate_limit when a rejected event has an unknown or missing rateLimitType" do
+        ["burst_limit", nil].each do |type|
+          invocation.send(:process_event, rate_limit_event(status: "rejected", type: type), sink)
+          update = invocation.send(:process_event, limit_error("slow down"), sink)
+
+          expect(update).to include(outcome: "rate_limit")
+        end
+      end
+
       it "stops treating the window as exhausted once a later event reports allowed" do
         invocation.send(:process_event, rate_limit_event(status: "rejected"), sink)
         invocation.send(:process_event, rate_limit_event(status: "allowed"), sink)
