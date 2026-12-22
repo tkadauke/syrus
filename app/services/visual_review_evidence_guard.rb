@@ -34,11 +34,8 @@ class VisualReviewEvidenceGuard
     )
     (?:/|\z)
   }ix
-  AUTH_TEXT_PATTERN = /\b(auth(?:entication)? required|log in|login|sign in|signin|session expired)\b/i
-  ERROR_TEXT_PATTERN = /\b(application error|forbidden|internal server error|not found|page not found|unauthorized)\b/i
-  CREDENTIALS_TEXT_PATTERN = /\bcredentials?\s+(?:are\s+required|(?:is|are|will be)\s+needed|need(?:s|ed)?)\b/i
-  ENVIRONMENT_CONTEXT_PATTERN = /\b(?:auth(?:entication)?|credentials?|environment|infrastructure|preview|seed data|session|tooling)\b/i
-  BLOCKER_PATTERN = /\b(?:block(?:ed|er)?|cannot|can't|could not|failed|missing|need(?:ed|s)?|require[ds]?|unavailable|unreachable)\b/i
+  ERROR_STATUS_MINIMUM = 400
+  SKIP_REASONS = %w[environment_blocked not_ui_relevant other].freeze
   ROUTE_PATTERN = /(?<![A-Za-z0-9_])\/[A-Za-z0-9][A-Za-z0-9_\-.\/]*/
   FILE_EXTENSION_PATTERN = /\.(?:css|erb|gif|html|jpe?g|js|jsx|json|md|png|rb|scss|ts|tsx|txt|ya?ml)\z/i
 
@@ -51,8 +48,8 @@ class VisualReviewEvidenceGuard
   # Job (WorkflowWarning::HOLDS_AUTOMATION_KINDS).
   WARNING_KIND = "visual_review_blocked_evidence".freeze
 
-  def self.blocked_evidence_reason(job:, artifacts:, verdict:, critique:, prompt: nil)
-    new(job: job, prompt: prompt, artifacts: artifacts).blocked_evidence_reason(verdict: verdict, critique: critique)
+  def self.blocked_evidence_reason(job:, artifacts:, verdict:, skip_reason: nil, prompt: nil)
+    new(job: job, prompt: prompt, artifacts: artifacts).blocked_evidence_reason(verdict: verdict, skip_reason: skip_reason)
   end
 
   def initialize(job:, artifacts:, prompt: nil)
@@ -64,7 +61,7 @@ class VisualReviewEvidenceGuard
   def validate_visual_diff_after_artifacts
     intended = intended_surface
     return VisualDiffResult.new(accepted_artifacts: @artifacts, rejected_artifacts: []) if intended.blank?
-    return VisualDiffResult.new(accepted_artifacts: @artifacts, rejected_artifacts: []) if wall_surface?(path: intended, title: nil, text: nil)
+    return VisualDiffResult.new(accepted_artifacts: @artifacts, rejected_artifacts: []) if wall_surface?(path: intended, status: nil)
 
     accepted = []
     rejected = []
@@ -79,51 +76,44 @@ class VisualReviewEvidenceGuard
     VisualDiffResult.new(accepted_artifacts: accepted, rejected_artifacts: rejected)
   end
 
-  def blocked_evidence_reason(verdict:, critique:)
-    return "every captured screenshot shows an authentication, credentials, or error wall" if @artifacts.any? && @artifacts.all? { |artifact| wall_artifact?(artifact) }
+  # Decided from structured facts only: the reviewer's declared skip_reason and
+  # each screenshot's captured main-document HTTP status and path. A wall is not
+  # a wall when the change under review is itself that surface (a login page).
+  def blocked_evidence_reason(verdict:, skip_reason: nil)
+    return "every captured screenshot shows an authentication, credentials, or error wall" if @artifacts.any? && !intended_wall_surface? && @artifacts.all? { |artifact| wall_artifact?(artifact) }
     return "the review approved without capturing any screenshot" if verdict == "approved" && @artifacts.empty?
-    if verdict == "skipped" && critique.to_s.match?(ENVIRONMENT_CONTEXT_PATTERN) && critique.to_s.match?(BLOCKER_PATTERN)
-      "the review was skipped because the preview environment was blocked"
-    end
+    "the review was skipped because the preview environment was blocked" if verdict == "skipped" && skip_reason.to_s == "environment_blocked"
   end
 
   private
 
+  def intended_wall_surface?
+    intended_route_candidates.any? && intended_route_candidates.all? { |path| wall_surface?(path: path, status: nil) }
+  end
+
   def wall_artifact?(artifact)
     page = artifact["page"].is_a?(Hash) ? artifact["page"] : {}
     payload = artifact["payload"].is_a?(Hash) ? artifact["payload"] : {}
+    payload_page = payload["page"].is_a?(Hash) ? payload["page"] : {}
     wall_surface?(
-      path: page["path"] || payload.dig("page", "path"),
-      title: page["title"] || payload.dig("page", "title") || artifact["title"],
-      text: artifact["text"] || payload["text"] || payload["dom_text"] || payload["body_text"]
+      path: page["path"] || payload_page["path"],
+      status: page["status"] || payload_page["status"]
     )
   end
 
-  def wall_surface?(path:, title:, text:)
-    normalized_path = normalize_path(path)
-    return true if normalized_path.match?(AUTH_PATH_PATTERN) || normalized_path.match?(ERROR_PATH_PATTERN)
+  def wall_surface?(path:, status:)
+    return true if status.to_s.match?(/\A\d+\z/) && status.to_i >= ERROR_STATUS_MINIMUM
 
-    [ title, text ].compact_blank.any? do |value|
-      value.to_s.match?(AUTH_TEXT_PATTERN) || value.to_s.match?(ERROR_TEXT_PATTERN) || value.to_s.match?(CREDENTIALS_TEXT_PATTERN)
-    end
+    normalized_path = normalize_path(path)
+    normalized_path.match?(AUTH_PATH_PATTERN) || normalized_path.match?(ERROR_PATH_PATTERN)
   end
 
   def intended_surface
-    route = intended_route_candidates.find { |path| !wall_surface?(path: path, title: nil, text: nil) }
-    return route if route
-    return nil if intended_route_candidates.present?
-
-    intended_title_candidates.find { |title| !wall_surface?(path: nil, title: title, text: nil) }
+    intended_route_candidates.find { |path| !wall_surface?(path: path, status: nil) }
   end
 
   def intended_route_candidates
     @intended_route_candidates ||= source_texts.flat_map { |text| extract_routes(text) }.uniq
-  end
-
-  def intended_title_candidates
-    @intended_title_candidates ||= @artifacts.filter_map do |artifact|
-      artifact["title"].presence if artifact.is_a?(Hash)
-    end.uniq
   end
 
   def source_texts

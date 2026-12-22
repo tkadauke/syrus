@@ -8,11 +8,10 @@ models:
       run's evidence and stores the reason on the iteration. screenshots counts the
       image_diff typed artifacts of this run with an image content type and URL (visual_artifacts_for_run);
       another run's artifact or a non-image one is not evidence, and the spec drives
-      another run's screenshot. walls abstracts wall_artifact?, whose path and text
-      patterns the guard's own spec covers; the spec uses /login for a wall and /settings
-      for a page. environment_blocked is both ENVIRONMENT_CONTEXT_PATTERN and BLOCKER_PATTERN
-      matching the critique; one matching alone is not blocked, and the spec's plain
-      critique matches neither. A verdict outside approved, needs_work and skipped,
+      another run's screenshot. walls abstracts wall_artifact?, whose HTTP status and
+      path checks the guard's own spec covers; the spec uses /login for a wall and /settings
+      for a page. environment_blocked is the reviewer's skip_reason being environment_blocked;
+      the critique text is never read. A verdict outside approved, needs_work and skipped,
       or a blank critique, is rejected before the guard runs. The model stops at 3
       screenshots; the rule reads only whether there are none and whether all are
       walls. A step that later reads the iteration reuses the stored reason and recomputes
@@ -21,4 +20,4 @@ models:
   - path: app/services/visual_review_evidence_guard.rb
     owner: VisualReviewEvidenceGuard
     method: blocked_evidence_reason
-    sha: 6d092ccecbcb3688
+    sha: 180203d4dd0e9be1

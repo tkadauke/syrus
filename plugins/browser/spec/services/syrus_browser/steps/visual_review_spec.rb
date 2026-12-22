@@ -395,7 +395,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
           "iteration" => review_step.iteration,
           "critique" => "The intended chat was unavailable.",
           "verdict" => "approved",
-          "artifacts" => [ { "text" => "Codex credentials are required.", "page" => { "path" => "/chats/1" } } ]
+          "artifacts" => [ { "page" => { "path" => "/chats/1", "status" => 403 } } ]
         }
       ])
     end
@@ -409,7 +409,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
       step: review_step
     )
     expect(workflow.artifact("visual_review_blocked_evidence")).to include(
-      "reason" => include("credentials"),
+      "reason" => include("error wall"),
       "run_id" => run.id
     )
   end
@@ -421,6 +421,7 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
           "iteration" => review_step.iteration,
           "critique" => "Blocked by missing Codex credentials.",
           "verdict" => "skipped",
+          "skip_reason" => "environment_blocked",
           "artifacts" => []
         }
       ])
