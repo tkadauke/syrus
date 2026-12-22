@@ -257,10 +257,10 @@ class ChatMessageSearchIndex < SearchRecord
     # Hard-deletes every FTS row (and its indexed-marker metadata) for a
     # chat session. Used when a ChatSession is destroyed so the search
     # index does not accumulate orphaned rows. No-ops when the search
-    # schema has not been created (fresh installs, minimal test setups);
-    # note `table_exists?` cannot detect FTS5 virtual tables, so the
-    # missing-table case is handled by rescue instead.
+    # schema has not been created (fresh installs, minimal test setups).
     def delete_for_chat_session(chat_session_id)
+      return unless SyrusSearchDatabaseTasks.table_exists?("chat_message_fts")
+
       connection.transaction do
         message_ids = connection.select_values(
           "SELECT chat_message_id FROM chat_message_fts WHERE chat_session_id = ?",
@@ -282,8 +282,6 @@ class ChatMessageSearchIndex < SearchRecord
           )
         end
       end
-    rescue ActiveRecord::StatementInvalid => e
-      raise unless e.message.match?(/no such table/i)
     end
 
     def indexable?(message)

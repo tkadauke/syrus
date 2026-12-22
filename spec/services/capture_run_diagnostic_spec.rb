@@ -24,6 +24,28 @@ RSpec.describe CaptureRunDiagnostic, :ci_only do
     expect(diag.git_snapshot).to include("note" => /no workspace/)
   end
 
+  it "records the vendor error number from the cause chain in the problem evidence" do
+    lost = begin
+      begin
+        raise Mysql2::Error.new("MySQL server has gone away", nil, 2006)
+      rescue Mysql2::Error
+        raise ActiveRecord::StatementInvalid, "Mysql2::Error: gone"
+      end
+    rescue ActiveRecord::StatementInvalid => e
+      e
+    end
+
+    diagnostic = described_class.capture(run, lost, workspace: nil)
+
+    expect(diagnostic.problem_evidence).to include("database_error_number" => 2006)
+  end
+
+  it "records no vendor error number for an exception without one" do
+    diagnostic = described_class.capture(run, exception, workspace: nil)
+
+    expect((diagnostic.problem_evidence || {})).not_to have_key("database_error_number")
+  end
+
   it "is idempotent — won't overwrite an existing diagnostic for the same Run" do
     described_class.capture(run, exception)
     expect {
