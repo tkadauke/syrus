@@ -356,6 +356,7 @@ RSpec.describe Throughput::MetricContract do
       repository: repository,
       base_branch: "main",
       state: "failed",
+      failure_code: LandingFailureCode::MERGE_TRAIN_REBUILD_REQUIRED,
       failure_reason: "merge_train: base moved from old to new; rebuild required",
       finished_at: now - 10.minutes
     )

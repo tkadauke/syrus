@@ -276,6 +276,9 @@ class Problem
       Entry.new(origin: :declared_only, code: "merge_train_rebuild_required", scope: :unit, retryable: false,
                 default_remediation: :rebuild_unit,
                 failure_codes: %w[merge_train_base_moved]),
+      Entry.new(origin: :declared_only, code: "rebase_cap_reached", scope: :unit, retryable: false,
+                default_remediation: :escalate,
+                label: "Rebase attempt cap reached"),
 
       # -- Workflow topology and retry-loop outcomes -------------------------
       Entry.new(origin: :workflow, code: "loop_exhausted_after_grader_failure", scope: :workflow, retryable: false,

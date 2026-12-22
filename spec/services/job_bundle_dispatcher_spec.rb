@@ -24,7 +24,8 @@ RSpec.describe JobBundleDispatcher do
   describe "runaway protection" do
     def fail_bundle_for!(members, created_at:)
       train = MergeTrain.create!(repository: repository, base_branch: repository.default_branch, priority: "medium",
-                                 state: "failed", failure_reason: "merge_train: base moved; rebuild required",
+                                 state: "failed", failure_code: LandingFailureCode::MERGE_TRAIN_REBUILD_REQUIRED,
+                                 failure_reason: "merge_train: base moved; rebuild required",
                                  finished_at: created_at + 1.minute, created_at: created_at)
       members.each_with_index { |job, index| MergeTrainMember.create!(merge_train: train, job: job, position: index, state: "failed") }
       train
@@ -594,6 +595,7 @@ RSpec.describe JobBundleDispatcher do
     MergeTrain.create!(
       repository: repository, base_branch: "master", priority: "medium",
       state: "failed",
+      failure_code: LandingFailureCode::MERGE_TRAIN_REBUILD_REQUIRED,
       failure_reason: "merge_train: base moved from oldbase to newbase; rebuild required",
       finished_at: 5.minutes.ago
     )
@@ -621,6 +623,7 @@ RSpec.describe JobBundleDispatcher do
     MergeTrain.create!(
       repository: repository, base_branch: "master", priority: "medium",
       state: "failed",
+      failure_code: LandingFailureCode::MERGE_TRAIN_REBUILD_REQUIRED,
       failure_reason: "merge_train: missing built base SHA; rebuild required",
       finished_at: 5.minutes.ago
     )
@@ -634,6 +637,7 @@ RSpec.describe JobBundleDispatcher do
     MergeTrain.create!(
       repository: repository, base_branch: "master", priority: "medium",
       state: "failed",
+      failure_code: LandingFailureCode::MERGE_TRAIN_REBUILD_REQUIRED,
       failure_reason: "merge_train: members not in :landing (5457, 5467); rebuild required",
       finished_at: 5.minutes.ago
     )
@@ -647,6 +651,7 @@ RSpec.describe JobBundleDispatcher do
     MergeTrain.create!(
       repository: repository, base_branch: "master", priority: "medium",
       state: "failed",
+      failure_code: LandingFailureCode::LANDING_START_BLOCKED,
       failure_reason: "landing start blocked: dependency failed",
       finished_at: 5.minutes.ago
     )
