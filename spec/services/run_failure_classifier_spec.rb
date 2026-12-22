@@ -1230,7 +1230,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     JobLog.append!(
       run: run,
       chunk: "Another bin/rspec-fast run is already active in this checkout; refusing to share SQLite test databases.",
-      kind: "grade_log"
+      kind: "system"
     )
 
     result = classification
@@ -1915,6 +1915,11 @@ RSpec.describe RunFailureClassifier, :ci_only do
     it "does not read a non-GitError diagnostic message as an empty commit" do
       run.run_diagnostic.update!(error_class: "Steps::Base::StepFailed", error_message: "agent said nothing to commit")
       expect(classification.classification).not_to eq("empty_commit")
+    end
+
+    it "classifies a git authentication refusal as auth, not a corrupt workspace" do
+      run.run_diagnostic.update!(error_class: "GitRunner::GitError", error_message: "git fetch failed: fatal: Authentication failed for 'https://github.com/a/b.git/'")
+      expect(classification.classification).to eq("provider_auth_or_config")
     end
 
     it "classifies a recorded RecordInvalid as a validation error" do
