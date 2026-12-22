@@ -29,7 +29,6 @@ const grantCatalog = [
 const summaryPayload = {
   accent_hexes: ["#E5484D"],
   syrus: {
-    id: "syrus",
     name: "Syrus",
     handle: "syrus",
     role_summary: "Engineer",
@@ -37,7 +36,6 @@ const summaryPayload = {
     accent_hex: "#FBCFD3",
     avatar_key: null,
     avatar_url: null,
-    path: "/coworkers/syrus",
     built_in: true
   },
   coworkers: [
@@ -1380,21 +1378,55 @@ it("shows autonomous evidence and holds a self-approved Job with one click", asy
   await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/jobs/42/pause", expect.objectContaining({ method: "POST" })))
 })
 
-it("renders Syrus without a workspace or main chat and links its fixed surfaces", async () => {
-  const fetchSpy = vi.fn()
+it("redirects /coworkers/syrus to the Coworkers index without fetching a detail", async () => {
+  const fetchSpy = vi.fn(async () => jsonResponse(summaryPayload))
   vi.stubGlobal("fetch", fetchSpy)
   renderRoute("/coworkers/syrus")
-  expect(screen.getByRole("heading", { name: "Syrus" })).toBeInTheDocument()
-  expect(screen.queryByText("Main chat")).not.toBeInTheDocument()
-  expect(screen.queryByText("Workspace")).not.toBeInTheDocument()
-  expect(screen.getByRole("link", { name: "Chats" })).toHaveAttribute("href", "/chats/search")
-  fireEvent.click(screen.getByRole("button", { name: "Capabilities" }))
-  expect(screen.getByText("Fixed engineer capabilities")).toBeInTheDocument()
-  fireEvent.click(screen.getByRole("button", { name: "Schedule" }))
-  expect(screen.getByRole("link", { name: "Schedule" })).toHaveAttribute("href", "/scheduled_tasks")
-  fireEvent.click(screen.getByRole("button", { name: "Memory" }))
-  expect(screen.getByRole("link", { name: "Memory" })).toHaveAttribute("href", "/memories")
-  expect(fetchSpy).not.toHaveBeenCalled()
+  expect(await screen.findByText("Maya")).toBeInTheDocument()
+  expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/coworkers/syrus", expect.anything())
+  expect(fetchSpy.mock.calls.map((call) => String((call as unknown[])[0]))).toEqual(["/api/v1/app/coworkers"])
+})
+
+it("redirects /app-shell/coworkers/syrus to the prefixed Coworkers index", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(summaryPayload)))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/app-shell/coworkers/syrus"]}>
+        <Routes>
+          <Route path="/app-shell/coworkers" element={<CoworkersRoute />} />
+          <Route path="/app-shell/coworkers/:id" element={<CoworkersRoute />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText("Maya")).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: /Maya/ })).toHaveAttribute("href", "/app-shell/coworkers/7")
+})
+
+it("renders the built-in Syrus card as informational with a Start a chat action", async () => {
+  const fetchSpy = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/v1/app/chats" && init?.method === "POST") return jsonResponse({ chat: { id: 99 }, redirect_to: "/chats/99" })
+    return jsonResponse(summaryPayload)
+  })
+  vi.stubGlobal("fetch", fetchSpy)
+  renderRoute("/coworkers")
+  const card = await screen.findByTestId("built-in-syrus-card")
+  expect(card.closest("a")).toBeNull()
+  expect(within(card).queryByRole("link")).toBeNull()
+  expect(within(card).getByText("Syrus")).toBeInTheDocument()
+  expect(within(card).getByText("@syrus")).toBeInTheDocument()
+  expect(within(card).getByText("Engineer")).toBeInTheDocument()
+  expect(within(card).getByText("Built-in · engineer")).toBeInTheDocument()
+  fireEvent.click(within(card).getByRole("button", { name: "Start a chat" }))
+  expect(await screen.findByText("Chat destination")).toBeInTheDocument()
+  expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/chats", expect.objectContaining({ method: "POST" }))
+})
+
+it("keeps custom coworker cards linked to their detail routes", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(summaryPayload)))
+  renderRoute("/coworkers")
+  expect(await screen.findByRole("link", { name: /Maya/ })).toHaveAttribute("href", "/coworkers/7")
 })
 
 it("shows running blockers and navigates after archiving a coworker", async () => {

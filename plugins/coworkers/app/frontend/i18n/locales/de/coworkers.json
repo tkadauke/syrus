@@ -3,6 +3,8 @@
   "title": "Mitarbeiter",
   "loading": "Mitarbeiter werden geladen…",
   "error": "Mitarbeiter konnten nicht geladen werden.",
+  "start_chat": "Chat starten",
+  "start_chat_error": "Chat konnte nicht gestartet werden.",
   "built_in": "Integriert · Entwickler",
   "card": { "weekly_spend": "${{amount}} diese Woche" },
   "coming_later": "Kommt später",
@@ -480,9 +482,7 @@
     "choose_chat": "Chat auswählen",
     "on_roster": "hinzugefügt",
     "main_chat": "Hauptchat",
-    "account_default": "Kontostandard",
-    "engineer_capabilities": "Feste Entwicklerfähigkeiten",
-    "existing_link": "Öffne diese Funktion über ihre bestehende Syrus-Seite."
+    "account_default": "Kontostandard"
   },
   "edit": { "title": "Coworker bearbeiten", "save": "Änderungen speichern", "saving": "Wird gespeichert…" }
 }
