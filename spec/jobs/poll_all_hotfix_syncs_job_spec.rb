@@ -7,11 +7,11 @@ RSpec.describe PollAllHotfixSyncsJob do
     archived = Factories.repository
     archived.archive!
 
+    allow(DeliveryPolicy).to receive(:for).and_return(
+      instance_double(DeliveryPolicy, hotfix_sync_enabled?: false)
+    )
     allow(DeliveryPolicy).to receive(:for).with(repository: configured).and_return(
       instance_double(DeliveryPolicy, hotfix_sync_enabled?: true)
-    )
-    allow(DeliveryPolicy).to receive(:for).with(repository: unconfigured).and_return(
-      instance_double(DeliveryPolicy, hotfix_sync_enabled?: false)
     )
 
     expect {

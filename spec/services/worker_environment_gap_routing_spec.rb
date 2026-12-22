@@ -25,6 +25,12 @@ RSpec.describe "worker environment gaps" do
     diagnostics = smoke ? { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => smoke } : {}
     InstanceVersion.create!(hostname: hostname, role: "worker", version: "test", started_at: started_at,
                             last_heartbeat_at: Time.current, capability_diagnostics: diagnostics)
+    ensure_solid_queue_test_tables!
+    SolidQueue::Process.create!(
+      hostname: hostname, kind: "worker", last_heartbeat_at: Time.current,
+      metadata: { "hostname" => hostname, "queues" => [ "runs", Workflow.resume_queue_name(hostname) ] },
+      name: "#{hostname}:1", pid: 123, created_at: Time.current
+    )
   end
 
   def passing_report(check, observed_at: Time.current)

@@ -18,6 +18,7 @@ import SyrusModel.BranchBound
 import SyrusModel.BranchCleanup
 import SyrusModel.BranchTruthPublication
 import SyrusModel.BuildAdmission
+import SyrusModel.BuildCapacity
 import SyrusModel.BundleSelection
 import SyrusModel.CableDelivery
 import SyrusModel.CacheLease
@@ -50,6 +51,7 @@ import SyrusModel.ExecutionFence
 import SyrusModel.ExecutionOwnership
 import SyrusModel.ExecutionRouting
 import SyrusModel.ExistingKindDefinition
+import SyrusModel.FluxDeploy
 import SyrusModel.FollowUpFailure
 import SyrusModel.ForcePushLease
 import SyrusModel.GapRecovery
@@ -59,6 +61,7 @@ import SyrusModel.GithubStandingApprovals
 import SyrusModel.GraderCollectEvidence
 import SyrusModel.GraderFailureAcceptance
 import SyrusModel.HandleRetirement
+import SyrusModel.HelmReleaseDeploy
 import SyrusModel.ImagePullability
 import SyrusModel.InlineHandoff
 import SyrusModel.InstallCancel
@@ -126,6 +129,7 @@ import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Simulated
+import SyrusModel.Oracle.WorkflowSuccess
 import SyrusModel.OutcomeOverrideOnce
 import SyrusModel.PasswordReset
 import SyrusModel.PendingActionMoot
@@ -152,6 +156,7 @@ import SyrusModel.Reconciler
 import SyrusModel.RecoveryEffectSafety
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.RepairReuse
+import SyrusModel.RepositoryAccess
 import SyrusModel.RepositoryContentChain
 import SyrusModel.RepositoryRoles
 import SyrusModel.RetryBudget
@@ -161,8 +166,10 @@ import SyrusModel.ReviewPanelAggregation
 import SyrusModel.ReviewRevision
 import SyrusModel.RollbackImage
 import SyrusModel.RuleAliases
+import SyrusModel.RunQueueRouting
 import SyrusModel.RunningHasWork
 import SyrusModel.RuntimeAbortBarrier
+import SyrusModel.RuntimeImageGc
 import SyrusModel.RuntimeJobCleanup
 import SyrusModel.RuntimeLivenessVerdict
 import SyrusModel.RuntimeResultFence
@@ -191,5 +198,6 @@ import SyrusModel.WakeupChain
 import SyrusModel.WatchdogStop
 import SyrusModel.WorkUnits
 import SyrusModel.WorkerEvidence
+import SyrusModel.WorkflowSuccess
 import SyrusModel.WorkspaceCheckoutSource
 import SyrusModel.WorkspaceLoss

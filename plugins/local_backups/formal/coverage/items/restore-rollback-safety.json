@@ -1,0 +1,17 @@
+{
+  "id": "restore-rollback-safety",
+  "area": "backups",
+  "title": "A failed restore never resumes partial state and rolls back exactly its promotions",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "LocalBackups::Recovery::Restore#call; LocalBackups::Recovery::PromotionJournal",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RestoreRollback",
+  "notes": "RestoreRollback.failed_restore_is_safe proves the property for every failure point in the sequential promotion domain, including a resume command that reports failure, and journal_exact covers an arbitrary list of successful promotions. before_post_resume_failure_was_unsafe retains the counterexample for the unfixed ordering. The complete success result is built before resume; post-resume staging cleanup and diagnostic output are best-effort and cannot change success into failure. The fixture runs the real Restore, Maintenance, and PromotionJournal methods for every modeled outcome. The proof assumes a promotion is atomic at the journal boundary and excludes process crashes, resource exhaustion inside Ruby collection operations, and resume commands that change external state while reporting failure."
+}

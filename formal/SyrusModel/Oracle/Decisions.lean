@@ -20,6 +20,8 @@ import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
 import SyrusModel.RecoveryEffectSafety
 import SyrusModel.RepositoryRoles
+import SyrusModel.RepositoryAccess
+import SyrusModel.RunQueueRouting
 import SyrusModel.WorkspaceCheckoutSource
 import SyrusModel.EmergencyLand
 import SyrusModel.LandingLaneRecipients
@@ -235,6 +237,26 @@ def branchCleanup : Model :=
           ["takeover", "push", "cancel_workspace", "cancel_takeover"].map fun action =>
             ⟨false, true, false, action != "cancel_workspace" && action != "cancel_takeover",
               false, false, false, false, action, checkout, jobRemote, scratchRemote⟩))
+/-! ## `repository_access`: core direct/team repository visibility -/
+
+structure RepositoryAccessInput where
+  user_present : Bool
+  direct_membership : Bool
+  team_membership : Bool
+  deriving ToJson, FromJson
+
+structure RepositoryAccessOutput where
+  accessible : Bool
+  deriving ToJson, FromJson, BEq
+
+def repositoryAccess : Model :=
+  Model.ofFn "repository_access" .fixture
+    (fun (i : RepositoryAccessInput) =>
+      ({ accessible := RepositoryAccess.accessible
+          ⟨i.user_present, i.direct_membership, i.team_membership⟩ } : RepositoryAccessOutput))
+    ([false, true].flatMap fun userPresent =>
+      [false, true].flatMap fun direct =>
+        [false, true].map fun team => ⟨userPresent, direct, team⟩)
 
 /-! ## `recovery_effect_safety`: automatic recovery decision chain -/
 
@@ -1129,15 +1151,68 @@ def landingLaneRecipients : Model :=
     ([false, true].flatMap fun globalAdmin => roles.flatMap fun direct =>
       roles.map fun team => ⟨globalAdmin, direct, team⟩)
 
+/-! ## `run_queue_routing`: `RunQueueResolver#resolve` -/
+
+inductive RoutingSource | solid | legacy
+  deriving DecidableEq, Repr
+
+inductive RoutingStatus | dead | draining | incapable | wrongQueue | baseOnly | resumeOnly | eligible
+  deriving DecidableEq, Repr
+
+def routingSourceTable : List (RoutingSource × String) := [(.solid, "solid"), (.legacy, "legacy")]
+instance : ToJson RoutingSource := ⟨enumToJson routingSourceTable⟩
+instance : FromJson RoutingSource := ⟨enumFromJson "routing source" routingSourceTable⟩
+
+def routingStatusTable : List (RoutingStatus × String) :=
+  [(.dead, "dead"), (.draining, "draining"), (.incapable, "incapable"), (.wrongQueue, "wrong_queue"),
+   (.baseOnly, "base_only"), (.resumeOnly, "resume_only"), (.eligible, "eligible")]
+instance : ToJson RoutingStatus := ⟨enumToJson routingStatusTable⟩
+instance : FromJson RoutingStatus := ⟨enumFromJson "routing status" routingStatusTable⟩
+
+def routeTable : List (RunQueueRouting.Route × String) :=
+  [(.base, "base"), (.resume, "resume"), (.blocked, "blocked")]
+instance : ToJson RunQueueRouting.Route := ⟨enumToJson routeTable⟩
+instance : FromJson RunQueueRouting.Route := ⟨enumFromJson "route" routeTable⟩
+
+def routingWorker : RoutingStatus → RunQueueRouting.Worker
+  | .dead => ⟨false, false, true, true, true⟩
+  | .draining => ⟨true, true, true, true, true⟩
+  | .incapable => ⟨true, false, true, true, false⟩
+  | .wrongQueue => ⟨true, false, false, false, true⟩
+  | .baseOnly => ⟨true, false, true, false, true⟩
+  | .resumeOnly => ⟨true, false, false, true, true⟩
+  | .eligible => ⟨true, false, true, true, true⟩
+
+structure RunQueueRoutingInput where
+  first_source : RoutingSource
+  first_status : RoutingStatus
+  second_source : RoutingSource
+  second_status : RoutingStatus
+  resume_requested : Bool
+  deriving ToJson, FromJson
+
+structure RunQueueRoutingOutput where
+  route : RunQueueRouting.Route
+  deriving ToJson, FromJson
+
+def runQueueRouting : Model :=
+  Model.ofFn "run_queue_routing" .fixture
+    (fun (i : RunQueueRoutingInput) =>
+      ({ route := RunQueueRouting.resolve i.resume_requested
+          [routingWorker i.first_status, routingWorker i.second_status] } : RunQueueRoutingOutput))
+    (routingSourceTable.flatMap fun (firstSource, _) => routingStatusTable.flatMap fun (firstStatus, _) =>
+      routingSourceTable.flatMap fun (secondSource, _) => routingStatusTable.flatMap fun (secondStatus, _) =>
+        [false, true].map fun resume => ⟨firstSource, firstStatus, secondSource, secondStatus, resume⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [branchCleanup, pendingActionMoot, workspaceCheckoutSource, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, landingLaneRecipients, pushProtectionRecovery, pushOwnership]
+  [repositoryAccess, branchCleanup, pendingActionMoot, workspaceCheckoutSource, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [304, 3, 11, 20, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32, 64, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 3, 11, 20, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32, 64, 32, 392]
 
 end Oracle
 end SyrusModel

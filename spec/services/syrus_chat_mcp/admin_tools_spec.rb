@@ -4,6 +4,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   before(:all) { ensure_solid_queue_test_tables! }
   after(:all) { drop_solid_queue_test_tables! }
   before { clear_solid_queue_test_tables! }
+  before { Admin::StuckItemsCache.clear! }
 
   let(:admin) { Factories.user(admin: true, email_address: "admin@example.com") }
   let(:user) { Factories.user(email_address: "user@example.com") }
@@ -1454,6 +1455,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   end
 
   it "returns the admin overview data shape" do
+    running_workflows_before = Workflow.where(state: "running").count
     Factories.repository(user: admin)
     open_job = Factories.job(user: admin, repository: repository, issue_title: "Open job")
     workflow = open_job.initial_run.step.workflow
@@ -1475,7 +1477,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     expect(payload[:total_users]).to be >= 1
     expect(payload[:active_repositories]).to be >= 1
     expect(payload[:open_jobs]).to be >= 1
-    expect(payload[:running_workflows]).to eq(1)
+    expect(payload[:running_workflows]).to eq(running_workflows_before + 1)
     expect(payload[:queue_summary]).to include(:active, :pending, :failed)
     expect(payload.dig(:overview, :worker_health)).to include(:current, :hosts)
     expect(payload.dig(:overview, :resource_admission)).to include(
@@ -1496,8 +1498,9 @@ RSpec.describe "Mcp::Tools admin tools" do
 
     response = call_tool(admin_session, "admin_stuck_jobs")
     payload = payload_for(response)
+    item = payload.fetch(:items).find { |candidate| candidate[:id] == job.id }
 
-    expect(payload.fetch(:items).first).to include(
+    expect(item).to include(
       id: job.id,
       title: "Silent run",
       state: job.reload.state,
@@ -1509,7 +1512,7 @@ RSpec.describe "Mcp::Tools admin tools" do
       workflow_id: workflow.id,
       run_id: run.id
     )
-    repair_plan = payload.fetch(:items).first.fetch(:repair_plan)
+    repair_plan = item.fetch(:repair_plan)
     expect(repair_plan).to include(target_type: "Run", target_id: run.id)
     expect(repair_plan.fetch(:action)).to match(/\Amark_worker_died/)
     expect(payload.fetch(:pagination)).to include(

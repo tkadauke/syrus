@@ -1,0 +1,60 @@
+models:
+- model: WorkflowSuccess.lean
+  conformance:
+    mode: fixture
+    oracle: workflow_success
+    spec: spec/formal/workflow_success_conformance_spec.rb
+    domain: >-
+      Steps are in ascending position/id order. The proof covers lists of every
+      length. terminal_superseded records superseded_retry_until_failure?,
+      while barrier_superseded records retry_until_barrier_superseded?; they
+      remain separate because a manual grade-loop restart only sets the former.
+      The barrier flag denotes the
+      latest non-superseded loop_iteration Step for its loop; older barriers in
+      that loop are projected away because uncleared_retry_until_barrier? reads
+      only the latest one. The fixture gives every barrier its own loop, which
+      is the equivalent projection. advances_on_failure is true for the
+      Step::Kind fail policies advance and loop_iteration and false for
+      default. A skipped Step with an advancing policy is a successful terminal
+      decision; non-advancing skipped tail placeholders are projected away.
+      handled_by_try_branch records the durable try_branch_expanded
+      marker written only after a declared failure branch is materialized; the
+      handled failure is therefore permitted to advance even when its Step
+      kind has the default policy. Live descendants and may_succeed are facts
+      supplied by guards outside the four mirrored methods. Publication is
+      reduced to the eight exits of pr_publication_missing_after_success?; the
+      fixture drives every exit through the real method. The fixture exhausts
+      zero-, one-, and two-Step representative lists; the theorem is unbounded.
+  mirrors:
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: finish_workflow!
+    sha: 42ac80e7c0964080
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: terminal_descendant_outcome
+    sha: 45fc0476142341d3
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: uncleared_retry_until_barrier?
+    sha: 58fe080b01c1acdd
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: pr_publication_missing_after_success?
+    sha: 5c8abd51da96022d
+  - path: app/services/workflows/job_lifecycle_propagation.rb
+    owner: JobLifecyclePropagation
+    method: pr_publication_missing_after_success?
+    sha: 990c9fc813bf3441
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: retry_until_barrier_step?
+    sha: 87a771bd81cb13aa
+  - path: app/models/step.rb
+    owner: Step
+    method: retry_until_barrier_superseded?
+    sha: 534bff18af078044
+  - path: app/models/step.rb
+    owner: Step
+    method: superseded_retry_until_failure?
+    sha: 5f2502abfe506b9e

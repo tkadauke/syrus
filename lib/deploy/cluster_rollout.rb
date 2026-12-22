@@ -69,12 +69,12 @@ module Deploy
       Verifications.new(context).verify_all!(targets)
 
       backup.resume!
-      helm.resume!
       helm.verify_image_tag!
       helm.accept_image_tag!
-      flux.resume!
+      helm.resume!
       flux.verify_desired_images!(images.all_registries)
       flux.accept_desired_images!
+      flux.resume!
 
       reporter.ok("#{label} rolled to #{sha}")
     end

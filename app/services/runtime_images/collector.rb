@@ -76,11 +76,14 @@ module RuntimeImages
         Audit.record("gc.delete", outcome: :skipped, image: image, details: { reason: "cleanup attempts exhausted" })
         return :skipped
       end
+      # Close admission before inspecting leases. An acquisition that passed
+      # its first pullability check must either publish its lease before this
+      # check, or fail its final pullability check after revocation.
+      @service.revoke(image, reason: "garbage collected after retention window", actor: "gc") if image.available?
       if leased?(image)
         Audit.record("gc.delete", outcome: :skipped, image: image, details: { reason: "image is leased by a worker" })
         return :skipped
       end
-      @service.revoke(image, reason: "garbage collected after retention window", actor: "gc") if image.available?
       @service.delete(image, actor: "gc")
       Audit.record("gc.delete", outcome: :ok, image: image)
       :deleted

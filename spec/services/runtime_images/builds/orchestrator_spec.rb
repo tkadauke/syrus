@@ -69,9 +69,9 @@ RSpec.describe RuntimeImages::Builds::Orchestrator do
     it "returns the finished request while its image is pullable, and rebuilds once it is revoked" do
       request = submit
       _, attempt = orchestrator.claim_next
-      image = image_for(request)
       orchestrator.begin_verifying(attempt)
-      orchestrator.succeed(attempt, image: image)
+      image = nil
+      orchestrator.succeed(attempt) { image = image_for(request) }
 
       expect(submit).to eq(request)
 
@@ -136,7 +136,7 @@ RSpec.describe RuntimeImages::Builds::Orchestrator do
     # Two dispatch runs can overlap (the recurring job only skips while one is
     # pending). Claims in different namespaces each hold only their own
     # namespace's lock, so the global cap must be checked under a lock every
-    # claim takes (formal/SyrusModel/BuildAdmission.lean).
+    # claim takes (formal/SyrusModel/BuildCapacity.lean).
     it "checks the global cap under the instance-wide admission lock" do
       submit
       held = nil
@@ -165,13 +165,17 @@ RSpec.describe RuntimeImages::Builds::Orchestrator do
   end
 
   describe "state transitions" do
+    it "does not accept an image published before the durable fence" do
+      expect(described_class.instance_method(:succeed).parameters).not_to include([ :key, :image ])
+    end
+
     it "walks queued -> building -> verifying -> succeeded and writes the result" do
       request = submit
       _, attempt = orchestrator.claim_next
       expect(orchestrator.begin_verifying(attempt)).to be(true)
       expect(request.reload).to be_verifying
 
-      result = orchestrator.succeed(attempt, image: image_for(request))
+      result = orchestrator.succeed(attempt) { image_for(request) }
 
       expect(request.reload).to be_succeeded
       expect(request.active_dedup_key).to be_nil
@@ -184,12 +188,14 @@ RSpec.describe RuntimeImages::Builds::Orchestrator do
       request = submit
       _, attempt = orchestrator.claim_next
       orchestrator.begin_verifying(attempt)
-      image = RuntimeImages::Service.new(provider: provider).publish(
-        namespace: namespace, source_kind: "git", source_ref: "unverified-#{request.id}", platform: "linux/amd64",
-        payload: "unverified-#{request.id}", verification_state: "candidate"
-      )
-
-      expect { orchestrator.succeed(attempt, image: image) }
+      expect do
+        orchestrator.succeed(attempt) do
+          RuntimeImages::Service.new(provider: provider).publish(
+            namespace: namespace, source_kind: "git", source_ref: "unverified-#{request.id}", platform: "linux/amd64",
+            payload: "unverified-#{request.id}", verification_state: "candidate"
+          )
+        end
+      end
         .to raise_error(RuntimeImages::Builds::BuildFailed) { |error| expect(error.code).to eq("verification_incomplete") }
     end
 
@@ -197,16 +203,19 @@ RSpec.describe RuntimeImages::Builds::Orchestrator do
       request = submit
       _, attempt = orchestrator.claim_next
       orchestrator.begin_verifying(attempt)
-      image = image_for(request)
-      stale_image = RuntimeImage.find(image.id)
-
-      RuntimeImages::Verifications::Orchestrator.new(service: RuntimeImages::Service.new(provider: provider)).verify(
-        RuntimeImage.find(image.id), policy: { "checks" => [ { "key" => "unavailable", "required" => true } ] }
-      )
-
-      expect(stale_image).to be_candidate
-      expect(stale_image.runtime_image_verification_attempts.where(state: "accepted")).to exist
-      expect { orchestrator.succeed(attempt, image: stale_image) }
+      stale_image = nil
+      expect do
+        orchestrator.succeed(attempt) do
+          image = image_for(request)
+          stale_image = RuntimeImage.find(image.id)
+          RuntimeImages::Verifications::Orchestrator.new(service: RuntimeImages::Service.new(provider: provider)).verify(
+            RuntimeImage.find(image.id), policy: { "checks" => [ { "key" => "unavailable", "required" => true } ] }
+          )
+          expect(stale_image).to be_candidate
+          expect(stale_image.runtime_image_verification_attempts.where(state: "accepted")).to exist
+          stale_image
+        end
+      end
         .to raise_error(RuntimeImages::Builds::BuildFailed) { |error| expect(error.code).to eq("verification_incomplete") }
       expect(request.reload).to be_verifying
     end
@@ -217,7 +226,7 @@ RSpec.describe RuntimeImages::Builds::Orchestrator do
       orchestrator.begin_verifying(attempt)
       orchestrator.cancel(request, reason: "stop")
 
-      result = orchestrator.succeed(attempt, image: image_for(request))
+      result = orchestrator.succeed(attempt) { image_for(request) }
 
       expect(request.reload).to be_canceled
       expect(attempt.reload.state).to eq("canceled")
@@ -236,7 +245,14 @@ RSpec.describe RuntimeImages::Builds::Orchestrator do
       _, attempt = orchestrator.claim_next
       orchestrator.fail_attempt(attempt, code: "x", detail: "boom", retryable: false)
 
-      expect(orchestrator.succeed(attempt, image: image_for(request))).to eq(request.reload.result)
+      published = false
+      result = orchestrator.succeed(attempt) do
+        published = true
+        image_for(request)
+      end
+
+      expect(result).to eq(request.reload.result)
+      expect(published).to be(false)
       expect(request).to be_failed
     end
   end

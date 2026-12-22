@@ -1,6 +1,8 @@
 import DesignDocsModel.SuggestionAccept
 import DesignDocsModel.AcceptOriginal
 import DesignDocsModel.CanonicalUpdateRevision
+import DesignDocsModel.OwnershipAuthorization
+import DesignDocsModel.EventRecipients
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -16,6 +18,8 @@ namespace DesignDocsModel
 namespace Conformance
 
 open Lean SyrusModel.Oracle SuggestionAccept AcceptOriginal CanonicalUpdateRevision
+open OwnershipAuthorization
+open EventRecipients
 
 /-! ## `design_doc_autosave_accept`: `DesignDocs::ReviewSuggestion.accept`
 
@@ -146,8 +150,114 @@ def canonicalUpdateCases : List CanonicalUpdateInput :=
 def canonicalUpdateModel : Model :=
   Model.ofFn "design_doc_canonical_update_revision" .fixture canonicalUpdate canonicalUpdateCases
 
+/-! ## `design_doc_ownership_authorization`: visibility and edit routing -/
+
+structure OwnershipInput where
+  actor : String
+  admin : Bool
+  owner : Bool
+  collaborator : Bool
+  public_doc : Bool
+  repository_access : Bool
+  archived : Bool
+  has_markdown : Bool
+  deriving ToJson, FromJson
+
+structure OwnershipOutput where
+  visible : Bool
+  show_allowed : Bool
+  canonical_write : Bool
+  suggest : Bool
+  route : String
+  deriving ToJson, FromJson, BEq
+
+def ownershipRequest (i : OwnershipInput) : OwnershipAuthorization.Request :=
+  { actor := if i.actor = "agent" then .agent else .user,
+    admin := i.admin,
+    owner := i.owner,
+    collaborator := i.collaborator,
+    publicDoc := i.public_doc,
+    repositoryAccess := i.repository_access,
+    archived := i.archived,
+    hasMarkdown := i.has_markdown }
+
+def outcomeName : Outcome → String
+  | .canonical => "canonical"
+  | .suggestion => "suggestion"
+  | .denied => "denied"
+
+def ownershipAuthorization (i : OwnershipInput) : OwnershipOutput :=
+  let request := ownershipRequest i
+  { visible := visible request,
+    show_allowed := canShow request,
+    canonical_write := canonicalWrite request,
+    suggest := suggest request,
+    route := outcomeName (route request) }
+
+/-- Every combination of the two actor kinds and seven authorization inputs
+(256 cases). Some combinations are redundant in production (an owner is
+always visible), deliberately checking that each Ruby decision still agrees. -/
+def ownershipCases : List OwnershipInput :=
+  ["user", "agent"].flatMap fun actor =>
+    [false, true].flatMap fun admin =>
+      [false, true].flatMap fun owner =>
+        [false, true].flatMap fun collaborator =>
+          [false, true].flatMap fun publicDoc =>
+            [false, true].flatMap fun repositoryAccess =>
+              [false, true].flatMap fun archived =>
+                [false, true].map fun hasMarkdown =>
+                  ⟨actor, admin, owner, collaborator, publicDoc,
+                    repositoryAccess, archived, hasMarkdown⟩
+
+def ownershipAuthorizationModel : Model :=
+  Model.ofFn "design_doc_ownership_authorization" .fixture ownershipAuthorization ownershipCases
+
+/-! ## `design_doc_event_recipients`: broadcaster/read-scope equality -/
+
+structure EventRecipientInput where
+  owner : Bool
+  collaborator : Bool
+  public_doc : Bool
+  linked_repository : Bool
+  direct_repository_member : Bool
+  team_repository_member : Bool
+  deriving ToJson, FromJson
+
+structure EventRecipientOutput where
+  receives_event : Bool
+  can_read : Bool
+  deriving ToJson, FromJson, BEq
+
+def eventRecipientAccess (i : EventRecipientInput) : EventRecipients.Access :=
+  { owner := i.owner,
+    collaborator := i.collaborator,
+    publicDoc := i.public_doc,
+    linkedRepository := i.linked_repository,
+    directRepositoryMember := i.direct_repository_member,
+    teamRepositoryMember := i.team_repository_member }
+
+def eventRecipient (i : EventRecipientInput) : EventRecipientOutput :=
+  let access := eventRecipientAccess i
+  { receives_event := receivesEvent access, can_read := canRead access }
+
+/-- Every combination of ownership, collaboration, public visibility, a linked
+repository, direct membership, and team membership (64 cases). -/
+def eventRecipientCases : List EventRecipientInput :=
+  [false, true].flatMap fun owner =>
+    [false, true].flatMap fun collaborator =>
+      [false, true].flatMap fun publicDoc =>
+        [false, true].flatMap fun linkedRepository =>
+          [false, true].flatMap fun directRepositoryMember =>
+            [false, true].map fun teamRepositoryMember =>
+              ⟨owner, collaborator, publicDoc, linkedRepository,
+                directRepositoryMember, teamRepositoryMember⟩
+
+def eventRecipientModel : Model :=
+  Model.ofFn "design_doc_event_recipients" .fixture eventRecipient eventRecipientCases
+
 /-- The design_docs models, in fixture order. -/
-def models : List Model := [autosaveAcceptModel, acceptOriginalModel, canonicalUpdateModel]
+def models : List Model := [autosaveAcceptModel, acceptOriginalModel, canonicalUpdateModel,
+  ownershipAuthorizationModel, eventRecipientModel]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 -- The other anchor keeps its text (`accept_keeps_other_anchors`).

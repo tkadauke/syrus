@@ -1,5 +1,5 @@
 models:
-- model: BuildAdmission.lean
+- model: BuildCapacity.lean
   conformance:
     mode: fixture
     oracle: build_admission
@@ -22,4 +22,4 @@ models:
   - path: app/services/runtime_images/builds/orchestrator.rb
     owner: Orchestrator
     method: claim
-    sha: d9b336a7483f040b
+    sha: 05030fa1f4fa85e9

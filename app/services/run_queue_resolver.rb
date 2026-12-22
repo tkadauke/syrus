@@ -26,9 +26,9 @@ class RunQueueResolver
 
       host = workflow&.worker_hostname
       return nil if host.blank?
-      return nil unless InstanceVersion.worker_live?(host)
 
-      Workflow.resume_queue_name(host)
+      queue = Workflow.resume_queue_name(host)
+      InstanceVersion.worker_queue_live?(queue) ? queue : nil
     end
 
     def id = nil
@@ -320,7 +320,12 @@ class RunQueueResolver
   end
 
   def live_worker_payloads
-    @live_worker_payloads ||= solid_queue_worker_payloads + legacy_instance_worker_payloads
+    @live_worker_payloads ||= begin
+      solid_queue_payloads = solid_queue_worker_payloads
+      live_queue_names = solid_queue_payloads.flat_map { |payload| payload.fetch(:queues) }.to_set
+
+      solid_queue_payloads + legacy_instance_worker_payloads(live_queue_names)
+    end
   end
 
   def solid_queue_worker_payloads
@@ -342,13 +347,16 @@ class RunQueueResolver
     []
   end
 
-  def legacy_instance_worker_payloads
-    fresh_worker_instances_by_hostname.each_value.map do |instance|
+  def legacy_instance_worker_payloads(live_queue_names)
+    fresh_worker_instances_by_hostname.each_value.filter_map do |instance|
+      queue = Workflow.resume_queue_name(instance.hostname)
+      next unless live_queue_names.include?(queue)
+
       capabilities = WorkerCapabilities.normalize(instance.capabilities)
       {
         hostname: instance.hostname,
         worker_storage_key: latest_sample_by_hostname[instance.hostname]&.worker_storage_key,
-        queues: [ Workflow.resume_queue_name(instance.hostname) ],
+        queues: [ queue ],
         capabilities: capabilities,
         capability_diagnostics: instance.capability_diagnostics || latest_sample_by_hostname[instance.hostname]&.capability_diagnostics || {},
         macos_worker: macos_worker_capabilities?(capabilities)

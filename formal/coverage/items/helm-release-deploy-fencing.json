@@ -1,0 +1,17 @@
+{
+  "id": "helm-release-deploy-fencing",
+  "area": "deployment",
+  "title": "HelmRelease cleanup preserves suspension ownership and accepted image tags",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Deploy::HelmRelease ownership-fenced image, resume, restore, acceptance, and watchdog patches; Deploy::ControlStack unwind",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "HelmReleaseDeploy.actors_ended_resumed_and_converged; HelmReleaseDeploy.stale_restore_does_not_replace_newer_tag",
+  "notes": "Proved for every finite schedule of two revisions after the ownership preparation completes. Desired-tag safety means membership in the historical set of revisions that actually converged. The pre-fix violations remain as before_stale_restore_resumes_unconverged_tag and before_recovery_first_crash_leaves_release_suspended, and Ruby interleaving conformance drives the real methods against one shared fake kubectl. Production claims the ConfigMap and verifies watchdog creation before the atomic HelmRelease ownership-and-suspension patch, so failure or process death during preparation leaves the release unsuspended; every successfully suspended state therefore has the ownership-fenced recovery represented by claim."
+}

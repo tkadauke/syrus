@@ -1,0 +1,17 @@
+{
+  "id": "flux-deploy-watchdog-fencing",
+  "area": "deployment",
+  "title": "Flux cleanup converges safely across a crashed and a later deploy",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Deploy::Flux ownership-fenced image, resume, restore, and watchdog patches; Deploy::ControlStack unwind",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "FluxDeploy.actors_ended_resumed_and_converged; FluxDeploy.stale_watchdog_does_not_resume",
+  "notes": "Proved for every finite schedule of two revisions in the manifest's stated atomic-success domain. Desired-state safety means membership in the historical set of revisions that actually converged; live state may temporarily differ while Flux reconciles a restored checkpoint. The pre-fix stale-watchdog and unverified-desired violations remain as before_stale_watchdog_violates and before_watchdog_resume_leaves_unconverged_desired. Ruby interleaving conformance drives the real methods against a shared fake kubectl, including convergence followed by crash before acceptance."
+}

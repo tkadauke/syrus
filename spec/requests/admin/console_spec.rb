@@ -1,8 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Admin operator console", type: :request do
-  let(:admin) { Factories.user }
-  let(:non_admin) { admin; Factories.user }
+  let(:admin) { Factories.user(admin: true) }
+  let(:non_admin) { admin && Factories.user(admin: false) }
 
   describe "GET /admin/console" do
     it "blocks non-admins" do

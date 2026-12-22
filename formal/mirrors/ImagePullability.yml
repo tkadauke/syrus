@@ -53,7 +53,7 @@ models:
   - path: app/services/runtime_images/worker_cache.rb
     owner: WorkerCache
     method: acquire_image
-    sha: 6ce223e0dcc50f6a
+    sha: ef820109c4dbdd58
   - path: app/services/runtime_images/worker_cache.rb
     owner: WorkerCache
     method: validate_launchable!

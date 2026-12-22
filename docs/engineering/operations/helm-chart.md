@@ -207,18 +207,22 @@ equivalence`.
 `bin/deploy` owns `image.tag`. Where the namespace has a `HelmRelease`
 (`HELM_RELEASE`, default `syrus`), each cluster rollout:
 
-1. Suspends the `HelmRelease` alongside the `apps` Kustomization, with its
-   own watchdog Job that resumes it if the deploy dies.
+1. Claims the image ConfigMap and installs a watchdog Job before atomically
+   claiming and suspending the `HelmRelease` alongside the `apps`
+   Kustomization. The watchdog restores the last accepted tag and resumes the
+   release if the deploy dies. A later deploy's claim fences older cleanup and
+   watchdog writes.
 2. Writes the new SHA to ConfigMap `syrus-image-tag`
    (`HELM_IMAGE_VALUES_CONFIGMAP`) and records the previous one.
 3. Migrates and pins the live workloads as before.
 4. Resumes the release and requests a reconcile. helm-controller upgrades to
    the tag that is already running, so no pod changes.
 
-A failed deploy restores the previous tag before resuming. Suspension matters
-because helm-controller upgrades whenever the chart or values change: a chart
-release landing on main mid-deploy would otherwise write the old tag back
-into every workload while pods are being replaced.
+A failed deploy restores the last tag whose rollout completed before resuming;
+it never snapshots another in-progress deploy's tag as its rollback target.
+Suspension matters because helm-controller upgrades whenever the chart or
+values change: a chart release landing on main mid-deploy would otherwise
+write the old tag back into every workload while pods are being replaced.
 
 Nothing about a deploy commits to the infrastructure repository. A namespace
 without a `HelmRelease` is left alone, so the same deploy serves clusters on

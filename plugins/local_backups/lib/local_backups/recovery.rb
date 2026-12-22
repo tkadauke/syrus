@@ -391,8 +391,13 @@ module LocalBackups
       end
 
       def leave!(resume_command)
-        @command.run!("service resume", resume_command)
+        marker_contents = marker.binread
         FileUtils.rm_f(marker)
+        @command.run!("service resume", resume_command)
+      rescue StandardError
+        marker.dirname.mkpath
+        marker.binwrite(marker_contents, mode: "w", perm: 0o600) if marker_contents && !marker.exist?
+        raise
       end
     end
 
@@ -626,10 +631,20 @@ module LocalBackups
         objects.promote!(journal)
         @phase_hook.call(:objects_promoted)
         run_post_promotion!(command)
-        maintenance.leave!(@commands[:resume])
-        FileUtils.remove_entry_secure(staging) if staging.exist?
-        Result.new(status: "restored", artifact_checksum: @bundle.identity_checksum,
+        result = Result.new(status: "restored", artifact_checksum: @bundle.identity_checksum,
           safety_backup: safety&.path&.to_s, maintenance_marker: maintenance.marker.to_s)
+        @phase_hook.call(:ready_to_resume)
+        maintenance.leave!(@commands[:resume])
+        begin
+          FileUtils.remove_entry_secure(staging) if staging.exist?
+        rescue StandardError => cleanup_error
+          begin
+            @output.puts(JSON.generate(status: "cleanup_warning", error: cleanup_error.message, staging: staging.to_s))
+          rescue StandardError
+            # Service has resumed; cleanup diagnostics must not turn success into failure.
+          end
+        end
+        result
       rescue StandardError => error
         instructions = journal&.instructions || []
         maintenance_mode = maintenance&.marker&.exist? || false

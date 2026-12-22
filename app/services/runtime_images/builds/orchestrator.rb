@@ -57,7 +57,7 @@ module RuntimeImages
         # The instance-wide AppSetting row serializes every claim, so the
         # global cap cannot be oversubscribed by claimers in different
         # namespaces (two dispatch runs can overlap); the namespace row then
-        # serializes that namespace's cap (formal/SyrusModel/BuildAdmission.lean).
+        # serializes that namespace's cap (formal/SyrusModel/BuildCapacity.lean).
         AppSetting.current.with_lock do
           request.runtime_image_namespace.with_lock do
             request.with_lock do
@@ -111,9 +111,25 @@ module RuntimeImages
         end
       end
 
-      def succeed(attempt, image:, now: Time.current)
+      # The block performs the externally visible publication while this
+      # attempt owns both a durable publication fence and the request lock.
+      # The committed fence survives worker loss; the lock prevents a live
+      # reaper from overtaking an in-progress provider call.
+      def succeed(attempt, now: Time.current, on_error: nil)
+        fenced, result = fence_publication(attempt, now: now)
+        return result unless fenced
+
         locked(attempt) do |request, attempt|
           next request.result unless request.in_flight? && attempt.active?
+
+          begin
+            image = yield
+          rescue StandardError => error
+            raise unless on_error
+
+            next settle_publication_error_locked(request, attempt, on_error.call(error), now: now)
+          end
+
           image.with_lock do
             raise BuildFailed.new("image #{image.digest} has no accepted verification attempt", code: "verification_incomplete") unless image.verified_candidate?
 
@@ -135,22 +151,7 @@ module RuntimeImages
       def fail_attempt(attempt, code:, detail:, retryable:, now: Time.current)
         locked(attempt) do |request, attempt|
           next request.result unless request.in_flight? && attempt.active?
-
-          attempt.update!(state: "failed", finished_at: now, lease_expires_at: nil, error_code: code.to_s,
-                          error_message: detail.to_s.truncate(500), retryable: retryable)
-          if request.cancel_requested?
-            Telemetry.attempt("canceled", code)
-            cancel_now(request, now: now)
-          elsif retryable && !request.attempts_exhausted?
-            Telemetry.attempt("retried", code)
-            request.transition_to!("queued", next_attempt_at: now + Config.retry_delay(request.attempts_count, code: code))
-            Audit.record("build.retry", outcome: "ok", namespace: request.runtime_image_namespace, details: audit_details(request).merge("error_code" => code.to_s))
-            nil
-          else
-            Telemetry.attempt("failed", code)
-            request.transition_to!("failed", finished_at: now)
-            finish(request, outcome: "failed", error_code: code.to_s, message: detail, now: now)
-          end
+          fail_locked(request, attempt, code: code, detail: detail, retryable: retryable, now: now)
         end
       end
 
@@ -182,8 +183,9 @@ module RuntimeImages
 
       # Fails attempts that can no longer be trusted: the worker stopped
       # heartbeating (lease expired), or the attempt has outlived the hard
-      # runtime ceiling even though something keeps renewing its lease. Both are
-      # retryable: neither says anything about the build itself.
+      # runtime ceiling even though something keeps renewing its lease. Both
+      # are retryable until the durable publication fence makes the registry
+      # outcome ambiguous.
       def reap_expired(now: Time.current)
         expired = RuntimeImageBuildAttempt.lease_expired(now).includes(:request).to_a
         overdue = RuntimeImageBuildAttempt.overdue(now).includes(:request).where.not(id: expired.map(&:id)).to_a
@@ -210,8 +212,19 @@ module RuntimeImages
       private
 
       def reap(attempt, code, detail, now)
-        Telemetry.recovery(code)
-        fail_attempt(attempt, code: code, detail: detail, retryable: true, now: now)
+        locked(attempt) do |request, attempt|
+          next request.result unless request.in_flight? && attempt.active?
+
+          if attempt.publication_started_at?
+            code = "publication_outcome_unknown"
+            detail = "build worker disappeared after publication began; refusing to publish this request again"
+            retryable = false
+          else
+            retryable = true
+          end
+          Telemetry.recovery(code)
+          fail_locked(request, attempt, code: code, detail: detail, retryable: retryable, now: now)
+        end
         attempt
       end
 
@@ -247,6 +260,44 @@ module RuntimeImages
         request.with_lock do
           attempt.reload(lock: true)
           yield request, attempt
+        end
+      end
+
+      def fence_publication(attempt, now:)
+        locked(attempt) do |request, attempt|
+          next [ false, request.result ] unless request.in_flight? && attempt.state == "verifying"
+          next [ false, request.result ] if attempt.publication_started_at?
+
+          attempt.update!(publication_started_at: now)
+          [ true, nil ]
+        end
+      end
+
+      def settle_publication_error_locked(request, attempt, failure, now:)
+        if failure == :canceled
+          attempt.update!(state: "canceled", finished_at: now, lease_expires_at: nil)
+          Telemetry.attempt("canceled")
+          return cancel_now(request, now: now)
+        end
+        fail_locked(request, attempt, **failure, retryable: false, now: now)
+      end
+
+      def fail_locked(request, attempt, code:, detail:, retryable:, now:)
+        retryable = false if attempt.publication_started_at?
+        attempt.update!(state: "failed", finished_at: now, lease_expires_at: nil, error_code: code.to_s,
+                        error_message: detail.to_s.truncate(500), retryable: retryable)
+        if request.cancel_requested?
+          Telemetry.attempt("canceled", code)
+          cancel_now(request, now: now)
+        elsif retryable && !request.attempts_exhausted?
+          Telemetry.attempt("retried", code)
+          request.transition_to!("queued", next_attempt_at: now + Config.retry_delay(request.attempts_count, code: code))
+          Audit.record("build.retry", outcome: "ok", namespace: request.runtime_image_namespace, details: audit_details(request).merge("error_code" => code.to_s))
+          nil
+        else
+          Telemetry.attempt("failed", code)
+          request.transition_to!("failed", finished_at: now)
+          finish(request, outcome: "failed", error_code: code.to_s, message: detail, now: now)
         end
       end
 
