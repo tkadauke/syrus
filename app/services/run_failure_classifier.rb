@@ -588,13 +588,15 @@ class RunFailureClassifier
     text_match?(/no stored rollout JSONL|no rollout found|thread\/resume failed|No conversation found|does not have a canonical rollout filename/i)
   end
 
+  # Declared at the raise site by FailureProblems::Git for new rows. Rows
+  # recorded before that read only the GitError's own output (the diagnostic
+  # message, which is git's stderr), never agent or tool log text.
   def empty_commit?
-    # A commit/amend git refused because it would introduce no changes — a
-    # benign situation (e.g. relabeling an empty "re-trigger CI" commit), NOT
-    # workspace corruption. Must be checked before git_state_corrupt?, which
-    # matches every GitRunner::GitError.
-    # Only git's own output (the diagnostic), never agent/tool log text.
-    diagnostic_text.match?(/would make it empty|nothing to commit|no changes added to commit/i)
+    git_error_diagnostic? && FailureProblems::Git.empty_commit_output?(diagnostic.error_message)
+  end
+
+  def git_error_diagnostic?
+    diagnostic&.error_class.to_s.match?(/GitRunner::GitError/)
   end
 
   # Remote transport failures can happen during any operation that contacts
@@ -639,31 +641,20 @@ class RunFailureClassifier
 
   def git_state_corrupt?
     run.agent_outcome == "git_state_corrupt" ||
-    diagnostic&.error_class.to_s.match?(/GitRunner::GitError|AgentBrokeGitState/) ||
-      diagnostic_text.match?(/git state corrupt|merge conflict|conflict markers|orphan|detached head|no common ancestor|not a git repository|unmerged files|refusing to fetch|merge-base|bad revision|unrelated histories/i)
+      diagnostic&.error_class.to_s.match?(/GitRunner::GitError|AgentBrokeGitState/)
   end
 
   def max_turns?
     run.agent_outcome == "error_max_turns" || text_match?(/max turns|turn limit/i)
   end
 
+  # Provider configuration failures declare provider_auth_or_config at the
+  # raise site (AgentProviders::ConfigurationError) and git auth refusals
+  # declare git_auth_denied via FailureProblems::Git. The legacy fallback reads
+  # only Syrus's own recorded exception, never agent or tool log text.
   def auth_or_config?
-    # NOTE: match specific configuration/token phrasings, not bare `config` or
-    # `token` substrings. `config` matched the `--mcp-config` flag echoed in
-    # an unrelated command line (e.g. the Errno::E2BIG argv-too-long
-    # failure); `token` matched the `x-access-token` identifier that always
-    # appears in a logged authenticated git push URL (the redaction scrubs
-    # the credential value, not that identifier), which mislabeled an
-    # ordinary rejected push (branch_diverged) as a provider auth/config
-    # failure. Likewise `auth` is never enough on its own: a bare `auth`
-    # matched `webauthn` in a dependency-install log, and even the whole word
-    # `OAuth` appears in grader output as a test name. Only an auth *failure*
-    # phrasing counts ("Authentication failed", "auth error", ...).
-    # New failures declare provider_auth_or_config (AgentProviders::ConfigurationError)
-    # or git_auth_denied at the raise site. This legacy fallback reads only
-    # Syrus's own recorded exception, never agent or tool log text.
     diagnostic&.error_class.to_s.match?(/AgentProviders::ConfigurationError/) ||
-      diagnostic_text.match?(/\b(?:o?auth(?:entication|orization)?)[\s_-]*(?:failed|failure|error|required|denied|rejected|invalid|expired)|token.{0,20}(?:invalid|expired|revoked|missing|not[\s_-]*found)|(?:invalid|expired|revoked|missing|no)[\s_-]*(?:access[\s_-]*)?token|api key|unauthorized|forbidden|permission denied|not configured|misconfigur|invalid configuration|missing.+credential|invalid.+credential|mcp.+(?:failed|error).+initialize|connection closed: initialize/i)
+      (git_error_diagnostic? && FailureProblems::Git.auth_denied_output?(diagnostic.error_message))
   end
 
   def argument_list_too_long?
@@ -773,7 +764,7 @@ class RunFailureClassifier
       diagnostic&.error_backtrace,
       diagnostic&.repo_snapshot&.dig("run_outcome"),
       diagnostic&.repo_snapshot&.dig("workflow_failure_reason"),
-      non_agent_logs.map(&:chunk)
+      system_logs.map(&:chunk)
     ].flatten.compact.join("\n")
   end
 
@@ -787,17 +778,16 @@ class RunFailureClassifier
       diagnostic&.error_class,
       diagnostic&.error_message,
       diagnostic&.error_backtrace,
-      non_agent_logs.map(&:chunk)
+      system_logs.map(&:chunk)
     ].flatten.compact.join("\n")
   end
 
-  # Log kinds whose content the agent (or a tool it ran) wrote. Free text in
-  # them can say anything -- "resolved the merge conflict", a `git status`
-  # "nothing to commit", a curl "403 Forbidden" -- so it never decides an outcome.
-  AGENT_AUTHORED_LOG_KINDS = %w[assistant_text tool_result tool_use thinking result].freeze
-
-  def non_agent_logs
-    recent_logs.reject { |log| AGENT_AUTHORED_LOG_KINDS.include?(log.kind.to_s) }
+  # Only Syrus's own `system` log lines are classifier input. Every other kind
+  # carries text the agent or a tool wrote ("resolved the merge conflict", a
+  # `git status` "nothing to commit", a curl "403 Forbidden"), so an allowlist
+  # keeps legacy, plugin-provided and future kinds out by default.
+  def system_logs
+    recent_logs.select { |log| log.kind.to_s == "system" }
   end
 
   def provider_terminal_log_text
@@ -863,7 +853,7 @@ class RunFailureClassifier
       run.agent_outcome,
       diagnostic&.error_class,
       diagnostic&.error_message,
-      non_agent_logs.reject { |log| log.kind.to_s == "system" }.map(&:chunk)
+      []
     ].flatten.compact.join("\n")
       .gsub(WRAPPED_BACKTRACE_FRAME, "")
       .lines.grep_v(BACKTRACE_FRAME).join
