@@ -1,5 +1,13 @@
 module Steps
   module AutoMergeControl
+    extend Base::RecoveryDeclarations
+    recovery_family
+
+    # Landing keeps the Job's approval and waits for the PR head/base to change
+    # (LandingFailureCode::REBASE_CAP_REACHED); nothing retries automatically.
+    recovers :rebase_cap_reached, with: :escalate, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+
     MERGE_BASE_MOVED_MESSAGE = "base branch moved after landing validation".freeze
     RETRYABLE_MERGE_RACE_ERROR = /
       (?:base\s+branch|head\s+branch|pull\s+request\s+head).*?(?:modified|changing)|
@@ -212,7 +220,7 @@ module Steps
 
       if rebase_attempt_cap_reached?(gate.pr)
         log("auto_merge: needs_rebase but #{PollRebaseJob::REBASE_ATTEMPT_CAP} consecutive rebase attempts have failed; failing landing", kind: "system")
-        raise Base::StepFailed, "auto_merge: #{gate.reason} and rebase cap reached"
+        fail_with!(:rebase_cap_reached, "auto_merge: #{gate.reason} and rebase cap reached")
       end
 
       log("auto_merge: deferred - #{defer_reason}; dispatching rebase workflow inline", kind: "system")
