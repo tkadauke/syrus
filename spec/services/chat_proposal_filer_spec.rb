@@ -481,11 +481,14 @@ RSpec.describe ChatProposalFiler do
       depends_on(left, root)
       depends_on(right, root)
 
-      result = described_class.new(user: user, repository: repository).file!([ left, right ])
+      result = nil
+      expect {
+        expect {
+          result = described_class.new(user: user, repository: repository).file!([ left, right ])
+        }.to change(JobDependency, :count).by(2)
+      }.to change(Job, :count).by(3)
 
       expect(result.jobs.map(&:issue_title)).to eq([ "Root", "Left", "Right" ])
-      expect(Job.count).to eq(3)
-      expect(JobDependency.count).to eq(2)
       expect(left.reload.job.dependencies.first.depends_on_job).to eq(root.reload.job)
       expect(right.reload.job.dependencies.first.depends_on_job).to eq(root.job)
     end

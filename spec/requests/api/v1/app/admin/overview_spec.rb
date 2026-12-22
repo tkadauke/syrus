@@ -50,6 +50,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
 
   it "returns the admin overview rollup for admin users" do
     admin = Factories.user(admin: true)
+    prior_active_run_count = Run.active.count
     job = Factories.job(user: admin)
     run = job.initial_run
     run.update_columns(state: "running", started_at: 10.minutes.ago, last_heartbeat_at: 10.minutes.ago)
@@ -74,7 +75,7 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
       "workers",
       "recurring"
     )
-    expect(body["active_runs"]["total"]).to eq(1)
+    expect(body["active_runs"]["total"]).to eq(prior_active_run_count + 1)
     expect(body["time_zones"]).to include(
       "rails_zone" => Rails.application.config.time_zone,
       "server_zone" => Rails.application.config.x.server_time_zone.name,
@@ -256,6 +257,13 @@ RSpec.describe "API: /api/v1/app/admin/overview", type: :request do
 
   it "returns resource admission diagnostics only when requested for the subpage" do
     admin = Factories.user(admin: true)
+    resource_admission = {
+      windows: { recent_hours: 24, delayed_hours: 6 },
+      active_consumers: [],
+      recent_top_consumers: []
+    }
+    allow(Admin::ResourceAdmissionDiagnosticsPayload).to receive(:new)
+      .and_return(instance_double(Admin::ResourceAdmissionDiagnosticsPayload, as_json: resource_admission))
     allow(Admin::StuckItemsCache).to receive(:read).and_return(cached_stuck_snapshot([]))
     sign_in_as(admin)
 
