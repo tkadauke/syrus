@@ -8,8 +8,11 @@
 #   :non_fast_forward - the remote tip moved; fetching and rebasing can recover
 #   :rejected         - the remote declined the update (protection, hook,
 #                       existing ref); retrying the same push cannot help
-#   :transport        - no ref was evaluated (network, auth, server failure);
-#                       callers may retry within their own bounds
+#   :transport        - a ref failed server-side, or no ref was evaluated and
+#                       the core transport classifier (GitTransportErrors)
+#                       recognises a network/server failure; callers may retry
+#   :failed           - no ref was evaluated and the failure is not transport
+#                       (authentication, permissions, missing repository)
 #   :not_a_push       - the failed command was not a push
 class GitPushResult
   RefStatus = Data.define(:flag, :ref, :summary, :reason) do
@@ -45,7 +48,7 @@ class GitPushResult
     refs = parse(error.output)
     rejected = refs.select(&:rejected?)
     kind =
-      if refs.empty? then :transport
+      if refs.empty? then GitTransportErrors.transient?(error.output) ? :transport : :failed
       elsif rejected.any? { |ref| ref.summary == "[remote failure]" } then :transport
       elsif rejected.any? && rejected.all? { |ref| ref.summary == "[rejected]" && NON_FAST_FORWARD_REASONS.include?(ref.reason) }
         :non_fast_forward
