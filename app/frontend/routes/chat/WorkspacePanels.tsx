@@ -37,6 +37,7 @@ import {
   type ChatPreviewPanelVersion,
   type ChatPreviewPanelVisibility,
   type ChatWhiteboardScene,
+  type PreviewExecutionMode,
   type PreviewPanelPayload,
   type WhiteboardSnapshot
 } from "../../api/chats"
@@ -320,10 +321,16 @@ function GlobeIcon({ className = "" }: { className?: string }) {
   )
 }
 
-function previewVersionUrl(panel: PreviewPanelPayload, versionId: number | null, accessToken: string | null) {
-  if (!versionId && !accessToken) return panel.url
+function previewVersionUrl(
+  panel: PreviewPanelPayload,
+  versionId: number | null,
+  accessToken: string | null,
+  mode: PreviewExecutionMode = "interactive"
+) {
+  if (!versionId && !accessToken && mode === "interactive") return panel.url
 
   const url = new URL(panel.url)
+  if (mode !== "interactive") url.searchParams.set("mode", mode)
   if (versionId) url.searchParams.set("v", String(versionId))
   if (accessToken) url.searchParams.set("token", accessToken)
   return url.toString()
@@ -649,7 +656,9 @@ export function PreviewPanelFrame({
   const token = isPrivate ? (accessToken.data?.token ?? null) : null
   const canRenderPreview = !htmlViewer || !isPrivate || !!token
 
-  const versionedUrl = previewVersionUrl(panel, selectedVersionId, token)
+  const [executionMode, setExecutionMode] = useState<PreviewExecutionMode>(panel.execution_mode ?? "interactive")
+  const iframeSandbox = panel.execution_modes?.[executionMode] ?? (executionMode === "static" ? "" : "allow-scripts")
+  const versionedUrl = previewVersionUrl(panel, selectedVersionId, token, executionMode)
   const exportUrl = previewExportUrl(panel, selectedVersionId)
   const openUrl = htmlViewer ? versionedUrl : rawEntryUrl
 
@@ -664,6 +673,7 @@ export function PreviewPanelFrame({
           panel={panel}
           queryKey={queryKey}
         />
+        {htmlViewer ? <PreviewModeControl mode={executionMode} onChange={setExecutionMode} /> : null}
         <div className="ml-auto flex items-center gap-1">
           <a
             aria-label={t("preview_export_aria", { title: panel.title })}
@@ -701,7 +711,7 @@ export function PreviewPanelFrame({
           <iframe
             className="h-full w-full min-h-0 flex-1 border-0"
             referrerPolicy="no-referrer"
-            sandbox="allow-scripts"
+            sandbox={iframeSandbox}
             src={versionedUrl}
             title={panel.title}
           />
@@ -720,6 +730,25 @@ export function PreviewPanelFrame({
         <PanelMessage>{t("preview_access_pending")}</PanelMessage>
       )}
     </div>
+  )
+}
+
+// Trusted control, rendered by the app outside the framed document: the
+// previewed page can neither see nor click it, so it cannot escalate its own
+// execution mode. Switching reloads the frame with the matching server policy.
+function PreviewModeControl({ mode, onChange }: { mode: PreviewExecutionMode; onChange: (mode: PreviewExecutionMode) => void }) {
+  const { t } = useT("chat")
+  const next: PreviewExecutionMode = mode === "interactive" ? "static" : "interactive"
+  return (
+    <button
+      aria-label={t("preview_mode_label")}
+      className="rounded border border-gray-200 px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+      onClick={() => onChange(next)}
+      title={t(mode === "interactive" ? "preview_mode_hint_interactive" : "preview_mode_hint_static")}
+      type="button"
+    >
+      {t(mode === "interactive" ? "preview_mode_interactive" : "preview_mode_static")}
+    </button>
   )
 }
 

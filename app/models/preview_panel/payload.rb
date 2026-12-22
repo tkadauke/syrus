@@ -32,6 +32,8 @@ class PreviewPanel
         entry_path: current&.entry_file || DEFAULT_ENTRY_FILENAME,
         entry_content_type: current&.entry_content_type || EntryMetadata.content_type(DEFAULT_ENTRY_FILENAME),
         entry_viewer_kind: current&.entry_viewer_kind || "html",
+        execution_mode: PreviewSession::Policy::DEFAULT_MODE,
+        execution_modes: PreviewSession::Policy::MODES.index_with { |mode| PreviewSession::Policy.for(mode).iframe_sandbox },
         updated_at: @panel.updated_at&.iso8601,
         versions: serialized_versions(current)
       }

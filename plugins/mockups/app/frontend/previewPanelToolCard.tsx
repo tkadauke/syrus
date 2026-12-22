@@ -69,7 +69,7 @@ function PreviewIframe({ title, url, thumbnail = false }: { title: string; url: 
         thumbnail ? "pointer-events-none h-[400%] w-[400%] origin-top-left scale-25 border-0 bg-white" : "h-[min(70dvh,44rem)] w-full border-0 bg-white"
       }
       loading="lazy"
-      sandbox="allow-forms allow-modals allow-scripts"
+      sandbox="allow-scripts"
       src={url}
       title={thumbnail ? t("tool_thumbnail_title", { title }) : t("tool_preview_title", { title })}
     />
