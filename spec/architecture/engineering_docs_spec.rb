@@ -37,7 +37,7 @@ RSpec.describe "engineering documentation hierarchy" do
   end
 
   it "routes every category from the top-level index" do
-    index = engineering_root.join("README.md").read
+    index = engineering_root.join("README.md").read(encoding: "UTF-8")
 
     sections.each do |section|
       expect(index).to include("(#{section}/README.md)")
@@ -45,7 +45,7 @@ RSpec.describe "engineering documentation hierarchy" do
   end
 
   it "routes every focused convention guide from the conventions index" do
-    index = engineering_root.join("conventions/README.md").read
+    index = engineering_root.join("conventions/README.md").read(encoding: "UTF-8")
 
     convention_guides.each do |guide|
       expect(index).to include("(#{guide}.md)")
@@ -54,7 +54,7 @@ RSpec.describe "engineering documentation hierarchy" do
 
   it "routes every focused architecture, operations, map, and pitfall guide" do
     focused_guides.each do |section, guides|
-      index = engineering_root.join(section.to_s, "README.md").read
+      index = engineering_root.join(section.to_s, "README.md").read(encoding: "UTF-8")
 
       guides.each do |guide|
         expect(engineering_root.join(section.to_s, "#{guide}.md")).to exist
@@ -64,7 +64,7 @@ RSpec.describe "engineering documentation hierarchy" do
   end
 
   it "keeps ARCHITECTURE.md as the system overview and focused-doc router" do
-    overview = root.join("ARCHITECTURE.md").read
+    overview = root.join("ARCHITECTURE.md").read(encoding: "UTF-8")
 
     expect(overview).to include("canonical system-wide overview")
     expect(overview).to include("Capability families group related extension points")
@@ -92,7 +92,7 @@ RSpec.describe "engineering documentation hierarchy" do
       [root.join("ARCHITECTURE.md"), root.join("SECURITY.md")]
 
     failures = documents.flat_map do |document|
-      markdown_links(document.read).filter_map do |target|
+      markdown_links(document.read(encoding: "UTF-8")).filter_map do |target|
         next if target.match?(%r{\A[a-z][a-z0-9+.-]*:}i)
 
         path, fragment = target.split("#", 2)
@@ -100,7 +100,7 @@ RSpec.describe "engineering documentation hierarchy" do
         if !destination.exist?
           "#{document.relative_path_from(root)} -> #{target} (missing target)"
         elsif fragment && destination.extname == ".md" &&
-            !markdown_anchors(destination.read).include?(fragment)
+            !markdown_anchors(destination.read(encoding: "UTF-8")).include?(fragment)
           "#{document.relative_path_from(root)} -> #{target} (missing anchor)"
         end
       end
@@ -122,7 +122,7 @@ RSpec.describe "engineering documentation hierarchy" do
     }
 
     topics.each do |relative_path, expected_topics|
-      content = engineering_root.join(relative_path).read
+      content = engineering_root.join(relative_path).read(encoding: "UTF-8")
       expected_topics.each { |topic| expect(content).to include(topic) }
     end
   end
@@ -136,14 +136,14 @@ RSpec.describe "engineering documentation hierarchy" do
     }
 
     inventories.each do |relative_path, (minimum_lines, *headings)|
-      content = engineering_root.join(relative_path).read
+      content = engineering_root.join(relative_path).read(encoding: "UTF-8")
       expect(content.lines.length).to be >= minimum_lines
       headings.each { |heading| expect(content).to include(heading) }
     end
   end
 
   it "keeps the legacy conventions reference as a concise compatibility pointer" do
-    legacy = root.join(".claude/reference/conventions.md").read
+    legacy = root.join(".claude/reference/conventions.md").read(encoding: "UTF-8")
 
     expect(legacy).to include("../../docs/engineering/conventions/README.md")
     expect(legacy.lines.length).to be <= 12
@@ -157,25 +157,25 @@ RSpec.describe "engineering documentation hierarchy" do
     }
 
     pointers.each do |filename, target|
-      legacy = root.join(".claude/reference", filename).read
+      legacy = root.join(".claude/reference", filename).read(encoding: "UTF-8")
       expect(legacy).to include(target)
       expect(legacy.lines.length).to be <= 12
     end
   end
 
   it "labels known historical sources and adapter-specific schema authority" do
-    expect(root.join("docs/job-state-audit.md").read).to include("Historical snapshot")
-    expect(root.join("docs/plans/complete/landing-merge-train.md").read)
+    expect(root.join("docs/job-state-audit.md").read(encoding: "UTF-8")).to include("Historical snapshot")
+    expect(root.join("docs/plans/complete/landing-merge-train.md").read(encoding: "UTF-8"))
       .to include("feature toggle described by this historical\nplan was removed")
-    expect(root.join("db/schema.rb").read)
+    expect(root.join("db/schema.rb").read(encoding: "UTF-8"))
       .to include("MySQL schema authority is the migration history")
   end
 
   it "keeps repaired contracts aligned with their current authority" do
-    runtime = engineering_root.join("architecture/runtime-reference.md").read
-    workspace = engineering_root.join("architecture/workspace-lifecycle.md").read
-    queues = engineering_root.join("conventions/background-jobs-and-queues.md").read
-    migrations = engineering_root.join("conventions/database-and-migrations.md").read
+    runtime = engineering_root.join("architecture/runtime-reference.md").read(encoding: "UTF-8")
+    workspace = engineering_root.join("architecture/workspace-lifecycle.md").read(encoding: "UTF-8")
+    queues = engineering_root.join("conventions/background-jobs-and-queues.md").read(encoding: "UTF-8")
+    migrations = engineering_root.join("conventions/database-and-migrations.md").read(encoding: "UTF-8")
 
     expect(runtime).not_to include("AppSetting.merge_train_enabled")
     expect(workspace).to include("OS-only placement requirement")
@@ -184,7 +184,7 @@ RSpec.describe "engineering documentation hierarchy" do
     expect(workspace).not_to include("Supported capability dimensions are `os`, `arch`")
     expect(queues).to include("deliberate inheritance from `ApplicationJob`")
     expect(migrations).to include("Historical migrations can contain `add_foreign_key`")
-    expect(root.join("CLAUDE.md").read).to include("separate capability\ncontract")
+    expect(root.join("CLAUDE.md").read(encoding: "UTF-8")).to include("separate capability\ncontract")
   end
 
   def markdown_links(markdown)
