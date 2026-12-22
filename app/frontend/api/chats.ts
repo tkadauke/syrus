@@ -982,6 +982,7 @@ export type ChatPreviewPanelVersion = {
   entry_viewer_kind: ChatPreviewPanelViewerKind
 }
 
+export type PreviewExecutionMode = "static" | "interactive"
 export type ChatPreviewPanelVisibility = "private" | "public"
 export type ChatPreviewPanelViewerKind = "html" | "markdown" | "pdf" | "image" | "unsupported"
 
@@ -999,6 +1000,11 @@ export type PreviewPanelPayload = {
   entry_path: string
   entry_content_type: string
   entry_viewer_kind: ChatPreviewPanelViewerKind
+  // Server-owned execution policy: the default mode and, per mode, the iframe
+  // `sandbox` attribute the frame must use. Optional so older cached payloads
+  // fall back to the strictest interactive sandbox.
+  execution_mode?: PreviewExecutionMode
+  execution_modes?: Record<PreviewExecutionMode, string>
   versions: ChatPreviewPanelVersion[]
 }
 

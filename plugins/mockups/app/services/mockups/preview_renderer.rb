@@ -197,7 +197,7 @@ module Mockups
       end
 
       def csp
-        "PreviewProxyMiddleware::PREVIEW_CSP".safe_constantize.to_s
+        "PreviewSession::Policy".safe_constantize&.for("interactive")&.content_security_policy.to_s
       end
     end
   end
