@@ -562,7 +562,10 @@ success. Runs that claim no paths and runs that make no changes are unaffected.
 
 When enabled, the plugin adds a Coworkers page and a badge counting pending
 approvals across the signed-in owner's coworkers. Syrus is
-pinned first as the built-in engineer; custom coworkers show their configured
+pinned first as the built-in engineer. Its card is informational: it has no
+detail page or configurable profile, and offers a **Start a chat** action that
+opens a new chat. Visiting `/coworkers/syrus` redirects to the Coworkers index.
+Custom coworkers link to their detail pages and show their configured
 color and avatar. The creation form collects the workspace remote, appearance,
 model, grants, and optional About text. Uploaded avatars are size-limited and
 resized before Active Storage saves them. Coworker chats are grouped separately
