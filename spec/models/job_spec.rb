@@ -92,6 +92,19 @@ RSpec.describe Job, :ci_only do
     end
   end
 
+  describe "slug insert race detection" do
+    it "does not call it the slug race when no Job holds the slug, whatever the violation message says" do
+      expect(Job.new(slug: "no-such-slug-held").send(:slug_taken_by_another_job?)).to be(false)
+    end
+
+    it "treats a lost insert as the slug race when another Job holds the slug" do
+      job = Factories.job_record(issue_title: "Slug race holder", issue_number: 612)
+      fresh = Job.new(slug: job[:slug])
+
+      expect(fresh.send(:slug_taken_by_another_job?)).to be(true)
+    end
+  end
+
   describe "#discussion_chat" do
     it "returns nil when no chat has been attached" do
       job = Factories.job_record

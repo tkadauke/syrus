@@ -1448,7 +1448,9 @@ class RunJob < ApplicationJob
       @run.fail!
       @run.save!
     rescue ActiveRecord::RecordNotUnique => e
-      raise unless e.message.include?("run_diagnostics") && (attempts += 1) == 1
+      # The adapter does not name the violated index, so ask the data: the
+      # duplicate diagnostic is the race when this Run's diagnostic exists.
+      raise unless RunDiagnostic.exists?(run_id: @run.id) && (attempts += 1) == 1
 
       log("duplicate RunDiagnostic while failing Run ##{@run.id}; retrying: #{e.message}")
       @run.association(:run_diagnostic).reset

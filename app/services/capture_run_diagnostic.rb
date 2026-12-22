@@ -95,13 +95,20 @@ class CaptureRunDiagnostic
     else
       FailureProblems.for_exception(@exception)
     end
-    return if problem.nil?
-
-    diagnostic.problem_code = problem.code
-    diagnostic.problem_evidence = problem.evidence.presence
+    diagnostic.problem_code = problem.code if problem
+    diagnostic.problem_evidence = problem_evidence_with_vendor_error(problem)
   rescue StandardError => e
     # Never let describing a failure become a second failure.
     Rails.logger.warn("[CaptureRunDiagnostic] problem capture failed for Run ##{@run&.id}: #{e.class}: #{e.message}")
+  end
+
+  # The vendor error number is what later tells a lost database connection
+  # from other failures; the message alone is not read for that.
+  def problem_evidence_with_vendor_error(problem)
+    evidence = (problem&.evidence || {}).to_h
+    number = DatabaseConnectionLoss.error_number_for(@exception)
+    evidence = evidence.merge(DatabaseConnectionLoss::ERROR_NUMBER_EVIDENCE_KEY => number) if number
+    evidence.presence
   end
 
   def format_backtrace

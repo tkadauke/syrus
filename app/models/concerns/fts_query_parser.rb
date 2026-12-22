@@ -31,7 +31,9 @@ module FtsQueryParser
         end
       end
 
-      tokens.join(" ")
+      # No tokens (blank input, a lone quote) must still be a valid FTS5
+      # expression: an empty phrase matches nothing instead of raising.
+      tokens.empty? ? quote_fts_phrase("") : tokens.join(" ")
     end
 
     # FTS5's enhanced query syntax gives special meaning to punctuation like

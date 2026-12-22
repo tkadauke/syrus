@@ -163,6 +163,11 @@ RSpec.describe GlobalSearch::JobIndex do
     expect(described_class.send(:parse_fts_query, 'foo "bar baz" JOB-123')).to eq('foo "bar baz" "JOB-123"')
   end
 
+  it "parses input with no searchable tokens into an empty phrase, which is valid FTS5 and matches nothing" do
+    expect(described_class.send(:parse_fts_query, '"')).to eq('""')
+    expect(described_class.send(:parse_fts_query, "   ")).to eq('""')
+  end
+
   def prepare_search_tables
     SearchRecord.connection.execute("DROP TABLE IF EXISTS job_fts")
     SearchRecord.connection.execute(<<~SQL)
