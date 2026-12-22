@@ -1037,15 +1037,14 @@ describe("Job and Epic maintenance tool cards", () => {
     expect(within(screen.getByRole("dialog", { name: "Updated Job description" })).getByText("Updated implementation")).toBeInTheDocument()
   })
 
-  it("shows the closed Job state and attempted fields when an update fails", () => {
+  it("shows the attempted fields, without inferring a Job state from the error text, when an update fails", () => {
     const ctx = toolCardContextForExample("update_job", updateJobExamples[1])
 
     expect(updateJobCard.collapsedSummary?.(ctx)).toBe("Update Job failed · JOB-70")
     render(<>{updateJobCard.renderExpanded(ctx)}</>)
 
     expect(document.body).toHaveTextContent("JOB-70 is closed and cannot be updated.")
-    expect(screen.getByText("Job state")).toBeInTheDocument()
-    expect(screen.getByText("closed")).toBeInTheDocument()
+    expect(screen.queryByText("Job state")).not.toBeInTheDocument()
     expect(screen.getAllByText("Attempted title")).toHaveLength(2)
     expect(screen.getByText("Attempted description")).toBeInTheDocument()
     expect(screen.getByText("attempted")).toBeInTheDocument()

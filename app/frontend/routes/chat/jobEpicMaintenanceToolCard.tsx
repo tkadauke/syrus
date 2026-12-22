@@ -492,9 +492,7 @@ export function parseJobEpicMaintenanceResult(context: ToolCardContext): Mainten
     ? firstValue(result.pr_number, liveOutcome.pr_number, afterSnapshot.pr_number, beforeSnapshot.pr_number, prUrl?.match(/\/pull\/(\d+)/)?.[1])
     : null
   const workflowId = definition.showsLiveExecution ? firstValue(result.workflow_id, liveOutcome.workflow_id, snapshotWorkflowId(afterSnapshot)) : null
-  const updateErrorState = definition.showsUpdate && context.resultError && message?.includes("closed and cannot be updated") ? "closed" : null
   const subjectState =
-    updateErrorState ||
     (definition.confirmedSubjectState
       ? firstValue(
           liveOutcome.state,
