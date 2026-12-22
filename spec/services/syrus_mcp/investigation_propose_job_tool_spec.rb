@@ -178,12 +178,18 @@ RSpec.describe Mcp::Tools::InvestigationProposeJobTool do
         expect(proposed.reload.dependencies_satisfied_for_execution?).to be(true)
       end
 
-      it "rejects unknown, self-referential and invalid targets without leaving a Job" do
+      it "allows a follow-up to depend on the Job that proposes it" do
+        response = propose(depends_on_job_ids: [ implement_job.id ])
+
+        expect(response).not_to be_error
+        expect(Job.find(payload(response).fetch("id")).dependencies.sole.depends_on_job).to eq(implement_job)
+      end
+
+      it "rejects unknown, inaccessible and invalid targets without leaving a Job" do
         other_user_job = Factories.job(user: Factories.user, repository: Factories.repository(user: Factories.user))
         [
           { depends_on_job_ids: [ 0 ] },
           { depends_on_job_ids: [ other_user_job.id ] },
-          { depends_on_job_ids: [ implement_job.id ] },
           { dependency_requirements: [ { job_id: prerequisite.id, satisfaction_mode: "bogus" } ] },
           { dependency_requirements: [ { job_id: prerequisite.id, satisfaction_mode: "deployment_stage" } ] }
         ].each do |input|
