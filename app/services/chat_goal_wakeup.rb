@@ -173,6 +173,7 @@ class ChatGoalWakeup
     "Goal continuation started."
   end
 
+  # Stored source kinds carry SOURCE_KIND_PREFIX ("goal_" + Epic#publish_goal_boundary_event kind).
   BLOCKED_SOURCE_KINDS = %w[goal_epic_blocked].freeze
   BLOCKED_WORK_STATES = %w[archived].freeze
   BLOCKED_CLOSURE_CATEGORIES = %w[gave_up cancelled].freeze
