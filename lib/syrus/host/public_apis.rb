@@ -893,7 +893,7 @@ module Syrus
         MergeTrainDispatcher: [ "Exposes the RETRY_COOLDOWN used for landing retries.", %w[RETRY_COOLDOWN] ],
         MergeTrainMember: [ "Queries merge-train members.", %w[where] ],
         LandedCommit: [ "Queries landed-commit records.", %w[where] ],
-        LandingFailureHandler: [ "Classifies landing failures.", %w[stale_merge_train_base?] ],
+        LandingFailureHandler: [ "Answers whether a stored landing failure code means the merge train must be rebuilt (takes the code, not reason text).", %w[stale_merge_train_base?] ],
         RepairIneligible: [ "Raised when a repair is not eligible for the target.", %w[new message] ],
         SpawnedProcess: [ "Queries tracked spawned processes (live_agent, running scopes).", %w[live_agent running where] ],
         JobDefinitionUpdater: [ "Updates a job's definition; Immutable is the error raised for locked definitions.", %w[new Immutable] ],

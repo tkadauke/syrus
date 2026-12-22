@@ -96,7 +96,7 @@ RSpec.describe Workflows::ExternalPrMerge do
       allow(WorkflowWorkspace).to receive(:cleanup_for)
 
       expect(LandingFailureHandler).to receive(:call).with(
-        job: job, reason: "operator stopped landing", run: nil
+        job: job, reason: "operator stopped landing", code: LandingFailureCode::ATTRIBUTABLE_FAILURE
       )
 
       described_class.after_cancel(workflow)

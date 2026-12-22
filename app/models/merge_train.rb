@@ -49,8 +49,7 @@ class MergeTrain < ApplicationRecord
   end
 
   def failure_kind
-    LandingFailureCode.resolve(failure_code) ||
-      LandingFailureCode.legacy_from_reason(failure_reason)
+    LandingFailureCode.resolve(failure_code)
   end
 
   private

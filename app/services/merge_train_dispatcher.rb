@@ -222,12 +222,7 @@ class MergeTrainDispatcher
   end
 
   def skip_cooldown_failure?(train)
-    if train.failure_code.present?
-      return LandingFailureCode.resolve(train.failure_code)&.skip_merge_train_cooldown? || false
-    end
-
-    # Compatibility for MergeTrain rows written before failure_code existed.
-    LandingFailureCode.legacy_from_reason(train.failure_reason)&.skip_merge_train_cooldown? || false
+    LandingFailureCode.resolve(train.failure_code)&.skip_merge_train_cooldown? || false
   end
 
   def fix_replay_artifacts_for(members)
