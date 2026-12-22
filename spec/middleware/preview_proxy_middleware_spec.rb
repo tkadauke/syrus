@@ -784,6 +784,16 @@ RSpec.describe PreviewProxyMiddleware do
       expect(status).to eq(401)
     end
 
+    it "rejects a private panel request once the token's fixed expiry has passed" do
+      panel = create_panel(visibility: "private")
+      token = PreviewPanel::AccessToken.issue(panel)
+      allow(PreviewPanel::AccessToken).to receive(:expires_at_for).and_return(1.minute.ago)
+
+      status, = middleware.call(env_for(host: "preview-panel-#{panel.id}.lvh.me", query: "token=#{token}"))
+
+      expect(status).to eq(401)
+    end
+
     it "serves a private panel with a valid query token and sets a follow-up access cookie" do
       panel = create_panel(visibility: "private")
       token = PreviewPanel::AccessToken.issue(panel)
@@ -793,7 +803,7 @@ RSpec.describe PreviewProxyMiddleware do
       expect(status).to eq(200)
       expect(body.join).to eq("<h1>hi</h1>")
       set_cookie = Array(headers["set-cookie"] || headers["Set-Cookie"]).join("; ")
-      expect(set_cookie).to include("_syrus_preview_panel_access=#{token}")
+      expect(set_cookie).to include("_syrus_preview_panel_access=#{Rack::Utils.escape(token)}")
       expect(set_cookie).to include("httponly")
       expect(set_cookie).to include("samesite=none")
     end

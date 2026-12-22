@@ -4,16 +4,17 @@ class PreviewSession
   module ForPanel
     module_function
 
-    def build(panel, version:, mode: nil, request: nil)
+    def build(panel, version:, mode: nil, request: nil, expires_at: nil)
       new_session(
         panel: panel,
         version: version,
         mode: Policy.normalize_mode(mode),
+        expires_at: expires_at,
         origin: request ? "#{request.scheme}://#{request.host_with_port}" : panel.preview_url(ENV.fetch("SYRUS_PREVIEW_BASE_DOMAIN", "lvh.me"))
       )
     end
 
-    def new_session(panel:, version:, mode:, origin:)
+    def new_session(panel:, version:, mode:, origin:, expires_at: nil)
       PreviewSession.new(
         source: ContentSource::AttachmentBundle.new(version),
         entry_file: version.entry_file,
@@ -22,7 +23,7 @@ class PreviewSession
         owner: panel.chat_session,
         execution_mode: mode,
         origin: origin,
-        expires_at: panel.public? ? nil : PreviewPanel::AccessToken::TTL.from_now
+        expires_at: panel.public? ? nil : (expires_at || PreviewPanel::AccessToken::TTL.from_now)
       )
     end
   end
