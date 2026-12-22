@@ -9,6 +9,25 @@ Panels are private by default, which means they are visible to people who can
 open the chat. An operator may explicitly make a panel public and copy its URL.
 Public panels are visible to anyone with that URL.
 
+## Execution modes
+
+HTML previews always run on their own isolated origin, never on the Syrus
+application origin, and never receive Syrus credentials. Each preview runs in
+one of two modes, chosen from a control in the panel toolbar that sits outside
+the previewed page:
+
+- **Interactive** (the default for mockups): JavaScript runs. Network
+  connections, form submission, top-level navigation, popups, downloads, nested
+  frames, and device APIs (camera, microphone, location, clipboard, and similar)
+  are denied. Scripts and styles may still be loaded from a CDN.
+- **Static**: scripts and every other active capability are disabled; the page
+  is inert.
+
+Relative assets resolve only from the exact published version being shown.
+Paths that try to leave the version, such as `../` in any encoding, are
+rejected. Switching versions or modes reloads the preview with the matching
+policy.
+
 The bundled `mockups` plugin provides these planning-mode tools:
 
 - `show_preview(panel_id?, title, entry_file: "index.html")` creates an empty

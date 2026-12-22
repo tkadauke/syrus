@@ -1599,6 +1599,21 @@ describe("ChatWorkspacePanel preview panels", () => {
     expect(iframe?.getAttribute("sandbox")).toBe("allow-scripts")
   })
 
+  it("switches to a static, script-less frame from a trusted control outside the iframe", () => {
+    renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
+
+    const toggle = screen.getByRole("button", { name: "Preview mode" })
+    expect(toggle).toHaveTextContent("Interactive")
+    expect(document.querySelector("iframe")?.contains(toggle)).toBe(false)
+
+    fireEvent.click(toggle)
+
+    const iframe = document.querySelector("iframe")
+    expect(iframe?.getAttribute("sandbox")).toBe("")
+    expect(iframe?.getAttribute("src")).toBe("http://preview-panel-7.lvh.me/?mode=static")
+    expect(iframe?.getAttribute("sandbox")).not.toContain("allow-same-origin")
+  })
+
   it("loads version history only when the panel is opened", async () => {
     vi.mocked(fetchPreviewPanelHistory).mockResolvedValue(payloadWithPanel().preview_panels[0])
 

@@ -1,6 +1,9 @@
 require "net/http"
 
 class PreviewProxyMiddleware
+  # Policy for PreviewEnvironment processes only: a real running app needs to
+  # reach its own backend. Preview *panels* get their policy from
+  # PreviewSession::Policy instead.
   PREVIEW_CSP = [
     "default-src 'self' http: https: data: blob:",
     "script-src 'self' 'unsafe-inline' 'unsafe-eval' http: https: data: blob:",
@@ -258,13 +261,17 @@ class PreviewProxyMiddleware
     version = resolve_panel_version(panel, request.params["v"])
     return panel_not_found_response unless version
 
-    attachment = panel.file_for(request.path, version: version)
-    return panel_not_found_response unless attachment
+    session = PreviewSession::ForPanel.build(panel, version: version, mode: request.params["mode"], request: request)
+    file = begin
+      session.resolve(request.path)
+    rescue PreviewSession::Forbidden
+      return panel_forbidden_response
+    end
+    return panel_not_found_response unless file
 
-    content_type = Marcel::MimeType.for(name: attachment.blob.metadata["relative_path"].to_s)
-    headers = { "Content-Type" => content_type, "Content-Security-Policy" => PREVIEW_CSP }
+    headers = session.response_headers(content_type: file.content_type)
     set_panel_access_cookie!(headers, request, access_token) if access_token
-    [200, headers, [attachment.download]]
+    [200, headers, [file.body]]
   end
 
   def retained_preview_panel?(panel)
@@ -312,6 +319,10 @@ class PreviewProxyMiddleware
       </html>
     HTML
     [404, { "Content-Type" => "text/html; charset=utf-8" }, [body]]
+  end
+
+  def panel_forbidden_response
+    [403, { "Content-Type" => "text/plain; charset=utf-8", "X-Content-Type-Options" => "nosniff" }, [ "Forbidden" ]]
   end
 
   def panel_unauthorized_response
