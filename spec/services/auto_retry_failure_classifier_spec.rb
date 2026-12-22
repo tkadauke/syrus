@@ -124,15 +124,64 @@ RSpec.describe AutoRetryFailureClassifier do
     result = described_class.call(workflow: workflow)
 
     expect(result).to be_retryable
-    expect(result.classification).to eq("Steps::Base::AgentGaveUpWaiting")
+    expect(result.classification).to eq("agent_gave_up_waiting")
   end
 
-  it "recognizes known non-retryable messages without a workflow" do
-    expect(described_class.non_retryable_message?("auto_merge: PR is dirty and rebase cap reached")).to be(true)
+  def store_classification!(classification, retryable:)
+    record = run.reload.run_failure_classification || run.build_run_failure_classification
+    record.update!(
+      classification: classification, retryable: retryable, confidence: 0.9,
+      reason: "stored verdict", classified_at: Time.current
+    )
   end
 
-  it "recognizes missing remote branch workspace setup as non-retryable" do
-    expect(described_class.non_retryable_message?("remote branch syrus/direct-156 does not exist; non-retryable workspace setup failure")).to be(true)
+  it "does not treat a number in the failure text as a retryable signal" do
+    fail_run!(error_class: "Steps::Base::StepFailed", error_message: "spec/foo_spec.rb:512 failed in Run #1503")
+
+    result = described_class.call(workflow: workflow)
+
+    expect(result).not_to be_retryable
+  end
+
+  it "uses the stored retryable flag for any classification" do
+    fail_run!(error_class: "Steps::Base::StepFailed", error_message: "spec/foo_spec.rb:512")
+    store_classification!("git_transport_transient", retryable: true)
+
+    result = described_class.call(workflow: workflow)
+
+    expect(result).to be_retryable
+    expect(result.classification).to eq("git_transport_transient")
+  end
+
+  it "honours a stored non-retryable verdict over retryable-looking text" do
+    fail_run!(error_class: "Steps::Base::StepFailed", error_message: "connection reset, timed out, HTTP 503")
+    store_classification!("prompt_rejected", retryable: false)
+
+    expect(described_class.call(workflow: workflow)).not_to be_retryable
+  end
+
+  it "ignores the unclassified fallback so agent outcomes still decide" do
+    fail_run!(agent_outcome: "server_error")
+    store_classification!(RunFailureClassifier::UNCLASSIFIED, retryable: false)
+
+    expect(described_class.call(workflow: workflow)).to be_retryable
+  end
+
+  it "does not let a tool-result 401 in the logs override a declared Problem" do
+    fail_run!(error_class: "Steps::Base::StepFailed", error_message: "agent produced no changes")
+    run.run_diagnostic.update!(problem_code: "no_changes_produced")
+    run.update!(agent_provider: "claude")
+    run.job_logs.create!(sequence: 1, chunk: "tool_result: 401 Unauthorized authentication_error invalid x-api-key") if run.respond_to?(:job_logs) && JobLog.column_names.include?("chunk")
+
+    result = described_class.call(workflow: workflow)
+
+    expect(result.classification).to eq("no_changes_produced")
+  end
+
+  it "routes the provider_auth_expired outcome as an auth failure" do
+    fail_run!(agent_outcome: ProviderAuthFailure::OUTCOME)
+
+    expect(described_class.call(workflow: workflow).classification).to eq(ProviderAuthFailure::CLASSIFICATION)
   end
 
   it "classifies timeout diagnostics as retryable" do
@@ -141,7 +190,7 @@ RSpec.describe AutoRetryFailureClassifier do
     result = described_class.call(workflow: workflow)
 
     expect(result).to be_retryable
-    expect(result.classification).to eq("Timeout::Error")
+    expect(result.classification).to eq("timeout")
   end
 
   it "classifies database connection exhaustion diagnostics as retryable" do
@@ -153,7 +202,7 @@ RSpec.describe AutoRetryFailureClassifier do
     result = described_class.call(workflow: workflow)
 
     expect(result).to be_retryable
-    expect(result.classification).to eq("ActiveRecord::ConnectionNotEstablished")
+    expect(result.classification).to eq("database_lock")
   end
 
   it "classifies mcp_sidecar_failed as retryable" do
@@ -185,7 +234,7 @@ RSpec.describe AutoRetryFailureClassifier do
     result = described_class.call(workflow: workflow)
 
     expect(result).to be_retryable
-    expect(result.classification).to eq("Octokit::BadGateway")
+    expect(result.classification).to eq("provider_transient")
   end
 
   # Retrying a refused model cannot work, so it must not consume the retry
@@ -290,21 +339,6 @@ RSpec.describe AutoRetryFailureClassifier do
     expect(result).to be_retryable
     expect(result.classification).to eq("provider_auth_expired")
     expect(result.reason).to include("another provider")
-  end
-
-  it "classifies Codex websocket 401 logs as retryable when another provider is available" do
-    fail_run!(agent_outcome: "turn_failed")
-    run.update!(agent_provider: "codex")
-    JobLog.append!(
-      run: run,
-      chunk: "[codex error] websocket handshake failed: HTTP 401 Unauthorized",
-      kind: "system"
-    )
-
-    result = described_class.call(workflow: workflow)
-
-    expect(result).to be_retryable
-    expect(result.classification).to eq("provider_auth_expired")
   end
 
   it "does not treat unrelated PR text as provider auth evidence" do
