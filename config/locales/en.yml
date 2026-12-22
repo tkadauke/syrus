@@ -840,7 +840,6 @@ en:
         preview_version_not_found: "Preview panel version not found."
         preview_file_not_found: "Preview panel file not found."
         invalid_visibility: "Invalid visibility. Must be one of: %{visibilities}."
-        public_panel_token_unnecessary: "Public panels don't require an access token."
         empty_chat_bookmark: "Cannot bookmark an empty chat."
         message_not_pinnable: "Cannot pin this message."
         pending_action_inactive: "Pending action is no longer active."
