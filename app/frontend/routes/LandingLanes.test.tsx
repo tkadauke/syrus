@@ -230,6 +230,31 @@ describe("landing lanes", () => {
     expect(rocketProgress.firstElementChild).toHaveClass("bg-brand")
   })
 
+  it("shows the landing queue status details in a tooltip behind a question-mark button instead of a banner", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(["landing_lanes"], payload)
+    const status = {
+      tone: "warning" as const,
+      title: "Landing queue is waiting on JOB-1",
+      summary: "WF-2 is at Aggregate graders.",
+      links: [{ label: "WF-2", path: "/jobs/1" }]
+    }
+
+    render(<LandingLanesStrip fallback={<div>banner fallback</div>} status={status} />, { wrapper: wrapper(client) })
+
+    expect(screen.getByRole("button", { name: "Queue status details" })).toBeInTheDocument()
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Landing queue is waiting on JOB-1")
+    expect(screen.getByRole("tooltip")).toHaveTextContent("WF-2 is at Aggregate graders.")
+    expect(screen.getByRole("link", { name: "WF-2" })).toHaveAttribute("href", "/jobs/1")
+    expect(screen.queryByText("banner fallback")).not.toBeInTheDocument()
+  })
+
+  it("renders the fallback when the feature is disabled", () => {
+    render(<LandingLanesStrip fallback={<div>banner fallback</div>} />, { wrapper: wrapper(undefined, false) })
+
+    expect(screen.getByText("banner fallback")).toBeInTheDocument()
+  })
+
   it("keeps compact lane metadata readable in capped wide and stacked narrow layouts", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(["landing_lanes"], payload)
