@@ -1873,11 +1873,8 @@
   "provider_accounts": {
     "title": "Anbieter-Abonnements",
     "description": "Verwalte die Abonnements für neue Agentenzuweisungen.",
-    "add": "Weiteres Abonnement hinzufügen",
-    "setup": "Abonnement einrichten",
+    "add": "Abonnement hinzufügen",
     "provider": "Anbieter",
-    "label": "Kontobezeichnung",
-    "label_optional": "Optionale Bezeichnung",
     "credential": "Anmeldedaten",
     "connect": "Verbinden",
     "replace": "Neu verbinden / ersetzen",
@@ -1904,7 +1901,13 @@
     "remove_guard": "Deaktivieren ist möglich, aber das Entfernen ist blockiert, solange aktive Arbeit mit diesem Konto fortgesetzt werden kann.",
     "weight": "Routing-Gewicht",
     "threshold": "Erschöpfungsschwelle (%)",
-    "error": "Das Anbieterkonto konnte nicht aktualisiert werden."
+    "error": "Das Anbieterkonto konnte nicht aktualisiert werden.",
+    "add_title": "Abonnement hinzufügen",
+    "replace_title": "Abonnement neu verbinden",
+    "name": "Name des Abonnements",
+    "label_generated": "Aus der Konto-E-Mail generiert",
+    "manage_elsewhere": "Abonnements je Anbieter, auch mehrere pro Anbieter, werden unter Zugangsdaten verwaltet.",
+    "manage_link": "Abonnements verwalten"
   },
   "credential_cards": {
     "connected": "Verbunden",
