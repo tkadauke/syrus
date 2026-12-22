@@ -824,6 +824,7 @@ deploy:
   run: "bin/deploy" # required
   allow_unapproved: false # default false
   min_interval_minutes: 15 # optional, continuous-only
+  timeout_minutes: 15 # optional, default 15
 ```
 
 Once configured, a Job's detail page shows a **Deploy** button next to
@@ -844,6 +845,10 @@ deploy is already running, it doesn't pile up. `min_interval_minutes`
 optionally throttles how often auto-triggered deploys can happen — a burst of
 several merges inside the throttle window still results in exactly one
 deploy of the latest code once the window opens, never a dropped deploy.
+
+`deploy.timeout_minutes` (a positive integer, default 15) sets how long the
+deploy command may run before it is killed and the deploy fails as timed out —
+raise it for slow builds such as an iOS archive.
 
 ## Epics
 
