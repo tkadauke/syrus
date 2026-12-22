@@ -15,7 +15,7 @@ RSpec.describe "API: /api/v1/app/admin/browser_errors", type: :request do
   end
 
   it "returns searchable browser error events for admins" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     browser_error = BrowserErrorEvent.record!(
       user: admin,
       payload: {
@@ -102,7 +102,7 @@ RSpec.describe "API: /api/v1/app/admin/browser_errors", type: :request do
   end
 
   it "serves stable controls separately from paginated rows" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     sign_in_as(admin)
 
     get "/api/v1/app/admin/browser_errors/controls"
@@ -113,7 +113,7 @@ RSpec.describe "API: /api/v1/app/admin/browser_errors", type: :request do
   end
 
   it "sorts browser error events by supported columns" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     BrowserErrorEvent.record!(
       user: admin,
       payload: {
@@ -146,7 +146,7 @@ RSpec.describe "API: /api/v1/app/admin/browser_errors", type: :request do
   end
 
   it "builds the timeline from the canonical filter window instead of a flattened default" do
-    admin = Factories.user
+    admin = Factories.user(admin: true)
     old_event = BrowserErrorEvent.record!(
       user: admin,
       payload: {

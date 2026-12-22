@@ -15,7 +15,7 @@ module Mcp::Tools
     class << self
       def call(server_context:)
         chat_session = server_context.fetch(:chat_session)
-        Mcp::Tools::LocalToolDispatch.call("git_status", {}, chat_session: chat_session)
+        Mcp::Tools::LocalToolDispatch.call("git_status", {}, chat_session: chat_session, server_context: server_context)
       end
     end
   end

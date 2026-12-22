@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe App::DashboardPayload, :ci_only do
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(admin: true) }
   let(:repo) { Factories.repository(user: user) }
 
   def call(params = {})
@@ -150,12 +150,13 @@ RSpec.describe App::DashboardPayload, :ci_only do
       ]
 
       query_count = 0
+      example_thread = Thread.current
       subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _started, _finished, _id, payload|
         # Count only queries that load membership rows. Other parts of the
         # payload -- accessible-repository scoping, the team user count --
         # name repository_memberships inside subqueries, and counting those
         # measures unrelated work rather than whether this lookup batches.
-        query_count += 1 if payload[:sql].match?(/SELECT\s+["`]?repository_memberships["`]?\.\*/i)
+        query_count += 1 if Thread.current == example_thread && payload[:sql].match?(/SELECT\s+["`]?repository_memberships["`]?\.\*/i)
       end
 
       result = begin

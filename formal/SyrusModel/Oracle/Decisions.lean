@@ -15,6 +15,7 @@ import SyrusModel.PlatformIdentityLinking
 import SyrusModel.SignerPrefix
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
+import SyrusModel.LocalModeConfirmation
 import SyrusModel.GraderFailureAcceptance
 import SyrusModel.GraderCollectEvidence
 import SyrusModel.GithubStandingApprovals
@@ -479,6 +480,35 @@ def pushTargetTable : List (PushOwnership.Target × String) :=
 instance : ToJson PushOwnership.Target := ⟨enumToJson pushTargetTable⟩
 instance : FromJson PushOwnership.Target := ⟨enumFromJson "push target" pushTargetTable⟩
 
+/-! ## `local_mode_confirmation`: confirmed daemon/workspace and owner turn -/
+
+structure LocalModeConfirmationInput where
+  daemon_matches : Bool
+  workspace_matches : Bool
+  turn_message_matches : Bool
+  turn_author_matches : Bool
+  owner_started : Bool
+  deriving ToJson, FromJson
+
+structure LocalModeConfirmationOutput where
+  executes : Bool
+  deriving ToJson, FromJson
+
+def localModeConfirmation : Model :=
+  Model.ofFn "local_mode_confirmation" .fixture
+    (fun (i : LocalModeConfirmationInput) =>
+      let confirmed : LocalModeConfirmation.Scope := ⟨0, 0, 0, 0⟩
+      let current : LocalModeConfirmation.Scope :=
+        ⟨if i.daemon_matches then 0 else 1,
+         if i.workspace_matches then 0 else 1,
+         if i.turn_message_matches then 0 else 1,
+         if i.turn_author_matches then 0 else 1⟩
+      let owner := if i.owner_started then current.turnAuthor else current.turnAuthor + 1
+      ({ executes := LocalModeConfirmation.mayExecute confirmed current owner } : LocalModeConfirmationOutput))
+    ([true, false].flatMap fun daemon => [true, false].flatMap fun workspace =>
+      [true, false].flatMap fun message => [true, false].flatMap fun author =>
+        [true, false].map fun owner => ⟨daemon, workspace, message, author, owner⟩)
+
 /-! ## Codecs for the models' enumerations -/
 
 def autoApprovalJobTable : List (AutoApproval.J × String) :=
@@ -542,6 +572,11 @@ def chatTriggerTable : List (ChatTurns.Trigger × String) :=
 instance : ToJson ChatTurns.Trigger := ⟨enumToJson chatTriggerTable⟩
 instance : FromJson ChatTurns.Trigger := ⟨enumFromJson "chat trigger" chatTriggerTable⟩
 
+def wakeupStatusTable : List (ChatTurns.WakeupStatus × String) :=
+  [(.pending, "pending"), (.fired, "fired"), (.cancelled, "cancelled")]
+instance : ToJson ChatTurns.WakeupStatus := ⟨enumToJson wakeupStatusTable⟩
+instance : FromJson ChatTurns.WakeupStatus := ⟨enumFromJson "wakeup status" wakeupStatusTable⟩
+
 /-! ## `chat_turns`: turn-specific liveness and `ChatSession` turn ownership -/
 
 structure ChatTurnsInput where
@@ -573,6 +608,48 @@ def chatTurns : Model :=
          own_end_clears := (ChatTurns.endTurn state current.id).current == none } : ChatTurnsOutput))
     (chatTriggerTable.flatMap fun (trigger, _) =>
       [true, false].flatMap fun job => [true, false].map fun agent => ⟨trigger, job, agent⟩)
+
+/-! ## `wakeup_delivery`: overdue sweep and locked fire decision -/
+
+structure WakeupDeliveryInput where
+  status : ChatTurns.WakeupStatus
+  due : Bool
+  deleted : Bool
+  turn_in_flight : Bool
+  agent_busy : Bool
+  delivery_succeeds : Bool
+  deriving ToJson, FromJson
+
+structure WakeupDeliveryOutput where
+  sweep_enqueues : Bool
+  status_after_fire : ChatTurns.WakeupStatus
+  fire_requeues : Bool
+  status_after_cancel : ChatTurns.WakeupStatus
+  status_after_chat_delete : ChatTurns.WakeupStatus
+  deriving ToJson, FromJson
+
+def wakeupDelivery : Model :=
+  Model.ofFn "wakeup_delivery" .fixture
+    (fun (i : WakeupDeliveryInput) =>
+      let state : ChatTurns.WakeupState :=
+        { status := i.status, due := i.due, queued := true,
+          available := !(i.turn_in_flight || i.agent_busy),
+          deleted := i.deleted, deliverySucceeds := i.delivery_succeeds }
+      let swept := ChatTurns.sweepWakeup { state with queued := false }
+      let fired := ChatTurns.fireWakeup state
+      let cancelled := ChatTurns.wakeupStep state .cancel
+      ({ sweep_enqueues := swept.queued,
+         status_after_fire := fired.status,
+         fire_requeues := fired.status == .pending && fired.queued,
+         status_after_cancel := cancelled.status,
+         status_after_chat_delete := cancelled.status } : WakeupDeliveryOutput))
+    (wakeupStatusTable.flatMap fun (status, _) =>
+      [true, false].flatMap fun due =>
+        [true, false].flatMap fun deleted =>
+          [true, false].flatMap fun turnInFlight =>
+            [true, false].flatMap fun agentBusy =>
+              [true, false].map fun succeeds =>
+                ⟨status, due, deleted, turnInFlight, agentBusy, succeeds⟩)
 
 /-! ## `auto_approval`: `AutoApprovalRule#approve_after_grader_success!` -/
 
@@ -1352,13 +1429,13 @@ def roleEscalation : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, workspaceCheckoutSource, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, wakeupDelivery, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 11, 20, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 32, 64, 32, 392]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 32, 64, 32, 392]
 
 end Oracle
 end SyrusModel

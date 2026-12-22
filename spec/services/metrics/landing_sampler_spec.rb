@@ -272,6 +272,7 @@ RSpec.describe Metrics::LandingSampler do
     end
 
     it "caches job_state, landing_queue_depth and queue_table_rows for the scrape path" do
+      baseline = Job.where(state: %w[approved running]).group(:state).count
       job_record(state: "approved")
       job_record(state: "running")
       queue_source.table_rows = 12_345
@@ -280,8 +281,8 @@ RSpec.describe Metrics::LandingSampler do
       refresh!
 
       rendered = Syrus::Metrics.render
-      expect(rendered).to include('syrus_job_state{state="approved"} 1')
-      expect(rendered).to include('syrus_job_state{state="running"} 1')
+      expect(rendered).to include(%(syrus_job_state{state="approved"} #{baseline.fetch("approved", 0) + 1}))
+      expect(rendered).to include(%(syrus_job_state{state="running"} #{baseline.fetch("running", 0) + 1}))
       expect(rendered).to include("syrus_queue_table_rows 12345")
     end
 

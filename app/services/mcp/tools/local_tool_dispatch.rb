@@ -4,6 +4,8 @@ module Mcp::Tools
     CONFIRMATION_REQUIRED_TOOLS = Permissions::LocalModeActions::TOOL_NAMES
 
     def self.call(tool_name, arguments, chat_session:, server_context: nil)
+      return owner_turn_required_error unless owner_started_turn?(chat_session, server_context)
+
       if confirmation_required?(tool_name) && !daemon_connected?(chat_session)
         return execute_now(tool_name, arguments, chat_session:)
       end
@@ -49,11 +51,12 @@ module Mcp::Tools
     end
 
     def self.create_pending_confirmation(tool_name, arguments, chat_session:, server_context:)
+      daemon_session = chat_session.local_daemon_session
       pending_action = nil
       ApplicationRecord.transaction do
         pending_action = chat_session.pending_actions.create!(
           action: "local_tool_call",
-          payload: approval_payload(tool_name, arguments),
+          payload: approval_payload(tool_name, arguments, daemon_session:, turn_message: server_context[:current_message]),
           requested_by: "agent"
         )
 
@@ -67,11 +70,27 @@ module Mcp::Tools
       )
     end
 
-    def self.approval_payload(tool_name, arguments)
+    def self.approval_payload(tool_name, arguments, daemon_session:, turn_message:)
       {
         "tool_name" => tool_name.to_s,
-        "arguments" => comparable_payload(arguments)
+        "arguments" => comparable_payload(arguments),
+        "daemon_session_id" => daemon_session.id,
+        "daemon_connection_id" => daemon_session.connection_id,
+        "workspace_root" => daemon_session.daemon_workspace_root,
+        "workspace_repo" => daemon_session.daemon_repo,
+        "workspace_branch" => daemon_session.daemon_branch,
+        "turn_message_id" => turn_message.id,
+        "turn_author_id" => turn_message.sender_user_id
       }
+    end
+
+    def self.owner_started_turn?(chat_session, server_context)
+      message = server_context&.[](:current_message)
+      message.is_a?(ChatMessage) && message.role == "user" && message.sender_user_id == chat_session.user_id
+    end
+
+    def self.owner_turn_required_error
+      Mcp::Tools.tool_error("Local Mode tools are available only on turns started by the chat owner.")
     end
 
     def self.comparable_payload(value)

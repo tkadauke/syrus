@@ -20,7 +20,7 @@ module Mcp::Tools
     class << self
       def call(server_context:, path: ".")
         chat_session = server_context.fetch(:chat_session)
-        Mcp::Tools::LocalToolDispatch.call("list_files", { path: path }, chat_session: chat_session)
+        Mcp::Tools::LocalToolDispatch.call("list_files", { path: path }, chat_session: chat_session, server_context: server_context)
       end
     end
   end
