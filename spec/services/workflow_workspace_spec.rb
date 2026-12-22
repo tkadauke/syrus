@@ -293,21 +293,44 @@ RSpec.describe WorkflowWorkspace, :ci_only do
     # job frees it -- so it gets the one local reconstruction like any other
     # transient checkout failure.
     it "treats disk exhaustion as transient" do
+      error = GitRunner::GitError.new(%w[clone origin workspace], 128, "fatal: write error", kind: :checkout_failed)
+      allow(workspace).to receive(:checkout_filesystem_state).and_return(:capacity)
+
+      expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(true)
+    end
+
+    it "does not retry when the filesystem refuses writes" do
+      error = GitRunner::GitError.new(%w[clone origin workspace], 128, "fatal: write error", kind: :checkout_failed)
+      allow(workspace).to receive(:checkout_filesystem_state).and_return(:permission)
+
+      expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(false)
+    end
+
+    it "ignores permission wording in checkout output when the filesystem is writable" do
       error = GitRunner::GitError.new(
         %w[clone origin workspace], 128,
-        "fatal: cannot create file: No space left on device\nwarning: Clone succeeded, but checkout failed."
+        "error: invalid path 'con/aux'\nerror: Permission denied (a path name)\nwarning: Clone succeeded, but checkout failed.",
+        kind: :checkout_failed
       )
 
       expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(true)
     end
 
-    it "still does not retry a deterministic checkout failure" do
-      error = GitRunner::GitError.new(
-        %w[clone origin workspace], 128,
-        "error: invalid path 'con/aux'\nwarning: Clone succeeded, but checkout failed."
-      )
+    describe "#checkout_filesystem_state" do
+      it "reports :ok for a writable filesystem and leaves no probe behind" do
+        FileUtils.mkdir_p(workspace.path.dirname)
 
-      expect(workspace.send(:transient_clone_checkout_failure?, error)).to be(false)
+        expect(workspace.send(:checkout_filesystem_state)).to eq(:ok)
+        expect(workspace.path.dirname.children.map(&:basename).join).not_to include("write-probe")
+      end
+
+      it "maps ENOSPC/EDQUOT to :capacity and EACCES/EROFS to :permission" do
+        FileUtils.mkdir_p(workspace.path.dirname)
+        { Errno::ENOSPC => :capacity, Errno::EDQUOT => :capacity, Errno::EACCES => :permission, Errno::EROFS => :permission }.each do |errno, state|
+          allow(File).to receive(:open).and_raise(errno)
+          expect(workspace.send(:checkout_filesystem_state)).to eq(state)
+        end
+      end
     end
 
     # NY50 (decided A): a failed recovery used to mark the Workflow so every
@@ -319,11 +342,9 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       attempt = described_class.scratch_path_for(workflow).join("clone-checkout-failures", "attempt-1")
       worktree = attempt.join("worktree")
       FileUtils.mkdir_p(worktree)
-      File.write(attempt.join("clone-output.log"), "No space left on device")
-      error = GitRunner::GitError.new(
-        %w[clone origin workspace], 128,
-        "fatal: write error: No space left on device\nwarning: Clone succeeded, but checkout failed."
-      )
+      File.write(attempt.join("clone-output.log"), "disk full")
+      error = GitRunner::GitError.new(%w[clone origin workspace], 128, "fatal: write error", kind: :checkout_failed)
+      allow(workspace).to receive(:checkout_filesystem_state).and_return(:capacity)
 
       raised = workspace.send(:clone_checkout_terminal_error, error, { root: attempt, worktree: worktree }, "disk full")
 
@@ -540,6 +561,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         end
 
         ws = described_class.new(workflow, git: git)
+        allow(ws).to receive(:checkout_filesystem_state).and_return(:permission)
         expect { ws.setup }.to raise_error(GitRunner::GitError, /not safely retryable.*Original checkout retained/m)
 
         expect(clone_calls).to eq(1)
@@ -585,6 +607,7 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         end
 
         ws = described_class.new(workflow, git: git)
+        allow(ws).to receive(:checkout_filesystem_state).and_return(:permission)
         expect { ws.setup }.to raise_error(GitRunner::GitError, /not safely retryable/)
 
         retained = described_class.scratch_path_for(workflow)
