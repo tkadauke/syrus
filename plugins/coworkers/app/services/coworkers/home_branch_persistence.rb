@@ -68,7 +68,7 @@ class Coworkers::HomeBranchPersistence
   def push!(repository, path, branch)
     url = repository.authenticated_url(user: @chat_session.user)
     @git.run(
-      "push", url,
+      "push", "--porcelain", url,
       "HEAD:refs/heads/#{branch}", chdir: path.to_s,
       env: { "GIT_TERMINAL_PROMPT" => "0" }
     )
@@ -126,7 +126,5 @@ class Coworkers::HomeBranchPersistence
     end
   end
 
-  def non_fast_forward?(error)
-    error.message.match?(/non-fast-forward|fetch first|rejected.*behind/i)
-  end
+  def non_fast_forward?(error) = Syrus::Host::GitPushResult.non_fast_forward?(error)
 end

@@ -98,7 +98,7 @@ class Coworkers::ChatWorkspaceLifecycle
         git_run("commit", "-m", "Update @#{@coworker.handle} from background run", chdir: path.to_s)
       end
       push_guard.allow!(source_branch)
-      git_run("push", @remote_url, "HEAD:refs/heads/#{source_branch}", chdir: path.to_s, env: @env)
+      git_run("push", "--porcelain", @remote_url, "HEAD:refs/heads/#{source_branch}", chdir: path.to_s, env: @env)
       if marked.any?
         # Preserved on the immutable run ref only; marker text never reaches home.
         ref = git_run("rev-parse", "HEAD", chdir: path.to_s).strip
@@ -178,7 +178,7 @@ class Coworkers::ChatWorkspaceLifecycle
       end
 
       push_guard.allow!(chat_branch)
-      git_run("push", @remote_url, "HEAD:refs/heads/#{chat_branch}", chdir: path.to_s, env: @env)
+      git_run("push", "--porcelain", @remote_url, "HEAD:refs/heads/#{chat_branch}", chdir: path.to_s, env: @env)
       return :synchronized
     end
   rescue Syrus::Host::GitRunner::GitError => error
@@ -230,7 +230,7 @@ class Coworkers::ChatWorkspaceLifecycle
       clone_branch!(home_branch, dir)
       @git.run("switch", "-c", chat_branch, chdir: dir)
       push_guard.allow!(chat_branch)
-      @git.run("push", @remote_url, "HEAD:refs/heads/#{chat_branch}", chdir: dir, env: @env)
+      @git.run("push", "--porcelain", @remote_url, "HEAD:refs/heads/#{chat_branch}", chdir: dir, env: @env)
     end
   rescue Syrus::Host::GitRunner::GitError
     # Another worker may have created the immutable chat ref concurrently.
@@ -247,14 +247,14 @@ class Coworkers::ChatWorkspaceLifecycle
 
   def push_chat_branch!(path)
     push_guard.allow!(chat_branch)
-    @git.run("push", @remote_url, "HEAD:refs/heads/#{chat_branch}", chdir: path.to_s, env: @env)
+    @git.run("push", "--porcelain", @remote_url, "HEAD:refs/heads/#{chat_branch}", chdir: path.to_s, env: @env)
   end
 
   def merge_into_home!(source_branch, conflict_checkout: checkout_path)
     MAX_PUSH_ATTEMPTS.times do |attempt|
       outcome = merge_once(source_branch, conflict_checkout:)
       return outcome unless outcome == :retry
-      raise Syrus::Host::GitRunner::GitError.new([ "push", home_branch ], 1, "home branch kept moving") if attempt == MAX_PUSH_ATTEMPTS - 1
+      raise Syrus::Host::GitRunner::GitError.new([ "merge", home_branch ], 1, "home branch kept moving") if attempt == MAX_PUSH_ATTEMPTS - 1
     end
   end
 
@@ -283,10 +283,10 @@ class Coworkers::ChatWorkspaceLifecycle
         return resolution unless resolution == :resolved
       end
 
-      git_run("push", @remote_url, "HEAD:refs/heads/#{push_guard.allow!(home_branch)}", chdir: dir, env: @env)
+      git_run("push", "--porcelain", @remote_url, "HEAD:refs/heads/#{push_guard.allow!(home_branch)}", chdir: dir, env: @env)
       :merged
     rescue Syrus::Host::GitRunner::GitError => error
-      raise unless error.output.match?(/non-fast-forward|fetch first|failed to push some refs/i)
+      raise unless Syrus::Host::GitPushResult.non_fast_forward?(error)
       :retry
     end
   end
@@ -335,7 +335,7 @@ class Coworkers::ChatWorkspaceLifecycle
     token = "#{@coworker.id}-#{Time.current.strftime('%Y%m%d%H%M%S')}-#{SecureRandom.hex(3)}"
     { "home" => outcome.home_sha, "source" => outcome.source_sha }.each do |name, sha|
       ref = push_guard.allow_recovery!("coworker-recovery/#{token}/#{name}")
-      git_run("push", @remote_url, "#{sha}:refs/heads/#{ref}", chdir: dir, env: @env)
+      git_run("push", "--porcelain", @remote_url, "#{sha}:refs/heads/#{ref}", chdir: dir, env: @env)
     end
 
     detail = "#{outcome.detail} Recovery refs coworker-recovery/#{token}/{home,source} " \
