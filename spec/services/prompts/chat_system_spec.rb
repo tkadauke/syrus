@@ -20,6 +20,18 @@ RSpec.describe Prompts::ChatSystem do
     expect(out).to include("do not lead ordinary task, understanding, or\nacknowledgment responses with identity prefaces like \"as Syrus Chat\"")
   end
 
+  it "tells every chat, not only admins, how to handle workflow questions" do
+    repo # its owner is the first (admin) user
+    member = Factories.user
+    expect(member).not_to be_admin
+    member_repo = Factories.repository(user: member, owner: "acme", name: "member-repo")
+    chat = ChatSession.create!(user: member, repository: member_repo)
+
+    out = described_class.new(repository: member_repo, chat_session: chat).to_s
+
+    expect(out).to include("## Workflow questions", "`list_open_agent_questions`", "Never say an answer was submitted")
+  end
+
   it "appends the onboarding script only for onboarding chats" do
     standard = ChatSession.create!(user: repo.user, repository: repo)
     onboarding = ChatSession.create!(user: repo.user, repository: repo, onboarding: true)
