@@ -15,16 +15,11 @@ namespace Conformance
 
 open Lean SyrusModel.Oracle RememberOutcome
 
-/-! ## `remember_outcome`: `CognitumMemory::WriteMemoryTool.call` over a message-only answer -/
+/-! ## `remember_outcome`: `CognitumMemory::WriteMemoryTool.call` over a status-bearing answer -/
 
-/-- Which of `normalize_remember`'s message patterns Cognitum's message
-matches. -/
+/-- The raw `status` string of Cognitum's answer, empty when it has none. -/
 structure OutcomeInput where
-  confirm : Bool
-  draft : Bool
-  reject : Bool
-  negation : Bool
-  save_word : Bool
+  raw_status : String
   deriving ToJson, FromJson
 
 structure OutcomeOutput where
@@ -38,25 +33,30 @@ def statusName : St → String
   | .saved => "saved" | .pending => "pending_confirmation" | .drafted => "drafted"
   | .rejected => "rejected" | .unknown => "unknown"
 
-/-- `classify true`: the message branch with the negation rule. -/
+def rawOf : String → Raw
+  | "saved" => .saved
+  | "pending" => .pending
+  | "draft" => .draft
+  | "declined" => .rejected
+  | "" => .absent
+  | _ => .other
+
 def outcome (i : OutcomeInput) : OutcomeOutput :=
-  let st := classify true ⟨i.confirm, i.draft, i.reject, i.negation, i.save_word⟩
+  let st := classify (rawOf i.raw_status)
   { status := statusName st, claims_save := claimsSave st }
 
-/-- Every combination of message features (`msgs`, 32 of them). -/
+/-- One representative status per kind. -/
 def rememberOutcome : Model :=
   Model.ofFn "remember_outcome" .fixture outcome
-    (msgs.map fun m => ⟨m.confirm, m.draft, m.reject, m.negation, m.saveWord⟩)
+    (["saved", "pending", "draft", "declined", "", "bogus"].map fun s => ⟨s⟩)
 
 /-- The cognitum_memory models, in fixture order. -/
 def models : List Model := [rememberOutcome]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard rememberOutcome.fixtureInputs.length == 32
--- Exactly one message is a save: save wording and nothing else
--- (`saved_only_when_affirmed`), and only it claims one.
-#guard (msgs.filter fun m => (outcome ⟨m.confirm, m.draft, m.reject, m.negation, m.saveWord⟩).claims_save) ==
-  [⟨false, false, false, false, true⟩]
+#guard rememberOutcome.fixtureInputs.length == 6
+-- Only a saved status claims a save (`saved_only_when_structured`).
+#guard (["saved", "pending", "draft", "declined", "", "bogus"].filter fun s => (outcome ⟨s⟩).claims_save) == ["saved"]
 
 end Conformance
 end CognitumMemoryModel

@@ -163,7 +163,7 @@ RSpec.describe AgentMemory::Tools::WriteMemoryTool do
       expect(response.content.first[:text]).to include("ActiveRecord::RecordNotFound")
     end
 
-    it "rejects prescriptive abort guidance from a rebase retry storm" do
+    it "rejects any memory write from a rebase run during a retry storm" do
       rebase_job = Factories.job(user: run.job.user, repository: repository)
       RebaseAttemptGuard::MEMORY_WRITE_RETRY_STORM_THRESHOLD.times do
         failed_agent_rebase!(job: rebase_job, finished_at: 5.minutes.ago)
@@ -183,10 +183,10 @@ RSpec.describe AgentMemory::Tools::WriteMemoryTool do
       )
 
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("rebase conflict abort guidance")
+      expect(response.content.first[:text]).to include("paused during an active rebase retry storm")
     end
 
-    it "allows file-level rebase facts during a retry storm" do
+    it "rejects a benign-sounding rebase fact during a retry storm too" do
       rebase_job = Factories.job(user: run.job.user, repository: repository)
       RebaseAttemptGuard::MEMORY_WRITE_RETRY_STORM_THRESHOLD.times do
         failed_agent_rebase!(job: rebase_job, finished_at: 5.minutes.ago)
@@ -205,7 +205,7 @@ RSpec.describe AgentMemory::Tools::WriteMemoryTool do
         server_context: { run_id: rebase_run.id }
       )
 
-      expect(response).not_to be_error
+      expect(response).to be_error
     end
   end
 

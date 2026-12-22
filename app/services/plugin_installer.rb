@@ -3,6 +3,18 @@ require "digest"
 class PluginInstaller
   Error = Class.new(StandardError)
 
+  # More than one registry offers the release and none is canonical, so the
+  # caller has to choose. Carries the candidate registry names so clients
+  # can offer the choice without reading the message.
+  class AmbiguousRelease < Error
+    attr_reader :registries
+
+    def initialize(message = "plugin release is ambiguous; choose a registry explicitly", registries: [])
+      super(message)
+      @registries = registries.compact.uniq.sort
+    end
+  end
+
   def initialize(actor:, trust_store: Syrus::PluginPackage::TrustStore.cached,
     registry_fetcher: PluginRegistryPackageFetcher.new(search: PluginRegistrySearch.new))
     @actor = actor
@@ -57,6 +69,8 @@ class PluginInstaller
 
     manifest = capability_manifest(release)
     stage!(release.name, PluginInstallation.exists?(plugin_name: release.name) ? "update" : "install", release, manifest)
+  rescue PluginRegistrySearch::AmbiguousRelease => error
+    raise AmbiguousRelease.new(error.message, registries: error.registries)
   rescue ArgumentError, PluginRegistryPackageFetcher::Error => error
     raise Error, error.message
   end
@@ -106,7 +120,7 @@ class PluginInstaller
     return local.first if local.any?
 
     candidates.find { |candidate| candidate.plugin_registry&.canonical? } ||
-      (candidates.one? ? candidates.first : raise(Error, "plugin release is ambiguous; choose a registry explicitly"))
+      (candidates.one? ? candidates.first : raise(AmbiguousRelease.new(registries: candidates.map { |candidate| candidate.plugin_registry&.name })))
   end
 
   def trust_store_for(release)
