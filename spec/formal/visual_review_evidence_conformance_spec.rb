@@ -11,9 +11,8 @@ require "rails_helper"
 RSpec.describe "VisualReviewEvidence model conformance" do
   cases = FormalConformance.cases("visual_review_evidence")
 
-  # A critique that names an environment blocker (both of the guard's
-  # patterns match), and one that names neither.
-  blocked_critique = "Could not reach the page because preview authentication was unavailable."
+  # environment_blocked is the reviewer's structured skip_reason; the critique
+  # text is never read.
   plain_critique = "The banner looks right on desktop and mobile."
 
   let(:job) { Factories.job(issue_title: "Settings page", issue_body: "Restyle /settings.") }
@@ -46,12 +45,6 @@ RSpec.describe "VisualReviewEvidence model conformance" do
     expect(cases.map { |c| c.values_at("verdict", "screenshots", "walls", "environment_blocked") }).to match_array(expected)
   end
 
-  it "uses one critique that names an environment blocker and one that does not" do
-    patterns = [ VisualReviewEvidenceGuard::ENVIRONMENT_CONTEXT_PATTERN, VisualReviewEvidenceGuard::BLOCKER_PATTERN ]
-    expect(patterns).to all(match(blocked_critique))
-    expect(patterns.none? { |pattern| plain_critique.match?(pattern) }).to be(true)
-  end
-
   cases.each do |example|
     verdict, shots, walls, env_blocked, flagged = example.values_at("verdict", "screenshots", "walls", "environment_blocked", "flagged")
 
@@ -60,7 +53,8 @@ RSpec.describe "VisualReviewEvidence model conformance" do
       run.workflow.set_artifact!("typed_artifacts", (1..shots).map { |k| screenshot(run, k, wall: k <= walls) })
 
       response = Mcp::Tools::SubmitVisualReviewTool.call(
-        critique: env_blocked ? blocked_critique : plain_critique, verdict:, server_context: { run: }
+        critique: plain_critique, verdict:, server_context: { run: },
+        skip_reason: (env_blocked ? "environment_blocked" : "other" if verdict == "skipped")
       )
 
       expect(response.error?).to be(false)
