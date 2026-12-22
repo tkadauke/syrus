@@ -26,7 +26,7 @@ RSpec.describe Coworkers::HomeBranchPersistence do
     expect(git).to have_received(:run).with("add", "--all", chdir: path.to_s)
     expect(git).to have_received(:run).with("commit", "-m", "Update @maya's workspace", "--no-verify", chdir: path.to_s)
     expect(git).to have_received(:run).with(
-      "push", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya",
+      "push", "--porcelain", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya",
       chdir: path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" }
     )
     expect(ChatWorkspace).not_to have_received(:repo_path_for).with(chat, product_repository)
@@ -42,10 +42,10 @@ RSpec.describe Coworkers::HomeBranchPersistence do
   it "retries a previously failed push when the tree is clean but still ahead" do
     allow(ChatWorkspace).to receive(:uncommitted_changes?).with(path).and_return(false)
     allow(git).to receive(:run).with("rev-list", "--count", "origin/coworkers/maya..HEAD", chdir: path.to_s).and_return("1\n")
-    push_error = GitRunner::GitError.new([ "push" ], 1, "fatal: network unavailable")
+    push_error = GitRunner::GitError.new([ "push", "--porcelain" ], 1, "!\tHEAD:refs/heads/coworkers/maya\t[remote rejected] (hook declined)")
     push_attempts = 0
     allow(git).to receive(:run)
-      .with("push", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya", chdir: path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" }) do
+      .with("push", "--porcelain", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya", chdir: path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" }) do
         push_attempts += 1
         raise push_error if push_attempts == 1
 
@@ -60,10 +60,10 @@ RSpec.describe Coworkers::HomeBranchPersistence do
   it "rebases a clean unpublished commit after a non-fast-forward push and retries" do
     allow(ChatWorkspace).to receive(:uncommitted_changes?).with(path).and_return(false)
     allow(git).to receive(:run).with("rev-list", "--count", "origin/coworkers/maya..HEAD", chdir: path.to_s).and_return("1\n")
-    rejected = GitRunner::GitError.new([ "push" ], 1, "! [rejected] HEAD -> coworkers/maya (non-fast-forward)")
+    rejected = GitRunner::GitError.new([ "push" ], 1, "!\tHEAD:refs/heads/coworkers/maya\t[rejected] (non-fast-forward)")
     push_attempts = 0
     allow(git).to receive(:run)
-      .with("push", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya", chdir: path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" }) do
+      .with("push", "--porcelain", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya", chdir: path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" }) do
         push_attempts += 1
         raise rejected if push_attempts == 1
 
@@ -84,10 +84,10 @@ RSpec.describe Coworkers::HomeBranchPersistence do
   it "preserves a conflicting rebase and reports the files that need edits" do
     allow(ChatWorkspace).to receive(:uncommitted_changes?).with(path).and_return(false)
     allow(git).to receive(:run).with("rev-list", "--count", "origin/coworkers/maya..HEAD", chdir: path.to_s).and_return("1\n")
-    rejected = GitRunner::GitError.new([ "push" ], 1, "rejected (fetch first)")
+    rejected = GitRunner::GitError.new([ "push" ], 1, "!\tHEAD:refs/heads/coworkers/maya\t[rejected] (fetch first)")
     conflict = GitRunner::GitError.new([ "rebase" ], 1, "CONFLICT (content): Merge conflict in SOUL.md")
     allow(git).to receive(:run)
-      .with("push", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya", chdir: path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" })
+      .with("push", "--porcelain", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya", chdir: path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" })
       .and_raise(rejected)
     allow(git).to receive(:run).with("rebase", "origin/coworkers/maya", chdir: path.to_s).and_raise(conflict)
     allow(git).to receive(:run).with("diff", "--name-only", "--diff-filter=U", chdir: path.to_s).and_return("SOUL.md\n")
@@ -108,7 +108,7 @@ RSpec.describe Coworkers::HomeBranchPersistence do
     expect(git).to have_received(:run).with("add", "--all", chdir: path.to_s)
     expect(git).to have_received(:run).with("rebase", "--continue", chdir: path.to_s, env: { "GIT_EDITOR" => "true" })
     expect(git).to have_received(:run).with(
-      "push", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya",
+      "push", "--porcelain", "https://token@example.test/workspace.git", "HEAD:refs/heads/coworkers/maya",
       chdir: path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" }
     )
   end
