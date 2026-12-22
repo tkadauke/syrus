@@ -75,7 +75,7 @@ module Api
 
           version = params[:version_id].present? ? panel.preview_panel_versions.find_by(id: params[:version_id]) : panel.current_version
           if params[:version_id].present? && version.nil?
-            render_error("not_found", "Preview panel version not found.", status: :not_found)
+            render_error("not_found", t("api.chats.errors.preview_version_not_found"), status: :not_found)
             return
           end
 
@@ -103,7 +103,7 @@ module Api
 
         def resolve_version(panel)
           version = params[:v].present? ? panel.preview_panel_versions.find_by(id: params[:v]) : panel.current_version
-          render_error("not_found", "Preview panel version not found.", status: :not_found) if version.nil?
+          render_error("not_found", t("api.chats.errors.preview_version_not_found"), status: :not_found) if version.nil?
           version
         end
 

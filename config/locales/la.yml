@@ -780,7 +780,6 @@ la:
         preview_version_not_found: "Versio preview panel inventa non est."
         preview_file_not_found: "Fasciculus preview panel inventus non est."
         invalid_visibility: "Visibilitas invalida est. Una ex his esse debet: %{visibilities}."
-        public_panel_token_unnecessary: "Publica panels access token non requirunt."
         empty_chat_bookmark: "Chat vacuus notari non potest."
         message_not_pinnable: "Hic nuntius figi non potest."
         pending_action_inactive: "Pending action iam activa non est."
