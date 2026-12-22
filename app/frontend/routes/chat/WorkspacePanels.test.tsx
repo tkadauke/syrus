@@ -1921,7 +1921,7 @@ describe("ChatWorkspacePanel preview panel sharing", () => {
   }
 
   it("requests an access token and waits before rendering a private panel's iframe", async () => {
-    let resolveToken: (value: { token: string; expires_in: number }) => void = () => {}
+    let resolveToken: (value: { token: string; url: string; expires_in: number }) => void = () => {}
     vi.mocked(fetchChatPreviewPanelAccessToken).mockReturnValue(
       new Promise((resolve) => {
         resolveToken = resolve
