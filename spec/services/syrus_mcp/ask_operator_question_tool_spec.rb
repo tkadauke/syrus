@@ -3,6 +3,19 @@ require "rails_helper"
 RSpec.describe Mcp::Tools::AskOperatorQuestionTool do
   let(:run) { Factories.job.initial_run }
 
+  it "tells workers to offer only options the Run can execute immediately" do
+    description = described_class.description
+    expect(description).to include("executable by this Run immediately")
+    expect(description).to include("wait for an external event")
+    expect(description).to include("re-run")
+    expect(description).to include("operator-gated Job")
+
+    prompt = QuestionEagerness::Base.for("balanced").prompt
+    expect(prompt).to include("Never offer an option that says you will stop and wait")
+    expect(prompt).to include("operator re-runs the Job once X lands")
+    expect(prompt).to include("depends_on_job_ids")
+  end
+
   it "records a normalized multi-question batch with defaults" do
     run.step.update!(kind: "implement")
     allow(OperationalLogging).to receive(:ingest)
