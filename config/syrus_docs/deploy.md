@@ -27,6 +27,35 @@ deploy:
 
 Omitting `deploy:` disables the feature for the repository — the same safe default `formatters:`/`generated:` use. See [`syrus_yml.md`](syrus_yml.md#deploy) for how this fits alongside the rest of the `.syrus.yml` schema, including why it is independent of `deployment_stages`' read-only tag tracking.
 
+## Typed deploys
+
+Instead of `run:`, a `deploy:` block can name a plugin-provided `type:`. The plugin expands the type's own keys into an ordered list of shell commands plus data: the placement the deploy needs (for example `os: macos`), a timeout, the credential-store handles it needs, and files it writes for collection. Syrus joins the commands, in order, into a single strict (`set -euo pipefail`) bash script and stores it as the deploy's `run`, so everything below about the `deploy` step applies unchanged. `run:` cannot be combined with `type:`. An unknown type, or keys the plugin rejects, is a `.syrus.yml` parse error naming the type.
+
+Placement, timeout, credential injection and output collection from a typed deploy are exposed as data on the parsed config; applying them is separate from this feature and is not yet done by the deploy step, which still uses its fixed timeout and runs where the Workflow runs.
+
+### `type: zealot_ios` (iOS plugin)
+
+Ships an ad-hoc signed iOS build to a self-hosted [Zealot](https://github.com/tryzealot/zealot) after every landing:
+
+```yaml
+deploy:
+  mode: continuous
+  type: zealot_ios
+  project: App/project.yml        # XcodeGen spec (.yml/.yaml) or an .xcodeproj; or use workspace:
+  scheme: SoundFinder
+  bundle_id_suffix: .alpha        # optional
+  display_name_suffix: " α"       # optional
+  channel_key: abc123             # optional; omit and Zealot creates the app on first upload
+```
+
+The expansion: `xcodegen generate` (spec projects only); a build number equal to the commit count of the deployed sha; `xcodebuild archive` for Release and `generic/platform=iOS` with `DEVELOPMENT_TEAM`, `CURRENT_PROJECT_VERSION` and automatic signing; `xcodebuild -exportArchive` with `method: release-testing`; and `POST /api/apps/upload` to Zealot with the `.ipa`, `release_type=adhoc`, `branch`, `git_commit`, a changelog of commit subjects, and `ci_url`. Signing uses `-allowProvisioningUpdates` with an App Store Connect API key, so the worker needs no signing keychain. DerivedData lives in `.syrus/DerivedData` and outputs in `build/syrus/`.
+
+The plugin settings (Admin → Plugins → iOS) hold the Zealot base URL, the Apple team ID, and credential-store handles (names or ids, never values) for the Zealot API token, the App Store Connect `.p8` key, key ID and issuer ID. Secrets never appear in `.syrus.yml`, the expanded script, or the Job log. The expansion declares `os: macos` and a 60-minute timeout.
+
+**App contract for the suffixes.** The plugin passes `BUNDLE_ID_SUFFIX` and `DISPLAY_NAME_SUFFIX` to `xcodebuild` as build settings. The app must reference them, for example `PRODUCT_BUNDLE_IDENTIFIER: com.example.app$(BUNDLE_ID_SUFFIX)` for the app **and every extension**, `INFOPLIST_KEY_CFBundleDisplayName: App$(DISPLAY_NAME_SUFFIX)`, and App Group / keychain-group entitlements such as `group.com.example.app$(BUNDLE_ID_SUFFIX)`. Targets that do not use the variables are not renamed.
+
+The script reads these at run time: `SYRUS_DEPLOY_BRANCH` (default: the default branch), `SYRUS_DEPLOY_CI_URL` (the deploy Workflow link) and `SYRUS_DEPLOY_PREVIOUS_SHA` (changelog lower bound; default: the last 20 commits). The Zealot release URL is written to `build/syrus/zealot_release_url.txt` and printed to the log as `[deploy] Zealot release: <url>`.
+
 ## The `deploy` Workflow
 
 The `deploy` Workflow is a short, entirely non-agentic chain:
