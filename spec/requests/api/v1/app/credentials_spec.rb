@@ -819,6 +819,40 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     expect(ProviderAvailabilityWakeup).to have_received(:call).with(provider: "codex", user: user).at_least(:once)
   end
 
+  it "names an OAuth-connected Codex subscription after the id_token email" do
+    sign_in_as(user)
+    allow(AgentProviders::Codex).to receive(:refresh_usage!).and_return(nil)
+    allow(ProviderAvailabilityWakeup).to receive(:call)
+    allow(CodexOauth).to receive(:start_callback_listener).and_return(true)
+    post "/api/v1/app/credentials/codex_oauth_start", params: { provider_account: true }
+    state = Rack::Utils.parse_query(URI(parse_body["authorize_url"]).query)["state"]
+    id_token = "h.#{Base64.urlsafe_encode64({ email: 'dev@example.com' }.to_json, padding: false)}.s"
+    stub_request(:post, CodexOauth::TOKEN_URL)
+      .to_return(status: 200, body: { id_token: id_token, access_token: "a", refresh_token: "r" }.to_json, headers: { "Content-Type" => "application/json" })
+
+    post "/api/v1/app/credentials/codex_oauth_exchange", params: { code: "auth-code##{state}" }
+
+    expect(response).to have_http_status(:ok), response.body
+    expect(parse_body.dig("provider_account", "name")).to eq("Codex - dev@example.com")
+  end
+
+  it "names an OAuth-connected Claude subscription after the token response email, then falls back" do
+    sign_in_as(user)
+    allow(AgentProviders::Claude).to receive(:refresh_usage!).and_return(nil)
+    [ { account: { email_address: "thomas@example.com" } }, {} ].each do |extra|
+      post "/api/v1/app/credentials/claude_oauth_start", params: { provider_account: true }
+      state = Rack::Utils.parse_query(URI(parse_body["authorize_url"]).query)["state"]
+      stub_request(:post, ClaudeOauth::TOKEN_URL)
+        .to_return(status: 200, body: { access_token: "sk-ant-oat01-#{extra.size}" }.merge(extra).to_json, headers: { "Content-Type" => "application/json" })
+
+      post "/api/v1/app/credentials/claude_oauth_exchange", params: { code: "auth-code##{state}" }
+      expect(response).to have_http_status(:ok), response.body
+    end
+
+    expect(user.provider_accounts.where(provider_key: "claude").in_position_order.pluck(:label).last(2))
+      .to eq([ "Claude Code - thomas@example.com", "Claude Code - Subscription 3" ])
+  end
+
   it "rejects a Codex exchange that was never started" do
     sign_in_as(user)
 

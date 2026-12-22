@@ -34,6 +34,7 @@ class ProviderAccount < ApplicationRecord
   serialize :credential_payload, coder: JSON
 
   before_validation :assign_public_id, on: :create
+  before_validation :assign_generated_label, on: :create
 
   scope :enabled, -> { where(enabled: true) }
   scope :in_position_order, -> { order(:position, :id) }
@@ -53,6 +54,7 @@ class ProviderAccount < ApplicationRecord
   validates :provider_key, presence: true, length: { maximum: 64 }
   validates :authentication_kind, presence: true, length: { maximum: 64 }
   validates :label, length: { maximum: 100 }, allow_nil: true
+  validates :label, presence: true, if: :label_changed?
   validates :label, uniqueness: { scope: %i[user_id provider_key], case_sensitive: false }, allow_nil: true
   validates :position, presence: true, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
   validates :position, uniqueness: { scope: %i[user_id provider_key] }
@@ -62,6 +64,10 @@ class ProviderAccount < ApplicationRecord
     allow_nil: true
   validate :provider_is_registered
   validate :credential_payload_is_an_object
+
+  # Email reported by the provider identity at connect time; only used to
+  # derive the initial generated name.
+  attr_writer :identity_email
 
   def default? = position.zero?
 
@@ -85,6 +91,19 @@ class ProviderAccount < ApplicationRecord
     user.provider_availability_pause_threshold_for(provider_key)
   end
   private
+
+  def assign_generated_label
+    return if label.present? || user.blank? || provider_key.blank?
+
+    self.label = ProviderAccountNaming.generate(user: user, provider_key: provider_key, email: identity_email)
+  end
+
+  def identity_email
+    return @identity_email if @identity_email.present?
+
+    auth_json = credential("codex_auth_json")
+    auth_json.present? ? ProviderAccountNaming.email_from_codex_auth_json(auth_json) : nil
+  end
 
   def assign_public_id
     self.public_id ||= SecureRandom.uuid

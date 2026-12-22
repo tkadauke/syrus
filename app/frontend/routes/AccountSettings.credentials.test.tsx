@@ -204,12 +204,13 @@ describe("CredentialsRoute (provider cards)", () => {
     await waitFor(() => expect(screen.getByLabelText("Max turns")).toHaveValue(321))
   })
 
-  it("shows four independently controlled Claude subscriptions in Agent Settings", async () => {
+  it("shows four independently controlled Claude subscriptions in Credentials", async () => {
     const accounts = Array.from({ length: 4 }, (_, index) => ({
       id: `account-${index + 1}`,
       provider_key: "claude",
-      label: index === 1 ? "Work" : null,
-      display_label: index === 1 ? "Work" : `Claude Code ${index + 1}`,
+      name: index === 1 ? "Work" : `Claude Code - Subscription ${index + 1}`,
+      label: index === 1 ? "Work" : `Claude Code - Subscription ${index + 1}`,
+      display_label: index === 1 ? "Work" : `Claude Code - Subscription ${index + 1}`,
       authentication_kind: "claude_oauth_token",
       enabled: index !== 2,
       position: index,
@@ -231,11 +232,11 @@ describe("CredentialsRoute (provider cards)", () => {
       }
     }))
     mockRoutes(makePayload({ provider_accounts: accounts }))
-    renderAgentSettings()
+    renderCredentials()
 
-    expect(await screen.findByText("Claude Code 1")).toBeInTheDocument()
+    expect(await screen.findByText("Claude Code - Subscription 1")).toBeInTheDocument()
     expect(screen.getByText("Work")).toBeInTheDocument()
-    expect(screen.getByText("Claude Code 4")).toBeInTheDocument()
+    expect(screen.getByText("Claude Code - Subscription 4")).toBeInTheDocument()
     expect(screen.getAllByRole("button", { name: "Advanced" })).toHaveLength(4)
     expect(screen.getAllByRole("button", { name: "Remove" })[0]).toBeDisabled()
 
@@ -244,7 +245,7 @@ describe("CredentialsRoute (provider cards)", () => {
     expect(screen.getByLabelText("Exhaustion threshold (%)")).toHaveValue(10)
 
     fireEvent.click(screen.getAllByRole("button", { name: "Rename" })[0])
-    expect(screen.getByLabelText("Account label")).toHaveValue("")
+    expect(screen.getByLabelText("Subscription name")).toHaveValue("Claude Code - Subscription 1")
 
     fireEvent.click(screen.getAllByRole("button", { name: "Reconnect / replace" })[0])
     const manualSummary = screen.getByText("Or enter credentials manually")
@@ -254,33 +255,43 @@ describe("CredentialsRoute (provider cards)", () => {
     expect(within(manualDetails).getByRole("button", { name: "Cancel" })).toBeInTheDocument()
   })
 
-  it("offers provider OAuth for the first account", async () => {
+  it("points Agent Settings at the Credentials subscription manager", async () => {
     mockRoutes(makePayload())
     renderAgentSettings()
 
-    fireEvent.click(await screen.findByRole("button", { name: "Set up a subscription" }))
+    const link = await screen.findByRole("link", { name: "Manage subscriptions" })
+    expect(link).toHaveAttribute("href", "/settings/credentials")
+    expect(screen.queryByTestId("provider-accounts-panel")).not.toBeInTheDocument()
+  })
+
+  it("offers provider OAuth in the Add subscription dialog", async () => {
+    mockRoutes(makePayload())
+    renderCredentials()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add subscription" }))
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Authorize with Claude Code" })).toBeInTheDocument()
 
     fireEvent.click(screen.getByText("Or enter credentials manually"))
-    const panel = screen.getByTestId("provider-accounts-panel")
-    expect(within(panel).getByRole("button", { name: "Connect" })).toBeDisabled()
-    expect(within(panel).getByRole("button", { name: "Cancel" })).toBeInTheDocument()
-    fireEvent.change(within(panel).getByLabelText("Credential"), { target: { value: "setup-token" } })
-    expect(within(panel).getByRole("button", { name: "Connect" })).toBeEnabled()
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getByRole("button", { name: "Connect" })).toBeDisabled()
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText("Credential"), { target: { value: "setup-token" } })
+    expect(within(dialog).getByRole("button", { name: "Connect" })).toBeEnabled()
   })
 
   it("always shows submit and cancel actions for a manual Codex account", async () => {
     mockRoutes(makePayload())
-    renderAgentSettings()
+    renderCredentials()
 
-    fireEvent.click(await screen.findByRole("button", { name: "Set up a subscription" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Add subscription" }))
     fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "codex" } })
 
-    const panel = screen.getByTestId("provider-accounts-panel")
-    expect(within(panel).getByLabelText("Credential")).toBeInTheDocument()
-    expect(within(panel).getByRole("button", { name: "Connect" })).toBeDisabled()
-    fireEvent.click(within(panel).getByRole("button", { name: "Cancel" }))
-    expect(within(panel).queryByLabelText("Credential")).not.toBeInTheDocument()
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getByLabelText("Credential")).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "Connect" })).toBeDisabled()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("renders one card per provider from the payload, without a global Save", async () => {
@@ -763,5 +774,74 @@ describe("CredentialsRoute (provider cards)", () => {
     renderAgentSettings()
 
     expect(await screen.findByLabelText("Muse Code pause threshold (%)")).toBeInTheDocument()
+  })
+})
+
+describe("CredentialsRoute (subscription manager)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const subscription = (id: string, name: string) => ({
+    id,
+    provider_key: "claude",
+    name,
+    label: name,
+    display_label: name,
+    authentication_kind: "claude_oauth_token",
+    enabled: true,
+    position: 0,
+    weight: 1,
+    proactive_pause_threshold: null,
+    effective_proactive_pause_threshold: 10,
+    removable: true,
+    availability: { provider: "claude", label: "Claude", model: null, state: "available", open: false, usage_exhausted: false, retry_after: null, reason: null, message: "Available" }
+  })
+
+  function interceptProviderAccounts(handler: (url: string, init?: RequestInit) => Response | null) {
+    const base = vi.mocked(window.fetch).getMockImplementation()!
+    vi.mocked(window.fetch).mockImplementation(async (input, init) => handler(String(input), init) ?? base(input, init))
+  }
+
+  it("renames a subscription and shows the new name", async () => {
+    mockRoutes(makePayload({ provider_accounts: [subscription("a1", "Claude - thomas@example.com"), subscription("a2", "Claude - Subscription 2")] }))
+    const bodies: unknown[] = []
+    interceptProviderAccounts((url, init) => {
+      if (!url.endsWith("/api/v1/app/provider_accounts/a1") || init?.method !== "PATCH") return null
+      bodies.push(JSON.parse(String(init.body)))
+      return jsonResponse({ provider_account: subscription("a1", "Personal"), message: "Provider account updated." })
+    })
+    renderCredentials()
+
+    expect(await screen.findByText("Claude - thomas@example.com")).toBeInTheDocument()
+    expect(screen.getByText("Claude - Subscription 2")).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole("button", { name: "Rename" })[0])
+    fireEvent.change(screen.getByLabelText("Subscription name"), { target: { value: "Personal" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    expect(await screen.findByText("Personal")).toBeInTheDocument()
+    expect(bodies).toEqual([{ label: "Personal" }])
+  })
+
+  it("creates a manual subscription from the dialog without requiring a name", async () => {
+    mockRoutes(makePayload({ provider_accounts: [subscription("a1", "Claude - Subscription 1")] }))
+    const bodies: Record<string, unknown>[] = []
+    interceptProviderAccounts((url, init) => {
+      if (!url.endsWith("/api/v1/app/provider_accounts") || init?.method !== "POST") return null
+      bodies.push(JSON.parse(String(init.body)))
+      return jsonResponse({ provider_account: subscription("a2", "Claude - Subscription 2"), message: "Provider account connected." })
+    })
+    renderCredentials()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add subscription" }))
+    const dialog = screen.getByRole("dialog")
+    fireEvent.click(within(dialog).getByText("Or enter credentials manually"))
+    fireEvent.change(within(dialog).getByLabelText("Credential"), { target: { value: "setup-token" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Connect" }))
+
+    expect(await screen.findByText("Claude - Subscription 2")).toBeInTheDocument()
+    expect(screen.getByText("Claude - Subscription 1")).toBeInTheDocument()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(bodies[0]).toMatchObject({ provider_key: "claude", label: "" })
   })
 })

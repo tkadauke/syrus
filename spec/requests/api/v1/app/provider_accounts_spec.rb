@@ -19,7 +19,8 @@ RSpec.describe "API: provider accounts", type: :request do
 
     get "/api/v1/app/provider_accounts"
 
-    expect(body["provider_accounts"].pluck("display_label")).to eq([ "Claude Code 1", "Work", "Claude Code 3", "Claude Code 4" ])
+    expect(body["provider_accounts"].pluck("name")).to eq([ "Claude Code - Subscription 1", "Work", "Claude Code - Subscription 3", "Claude Code - Subscription 4" ])
+    expect(body["provider_accounts"].pluck("display_label")).to eq(body["provider_accounts"].pluck("name"))
     expect(body.to_json).not_to include("secret-")
     expect(body["provider_accounts"].pluck("id")).to all(match(/\A[0-9a-f-]{36}\z/))
     expect(user.provider_accounts.in_position_order.map { |account| account.credential(:claude_oauth_token) }).to eq(4.times.map { |index| "secret-#{index}" })
@@ -49,17 +50,30 @@ RSpec.describe "API: provider accounts", type: :request do
     expect(reference_queries.size).to eq(3)
   end
 
-  it "normalizes blank labels and rejects duplicate labels within a provider" do
+  it "rejects blank names and duplicate names within a provider" do
     account = user.provider_accounts.create!(provider_key: "claude", authentication_kind: "oauth_token", credential_payload: { "claude_oauth_token" => "one" }, label: "Work", position: 0)
 
     patch "/api/v1/app/provider_accounts/#{account.public_id}", params: { label: "" }
-    expect(response).to have_http_status(:ok)
-    expect(account.reload.label).to be_nil
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(account.reload.label).to eq("Work")
 
-    user.provider_accounts.create!(provider_key: "claude", authentication_kind: "oauth_token", credential_payload: { "claude_oauth_token" => "two" }, label: "Work", position: 1)
-    patch "/api/v1/app/provider_accounts/#{account.public_id}", params: { label: "work" }
+    user.provider_accounts.create!(provider_key: "claude", authentication_kind: "oauth_token", credential_payload: { "claude_oauth_token" => "two" }, label: "Home", position: 1)
+    patch "/api/v1/app/provider_accounts/#{account.public_id}", params: { label: "home" }
     expect(response).to have_http_status(:unprocessable_content)
     expect(body.dig("error", "code")).to eq("validation_failed")
+  end
+
+  it "renames an account without changing its id, so routing rules keep resolving it" do
+    account = user.provider_accounts.create!(provider_key: "claude", authentication_kind: "oauth_token", credential_payload: { "claude_oauth_token" => "one" }, position: 0)
+    original_name = account.label
+
+    patch "/api/v1/app/provider_accounts/#{account.public_id}", params: { label: "Personal" }
+
+    expect(response).to have_http_status(:ok)
+    expect(body.dig("provider_account", "id")).to eq(account.public_id)
+    expect(body.dig("provider_account", "name")).to eq("Personal")
+    expect(original_name).to eq("Claude Code - Subscription 1")
+    expect(user.provider_accounts.find_by!(public_id: account.public_id).label).to eq("Personal")
   end
 
   it "disables an account while preserving it and updates advanced routing controls" do
