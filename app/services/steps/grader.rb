@@ -1,3 +1,5 @@
+require "shellwords"
+
 module Steps
   # Executes one grader command, captures its output, transitions the
   # Step accordingly. Per-grader-Step replacement for the inner loop
@@ -76,12 +78,20 @@ module Steps
         \bNo\ space\ left\ on\ device\b
       )
     /ix
-    FORMATTER_LIKE_GRADER_PATTERN = /
-      \b(
-        usort|black|ruff|rubocop|prettier|eslint|gofmt|rustfmt|swiftformat|ktlint|
-        cargo\s+fmt|mix\s+format
-      )\b
-    /ix
+    # Executables (matched on the parsed command's basename, never on free
+    # text) that mark a grader as formatter-like.
+    FORMATTER_EXECUTABLES = %w[
+      usort black ruff rubocop prettier eslint gofmt rustfmt swiftformat ktlint
+    ].freeze
+    # Two-word formatter invocations: executable => subcommand.
+    FORMATTER_SUBCOMMANDS = { "cargo" => "fmt", "mix" => "format" }.freeze
+    # Launchers that run the real executable named by the following words.
+    FORMATTER_LAUNCHERS = [
+      %w[bundle exec], %w[npx], %w[bunx], %w[pnpm exec], %w[pnpm dlx], %w[yarn],
+      %w[uv run], %w[poetry run], %w[python -m], %w[python3 -m], %w[env]
+    ].freeze
+    # A mount with less free space than this at grader exit counts as full.
+    DISK_FULL_FREE_BYTES_THRESHOLD = 64.megabytes
 
     def call
       definition = step.details || {}
@@ -289,7 +299,7 @@ module Steps
 
         return if accept_failure_by_base_retry?(name: name, definition: definition)
 
-        if disk_full_text?(output_excerpt)
+        if disk_nearly_full?
           fail_with!(
             :disk_full,
             "grader #{name} failed because the worker ran out of disk or storage space",
@@ -787,7 +797,26 @@ module Steps
     end
 
     def formatter_like_grader?(name:, command:)
-      "#{name} #{command}".match?(FORMATTER_LIKE_GRADER_PATTERN)
+      words = command_words(command)
+      loop do
+        launcher = FORMATTER_LAUNCHERS.find { |prefix| words.first(prefix.size) == prefix }
+        break unless launcher
+
+        words = words.drop(launcher.size)
+      end
+      executable = File.basename(words.first.to_s)
+      return true if FORMATTER_EXECUTABLES.include?(executable)
+
+      FORMATTER_SUBCOMMANDS[executable] == words[1]
+    end
+
+    # First words of the command, with leading VAR=value assignments dropped.
+    def command_words(command)
+      words = Shellwords.split(command.to_s)
+      words.shift while words.first.to_s.match?(/\A[A-Za-z_][A-Za-z0-9_]*=/)
+      words
+    rescue ArgumentError
+      []
     end
 
     def formatter_like_grader_failure_prompt(name:, command:, timed_out:)
