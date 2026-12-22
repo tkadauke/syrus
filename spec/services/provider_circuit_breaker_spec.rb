@@ -141,22 +141,31 @@ RSpec.describe ProviderCircuitBreaker do
     expect(described_class.call("codex", now: now, user: user, provider_account: account)).not_to be_open
   end
 
-  it "counts repeated rate-limit job logs as retryable provider signals" do
+  it "does not count GitHub rate_limited log rows or agent tool output as provider faults" do
     5.times do |index|
       run = failed_agent_run(
         job: Factories.job(repository: Factories.repository(user: user), issue_number: index + 1),
         outcome: "error",
-        message: "agent reported error"
+        message: "verification failed: test timed out; git push upstream temporarily rejected"
       )
-      run.run_diagnostic.destroy!
       run.update!(step: nil)
-      JobLog.append!(run: run, chunk: "provider rate-limited this request", kind: "rate_limited")
+      JobLog.append!(run: run, chunk: "GitHub API rate limit hit", kind: "rate_limited")
+      JobLog.append!(run: run, chunk: "timeout upstream temporary overloaded", kind: "stdout")
     end
 
-    decision = described_class.call("codex", now: now)
+    expect(described_class.call("codex", now: now)).not_to be_open
+  end
 
-    expect(decision).to be_open
-    expect(decision.reason).to eq("repeated upstream error")
+  it "counts repeated typed server_error outcomes as provider signals" do
+    5.times do |index|
+      failed_agent_run(
+        job: Factories.job(repository: Factories.repository(user: user), issue_number: index + 1),
+        outcome: "server_error",
+        message: "boom"
+      )
+    end
+
+    expect(described_class.call("codex", now: now, include_logs: false)).to be_open
   end
 
   it "opens immediately for a single provider usage-limit failure" do

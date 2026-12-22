@@ -258,7 +258,7 @@ class RunFailureClassifier
   end
 
   def rate_limited?
-    ProviderRateLimitEvidence.direct?(run, text: provider_terminal_log_text)
+    ProviderRateLimitEvidence.direct?(run)
   end
 
   def command_span_sequence_collision?
