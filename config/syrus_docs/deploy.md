@@ -12,6 +12,8 @@ deploy:
   run: "bin/deploy"         # required
   allow_unapproved: false   # default false
   min_interval_minutes: 15  # optional, continuous-only
+  capabilities:             # optional, where the deploy runs
+    os: macos
 ```
 
 | Field | Required | Default | Notes |
@@ -20,6 +22,7 @@ deploy:
 | `mode` | no | `manual` | `manual` or `continuous` |
 | `allow_unapproved` | no | `false` | Allow deploying a Job that hasn't been approved |
 | `min_interval_minutes` | no | — | Positive integer; throttles auto-triggered deploys in `continuous` mode only |
+| `capabilities` | no | — | `os` only, same shape as `project.capabilities` (e.g. `capabilities: { os: macos }`). Places the deploy Workflow on a matching worker, overriding the Job's own placement for that Workflow only; implementation and graders keep the Job's placement. Omit to keep the Job's placement. |
 
 Omitting `deploy:` disables the feature for the repository — the same safe default `formatters:`/`generated:` use. See [`syrus_yml.md`](syrus_yml.md#deploy) for how this fits alongside the rest of the `.syrus.yml` schema, including why it is independent of `deployment_stages`' read-only tag tracking.
 
