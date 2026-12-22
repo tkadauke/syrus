@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe App::DashboardPayload, :ci_only do
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(admin: true) }
   let(:repo) { Factories.repository(user: user) }
 
   def call(params = {})
