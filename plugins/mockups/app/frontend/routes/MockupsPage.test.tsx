@@ -65,6 +65,9 @@ function renderPage(initialEntry = "/mockups") {
 function mockMockupsFetch() {
   return vi.spyOn(window, "fetch").mockImplementation((input) => {
     const path = String(input)
+    if (path.startsWith("/api/v1/app/preview_panels/4/token")) {
+      return Promise.resolve(jsonResponse({ token: "session-token", url: "http://preview-panel-4-0123456789abcdef.lvh.me", expires_in: 86400 }))
+    }
     if (path.startsWith("/api/v1/app/mockups/")) return Promise.resolve(jsonResponse(detail()))
     if (path.startsWith("/api/v1/app/preview_panels/4/files/index.html")) {
       return Promise.resolve(jsonResponse({ content: "<h1>Rendered mockup</h1>", binary: false }))
@@ -156,7 +159,7 @@ describe("MockupsPage", () => {
     // The html panel renders in a sandboxed iframe titled after the mockup.
     expect(await screen.findByTitle("Nav sketch")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Open chat" })).toHaveAttribute("href", "/chats/2")
-    expect(screen.getByRole("link", { name: "Open Nav sketch in new tab" })).toHaveAttribute("href", "http://preview-panel-4.lvh.me/?v=9")
+    expect(screen.getByRole("link", { name: "Open Nav sketch in new tab" })).toHaveAttribute("href", "http://preview-panel-4-0123456789abcdef.lvh.me/?v=9&token=session-token")
     expect(screen.getByRole("link", { name: "Export Nav sketch as zip" })).toHaveAttribute("href", "/api/v1/app/preview_panels/4/export?v=9")
   })
 
@@ -171,7 +174,7 @@ describe("MockupsPage", () => {
   it("requests a fresh token for private html mockups and appends it to the iframe URL", async () => {
     vi.spyOn(window, "fetch").mockImplementation((input) => {
       const path = String(input)
-      if (path === "/api/v1/app/preview_panels/4/token") {
+      if (path.startsWith("/api/v1/app/preview_panels/4/token")) {
         return Promise.resolve(jsonResponse({ token: "fresh-token", url: "http://preview-panel-4-0123456789abcdef.lvh.me", expires_in: 86400 }))
       }
       if (path.startsWith("/api/v1/app/mockups/")) {

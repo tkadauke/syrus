@@ -1561,6 +1561,11 @@ describe("ChatWorkspacePanel local diff tab", () => {
 describe("ChatWorkspacePanel preview panels", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // Earlier tests leave a resolved history behind; start from none.
+    vi.mocked(fetchPreviewPanelHistory).mockReset()
+    // Every HTML panel, public or private, loads from a disposable session
+    // origin minted by the token endpoint.
+    vi.mocked(fetchChatPreviewPanelAccessToken).mockResolvedValue({ token: "tok", url: "http://preview-panel-7-0123456789abcdef.lvh.me", expires_in: 86400 })
   })
 
   function payloadWithPanel(): ChatPayload {
@@ -1588,29 +1593,31 @@ describe("ChatWorkspacePanel preview panels", () => {
     }
   }
 
-  it("renders a tab for each open panel and a sandboxed iframe pointed at it once selected", () => {
+  it("renders a tab for each open panel and a sandboxed iframe pointed at it once selected", async () => {
     renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
 
     expect(screen.getByRole("button", { name: "Layout mockup" })).toBeInTheDocument()
 
+    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
     const iframe = document.querySelector("iframe")
-    expect(iframe).not.toBeNull()
-    expect(iframe?.getAttribute("src")).toBe("http://preview-panel-7.lvh.me/")
+    expect(iframe?.getAttribute("src")).toBe("http://preview-panel-7-0123456789abcdef.lvh.me/?token=tok")
     expect(iframe?.getAttribute("sandbox")).toBe("allow-scripts")
   })
 
-  it("switches to a static, script-less frame from a trusted control outside the iframe", () => {
+  it("switches to a static, script-less frame from a trusted control outside the iframe", async () => {
     renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
 
+    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
     const toggle = screen.getByRole("button", { name: "Preview mode" })
     expect(toggle).toHaveTextContent("Interactive")
     expect(document.querySelector("iframe")?.contains(toggle)).toBe(false)
 
     fireEvent.click(toggle)
 
+    await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe(""))
     const iframe = document.querySelector("iframe")
-    expect(iframe?.getAttribute("sandbox")).toBe("")
-    expect(iframe?.getAttribute("src")).toBe("http://preview-panel-7.lvh.me/?mode=static")
+    expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/chats/1/preview_panels/7/token", null, "static")
+    expect(iframe?.getAttribute("src")).toBe("http://preview-panel-7-0123456789abcdef.lvh.me/?mode=static&token=tok")
     expect(iframe?.getAttribute("sandbox")).not.toContain("allow-same-origin")
   })
 
@@ -1642,7 +1649,8 @@ describe("ChatWorkspacePanel preview panels", () => {
     await waitFor(() => expect(fetchPreviewPanelHistory).toHaveBeenCalledTimes(2))
   })
 
-  it("renders an https panel URL verbatim in the iframe src", () => {
+  it("renders an https panel URL verbatim in the iframe src", async () => {
+    vi.mocked(fetchChatPreviewPanelAccessToken).mockResolvedValue({ token: "tok", url: "https://preview-panel-7-0123456789abcdef.lvh.me", expires_in: 86400 })
     const payload: ChatPayload = {
       ...makePayload(),
       preview_panels: [
@@ -1668,15 +1676,17 @@ describe("ChatWorkspacePanel preview panels", () => {
 
     renderWorkspacePanel(payload, { activeTab: "preview:7" as WorkspaceTab })
 
+    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
     const iframe = document.querySelector("iframe")
-    expect(iframe?.getAttribute("src")).toBe("https://preview-panel-7.lvh.me/")
+    expect(iframe?.getAttribute("src")).toBe("https://preview-panel-7-0123456789abcdef.lvh.me/?token=tok")
   })
 
-  it("renders an open-in-new-tab link pointed at the panel URL", () => {
+  it("renders an open-in-new-tab link pointed at the panel URL", async () => {
     renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
+    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
 
     const link = screen.getByRole("link", { name: "Open Layout mockup in new tab" })
-    expect(link).toHaveAttribute("href", "http://preview-panel-7.lvh.me/")
+    expect(link).toHaveAttribute("href", "http://preview-panel-7-0123456789abcdef.lvh.me/?token=tok")
     expect(link).toHaveAttribute("target", "_blank")
   })
 
@@ -1716,7 +1726,7 @@ describe("ChatWorkspacePanel preview panels", () => {
     expect(screen.queryByLabelText("Preview version")).not.toBeInTheDocument()
   })
 
-  it("lists versions newest-first and switches the iframe src and open-in-new-tab link on selection", () => {
+  it("lists versions newest-first and switches the iframe src and open-in-new-tab link on selection", async () => {
     const payload: ChatPayload = {
       ...makePayload(),
       preview_panels: [
@@ -1746,20 +1756,21 @@ describe("ChatWorkspacePanel preview panels", () => {
 
     renderWorkspacePanel(payload, { activeTab: "preview:7" as WorkspaceTab })
 
+    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
     const iframe = document.querySelector("iframe")
-    expect(iframe?.getAttribute("src")).toBe("http://preview-panel-7.lvh.me/?v=102")
+    expect(iframe?.getAttribute("src")).toBe("http://preview-panel-7-0123456789abcdef.lvh.me/?v=102&token=tok")
 
-    fireEvent.click(screen.getByLabelText("Preview version"))
+    fireEvent.click(await screen.findByLabelText("Preview version"))
     const options = screen.getAllByRole("option")
     expect(options).toHaveLength(3)
     expect(options[0]).toHaveTextContent("Latest")
     expect(options[1]).toHaveTextContent("Version 2")
     expect(options[2]).toHaveTextContent("Version 3")
 
-    fireEvent.click(options[1])
+    fireEvent.click(screen.getAllByRole("option")[1])
 
-    expect(iframe?.getAttribute("src")).toBe("http://preview-panel-7.lvh.me/?v=101")
-    expect(screen.getByRole("link", { name: "Open Layout mockup in new tab" })).toHaveAttribute("href", "http://preview-panel-7.lvh.me/?v=101")
+    await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("src")).toBe("http://preview-panel-7-0123456789abcdef.lvh.me/?v=101&token=tok"))
+    expect(screen.getByRole("link", { name: "Open Layout mockup in new tab" })).toHaveAttribute("href", "http://preview-panel-7-0123456789abcdef.lvh.me/?v=101&token=tok")
     expect(screen.getByRole("link", { name: "Export Layout mockup as zip" })).toHaveAttribute("href", "/api/v1/app/chats/1/preview_panels/7/export?v=101")
   })
 
@@ -1893,6 +1904,7 @@ describe("ChatWorkspacePanel preview panels", () => {
 describe("ChatWorkspacePanel preview panel sharing", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(fetchChatPreviewPanelAccessToken).mockResolvedValue({ token: "tok", url: "http://preview-panel-7-0123456789abcdef.lvh.me", expires_in: 86400 })
   })
 
   function payloadWithPrivatePanel(): ChatPayload {
@@ -1961,11 +1973,12 @@ describe("ChatWorkspacePanel preview panel sharing", () => {
     expect(document.querySelector("iframe")).toBeNull()
   })
 
-  it("does not request an access token for a public panel", () => {
+  it("loads a public panel from a disposable session origin too", async () => {
     renderWorkspacePanel(payloadWithPanelVisibility("public"), { activeTab: "preview:7" as WorkspaceTab })
 
-    expect(fetchChatPreviewPanelAccessToken).not.toHaveBeenCalled()
-    expect(document.querySelector("iframe")?.getAttribute("src")).toBe("http://preview-panel-7.lvh.me/")
+    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+    expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalled()
+    expect(document.querySelector("iframe")?.getAttribute("src")).toBe("http://preview-panel-7-0123456789abcdef.lvh.me/?token=tok")
   })
 
   function payloadWithPanelVisibility(visibility: "private" | "public"): ChatPayload {
