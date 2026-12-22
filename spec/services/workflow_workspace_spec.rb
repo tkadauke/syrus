@@ -445,7 +445,8 @@ RSpec.describe WorkflowWorkspace, :ci_only do
               args[0...-2] + [ "https://x-access-token:#{sentinel_secret}@github.com/acme/widgets.git", destination ],
               128,
               "error: unable to create file app.rb: Resource temporarily unavailable\n" \
-                "warning: Clone succeeded, but checkout failed."
+                "warning: Clone succeeded, but checkout failed.",
+              kind: :checkout_failed
             )
           end
           delegate.run(*args, **options)
@@ -490,7 +491,8 @@ RSpec.describe WorkflowWorkspace, :ci_only do
               args,
               128,
               "error: unable to create file app.rb: Permission denied\n" \
-                "warning: Clone succeeded, but checkout failed."
+                "warning: Clone succeeded, but checkout failed.",
+              kind: :checkout_failed
             )
           end
           delegate.run(*args, **options)
@@ -530,7 +532,8 @@ RSpec.describe WorkflowWorkspace, :ci_only do
               args,
               128,
               "error: unable to create file app.rb: Permission denied\n" \
-                "warning: Clone succeeded, but checkout failed."
+                "warning: Clone succeeded, but checkout failed.",
+              kind: :checkout_failed
             )
           end
           if args.first(4) == [ "remote", "set-url", "origin", unauthenticated_source ]
@@ -577,7 +580,8 @@ RSpec.describe WorkflowWorkspace, :ci_only do
               args,
               128,
               "error: unable to create file app.rb: No space left on device\n" \
-                "warning: Clone succeeded, but checkout failed."
+                "warning: Clone succeeded, but checkout failed.",
+              kind: :checkout_failed
             )
           end
 

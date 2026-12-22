@@ -18,7 +18,7 @@ models:
   - path: app/services/git_runner.rb
     owner: GitRunner
     method: run
-    sha: 295ea30dd3e818df
+    sha: 20a7c6a74b785b4b
   - path: app/services/git_runner.rb
     owner: GitRunner
     method: record_branch_publication
