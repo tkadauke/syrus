@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "Admin queue inspector", type: :request do
-  let(:admin) { Factories.user }
+  let(:admin) { Factories.user(admin: true) }
   let(:non_admin) { admin; Factories.user }
 
   describe "GET /admin/queue" do
