@@ -537,7 +537,7 @@ function CoworkerPage({ id }: { id: string }) {
 
 type DeleteBlocker = { kind: string; id: number; path?: string }
 
-function CoworkerArchiveActions({ coworker }: { coworker: CoworkerDetail }) {
+function CoworkerArchiveActions({ coworker }: { coworker: Pick<CoworkerSummary, "id" | "handle" | "state"> }) {
   const { t } = useT("coworkers")
   const navigate = useNavigate()
   const prefix = usePrefix()
