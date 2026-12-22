@@ -79,6 +79,39 @@ RSpec.describe "App API job deploy", type: :request do
       expect(parse_body["message"]).to eq("Deploy workflow enqueued.")
     end
 
+    it "launches on deploy.capabilities.os even when the Job was explicitly placed on Linux" do
+      stub_repository_content(repo, files: { SyrusYml::CONFIG_FILE => "deploy:\n  run: bin/deploy\n  capabilities:\n    os: macos\n" })
+      allow(App::DeployAvailability).to receive(:planned_execution_requirements).and_call_original
+      job.update_columns(
+        state: "approved",
+        planned_execution_capabilities: { "os" => [ "linux" ] },
+        planned_execution_source: "operator"
+      )
+
+      post deploy_path(job), as: :json
+
+      # No macOS worker is registered in this spec, so the start is blocked as
+      # `no_capable_worker`; that only happens because the deploy Workflow was
+      # pinned to macOS rather than the Job's Linux placement.
+      expect(response).to have_http_status(:unprocessable_content)
+      deploy = job.workflows.find_by!(trigger_kind: "deploy")
+      expect(deploy.planned_execution_capabilities).to include("os" => [ "macos" ])
+      expect(job.reload.planned_execution_capabilities).to include("os" => [ "linux" ])
+    end
+
+    it "keeps the Job's own placement when deploy.capabilities is omitted" do
+      stub_repository_content(repo, files: { SyrusYml::CONFIG_FILE => "deploy:\n  run: bin/deploy\n" })
+      job.update_columns(
+        state: "approved",
+        planned_execution_capabilities: { "os" => [ "linux" ] },
+        planned_execution_source: "operator"
+      )
+
+      post deploy_path(job), as: :json
+
+      expect(job.workflows.find_by!(trigger_kind: "deploy").planned_execution_capabilities).to include("os" => [ "linux" ])
+    end
+
     it "allows an approved job regardless of the allow_unapproved config" do
       job.update_columns(state: "approved")
 

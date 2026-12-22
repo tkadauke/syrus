@@ -1346,6 +1346,23 @@ RSpec.describe SyrusYml do
     end
   end
 
+  describe "deploy.capabilities" do
+    it "parses os like project.capabilities" do
+      config = parse("deploy:\n  run: bin/deploy\n  capabilities:\n    os: macos\n")
+
+      expect(config.deploy.capabilities.to_h).to include("os" => [ "macos" ])
+    end
+
+    it "defaults to nil" do
+      expect(parse("deploy:\n  run: bin/deploy\n").deploy.capabilities).to be_nil
+    end
+
+    it "rejects keys other than os" do
+      expect { parse("deploy:\n  run: bin/deploy\n  capabilities:\n    arch: arm64\n") }
+        .to raise_error(described_class::ParseError, /deploy\.capabilities/)
+    end
+  end
+
   describe "deployment_stages: key" do
     it "parses stages with a fixed tag" do
       config = parse(<<~YAML)

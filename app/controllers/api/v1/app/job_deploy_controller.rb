@@ -24,7 +24,11 @@ module Api
             return
           end
 
-          workflow = WorkUnits::Launcher.instantiate(kind: "deploy", job: job)
+          workflow = WorkUnits::Launcher.instantiate(
+            kind: "deploy",
+            job: job,
+            planned_execution_requirements: ::App::DeployAvailability.planned_execution_requirements(job.repository, user: Current.user)
+          )
           result = WorkUnits::Launcher.start!(workflow)
 
           if result.run
