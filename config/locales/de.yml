@@ -270,6 +270,7 @@ de:
       legacy_task_key_required: "veralteter task_key ist erforderlich"
       unknown_keys: "enthält unbekannte Schlüssel: %{values}"
       unknown_workflow_trigger_kinds: "workflow_trigger_kind enthält unbekannte Werte: %{values}"
+      workflow_trigger_kind_not_allowed_for_trigger: "workflow_trigger_kind (Workflow gestartet durch) kann nicht mit einer Chat-Rolle kombiniert werden; Chats haben keinen Workflow-Ursprung"
       predicate_must_be_object: "%{key} muss ein Objekt sein"
       usage_unknown_keys: "usage enthält unbekannte Schlüssel: %{values}"
       usage_states_must_be_array: "usage states muss ein Array sein"

@@ -173,7 +173,7 @@ describe("ProviderRoutingRulesEditor", () => {
 
     expect(screen.getByText("Disabled rules are skipped; the first enabled matching rule wins.")).toBeInTheDocument()
     expect(screen.getByText("CI fast path")).toBeInTheDocument()
-    expect(screen.getByText("Step: Implement")).toBeInTheDocument()
+    expect(screen.getByText("Agentic step: Implement")).toBeInTheDocument()
     expect(screen.getByText("Workflow: Initial")).toBeInTheDocument()
     expect(screen.getByText("Fallback: Codex")).toBeInTheDocument()
     expect(screen.getByText("User defaults")).toBeInTheDocument()
@@ -450,6 +450,39 @@ describe("ProviderRoutingRulesEditor", () => {
     )
   })
 
+  it("drops the workflow-origin condition and hides it when the rule switches to a chat role", async () => {
+    const onUpdateRule = vi.fn()
+    const stepRule: ProviderRoutingRule = {
+      id: 77,
+      scope_type: "repository",
+      scope_id: 7,
+      task_key: "implement",
+      trigger: { type: "step", kind: "implement" },
+      conditions: { workflow_trigger_kind: ["initial"] },
+      action: { strategy: "fallback_order", name: "Impl", candidates: [{ provider: "codex" }] },
+      candidates: [{ provider: "codex" }]
+    }
+    renderPanel({ onUpdateRule, rules: [stepRule] })
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Impl" }))
+    const dialog = screen.getByRole("dialog", { name: "Edit routing rule" })
+    expect(within(dialog).getByRole("button", { name: "Remove condition: Workflow started by" })).toBeInTheDocument()
+
+    fireEvent.change(within(dialog).getByLabelText(/Applies to/), { target: { value: "chat_role:chat:supervisor" } })
+    expect(within(dialog).queryByRole("button", { name: "Remove condition: Workflow started by" })).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add condition" }))
+    expect(within(dialog).queryByRole("button", { name: "Workflow started by" })).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/Chat roles have no workflow origin/)).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save rule" }))
+    await waitFor(() =>
+      expect(onUpdateRule).toHaveBeenCalledWith(
+        stepRule,
+        expect.objectContaining({ trigger: { type: "chat_role", role: "chat:supervisor" }, conditions: {} })
+      )
+    )
+  })
+
   it("adds and removes the workflow trigger condition and searches kinds", async () => {
     const onCreateRule = vi.fn()
     renderPanel({ onCreateRule, rules: [] })
@@ -459,12 +492,12 @@ describe("ProviderRoutingRulesEditor", () => {
     expect(within(dialog).getByText("Always applies.")).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole("button", { name: "Add condition" }))
     expect(within(dialog).queryByText(/budget/i)).not.toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole("button", { name: "Workflow trigger" }))
-    expect(within(dialog).queryByRole("button", { name: "Workflow trigger" })).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Workflow started by" }))
+    expect(within(dialog).queryByRole("button", { name: "Workflow started by" })).not.toBeInTheDocument()
 
-    fireEvent.change(within(dialog).getByLabelText("Search triggers"), { target: { value: "ci" } })
+    fireEvent.change(within(dialog).getByLabelText("Search workflow origins"), { target: { value: "ci" } })
     expect(within(dialog).queryByLabelText("Initial")).not.toBeInTheDocument()
-    fireEvent.keyDown(within(dialog).getByLabelText("Search triggers"), { key: "Enter" })
+    fireEvent.keyDown(within(dialog).getByLabelText("Search workflow origins"), { key: "Enter" })
     expect(onCreateRule).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByLabelText("CI failure"))
 
@@ -475,8 +508,8 @@ describe("ProviderRoutingRulesEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "New rule" }))
     const again = screen.getByRole("dialog", { name: "New routing rule" })
     fireEvent.click(within(again).getByRole("button", { name: "Add condition" }))
-    fireEvent.click(within(again).getByRole("button", { name: "Workflow trigger" }))
-    fireEvent.click(within(again).getByRole("button", { name: "Remove condition: Workflow trigger" }))
+    fireEvent.click(within(again).getByRole("button", { name: "Workflow started by" }))
+    fireEvent.click(within(again).getByRole("button", { name: "Remove condition: Workflow started by" }))
     expect(within(again).getByText("Always applies.")).toBeInTheDocument()
   })
 
@@ -731,7 +764,7 @@ describe("ProviderRoutingRulesEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit CI fast path" }))
     const editDialog = screen.getByRole("dialog", { name: "Edit routing rule" })
     fireEvent.change(within(editDialog).getByLabelText(/Rule name/), { target: { value: "Rebase lane" } })
-    fireEvent.change(within(editDialog).getByLabelText(/Trigger/), { target: { value: "step:rebase" } })
+    fireEvent.change(within(editDialog).getByLabelText(/Applies to/), { target: { value: "step:rebase" } })
     fireEvent.click(within(editDialog).getByRole("button", { name: "Save rule" }))
 
     await waitFor(() =>
@@ -822,7 +855,7 @@ describe("ProviderRoutingRulesEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit CI fast path" }))
     const editDialog = screen.getByRole("dialog", { name: "Edit routing rule" })
     fireEvent.change(within(editDialog).getByLabelText(/Rule name/), { target: { value: "Rebase lane" } })
-    fireEvent.change(within(editDialog).getByLabelText(/Trigger/), { target: { value: "step:rebase" } })
+    fireEvent.change(within(editDialog).getByLabelText(/Applies to/), { target: { value: "step:rebase" } })
     fireEvent.click(within(editDialog).getByRole("button", { name: "Save rule" }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/test/provider_routing_rules/11", expect.objectContaining({ method: "PATCH" })))
@@ -890,7 +923,7 @@ describe("ProviderRoutingRulesEditor", () => {
     expect(screen.getByText("Legacy task: ci_failure")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: /^Edit / }))
     const editDialog = screen.getByRole("dialog", { name: "Edit routing rule" })
-    expect(within(editDialog).getByLabelText(/Trigger/)).toHaveValue("legacy_task:ci_failure")
+    expect(within(editDialog).getByLabelText(/Applies to/)).toHaveValue("legacy_task:ci_failure")
 
     fireEvent.change(within(editDialog).getByLabelText(/Rule name/), { target: { value: "Still CI failure" } })
     fireEvent.click(within(editDialog).getByRole("button", { name: "Save rule" }))
