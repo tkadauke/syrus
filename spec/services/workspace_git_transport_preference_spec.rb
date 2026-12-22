@@ -247,7 +247,8 @@ RSpec.describe WorkspaceGitTransportPreference do
       GitRunner::GitError.new(
         %w[clone --branch main https://github.com/acme/app.git /tmp/ws], 128,
         "error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)\n" \
-        "fetch-pack: unexpected disconnect while reading sideband packet\nfatal: early EOF"
+        "fetch-pack: unexpected disconnect while reading sideband packet\nfatal: early EOF",
+        kind: :transport_transient
       )
     end
 
@@ -286,13 +287,26 @@ RSpec.describe WorkspaceGitTransportPreference do
       expect(calls).to eq(3)
     end
 
+    # Regression: the retry used to be decided by reading the output, so a
+    # reset whose output also said "not found" was never retried.
+    it "retries a transport failure whose output also contains unrelated 'not found' text" do
+      calls = 0
+
+      includer.clone_via_transport!(repository: repository, user: user, dest: dest, clone_args: [ "--branch", "main" ]) do
+        calls += 1
+        raise GitRunner::GitError.new(%w[clone], 128, "warning: template not found\nfatal: early EOF", kind: :transport_transient) if calls == 1
+      end
+
+      expect(calls).to eq(2)
+    end
+
     it "does not retry a failure that is about the repository, not the network" do
       calls = 0
 
       expect {
         includer.clone_via_transport!(repository: repository, user: user, dest: dest, clone_args: [ "--branch", "main" ]) do
           calls += 1
-          raise GitRunner::GitError.new(%w[clone], 128, "remote: Repository not found.\nfatal: repository not found")
+          raise GitRunner::GitError.new(%w[clone], 128, "remote: Repository not found.\nfatal: repository not found", kind: :auth_denied)
         end
       }.to raise_error(GitRunner::GitError)
       expect(calls).to eq(1)

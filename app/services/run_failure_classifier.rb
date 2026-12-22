@@ -101,14 +101,10 @@ class RunFailureClassifier
       result("workspace_clone_timeout", 0.95, true, "The workflow workspace clone timed out before producing a usable checkout.")
     when source_snapshot_base_ref_unavailable?
       result("source_snapshot_base_ref_unavailable", 1.0, false, "The recorded source snapshot base ref was deleted and neither its parent merge commit nor the default branch resolves.")
-    # ImmutableSourceCheckout wraps GitRunner::GitError so transport evidence
-    # must win before the generic source-snapshot infrastructure category.
     # A dependency install (`npm ci`, `bundle install`) that lost its registry
     # connection: network noise, not the job's code and not provider auth.
     when prepare_network_transient?
       result("prepare_network_transient", 0.90, true, "A dependency install lost its connection to the package registry; retry once the network recovers.")
-    when git_transport_transient?
-      result("git_transport_transient", 0.90, true, "The Git remote was temporarily unreachable or interrupted; retry the operation through the bounded workflow retry path.")
     when workspace_lost?
       result("workspace_lost", 0.95, true, "The workflow's workspace directory disappeared while the step ran; a fresh workflow recreates it.")
     when github_connection_transient?
@@ -484,16 +480,6 @@ class RunFailureClassifier
     diagnostic&.error_class.to_s.match?(/Steps::Base::StepFailed/) &&
       text_match?(/prepare command failed/i) &&
       text_match?(PREPARE_NETWORK_ERROR_PATTERN)
-  end
-
-  def git_transport_transient?
-    return false unless diagnostic&.error_class.to_s.match?(/GitRunner::GitError|WorkflowSourceSnapshots::InfrastructureStateError/)
-
-    # The failing command's own output -- a GitError's message carries its
-    # command, exit status and stderr; the immutable-checkout wrapper quotes
-    # it. Reading every recent log line let an unrelated earlier fetch's
-    # "couldn't find remote ref" veto a GitHub 500 on the push that failed.
-    GitTransportErrors.transient?(diagnostic.error_message)
   end
 
   # Legacy fallback for rows recorded before FailureProblems::Workspace
