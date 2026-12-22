@@ -120,9 +120,7 @@ export function ProviderRoutingRulesEditor({
 
   const save = useMutation({
     mutationFn: (variables: { rule: ProviderRoutingRule; input: ProviderRoutingRuleUpdate } | { rule?: undefined; input: ProviderRoutingRuleInput }) =>
-      variables.rule
-        ? updateProviderRoutingRule(`${basePath}/${variables.rule.id}`, variables.input)
-        : createProviderRoutingRule(basePath, variables.input),
+      variables.rule ? updateProviderRoutingRule(`${basePath}/${variables.rule.id}`, variables.input) : createProviderRoutingRule(basePath, variables.input),
     onSuccess: () => {
       onSaved?.()
       void queryClient.invalidateQueries({ queryKey })

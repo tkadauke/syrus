@@ -476,10 +476,7 @@ describe("ProviderRoutingRulesEditor", () => {
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Save rule" }))
     await waitFor(() =>
-      expect(onUpdateRule).toHaveBeenCalledWith(
-        stepRule,
-        expect.objectContaining({ trigger: { type: "chat_role", role: "chat:supervisor" }, conditions: {} })
-      )
+      expect(onUpdateRule).toHaveBeenCalledWith(stepRule, expect.objectContaining({ trigger: { type: "chat_role", role: "chat:supervisor" }, conditions: {} }))
     )
   })
 
