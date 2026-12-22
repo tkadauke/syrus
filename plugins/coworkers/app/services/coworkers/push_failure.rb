@@ -1,10 +1,8 @@
+# Transient (retryable transport failure) versus permanent (rejected by the
+# remote, or not a push) is decided by the host's structured push classifier.
 class Coworkers::PushFailure
-  TRANSIENT_PATTERNS = [ /\b(?:HTTP )?5\d\d\b/i, /Internal Server Error/i, /commit_refs/i,
-    /connection (?:reset|timed out)/i, /operation timed out/i, /could not resolve host/i,
-    /failed to connect/i, /unexpected disconnect/i ].freeze
-
   attr_reader :error
-  def self.for(error) = TRANSIENT_PATTERNS.any? { |pattern| error.message.match?(pattern) } ? Transient.new(error) : Permanent.new(error)
+  def self.for(error) = Syrus::Host::GitPushResult.classify(error).transient? ? Transient.new(error) : Permanent.new(error)
   def initialize(error) = @error = error
   def transient? = false
   def kind = "permanent"

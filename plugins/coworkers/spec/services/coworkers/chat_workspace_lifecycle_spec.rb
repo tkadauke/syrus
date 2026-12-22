@@ -412,7 +412,7 @@ RSpec.describe Coworkers::ChatWorkspaceLifecycle, :allow_host_execution do
 
     expect(outcome).to eq(:merged)
     expect(git).to have_received(:run).with(
-      "push", @remote.to_s, "HEAD:refs/heads/coworkers/run/#{coworker.id}-48",
+      "push", "--porcelain", @remote.to_s, "HEAD:refs/heads/coworkers/run/#{coworker.id}-48",
       chdir: background_path.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" },
       timeout: described_class::BACKGROUND_GIT_TIMEOUT
     )
