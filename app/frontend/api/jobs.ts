@@ -1375,6 +1375,8 @@ export type DeployWorkflowRecord = {
   created_at: string | null
   started_at: string | null
   finished_at: string | null
+  /** Values a typed deploy collected, e.g. `zealot_release_url`. Empty for untyped deploys. */
+  outputs?: Record<string, string>
   path: string
 }
 

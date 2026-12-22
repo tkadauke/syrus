@@ -21,6 +21,16 @@ module App
       deploy_config(repository, user: user)&.allow_unapproved || false
     end
 
+    # Placement a typed deploy declares (for example `os: macos`), as the
+    # override WorkUnits::Launcher takes. Nil for an untyped deploy, which runs
+    # wherever the Job's own placement says.
+    def self.planned_execution_requirements(repository, user: nil)
+      capabilities = deploy_config(repository, user: user)&.plan&.capabilities
+      return nil if capabilities.blank?
+
+      { capabilities: capabilities.to_h, source: "explicit" }
+    end
+
     def self.deploy_config(repository, user: nil)
       RepoDefaultBranchSyrusYml.new(repository: repository, user: user || repository.user).resolve.config&.deploy
     end

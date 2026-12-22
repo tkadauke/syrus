@@ -24,7 +24,10 @@ module Api
             return
           end
 
-          workflow = WorkUnits::Launcher.instantiate(kind: "deploy", job: job)
+          workflow = WorkUnits::Launcher.instantiate(
+            kind: "deploy", job: job,
+            planned_execution_requirements: ::App::DeployAvailability.planned_execution_requirements(job.repository, user: Current.user)
+          )
           result = WorkUnits::Launcher.start!(workflow)
 
           if result.run
@@ -56,6 +59,7 @@ module Api
             created_at: workflow.created_at&.iso8601,
             started_at: workflow.started_at&.iso8601,
             finished_at: workflow.finished_at&.iso8601,
+            outputs: workflow.artifact("deploy_outputs") || {},
             path: "#{job_path(workflow.job)}?tab=workflows#workflow-#{workflow.id}"
           }
         end

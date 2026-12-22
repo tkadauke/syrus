@@ -184,6 +184,10 @@ module Ios
     # (`field=<file`), which curl sends verbatim.
     def upload
       <<~'SH'
+        # The channel key is configured, or remembered from the previous
+        # successful deploy of this repository (core exposes its outputs), or
+        # empty, in which case Zealot creates the app and channel on upload.
+        ZEALOT_CHANNEL_KEY="${ZEALOT_CHANNEL_KEY:-${SYRUS_DEPLOY_PREVIOUS_OUTPUT_ZEALOT_CHANNEL_KEY:-}}"
         IPA="$(find build/syrus/export -maxdepth 1 -name '*.ipa' | head -n 1)"
         [ -n "$IPA" ] || { echo "export produced no .ipa" >&2; exit 1; }
         BRANCH="${SYRUS_DEPLOY_BRANCH:-$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')}"

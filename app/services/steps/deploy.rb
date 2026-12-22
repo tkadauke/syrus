@@ -10,16 +10,148 @@ module Steps
     PER_COMMAND_TIMEOUT = 15.minutes.to_i
     OUTPUT_TAIL_BYTES = 8.kilobytes
 
+    CREDENTIAL_DIR = ".syrus/deploy-credentials".freeze
+    MIN_SCRUBBED_SECRET_LENGTH = 4
+
     def call
       workspace.setup
-      command = deploy_config.run
+      config = deploy_config
+      @plan = config.plan
+      command = config.run
+      @timeout = timeout_seconds
 
       log("[deploy] $ #{command}")
-      run_shell(command)
+      with_plan_credentials do |credential_env|
+        run_shell(command, credential_env)
+      end
       log("[deploy] deploy command completed successfully")
+      collect_outputs!
     end
 
     private
+
+    attr_reader :plan
+
+    # A typed deploy declares its own budget (a cold Release archive outlasts
+    # the default); an untyped deploy keeps the fixed default.
+    def timeout_seconds
+      minutes = plan&.timeout_minutes
+      minutes.to_i.positive? ? minutes.to_i.minutes.to_i : PER_COMMAND_TIMEOUT
+    end
+
+    # Resolves each credential-store handle the plan names through the
+    # `deploy_credential` capability as this Run, so the lease is authorized
+    # and audited. Secrets live in memory (env delivery) or in a 0600 file
+    # under the workspace that is removed afterwards (file delivery); they are
+    # scrubbed from the streamed output and never written to the plan,
+    # `.syrus.yml`, the Job log or artifacts.
+    def with_plan_credentials
+      env = {}
+      @secrets = []
+      files = []
+      (plan&.credentials || {}).each do |variable, entry|
+        secret = resolve_credential!(variable, entry.fetch("handle"))
+        @secrets << secret
+        if entry["delivery"] == "file"
+          path = write_credential_file(variable, secret)
+          files << path
+          env[variable] = path.to_s
+        else
+          env[variable] = secret
+        end
+      end
+      yield env
+    ensure
+      files&.each { |path| FileUtils.rm_f(path) }
+      @secrets = []
+    end
+
+    def resolve_credential!(variable, handle)
+      secret = Syrus::Plugin::Dispatch.call(
+        :ecosystem, :deploy_credential,
+        Syrus::Plugin::Context::DeployCredentialContext.new(run: run, handle: handle,
+          purpose: "typed deploy #{config_type}: #{variable}")
+      )
+      return secret.to_s if secret.present?
+
+      raise StepFailed, "deploy credential #{variable}: no enabled credential provider resolved #{handle.inspect}. " \
+        "Check the handle, that the credential is usable by this repository, and that it allows the credential.exec tool"
+    rescue Syrus::Plugin::Dispatch::ValidationError => e
+      raise StepFailed, "deploy credential #{variable}: #{e.message}"
+    end
+
+    def config_type = plan&.label || "deploy"
+
+    def write_credential_file(variable, secret)
+      dir = workspace.path.join(CREDENTIAL_DIR)
+      FileUtils.mkdir_p(dir)
+      File.chmod(0o700, dir)
+      path = dir.join(variable.downcase.gsub(/[^a-z0-9_]/, "_"))
+      File.open(path, File::WRONLY | File::CREAT | File::TRUNC, 0o600) { |file| file.write(secret) }
+      path
+    end
+
+    def scrub(chunk)
+      @secrets.to_a.reduce(chunk) do |text, secret|
+        secret.length >= MIN_SCRUBBED_SECRET_LENGTH ? text.gsub(secret, "[credential redacted]") : text
+      end
+    end
+
+    # Reads each file the plan declares as an output (paths are relative to the
+    # workspace and may not escape it), records them as the workflow's
+    # `deploy_outputs` artifact, and surfaces the first URL-shaped value. A
+    # missing file is logged, not fatal: the commands already succeeded.
+    def collect_outputs!
+      return if plan.nil? || plan.outputs.empty?
+
+      root = workspace.path.expand_path
+      outputs = plan.outputs.each_with_object({}) do |(name, relative), collected|
+        path = root.join(relative).expand_path
+        unless path.to_s.start_with?("#{root}/") && path.file?
+          log("[deploy] output #{name}: #{relative} was not produced", kind: "system")
+          next
+        end
+
+        value = path.read.strip
+        collected[name] = value unless value.empty?
+      end
+      return if outputs.empty?
+
+      workflow.set_artifact!("deploy_outputs", outputs)
+      outputs.each { |name, value| log("[deploy] output #{name}: #{value}", kind: "system") }
+    end
+
+    # What a script may learn about the deploy it runs in, and what the
+    # previous successful deploy of the repository recorded, so a typed deploy
+    # can remember state (a channel key) without any per-repository storage.
+    def deploy_context_env
+      previous = previous_deploy
+      env = {
+        "SYRUS_DEPLOY_BRANCH" => repository.default_branch,
+        "SYRUS_DEPLOY_CI_URL" => deploy_ci_url,
+        "SYRUS_DEPLOY_SHA" => workflow.artifact("deploy_sha"),
+        "SYRUS_DEPLOY_PREVIOUS_SHA" => previous&.artifact("deploy_sha")
+      }
+      (previous&.artifact("deploy_outputs") || {}).each do |name, value|
+        env["SYRUS_DEPLOY_PREVIOUS_OUTPUT_#{name.to_s.upcase.gsub(/[^A-Z0-9]/, '_')}"] = value.to_s
+      end
+      env.compact
+    end
+
+    def previous_deploy
+      Workflow.joins(:job)
+        .where(trigger_kind: "deploy", state: "succeeded", jobs: { repository_id: repository.id })
+        .where.not(id: workflow.id)
+        .reorder(finished_at: :desc, id: :desc)
+        .first
+    end
+
+    def deploy_ci_url
+      base = Rails.application.routes.url_helpers.job_url(job, host: ENV.fetch("SYRUS_APP_HOST", "localhost"))
+      "#{base}?tab=workflows#workflow-#{workflow.id}"
+    rescue StandardError
+      nil
+    end
 
     def deploy_config
       unless workspace.path.join(SyrusYml::CONFIG_FILE).exist?
@@ -40,19 +172,20 @@ module Steps
     # JobLog one buffered chunk at a time so the operator can watch the
     # deploy live. Hard timeout via a watcher thread that SIGTERMs the
     # process tree if it exceeds the budget.
-    def run_shell(cmd)
+    def run_shell(cmd, credential_env = {})
       buffer = new_log_buffer
       tail = +""
       result = ProcessRunner.new(
-        env: env,
+        env: env.merge(credential_env),
         command: [ "bash", "-c", cmd ],
         mounts: ProcessRunner.mounts(workspace.path),
         network: "agent",
-        timeout: PER_COMMAND_TIMEOUT,
+        timeout: @timeout,
         kind: "deploy",
         run: run,
         workflow: workflow,
         on_output_chunk: ->(chunk) {
+          chunk = scrub(chunk)
           append_output_tail(tail, chunk, max_bytes: OUTPUT_TAIL_BYTES)
           stream_buffered_chunk(buffer, chunk)
         }
@@ -89,7 +222,7 @@ module Steps
 
     def deploy_failure_message(failure)
       status = if failure["timed_out"]
-        "timed out after #{PER_COMMAND_TIMEOUT}s"
+        "timed out after #{@timeout}s"
       elsif failure["operator_killed"]
         "operator killed"
       elsif failure["stopped"]
@@ -126,6 +259,8 @@ module Steps
 
     def env
       ProcessRunner.forwarded_env(Prepare.prep_env_forward, extra: workspace_dependency_env)
+        .merge(plan&.env.to_h.reject { |_name, value| value.to_s.empty? })
+        .merge(deploy_context_env)
     end
   end
 end

@@ -76,6 +76,22 @@ RSpec.describe MaybeDeployJob do
       expect(StepDispatcher).to have_received(:start_workflow).once
     end
 
+    it "places a typed deploy on the capability its plan declares" do
+      stub_syrus_yml("deploy:\n  mode: continuous\n  type: zealot_ios\n  project: App/project.yml\n  scheme: App\n")
+
+      described_class.perform_now(repository.id)
+
+      expect(Workflow.last.planned_execution_requirement.capabilities).to eq("os" => [ "macos" ])
+    end
+
+    it "leaves an untyped deploy on the default placement" do
+      configure_continuous_deploy!
+
+      described_class.perform_now(repository.id)
+
+      expect(Workflow.last.planned_execution_requirement.capabilities).to eq("os" => [ "linux" ])
+    end
+
     it "does not redeploy a sha whose latest deploy attempt already finished" do
       configure_continuous_deploy!
       deployed_job = Job.create!(

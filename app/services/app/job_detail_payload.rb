@@ -1912,6 +1912,7 @@ module App
         created_at: iso8601(workflow.created_at),
         started_at: iso8601(workflow.started_at),
         finished_at: iso8601(workflow.finished_at),
+        outputs: workflow.artifact("deploy_outputs") || {},
         path: "#{job_path(@job)}?tab=workflows#workflow-#{workflow.id}"
       }
     end
