@@ -83,9 +83,6 @@ module Mcp::Tools
 
         workflow = run.workflow
         source_job = run.job
-        if requirements.any? { |requirement| requirement["job_id"] == source_job.id }
-          return Mcp::Tools.invalid("a follow-up cannot depend on the Job that proposes it")
-        end
         investigation = run.step&.kind.in?(INVESTIGATION_STEP_KINDS)
         existing = previously_proposed_job(source_job, title)
         return success_response(existing, source_job, already_proposed: true) if existing
