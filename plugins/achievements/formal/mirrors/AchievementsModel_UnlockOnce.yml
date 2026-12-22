@@ -22,7 +22,7 @@ models:
   - path: app/models/achievements/unlock.rb
     owner: Unlock
     method: self.record!
-    sha: 2523dd83f8e91d17
+    sha: 0da93432167c9114
   - path: app/services/achievements/evaluation.rb
     owner: Evaluation
     method: evaluate
