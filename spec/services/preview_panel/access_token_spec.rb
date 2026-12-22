@@ -21,6 +21,13 @@ RSpec.describe PreviewPanel::AccessToken do
       expect(described_class.panel_id_for(token)).not_to eq(panel.id)
     end
 
+    it "exposes the fixed expiry the token was issued with" do
+      token = described_class.issue(panel)
+
+      expect(described_class.expires_at_for(token)).to be_within(5.seconds).of(described_class::TTL.from_now)
+      expect(described_class.expires_at_for("garbage")).to be_nil
+    end
+
     it "returns nil for a tampered token" do
       token = described_class.issue(panel)
 

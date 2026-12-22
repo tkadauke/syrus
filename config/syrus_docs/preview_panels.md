@@ -19,7 +19,8 @@ the previewed page:
 - **Interactive** (the default for mockups): JavaScript runs. Network
   connections, form submission, top-level navigation, popups, downloads, nested
   frames, and device APIs (camera, microphone, location, clipboard, and similar)
-  are denied. Scripts and styles may still be loaded from a CDN.
+  are denied. Scripts load only from the published version itself; remote
+  script URLs are blocked.
 - **Static**: scripts and every other active capability are disabled; the page
   is inert.
 

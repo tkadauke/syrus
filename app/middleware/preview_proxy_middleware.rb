@@ -261,7 +261,10 @@ class PreviewProxyMiddleware
     version = resolve_panel_version(panel, request.params["v"])
     return panel_not_found_response unless version
 
-    session = PreviewSession::ForPanel.build(panel, version: version, mode: request.params["mode"], request: request)
+    session = PreviewSession::ForPanel.build(panel, version: version, mode: request.params["mode"], request: request,
+                                          expires_at: PreviewPanel::AccessToken.expires_at_for(access_token))
+    return panel_unauthorized_response if session.expired?
+
     file = begin
       session.resolve(request.path)
     rescue PreviewSession::Forbidden
