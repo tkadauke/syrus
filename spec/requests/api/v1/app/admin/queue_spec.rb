@@ -9,7 +9,7 @@ RSpec.describe "API: /api/v1/app/admin/queue/*", type: :request do
     JSON.parse(response.body)
   end
 
-  let(:admin) { Factories.user }
+  let(:admin) { Factories.user(admin: true) }
   let(:non_admin) do
     admin
     Factories.user

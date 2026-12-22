@@ -7,6 +7,13 @@ RSpec.describe "API: /api/v1/app/admin/work_units", type: :request do
   let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:other_repo) { Factories.repository(user: other_user, owner: "acme", name: "elsewhere") }
 
+  before do
+    WorkUnitMember.delete_all
+    WorkUnitLock.delete_all
+    WorkUnit.delete_all
+    WorkIntent.delete_all
+  end
+
   def parse_body
     JSON.parse(response.body)
   end

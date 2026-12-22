@@ -1,6 +1,7 @@
 import SyrusModel.AutoApproval
 import SyrusModel.BranchCleanup
 import SyrusModel.BranchTruthPublication
+import SyrusModel.BuildEgress
 import SyrusModel.ChatTurns
 import SyrusModel.TrainEvidence
 import SyrusModel.EpicTurn
@@ -28,6 +29,7 @@ import SyrusModel.LandingLaneRecipients
 import SyrusModel.PendingActionMoot
 import SyrusModel.PushProtectionRecovery
 import SyrusModel.PushOwnership
+import SyrusModel.RoleEscalation
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -97,6 +99,96 @@ def workspaceCheckoutSource : Model :=
       ⟨.integration, false, true, true, false, false, true, true, true, false, false, true⟩,
       ⟨.recovery, false, true, false, false, false, true, false, false, true, true, true⟩,
       ⟨.recovery, false, true, false, false, false, true, false, false, true, false, true⟩ ]
+/-! ## `build_egress`: build-network policy and resolver -/
+
+def buildEgressSourceTable : List (BuildEgress.SourceClass × String) :=
+  [(.publicSource, "os_mirror"), (.publicSource, "language_registry"),
+   (.ordinary, "exact_domain"), (.repositoryNamespace, "repository_namespace"),
+   (.internalMirror, "internal_mirror")]
+
+def buildEgressPathTable : List (BuildEgress.Path × String) :=
+  [(.absent, "absent"), (.safePrefix, "safe_prefix"),
+   (.safeOther, "safe_other"), (.unsafePath, "unsafe")]
+
+inductive BuildEgressMirror
+  | none | same | other | all | optional
+  deriving DecidableEq, BEq, Repr
+
+def buildEgressMirrorTable : List (BuildEgressMirror × String) :=
+  [(.none, "none"), (.same, "same"), (.other, "other"),
+   (.all, "all"), (.optional, "optional")]
+
+instance : ToJson BuildEgressMirror := ⟨enumToJson buildEgressMirrorTable⟩
+instance : FromJson BuildEgressMirror :=
+  ⟨enumFromJson "required mirror" buildEgressMirrorTable⟩
+
+inductive BuildEgressAddresses
+  | emptySet | publicSet | privateSet | neverSet | mixedSet
+  deriving DecidableEq, BEq, Repr
+
+def buildEgressAddressesTable : List (BuildEgressAddresses × String) :=
+  [(.emptySet, "empty"), (.publicSet, "public"), (.privateSet, "private"),
+   (.neverSet, "never"), (.mixedSet, "mixed")]
+
+instance : ToJson BuildEgressAddresses := ⟨enumToJson buildEgressAddressesTable⟩
+instance : FromJson BuildEgressAddresses :=
+  ⟨enumFromJson "address set" buildEgressAddressesTable⟩
+
+structure BuildEgressInput where
+  source_class : String
+  host_matches : Bool
+  port_matches : Bool
+  path : String
+  mirror : BuildEgressMirror
+  addresses : BuildEgressAddresses
+  allow_private : Bool
+  deriving ToJson, FromJson
+
+structure BuildEgressOutput where
+  decision : String
+  resolves : Bool
+  deriving ToJson, FromJson
+
+def buildEgressSource (name : String) : BuildEgress.SourceClass :=
+  (buildEgressSourceTable.find? (·.2 == name)).map (·.1) |>.getD .ordinary
+
+def buildEgressPath (name : String) : BuildEgress.Path :=
+  (buildEgressPathTable.find? (·.2 == name)).map (·.1) |>.getD .unsafePath
+
+def buildEgressAddressList : BuildEgressAddresses → List BuildEgress.AddressClass
+  | .emptySet => []
+  | .publicSet => [.publicAddress]
+  | .privateSet => [.privateAddress]
+  | .neverSet => [.neverAddress]
+  | .mixedSet => [.publicAddress, .neverAddress]
+
+def buildEgressRules (i : BuildEgressInput) : List BuildEgress.Rule :=
+  let source : BuildEgress.Rule :=
+    { source := buildEgressSource i.source_class, host := 1,
+      port := 443, ecosystem := some 1 }
+  let mirror : BuildEgress.Rule :=
+    { source := .internalMirror, host := 2, port := 443,
+      ecosystem := if i.mirror == .all then none else if i.mirror == .other then some 2 else some 1,
+      required := i.mirror != .optional }
+  if i.mirror == .none then [source] else [source, mirror]
+
+def buildEgress : Model :=
+  Model.ofFn "build_egress" .fixture
+    (fun (i : BuildEgressInput) =>
+      let request : BuildEgress.Request :=
+        { host := if i.host_matches then 1 else 3,
+          port := if i.port_matches then 443 else 80,
+          path := buildEgressPath i.path }
+      let decision := BuildEgress.policyDecision (buildEgressRules i) request
+      ({ decision := match decision with
+          | .allowed => "allowed" | .mirrorRequired => "mirror_required" | .denied => "denied",
+         resolves := BuildEgress.resolves (buildEgressAddressList i.addresses) i.allow_private }
+        : BuildEgressOutput))
+    (buildEgressSourceTable.flatMap fun (_, source) =>
+      [true, false].flatMap fun host => [true, false].flatMap fun port =>
+      buildEgressPathTable.flatMap fun (_, path) =>
+      (buildEgressMirrorTable.zip buildEgressAddressesTable).flatMap fun ((mirror, _), (addresses, _)) =>
+      [true, false].map fun allow => ⟨source, host, port, path, mirror, addresses, allow⟩)
 
 def graderBaseEvidenceTable : List (GraderFailureAcceptance.BaseEvidence × String) :=
   [(.none, "none"), (.fullCommandFailed, "full_command_failed"),
@@ -1204,15 +1296,69 @@ def runQueueRouting : Model :=
       routingSourceTable.flatMap fun (secondSource, _) => routingStatusTable.flatMap fun (secondStatus, _) =>
         [false, true].map fun resume => ⟨firstSource, firstStatus, secondSource, secondStatus, resume⟩)
 
+/-! ## `role_escalation`: role-changing controller actions -/
+
+def roleEscalationSurfaceTable : List (RoleEscalation.Surface × String) :=
+  [(.directMembership, "direct_membership"), (.teamMembership, "team_membership"),
+   (.teamGrant, "team_grant")]
+instance : ToJson RoleEscalation.Surface := ⟨enumToJson roleEscalationSurfaceTable⟩
+instance : FromJson RoleEscalation.Surface :=
+  ⟨enumFromJson "role escalation surface" roleEscalationSurfaceTable⟩
+
+structure RoleEscalationInput where
+  surface : RoleEscalation.Surface
+  repository_admin : Bool
+  team_owner : Bool
+  before_role : String
+  requested_role : String
+  deriving ToJson, FromJson
+
+structure RoleEscalationOutput where
+  accepted : Bool
+  effective_role_after : String
+  deriving ToJson, FromJson
+
+def roleEscalationAnswer (i : RoleEscalationInput) : Except String RoleEscalationOutput := do
+  let decode (name : String) := enumFromJson "repository role" repositoryRoleTable (toJson name)
+  let before ← decode i.before_role
+  let requested ← decode i.requested_role
+  let state : RoleEscalation.State := match i.surface with
+    | .directMembership => ⟨before, false, none⟩
+    | .teamGrant => ⟨none, true, before⟩
+    | .teamMembership => ⟨none, before.isSome, requested⟩
+  let action : RoleEscalation.Action := match i.surface with
+    | .directMembership | .teamGrant =>
+      { surface := i.surface, repositoryAdmin := i.repository_admin,
+        teamOwner := i.team_owner, requestedRole := requested }
+    | .teamMembership =>
+      { surface := i.surface, repositoryAdmin := i.repository_admin,
+        teamOwner := i.team_owner, requestedMembership := requested.isSome }
+  let accepted := RoleEscalation.authorized action
+  let after := RoleEscalation.effectiveRole (RoleEscalation.apply state action)
+  pure {
+    accepted
+    effective_role_after := (repositoryRoleTable.find? (fun pair => pair.1 == after)).map (fun pair => pair.2) |>.getD "none"
+  }
+
+def roleEscalation : Model :=
+  let roles := repositoryRoleTable.map (fun pair => pair.2)
+  let changed := roles.flatMap fun before => roles.filterMap fun requested =>
+    if before == requested then none else some (before, requested)
+  Model.ofPartial "role_escalation" .fixture roleEscalationAnswer
+    (roleEscalationSurfaceTable.flatMap fun (surface, _) =>
+      [false, true].flatMap fun repositoryAdmin => [false, true].flatMap fun teamOwner =>
+        changed.map fun (before, requested) =>
+          ⟨surface, repositoryAdmin, teamOwner, before, requested⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [repositoryAccess, branchCleanup, pendingActionMoot, workspaceCheckoutSource, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting]
+  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, workspaceCheckoutSource, chatTurns, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 3, 11, 20, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 32, 64, 32, 392]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 11, 20, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 32, 64, 32, 392]
 
 end Oracle
 end SyrusModel

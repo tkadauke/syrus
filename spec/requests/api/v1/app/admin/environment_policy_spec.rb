@@ -4,6 +4,8 @@ RSpec.describe "API: /api/v1/app/admin/environment_policy", type: :request do
   let!(:admin) { Factories.user(admin: true) }
   let(:path) { "/api/v1/app/admin/environment_policy" }
 
+  before { AppSetting.current.update!(coworker_environment_policy: nil) }
+
   it "requires an administrator" do
     get path
     expect(response).to have_http_status(:unauthorized)

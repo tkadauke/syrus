@@ -21,10 +21,7 @@ module Syrus
           lines << "# HELP #{definition.name} #{escape_help(definition.comment)}" if definition.comment.present?
           lines << "# TYPE #{definition.name} #{definition.type}"
 
-          case definition.type
-          when :histogram then render_histogram(lines, definition, instrument, samples)
-          else render_simple(lines, definition, samples)
-          end
+          definition.render_samples(lines, instrument, samples)
         end
 
         "#{lines.join("\n")}\n"

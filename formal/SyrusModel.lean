@@ -19,6 +19,7 @@ import SyrusModel.BranchCleanup
 import SyrusModel.BranchTruthPublication
 import SyrusModel.BuildAdmission
 import SyrusModel.BuildCapacity
+import SyrusModel.BuildEgress
 import SyrusModel.BundleSelection
 import SyrusModel.CableDelivery
 import SyrusModel.CacheLease
@@ -164,6 +165,7 @@ import SyrusModel.RetryTermination
 import SyrusModel.ReviewBarrier
 import SyrusModel.ReviewPanelAggregation
 import SyrusModel.ReviewRevision
+import SyrusModel.RoleEscalation
 import SyrusModel.RollbackImage
 import SyrusModel.RuleAliases
 import SyrusModel.RunQueueRouting

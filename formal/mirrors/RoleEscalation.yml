@@ -1,0 +1,72 @@
+models:
+- model: RoleEscalation.lean
+  conformance:
+    mode: fixture
+    oracle: role_escalation
+    spec: spec/formal/role_escalation_conformance_spec.rb
+    domain: >-
+      One target user, repository and team, with valid roles from the complete
+      none/read/write/admin lattice. The fixture covers every changed before/after
+      pair on each of the repository-membership, team-membership and team-grant
+      surfaces, and all combinations of repository-admin and team-owner authority.
+      Authority is sampled when the real controller authorizes the request; later
+      requests may choose different authority, and the theorem covers every finite
+      ordering. Team membership roles are intentionally collapsed to present/absent
+      because member and owner receive the same repository grant. Global admins are
+      represented by the repository-admin or team-owner authorization facts supplied
+      by their policy bypass. Invalid roles, duplicate rows, failed validations,
+      transaction rollback, direct model writes that bypass controllers, and
+      deletion of the repository, team or user are outside the model.
+  mirrors:
+  - path: app/controllers/api/v1/app/repository_memberships_controller.rb
+    owner: RepositoryMembershipsController
+    method: create
+    sha: 07c8eb91b2b2a170
+  - path: app/controllers/api/v1/app/repository_memberships_controller.rb
+    owner: RepositoryMembershipsController
+    method: update
+    sha: 8584ce333f71b8b0
+  - path: app/controllers/api/v1/app/repository_memberships_controller.rb
+    owner: RepositoryMembershipsController
+    method: destroy
+    sha: 4097da13c118e83d
+  - path: app/controllers/api/v1/app/repository_team_grants_controller.rb
+    owner: RepositoryTeamGrantsController
+    method: create
+    sha: 89c7a796ab8af739
+  - path: app/controllers/api/v1/app/repository_team_grants_controller.rb
+    owner: RepositoryTeamGrantsController
+    method: update
+    sha: c975dbf8a3fce1e6
+  - path: app/controllers/api/v1/app/repository_team_grants_controller.rb
+    owner: RepositoryTeamGrantsController
+    method: destroy
+    sha: eaf7695db6ae3aac
+  - path: app/controllers/api/v1/app/team_memberships_controller.rb
+    owner: TeamMembershipsController
+    method: create
+    sha: 2674fdc85e822014
+  - path: app/controllers/api/v1/app/team_memberships_controller.rb
+    owner: TeamMembershipsController
+    method: update
+    sha: '9000565965322886'
+  - path: app/controllers/api/v1/app/team_memberships_controller.rb
+    owner: TeamMembershipsController
+    method: destroy
+    sha: 9db9b8744bbc6b36
+  - path: app/controllers/api/v1/app/team_memberships_controller.rb
+    owner: TeamMembershipsController
+    method: authorize_team_mutation!
+    sha: 8f676c71afdafa80
+  - path: app/policies/repository_policy.rb
+    owner: Scope
+    method: resolve
+    sha: 80d8f338f5ceec3d
+  - path: app/policies/team_policy.rb
+    owner: TeamPolicy
+    method: write?
+    sha: 99efb3c30db8ddec
+  - path: app/models/repository.rb
+    owner: Repository
+    method: effective_role_for
+    sha: 252036b6e290f27c
