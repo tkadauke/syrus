@@ -95,9 +95,7 @@ module AgentProviders
     def context_exhausted_failure?(result)
       return false unless result&.is_error
 
-      [ result.outcome, result.final_text ].compact.join(" ").match?(
-        /prompt is too long|context.*too long|maximum context|context length|context window.*(?:full|exhausted)|ran out of room in the model's context window/i
-      )
+      result.outcome == MuseInvocation::CONTEXT_EXHAUSTED_OUTCOME
     end
 
     def mcp_server
