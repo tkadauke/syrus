@@ -243,7 +243,7 @@ describe("CredentialsRoute (provider cards)", () => {
         usage: { remaining_percent: 75 }
       }
     }))
-    mockRoutes(makePayload({ provider_accounts: accounts }))
+    mockRoutes(makePayload({ provider_accounts: accounts }), { setupComplete: true })
     renderCredentials()
 
     expect(await screen.findByText("Claude Code - Subscription 1")).toBeInTheDocument()
@@ -277,7 +277,7 @@ describe("CredentialsRoute (provider cards)", () => {
   })
 
   it("offers provider OAuth in the Add subscription dialog", async () => {
-    mockRoutes(makePayload())
+    mockRoutes(makePayload(), { setupComplete: true })
     renderCredentials()
 
     fireEvent.click(await screen.findByRole("button", { name: "Add subscription" }))
@@ -293,7 +293,7 @@ describe("CredentialsRoute (provider cards)", () => {
   })
 
   it("always shows submit and cancel actions for a manual Codex account", async () => {
-    mockRoutes(makePayload())
+    mockRoutes(makePayload(), { setupComplete: true })
     renderCredentials()
 
     fireEvent.click(await screen.findByRole("button", { name: "Add subscription" }))
@@ -322,6 +322,9 @@ describe("CredentialsRoute (provider cards)", () => {
     // and Agy both read the same gemini_api_key flag, so both show Connected.
     expect(screen.getAllByText("Connected")).toHaveLength(6)
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument()
+    // Onboarding stays the guided flow: no subscription manager yet.
+    expect(screen.queryByTestId("provider-accounts-panel")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add subscription" })).not.toBeInTheDocument()
   })
 
   it("shows only GitHub and the subscription manager after onboarding completes", async () => {
@@ -827,7 +830,7 @@ describe("CredentialsRoute (subscription manager)", () => {
   }
 
   it("renames a subscription and shows the new name", async () => {
-    mockRoutes(makePayload({ provider_accounts: [subscription("a1", "Claude - thomas@example.com"), subscription("a2", "Claude - Subscription 2")] }))
+    mockRoutes(makePayload({ provider_accounts: [subscription("a1", "Claude - thomas@example.com"), subscription("a2", "Claude - Subscription 2")] }), { setupComplete: true })
     const bodies: unknown[] = []
     interceptProviderAccounts((url, init) => {
       if (!url.endsWith("/api/v1/app/provider_accounts/a1") || init?.method !== "PATCH") return null
@@ -847,7 +850,7 @@ describe("CredentialsRoute (subscription manager)", () => {
   })
 
   it("creates a manual subscription from the dialog without requiring a name", async () => {
-    mockRoutes(makePayload({ provider_accounts: [subscription("a1", "Claude - Subscription 1")] }))
+    mockRoutes(makePayload({ provider_accounts: [subscription("a1", "Claude - Subscription 1")] }), { setupComplete: true })
     const bodies: Record<string, unknown>[] = []
     interceptProviderAccounts((url, init) => {
       if (!url.endsWith("/api/v1/app/provider_accounts") || init?.method !== "POST") return null
