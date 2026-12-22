@@ -168,6 +168,15 @@ RSpec.describe GitFailureDiagnosis do
       expect(statuses.first[:url]).to end_with("service=git-receive-pack")
     end
 
+    # Regression: a server-side 5xx push rejection exits 1 with the remote not
+    # ahead; it must still be probed and called transient, not left unclassified.
+    it "probes an exit-1 push that is not a non-fast-forward and names a 5xx transient" do
+      result = diagnose(503, args: [ "push", url, "HEAD:refs/heads/main" ], exit_status: 1)
+
+      expect(result.kind).to eq(:transport_transient)
+      expect(statuses.first[:url]).to end_with("service=git-receive-pack")
+    end
+
     it "sends an extraHeader credential along" do
       env = { "GIT_CONFIG_COUNT" => "1", "GIT_CONFIG_KEY_0" => "http.extraHeader", "GIT_CONFIG_VALUE_0" => "Authorization: Bearer abc" }
       diagnose(401, env: env)
