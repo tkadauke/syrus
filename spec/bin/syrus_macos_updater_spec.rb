@@ -561,6 +561,86 @@ RSpec.describe "native macOS worker updater" do
     end
   end
 
+  # Regression: a release is prepared once, so a pinned tool the host lacked
+  # (here the browser tools visual review needs) stayed missing for every
+  # later poll while the updater kept reporting "already current".
+  it "installs the current release's missing pinned tools instead of reporting it current" do
+    Dir.mktmpdir do |raw_dir|
+      dir = File.realpath(raw_dir)
+      install_root = File.join(dir, "install")
+      current_link = File.join(install_root, "current")
+      FileUtils.mkdir_p(File.join(install_root, "releases"))
+      sha = "abc1234"
+      artifact = make_artifact(dir, sha: sha)
+      metadata = File.join(dir, "metadata.json")
+      env_file = File.join(dir, "worker.env")
+      write_metadata(metadata, artifact: artifact, sha: sha)
+      write_env(env_file, metadata: metadata)
+      run = lambda do
+        Open3.capture3(
+          { "PATH" => "#{stub_prepare_commands(dir)}:#{host_path}",
+            "SYRUS_MACOS_INSTALL_ROOT" => install_root, "SYRUS_MACOS_CURRENT_LINK" => current_link },
+          "bash", script, "--env-file", env_file, "--once", "--skip-restart"
+        )
+      end
+
+      stdout, stderr, status = run.call
+      expect(status).to be_success, "expected the first install to succeed, got stdout=#{stdout.inspect} stderr=#{stderr.inspect}"
+      stdout, stderr, status = run.call
+      expect(status).to be_success, "expected an intact toolchain to stay current, got stderr=#{stderr.inspect}"
+      expect(stdout).to include("already current at #{sha}")
+
+      FileUtils.rm_rf(Dir[File.join(dir, "tools", "playwright", "*")])
+      stdout, stderr, status = run.call
+
+      expect(status).not_to be_success
+      expect(stdout).not_to include("already current")
+      expect(stderr).to include("the toolchain #{sha} pins is incomplete")
+    end
+  end
+
+  # Regression: bash reads the updater once at start. Each release installs a
+  # newer copy, but a production updater looped on a month-old copy that
+  # never installed the browser tools, because nothing restarted it.
+  it "restarts on the newly installed updater after a pass replaces it" do
+    Dir.mktmpdir do |raw_dir|
+      dir = File.realpath(raw_dir)
+      install_root = File.join(dir, "install")
+      current_release = File.join(install_root, "releases", "123abcd")
+      current_link = File.join(install_root, "current")
+      FileUtils.mkdir_p(current_release)
+      File.write(File.join(current_release, "GIT_SHA"), "123abcd\n")
+      File.symlink(current_release, current_link)
+      libexec = File.join(dir, "libexec")
+      FileUtils.mkdir_p(libexec)
+      installed = File.join(libexec, "syrus-macos-updater")
+      FileUtils.cp(script, installed)
+      FileUtils.cp(File.join(root, "bin/macos-runtime-env"), File.join(libexec, "macos-runtime-env"))
+      metadata = File.join(dir, "metadata.json")
+      env_file = File.join(dir, "worker.env")
+      write_metadata(metadata, artifact: make_artifact(dir, sha: "123abcd"), sha: "123abcd")
+      write_env(env_file, metadata: metadata)
+
+      Open3.popen2e(
+        { "SYRUS_MACOS_INSTALL_ROOT" => install_root, "SYRUS_MACOS_CURRENT_LINK" => current_link,
+          "POLL_INTERVAL_SECONDS" => "1" },
+        "bash", installed, "--env-file", env_file
+      ) do |_stdin, output, waiter|
+        seen = +""
+        seen << output.gets.to_s until seen.include?("already current") || !waiter.alive?
+        replacement = "#{installed}.new"
+        File.write(replacement, "#!/usr/bin/env bash\necho \"restarted with $*\"\n")
+        File.rename(replacement, installed)
+
+        finished = waiter.join(20)
+        Process.kill("KILL", waiter.pid) unless finished
+        seen << output.read.to_s
+        expect(finished).to be_truthy, "the updater kept looping on its old code: #{seen}"
+        expect(seen).to include("restarted with --env-file #{env_file}")
+      end
+    end
+  end
+
   it "skips activation when the current release already matches the desired sha" do
     Dir.mktmpdir do |raw_dir|
       # macOS symlinks /var to /private/var, so mktmpdir hands back an

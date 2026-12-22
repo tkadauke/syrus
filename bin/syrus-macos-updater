@@ -17,6 +17,8 @@ atomically flips /opt/syrus/current, and restarts the launchd worker service.
 USAGE
 }
 
+ORIGINAL_ARGS=("$@")
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --env-file)
@@ -474,6 +476,16 @@ run_once() {
   ARTIFACT_NAME="$(basename "$ARTIFACT_NAME")"
 
   if [[ "$(current_sha)" == "$TARGET_SHA" ]]; then
+    # A release is only prepared once, so a tool that went missing since --
+    # or that an older updater never knew to install -- would otherwise stay
+    # missing until the next release. Each install step is a no-op when its
+    # pinned version is already in place.
+    if [[ -f "$CURRENT_LINK/${SYRUS_MACOS_TOOLCHAIN_FILE:-config/macos_worker_toolchain.env}" ]] && declare -F syrus_macos_runtimes_install >/dev/null &&
+        ! syrus_macos_runtimes_install "$CURRENT_LINK"; then
+      echo "syrus-macos-updater: the toolchain $TARGET_SHA pins is incomplete and could not be installed" >&2
+      report_state "failed" "installing the current release's toolchain failed"
+      return 1
+    fi
     echo "syrus-macos-updater: already current at $TARGET_SHA"
     report_state "current" "already current"
     return 0
@@ -556,9 +568,22 @@ if [[ "$ONCE" == "1" ]]; then
     exit 1
   fi
 else
+  # Bash reads its functions once, at start. Installing a release replaces
+  # this script and its helper on disk, but a running loop would keep the
+  # code it started with -- a production updater ran a month-old copy that
+  # predated the browser tools and never installed them. Restart on whatever
+  # is installed now whenever either file changed.
+  loaded_code_digest() {
+    cat "${BASH_SOURCE[0]}" "$RUNTIME_ENV_LIB" 2>/dev/null | shasum -a 256 | cut -d' ' -f1
+  }
+  started_digest="$(loaded_code_digest)"
   while true; do
     if ! run_once; then
       report_state "failed" "update attempt failed"
+    fi
+    if [[ "$(loaded_code_digest)" != "$started_digest" ]]; then
+      echo "syrus-macos-updater: a new updater was installed; restarting on it"
+      exec bash "${BASH_SOURCE[0]}" ${ORIGINAL_ARGS[@]+"${ORIGINAL_ARGS[@]}"}
     fi
     sleep "${POLL_INTERVAL_SECONDS:-${SYRUS_MACOS_UPDATE_POLL_INTERVAL:-300}}"
   done

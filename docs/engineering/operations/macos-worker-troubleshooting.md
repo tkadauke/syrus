@@ -167,8 +167,16 @@ Two definitions used throughout:
   `Playwright MCP` or `browser Chromium`; those are installed with the rest
   of the pinned toolchain, by the updater as well as the installer.
 - **Cause:** `/opt/syrus/agent-clis` or `/opt/syrus/tools` is incomplete.
-- **Fix:** rerun [the installer](macos-worker-host.md#install). It reinstalls
-  the pinned CLIs whenever their versions differ.
+  Compare the versions in `/opt/syrus/current/config/macos_worker_toolchain.env`
+  with the folders under `/opt/syrus/tools`: the worker's PATH names the
+  pinned version, so an older folder does not help.
+- **Fix:** the updater installs a current release's missing pinned tools on
+  its next poll and reports `failed` until it can. An updater started before
+  it could do that keeps running its old code until it restarts; if
+  `ps -o lstart` shows it predates the release, restart it once with
+  `sudo launchctl kickstart -k system/com.syrus.updater`. Otherwise rerun
+  [the installer](macos-worker-host.md#install). It reinstalls the pinned
+  CLIs whenever their versions differ.
 
 ## CPU and memory pressure charts are empty
 
