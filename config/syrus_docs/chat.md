@@ -937,8 +937,15 @@ structured questions in one batch. The workflow step waits in
 `awaiting_answer` rather than failing or entering the retryable blocked state.
 An answer from chat or another operator surface closes the question everywhere
 and resumes the same provider session when possible. Chat and coworker agents
-can use `list_open_agent_questions` and `answer_agent_question` to handle open
-questions they are authorized to see.
+can use `list_open_agent_questions` to read open questions they are authorized
+to see; each result carries the Job's state and link plus the Run, Workflow and
+step it is parked on. `answer_agent_question` only requests approval: it takes
+`question_id`, `answers` (one entry per question, in order; arrays when
+`multiple`) and a required `reason`, validates them, and creates a confirmation
+card. Nothing is answered until the operator confirms, and the question is
+re-validated at confirmation time (an answered, withdrawn or timed-out question
+fails with a clear outcome). Chats should propose an answer only when the
+operator asked for it or agreed to it. Coworkers use the same confirmation.
 Answering requires write access to the Job. A workflow already blocked by
 `report_cannot_proceed` appears as one free-text question; answering it resumes
 the blocked run and its provider session. Workflows waiting for an answer do
