@@ -31,6 +31,7 @@ RSpec.describe "MultiItemAuthorization model conformance", :ci_only do
   end
 
   after do
+    chat_session.destroy! if chat_session.persisted?
     complete_memory_offboarding!(User.find_by(email_address: email)) if User.exists?(email_address: email)
     ActiveRecord::Base.connection_handler.clear_all_connections!
   end
