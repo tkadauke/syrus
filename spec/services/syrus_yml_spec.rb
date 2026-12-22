@@ -2780,4 +2780,55 @@ RSpec.describe SyrusYml do
       }.to raise_error(SyrusYml::ParseError, /merge_train\.failure_rungs/)
     end
   end
+
+  describe "deploy:" do
+    it "keeps an untyped deploy exactly as written" do
+      deploy = parse("deploy:\n  run: bin/deploy\n  mode: continuous\n").deploy
+
+      expect(deploy.run).to eq("bin/deploy")
+      expect(deploy.mode).to eq("continuous")
+      expect([ deploy.type, deploy.plan ]).to eq([ nil, nil ])
+    end
+
+    it "requires run when no type is given" do
+      expect { parse("deploy:\n  mode: manual\n") }.to raise_error(described_class::ParseError, /deploy.run: is required/)
+    end
+
+    context "with a plugin-provided type" do
+      let(:yaml) do
+        <<~YAML
+          deploy:
+            mode: continuous
+            type: zealot_ios
+            project: App/project.yml
+            scheme: SoundFinder
+            bundle_id_suffix: .alpha
+        YAML
+      end
+
+      it "expands the type into the run script and carries the plan data" do
+        deploy = parse(yaml).deploy
+
+        expect(deploy.type).to eq("zealot_ios")
+        expect(deploy.mode).to eq("continuous")
+        expect(deploy.run).to eq(deploy.plan.script)
+        expect(deploy.run).to include("xcodebuild archive", "BUNDLE_ID_SUFFIX=.alpha")
+        expect(deploy.plan.capabilities).to eq("os" => "macos")
+      end
+
+      it "rejects run alongside type" do
+        expect { parse("#{yaml}  run: bin/deploy\n") }.to raise_error(described_class::ParseError, /cannot be combined/)
+      end
+
+      it "reports provider validation errors against the type" do
+        expect { parse(yaml.sub("scheme: SoundFinder", "scheme: ''")) }
+          .to raise_error(described_class::ParseError, /deploy.type "zealot_ios": scheme is required/)
+      end
+    end
+
+    it "rejects an unknown type" do
+      expect { parse("deploy:\n  type: nope\n") }
+        .to raise_error(described_class::ParseError, /unknown deploy type "nope"/)
+    end
+  end
 end
