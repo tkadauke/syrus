@@ -61,7 +61,7 @@ models:
   - path: app/policies/repository_policy.rb
     owner: Scope
     method: resolve
-    sha: 288f203244204b26
+    sha: 80d8f338f5ceec3d
   - path: app/policies/team_policy.rb
     owner: TeamPolicy
     method: write?
