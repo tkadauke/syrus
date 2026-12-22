@@ -2069,7 +2069,10 @@ function CoworkerWorkspace({ id, remote }: { id: string; remote: string }) {
       </section>
     )
   const workspace = query.data
-  const results = workspace.results || []
+  const workspaceFilters = workspaceFilterTree(location.search)
+  const filtersActive = (workspaceFilters.and?.length ?? 0) > 0
+  // With no filters the tree on the left already lists every file, so only show result cards for a search/filter.
+  const results = filtersActive ? workspace.results || [] : []
   const pathParts = selectedPath?.split("/") || []
   return (
     <section className="space-y-4">
@@ -2108,7 +2111,7 @@ function CoworkerWorkspace({ id, remote }: { id: string; remote: string }) {
           </div>
           <FilterBar
             buildLink={workspaceFilterLink}
-            filter={workspaceFilterTree(location.search)}
+            filter={workspaceFilters}
             filterSchema={workspaceFilterSchema(t)}
             legacyFilterKeys={["search", "extension", "path_prefix", "filename", "area"]}
             pathname={location.pathname}
@@ -2146,7 +2149,7 @@ function CoworkerWorkspace({ id, remote }: { id: string; remote: string }) {
             </>
           ) : (
             <div>
-              <PanelMessage>{results.length ? t("workspace.choose_file") : t("workspace.no_results")}</PanelMessage>
+              <PanelMessage>{results.length || !filtersActive ? t("workspace.choose_file") : t("workspace.no_results")}</PanelMessage>
               {results.map((result) => (
                 <button
                   className="mt-2 block w-full rounded border border-border p-3 text-left text-sm"
@@ -2158,7 +2161,7 @@ function CoworkerWorkspace({ id, remote }: { id: string; remote: string }) {
                   {result.snippet ? <HighlightedSnippet highlights={result.highlights} snippet={result.snippet} /> : null}
                 </button>
               ))}
-              {workspace.total > 0 ? (
+              {filtersActive && workspace.total > 0 ? (
                 <div className="mt-4 flex items-center justify-between text-sm text-text-muted">
                   <span>{t("workspace.showing", { first: workspace.page_start, last: workspace.page_end, total: workspace.total })}</span>
                   <div className="flex gap-2">
