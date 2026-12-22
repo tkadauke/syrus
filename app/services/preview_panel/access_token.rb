@@ -20,9 +20,25 @@ class PreviewPanel::AccessToken
   # The token is also bound to one immutable version (the panel's current one
   # unless told otherwise), so every asset request on that origin resolves
   # against the same bundle as the entry document.
-  def self.issue(panel, version: nil, session_id: SecureRandom.hex(8))
+  #
+  # The execution mode (static/interactive) is bound the same way: untrusted
+  # preview content cannot escalate by navigating its own frame to ?mode=;
+  # only the trusted toolbar control can mint a token (and so a fresh
+  # disposable origin) for another mode.
+  def self.issue(panel, version: nil, session_id: SecureRandom.hex(8), mode: nil)
     version ||= panel.current_version
-    verifier.generate({ "panel_id" => panel.id, "exp" => TTL.from_now.to_i, "sid" => session_id, "ver" => version&.id }, expires_in: TTL, purpose: PURPOSE)
+    mode = PreviewSession::Policy.normalize_mode(mode)
+    verifier.generate({ "panel_id" => panel.id, "exp" => TTL.from_now.to_i, "sid" => session_id, "ver" => version&.id, "mode" => mode }, expires_in: TTL, purpose: PURPOSE)
+  end
+
+  # The execution mode this token is bound to (defaults to the policy default
+  # for tokens minted before mode binding existed).
+  def self.mode_for(token)
+    return nil if token.blank?
+
+    PreviewSession::Policy.normalize_mode(verifier.verify(token.to_s, purpose: PURPOSE)["mode"])
+  rescue ActiveSupport::MessageVerifier::InvalidSignature, TypeError
+    nil
   end
 
   # The preview panel version id this token is bound to, if any.

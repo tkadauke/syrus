@@ -265,13 +265,20 @@ class PreviewProxyMiddleware
       requested = request.params["v"]
       return panel_forbidden_response if requested.present? && requested.to_s != bound.to_s
 
+      # Likewise the token fixes the execution mode: framed content cannot
+      # escalate static -> interactive by reloading itself with ?mode=.
+      mode = PreviewPanel::AccessToken.mode_for(access_token)
+      requested_mode = request.params["mode"]
+      return panel_forbidden_response if requested_mode.present? && requested_mode.to_s != mode.to_s
+
       version = bound && panel.preview_panel_versions.find_by(id: bound)
     else
+      mode = request.params["mode"]
       version = resolve_panel_version(panel, request.params["v"])
     end
     return panel_not_found_response unless version
 
-    session = PreviewSession::ForPanel.build(panel, version: version, mode: request.params["mode"], request: request,
+    session = PreviewSession::ForPanel.build(panel, version: version, mode: mode, request: request,
                                           expires_at: PreviewPanel::AccessToken.expires_at_for(access_token),
                                           session_id: host_session_id)
     return panel_unauthorized_response if session.expired? || !session.serves_host?(request.host)
