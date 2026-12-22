@@ -442,7 +442,9 @@ class AgyInvocation
   end
 
   def process_error(event, log_sink)
-    detail = (event["message"].presence || event["error"].presence || "Agy reported an error.").to_s
+    err = event["error"]
+    err_text = err.is_a?(Hash) ? (err["message"].presence || err["status"].presence || err["code"].presence) : err.presence
+    detail = (event["message"].presence || err_text || "Agy reported an error.").to_s
     log_sink.call("[agy error] #{detail}", kind: "system")
     { is_error: true, outcome: error_outcome(event), final_text: detail }
   end

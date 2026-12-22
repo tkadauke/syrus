@@ -145,7 +145,7 @@ class AgyCredentialProbe
   def last_error_event(output)
     output.to_s.lines.filter_map do |line|
       event = JSON.parse(line)
-      event if event.is_a?(Hash) && ((event["type"] || event["event"]).to_s == "error" || event["is_error"] == true || event["subtype"].to_s == "error")
+      event if event.is_a?(Hash) && ((event["type"] || event["event"]).to_s.in?(%w[error result]) || event["is_error"] == true || event["subtype"].to_s == "error") && AgyErrorClassification.kind(event)
     rescue JSON::ParserError
       nil
     end.last
