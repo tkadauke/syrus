@@ -178,6 +178,17 @@ RSpec.describe AutoRetryFailureClassifier do
     expect(result.classification).to eq("no_changes_produced")
   end
 
+  it "lets a declared Problem outrank a conflicting stored classification" do
+    fail_run!(error_class: "Steps::Base::StepFailed", error_message: "agent produced no changes")
+    run.run_diagnostic.update!(problem_code: "no_changes_produced")
+    store_classification!(ProviderAuthFailure::CLASSIFICATION, retryable: true)
+
+    result = described_class.call(workflow: workflow)
+
+    expect(result.classification).to eq("no_changes_produced")
+    expect(result).not_to be_retryable
+  end
+
   it "routes the provider_auth_expired outcome as an auth failure" do
     fail_run!(agent_outcome: ProviderAuthFailure::OUTCOME)
 
