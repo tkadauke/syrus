@@ -133,6 +133,7 @@ RSpec.describe MergeTrainDispatcher do
       integration_branch: "syrus/merge-train-old",
       integration_sha: "oldint999",
       state: "failed",
+      failure_code: LandingFailureCode::MERGE_TRAIN_REBUILD_REQUIRED,
       failure_reason: "merge_train: base moved from oldbase123 to newbase456; rebuild required",
       finished_at: Time.current
     )
@@ -165,6 +166,7 @@ RSpec.describe MergeTrainDispatcher do
       integration_branch: "syrus/merge-train-old",
       integration_sha: "oldint999",
       state: "failed",
+      failure_code: LandingFailureCode::MERGE_TRAIN_REBUILD_REQUIRED,
       failure_reason: "merge_train: base moved from oldbase123 to newbase456; rebuild required",
       finished_at: Time.current
     )
@@ -453,7 +455,8 @@ RSpec.describe MergeTrainDispatcher do
   describe "runaway protection" do
     def fail_train_for!(members, created_at:)
       train = MergeTrain.create!(epic: epic, repository: repository, base_branch: repository.default_branch,
-                                 state: "failed", failure_reason: "merge_train: base moved; rebuild required",
+                                 state: "failed", failure_code: LandingFailureCode::MERGE_TRAIN_REBUILD_REQUIRED,
+ failure_reason: "merge_train: base moved; rebuild required",
                                  finished_at: created_at + 1.minute, created_at: created_at)
       members.each_with_index { |job, index| MergeTrainMember.create!(merge_train: train, job: job, position: index, state: "failed") }
       train
@@ -599,6 +602,7 @@ RSpec.describe MergeTrainDispatcher do
       repository: repository,
       base_branch: "master",
       state: "failed",
+      failure_code: LandingFailureCode::MERGE_TRAIN_REBUILD_REQUIRED,
       failure_reason: "merge_train: base moved from oldbase to newbase; rebuild required",
       finished_at: 5.minutes.ago
     )
@@ -628,6 +632,7 @@ RSpec.describe MergeTrainDispatcher do
       repository: repository,
       base_branch: "master",
       state: "failed",
+      failure_code: LandingFailureCode::MERGE_TRAIN_REBUILD_REQUIRED,
       failure_reason: "merge_train: missing built base SHA; rebuild required",
       finished_at: 5.minutes.ago
     )
@@ -642,11 +647,23 @@ RSpec.describe MergeTrainDispatcher do
       repository: repository,
       base_branch: "master",
       state: "failed",
+      failure_code: LandingFailureCode::LANDING_START_BLOCKED,
       failure_reason: "landing start blocked: dependency failed",
       finished_at: 5.minutes.ago
     )
 
     expect(described_class.try_dispatch!(epic)).to be_present
+  end
+
+  it "does not bypass the cooldown from stale-base wording when no failure code is stored" do
+    approved_child(1)
+    MergeTrain.create!(
+      epic: epic, repository: repository, base_branch: "master", state: "failed",
+      failure_reason: "merge_train: base moved from oldbase to newbase; rebuild required",
+      finished_at: 5.minutes.ago
+    )
+
+    expect(described_class.try_dispatch!(epic)).to be_nil
   end
 
   it "re-dispatches once the cooldown has elapsed" do

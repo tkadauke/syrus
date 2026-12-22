@@ -455,7 +455,9 @@ RSpec.describe Steps::AutoMerge, :ci_only do
 
     expect {
       described_class.new(run).call
-    }.to raise_error(Steps::Base::StepFailed, /rebase cap reached/)
+    }.to raise_error(Steps::Base::StepFailed, /rebase cap reached/) { |error|
+      expect(error.problem_code.to_s).to eq("rebase_cap_reached")
+    }
   end
 
   it "defers landing when the gate is :transient so the landing queue can advance" do

@@ -2619,7 +2619,7 @@ Supported members:
 
 Since: `0.1.16`
 
-Classifies landing failures.
+Answers whether a stored landing failure code means the merge train must be rebuilt (takes the code, not reason text).
 
 Supported members:
 

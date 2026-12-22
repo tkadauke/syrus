@@ -92,7 +92,7 @@ RSpec.describe Workflows::AutoMerge do
       workflow.update!(state: "cancelled")
 
       expect(LandingFailureHandler).to receive(:call).with(
-        job: job, reason: "operator stopped landing", run: nil
+        job: job, reason: "operator stopped landing", code: LandingFailureCode::ATTRIBUTABLE_FAILURE
       )
 
       described_class.after_cancel(workflow)
