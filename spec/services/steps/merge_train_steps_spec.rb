@@ -116,7 +116,6 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       end
 
       expect(error.problem&.code).to eq("merge_train_rebuild_required")
-      expect(LandingFailureHandler.merge_train_rebuild_required?(error.message)).to be(true)
     end
 
     it "refuses a stale train when an upstream Epic dependency is incomplete" do
@@ -2962,7 +2961,15 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       [ train, workflow ]
     end
 
-    def train_with_workflow_and_failed_run(members, error_message:)
+    def declare_problem!(workflow, members, problem_code)
+      step = Step.create!(workflow: workflow, kind: "merge_train_land", position: 0)
+      run = Run.create!(job: members.last, step: step, trigger_kind: "merge_train", state: "failed",
+                        started_at: 5.minutes.ago, finished_at: 1.minute.ago)
+      RunDiagnostic.create!(run: run, error_class: "Steps::Base::StepFailed", error_message: "boom",
+                            problem_code: problem_code)
+    end
+
+    def train_with_workflow_and_failed_run(members, error_message:, problem_code: nil)
       train = build_train(members)
       workflow = Workflow.create!(
         job: members.last,
@@ -2972,7 +2979,8 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       step = Step.create!(workflow: workflow, kind: "merge_train_land", position: 0)
       run = Run.create!(job: members.last, step: step, trigger_kind: "merge_train", state: "failed",
                         started_at: 5.minutes.ago, finished_at: 1.minute.ago)
-      RunDiagnostic.create!(run: run, error_class: "Steps::Base::StepFailed", error_message: error_message)
+      RunDiagnostic.create!(run: run, error_class: "Steps::Base::StepFailed", error_message: error_message,
+                            problem_code: problem_code)
       [ train, workflow ]
     end
 
@@ -2992,6 +3000,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
     it "defer_lands members (auto-retry) on a transient infrastructure blocker" do
       a = member_job(issue_number: 1)
       train, workflow = train_with_workflow([ a ], reason: "No space left on device")
+      declare_problem!(workflow, [ a ], "storage_unavailable")
 
       described_class.call(workflow: workflow)
 
@@ -3002,6 +3011,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
     it "defer_lands members when the merge-train base moved and needs rebuilding" do
       a = member_job(issue_number: 1)
       train, workflow = train_with_workflow([ a ], reason: "merge_train: base moved from oldbase to newbase; rebuild required")
+      declare_problem!(workflow, [ a ], "merge_train_rebuild_required")
 
       described_class.call(workflow: workflow)
 
@@ -3052,6 +3062,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
     it "defer_lands members when an old merge-train land workflow needs rebuilding" do
       a = member_job(issue_number: 1)
       train, workflow = train_with_workflow([ a ], reason: "merge_train: missing built base SHA; rebuild required")
+      declare_problem!(workflow, [ a ], "merge_train_rebuild_required")
 
       described_class.call(workflow: workflow)
 
@@ -3109,7 +3120,8 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         a = member_job(issue_number: 1)
         train, workflow = train_with_workflow_and_failed_run(
           [ a ],
-          error_message: "merge_train: base moved from oldbase123456 to newbase654321; rebuild required"
+          error_message: "merge_train: base moved from oldbase123456 to newbase654321; rebuild required",
+          problem_code: "merge_train_rebuild_required"
         )
 
         described_class.call(workflow: workflow)
@@ -3205,6 +3217,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         b = bundle_member_job(issue_number: 104)
         train = build_bundle_train([ a, b ])
         workflow = bundle_workflow(train, b, reason: "No space left on device")
+        declare_problem!(workflow, [ b ], "storage_unavailable")
 
         described_class.call(workflow: workflow)
 
@@ -3218,6 +3231,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         a = bundle_member_job(issue_number: 105)
         train = build_bundle_train([ a ])
         workflow = bundle_workflow(train, a, reason: "merge_train: base moved from oldbase to newbase; rebuild required")
+        declare_problem!(workflow, [ a ], "merge_train_rebuild_required")
 
         described_class.call(workflow: workflow)
 
