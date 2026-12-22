@@ -16,8 +16,22 @@ class PreviewPanel::AccessToken
   # host (preview-panel-<id>-<session id>.<domain>), so every minted token
   # gets its own disposable origin and a token only authorizes the one origin
   # it was issued for.
-  def self.issue(panel, session_id: SecureRandom.hex(8))
-    verifier.generate({ "panel_id" => panel.id, "exp" => TTL.from_now.to_i, "sid" => session_id }, expires_in: TTL, purpose: PURPOSE)
+  #
+  # The token is also bound to one immutable version (the panel's current one
+  # unless told otherwise), so every asset request on that origin resolves
+  # against the same bundle as the entry document.
+  def self.issue(panel, version: nil, session_id: SecureRandom.hex(8))
+    version ||= panel.current_version
+    verifier.generate({ "panel_id" => panel.id, "exp" => TTL.from_now.to_i, "sid" => session_id, "ver" => version&.id }, expires_in: TTL, purpose: PURPOSE)
+  end
+
+  # The preview panel version id this token is bound to, if any.
+  def self.version_id_for(token)
+    return nil if token.blank?
+
+    verifier.verify(token.to_s, purpose: PURPOSE)["ver"]
+  rescue ActiveSupport::MessageVerifier::InvalidSignature, TypeError
+    nil
   end
 
   def self.session_id_for(token)

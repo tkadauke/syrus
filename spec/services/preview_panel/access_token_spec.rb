@@ -28,6 +28,15 @@ RSpec.describe PreviewPanel::AccessToken do
       expect(described_class.expires_at_for("garbage")).to be_nil
     end
 
+    it "binds the token to a version, defaulting to the current one" do
+      first = panel.create_version!("index.html" => "<h1>1</h1>")
+      current = panel.create_version!("index.html" => "<h1>2</h1>")
+
+      expect(described_class.version_id_for(described_class.issue(panel))).to eq(current.id)
+      expect(described_class.version_id_for(described_class.issue(panel, version: first))).to eq(first.id)
+      expect(described_class.version_id_for("garbage")).to be_nil
+    end
+
     it "returns nil for a tampered token" do
       token = described_class.issue(panel)
 
