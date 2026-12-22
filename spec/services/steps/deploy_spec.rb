@@ -49,6 +49,40 @@ RSpec.describe Steps::Deploy do
     expect(workflow.reload.artifact("deploy_failure")).to include("command" => "exit 3")
   end
 
+  it "passes the default 15 minute timeout to the process runner" do
+    File.write(@ws_path.join(".syrus.yml"), "deploy:\n  run: echo hi\n")
+    timeouts = []
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |orig, **kw|
+      timeouts << kw[:timeout] if kw[:kind] == "deploy"
+      orig.call(**kw)
+    end
+
+    handler.call
+
+    expect(timeouts).to eq([ 900 ])
+  end
+
+  it "uses deploy.timeout_minutes and records timed_out with the configured limit" do
+    File.write(@ws_path.join(".syrus.yml"), "deploy:\n  run: sleep 5\n  timeout_minutes: 7\n")
+    result = instance_double(ProcessRunner::Result, success?: false, timed_out: true, timed_out?: true,
+      exit_status: nil, stopped?: false, operator_killed?: false, aliveness_failed?: false, duration_s: 420.0)
+    runner = instance_double(ProcessRunner, run: result)
+    timeouts = []
+    allow(ProcessRunner).to receive(:new).and_wrap_original do |orig, **kw|
+      next orig.call(**kw) unless kw[:kind] == "deploy"
+
+      timeouts << kw[:timeout]
+      runner
+    end
+
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /timed out after 420s/)
+
+    expect(timeouts).to eq([ 420 ])
+    failure = step.reload.details["deploy_failure"]
+    expect(failure).to include("timed_out" => true, "timeout_s" => 420)
+    expect(workflow.reload.artifact("deploy_failure")).to include("timeout_s" => 420)
+  end
+
   it "raises StepFailed when .syrus.yml has no deploy: block configured" do
     File.write(@ws_path.join(".syrus.yml"), "grade: []\n")
 
