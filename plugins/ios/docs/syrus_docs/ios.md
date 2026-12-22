@@ -131,3 +131,7 @@ An iOS implementation proposal should declare macOS placement explicitly:
 Use the same primary placement for mixed iOS/backend work when the agent must
 edit and test the iOS app in the same attempt. Backend graders can retain their
 own Linux target requirements.
+
+## Typed deploy: `zealot_ios`
+
+The plugin also contributes the `zealot_ios` deploy type, which builds an ad-hoc signed `.ipa` on a macOS worker and uploads it to a Zealot instance. See "Typed deploys" in the Deploy documentation for the `.syrus.yml` keys, the `$(BUNDLE_ID_SUFFIX)` / `$(DISPLAY_NAME_SUFFIX)` contract apps must follow, and the plugin settings (Zealot base URL, Apple team ID, and credential-store handles for the Zealot token and App Store Connect key).
