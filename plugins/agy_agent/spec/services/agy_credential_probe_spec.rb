@@ -74,6 +74,8 @@ RSpec.describe AgyCredentialProbe do
   it "classifies exhausted and rate-limited from structured codes only" do
     {
       { type: "error", error: { status: "RESOURCE_EXHAUSTED" } } => "exhausted",
+      { type: "result", error: { status: "RESOURCE_EXHAUSTED" } } => "exhausted",
+      { event: "result", code: 429 } => "warning",
       { type: "error", code: 429 } => "warning",
       { type: "error", message: "401 unauthorized, usage limit, 429 rate limit" } => "probe_inconclusive"
     }.each do |event, status|
