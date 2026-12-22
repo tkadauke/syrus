@@ -356,4 +356,26 @@ RSpec.describe AgentProviders::Agy do
       expect(capture.missing_message).to include("invalid Antigravity session id")
     end
   end
+
+  describe ".invoke_one_shot with a routed provider account" do
+    let(:routed) do
+      ProviderAccount.create!(
+        user: user, provider_key: "agy", authentication_kind: "api_key",
+        credential_payload: { "gemini_api_key" => "routed-secret" }, position: 1
+      )
+    end
+
+    it "uses the routed account credentials instead of the user's default" do
+      invocation = double(:invocation, run: :ran)
+      expect(AgyInvocation).to receive(:new).with(anything, hash_including(api_key: "routed-secret")).and_return(invocation)
+
+      Dir.mktmpdir do |dir|
+        result = described_class.invoke_one_shot(
+          workspace_path: dir, user: user, runner: nil, scope: "chat_title", prompt: "p",
+          log_sink: ->(*, **) { }, timeout: 5, max_turns: 1, provider_account: routed
+        )
+        expect(result).to eq(:ran)
+      end
+    end
+  end
 end

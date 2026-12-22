@@ -102,6 +102,18 @@ RSpec.describe AgentProviders do
     let(:user) { Factories.user }
     let(:fake_result) { double(:result) }
 
+    it "forwards a routed provider account to the provider adapter" do
+      account = double(:provider_account)
+      expect(AgentProviders::Claude).to receive(:invoke_one_shot).with(
+        hash_including(provider_account: account)
+      ).and_return(fake_result)
+
+      described_class.run_one_shot(
+        provider: "claude", user: user, runner: nil, scope: "s", prompt: "p",
+        log_sink: ->(*) { }, timeout: 30, max_turns: 1, provider_account: account
+      )
+    end
+
     it "delegates to the Claude provider class method for claude provider" do
       expect(AgentProviders::Claude).to receive(:invoke_one_shot).with(
         hash_including(user: user, prompt: "hello", scope: "test-scope")

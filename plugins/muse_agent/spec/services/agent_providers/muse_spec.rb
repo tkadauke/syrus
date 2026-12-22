@@ -187,4 +187,26 @@ RSpec.describe AgentProviders::Muse do
     expect(result.is_error).to be true
     expect(result.outcome).to eq("tool_failed")
   end
+
+  describe ".invoke_one_shot with a routed provider account" do
+    let(:routed) do
+      ProviderAccount.create!(
+        user: user, provider_key: "muse", authentication_kind: "api_key",
+        credential_payload: { "muse_api_key" => "routed-secret" }, position: 1
+      )
+    end
+
+    it "uses the routed account credentials instead of the user's default" do
+      invocation = double(:invocation, run: :ran)
+      expect(MuseInvocation).to receive(:new).with(anything, hash_including(api_key: "routed-secret")).and_return(invocation)
+
+      Dir.mktmpdir do |dir|
+        result = described_class.invoke_one_shot(
+          workspace_path: dir, user: user, runner: nil, scope: "chat_title", prompt: "p",
+          log_sink: ->(*, **) { }, timeout: 5, max_turns: 1, provider_account: routed
+        )
+        expect(result).to eq(:ran)
+      end
+    end
+  end
 end
