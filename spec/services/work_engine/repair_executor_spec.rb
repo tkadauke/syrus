@@ -297,6 +297,8 @@ RSpec.describe WorkEngine::RepairExecutor do
 
       expect(execution).to have_attributes(status: "applied")
       expect(workflow.reload).to be_failed
+      expect(workflow.problem).to have_attributes(code: "workspace_recovery_failed", provenance: "structured")
+      expect(workflow.steps.where(state: "failed").map(&:failure_problem).compact.map(&:code)).to all(eq("workspace_recovery_failed"))
       expect(workflow.artifact("workspace_recovery_failure")).to include(
         "classification" => "workspace_recovery_failed",
         "retryable" => true,

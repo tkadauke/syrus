@@ -89,5 +89,29 @@ theorem approval_blocking_on_implemented_reported : reportsDrift true implemente
 theorem before_reports_legal_pair :
     reportsDrift false (afterStart implemented nonApprovalBlocking) nonApprovalBlocking = true := by native_decide
 
+/-- A failed Workflow's carrier, as far as this model needs it: whether the
+Workflow row has a Problem code. Every `fail` transition leaves one
+(`FailureEvidence.every_fail_transition_typed`); rows that failed before the
+columns existed are the only untyped failed Workflows. -/
+structure FailedWorkflow where
+  failedBeforeCarrier : Bool
+  typed : Bool
+
+/-- A Workflow that fails now is typed by its `fail` event. -/
+def failNow : FailedWorkflow := { failedBeforeCarrier := false, typed := true }
+
+/-- The legal pairs are unchanged by the carrier: it adds a column to the
+failed Workflow of a pair and moves no state. A Workflow failed now is never
+untyped. -/
+theorem failed_workflow_now_is_typed : failNow.typed = true := rfl
+
+/-- Legacy rows are the only untyped failures. -/
+theorem untyped_failure_is_legacy (w : FailedWorkflow)
+    (h : w.failedBeforeCarrier = false → w.typed = true) (hu : w.typed = false) :
+    w.failedBeforeCarrier = true := by
+  cases hb : w.failedBeforeCarrier
+  · exact absurd (h hb) (by simp [hu])
+  · rfl
+
 end LegalJobWorkflowPairs
 end SyrusModel
