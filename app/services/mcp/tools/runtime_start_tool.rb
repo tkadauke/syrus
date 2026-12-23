@@ -144,7 +144,8 @@ module Mcp::Tools
             stop_stale_provider_resource(provider, runtime_session) if liveness.dead? || source_changed
           end
 
-          provider_result = provider.start_session(workspace_path, config.merge(runtime_session: runtime_session))
+          start_config = assign_relay_worker!(runtime_session, provider_class, repository, config)
+          provider_result = provider.start_session(workspace_path, start_config.merge(runtime_session: runtime_session))
           unless runtime_job_active?(owner)
             provider.stop_session(runtime_session.id)
             raise RuntimeSessionProviders::ConfigurationError, "the owning Job became terminal during Runtime startup"
@@ -212,6 +213,26 @@ module Mcp::Tools
               state: "starting"
             ), true ]
         end
+      end
+
+      # A provider that declares `worker_requirements` runs its resource on a
+      # remote worker through the runtime relay. Pick a connected daemon whose
+      # worker satisfies the requirement (keeping the session's current worker
+      # when it still qualifies), record the owner on the session, and hand it
+      # to the provider as config[:relay_worker_key].
+      def assign_relay_worker!(runtime_session, provider_class, repository, config)
+        requirement = provider_class.worker_requirements(repository, config)
+        return config if requirement.blank?
+
+        daemon = RuntimeRelay.select_worker(requirement, prefer: runtime_session.relay_worker_key)
+        unless daemon
+          raise RuntimeSessionProviders::ConfigurationError,
+            "no connected runtime relay worker satisfies #{requirement.to_json} for #{provider_class.provider_key}; " \
+            "start the relay daemon on a matching worker (rake runtime_relay:daemon)"
+        end
+
+        runtime_session.update!(metadata: runtime_session.metadata.merge(RuntimeSession::RELAY_WORKER_METADATA_KEY => daemon.worker_key))
+        config.merge(relay_worker_key: daemon.worker_key)
       end
 
       # "Not live" also means "could not reach it": a terminal relay refusing
