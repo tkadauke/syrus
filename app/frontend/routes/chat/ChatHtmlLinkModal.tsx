@@ -33,7 +33,7 @@ export function ChatHtmlLinkModal({ link, payload, onClose }: { link: ChatHtmlLi
   const panelQuery = useQuery({
     queryKey: ["chat_html_link_panel", link.kind === "panel" ? link.panelId : null],
     queryFn: () => fetchPreviewPanelHistory((link as Extract<ChatHtmlLink, { kind: "panel" }>).panelId),
-    enabled: link.kind === "panel",
+    enabled: link.kind === "panel" && !payload.chat.read_only,
     staleTime: 0,
     gcTime: 0,
     retry: false
@@ -51,6 +51,9 @@ export function ChatHtmlLinkModal({ link, payload, onClose }: { link: ChatHtmlLi
     ) : (
       <PanelMessage>{t("html_link_unavailable")}</PanelMessage>
     )
+  } else if (payload.chat.read_only) {
+    // Opening a panel mints a bearer token, which only chat participants may do.
+    body = <PanelMessage>{t("html_link_read_only")}</PanelMessage>
   } else if (panelQuery.isPending) {
     body = <PanelMessage>{t("html_preview_loading")}</PanelMessage>
   } else if (panelQuery.isError || !panelQuery.data) {
@@ -62,11 +65,12 @@ export function ChatHtmlLinkModal({ link, payload, onClose }: { link: ChatHtmlLi
     if (!versionId || (panel.versions && !version)) {
       body = <PanelMessage tone="error">{t("html_link_version_missing")}</PanelMessage>
     } else {
-      rawHref = chatPreviewPanelFileUrl(panel.app_file_base_path, version?.entry_path ?? panel.entry_path, versionId, true)
+      rawHref = chatPreviewPanelFileUrl(panel.app_file_base_path, link.path, versionId, true)
       body = (
         <HtmlPreviewFrame
           defaultMode={supportsBrokeredNavigation() ? (panel.execution_mode ?? "interactive") : "static"}
           endSessionOnUnmount
+          entryPath={link.path}
           frameTitle={t("html_preview_frame_title", { path: panel.title })}
           modeSource="default"
           onReload={() => panelQuery.refetch()}

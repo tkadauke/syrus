@@ -3495,5 +3495,6 @@
   "preview_blocked_resource": "Diese Vorschau wollte Inhalte von {{origin}} laden, was blockiert ist.",
   "preview_blocked_allow_session": "Für diese Sitzung erlauben und neu laden",
   "preview_blocked_allow_always": "Immer erlauben und neu laden",
-  "preview_blocked_dismiss": "Schließen"
+  "preview_blocked_dismiss": "Schließen",
+  "html_link_read_only": "Vorschau-Panel-Dateien lassen sich in einem schreibgeschützten geteilten Chat nicht öffnen."
 }

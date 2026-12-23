@@ -123,7 +123,8 @@ export function HtmlPreviewFrame({
   truncated = false,
   onReload,
   endSessionOnUnmount = false,
-  toolbarExtra
+  toolbarExtra,
+  entryPath
 }: {
   panel: PreviewPanelPayload
   versionId: number
@@ -136,6 +137,8 @@ export function HtmlPreviewFrame({
   onReload: () => Promise<unknown>
   endSessionOnUnmount?: boolean
   toolbarExtra?: ReactNode
+  // Open this file of the version instead of its entry file.
+  entryPath?: string | null
 }) {
   const { t } = useT("chat")
   // A temporary switch made after the preview opened; it affects this preview only.
@@ -187,7 +190,7 @@ export function HtmlPreviewFrame({
 
   // The session origin serves the entry file at its root, so relative assets
   // resolve inside the jailed preview root.
-  const frameUrl = accessToken.data ? sessionUrl(accessToken.data.url, accessToken.data.token, mode, versionId) : null
+  const frameUrl = accessToken.data ? sessionUrl(accessToken.data.url, accessToken.data.token, mode, versionId, entryPath) : null
   const sandbox = panel.execution_modes?.[mode] ?? (mode === "static" ? "" : "allow-scripts")
   const next: PreviewExecutionMode = mode === "interactive" ? "static" : "interactive"
 
@@ -260,8 +263,9 @@ export function HtmlPreviewFrame({
   )
 }
 
-function sessionUrl(base: string, token: string, mode: PreviewExecutionMode, versionId: number) {
+function sessionUrl(base: string, token: string, mode: PreviewExecutionMode, versionId: number, entryPath?: string | null) {
   const url = new URL(base)
+  if (entryPath) url.pathname = `/${entryPath.split("/").map(encodeURIComponent).join("/")}`
   url.searchParams.set("mode", mode)
   url.searchParams.set("v", String(versionId))
   url.searchParams.set("token", token)
