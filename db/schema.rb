@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_182003) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_193527) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -5857,6 +5857,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_182003) do
     t.string "last_workspace_hostname"
     t.string "last_workspace_storage_key"
     t.integer "provider_account_id"
+    t.string "problem_code", limit: 100
+    t.json "problem_evidence"
+    t.string "problem_provenance", limit: 32
     t.index ["cleaned_up_at"], name: "index_workflows_on_cleaned_up_at"
     t.index ["job_id", "created_at"], name: "index_workflows_on_job_id_and_created_at"
     t.index ["job_id", "finished_at", "id"], name: "idx_workflows_job_finished_latest"

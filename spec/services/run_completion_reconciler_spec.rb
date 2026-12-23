@@ -413,6 +413,7 @@ RSpec.describe RunCompletionReconciler do
         expect(run.step.reload).to be_succeeded
         expect(workflow.reload).to be_failed
         expect(workflow.failure_reason).to eq("uncleared_retry_until_barrier_after_success")
+        expect(workflow.problem).to have_attributes(code: "uncleared_retry_until_barrier_after_success", provenance: "structured")
       end
     end
 

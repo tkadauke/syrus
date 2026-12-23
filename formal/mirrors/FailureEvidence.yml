@@ -30,3 +30,11 @@ models:
     owner: SourceParser
     method: self.extended
     sha: 63a6e181d697f883
+  - path: app/models/workflow/failure_carrier.rb
+    owner: FailureCarrier
+    method: ensure_failure_problem
+    sha: 3c1ff00c1fd7a6ec
+  - path: app/models/step/failure_carrier.rb
+    owner: FailureCarrier
+    method: ensure_failure_problem
+    sha: 794327b5ba552364

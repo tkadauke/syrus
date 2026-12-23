@@ -18,6 +18,7 @@ class Workflow < ApplicationRecord
   include BroadcastsJobProgress
   include ValidatesAgentProvider
   include NormalizesPlannedExecutionRequirements
+  include Workflow::FailureCarrier
 
   EPIC_WIDE_TRIGGER_KINDS = Workflow::TriggerKind.epic_wide_values
   PRIORITIES = Job::PRIORITIES
@@ -128,7 +129,7 @@ class Workflow < ApplicationRecord
         after: -> { Workflows::LifecyclePropagation.succeeded!(self) }
     end
 
-    event :fail do
+    event :fail, before: :ensure_failure_problem do
       transitions from: [ :queued, :running ], to: :failed,
         after: -> { Workflows::LifecyclePropagation.failed!(self) }
     end
@@ -614,6 +615,7 @@ class Workflow < ApplicationRecord
     return unless step&.queued?
     return unless step.runs.where("id < ?", run.id).reorder(id: :desc).first&.failed?
 
+    step.declare_failure_problem_from_runs(evidence: { reason: "failure_behind_unstarted_retry" })
     step.fail!
     step.save!
   end
@@ -663,6 +665,7 @@ class Workflow < ApplicationRecord
           step.reload(lock: true)
           if publication_failure_step_ids.include?(step.id)
             step.finished_at = Time.current
+            step.declare_failure_problem_from_runs(evidence: { reason: "publication_failure_preserved_during_cleanup" })
             step.fail!
             next
           end
@@ -1002,6 +1005,11 @@ class Workflow < ApplicationRecord
         self.artifacts = (artifacts || {}).merge(
           "failure_reason" => reason,
           "run_failure_limit" => { "failure_count" => failure_count, "max_job_failures" => AppSetting.max_job_failures }
+        )
+        # The carrier is the last failed Run's Problem, not the limit itself:
+        # the limit says how many times it failed, the Problem says why.
+        declare_problem_from_last_failed_run(
+          evidence: { failure_count: failure_count, max_job_failures: AppSetting.max_job_failures }
         )
         # Persist the counter and state transition in the same transaction.
         # RunJob may retry this method after a transient lock conflict, so the

@@ -617,7 +617,16 @@ module WorkEngine
           active_runs.each { |run| declare_workspace_recovery_failure!(workflow, run, reason, now) }
           workflow.runs.active.update_all(state: "failed", finished_at: now, agent_outcome: "workspace_recovery_failed", updated_at: now)
           failed_step_ids = active_runs.map(&:step_id).compact.uniq
-          workflow.steps.active.where(id: failed_step_ids).update_all(state: "failed", finished_at: now, updated_at: now)
+          # A bulk write skips the Step's `fail` event, so each Step records
+          # its own typed reason here.
+          recovery_problem = Problem[:workspace_recovery_failed, evidence: { source: "repair_executor" }]
+          workflow.steps.active.where(id: failed_step_ids).find_each do |step|
+            step.update_details_columns!(
+              step.details.to_h.merge(Step::FailureCarrier::FAILURE_PROBLEM_DETAIL_KEY => step.failure_problem_entry(recovery_problem)),
+              state: "failed", finished_at: now, updated_at: now
+            )
+          end
+          workflow.declare_problem(recovery_problem)
           workflow.finished_at = now
           workflow.fail! if workflow.may_fail?
           workflow.cancel_active_descendants!(reason: "workspace_recovery_failed")
@@ -1456,10 +1465,13 @@ module WorkEngine
               cancelled_ids = workflow.steps.cancelled.order(:position).pluck(:id)
               if cancelled_ids.any?
                 workflow.failure_reason = "no_runnable_steps_after_cancellation"
+                workflow.declare_problem(Problem[:no_runnable_steps_after_cancellation, evidence: { cancelled_step_ids: cancelled_ids }])
                 workflow.set_artifact!("failure_reason", "no_runnable_steps_after_cancellation")
                 workflow.set_artifact!("no_runnable_steps_after_cancellation", {
                   "cancelled_step_ids" => cancelled_ids
                 })
+              else
+                workflow.declare_problem_from_last_failed_run(evidence: { source: "repair_executor" })
               end
               workflow.fail!
               workflow.save!
