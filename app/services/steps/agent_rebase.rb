@@ -29,6 +29,9 @@ module Steps
 
       log("agent_rebase: rebased #{pre_sha[0, 7]} → #{post_sha[0, 7]}")
       run.update!(head_sha: post_sha)
+      # The rebased head exists only in this workspace until pushed; publish a
+      # durable ref so the workspace can be pruned once the work is landed.
+      publish_run_checkpoint!
     end
 
     private
