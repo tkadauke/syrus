@@ -49,6 +49,8 @@ RSpec.describe WorkUnits::TerminalWorkflowSync do
 
     expect(workflow.reload).to be_failed
     expect(workflow.finished_at).to be_present
+    expect(workflow.problem).to have_attributes(code: "application_error", provenance: "inferred")
+    expect(workflow.problem.evidence).to include(source: "terminal_work_unit", work_unit_id: workflow.work_unit.id)
   end
 
   it "runs completion callbacks when a WorkUnit succeeds a queued Workflow" do

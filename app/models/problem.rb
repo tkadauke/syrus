@@ -46,6 +46,18 @@ class Problem
     new(entry.code, evidence: evidence, provenance: provenance)
   end
 
+  # The Problem a failed Run carries: its diagnostic's declared code, else the
+  # code its own `agent_outcome` names (a structured field the failing side
+  # wrote, looked up exactly). With neither, or no Run at all, the failure is
+  # an `application_error` marked `inferred`, because nothing classified it.
+  def self.from_run(run, evidence: {})
+    diagnostic = run&.run_diagnostic
+    evidence = evidence.merge(run_id: run.id) if run
+    declared = resolve(diagnostic.problem_code, evidence: evidence, provenance: diagnostic.problem_provenance || :inferred) if diagnostic&.problem_code.present?
+    declared ||= resolve(run.agent_outcome, evidence: evidence) if run&.agent_outcome.present?
+    declared || new("application_error", evidence: evidence, provenance: :inferred)
+  end
+
   def initialize(code, evidence: {}, provenance: :structured)
     @entry = Kind.fetch(code)
     @evidence = evidence.to_h.freeze

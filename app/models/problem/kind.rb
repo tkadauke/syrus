@@ -313,7 +313,10 @@ class Problem
                 label: "PR publication missing after success"),
       Entry.new(origin: :workflow, code: "no_runnable_steps_after_cancellation", scope: :workflow, retryable: false,
                 default_remediation: :escalate,
-                label: "No runnable steps after cancellation")
+                label: "No runnable steps after cancellation"),
+      Entry.new(origin: :workflow, code: "terminal_descendant_failed_after_success", scope: :workflow, retryable: false,
+                default_remediation: :escalate,
+                label: "Terminal descendant failed after success")
     ].freeze
 
     REGISTRY = Syrus::KindRegistry.new(

@@ -9,6 +9,7 @@ class Step < ApplicationRecord
   include RecordsStateTransitions
   include Revisionable
   include BroadcastsJobProgress
+  include Step::FailureCarrier
 
   KINDS = Step::Kind.values
   AGENTIC_KINDS = Step::Kind.agentic_values
@@ -218,7 +219,7 @@ class Step < ApplicationRecord
       transitions from: :running, to: :succeeded, after: -> { self.finished_at = Time.current }
     end
 
-    event :fail do
+    event :fail, before: :ensure_failure_problem do
       transitions from: [ :queued, :running ], to: :failed, after: -> { self.finished_at = Time.current }
     end
 
