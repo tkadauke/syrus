@@ -96,6 +96,20 @@ describe("App settings routes", () => {
       if (path === "/api/v1/app/notification_preferences") {
         return Promise.resolve(new Response(JSON.stringify(notificationPreferencesPayload()), { status: 200, headers: { "Content-Type": "application/json" } }))
       }
+      // The guided per-provider cards are the first-run (onboarding) layout;
+      // after onboarding the subscription manager replaces them.
+      if (path === "/api/v1/app/setup") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              first_successful_job_completed: false,
+              next_step: "configure_credentials",
+              credential_status: { github: true, github_pat: true, github_app: false, agent: true, active_agent_provider: "claude" }
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        )
+      }
       if (path === "/api/v1/app/credentials" && init?.method === "PATCH") {
         return Promise.resolve(
           new Response(JSON.stringify(credentialsPayload({ chatProvider: "codex", chatProviders: ["claude", "codex"] })), {
@@ -163,7 +177,7 @@ describe("App settings routes", () => {
 
     // One card per provider, replacing the single monolithic form.
     expect(await screen.findByTestId("credential-card-github")).toBeInTheDocument()
-    expect(screen.getByTestId("credential-card-claude")).toBeInTheDocument()
+    expect(await screen.findByTestId("credential-card-claude")).toBeInTheDocument()
     expect(screen.getByTestId("credential-card-codex")).toBeInTheDocument()
     expect(screen.getByTestId("credential-card-gemini")).toBeInTheDocument()
     expect(
