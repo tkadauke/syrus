@@ -461,7 +461,7 @@ RSpec.describe Steps::ForcePush do
       workflow.set_artifact!("auto_rebase_result", { "reason" => "conflict", "pre_sha" => "c" * 40 })
       classify_as(:equivalent, :adopt_remote)
       allow(git).to receive(:run).with("push", any_args)
-        .and_raise(GitRunner::GitError.new([ "push" ], 1, "! [rejected] HEAD -> syrus/issue-42 (stale info)"))
+        .and_raise(GitRunner::GitError.new([ "push" ], 1, "! [rejected] HEAD -> syrus/issue-42 (stale info)", kind: :push_rejected))
 
       expect { handler.call }.not_to raise_error
 
@@ -489,7 +489,8 @@ RSpec.describe Steps::ForcePush do
       GitRunner::GitError.new(
         [ "push", "--force-with-lease=refs/heads/syrus/issue-42:abc123" ],
         1,
-        "! [rejected] HEAD -> syrus/issue-42 (stale info)"
+        "! [rejected] HEAD -> syrus/issue-42 (stale info)",
+        kind: :push_rejected
       )
     )
 
