@@ -944,6 +944,22 @@ RSpec.describe ChatWorkspace, :ci_only do
       described_class.html_preview_bundle(chat_session, repository, path, **options)
     end
 
+    it "never exposes the whole checkout for a root-level page, only files it references" do
+      write("index.html", '<link href="css/app.css"><img src="./img/a.png"><a href="https://x.test/y">')
+      write("css/app.css", "body{}")
+      write("img/a.png", "png")
+      write("unrelated/data.json", "{}")
+      write("notes.txt", "private")
+      sha = commit_all
+
+      [ { ref: sha }, {} ].each do |options|
+        result = bundle("index.html", **options)
+
+        expect(result.status).to eq(:ok)
+        expect(result.files.keys).to match_array(%w[index.html css/app.css img/a.png])
+      end
+    end
+
     it "bundles the entry directory only, with paths relative to the derived root" do
       write("site/index.html", "<link href=css/app.css>")
       write("site/css/app.css", "body{}")
