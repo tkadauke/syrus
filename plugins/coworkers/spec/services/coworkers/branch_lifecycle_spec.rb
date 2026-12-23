@@ -3,6 +3,16 @@ require "rails_helper"
 RSpec.describe Coworkers::BranchLifecycle do
   before { ActiveJob::Base.queue_adapter.enqueued_jobs.clear }
 
+  # A plain stand-in: mocking the real model would load its (possibly missing)
+  # table, so the guard is checked against a fake that raises if queried.
+  def stub_solid_queue_without_tables
+    connection = Class.new { def table_exists?(*) = false }.new
+    stub_const("SolidQueue::Job", Class.new do
+      define_singleton_method(:connection) { connection }
+      def self.where(*) = raise("SolidQueue::Job queried without tables")
+    end)
+  end
+
   class BranchLifecycleRemoteFake
     attr_reader :branches
     attr_accessor :fail_on
@@ -48,11 +58,7 @@ RSpec.describe Coworkers::BranchLifecycle do
   end
 
   it "ignores the production queue when its tables are not loaded" do
-    allow(SolidQueue::Job.connection).to receive(:table_exists?).with(:solid_queue_jobs).and_return(false)
-    # `where` can't be verified against a missing table, so skip partial-double verification.
-    without_partial_double_verification do
-      expect(SolidQueue::Job).not_to receive(:where)
-    end
+    stub_solid_queue_without_tables
 
     lifecycle.rename!(handle: "maya-renamed")
 
@@ -67,11 +73,7 @@ RSpec.describe Coworkers::BranchLifecycle do
   end
 
   it "does not query Solid Queue when its tables are unavailable" do
-    allow(SolidQueue::Job.connection).to receive(:table_exists?).with(:solid_queue_jobs).and_return(false)
-    # `where` can't be verified against a missing table, so skip partial-double verification.
-    without_partial_double_verification do
-      expect(SolidQueue::Job).not_to receive(:where)
-    end
+    stub_solid_queue_without_tables
 
     lifecycle.rename!(handle: "maya-renamed")
 
