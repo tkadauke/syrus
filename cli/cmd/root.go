@@ -48,6 +48,7 @@ func NewRootCommand() *cobra.Command {
 	rootCmd.AddCommand(NewCheckoutCommand())
 	rootCmd.AddCommand(NewTestPlanCommand())
 	rootCmd.AddCommand(NewApproveCommand())
+	rootCmd.AddCommand(NewDeployCommand())
 	rootCmd.AddCommand(NewReviewCommand())
 	rootCmd.AddCommand(NewJobsCommand())
 	rootCmd.AddCommand(NewStatusCommand())

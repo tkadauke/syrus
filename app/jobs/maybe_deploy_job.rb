@@ -7,13 +7,18 @@ class MaybeDeployJob < ApplicationJob
 
   limits_concurrency to: 1, key: ->(repository_id, *) { "deploy:#{repository_id}" }
 
-  def perform(repository_id)
+  # `sha:` pins the deploy to a specific commit (the repository-level deploy
+  # call); otherwise the default branch's current HEAD is resolved at launch.
+  # `explicit: true` is that same call: it needs a `deploy:` block but not
+  # `mode: continuous`, and still goes through the guards below.
+  def perform(repository_id, sha: nil, explicit: false)
     repository = Repository.find_by(id: repository_id)
     return unless repository
     return if repository.archived?
 
     deploy_config = App::DeployAvailability.deploy_config(repository)
-    return unless deploy_config&.mode == "continuous"
+    return unless deploy_config
+    return unless explicit || deploy_config.mode == "continuous"
 
     # The successful deploy's lifecycle hook enqueues a fresh check, so a
     # merge that lands while this deploy is in flight is picked up without
@@ -21,11 +26,11 @@ class MaybeDeployJob < ApplicationJob
     return if active_deploy_workflow?(repository)
 
     if (wait_until = throttled_until(repository, deploy_config))
-      MaybeDeployJob.set(wait_until: wait_until).perform_later(repository_id)
+      MaybeDeployJob.set(wait_until: wait_until).perform_later(repository_id, **{ sha: sha.presence, explicit: explicit.presence }.compact)
       return
     end
 
-    launch_deploy!(repository)
+    launch_deploy!(repository, sha)
   end
 
   private
@@ -58,11 +63,11 @@ class MaybeDeployJob < ApplicationJob
       .maximum(:finished_at)
   end
 
-  def launch_deploy!(repository)
+  def launch_deploy!(repository, pinned_sha)
     user = repository.user
     return unless user
 
-    sha = current_default_branch_sha(repository)
+    sha = pinned_sha.presence || current_default_branch_sha(repository)
     return if sha.blank?
     return if latest_finished_deploy_sha(repository) == sha
 
