@@ -95,6 +95,15 @@ module Steps
     DISK_FULL_FREE_BYTES_THRESHOLD = 64.megabytes
 
     def call
+      call_grader
+    ensure
+      # Upper/work state of a per-step overlay is only needed while the
+      # grader runs; collect, retry and rematerialize read the recorded
+      # results and rebuild the workspace themselves.
+      workspace.release_step_state! if workspace.respond_to?(:release_step_state!)
+    end
+
+    def call_grader
       definition = step.details || {}
       name = definition.fetch("name") { raise StepFailed, "grader Step missing details[name]" }
       command = definition.fetch("command") { raise StepFailed, "grader Step missing details[command]" }
@@ -428,6 +437,10 @@ module Steps
     end
 
     def first_missing_tracked_file
+      # A user-namespace overlay is invisible from the host; the tree was
+      # built from a validated prepared layer.
+      return nil if workspace.respond_to?(:namespace_overlay?) && workspace.namespace_overlay?
+
       output = begin
         GitRunner.new(workflow: workflow).run("ls-files", "-s", "-z", chdir: workspace.path.to_s)
       rescue GitRunner::GitError => e
