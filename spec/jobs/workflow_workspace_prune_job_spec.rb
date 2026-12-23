@@ -386,6 +386,22 @@ RSpec.describe WorkflowWorkspacePruneJob do
     expect(wf_path).not_to exist
   end
 
+  it "filesystem_sweep removes a leaked workspace whose stack_agent_rebase head was never durable" do
+    allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
+
+    wf = make_workflow(state: "succeeded", finished_at: 2.days.ago, cleaned_up_at: 1.day.ago)
+    wf.job.update_columns(state: "closed", finished_at: Time.current, closure_reason: "pr_merged")
+    step = wf.steps.create!(kind: "stack_agent_rebase", position: 0, state: "succeeded")
+    step.runs.create!(job: wf.job, trigger_kind: "stack_rebase", state: "succeeded", head_sha: "a" * 40)
+    wf_path = Pathname.new(data_root).join("workflows", wf.id.to_s)
+    FileUtils.mkdir_p(wf_path.to_s)
+    wf_path.join("leftover.txt").write("leaked")
+
+    described_class.perform_now
+
+    expect(wf_path).not_to exist
+  end
+
   it "filesystem_sweep removes already-cleaned terminal workflow dirs left on this worker by distributed graders" do
     allow(WorkflowWorkspace).to receive(:cleanup_for).and_call_original
     allow(WorkerStorageIdentity).to receive(:queue_key).and_return("local-storage")

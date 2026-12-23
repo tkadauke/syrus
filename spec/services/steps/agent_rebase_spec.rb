@@ -39,6 +39,14 @@ RSpec.describe Steps::AgentRebase do
     expect(run.job_logs.pluck(:chunk).join("\n")).to include("agent_rebase: rebased abc1234")
   end
 
+  it "publishes a durable checkpoint for the head it records" do
+    expect(RunCheckpointPublisher).to receive(:publish!) do |run:, **|
+      expect(run.head_sha).to eq("def4567890123")
+    end
+
+    handler.call
+  end
+
   it "does not rebuild an existing prompt" do
     run.update!(prompt: "Use this exact rebase prompt.")
 
