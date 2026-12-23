@@ -7,7 +7,7 @@ RSpec.describe Coworkers::UnsavedWorkspace do
   let!(:link) { Coworkers::Chat.create!(coworker:, chat_session: chat, role: "main") }
   let(:sleeper) { class_double(Kernel, sleep: nil) }
   let(:service) { described_class.new(chat, sleeper:) }
-  let(:transient_error) { GitRunner::GitError.new([ "push" ], 1, "fatal: unable to access 'https://example.test/': The requested URL returned error: 503") }
+  let(:transient_error) { GitRunner::GitError.new([ "push" ], 1, "fatal: unable to access 'https://example.test/': The requested URL returned error: 503", kind: :transport_transient) }
   def attempt(&block) = service.attempt(branch: "coworkers/chat/1-2", path: "/tmp/preserved", operation: "chat_branch", &block)
 
   it "retries transient failure and clears state after success" do
