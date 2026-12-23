@@ -83,7 +83,7 @@ models:
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: restore_required_branch_expected_sha!
-    sha: 1f0bc5118e5f7d05
+    sha: ceed4642d48999da
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: git_object_present?
