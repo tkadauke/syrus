@@ -10,25 +10,43 @@
 module ToolProbe
   module_function
 
-  Result = Struct.new(:program, :missing, keyword_init: true)
+  PROBE_TIMEOUT = 30
 
   SHELL_BUILTINS = (%w[cd export set unset echo test source eval exec exit true false if then fi for do done while case esac read printf umask ulimit wait trap] + [ "[", ".", ":" ]).freeze
   WRAPPERS = %w[env exec command nohup time].freeze
   SEGMENT_SPLIT = /&&|\|\||;|\||\n/
 
-  # The first program the command needs that is not on PATH, or nil when every
-  # probed program resolves (or none is probeable).
-  def first_missing(command, path: ENV["PATH"])
-    programs(command).find { |program| !available?(program, path: path) }
+  # The first program the command needs that the target lacks, or nil when
+  # every probed program resolves (or none is probeable). +available+ is asked
+  # about each program and answers for the *execution target*, not for this
+  # process: see .on_target.
+  def first_missing(command, &available)
+    raise ArgumentError, "first_missing needs an availability probe" unless available
+
+    programs(command).find { |program| !available.call(program) }
   end
 
-  def available?(program, path: ENV["PATH"])
-    return File.executable?(program) && !File.directory?(program) if program.include?("/")
-
-    path.to_s.split(File::PATH_SEPARATOR).any? do |dir|
-      candidate = File.join(dir, program)
-      File.executable?(candidate) && !File.directory?(candidate)
+  # The probe a failed command's own execution target answers: `command -v`
+  # run through ProcessRunner with the environment, mounts and workflow of
+  # the command that failed, so an alternate execution backend answers for
+  # itself rather than the Rails host's filesystem being consulted.
+  def on_target(env:, mounts:, run:, workflow:, runner: ProcessRunner)
+    lambda do |program|
+      runner.new(
+        env: env, command: [ "bash", "-c", 'command -v -- "$1" >/dev/null', "probe", program ],
+        mounts: mounts, network: "prepare", timeout: PROBE_TIMEOUT, kind: "prepare",
+        run: run, workflow: workflow
+      ).run.success?
     end
+  end
+
+  # The program a shell-127 failure is missing, found on the target; nil for
+  # any other failure or when every program resolves there.
+  def missing_for(failure, **target)
+    failure = failure.to_h.stringify_keys
+    return nil unless failure["exit_status"].to_i == FailureProblems::Prepare::MISSING_EXECUTABLE_EXIT
+
+    first_missing(failure["command"].to_s, &on_target(**target))
   end
 
   def programs(command)
