@@ -11,6 +11,9 @@ module ToolProbe
   module_function
 
   PROBE_TIMEOUT = 30
+  # The probe script's own "looked it up and it is not there" status, distinct
+  # from a timeout, a kill or any other failure to run the probe at all.
+  NOT_FOUND_EXIT = 111
 
   SHELL_BUILTINS = (%w[cd export set unset echo test source eval exec exit true false if then fi for do done while case esac read printf umask ulimit wait trap] + [ "[", ".", ":" ]).freeze
   WRAPPERS = %w[env exec command nohup time].freeze
@@ -19,11 +22,12 @@ module ToolProbe
   # The first program the command needs that the target lacks, or nil when
   # every probed program resolves (or none is probeable). +available+ is asked
   # about each program and answers for the *execution target*, not for this
-  # process: see .on_target.
+  # process: see .on_target. It answers true (found), false (affirmatively
+  # not found) or nil (inconclusive); only false names a missing program.
   def first_missing(command, &available)
     raise ArgumentError, "first_missing needs an availability probe" unless available
 
-    programs(command).find { |program| !available.call(program) }
+    programs(command).find { |program| available.call(program) == false }
   end
 
   # The probe a failed command's own execution target answers: `command -v`
@@ -32,11 +36,15 @@ module ToolProbe
   # itself rather than the Rails host's filesystem being consulted.
   def on_target(env:, mounts:, run:, workflow:, runner: ProcessRunner)
     lambda do |program|
-      runner.new(
-        env: env, command: [ "bash", "-c", 'command -v -- "$1" >/dev/null', "probe", program ],
+      result = runner.new(
+        env: env, command: [ "bash", "-c", "command -v -- \"$1\" >/dev/null || exit #{NOT_FOUND_EXIT}", "probe", program ],
         mounts: mounts, network: "prepare", timeout: PROBE_TIMEOUT, kind: "prepare",
         run: run, workflow: workflow
-      ).run.success?
+      ).run
+      next true if result.success?
+
+      conclusive = !result.timed_out? && !result.silent_timed_out? && !result.stopped && !result.operator_killed
+      conclusive && result.exit_status == NOT_FOUND_EXIT ? false : nil
     end
   end
 

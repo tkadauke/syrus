@@ -76,7 +76,7 @@ RSpec.describe "Problems declared at their raise sites" do
   describe "FailureProblems::Prepare" do
     it "reads a missing tool from the shell's exit status, not as a text guess" do
       problem = FailureProblems::Prepare.for(
-        "command" => "xcodegen generate", "exit_status" => 127, "output_tail" => "sh: 1: xcodegen: not found"
+        { "command" => "xcodegen generate", "exit_status" => 127, "output_tail" => "sh: 1: xcodegen: not found" }
       )
 
       expect(problem.code).to eq("worker_environment_missing")
@@ -85,7 +85,7 @@ RSpec.describe "Problems declared at their raise sites" do
 
     it "keeps a missing-tool message without that status marked as a text fallback" do
       problem = FailureProblems::Prepare.for(
-        "command" => "xcodegen generate", "exit_status" => 1, "output_tail" => "sh: 1: xcodegen: not found"
+        { "command" => "xcodegen generate", "exit_status" => 1, "output_tail" => "sh: 1: xcodegen: not found" }
       )
 
       expect(problem.code).to eq("worker_environment_missing")
