@@ -36,6 +36,20 @@ RSpec.describe Monitors::Interruption, :monitors do
       expect(alive.reload).to be_running
     end
 
+    it "interrupts running runs when no worker is live" do
+      run = create_run(monitor, state: "running", worker_hostname: "gone")
+
+      expect(described_class.sweep!).to eq([ run ])
+    end
+
+    it "interrupts a running run with no recorded worker" do
+      register_worker("alive")
+      run = create_run(monitor, state: "running", worker_hostname: nil)
+
+      expect(described_class.sweep!).to eq([ run ])
+      expect(run.reload.interruption_reason).to eq("worker_lost")
+    end
+
     it "treats a worker whose heartbeat went stale as gone" do
       register_worker("quiet").update_columns(last_heartbeat_at: 1.hour.ago)
       run = create_run(monitor, state: "running", worker_hostname: "quiet")
