@@ -163,6 +163,35 @@ RSpec.describe RuntimeRelay::Daemon do
     end
   end
 
+  it "does not let an abandoned handler emit media or bytes onto the reconnected transport" do
+    release = Queue.new
+    emitted = Queue.new
+    handlers["ios"] = lambda do |_method, _p, context|
+      release.pop(timeout: 10)
+      context.emit_media(codec: "mjpeg", ts: 1, key: true, data: "stale-frame")
+      context.emit_bytes("stale-bytes")
+      emitted << :done
+      "late"
+    end
+    daemon = build
+    with_daemon(daemon) do
+      wait_until { transports.first&.link&.ready? }
+      first = transports.first
+      first.instance_variable_get(:@inbox) << RuntimeRelay::Protocol.encode(:rpc, :request, id: "stuck1", handler: "ios",
+        method: "stuck", session: "s1", deadline_ms: 60_000)
+      wait_until { daemon.instance_variable_get(:@inflight).size == 1 }
+      first.instance_variable_get(:@inbox) << :closed
+
+      wait_until { transports.size >= 2 && transports.last.link.ready? }
+      release << :go
+      expect(emitted.pop(timeout: 5)).to eq(:done)
+      sleep 0.3 # several receive ticks so any queued frame would have been flushed
+      sent = transports.last.sent.join
+      expect(sent).not_to include(Base64.strict_encode64("stale-frame"))
+      expect(sent).not_to include("stale-bytes")
+    end
+  end
+
   it "backs off exponentially while the relay stays down and never exceeds the cap" do
     backoff = described_class::Backoff.new(base: 0.5, max: 4.0, jitter: 0.0)
     expect(Array.new(6) { backoff.next_delay }).to eq([ 0.5, 1.0, 2.0, 4.0, 4.0, 4.0 ])
