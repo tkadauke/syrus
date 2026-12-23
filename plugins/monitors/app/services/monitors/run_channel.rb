@@ -1,5 +1,5 @@
 require "json"
-require "open3"
+require "tmpdir"
 require "timeout"
 
 module Monitors
@@ -15,7 +15,7 @@ module Monitors
     RUNNER_PATH = File.expand_path("../../../runner/runner.mjs", __dir__)
     MAX_LINE_BYTES = 24 * 1024 * 1024
     STDERR_TAIL_BYTES = 4096
-    EXIT_GRACE_SECONDS = 5
+    MAX_RUN_SECONDS = 2.hours.to_i
 
     attr_reader :stderr_tail
 
@@ -43,28 +43,40 @@ module Monitors
     # Serves the runner until it exits. Returns an interruption reason when the
     # runner had to be stopped, nil otherwise.
     def converse
-      environment = { "PATH" => ENV.fetch("PATH", "") }.merge(@env)
-      Open3.popen3(environment, @node, @runner_path, unsetenv_others: true) do |stdin, stdout, stderr, waiter|
-        stdin.sync = true
-        reader = Thread.new { collect_stderr(stderr) }
-        reason = serve(stdin, stdout, waiter)
-        finish_process(waiter)
-        reader.join(1)
-        reason
+      Dir.mktmpdir("monitor-run") do |dir|
+        in_path = File.join(dir, "in")
+        err_path = File.join(dir, "err")
+        File.mkfifo(in_path)
+        # Opened read-write so opening never blocks on the runner's side.
+        File.open(in_path, "r+") do |stdin|
+          stdin.sync = true
+          @reason = nil
+          Syrus::Host::ProcessRunner.new(
+            env: { "PATH" => ENV.fetch("PATH", "") }.merge(@env, "MONITOR_IN" => in_path, "MONITOR_ERR" => err_path),
+            command: [ "/bin/bash", "-c", 'exec "$@" < "$MONITOR_IN" 2> "$MONITOR_ERR"', "monitor-runner", @node, @runner_path ],
+            mounts: Syrus::Host::ProcessRunner.mounts(dir),
+            network: "agent", timeout: MAX_RUN_SECONDS, silent_timeout: @stall_seconds,
+            max_output_line_bytes: MAX_LINE_BYTES,
+            on_output_line_too_long: ->(*) { @reason ||= "runner_exited" },
+            stop_requested: -> { !@reason.nil? },
+            on_output_line: ->(line) { serve(stdin, line) }
+          ).run.tap { |result| @reason ||= "runner_stalled" if result.silent_timed_out? }
+        ensure
+          collect_stderr(err_path)
+        end
       end
+      @reason
     end
 
-    def serve(stdin, stdout, waiter)
-      loop do
-        return "runner_stalled".tap { kill(waiter) } unless IO.select([ stdout ], nil, nil, @stall_seconds)
-
-        line = stdout.gets("\n", MAX_LINE_BYTES)
-        return nil if line.nil?
-        return "runner_exited".tap { kill(waiter) } unless line.end_with?("\n")
-
-        stdin.write(JSON.generate(answer(line)) + "\n")
-      end
+    def serve(stdin, line)
+      stdin.write(JSON.generate(answer(line)) + "\n")
     rescue Errno::EPIPE, IOError
+      nil
+    end
+
+    def collect_stderr(path)
+      @stderr_tail = File.read(path).last(STDERR_TAIL_BYTES)
+    rescue SystemCallError
       nil
     end
 
@@ -90,27 +102,6 @@ module Monitors
       else
         { id: id, ok: false, refusals: result.refusals.map(&:to_h) }
       end
-    end
-
-    def collect_stderr(stream)
-      stream.each_line do |line|
-        @stderr_tail << line
-        @stderr_tail = @stderr_tail.last(STDERR_TAIL_BYTES)
-      end
-    rescue IOError
-      nil
-    end
-
-    def kill(waiter)
-      Process.kill("KILL", waiter.pid)
-    rescue Errno::ESRCH
-      nil
-    end
-
-    def finish_process(waiter)
-      Timeout.timeout(EXIT_GRACE_SECONDS) { waiter.value }
-    rescue Timeout::Error
-      kill(waiter)
     end
   end
 end
