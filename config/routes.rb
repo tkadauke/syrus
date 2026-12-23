@@ -421,6 +421,7 @@ Rails.application.routes.draw do
         get "chats/:chat_id/runtime_sessions/:id", to: "runtime_sessions#show", constraints: { chat_id: /\d+/, id: /\d+/ }
         get "chats/:chat_id/runtime_sessions/:id/logs", to: "runtime_sessions#logs", constraints: { chat_id: /\d+/, id: /\d+/ }
         get "chats/:chat_id/runtime_sessions/:id/frame", to: "runtime_sessions#frame", constraints: { chat_id: /\d+/, id: /\d+/ }
+        get "chats/:chat_id/runtime_sessions/:id/stream", to: "runtime_sessions#stream", constraints: { chat_id: /\d+/, id: /\d+/ }
         post "chats/:chat_id/runtime_sessions/:id/capture", to: "runtime_sessions#capture", constraints: { chat_id: /\d+/, id: /\d+/ }
         post "chats/:chat_id/runtime_sessions/:id/take_control", to: "runtime_sessions#take_control", constraints: { chat_id: /\d+/, id: /\d+/ }
         post "chats/:chat_id/runtime_sessions/:id/release_control", to: "runtime_sessions#release_control", constraints: { chat_id: /\d+/, id: /\d+/ }
