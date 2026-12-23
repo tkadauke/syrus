@@ -77,6 +77,8 @@ de:
       search_database_rebuild:
         complete: "Die ausgewählten Neuerstellungen der Suchdatenbank sind abgeschlossen."
     errors:
+      preview_panels:
+        repository_file_must_be_private: "muss für Repository-Dateien privat sein"
       provider_accounts:
         unregistered_provider: "ist kein registrierter Agentenanbieter"
         invalid_credential_payload: "muss ein Objekt sein"
