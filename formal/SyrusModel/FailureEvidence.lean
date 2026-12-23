@@ -82,6 +82,15 @@ theorem differing_text_evidence_same_decision {α : Type} (h : Handler α) (p : 
     h ({ p with evidence := e₁ } : Problem).view = h ({ p with evidence := e₂ } : Problem).view :=
   rfl
 
+/-- Headline: no handler reads text. A handler's input type, `DecisionView`, has
+no `String` field, so whatever text the evidence carries, two problems with the
+same view get the same decision. This is a corollary of `handler_ignores_evidence`;
+that every Ruby handler goes through the view remains the assumption stated
+above. -/
+theorem no_handler_reads_text {α : Type} (h : Handler α) (a b : Problem)
+    (hv : a.view = b.view) : h a.view = h b.view := by
+  rw [hv]
+
 /-- The carrier a source adapter builds from text it had to read. -/
 def declareFromText (code : Nat) (retryable : Bool) (ev : List (String × EvidenceValue)) : Problem :=
   { code, retryable, provenance := .textFallback, evidence := ev }
