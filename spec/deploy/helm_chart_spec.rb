@@ -329,6 +329,69 @@ RSpec.describe Deploy::HelmChartEquivalence do
       end
      end
 
+    describe "external plugin sync" do
+      def rails_containers(docs)
+        docs.flat_map do |doc|
+          pod = doc.dig("spec", "template", "spec") || {}
+          (Array(pod["initContainers"]) + Array(pod["containers"])).select do |c|
+            Array(c["env"]).any? { |e| e["name"] == "RAILS_MASTER_KEY" }
+          end
+        end
+      end
+
+      def env_names(container) = Array(container["env"]).map { |e| e["name"] }
+
+      it "renders no plugin environment or envFrom by default" do
+        docs, err = render
+        expect(docs).not_to be_nil, err
+
+        expect(docs.to_yaml).not_to include("SYRUS_PLUGIN_SYNC", "SYRUS_PLUGIN_MANIFEST", "envFrom")
+      end
+
+      it "refuses to enable sync without a manifest public key" do
+        docs, err = render("plugins.sync.enabled=true")
+
+        expect(docs).to be_nil
+        expect(err).to include("plugins.sync.manifestPublicKey is required")
+      end
+
+      it "turns the pre-boot sync on for every Rails container, strict only when asked" do
+        docs, err = render("plugins.sync.enabled=true", "plugins.sync.manifestPublicKey=a2V5")
+        expect(docs).not_to be_nil, err
+        containers = rails_containers(docs)
+
+        expect(containers.length).to eq(6) # db-prepare, web, home, two compute pools, preview
+        containers.each do |c|
+          env = c["env"].to_h { |e| [ e["name"], e["value"] ] }
+          expect(env).to include("SYRUS_PLUGIN_SYNC_ENABLED" => "1", "SYRUS_PLUGIN_MANIFEST_PUBLIC_KEY" => "a2V5")
+          expect(env_names(c)).not_to include("SYRUS_PLUGIN_SYNC_STRICT")
+        end
+
+        strict, = render("plugins.sync.enabled=true", "plugins.sync.manifestPublicKey=a2V5", "plugins.sync.strict=true")
+        rails_containers(strict).each { |c| expect(env_names(c)).to include("SYRUS_PLUGIN_SYNC_STRICT") }
+      end
+
+      it "adds envFrom for each plugin Secret on every container that boots Rails" do
+        docs, err = render("plugins.envFromSecrets[0]=sitehost-config", "plugins.envFromSecrets[1]=other")
+        expect(docs).not_to be_nil, err
+        containers = rails_containers(docs)
+
+        expect(containers.map { |c| c["name"] }).to include("db-prepare", "syrus-web", "syrus-worker", "syrus-preview")
+        containers.each do |c|
+          expect(c["envFrom"]).to eq([ { "secretRef" => { "name" => "sitehost-config" } }, { "secretRef" => { "name" => "other" } } ])
+        end
+      end
+
+      it "runs db-prepare through the image entrypoint so plugin sync precedes migrations" do
+        docs, = render
+        web = docs.find { |d| d["kind"] == "Deployment" && d.dig("metadata", "name") == "syrus-web" }
+        prepare = web.dig("spec", "template", "spec", "initContainers").find { |c| c["name"] == "db-prepare" }
+
+        expect(prepare["command"].first).to eq("/rails/bin/docker-entrypoint")
+        expect(prepare["command"].last).to include("rails db:prepare")
+      end
+    end
+
     it "drops MySQL and points every Rails process at an external database when mysql is disabled" do
       docs, = render("mysql.enabled=false", "database.host=db.example.internal")
       web = docs.find { |d| d["kind"] == "Deployment" && d.dig("metadata", "name") == "syrus-web" }
