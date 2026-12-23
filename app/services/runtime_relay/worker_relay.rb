@@ -47,7 +47,7 @@ module RuntimeRelay
     end
 
     def subscribe_media(session_ref, capacity: MEDIA_SUBSCRIBER_CAPACITY)
-      subscription = MediaBus::Subscription.new(session_ref.to_s, capacity: capacity)
+      subscription = MediaBus::Subscription.new(worker_key, session_ref.to_s, capacity: capacity)
       return subscription unless block_given?
 
       begin
@@ -58,7 +58,7 @@ module RuntimeRelay
     end
 
     def read_bytes(session_ref, cursor: 0, limit: 200)
-      ByteChannel.read(session_ref.to_s, cursor: cursor, limit: limit)
+      ByteChannel.read(worker_key, session_ref.to_s, cursor: cursor, limit: limit)
     end
 
     private
