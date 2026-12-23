@@ -112,7 +112,7 @@ RSpec.describe Steps::Deploy do
       )
     end
     let(:config) do
-      SyrusYml::DeployConfig.new(mode: "manual", run: plan.script, allow_unapproved: false, min_interval_minutes: nil,
+      SyrusYml::DeployConfig.new(mode: "manual", run: plan.script, allow_unapproved: false, min_interval_minutes: nil, timeout_minutes: 15,
         type: "test_type", plan: plan)
     end
     let(:logs) { run.reload.job_logs.pluck(:chunk).join("\n") }
@@ -137,9 +137,9 @@ RSpec.describe Steps::Deploy do
     end
 
     it "keeps the fixed timeout for an untyped deploy" do
-      untyped = SyrusYml::DeployConfig.new(mode: "manual", run: "true", allow_unapproved: false, min_interval_minutes: nil)
+      untyped = SyrusYml::DeployConfig.new(mode: "manual", run: "true", allow_unapproved: false, min_interval_minutes: nil, timeout_minutes: 15)
       allow(SyrusYml).to receive(:load_repo).and_return(instance_double(SyrusYml::Config, deploy: untyped))
-      expect(deploy_timeout_seen { handler.call }).to eq(described_class::PER_COMMAND_TIMEOUT)
+      expect(deploy_timeout_seen { handler.call }).to eq(15.minutes.to_i)
     end
 
     it "collects declared outputs as the deploy_outputs artifact and logs them" do
