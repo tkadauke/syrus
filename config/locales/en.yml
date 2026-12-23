@@ -110,6 +110,8 @@ en:
     errors:
       invalid_request: "The request is invalid."
       unavailable: "This action is temporarily unavailable."
+      preview_panels:
+        repository_file_must_be_private: "must be private for repository files"
       provider_accounts:
         unregistered_provider: "is not a registered agent provider"
         invalid_credential_payload: "must be an object"
