@@ -1,4 +1,6 @@
 import MonitorsModel.LooseningApproval
+import MonitorsModel.MonitorRuns
+import MonitorsModel.MonitorLaunch
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -80,7 +82,92 @@ def looseningApprovalCases : List LooseningApprovalInput :=
 def looseningApproval : Model :=
   Model.ofPartial "loosening_approval" .fixture looseningApprovalAnswer looseningApprovalCases
 
-def models : List Model := [looseningApproval]
+/-! ## `monitor_run_transitions`: the AASM events of `Monitors::Run` -/
+
+def runStateTable : List (MonitorRuns.RunState × String) :=
+  [(.queued, "queued"), (.running, "running"), (.passed, "passed"), (.failed, "failed"),
+   (.cancelled, "cancelled"), (.interrupted, "interrupted")]
+
+def runEventTable : List (MonitorRuns.Event × String) :=
+  [(.beginExecution, "begin_execution"), (.recordPass, "record_pass"),
+   (.recordFailure, "record_failure"), (.recordCancellation, "record_cancellation"),
+   (.recordInterruption, "record_interruption")]
+
+def runStateName (s : MonitorRuns.RunState) : String :=
+  (runStateTable.find? (·.1 == s)).map (·.2) |>.getD ""
+
+/-- A run in `state`, with or without a failing step result, and one event. -/
+structure RunTransitionInput where
+  state : String
+  event : String
+  has_failing : Bool
+  deriving ToJson, FromJson, BEq
+
+structure RunTransitionOutput where
+  /-- Whether the run accepts the event (`may_<event>?`). -/
+  allowed : Bool
+  /-- The state after the event; the same state when it is refused. -/
+  next : String
+  /-- Whether that state counts as a failure (`Run#counts_as_failure?`). -/
+  counts_as_failure : Bool
+  deriving ToJson, FromJson
+
+def runTransitionAnswer (i : RunTransitionInput) : Except String RunTransitionOutput := do
+  let s ← enumFromJson "state" runStateTable (toJson i.state)
+  let e ← enumFromJson "event" runEventTable (toJson i.event)
+  let after := (MonitorRuns.step s e i.has_failing).getD s
+  pure {
+    allowed := (MonitorRuns.step s e i.has_failing).isSome
+    next := runStateName after
+    counts_as_failure := MonitorRuns.countsAsFailure after
+  }
+
+def runTransitionCases : List RunTransitionInput :=
+  runStateTable.flatMap fun s => runEventTable.flatMap fun e =>
+    [false, true].map fun f => ⟨s.2, e.2, f⟩
+
+def monitorRunTransitions : Model :=
+  Model.ofPartial "monitor_run_transitions" .fixture runTransitionAnswer runTransitionCases
+
+/-! ## `monitor_run_launch`: `RunLauncher#call` for a run that is due -/
+
+/-- What the monitor already has: nothing in flight, a run queued or a run
+running, each with or without an earlier ended run. -/
+structure RunLaunchInput where
+  in_flight : String
+  ended_run : Bool
+  deriving ToJson, FromJson, BEq
+
+structure RunLaunchOutput where
+  /-- Whether a new run was queued. -/
+  queued : Bool
+  /-- How much the monitor's skipped count grew. -/
+  skipped_added : Nat
+  /-- How many of the monitor's runs are in flight afterwards. -/
+  in_flight_after : Nat
+  deriving ToJson, FromJson
+
+def launchStateTable : List (Option MonitorRuns.RunState × String) :=
+  [(none, "none"), (some .queued, "queued"), (some .running, "running")]
+
+def runLaunchAnswer (i : RunLaunchInput) : Except String RunLaunchOutput := do
+  let existing ← enumFromJson "in_flight" launchStateTable (toJson i.in_flight)
+  let world : List MonitorRuns.RunState :=
+    (existing.toList) ++ (if i.ended_run then [.passed] else [])
+  let (after, skipped) := MonitorLaunch.launchDue world 0
+  pure {
+    queued := after.length > world.length
+    skipped_added := skipped
+    in_flight_after := MonitorLaunch.inFlight after
+  }
+
+def runLaunchCases : List RunLaunchInput :=
+  launchStateTable.flatMap fun s => [false, true].map fun e => ⟨s.2, e⟩
+
+def monitorRunLaunch : Model :=
+  Model.ofPartial "monitor_run_launch" .fixture runLaunchAnswer runLaunchCases
+
+def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch]
 
 end Conformance
 end MonitorsModel

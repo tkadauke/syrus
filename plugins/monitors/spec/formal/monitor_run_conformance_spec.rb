@@ -1,0 +1,61 @@
+require "rails_helper"
+require_relative "../support/monitor_definitions"
+require_relative "../support/monitor_runs"
+
+# Conformance (formal/ORACLE.md): plugins/monitors/formal/fixtures/
+# monitor_run_transitions.json and monitor_run_launch.json are MonitorRuns over
+# every state and event, and over a monitor's runs for a due launch, generated
+# by `monitors_oracle fixture <name>` (formal/regenerate-fixtures).
+#
+# Transitions: each case puts a real Monitors::Run in the state, gives it a
+# failing or a passing step result and fires the real AASM event, comparing
+# `may_<event>?`, the state after and Run#counts_as_failure?. Launch: each case
+# gives a real monitor the runs the case names and launches a scheduled run
+# through RunLauncher, comparing what was queued, the skip count and how many
+# runs are in flight afterwards.
+RSpec.describe "MonitorRuns model conformance", :monitors do
+  failing_fields = { "assertion" => "a", "expected" => 1, "actual" => 2, "observed_at" => "body" }
+  transitions = FormalConformance.cases("monitor_run_transitions")
+  launches = FormalConformance.cases("monitor_run_launch")
+
+  include ActiveJob::TestHelper
+
+  it "covers every state, event and result combination" do
+    expect(transitions.size).to eq(6 * 5 * 2)
+    expect(transitions.map { |example| example["state"] }.uniq.sort).to eq(%w[cancelled failed interrupted passed queued running])
+    expect(transitions.map { |example| example["event"] }.uniq).to match_array(%w[begin_execution record_pass record_failure record_cancellation record_interruption])
+    expect(launches.size).to eq(3 * 2)
+  end
+
+  transitions.each do |example|
+    it "#{example['state']} + #{example['event']} (failing result: #{example['has_failing']})" do
+      monitor = create_monitor_with_version
+      run = create_run(monitor, state: example["state"])
+      run.step_results.create!(step_id: "health", position: 0, duration_ms: 1,
+        outcome: example["has_failing"] ? "assertion_failed" : "passed", fields: example["has_failing"] ? failing_fields : {})
+
+      allowed = run.public_send("may_#{example['event']}?")
+      run.public_send("#{example['event']}!") if allowed
+
+      expect(allowed).to eq(example.fetch("allowed"))
+      expect(run.reload.state).to eq(example["next"])
+      expect(run.counts_as_failure?).to eq(example["counts_as_failure"])
+      expect(run.in_flight_monitor_id.nil?).to eq(run.terminal?)
+    end
+  end
+
+  launches.each do |example|
+    it "a due run with #{example['in_flight']} in flight and #{example['ended_run'] ? 'an' : 'no'} ended run" do
+      monitor = create_monitor_with_version
+      create_run(monitor, state: "passed") if example["ended_run"]
+      create_run(monitor, state: example["in_flight"]) unless example["in_flight"] == "none"
+      before = Monitors::Run.where(monitor_id: monitor.id).count
+
+      Monitors::RunLauncher.new.call(monitor, trigger: "schedule")
+
+      expect(Monitors::Run.where(monitor_id: monitor.id).count > before).to eq(example["queued"])
+      expect(monitor.reload.skipped_runs_count).to eq(example["skipped_added"])
+      expect(Monitors::Run.in_flight.where(monitor_id: monitor.id).count).to eq(example["in_flight_after"])
+    end
+  end
+end

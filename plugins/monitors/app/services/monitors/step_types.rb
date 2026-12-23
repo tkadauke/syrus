@@ -97,6 +97,14 @@ module Monitors
 
       def validate_extra(_config, path:, context:) = nil
 
+      public
+
+      # The worker capabilities a step of this type needs, as dimension =>
+      # tokens (the shape workers advertise). Most steps need none.
+      def required_capabilities = {}
+
+      private
+
       def timeout_field(default: 30_000) = Field.build("timeout_ms", :integer, default: default, min: 100, max: FIELD_BUDGET)
 
       # Checks that a URL or host:port names an allowed host.
@@ -162,6 +170,8 @@ module Monitors
     end
 
     class Browser < Base
+      def required_capabilities = { "feature" => [ "browser" ] }
+
       ACTIONS = %w[visit fill select click wait_for screenshot].freeze
       ACTION_KEYS = %w[action selector value path url name].freeze
       NEEDS_SELECTOR = %w[fill select click wait_for].freeze
