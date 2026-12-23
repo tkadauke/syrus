@@ -250,4 +250,16 @@ RSpec.describe FailureProblems::Prepare do
     expect(problem.code).to eq("prepare_install_failed")
     expect(problem.evidence).to include(failed_package: "broken (1.0)")
   end
+
+  describe "provenance" do
+    it "is structured when a flag or exit status decided it and text_fallback when the output did" do
+      expect(classify("", timed_out: true).provenance).to eq("structured")
+      expect(classify("", aliveness_failed: true).provenance).to eq("structured")
+      expect(classify("", exit_status: 127).provenance).to eq("structured")
+      expect(classify("some opaque failure").provenance).to eq("structured")
+
+      expect(classify("npm error network aborted\nnpm error network ECONNRESET").provenance).to eq("text_fallback")
+      expect(classify(mysql2_zstd_tail).provenance).to eq("text_fallback")
+    end
+  end
 end

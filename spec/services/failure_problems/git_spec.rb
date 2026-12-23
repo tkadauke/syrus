@@ -97,4 +97,20 @@ RSpec.describe FailureProblems::Git do
     expect(classify(%w[commit -m x], 1, "nothing to commit, working tree clean").code).to eq("empty_commit")
     expect(classify(%w[commit --amend], 1, "The previous cherry-pick is now empty... would make it empty").code).to eq("empty_commit")
   end
+
+  it "marks every Problem it declares text_fallback, because git reports only text" do
+    outputs = {
+      "! [rejected] main -> main (fetch first)" => "branch_diverged",
+      "CONFLICT (content): Merge conflict in a.rb" => "git_conflict",
+      "fatal: Authentication failed for 'https://x'" => "git_auth_denied",
+      "fatal: couldn't find remote ref refs/heads/gone" => "git_ref_missing"
+    }
+
+    outputs.each do |output, code|
+      problem = classify([ "git", "push" ], 1, output)
+
+      expect(problem.code).to eq(code)
+      expect(problem.provenance).to eq("text_fallback"), code
+    end
+  end
 end

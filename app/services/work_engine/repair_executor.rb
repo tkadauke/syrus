@@ -658,6 +658,7 @@ module WorkEngine
             reason: reason,
             diagnostic_summary: WORKSPACE_RECOVERY_SUMMARY,
             classifier_inputs: classifier_inputs,
+            provenance: "structured",
             classified_at: now
           )
           classification.save!
@@ -1044,6 +1045,7 @@ module WorkEngine
               "work_engine_repair:fail_crashed_run_job",
               "failed_executions" => failed_executions
             ),
+            provenance: "structured",
             classified_at: Time.current
           )
           classification.save!

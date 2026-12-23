@@ -1,0 +1,34 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: FailureEvidence.lean
+  conformance:
+    mode: none
+    reason: counterexample_only
+    note: The model's claim is structural. A handler's input type has no String
+      field, and the one place text is read is a registered source adapter that marks
+      what it built as text_fallback. There is no decision to compare against an
+      oracle; the same facts are held on the Ruby side by
+      spec/architecture/no_text_matched_outcomes_spec.rb (text matches only inside
+      registered FailureProblems::SourceParser files, no consumer of failure_reason,
+      reason or execution_error) and by spec/models/problem_spec.rb (provenance
+      names and refusal of an unknown one).
+  mirrors:
+  - path: app/models/problem.rb
+    owner: Problem
+    method: initialize
+    sha: 4b128c94197d3f7a
+  - path: app/models/problem.rb
+    owner: Problem
+    method: self.provenance_name
+    sha: de2415feb2da5fe9
+  - path: app/services/failure_problems.rb
+    owner: FailureProblems
+    method: declare
+    sha: 3961232a2ae87767
+  - path: app/services/failure_problems/source_parser.rb
+    owner: SourceParser
+    method: self.extended
+    sha: 63a6e181d697f883
