@@ -287,13 +287,19 @@ function LandingQueueStatusHelp({ status, prefix }: { status: DashboardLandingQu
       <button
         aria-describedby={tooltipId}
         aria-label={t("landing_lanes.status_details")}
-        className={classes("inline-flex h-4 w-4 items-center justify-center rounded-full border border-current", "text-[10px] font-semibold text-muted hover:text-default focus:text-default")}
+        className={classes(
+          "inline-flex h-4 w-4 items-center justify-center rounded-full border border-current",
+          "text-[10px] font-semibold text-muted hover:text-default focus:text-default"
+        )}
         type="button"
       >
         ?
       </button>
       <Surface
-        className={classes("invisible absolute left-0 top-full z-20 mt-1 w-72 max-w-[80vw] p-3", "text-xs font-normal text-default shadow-lg group-focus-within:visible group-hover:visible")}
+        className={classes(
+          "invisible absolute left-0 top-full z-20 mt-1 w-72 max-w-[80vw] p-3",
+          "text-xs font-normal text-default shadow-lg group-focus-within:visible group-hover:visible"
+        )}
         id={tooltipId}
         role="tooltip"
       >
