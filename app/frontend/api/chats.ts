@@ -1024,6 +1024,9 @@ export type ChatPreviewPanelAccessToken = {
   // The disposable origin this token is valid on.
   url: string
   expires_in: number
+  // Value for the iframe `allow` attribute: the device features granted when
+  // this token was minted (empty unless the user granted one).
+  allow?: string
 }
 
 export type ChatWorkspaceTab = {
@@ -1852,10 +1855,11 @@ export function updateChatPreviewPanelVisibility(path: string, visibility: ChatP
   return patchJson<ChatPayload>(path, { visibility })
 }
 
-export function fetchChatPreviewPanelAccessToken(path: string, versionId?: number | null, mode?: string | null) {
+export function fetchChatPreviewPanelAccessToken(path: string, versionId?: number | null, mode?: string | null, viewerId?: string | null) {
   const params = new URLSearchParams()
   if (versionId) params.set("version_id", String(versionId))
   if (mode) params.set("mode", mode)
+  if (viewerId) params.set("viewer_id", viewerId)
   const query = params.toString()
   return postJson<ChatPreviewPanelAccessToken>(query ? `${path}?${query}` : path)
 }

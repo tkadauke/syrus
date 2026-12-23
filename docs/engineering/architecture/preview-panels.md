@@ -112,6 +112,87 @@ without touching the middleware.
 - No schema change: version history, visibility, exports and access tokens are
   untouched.
 
+## Capability broker (interactive previews)
+
+Interactive previews start with every capability denied and may *ask* trusted
+Syrus chrome for narrow authority. The page never holds authority: the CSP,
+`sandbox` and `Permissions-Policy` stay the deny-by-default enforcement, and
+the server performs what is allowed.
+
+```
+page (opaque origin) --postMessage--> PreviewBroker (chrome) --API+token--> server
+        ^                                   |  prompt UI (outside iframe)    |
+        +------------ reply -----------------+<------ brokered response ------+
+```
+
+- **Capabilities** (`PreviewSession::Capability`, one class per kind, no
+  switches): `network` and `form_submit` (scoped to HTTP method + destination
+  origin), `navigate` (origin), `download`, `clipboard_read`,
+  `clipboard_write`, `camera`, `microphone`, `geolocation`, and `external_asset`
+  (an origin whose images/styles/fonts/media may load; chrome-initiated only).
+  A grant's scope key is exactly that method+origin (or `*`), so a grant never
+  stretches to another method, origin or capability.
+- **Bootstrap** (`PreviewSession::Bootstrap`, `bootstrap.js`) is injected as the
+  first script of interactive HTML, and only when the signed token carries a
+  viewer id (i.e. trusted chrome is embedding the frame). Static sessions and
+  pages opened without chrome are served byte-for-byte. It shims `fetch`, XHR,
+  `sendBeacon`, `window.open`, external link clicks, form submits,
+  `a[download]` of blob/data URLs, the clipboard and device APIs into
+  `postMessage` requests, and relays `securitypolicyviolation` for blocked
+  external assets. It is a convenience layer, not enforcement: a page that
+  removes it only loses the ability to ask.
+- **Chrome** (`previewBroker.ts`, `usePreviewBroker.ts`,
+  `PreviewCapabilityPrompt.tsx`): accepts a message only if
+  `event.source === iframe.contentWindow` **and** `event.origin === "null"`
+  (a sandboxed frame without `allow-same-origin` always posts from the opaque
+  origin), validates the envelope and params, drops replayed request ids, caps
+  outstanding requests, and renders the prompt outside the iframe. Denials are
+  remembered for the frame's life. Every request is bound to the broker
+  instance of one token; tearing down the frame (unmount, mode switch, reload)
+  destroys the broker so queued prompts disappear and late answers are never
+  posted to a new document.
+- **Server** (`Api::V1::App::PreviewCapabilitiesController`): `check`,
+  `grants`, `use`, `fetch`. Each derives authority from the signed token plus
+  the signed-in user (`PreviewSession::GrantAuthority.for_token`: valid, not
+  expired, interactive, panel visible to the user, viewer id present), never
+  from page input. `PreviewCapabilityGrant` stores `once` (viewer-bound,
+  consumed atomically, 2 minute window), `session` (viewer-bound, expires with
+  the token) and `always` (user + repository, or chat when none) grants; a
+  denial is not stored.
+- **Brokered requests** (`PreviewSession::Broker::Fetch`) are built from
+  scratch: no Syrus cookie, Authorization or browser credential exists in the
+  request, and `Cookie`/`Authorization`/`Origin`/`Referer`/CSRF/forwarding
+  headers the page sets are dropped. `NetworkGuard` rejects non-HTTP schemes,
+  URL credentials, the Syrus app host and every preview origin, localhost, and
+  loopback/private/link-local/metadata addresses (via `SsrfGuard`). The
+  connection is pinned to the addresses vetted at connect time (no second DNS
+  lookup), each redirect hop is re-vetted and a redirect to a different origin
+  needs its own grant, responses are capped at 5 MB and reduced to
+  `content-type`, `content-language`, `content-length`, `etag`,
+  `last-modified`, `cache-control`, `expires`.
+- **Devices and assets** change what the frame itself may do, which only a new
+  document can express. `PreviewSession::TokenMinter` includes a device feature
+  or asset origin in the signed token (`dev`, `ast` claims) only when a standing
+  grant exists; `Policy` turns them into `Permissions-Policy: camera=*` plus the
+  iframe `allow` attribute (`*`, because the sandboxed document is
+  opaque-origin) and extra CSP image/style/font/media sources. The chrome
+  recreates the iframe with a new token (new disposable origin). Policy sanitizes
+  origins before they reach the CSP. Device and asset grants are never one-shot.
+- **Permanently unavailable:** top-level Syrus navigation (no
+  `allow-top-navigation`), reading local files or the checkout (content is
+  jailed to the bundle), unrestricted popups (no `allow-popups`), and service
+  workers (`worker-src 'none'`).
+
+Known limits: WebSocket/EventSource/WebRTC stay blocked by `connect-src`;
+the shims cannot intercept a page navigating its *own* frame to an external URL
+(`location.href = …`), which lands on a sandboxed page with no Syrus
+credentials; multipart/file form uploads are not brokered; external assets
+load directly in the browser after a grant, so their DNS cannot be pinned.
+Syrus's approval system (`Permissions::*`) is not used for grants: its
+invariants are about durable, audited agent authority, whereas these are
+interactive, frame-scoped user decisions; only its presentation vocabulary
+(allow once / for a session / always / deny) is shared.
+
 ## Sharing: private vs public visibility
 
 `PreviewPanel#visibility` is `"private"` (the default) or `"public"` — there

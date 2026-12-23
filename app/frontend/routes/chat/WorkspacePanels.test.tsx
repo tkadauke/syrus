@@ -40,6 +40,14 @@ vi.mock("@rails/actioncable", () => ({
   createConsumer: actionCable.createConsumer
 }))
 
+const previewCapabilityApi = vi.hoisted(() => ({
+  checkPreviewCapability: vi.fn(),
+  grantPreviewCapability: vi.fn(),
+  spendPreviewCapability: vi.fn(),
+  fetchBrokeredRequest: vi.fn()
+}))
+vi.mock("../../api/previewCapabilities", () => previewCapabilityApi)
+
 vi.mock("../../api/chats", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/chats")>()
   return {
@@ -1616,9 +1624,123 @@ describe("ChatWorkspacePanel preview panels", () => {
 
     await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe(""))
     const iframe = document.querySelector("iframe")
-    expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/chats/1/preview_panels/7/token", null, "static")
+    expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith(
+      "/api/v1/app/chats/1/preview_panels/7/token",
+      null,
+      "static",
+      expect.stringMatching(/^[0-9a-f]{16}$/)
+    )
     expect(iframe?.getAttribute("src")).toBe("http://preview-panel-7-0123456789abcdef.lvh.me/?mode=static&token=tok")
     expect(iframe?.getAttribute("sandbox")).not.toContain("allow-same-origin")
+  })
+
+  describe("capability broker chrome", () => {
+    function frameMessage(iframe: HTMLIFrameElement, data: unknown, origin = "null") {
+      act(() => {
+        window.dispatchEvent(new MessageEvent("message", { data, origin, source: iframe.contentWindow }))
+      })
+    }
+    const networkRequest = (id: string) => ({
+      source: "syrus-preview",
+      v: 1,
+      type: "request",
+      id,
+      capability: "network",
+      params: { url: "https://api.example.com/items", method: "GET" }
+    })
+
+    beforeEach(() => {
+      previewCapabilityApi.checkPreviewCapability.mockResolvedValue({ allowed: false })
+    })
+
+    it("shows the permission prompt in Syrus chrome, outside the iframe, and never inside it", async () => {
+      renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
+      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+      const iframe = document.querySelector("iframe") as HTMLIFrameElement
+
+      frameMessage(iframe, networkRequest("r1"))
+
+      const prompt = await screen.findByTestId("preview-capability-prompt")
+      expect(prompt).toHaveTextContent("https://api.example.com")
+      expect(iframe.contains(prompt)).toBe(false)
+      expect(within(prompt).getByRole("button", { name: "Allow once" })).toBeInTheDocument()
+      expect(within(prompt).getByRole("button", { name: "Allow for this preview session" })).toBeInTheDocument()
+      expect(within(prompt).getByRole("button", { name: "Always allow for this repository" })).toBeInTheDocument()
+      expect(within(prompt).getByRole("button", { name: "Deny" })).toBeInTheDocument()
+      expect(iframe.getAttribute("sandbox")).not.toContain("allow-same-origin")
+    })
+
+    it("ignores forged requests: wrong source window, or a claimed real origin", async () => {
+      renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
+      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+      const iframe = document.querySelector("iframe") as HTMLIFrameElement
+
+      act(() => {
+        window.dispatchEvent(new MessageEvent("message", { data: networkRequest("r1"), origin: "null", source: window }))
+      })
+      frameMessage(iframe, networkRequest("r2"), "http://preview-panel-7-0123456789abcdef.lvh.me")
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(screen.queryByTestId("preview-capability-prompt")).toBeNull()
+      expect(previewCapabilityApi.checkPreviewCapability).not.toHaveBeenCalled()
+    })
+
+    it("is silent in static mode: nothing listens, nothing is checked, nothing is shown", async () => {
+      renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
+      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+      fireEvent.click(screen.getByRole("button", { name: "Preview mode" }))
+      await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe(""))
+      const iframe = document.querySelector("iframe") as HTMLIFrameElement
+
+      frameMessage(iframe, networkRequest("r1"))
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(previewCapabilityApi.checkPreviewCapability).not.toHaveBeenCalled()
+      expect(screen.queryByTestId("preview-capability-prompt")).toBeNull()
+    })
+
+    it("dismisses a pending prompt when the frame is torn down", async () => {
+      renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
+      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+      const iframe = document.querySelector("iframe") as HTMLIFrameElement
+      frameMessage(iframe, networkRequest("r1"))
+      await screen.findByTestId("preview-capability-prompt")
+
+      fireEvent.click(screen.getByRole("button", { name: "Preview mode" }))
+
+      await waitFor(() => expect(screen.queryByTestId("preview-capability-prompt")).toBeNull())
+    })
+
+    it("applies a granted device feature to the recreated iframe's allow attribute", async () => {
+      vi.mocked(fetchChatPreviewPanelAccessToken).mockResolvedValue({
+        token: "tok",
+        url: "http://preview-panel-7-0123456789abcdef.lvh.me",
+        expires_in: 86400,
+        allow: "camera *"
+      })
+      renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
+
+      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+
+      expect(document.querySelector("iframe")?.getAttribute("allow")).toBe("camera *")
+      expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe("allow-scripts")
+    })
+
+    it("shows a trusted notice for a blocked external asset and offers a scoped grant", async () => {
+      renderWorkspacePanel(payloadWithPanel(), { activeTab: "preview:7" as WorkspaceTab })
+      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+      const iframe = document.querySelector("iframe") as HTMLIFrameElement
+
+      frameMessage(iframe, { source: "syrus-preview", v: 1, type: "blocked_resource", params: { origin: "https://cdn.example.com", directive: "img-src" } })
+
+      const notice = await screen.findByTestId("preview-blocked-resource")
+      expect(notice).toHaveTextContent("https://cdn.example.com")
+      expect(within(notice).getByRole("button", { name: "Allow for this session and reload" })).toBeInTheDocument()
+    })
   })
 
   it("loads version history only when the panel is opened", async () => {
@@ -1945,7 +2067,12 @@ describe("ChatWorkspacePanel preview panel sharing", () => {
 
     renderWorkspacePanel(payloadWithPrivatePanel(), { activeTab: "preview:7" as WorkspaceTab })
 
-    expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/chats/1/preview_panels/7/token", null, "interactive")
+    expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith(
+      "/api/v1/app/chats/1/preview_panels/7/token",
+      null,
+      "interactive",
+      expect.stringMatching(/^[0-9a-f]{16}$/)
+    )
     expect(document.querySelector("iframe")).toBeNull()
     expect(screen.getByText("Requesting access…")).toBeInTheDocument()
 

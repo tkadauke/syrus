@@ -1725,7 +1725,11 @@
   "end_of_results": "Ende der Ergebnisse",
   "no_matching_messages": "Keine passenden Nachrichten gefunden.",
   "chat_transcript": "Chat-Transkript",
-  "cache_groups": { "unread": "Ungelesen", "active": "Aktiv", "general": "Allgemein" },
+  "cache_groups": {
+    "unread": "Ungelesen",
+    "active": "Aktiv",
+    "general": "Allgemein"
+  },
   "include_chat_transcript": "Chat-Transkript einschließen",
   "transcript_role_user": "Du",
   "transcript_role_assistant": "Assistent",
@@ -3443,5 +3447,26 @@
     "no_update_needed": "Keine Aktualisierung nötig",
     "dismissal_reason": "Grund:",
     "no_reason": "Kein Grund erfasst."
-  }
+  },
+  "preview_capability_title": "Diese Vorschau bittet um eine Berechtigung",
+  "preview_capability_network": "Die Vorschau möchte eine {{method}}-Anfrage an {{origin}} senden. Syrus würde die Anfrage ohne deine Syrus-Anmeldung und Cookies stellen.",
+  "preview_capability_form_submit": "Die Vorschau möchte ein Formular ({{method}}) an {{origin}} senden. Syrus würde es ohne deine Syrus-Anmeldung und Cookies für die Seite absenden.",
+  "preview_capability_navigate": "Die Vorschau möchte {{origin}} in einem neuen Tab öffnen.",
+  "preview_capability_download": "Die Vorschau möchte eine Datei auf dein Gerät herunterladen.",
+  "preview_capability_clipboard_read": "Die Vorschau möchte deine Zwischenablage lesen.",
+  "preview_capability_clipboard_write": "Die Vorschau möchte Text in deine Zwischenablage kopieren.",
+  "preview_capability_camera": "Die Vorschau möchte deine Kamera verwenden. Die Vorschau wird dafür neu geladen.",
+  "preview_capability_microphone": "Die Vorschau möchte dein Mikrofon verwenden. Die Vorschau wird dafür neu geladen.",
+  "preview_capability_geolocation": "Die Vorschau möchte deinen Standort erfahren. Die Vorschau wird dafür neu geladen.",
+  "preview_capability_chrome_note": "Diese Frage zeigt Syrus außerhalb der Vorschauseite an. Die Seite kann sie weder sehen noch beantworten.",
+  "preview_capability_allow_once": "Einmal erlauben",
+  "preview_capability_allow_session": "Für diese Vorschau-Sitzung erlauben",
+  "preview_capability_allow_always": "Für dieses Repository immer erlauben",
+  "preview_capability_deny": "Ablehnen",
+  "preview_capability_queued_one": "{{count}} weitere Anfrage wartet",
+  "preview_capability_queued_other": "{{count}} weitere Anfragen warten",
+  "preview_blocked_resource": "Diese Vorschau wollte Inhalte von {{origin}} laden, was blockiert ist.",
+  "preview_blocked_allow_session": "Für diese Sitzung erlauben und neu laden",
+  "preview_blocked_allow_always": "Immer erlauben und neu laden",
+  "preview_blocked_dismiss": "Schließen"
 }
