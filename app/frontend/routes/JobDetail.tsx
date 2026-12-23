@@ -415,7 +415,10 @@ export function JobDetailView({
 
     if (notificationAction === "approve" && payload.actions.can_approve) {
       void command.confirm({ message: t("confirm_approve_shortcut"), destructive: true }).then((confirmed) => {
-        if (confirmed) withPreviewStop(() => command.mutate({ method: "post", path: payload.paths.app_approve_path, body: { expected_revision: payload.job.entity_revision } }))
+        if (confirmed)
+          withPreviewStop(() =>
+            command.mutate({ method: "post", path: payload.paths.app_approve_path, body: { expected_revision: payload.job.entity_revision } })
+          )
       })
       return
     }
