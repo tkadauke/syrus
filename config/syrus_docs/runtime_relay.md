@@ -56,3 +56,10 @@ Daemon side, a plugin registers `handler_key => handler` through
 
 The wire protocol and internals are described in
 `docs/engineering/architecture/runtime-relay.md`.
+
+## Session ownership of media and bytes
+
+The hub accepts media frames and byte chunks only for sessions the server bound
+to the sending worker: a `RuntimeSession` whose recorded relay worker matches
+(use the RuntimeSession id as the session reference), or a session the server
+addressed to that worker in an RPC. Frames for any other session are dropped.

@@ -4688,7 +4688,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_191252) do
     t.string "stream", limit: 32, default: "log", null: false
     t.bigint "seq", null: false
     t.string "encoding", limit: 8, default: "text", null: false
-    t.text "data"
+    t.text "data", limit: 16777215
     t.datetime "created_at", null: false
     t.index ["session_ref", "seq"], name: "index_runtime_relay_chunks_on_session_ref_and_seq", unique: true
   end
