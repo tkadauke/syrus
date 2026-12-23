@@ -1,0 +1,17 @@
+{
+  "id": "monitors-loosening-needs-approval",
+  "area": "monitors",
+  "title": "A loosening change is never current without an approval",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "LooseningApproval",
+  "notes": "loosening_needs_approval holds for every combination of the six loosening kinds and every sequence of decisions: a version saved from a loosening change is pending and becomes the monitor's current version only through an approval; a rejection is final and a change that loosens nothing is current at once. The fixture covers all 64 combinations of the kinds against seven decision sequences through the real rule service. The model takes the six kinds as given; which edits produce each is Diff's classification, covered by the diff specs."
+}
