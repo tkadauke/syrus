@@ -231,7 +231,12 @@ module Steps
         # tail, rather than downstream from the Run's logs: the classifier
         # used to read a gem named `timeout` as a timed-out install and a
         # wrapped backtrace frame as a transient provider failure.
-        problem = FailureProblems::Prepare.for(failure)
+        problem = FailureProblems::Prepare.for(
+          failure,
+          missing_tool: ToolProbe.missing_for(
+            failure, env: env, mounts: ProcessRunner.mounts(workspace.path), run: run, workflow: workflow
+          )
+        )
         raise StepFailed, message unless problem
 
         fail_with!(problem.code, message, evidence: problem.evidence)

@@ -136,7 +136,10 @@ module FailureProblems
 
     MISSING_EXECUTABLE_EXIT = 127
 
-    def for(failure)
+    # +missing_tool+ is a typed probe result (ToolProbe.missing_for): the
+    # program the failed command's own execution target lacks, if it was
+    # probed there.
+    def for(failure, missing_tool: nil)
       failure = failure.to_h.stringify_keys
       return nil if failure["stopped"] || failure["operator_killed"]
 
@@ -147,12 +150,10 @@ module FailureProblems
       return FailureProblems.declare(:timeout, base.merge(timed_out: true, duration_s: failure["duration_s"])) if failure["timed_out"]
       return FailureProblems.declare(:disk_full, base, provenance: :text_fallback) if tail.match?(Steps::Base::DISK_FULL_PATTERN)
 
-      # The shell's "command not found" status plus a PATH lookup of the
-      # programs the command starts with is a typed probe result: it names the
-      # missing tool without reading the output.
-      if failure["exit_status"].to_i == MISSING_EXECUTABLE_EXIT &&
-         (program = ToolProbe.first_missing(failure["command"].to_s)) && !repository_path?(program)
-        return environment_missing(base, tail, "missing_executable", "executable", program, provenance: :structured)
+      # A probe of the command's own execution target that found a program
+      # missing is a typed result: it names the tool without reading output.
+      if missing_tool.present? && !repository_path?(missing_tool)
+        return environment_missing(base, tail, "missing_executable", "executable", missing_tool, provenance: :structured)
       end
 
       if (missing = environment_gap(tail))
