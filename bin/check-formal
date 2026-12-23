@@ -59,7 +59,7 @@ if ! lean_installed; then
     echo "Installing $toolchain into $HOME/.elan"
     elan toolchain install "$toolchain"
   fi
-  rmdir "$lock"
+  rmdir "$lock" 2>/dev/null || true
   trap - EXIT
 fi
 
