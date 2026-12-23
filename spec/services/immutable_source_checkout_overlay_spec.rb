@@ -273,10 +273,42 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
 
       expect(command.first(8)).to eq(%w[unshare --user --map-root-user --mount --propagation unchanged sh -c])
       expect(command).to include(
-        "lowerdir=#{lower},upperdir=#{mount.dirname.join(".mount.overlay", 'upper')},workdir=#{mount.dirname.join(".mount.overlay", 'work')}"
+        "lowerdir=#{mount}:#{lower},upperdir=#{mount.dirname.join(".mount.overlay", 'upper')},workdir=#{mount.dirname.join(".mount.overlay", 'work')}"
       )
       expect(command.last(3)).to eq(%w[bundle exec rspec])
       expect(command).to include(mount.to_s, mount.join("sub").to_s)
+    end
+
+    it "exports what a command wrote to the upperdir onto the host mount directory, keeping inputs" do
+      mount = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "7")
+      result = described_class.mount(lower_path: lower, mount_path: mount)
+      File.write(mount.join("input.txt"), "profile")
+      upper = Pathname.new(result.upper_path)
+      FileUtils.mkdir_p(upper.join("coverage"))
+      File.write(upper.join("coverage", "lcov.info"), "TN:")
+      File.symlink("lcov.info", upper.join("coverage", "link"))
+
+      overlay = described_class::NamespaceMount.for(mount)
+      expect(overlay.export_outputs!).to eq(2)
+
+      expect(mount.join("coverage", "lcov.info").read).to eq("TN:")
+      expect(mount.join("coverage", "link")).to be_symlink
+      expect(mount.join("input.txt").read).to eq("profile")
+    end
+
+    it "exports after a ProcessRunner command finishes" do
+      checkout = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "8")
+      result = described_class.mount(lower_path: lower, mount_path: checkout)
+      File.write(Pathname.new(result.upper_path).join("out.xml"), "<x/>")
+      runner = ProcessRunner.new(
+        env: {}, command: [ "true" ], mounts: ProcessRunner.mounts(checkout), network: "grader", timeout: 5
+      )
+      backend = instance_double("Backend", run: nil)
+      runner.instance_variable_set(:@backend, backend)
+
+      runner.run
+
+      expect(checkout.join("out.xml").read).to eq("<x/>")
     end
 
     it "wraps commands run in the checkout through ProcessRunner, starting at the mount point" do
@@ -307,7 +339,7 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       result = described_class.mount(lower_path: lower, mount_path: @root.join("a,b"))
 
       expect(result).not_to be_mounted
-      expect(result.reason).to include("commas or whitespace")
+      expect(result.reason).to include("commas, colons or whitespace")
     end
 
     it "frees upper/work state and disarms the wrapper on release, keeping the mount directory" do

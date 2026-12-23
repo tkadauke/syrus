@@ -691,9 +691,9 @@ class ProcessRunner
     # A checkout whose overlay exists only in a user namespace: run through
     # the wrapper that mounts it, started from the (host-visible) mount point.
     # One seam for every backend and call site; see NamespaceMount.
-    if (namespace_mount = ImmutableSourceCheckoutOverlay::NamespaceMount.for(@mounts.workdir))
-      @command = namespace_mount.wrap(command, chdir: @mounts.workdir)
-      @chdir = namespace_mount.mount_path
+    if (@namespace_mount = ImmutableSourceCheckoutOverlay::NamespaceMount.for(@mounts.workdir))
+      @command = @namespace_mount.wrap(command, chdir: @mounts.workdir)
+      @chdir = @namespace_mount.mount_path
     end
     @stall_diagnostic = stall_diagnostic
     if @stall_diagnostic
@@ -746,6 +746,9 @@ class ProcessRunner
 
   def run
     @backend.run(execution_request)
+  ensure
+    # The command's overlay died with its namespace; surface what it wrote.
+    @namespace_mount&.export_outputs!
   end
 
   def run_with_local_backend(on_spawned_process: @on_spawned_process)

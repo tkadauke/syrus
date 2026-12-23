@@ -688,6 +688,10 @@ module Steps
     # .syrus.yml's formatters:/generated: section instead of grade:. See
     # config/syrus_docs/workflow_warnings.md.
     def capture_git_status(name:)
+      # The host sees only inputs and outputs of a user-namespace overlay, not
+      # the tracked tree, so there is nothing to compare.
+      return nil if workspace.respond_to?(:namespace_overlay?) && workspace.namespace_overlay?
+
       GitRunner.new(env: GIT_READ_ONLY_ENV, workflow: workflow)
         .run("status", "--porcelain", chdir: workspace.path.to_s)
     rescue StandardError => e
@@ -708,6 +712,8 @@ module Steps
     # so the configuration can be fixed; GIT_READ_ONLY_ENV below removes the
     # accidental cause in the meantime.
     def capture_git_metadata_digest
+      return nil if workspace.respond_to?(:namespace_overlay?) && workspace.namespace_overlay?
+
       git_dir = workspace.path.join(".git")
       return nil unless git_dir.directory?
 
