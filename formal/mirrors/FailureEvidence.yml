@@ -73,7 +73,7 @@ models:
   - path: app/services/tool_probe.rb
     owner: ToolProbe
     method: first_missing
-    sha: c1bb0d4ef5c7180a
+    sha: db79552176345369
   - path: app/services/tool_probe.rb
     owner: ToolProbe
     method: on_target

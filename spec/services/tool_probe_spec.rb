@@ -13,6 +13,22 @@ RSpec.describe ToolProbe do
     expect(described_class.programs("mise exec go@1.26 -- go mod download")).to eq(%w[mise go])
   end
 
+  it "probes at most a bounded number of programs of a long command" do
+    probed = []
+    command = (1..40).map { |i| "tool#{i} run" }.join(" && ")
+
+    expect(described_class.first_missing(command) { |program| probed << program; true }).to be_nil
+    expect(probed.size).to eq(described_class::MAX_PROBED_PROGRAMS)
+  end
+
+  it "stops probing once the total probe budget is spent" do
+    stub_const("ToolProbe::TOTAL_PROBE_BUDGET", -1)
+    probed = []
+
+    expect(described_class.first_missing("a && b") { |program| probed << program; false }).to be_nil
+    expect(probed).to be_empty
+  end
+
   it "ignores shell builtins" do
     expect(described_class.programs("cd cli && export A=1 && bundle install")).to eq(%w[bundle])
   end
