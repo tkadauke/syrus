@@ -351,7 +351,12 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       ws = described_class.new(workflow)
 
       expect { ws.setup }
-        .to raise_error(described_class::RequiredBranchUnavailable, /#{Regexp.escape(required)}/)
+        .to raise_error(described_class::RequiredBranchUnavailable, /#{Regexp.escape(required)}/) { |error|
+          problem = FailureProblems.for_exception(error)
+          expect(problem.code).to eq("base_branch_missing")
+          expect(problem.provenance).to eq("structured")
+          expect(problem.evidence).to include(branch: required)
+        }
     end
 
     # An existing workspace can be on the wrong branch too -- a crashed Run, or
@@ -406,7 +411,12 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       sh("git --git-dir=#{bare_remote_dir} branch -D main")
 
       expect { described_class.new(workflow).setup }
-        .to raise_error(GitRunner::GitError, /remote branch main does not exist.*non-retryable/)
+        .to raise_error(GitRunner::GitError, /remote branch main does not exist.*non-retryable/) { |error|
+          problem = FailureProblems.for_exception(error)
+          expect(problem.code).to eq("base_branch_missing")
+          expect(problem.provenance).to eq("structured")
+          expect(problem.evidence).to include(branch: "main")
+        }
     end
 
     it "refuses to replace a missing published pull-request head with the base tree" do

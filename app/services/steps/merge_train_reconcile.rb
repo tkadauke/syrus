@@ -8,8 +8,8 @@ module Steps
     def call
       train = merge_train
       if train.integration_branch.blank?
-        fail_with!(:merge_train_rebuild_required, "merge_train_reconcile: integration branch is missing; rebuild required",
-                   evidence: { merge_train_id: train.id })
+        rebuild_required!(:integration_branch_missing, "merge_train_reconcile: integration branch is missing; rebuild required",
+                          evidence: { merge_train_id: train.id })
       end
 
       workspace.setup

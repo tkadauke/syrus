@@ -45,7 +45,8 @@ module Steps
       pushes.each do |entry|
         branch = entry.fetch("branch_name")
         if entry.fetch("pre_sha") == entry.fetch("post_sha")
-          raise StepFailed, "stack_agent_rebase: #{branch} did not move after rebase"
+          fail_with!(:rebase_no_progress, "stack_agent_rebase: #{branch} did not move after rebase",
+                     evidence: { branch: branch, head_sha: entry.fetch("post_sha") })
         end
 
         base = entry.fetch("base_branch")

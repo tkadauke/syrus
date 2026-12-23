@@ -116,6 +116,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       end
 
       expect(error.problem&.code).to eq("merge_train_rebuild_required")
+      expect(error.problem.evidence).to include(rebuild_reason: "members_not_landing")
     end
 
     it "refuses a stale train when an upstream Epic dependency is incomplete" do
@@ -132,6 +133,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       end
 
       expect(error.problem&.code).to eq("merge_train_rebuild_required")
+      expect(error.problem.evidence).to include(rebuild_reason: "epic_dependencies_incomplete", "epic_id" => epic.id)
       expect(error.message).to include("upstream Epic dependencies are not complete")
     end
 
@@ -148,7 +150,9 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       MergeTrainMember.create!(merge_train: train, job: a, position: 0, state: "failed")
 
       expect { step_handler(described_class, "merge_train_assemble", train, a).call }
-        .to raise_error(Steps::Base::StepFailed, /MergeTrain ##{train.id} is failed; rebuild required/)
+        .to raise_error(Steps::Base::StepFailed, /MergeTrain ##{train.id} is failed; rebuild required/) { |error|
+          expect(error.problem.evidence).to include(rebuild_reason: "train_terminal", state: "failed")
+        }
     end
 
     it "fails when an epic sibling is open but not yet approved" do
@@ -400,7 +404,10 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         )
       )
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /rebuild required/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /rebuild required/) { |error|
+        expect(error.problem.code).to eq("merge_train_rebuild_required")
+        expect(error.problem.evidence).to include(rebuild_reason: "integration_head_foreign", relation: :diverged)
+      }
       expect(git).not_to have_received(:run).with("push", any_args)
     end
 
@@ -2280,7 +2287,12 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(handler).to receive(:repository).and_return(repository)
       git = stub_git(handler, base: "newbase222")
 
-      expect { handler.call }.to raise_error(Steps::MergeTrainLand::BaseMoved, /base moved .* attempting incremental rebase/)
+      expect { handler.call }.to raise_error(Steps::MergeTrainLand::BaseMoved, /base moved .* attempting incremental rebase/) { |error|
+        expect(error.problem.code).to eq("merge_train_rebuild_required")
+        expect(error.problem.evidence).to include(
+          rebuild_reason: "base_moved", built_base_sha: "oldbase111", current_base_sha: "newbase222"
+        )
+      }
       expect(git).to have_received(:run).with("fetch", "https://push.example/repo.git", "refs/heads/master", chdir: "/tmp/ws")
       expect(git).not_to have_received(:run).with("push", anything, any_args)
       expect(client).not_to have_received(:create_pull_request)
@@ -2300,7 +2312,9 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(handler).to receive(:repository).and_return(repository)
       git = stub_git(handler, base: "currentbase333")
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /missing built base SHA; rebuild required/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /missing built base SHA; rebuild required/) { |error|
+        expect(error.problem.evidence).to include(rebuild_reason: "built_base_unknown", current_base_sha: "currentbase333")
+      }
       expect(git).to have_received(:run).with("fetch", "https://push.example/repo.git", "refs/heads/master", chdir: "/tmp/ws")
       expect(git).not_to have_received(:run).with("push", anything, any_args)
       expect(client).not_to have_received(:create_pull_request)
@@ -2848,7 +2862,9 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(git).to receive(:run).with("checkout", "-B", "syrus/job-bundle-4705", "missing123", chdir: "/tmp/ws")
         .and_raise(GitRunner::GitError.new([ "git", "checkout", "-B", "syrus/job-bundle-4705", "missing123" ], 128, "fatal: reference is not a tree: missing123"))
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /built integration branch syrus\/job-bundle-4705 at missing123 is unavailable; rebuild required/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /built integration branch syrus\/job-bundle-4705 at missing123 is unavailable; rebuild required/) { |error|
+        expect(error.problem.evidence).to include(rebuild_reason: "integration_branch_unavailable", integration_sha: "missing123")
+      }
       expect(handler).not_to have_received(:run_agent)
     end
 
@@ -2882,7 +2898,9 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         .and_raise(GitRunner::GitError.new([ "git", "rev-parse", "--verify", "refs/heads/syrus/job-bundle-4705" ], 128, "fatal: Not a valid object name"))
       allow(git).to receive(:run).with("rev-parse", "--abbrev-ref", "HEAD", chdir: "/tmp/ws").and_return("syrus/issue-1\n")
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /checkout is on syrus\/issue-1, not integration branch syrus\/job-bundle-4705; rebuild required/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /checkout is on syrus\/issue-1, not integration branch syrus\/job-bundle-4705; rebuild required/) { |error|
+        expect(error.problem.evidence).to include(rebuild_reason: "integration_checkout_foreign", current_branch: "syrus/issue-1")
+      }
       expect(git).not_to have_received(:run).with("checkout", "-B", "syrus/job-bundle-4705", "memberhead999", chdir: "/tmp/ws")
     end
 

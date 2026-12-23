@@ -792,7 +792,7 @@ module Syrus
         AgentRecord: [ "The durable identity of an agent session; find_or_create_for! resolves it for a run, chat session or design doc. Columns and other associations are not promised.", %w[find_or_create_for! where] ],
         AgentProviderRegistry: [ "Resolves an agent provider class by key (for) and runs a one-shot prompt through one (run_one_shot); provider selection and availability policy are not promised.", %w[for run_one_shot] ],
         AgentProviderBase: [ "Bases agent-provider classes plugins contribute; only subclassing is promised, with the hooks AgentProvider documents.", %w[new] ],
-        AgentProviderConfigurationError: [ "Raised by a provider when it is not configured for the requesting user; callers treat it as unavailable rather than failed.", %w[new message] ],
+        AgentProviderConfigurationError: [ "Raised by a provider when it is not configured for the requesting user; callers treat it as unavailable rather than failed. A provider may pass problem_code: to declare why, from a closed set the host lists.", %w[new message problem_code] ],
         AgentSessionStore: [ "Reads the stored transcript of a provider session for a job; storage layout is not promised.", %w[transcript_for] ],
         ChatProviderBase: [ "Bases chat-provider classes plugins contribute alongside an agent provider; only subclassing is promised.", %w[new] ],
         ChatProviderConfigurationError: [ "Raised by a chat provider when it is not configured for the requesting user.", %w[new message] ],

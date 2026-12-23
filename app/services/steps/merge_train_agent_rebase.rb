@@ -16,7 +16,7 @@ module Steps
 
       new_base_sha = workflow.artifact("merge_train_rebase_new_base_sha").to_s
       if new_base_sha.blank?
-        fail_with!(:merge_train_rebuild_required, "merge_train_agent_rebase: missing moved base SHA; rebuild required")
+        rebuild_required!(:moved_base_unknown, "merge_train_agent_rebase: missing moved base SHA; rebuild required")
       end
       checkout_integration_branch!(git, train, chdir: chdir, context: "merge_train_agent_rebase") unless rebase_in_progress?(git, chdir)
       run.update!(prompt: compose_prompt(train, new_base_sha)) if run.prompt.blank?
