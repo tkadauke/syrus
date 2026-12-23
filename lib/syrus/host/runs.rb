@@ -8,6 +8,9 @@ module Syrus
       extend SingleForwardable
 
       def_delegators "::Run", :where, :joins, :find
+
+      # How long a running Run may go without a heartbeat before it is stale.
+      def self.stale_heartbeat_threshold = ::Run::STALE_HEARTBEAT_THRESHOLD
     end
   end
 end
