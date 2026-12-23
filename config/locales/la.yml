@@ -77,6 +77,8 @@ la:
       search_database_rebuild:
         complete: "Reconstructiones selectae datorum quaestionis perfectae sunt."
     errors:
+      preview_panels:
+        repository_file_must_be_private: "pro fasciculis repositorii privata esse debet"
       provider_accounts:
         unregistered_provider: "provisor agentis descriptus non est"
         invalid_credential_payload: "obiectum esse debet"
