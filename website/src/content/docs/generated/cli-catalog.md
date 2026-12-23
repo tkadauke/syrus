@@ -16,6 +16,7 @@ Generated catalog of commands registered in the Cobra command tree.
 | `syrus chat list` | List chat sessions | `--all`, `--debug`, `--json`, `--profile`, `--repo` | yes |
 | `syrus chat new` | Create a chat session | `--debug`, `--json`, `--no-repo`, `--profile`, `--repo` | yes |
 | `syrus checkout JOB-ID\|EPIC-ID\|BRANCH` | Check out a Syrus Job branch, Epic branch, or plain git branch | `--complete`, `--debug`, `--hooks`, `--no-hooks`, `--profile` | no |
+| `syrus deploy OWNER/REPO [--sha SHA]` | Request a deploy of a repository's default branch (or a given sha) | `--debug`, `--profile`, `--sha` | no |
 | `syrus epic` | Inspect and manage Syrus epics | `--debug`, `--profile` | no |
 | `syrus epic create` | Create an epic in the current repository | `--body`, `--body-file`, `--debug`, `--epic-dependency-policy`, `--file`, `--github-issue-url`, `--profile`, `--prompt`, `--repo`, `--start`, `--title`, `--yes` | no |
 | `syrus epic list` | List epics | `--debug`, `--json`, `--limit`, `--profile`, `--proposer`, `--repo` | yes |
