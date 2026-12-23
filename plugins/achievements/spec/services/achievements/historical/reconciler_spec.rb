@@ -11,8 +11,11 @@ RSpec.describe Achievements::Historical::Reconciler do
   def reconcile(**opts) = described_class.call(now:, **opts)
   def unlock(key) = Achievements::Unlock.find_by(definition_key: key)
 
-  def job(created_at: nil, closed_at: nil, user: owner, closure_reason: "pr_merged", **cols)
-    record = Factories.job(user:, repository: repo)
+  # `workflow: false` creates only the Job row, skipping the issue Job's
+  # initial Workflow/Run graph (about a second per Job). Use it in specs that
+  # create many Jobs and neither read nor modify their Workflows.
+  def job(created_at: nil, closed_at: nil, user: owner, closure_reason: "pr_merged", workflow: true, **cols)
+    record = workflow ? Factories.job(user:, repository: repo) : Factories.job_record(user:, repository: repo)
     attrs = cols.dup
     attrs[:created_at] = created_at if created_at
     if closed_at
@@ -208,7 +211,7 @@ RSpec.describe Achievements::Historical::Reconciler do
 
     it "credits Ianitor at the exact hundredth landed Job of a sole approver" do
       approver = Factories.user
-      jobs = Array.new(101) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours) }
+      jobs = Array.new(101) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours, workflow: false) }
       jobs.each { |record| JobApproval.create!(job: record, user: approver, approved_at: record.finished_at - 1.hour) }
       shared = jobs.first
       JobApproval.create!(job: shared, user: owner, approved_at: shared.finished_at - 2.hours)
@@ -224,7 +227,7 @@ RSpec.describe Achievements::Historical::Reconciler do
 
     it "does not credit approvals given after the Job closed" do
       approver = Factories.user
-      jobs = Array.new(100) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours) }
+      jobs = Array.new(100) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours, workflow: false) }
       jobs.each { |record| JobApproval.create!(job: record, user: approver, approved_at: record.finished_at + 1.hour) }
 
       reconcile
@@ -238,7 +241,7 @@ RSpec.describe Achievements::Historical::Reconciler do
         "auto_approve_mode, pr_pileup_policy, after_run, consecutive_failure_count, created_at, updated_at) " \
         "VALUES ('cron', 'nightly', #{repo.id}, #{owner.id}, 'scheduled', 'rrule', 'UTC', 0, 'never', 'skip', 'quiet', 0, '2026-01-01', '2026-01-01')"
       )
-      jobs = Array.new(100) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours, scheduled_task_id: task_id, kind: "cron") }
+      jobs = Array.new(100) { |i| job(closed_at: Time.utc(2026, 5, 1) + i.hours, scheduled_task_id: task_id, kind: "cron", workflow: false) }
 
       reconcile
 
