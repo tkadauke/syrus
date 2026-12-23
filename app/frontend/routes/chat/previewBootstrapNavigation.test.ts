@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
-const source = readFileSync("app/services/preview_session/bootstrap.js", "utf8")
+const source = readFileSync("app/services/preview_session/bootstrap.js", "utf-8")
 
 type Listener = (event: Record<string, unknown>) => void
 
