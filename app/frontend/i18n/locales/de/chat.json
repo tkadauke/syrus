@@ -661,6 +661,7 @@
   "preview_mode_label": "Vorschaumodus",
   "preview_mode_hint_interactive": "Skripte laufen; Netzwerk, Formulare, Popups und Downloads bleiben blockiert. Klicke für eine statische Ansicht.",
   "preview_mode_hint_static": "Skripte sind deaktiviert. Klicke, um sie interaktiv auszuführen.",
+  "preview_mode_unsupported": "Interaktive Vorschauen benötigen einen Browser mit Navigation API, daher bleibt diese Vorschau statisch.",
   "preview_open_new_tab_aria": "{{title}} in neuem Tab öffnen",
   "preview_export": "Als ZIP exportieren",
   "preview_export_aria": "{{title}} als ZIP exportieren",
