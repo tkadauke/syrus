@@ -1,4 +1,7 @@
 Rails.application.routes.draw do
+  # Relay daemons (machine credentials) get their own cable server; it must be
+  # mounted before the user-facing /cable prefix.
+  mount RuntimeRelay::CableServer => "/cable/runtime_relay"
   mount ActionCable.server => "/cable"
   # External MCP clients authenticated by an McpBridgeToken.
   match McpBridge::Endpoint::PATH, to: McpBridge::Endpoint, via: %i[ get post delete ]
