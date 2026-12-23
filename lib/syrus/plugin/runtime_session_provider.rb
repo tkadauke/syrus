@@ -72,6 +72,18 @@ module Syrus
         def visual_review_start_required?
           false
         end
+
+        # The worker capabilities this provider needs the session to run on
+        # (WorkerCapabilities vocabulary, e.g. { "os" => "macos", "runtime" =>
+        # "ios_simulator" }), or nil when it runs in the calling process.
+        # When present, runtime start picks a connected relay daemon whose
+        # worker satisfies it, records the worker on the session
+        # (RuntimeSession#relay_worker_key) and hands it to the provider as
+        # config[:relay_worker_key]; the provider then reaches the worker with
+        # Syrus::Host::RuntimeRelay.for_worker(key).
+        def worker_requirements(_repository = nil, _config = nil)
+          nil
+        end
       end
 
       # -- Interface methods providers must implement --
