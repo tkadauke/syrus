@@ -201,7 +201,7 @@ RSpec.describe "speculative landing build steps" do
 
     it "keeps a rebase conflict in the merge-train vocabulary" do
       allow(git).to receive(:run).with("rebase", anything, chdir: workspace_path.to_s)
-        .and_raise(GitRunner::GitError.new(%w[rebase train], 1, "CONFLICT (content): Merge conflict in app.rb\nerror: could not apply abc123... change"))
+        .and_raise(GitRunner::GitError.new(%w[rebase train], 1, "CONFLICT (content): Merge conflict in app.rb\nerror: could not apply abc123... change", kind: :conflict))
 
       expect { handler.call }.to raise_error(Steps::Base::StepFailed, /could not integrate/) { |error|
         expect(error.problem.code).to eq("merge_train_rebase_conflict")
@@ -210,7 +210,7 @@ RSpec.describe "speculative landing build steps" do
 
     it "declares a member fetch that lost its connection retryable transport noise, not a conflict" do
       allow(git).to receive(:run).with("fetch", "https://example.test/repo.git", "refs/heads/syrus/member", chdir: workspace_path.to_s)
-        .and_raise(GitRunner::GitError.new(%w[fetch origin], 128, "fatal: early EOF\nfatal: fetch-pack: invalid index-pack output"))
+        .and_raise(GitRunner::GitError.new(%w[fetch origin], 128, "fatal: early EOF\nfatal: fetch-pack: invalid index-pack output", kind: :transport_transient))
 
       expect { handler.call }.to raise_error(Steps::Base::StepFailed, /could not integrate/) { |error|
         expect(error.problem.code).to eq("git_transport_transient")
