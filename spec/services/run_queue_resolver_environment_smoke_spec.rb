@@ -69,6 +69,34 @@ RSpec.describe RunQueueResolver, :ci_only do
     end
   end
 
+  describe "a step kind whose worker_checks_resolver drops the check" do
+    let(:resolver) { class_double("SkippingChecksResolver").as_stubbed_const }
+    let(:entry) do
+      Step::Kind::Entry.new(kind: "prepare", handler: "Prepare", label: "Prepare", style: "", agentic: false,
+        worker_checks: [ { "name" => "browser", "command" => %w[x] } ], worker_checks_resolver: "SkippingChecksResolver")
+    end
+
+    before do
+      live_worker("mac-worker", queues: "runs-macos-arm64", capabilities: { "os" => [ "macos" ], "arch" => [ "arm64" ] }, failed: [ "browser" ])
+      allow(Step::Kind).to receive(:fetch).and_call_original
+      allow(Step::Kind).to receive(:fetch).with("prepare").and_return(entry)
+    end
+
+    it "does not block when the resolver says the browser is not needed" do
+      allow(resolver).to receive(:call).and_return([])
+
+      expect(described_class.resolve(run: prepare_run(os: "macos"))).not_to be_blocked
+    end
+
+    it "still blocks when the resolver says it is needed, or raises" do
+      allow(resolver).to receive(:call).and_return([ "browser" ])
+      expect(described_class.resolve(run: prepare_run(os: "macos")).blocked_reason).to eq("worker_environment_check_failed")
+
+      allow(resolver).to receive(:call).and_raise("boom")
+      expect(described_class.resolve(run: prepare_run(os: "macos")).blocked_reason).to eq("worker_environment_check_failed")
+    end
+  end
+
   it "still chooses a worker that has published no smoke report" do
     live_worker("mac-worker", queues: "runs-macos-arm64", capabilities: { "os" => [ "macos" ], "arch" => [ "arm64" ] })
     repository.update!(worker_environment_requirements: %w[mysql_client])

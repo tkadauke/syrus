@@ -42,6 +42,39 @@ RSpec.describe WorkerEnvironmentSmoke::Requirements do
     expect(described_class.for(workflow: workflow, step: step("prepare"))).to include("browser")
   end
 
+  describe "worker_checks_resolver" do
+    let(:resolver) { class_double("TestChecksResolver").as_stubbed_const }
+    let(:entry) do
+      Step::Kind::Entry.new(kind: "prepare", handler: "Prepare", label: "Prepare", style: "", agentic: false,
+        worker_checks: [ { "name" => "browser", "command" => %w[x] } ],
+        worker_checks_resolver: "TestChecksResolver")
+    end
+
+    before do
+      resolver
+      allow(Step::Kind).to receive(:fetch).and_call_original
+      allow(Step::Kind).to receive(:fetch).with("prepare").and_return(entry)
+    end
+
+    it "omits a declared check the resolver says the step does not need" do
+      allow(resolver).to receive(:call).and_return([])
+
+      expect(described_class.for(workflow: workflow, step: step("prepare"))).not_to include("browser")
+    end
+
+    it "keeps a declared check the resolver still needs" do
+      allow(resolver).to receive(:call).and_return([ "browser" ])
+
+      expect(described_class.for(workflow: workflow, step: step("prepare"))).to include("browser")
+    end
+
+    it "requires every declared check when the resolver raises" do
+      allow(resolver).to receive(:call).and_raise("boom")
+
+      expect(described_class.for(workflow: workflow, step: step("prepare"))).to include("browser")
+    end
+  end
+
   it "adds what the repository's prepare plan was recorded to need" do
     job.repository.update!(worker_environment_requirements: %w[bundler c_compiler mysql_client ruby])
 
