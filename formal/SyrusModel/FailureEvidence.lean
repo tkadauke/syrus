@@ -121,5 +121,25 @@ theorem known_names_accepted :
 
 theorem unknown_name_refused : Provenance.ofName "guessed" = none := by decide
 
+/-- A transition to failed. A site that knows why declares its carrier; the
+`fail` event fills in an `inferred` `application_error` for a site that did
+not (`Workflow::FailureCarrier#ensure_failure_problem`,
+`Step::FailureCarrier#ensure_failure_problem`). -/
+def failTransition (appError : Nat) (declared : Option Problem) : Problem :=
+  match declared with
+  | some p => p
+  | none => { code := appError, retryable := false, provenance := .inferred, evidence := [] }
+
+/-- Headline: every fail transition ends with a typed carrier. A declared one
+is kept untouched, and an undeclared one is marked `inferred`, so a backstop is
+never mistaken for a classification made where the failure happened. PREMISE:
+the Ruby `fail` events run that backstop before saving, and the architecture
+spec (`fail_sites_carry_a_problem_spec`) enumerates the call sites; the Lean
+model does not see the call sites themselves. -/
+theorem every_fail_transition_typed (appError : Nat) (declared : Option Problem) :
+    (∀ p, declared = some p → failTransition appError declared = p) ∧
+    (declared = none → (failTransition appError declared).provenance = .inferred) := by
+  cases declared <;> simp [failTransition]
+
 end FailureEvidence
 end SyrusModel

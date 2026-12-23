@@ -40,7 +40,7 @@ models:
   - path: app/models/workflow.rb
     owner: Workflow
     method: cancel_active_descendants!
-    sha: c6285c303cc74e5c
+    sha: d9f8af5c0f02ca6c
   - path: app/models/workflow.rb
     owner: Workflow
     method: cancel_stale_terminal_descendants!
