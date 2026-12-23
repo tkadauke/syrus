@@ -1,0 +1,196 @@
+require "json"
+require "shellwords"
+
+module Ios
+  # Expands `deploy: { type: ios_beta }` (alias `zealot_ios`) into the commands
+  # that build signed iOS and/or macOS archives and deliver them to a
+  # destination: an ad-hoc Zealot release or TestFlight. Expansion is pure data:
+  # the commit, branch, CI link and previous upload are only known when the
+  # deploy runs, so the commands read them from git and from
+  # `SYRUS_DEPLOY_*` environment variables, and every secret arrives as an
+  # environment variable or file path the credential store injects. Nothing
+  # secret appears in the commands, the plan or `.syrus.yml`.
+  class BetaDeployType
+    SETTINGS_PLUGIN = "ios".freeze
+    CAPABILITIES = { "os" => "macos" }.freeze
+    # A cold Release archive of a mid-sized app plus export and upload, per platform.
+    DEFAULT_TIMEOUT_MINUTES = 60
+    DERIVED_DATA = ".syrus/DerivedData".freeze
+    OUTPUT_DIR = "build/syrus".freeze
+    BASE_KEYS = %w[type mode run allow_unapproved min_interval_minutes project workspace scheme
+      bundle_id_suffix display_name_suffix destination platforms].freeze
+    BUNDLE_ID_SUFFIX_PATTERN = /\A[A-Za-z0-9.\-]*\z/
+    # Platform key => the `-destination` xcodebuild archives for.
+    PLATFORMS = { "ios" => "generic/platform=iOS", "macos" => "generic/platform=macOS" }.freeze
+    # Settings key => environment variable carrying the credential.
+    APPLE_CREDENTIAL_SETTINGS = {
+      "asc_api_key_credential" => [ "ASC_KEY_PATH", "file" ],
+      "asc_key_id_credential" => [ "ASC_KEY_ID", "env" ],
+      "asc_issuer_id_credential" => [ "ASC_ISSUER_ID", "env" ]
+    }.freeze
+
+    # Each destination is a class answering the same interface; adding one is
+    # a registry entry, not a branch.
+    def self.destinations
+      { "zealot" => BetaDestination::Zealot, "testflight" => BetaDestination::TestFlight }
+    end
+
+    def self.plan(config:, settings: ->(key) { Syrus::Host::PluginSettings.get(SETTINGS_PLUGIN, key) })
+      new(config: config, settings: settings).plan
+    end
+
+    attr_reader :config
+
+    def initialize(config:, settings:)
+      @config = config.to_h.deep_stringify_keys
+      @settings = settings
+    end
+
+    def plan
+      validate!
+      Syrus::Host::EcosystemDeployPlan.new(
+        commands: commands,
+        capabilities: CAPABILITIES,
+        timeout_minutes: DEFAULT_TIMEOUT_MINUTES,
+        credentials: credentials,
+        env: env,
+        outputs: destination.outputs,
+        label: destination.label
+      )
+    end
+
+    def platforms
+      raw = @config.fetch("platforms", %w[ios])
+      raw.is_a?(Array) ? raw.map { |p| p.to_s.strip } : [ raw.to_s.strip ]
+    end
+
+    def setting(key) = @settings.call(key).to_s.strip
+    def config_string(key) = @config[key].to_s.strip
+
+    def archive_path(platform) = "#{OUTPUT_DIR}/#{archive_name}-#{platform}.xcarchive"
+
+    def auth_flags
+      '-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" ' \
+        '-authenticationKeyIssuerID "$ASC_ISSUER_ID"'
+    end
+
+    # Release archive of one platform with automatic, cloud-managed signing.
+    def archive_command(platform)
+      build_settings = [ 'DEVELOPMENT_TEAM="$APPLE_TEAM_ID"', 'CURRENT_PROJECT_VERSION="$BUILD_NUMBER"',
+        "CODE_SIGN_STYLE=Automatic", *suffix_settings ]
+      <<~SH
+        xcodebuild archive #{build_target} -scheme #{scheme.shellescape} -configuration Release \\
+          -destination '#{PLATFORMS.fetch(platform)}' -derivedDataPath #{DERIVED_DATA} \\
+          -archivePath #{archive_path(platform)} \\
+          #{auth_flags} \\
+          #{build_settings.join(" \\\n  ")}
+      SH
+    end
+
+    private
+
+    def destination_key = @config.fetch("destination", "zealot").to_s.strip
+
+    def destination
+      @destination ||= (self.class.destinations[destination_key] ||
+        raise(ArgumentError, "destination must be one of #{self.class.destinations.keys.join(', ')}")).new(self)
+    end
+
+    def validate!
+      destination
+      unknown = @config.keys - BASE_KEYS - destination.allowed_keys
+      raise ArgumentError, "unknown key(s): #{unknown.sort.join(', ')}" if unknown.any?
+      validate_platforms!
+      raise ArgumentError, "scheme is required" if scheme.empty?
+      raise ArgumentError, "set exactly one of project or workspace" unless [ project, workspace ].count(&:present?) == 1
+      unless bundle_id_suffix.match?(BUNDLE_ID_SUFFIX_PATTERN)
+        raise ArgumentError, "bundle_id_suffix may only contain letters, digits, '.' and '-'"
+      end
+      raise ArgumentError, "display_name_suffix must be a single line" if display_name_suffix.match?(/[\r\n]/)
+      destination.validate!
+    end
+
+    def validate_platforms!
+      list = platforms
+      raise ArgumentError, "platforms must name at least one of #{PLATFORMS.keys.join(', ')}" if list.empty?
+      unsupported = list - PLATFORMS.keys
+      raise ArgumentError, "unsupported platform(s): #{unsupported.join(', ')} (use #{PLATFORMS.keys.join(', ')})" if unsupported.any?
+      raise ArgumentError, "platforms lists a platform twice" if list.uniq.size != list.size
+    end
+
+    def scheme = @config["scheme"].to_s.strip
+    def project = @config["project"].to_s.strip
+    def workspace = @config["workspace"].to_s.strip
+    def bundle_id_suffix = @config["bundle_id_suffix"].to_s.strip
+    # Not stripped: a leading space is the whole point of `" α"`.
+    def display_name_suffix = @config["display_name_suffix"].to_s
+    def xcodegen? = project.match?(/\.ya?ml\z/i)
+
+    def env
+      { "APPLE_TEAM_ID" => setting("apple_team_id") }.merge(destination.env)
+    end
+
+    def credentials
+      settings = destination.credential_settings.merge(APPLE_CREDENTIAL_SETTINGS)
+      settings.each_with_object({}) do |(key, (variable, delivery)), result|
+        handle = setting(key)
+        result[variable] = { "handle" => handle, "delivery" => delivery } unless handle.empty?
+      end
+    end
+
+    def commands
+      [ [ "preflight", preflight ], *xcodegen_command, [ "build number", build_number ], *destination.deliver_commands ].map do |name, run|
+        Syrus::Host::EcosystemDeployCommand.new(name: name, run: run)
+      end
+    end
+
+    def xcodegen_command
+      return [] unless xcodegen?
+
+      [ [ "xcodegen", <<~SH ] ]
+        xcodegen generate --spec #{project.shellescape} --project "$(dirname #{project.shellescape})"
+        XCODEPROJ_COUNT="$(find "$(dirname #{project.shellescape})" -maxdepth 1 -name '*.xcodeproj' | wc -l | tr -d ' ')"
+        [ "$XCODEPROJ_COUNT" = 1 ] || { echo "expected xcodegen to produce exactly one .xcodeproj, found $XCODEPROJ_COUNT" >&2; exit 1; }
+      SH
+    end
+
+    def preflight
+      checks = destination.required_variables.map do |name|
+        %(: "${#{name}:?#{name} is not set: #{destination.required_hint}}")
+      end
+      "#{checks.join("\n")}\nDEPLOY_DEADLINE=$(( $(date +%s) + #{DEFAULT_TIMEOUT_MINUTES * 60} ))\n" \
+        "mkdir -p #{OUTPUT_DIR} #{DERIVED_DATA}\n" \
+        "rm -rf #{OUTPUT_DIR}/export #{OUTPUT_DIR}/export-* #{OUTPUT_DIR}/*.xcarchive\n"
+    end
+
+    # Commit count of the landed sha: monotonic on the default branch, the same
+    # scheme as ios/scripts/version.sh. It needs full history. iOS and macOS
+    # are separate TestFlight platforms and share the number.
+    def build_number
+      <<~'SH'
+        if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --unshallow --quiet; fi
+        GIT_SHA="$(git rev-parse HEAD)"
+        BUILD_NUMBER="$(git rev-list --count "$GIT_SHA")"
+        echo "building $GIT_SHA as build $BUILD_NUMBER"
+      SH
+    end
+
+    def build_target
+      return "-workspace #{workspace.shellescape}" if workspace.present?
+
+      xcodegen? ? '-project "$(find "$(dirname ' + project.shellescape + ')" -maxdepth 1 -name \'*.xcodeproj\')"' : "-project #{project.shellescape}"
+    end
+
+    # The suffixes reach every target through `$(BUNDLE_ID_SUFFIX)` and
+    # `$(DISPLAY_NAME_SUFFIX)` in the app's own settings, so extensions and
+    # App Group / keychain-group entitlements follow the app's bundle ID.
+    def suffix_settings
+      settings = []
+      settings << "BUNDLE_ID_SUFFIX=#{bundle_id_suffix.shellescape}" unless bundle_id_suffix.empty?
+      settings << "DISPLAY_NAME_SUFFIX=#{display_name_suffix.shellescape}" unless display_name_suffix.strip.empty?
+      settings
+    end
+
+    def archive_name = scheme.gsub(/[^A-Za-z0-9._-]/, "_")
+  end
+end
