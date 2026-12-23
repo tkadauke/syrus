@@ -22,6 +22,7 @@ import { NoticeToast, type NoticeToastTone } from "../components/NoticeToast"
 import { StatusPill, TonePill } from "../components/StatusPill"
 import { StartBlockedReasonPill } from "../components/StartBlockedReasonPill"
 import { Markdown } from "../lib/Markdown"
+import { stripEpicMarker } from "./jobDetail/stripEpicMarker"
 import { translateBlockedReason } from "../lib/translateBlockedReason"
 import { workflowSlug } from "../lib/slugs"
 import { Button } from "../components/Button"
@@ -1136,7 +1137,7 @@ function SummaryTab({
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[62%_38%]">
         <div className="min-w-0 space-y-4">
-          <CollapsibleMarkdownSection emptyText={t("no_issue_body")} text={payload.job.issue_body} title={t("section_issue")} />
+          <CollapsibleMarkdownSection emptyText={t("no_issue_body")} text={stripEpicMarker(payload.job.issue_body)} title={t("section_issue")} />
           <CollapsibleMarkdownSection emptyText={t("no_summary")} text={payload.summary?.text ?? null} title={t("section_agent_summary")} />
 
           <TestPlanPanel testPlan={payload.test_plan} />
