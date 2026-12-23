@@ -210,6 +210,15 @@ root. Synced sets live under `$SYRUS_DATA_ROOT/plugin-sync`; activation changes
 the `current` symlink atomically, and the previous set remains available as
 `last-good`.
 
+With the Helm chart, set `plugins.sync.enabled=true` and
+`plugins.sync.manifestPublicKey` instead of the raw variables; the chart fails
+to render when enabled without a key, and `plugins.sync.strict=true` sets
+`SYRUS_PLUGIN_SYNC_STRICT=1`. The chart applies these to every Rails container,
+including the `db-prepare` init container, so plugin migrations run during
+setup. To pass plugin configuration such as a base URL or token, list Secret
+names in `plugins.envFromSecrets`; their keys become environment variables on
+every Rails container.
+
 Sync failures do not block boot by default. An unreachable store, invalid
 signature, malformed manifest, unsafe archive, or artifact size/digest mismatch
 prints one error and retains the active set. Set `SYRUS_PLUGIN_SYNC_STRICT=1`
