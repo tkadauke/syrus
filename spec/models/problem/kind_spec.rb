@@ -20,6 +20,13 @@ RSpec.describe Problem::Kind do
       classifier_source.scan(/result\(\s*"([a-z_]+)"/).flatten + classifier_constants +
         repair_executor_source.scan(/classification:\s*"([a-z_]+)"/).flatten +
         step_sources.flat_map { |path| File.read(path).scan(/(?:fail_with!\(|problem_code )[:\s]*:([a-z0-9_]+)/).flatten } +
+        # Codes a step reads off a structured fact and returns as its declared
+        # Problem (Steps::Base#agent_result_problem_code).
+        Rails.root.join("app/services/steps/base.rb").read[/def agent_result_problem_code.*?^    end$/m].to_s
+          .scan(/return "([a-z_]+)" if /).flatten +
+        # No longer raised anywhere, but Runs recorded before the raise site was
+        # removed still carry it, so the kind stays registered.
+        [ "pr_open_validated_head_lost" ] +
         Dir[Rails.root.join("app/services/failure_problems/**/*.rb")].flat_map { |path| File.read(path).scan(/declare\(:([a-z0-9_]+)/).flatten } +
         described_class.entries.select { |entry| entry.origin == :workflow }.map(&:code) +
         [ RunFailureClassifier::UNCLASSIFIED, ProviderUsageLimit::CLASSIFICATION, ProviderModelUnsupported::CLASSIFICATION,

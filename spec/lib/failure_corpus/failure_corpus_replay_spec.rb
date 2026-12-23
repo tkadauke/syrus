@@ -47,39 +47,39 @@ RSpec.describe FailureCorpus::Replay do
     end
 
     it "fails on an unacknowledged retryability flip" do
-      flipped = kase(id: "exited", error_message: "agent exited 1", recorded: "application_error", retryable: false)
+      flipped = kase(id: "exited", error_class: "ActiveRecord::ConnectionFailed", error_message: "Mysql2::Error::ConnectionError: Lost connection to server during query", recorded: "application_error", retryable: false)
 
       report = described_class.new(cases: [ flipped ]).call
 
       expect(report.ok?).to be(false)
-      expect(report.failures.map(&:transition)).to eq([ "application_error/final -> provider_transient/retryable" ])
+      expect(report.failures.map(&:transition)).to eq([ "application_error/final -> worker_died/retryable" ])
       expect(report.to_s).to include("!! exited")
     end
 
     it "accepts a flip the allowlist acknowledges with the same verdict" do
-      flipped = kase(id: "exited", error_message: "agent exited 1", recorded: "application_error", retryable: false)
-      allowlist = [ { "status" => "intentional", "reason" => "bare agent exits are transient", "to" => "provider_transient/retryable", "cases" => [ "exited" ] } ]
+      flipped = kase(id: "exited", error_class: "ActiveRecord::ConnectionFailed", error_message: "Mysql2::Error::ConnectionError: Lost connection to server during query", recorded: "application_error", retryable: false)
+      allowlist = [ { "status" => "intentional", "reason" => "a lost database connection is a lost worker", "to" => "worker_died/retryable", "cases" => [ "exited" ] } ]
 
       report = described_class.new(cases: [ flipped ], allowlist: allowlist).call
 
       expect(report.ok?).to be(true), report.to_s
-      expect(report.changes.first.acknowledged_by).to eq("bare agent exits are transient")
+      expect(report.changes.first.acknowledged_by).to eq("a lost database connection is a lost worker")
     end
 
     it "does not let an acknowledgement for a different verdict cover a flip" do
-      flipped = kase(id: "exited", error_message: "agent exited 1", recorded: "application_error", retryable: false)
-      allowlist = [ { "status" => "intentional", "reason" => "something else", "to" => "worker_died/retryable", "cases" => [ "exited" ] } ]
+      flipped = kase(id: "exited", error_class: "ActiveRecord::ConnectionFailed", error_message: "Mysql2::Error::ConnectionError: Lost connection to server during query", recorded: "application_error", retryable: false)
+      allowlist = [ { "status" => "intentional", "reason" => "something else", "to" => "timeout/retryable", "cases" => [ "exited" ] } ]
 
       report = described_class.new(cases: [ flipped ], allowlist: allowlist).call
 
       expect(report.failures.size).to eq(1)
-      expect(report.stale.map(&:problem)).to eq([ "now replays as provider_transient/retryable" ])
+      expect(report.stale.map(&:problem)).to eq([ "now replays as worker_died/retryable" ])
     end
 
     it "flags an acknowledgement whose case no longer changes" do
-      unchanged = kase(id: "same", error_message: "agent exited 1", recorded: "provider_transient", retryable: true)
+      unchanged = kase(id: "same", error_class: "ActiveRecord::ConnectionFailed", error_message: "Mysql2::Error::ConnectionError: Lost connection to server during query", recorded: "worker_died", retryable: true)
       allowlist = [
-        { "status" => "intentional", "reason" => "already matches", "to" => "provider_transient/retryable", "cases" => [ "same" ] },
+        { "status" => "intentional", "reason" => "already matches", "to" => "worker_died/retryable", "cases" => [ "same" ] },
         { "status" => "intentional", "reason" => "gone", "to" => "timeout/retryable", "cases" => [ "missing" ] }
       ]
 
@@ -93,7 +93,7 @@ RSpec.describe FailureCorpus::Replay do
     end
 
     it "reports a classification change that keeps retryability without failing" do
-      relabeled = kase(id: "relabel", error_message: "agent exited 1", recorded: "worker_died", retryable: true)
+      relabeled = kase(id: "relabel", error_class: "ActiveRecord::ConnectionFailed", error_message: "Mysql2::Error::ConnectionError: Lost connection to server during query", recorded: "provider_transient", retryable: true)
 
       report = described_class.new(cases: [ relabeled ]).call
 
@@ -133,8 +133,8 @@ RSpec.describe FailureCorpus::Replay do
     end
 
     it "keeps a suspected regression visible in the report while acknowledging it" do
-      flipped = kase(id: "exited", error_message: "agent exited 1", recorded: "application_error", retryable: false)
-      allowlist = [ { "status" => "suspected_regression", "reason" => "looks wrong", "to" => "provider_transient/retryable", "cases" => [ "exited" ] } ]
+      flipped = kase(id: "exited", error_class: "ActiveRecord::ConnectionFailed", error_message: "Mysql2::Error::ConnectionError: Lost connection to server during query", recorded: "application_error", retryable: false)
+      allowlist = [ { "status" => "suspected_regression", "reason" => "looks wrong", "to" => "worker_died/retryable", "cases" => [ "exited" ] } ]
 
       report = described_class.new(cases: [ flipped ], allowlist: allowlist).call
 
@@ -150,13 +150,12 @@ RSpec.describe FailureCorpus::Replay do
     end
 
     it "compares a repair-declared verdict with what re-classifying leaves behind" do
-      # A repair's verdict survives re-classification even when the Run's text
-      # matches a branch: a grader the repair killed mid-run still reads
-      # "grader rspec failed".
+      # A repair's verdict survives re-classification: it is compared with what
+      # the classifier would now say for the same recorded Run.
       kept = kase(id: "kept", error_class: "Steps::Base::StepFailed", error_message: "grader rspec failed (exit 1)",
                   recorded: "workspace_recovery_failed", retryable: true, step_kind: "grader")
       kept["recorded"].merge!("source" => "external", "confidence" => 1.0)
-      # The same text under a verdict the classifier wrote is re-derived.
+      # The same Run under a verdict the classifier wrote is re-derived.
       rederived = kase(id: "rederived", error_class: "Steps::Base::StepFailed", error_message: "grader rspec failed (exit 1)",
                        recorded: "timeout", retryable: true, step_kind: "grader")
       rederived["recorded"].merge!("source" => "classifier", "confidence" => 0.85)
@@ -164,7 +163,7 @@ RSpec.describe FailureCorpus::Replay do
       report = described_class.new(cases: [ kept, rederived ]).call
 
       expect(report.changes.map { |change| [ change.case_id, change.transition ] })
-        .to eq([ [ "rederived", "timeout/retryable -> grader_failure/final" ] ])
+        .to eq([ [ "rederived", "timeout/retryable -> application_error/final" ] ])
     end
 
     it "replays explicit rate-limit logs through the classifier's database read" do
