@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { PreviewBroker, type PreviewBrokerEffects, type PreviewBrokerState } from "./previewBroker"
 
+// Interactive previews are only mounted where the embedder can observe the
+// frame's own navigations (the Navigation API inside the frame, which shares
+// this browser). Without it a script could self-navigate to any sibling under
+// the preview base domain, which the wildcard frame-src cannot exclude, so the
+// trusted chrome falls back to static rather than trusting the frame.
+export function supportsBrokeredNavigation(win: { navigation?: unknown } = window): boolean {
+  return typeof win.navigation === "object" && win.navigation !== null
+}
+
 const IDLE: PreviewBrokerState = { prompt: null, queued: 0, notices: [] }
 
 export function browserPreviewEffects(reloadFrame: () => void): PreviewBrokerEffects {
