@@ -27,6 +27,16 @@ The chart owns **how Syrus runs**. An environment owns **where and how big**.
 | The slow-log rotation CronJob (it exists because the Admin UI reads `mysql.slow_log`) | Image repositories and `image.tag` |
 | `SYS_ADMIN` for agent sandboxing, `fsGroup`, `ndots:1` DNS | Timezone, S3 and sccache endpoints and buckets |
 
+**Worker AppArmor profile.** Workers run under the container runtime's default
+AppArmor profile. Grader overlay checkouts mount overlayfs inside a user
+namespace; if the profile refuses that `mount` (EACCES in the worker's overlay
+diagnostics, as opposed to EINVAL), set `workers.appArmorProfile` -- rendered
+as the worker containers' `securityContext.appArmorProfile`, so Kubernetes 1.30
+or newer -- to a profile that allows it, for example
+`{type: Localhost, localhostProfile: syrus-worker}`. The default is empty
+(unchanged); `{type: Unconfined}` works but drops confinement. It never grants
+real root.
+
 The chart also refuses some configurations. A compute pool whose
 `shutdownTimeoutSeconds` is not below its `terminationGracePeriodSeconds`
 fails to render, because Kubernetes would kill the graders the pod is still
