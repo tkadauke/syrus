@@ -318,6 +318,8 @@ Rails.application.routes.draw do
         get "preview_panels/:id/export", to: "preview_panels#export", constraints: { id: /\d+/ }
         get "preview_panels/:id/files/*path", to: "preview_panels#file", constraints: { id: /\d+/ }, format: false
         post "preview_panels/:id/token", to: "preview_panels#token", constraints: { id: /\d+/ }
+        get "repositories/:repository_id/preview_preference", to: "repository_preview_preferences#show", constraints: { repository_id: /\d+/ }
+        patch "repositories/:repository_id/preview_preference", to: "repository_preview_preferences#update", constraints: { repository_id: /\d+/ }
         # Capability broker for interactive previews. Called only by trusted
         # Syrus chrome with a signed preview token; see preview_panels.md.
         post "preview_capabilities/check", to: "preview_capabilities#check"
@@ -417,6 +419,7 @@ Rails.application.routes.draw do
         get "chats/:id/coding_commits", to: "chats#coding_commits", constraints: { id: /\d+/ }
         get "chats/:id/coding_file", to: "chats#coding_file", constraints: { id: /\d+/ }
         get "chats/:id/coding_file_preview", to: "chats#coding_file_preview", constraints: { id: /\d+/ }
+        post "chats/:id/coding_html_preview", to: "chats#coding_html_preview", constraints: { id: /\d+/ }
         get "chats/:id/coding_diff", to: "chats#coding_diff", constraints: { id: /\d+/ }
         get "chats/:id/source_file", to: "chats#source_file", constraints: { id: /\d+/ }
         get "chats/:id/source_file/raw", to: "chats#source_file_raw", constraints: { id: /\d+/ }

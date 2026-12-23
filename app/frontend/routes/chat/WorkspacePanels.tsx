@@ -53,6 +53,7 @@ import type { Subscription } from "@rails/actioncable"
 import { useT } from "../../hooks/useT"
 import { PreviewBlockedResourceNotice, PreviewCapabilityPrompt } from "./PreviewCapabilityPrompt"
 import { supportsBrokeredNavigation, usePreviewBroker } from "./usePreviewBroker"
+import { RepositoryHtmlPreview } from "./RepositoryHtmlPreview"
 import { ChatJobStatusPanel } from "../ChatJobStatusPanel"
 import { RuntimePanel } from "../RuntimePanel"
 import { errorMessage } from "../../lib/errorMessage"
@@ -1720,6 +1721,37 @@ function SplitterHandle({
   )
 }
 
+function FileViewModeToggle({
+  mode,
+  onChange,
+  rightLabelKey,
+  sticky = ""
+}: {
+  mode: "raw" | "rendered"
+  onChange: (mode: "raw" | "rendered") => void
+  rightLabelKey: "file_view_rendered" | "file_view_preview"
+  sticky?: string
+}) {
+  const { t } = useT("chat")
+  return (
+    <div className={`sticky top-0 z-10 flex ${sticky} justify-end border-b border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-900`}>
+      <div aria-label={t("file_view_mode")} className="flex max-w-full rounded border border-gray-300 dark:border-gray-700" role="group">
+        {(["raw", "rendered"] as const).map((option) => (
+          <button
+            aria-pressed={mode === option}
+            className={`min-w-0 px-3 py-1 text-xs first:rounded-l last:rounded-r focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${mode === option ? "bg-brand font-medium text-on-brand" : "text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-800"}`}
+            key={option}
+            onClick={() => onChange(option)}
+            type="button"
+          >
+            {t(option === "raw" ? "file_view_raw" : rightLabelKey)}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function CodingFilesPanel({
   contextFindOpenerRef,
   payload,
@@ -1771,6 +1803,7 @@ function CodingFilesPanel({
   const commitsPath = payload.paths.app_coding_commits_path
   const fileContentBasePath = payload.paths.app_coding_file_path
   const filePreviewBasePath = payload.paths.app_coding_file_preview_path
+  const htmlPreviewPath = payload.paths.app_coding_html_preview_path
   const diffPath = payload.paths.app_coding_diff_path
   const agentBusy = Boolean(payload.chat.agent_busy ?? (payload as ChatPayload & { agent_busy?: boolean }).agent_busy)
   const [relayBackoffUntil, setRelayBackoffUntil] = useState(0)
@@ -1879,6 +1912,12 @@ function CodingFilesPanel({
   const defaultFileViewMode = fileRenderKind === "image" || fileRenderKind === "pdf" ? "rendered" : "raw"
   const fileViewMode = fileViewSelection?.key === fileViewKey ? fileViewSelection.mode : defaultFileViewMode
   const setFileViewMode = (mode: "raw" | "rendered") => setFileViewSelection({ key: fileViewKey, mode })
+  // HTML is never rendered until the user chooses Preview, and a selected
+  // preview is only ever a frame on the isolated preview origin.
+  const htmlPreviewActive = fileRenderKind === "html" && fileViewMode === "rendered" && !!htmlPreviewPath
+  // Below lg there is no room for a tree beside the frame, so the tree steps
+  // aside while a preview is open; switching back to Raw brings it back.
+  const narrowHtmlPreview = htmlPreviewActive && !isDesktopSplit
   const fileText = fileContent.data?.content ?? ""
   const findMatches = useMemo(() => fileFindMatches(fileText, findQuery), [fileText, findQuery])
   const activeFindMatch = findMatches[activeFindIndex] ?? null
@@ -2044,7 +2083,7 @@ function CodingFilesPanel({
 
       {readOnly || view === "files" ? (
         <div className="flex min-h-0 flex-1">
-          {treeSplitter.collapsed ? null : (
+          {treeSplitter.collapsed || narrowHtmlPreview ? null : (
             <div className="shrink-0 overflow-y-auto py-1" style={{ width: `${treeSplitter.width}px` }}>
               {fileTree.isPending || fileTreeNotReady ? (
                 fileTreeNotReady ? (
@@ -2071,15 +2110,17 @@ function CodingFilesPanel({
               )}
             </div>
           )}
-          <SplitterHandle
-            label={t("files_tree_resize")}
-            maxWidth={CHAT_FILES_TREE_MAX_WIDTH}
-            valueNow={treeSplitter.collapsed ? 0 : Math.round(treeSplitter.width)}
-            onClick={treeSplitter.toggleCollapsed}
-            onKeyDown={treeSplitter.resizeWithKeyboard}
-            onMouseDown={treeSplitter.beginResize}
-          />
-          <div className="min-w-0 flex-1 overflow-y-auto" ref={sourceScrollRef}>
+          {narrowHtmlPreview ? null : (
+            <SplitterHandle
+              label={t("files_tree_resize")}
+              maxWidth={CHAT_FILES_TREE_MAX_WIDTH}
+              valueNow={treeSplitter.collapsed ? 0 : Math.round(treeSplitter.width)}
+              onClick={treeSplitter.toggleCollapsed}
+              onKeyDown={treeSplitter.resizeWithKeyboard}
+              onMouseDown={treeSplitter.beginResize}
+            />
+          )}
+          <div className={`min-w-0 flex-1 ${htmlPreviewActive ? "overflow-hidden" : "overflow-y-auto"}`} ref={sourceScrollRef}>
             {!selectedFile ? (
               <p className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">{t("file_content_empty")}</p>
             ) : fileContent.isPending || fileContentNotReady ? (
@@ -2092,25 +2133,35 @@ function CodingFilesPanel({
               <p className="px-4 py-3 text-xs text-red-600 dark:text-red-400">{t("file_content_error")}</p>
             ) : fileContent.data?.too_large ? (
               <p className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">{t("file_content_too_large")}</p>
+            ) : fileRenderKind === "html" ? (
+              <div className="flex h-full min-h-0 min-w-0 flex-col">
+                {htmlPreviewPath ? (
+                  <FileViewModeToggle mode={fileViewMode} onChange={setFileViewMode} rightLabelKey="file_view_preview" sticky="shrink-0" />
+                ) : null}
+                {htmlPreviewActive && selectedFile ? (
+                  <div className="min-h-0 flex-1" data-testid="coding-html-preview">
+                    <RepositoryHtmlPreview
+                      filePath={selectedFile}
+                      gitRef={selectedRef || null}
+                      key={fileViewKey}
+                      openPath={htmlPreviewPath!}
+                    />
+                  </div>
+                ) : (
+                  <div className="min-h-0 flex-1 overflow-y-auto">
+                    <SourceCodeTable
+                      content={fileContent.data?.content ?? ""}
+                      matches={findTableMatches}
+                      path={selectedFile}
+                      targetLine={null}
+                      testId="coding-source-viewer"
+                    />
+                  </div>
+                )}
+              </div>
             ) : fileRenderKind ? (
               <div className="min-w-0">
-                {fileRenderKind === "markdown" ? (
-                  <div className="sticky top-0 z-10 flex justify-end border-b border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-900">
-                    <div aria-label={t("file_view_mode")} className="flex max-w-full rounded border border-gray-300 dark:border-gray-700" role="group">
-                      {(["raw", "rendered"] as const).map((mode) => (
-                        <button
-                          aria-pressed={fileViewMode === mode}
-                          className={`min-w-0 px-3 py-1 text-xs first:rounded-l last:rounded-r focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${fileViewMode === mode ? "bg-brand font-medium text-on-brand" : "text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-800"}`}
-                          key={mode}
-                          onClick={() => setFileViewMode(mode)}
-                          type="button"
-                        >
-                          {t(mode === "raw" ? "file_view_raw" : "file_view_rendered")}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
+                {fileRenderKind === "markdown" ? <FileViewModeToggle mode={fileViewMode} onChange={setFileViewMode} rightLabelKey="file_view_rendered" /> : null}
                 {fileViewMode === "raw" && fileRenderKind === "markdown" ? (
                   <SourceCodeTable
                     content={fileContent.data?.content ?? ""}
@@ -2207,9 +2258,9 @@ function CodingFilesPanel({
   )
 }
 
-type FileRenderKind = "markdown" | "image" | "pdf"
+type FileRenderKind = "markdown" | "image" | "pdf" | "html"
 
-function BinaryFilePreview({ kind, path, src }: { kind: Exclude<FileRenderKind, "markdown">; path: string; src: string }) {
+function BinaryFilePreview({ kind, path, src }: { kind: Exclude<FileRenderKind, "markdown" | "html">; path: string; src: string }) {
   if (kind === "pdf") {
     return <iframe className="h-[70vh] min-h-80 w-full border-0" src={src} title={path} />
   }

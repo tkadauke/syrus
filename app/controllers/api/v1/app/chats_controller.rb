@@ -830,7 +830,7 @@ module Api
 
         def close_preview_panel
           chat_session = find_chat_session
-          panel = chat_session.preview_panels.find(params[:panel_id])
+          panel = chat_session.preview_panels.mockups.find(params[:panel_id])
           title = panel.title
           PreviewPanel::Service.new(panel).close!
 
@@ -843,7 +843,7 @@ module Api
 
         def export_preview_panel
           chat_session = find_chat_session
-          panel = chat_session.preview_panels.find(params[:panel_id])
+          panel = chat_session.preview_panels.mockups.find(params[:panel_id])
           version = params[:v].present? ? panel.preview_panel_versions.find_by(id: params[:v]) : panel.current_version
           return render_error("not_found", t("api.chats.errors.preview_version_not_found"), status: :not_found) unless version
 
@@ -857,7 +857,7 @@ module Api
 
         def preview_panel_file
           chat_session = find_chat_session
-          panel = chat_session.preview_panels.find(params[:panel_id])
+          panel = chat_session.preview_panels.mockups.find(params[:panel_id])
           version = params[:v].present? ? panel.preview_panel_versions.find_by(id: params[:v]) : panel.current_version
           return render_error("not_found", t("api.chats.errors.preview_version_not_found"), status: :not_found) unless version
 
@@ -880,7 +880,7 @@ module Api
 
         def update_preview_panel
           chat_session = find_chat_session
-          panel = chat_session.preview_panels.find(params[:panel_id])
+          panel = chat_session.preview_panels.mockups.find(params[:panel_id])
           visibility = (params.dig(:preview_panel, :visibility).presence || params[:visibility]).to_s
 
           unless PreviewPanel::VISIBILITIES.include?(visibility)
@@ -906,11 +906,16 @@ module Api
           chat_session = preview_panel_access_chat_session
           return if performed?
 
-          panel = chat_session.preview_panels.find(params[:panel_id])
+          panel = chat_session.preview_panels.mockups.find(params[:panel_id])
 
           version = params[:version_id].present? ? panel.preview_panel_versions.find_by(id: params[:version_id]) : panel.current_version
           if params[:version_id].present? && version.nil?
             render_error("not_found", t("api.chats.errors.preview_version_not_found"), status: :not_found)
+            return
+          end
+
+          if panel.explicit_mode_required? && !PreviewSession::Policy::MODES.include?(params[:mode].to_s)
+            render_error("preview_mode_required", t("api.chats.errors.preview_mode_required"), status: :unprocessable_content)
             return
           end
 
@@ -1588,6 +1593,61 @@ module Api
           send_data inspected.bytes, type: inspected.content_type, disposition: "inline" unless performed?
         rescue ArgumentError
           render_error("unsupported_media_type", t("api.chats.errors.coding_file_preview_unsupported"), status: :unsupported_media_type)
+        end
+
+        # Opens a checked-in HTML file from the Files workspace as a preview
+        # panel served by the shared preview engine. The mode is the user's own
+        # choice: an explicit per-preview override, else their stored default
+        # for this repository. A default of "ask" with no override is answered
+        # with 409 before anything is fetched, so the trusted chrome can prompt.
+        def coding_html_preview
+          chat_session = find_chat_session
+          unless chat_session.repository
+            render_error("not_found", t("api.chats.errors.repository_not_attached"), status: :not_found)
+            return
+          end
+
+          file_path = params[:path].to_s.strip
+          if file_path.blank?
+            render_error("validation_failed", t("api.chats.errors.path_required"), status: :unprocessable_content)
+            return
+          end
+
+          mode = RepositoryPreviewPreference.effective_mode(Current.user, chat_session.repository, override: params[:mode])
+          if mode.nil?
+            render_error("preview_mode_required", t("api.chats.errors.coding_html_preview_mode_required"), status: :conflict)
+            return
+          end
+
+          relay_params = { path: file_path }
+          relay_params[:ref] = params[:ref].to_s.strip if params[:ref].present?
+          relay_response = proxy_to_coding_relay_response(chat_session, "html-preview", params: relay_params)
+          if relay_response.nil?
+            render_coding_relay_unavailable!(chat_session)
+            return
+          end
+
+          status, payload = relay_response
+          return render_coding_relay_unavailable!(chat_session) if status >= 500
+          return render_error("payload_too_large", t("api.chats.errors.coding_html_preview_too_large"), status: :content_too_large) if status == 413
+          return render_error("forbidden", t("api.chats.errors.coding_html_preview_forbidden"), status: :forbidden) if status == 403
+          return render_error("unsupported_media_type", t("api.chats.errors.coding_html_preview_unsupported"), status: :unsupported_media_type) if status == 415
+          return render_error("not_found", t("api.chats.errors.coding_file_not_found"), status: :not_found) unless status == 200
+
+          result = ChatHtmlPreview.publish!(chat_session: chat_session, path: file_path, payload: payload)
+          render json: {
+            panel: PreviewPanel::Payload.new(result.panel, scheme: request.scheme).as_json.merge(execution_mode: mode),
+            execution_mode: mode,
+            mode_source: PreviewSession::Policy::MODES.include?(params[:mode].to_s) ? "override" : "default",
+            revision: result.revision,
+            version_id: result.version.id,
+            root: result.root,
+            entry: result.entry,
+            skipped: result.skipped,
+            truncated: result.truncated
+          }
+        rescue ChatHtmlPreview::Rejected
+          render_error("payload_too_large", t("api.chats.errors.coding_html_preview_too_large"), status: :content_too_large)
         end
 
         def coding_diff

@@ -129,6 +129,7 @@ class ChatWorkspaceRelay
       when "/workspace/file"  then handle_file(client, headers, params)
       when "/workspace/diff"  then handle_diff(client, headers, params)
       when "/workspace/file-preview" then handle_file_preview(client, headers, params)
+      when "/workspace/html-preview" then handle_html_preview(client, headers, params)
       else send_response(client, 404)
       end
     rescue StandardError => e
@@ -206,6 +207,37 @@ class ChatWorkspaceRelay
       send_response(client, 200, { content_base64: Base64.strict_encode64(result.bytes) })
     rescue StandardError => e
       Rails.logger.error("ChatWorkspaceRelay /workspace/file-preview: #{e.class}: #{e.message}")
+      send_response(client, 500)
+    end
+
+    def handle_html_preview(client, headers, params)
+      session, error_status = authenticate(headers, params)
+      return send_response(client, error_status) unless session
+
+      repo = relay_repository(session, params)
+      return send_response(client, 422) unless repo
+
+      path_param = params["path"].to_s.strip
+      return send_response(client, 422) if path_param.blank?
+
+      result = ChatWorkspace.html_preview_bundle(session, repo, path_param, ref: params["ref"].presence)
+      case result.status
+      when :ok
+        send_response(client, 200, {
+          root: result.root,
+          entry: result.entry,
+          revision: result.revision,
+          truncated: result.truncated,
+          skipped: result.skipped,
+          files: result.files.transform_values { |bytes| Base64.strict_encode64(bytes) }
+        })
+      when :forbidden then send_response(client, 403)
+      when :too_large then send_response(client, 413)
+      when :unsupported then send_response(client, 415)
+      else send_response(client, 404)
+      end
+    rescue StandardError => e
+      Rails.logger.error("ChatWorkspaceRelay /workspace/html-preview: #{e.class}: #{e.message}")
       send_response(client, 500)
     end
 

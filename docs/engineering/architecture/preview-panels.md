@@ -77,6 +77,25 @@ panel, not same-origin-with-sandbox) is required because a sandboxed
 iframe's restrictions only protect framed content, not a browser tab
 navigated directly to a copied preview URL.
 
+## Repository HTML previews
+
+Checked-in HTML opened from the Files workspace reuses the same engine rather
+than a second serving path. `ChatHtmlPreview.publish!` stores the relay's jailed
+bundle (see [coding workspace relay](coding_workspace_relay.md#html-previews))
+as a `PreviewPanelVersion` on a `PreviewPanel` with `source_kind:
+"repository_file"` (one panel per chat + file path, `source_revision` on each
+version, newest three kept). That makes the existing origin isolation, token
+binding, execution policies, grant authority and broker apply unchanged, and
+"replace the session when the ref moves" is just a new version and a new token.
+
+Differences from mockup panels: they are excluded from the chat's mockup tab
+list (`PreviewPanel.mockups`), can never be made public (model validation plus
+controller guard), are not reachable through the chat's mockup endpoints, and
+`explicit_mode_required?` makes the token endpoints refuse a request without
+`mode` instead of defaulting to interactive. The mode itself comes from
+`RepositoryPreviewPreference` (per user and repository, written only through
+`/api/v1/app/repositories/:id/preview_preference` for the signed-in user).
+
 ## Preview sessions and execution policy
 
 `PreviewSession` (`app/services/preview_session.rb`) is the shared,
