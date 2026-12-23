@@ -133,6 +133,16 @@ RSpec.describe FailureProblems::Prepare do
     expect(problem.evidence).to include(failure_kind: "missing_executable", missing_kind: "executable", missing_name: "pnpm")
   end
 
+  it "names a missing tool from the probe, structured, even when the output names a different one" do
+    allow(ToolProbe).to receive(:first_missing).with("xcodegen generate && bundle install").and_return("xcodegen")
+
+    problem = described_class.for(failure("sh: 1: oddly worded failure", exit_status: 127).merge("command" => "xcodegen generate && bundle install"))
+
+    expect(problem.code).to eq("worker_environment_missing")
+    expect(problem.provenance).to eq("structured")
+    expect(problem.evidence).to include(missing_kind: "executable", missing_name: "xcodegen")
+  end
+
   it "declares a bare exit 127 the missing program the prepare line starts with" do
     problem = described_class.for(failure("", exit_status: 127).merge("command" => "gh auth setup-git"))
 
