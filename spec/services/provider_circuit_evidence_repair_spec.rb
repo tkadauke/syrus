@@ -205,6 +205,19 @@ RSpec.describe ProviderCircuitEvidenceRepair, "reclassify_as" do
     expect(record).to be_written_by_repair
   end
 
+  it "leaves the circuit evidence unmarked when the reclassify code is invalid" do
+    job = Factories.job(repository: Factories.repository(user: admin))
+    run = Run.create!(job: job, user: admin, step: job.latest_workflow.first_step, trigger_kind: "initial", state: "failed", agent_provider: "claude", finished_at: 1.minute.ago)
+    record = run.create_run_failure_classification!(classification: "provider_usage_limit", confidence: 0.9, retryable: false, reason: "x", classified_at: Time.current)
+
+    expect do
+      described_class.call(evidence_type: "run_failure_classification", evidence_id: record.id, repair_status: "false_positive",
+                           reason: "false usage limit", user: admin, reclassify_as: "not_a_code")
+    end.to raise_error(ArgumentError, /not a known failure code/)
+
+    expect(record.reload).to have_attributes(classification: "provider_usage_limit", repair_status: nil)
+  end
+
   it "refuses reclassify_as on provider availability evidence" do
     evidence = ProviderAvailabilityEvidence.create!(user: admin, provider: "claude", status: "exhausted", source: "chat_turn_failure", observed_at: 1.minute.ago)
 

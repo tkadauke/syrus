@@ -75,6 +75,27 @@ RSpec.describe FailureReclassification do
     expect(job.reload.landing_failure_code).to eq(LandingFailureCode::TRANSIENT_BLOCKER)
   end
 
+  it "does not release the landing pause when the new code still pauses landing" do
+    job.user.update!(landing_paused: true)
+    defer_with(LandingFailureCode::INFRASTRUCTURE_BLOCKER)
+
+    reclassify("disk_full")
+
+    expect(job.user.reload).to be_landing_paused
+  end
+
+  it "re-reads the landing guards under the Job lock, so a landing started meanwhile is untouched" do
+    defer_with(LandingFailureCode::TRANSIENT_BLOCKER)
+    stale = Job.find(job.id)
+    allow(run).to receive(:job).and_return(stale)
+    # Another writer restarts landing after this repair loaded the Job.
+    Job.find(job.id).tap { |fresh| fresh.start_landing!; fresh.save! }
+
+    described_class.call(classification: classification, code: "branch_diverged", reason: "wrong", user: user)
+
+    expect(job.reload.landing_failure_code).to eq(LandingFailureCode::TRANSIENT_BLOCKER)
+  end
+
   it "refuses an unknown code" do
     expect { reclassify("not_a_code") }.to raise_error(described_class::Invalid, /not a known failure code/)
     expect(classification.reload.classification).to eq("provider_usage_limit")

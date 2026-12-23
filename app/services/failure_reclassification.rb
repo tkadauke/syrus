@@ -64,23 +64,33 @@ class FailureReclassification
 
   # The landing outcome is a function of the Problem (LandingFailureCode.from_problem),
   # so a verdict that changed means the stored code, and a pause or deferral the
-  # old code caused, may no longer hold.
+  # old code caused, may no longer hold. The guards are read with the owner and
+  # the Job row-locked (User before Job, the lock order), so a landing attempt
+  # that starts or fails concurrently is never overwritten from a stale read
+  # and a pause it just set is never released
+  # (formal/SyrusModel/LandingReclassification.lean).
   def reevaluate_landing!
     job = run.job
     workflow = run.workflow
     return unless job && workflow&.trigger_kind == "auto_merge"
-    return if job.landing_failure_code.blank? || job.landing?
 
-    old_code = LandingFailureCode.resolve(job.landing_failure_code)
     new_code = LandingFailureCode.from_problem(problem)
-    return if new_code.nil? || new_code.code == job.landing_failure_code
+    return if new_code.nil?
 
-    job.update!(landing_failure_code: new_code.code)
-    release_landing_pause!(job) if old_code&.pause_landing? && !new_code.pause_landing?
+    owner = job.user
+    return rewrite_landing_code!(job, new_code, owner: nil) unless owner
+
+    owner.with_lock { rewrite_landing_code!(job, new_code, owner: owner) }
   end
 
-  def release_landing_pause!(job)
-    owner = job.user
-    owner.update!(landing_paused: false) if owner&.landing_paused?
+  def rewrite_landing_code!(job, new_code, owner:)
+    job.with_lock do
+      next if job.landing_failure_code.blank? || job.landing?
+      next if new_code.code == job.landing_failure_code
+
+      old_code = LandingFailureCode.resolve(job.landing_failure_code)
+      job.update!(landing_failure_code: new_code.code)
+      owner.update!(landing_paused: false) if owner&.landing_paused? && old_code&.pause_landing? && !new_code.pause_landing?
+    end
   end
 end
