@@ -91,6 +91,9 @@ module RuntimeRelay
       else
         error = call.error || {}
         raise Disconnected, error["message"] if error["code"] == Disconnected::CODE
+        # The daemon and the caller enforce the same deadline; whichever notices
+        # first must surface the same error class.
+        raise DeadlineExceeded, error["message"] || "runtime relay call exceeded its deadline" if error["code"] == "deadline_exceeded"
 
         raise RemoteError.new(error["message"] || "relay call failed", code: error["code"] || "remote_error", retryable: !!error["retryable"])
       end
