@@ -63,6 +63,50 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     end
   end
 
+  describe "worker placement through the runtime relay" do
+    let(:requirement) { { "os" => "macos", "runtime" => "ios_simulator" } }
+
+    before do
+      reqs = requirement
+      allow(stub_runtime_provider_class).to receive(:worker_requirements).and_return(reqs)
+    end
+
+    def connect_worker(key, capabilities)
+      link = RuntimeRelay::Hub::Link.new(authorized_key: key, transmit: ->(_json) { }, closer: ->(_reason) { })
+      link.receive(RuntimeRelay::Protocol.encode(:ctl, :hello, worker_key: key, capabilities: capabilities))
+      link
+    end
+
+    it "starts on a connected worker satisfying the requirement and records it as the owner" do
+      connect_worker("linux-1", { "os" => [ "linux" ] })
+      connect_worker("mac-1", { "os" => [ "macos" ], "runtime" => [ "ios_simulator" ] })
+      received = nil
+      allow_any_instance_of(stub_runtime_provider_class).to receive(:start_session) do |_provider, _workspace, config|
+        received = config[:relay_worker_key]
+        {}
+      end
+
+      with_workspace do
+        body = payload(call(provider: "stub"))
+
+        expect(body).to include(state: "running")
+        expect(received).to eq("mac-1")
+        expect(RuntimeSession.find(body[:id]).relay_worker_key).to eq("mac-1")
+      end
+    end
+
+    it "fails clearly when no connected worker satisfies the requirement" do
+      connect_worker("linux-1", { "os" => [ "linux" ] })
+
+      with_workspace do
+        response = call(provider: "stub")
+
+        expect(response).to be_error
+        expect(response.content.first[:text]).to include("no connected runtime relay worker satisfies")
+      end
+    end
+  end
+
   it "auto-detects a provider when none is given" do
     with_workspace do
       body = payload(call)
