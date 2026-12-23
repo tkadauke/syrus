@@ -487,7 +487,7 @@ the provider invalidated the stored token, the credential state explicitly
 requires an operator to paste a replacement kubeconfig. These states never
 expose secret material.
 | Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Team Directory, Theming Tools, Whiteboard |
-| Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Syrus Dev, Whisper speech-to-text |
+| Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Monitors, Syrus Dev, Whisper speech-to-text |
 
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`
@@ -919,3 +919,28 @@ Ordinary failures retry five times with polynomial backoff. After the final
 attempt, Syrus discards the job and records the error in plugin health. Queue
 depth, failed executions, and discarded-job counts are visible on the admin
 Queue and Plugins pages.
+
+## Monitors
+
+The experimental Monitors plugin checks deployed apps with deterministic
+steps and typed assertions, and starts an agent only when a confirmed failure
+needs investigating. It is disabled by default and depends on Credential Store.
+
+This first part provides the records and the rule service. A **target** names a
+base URL, the hosts steps may reach, credential references that point at
+Credential Store credentials by name, and an optional revision source. A
+**monitor** has a schedule of 1 to 60 minutes, an optional run after each
+deploy, an alert policy (investigate automatically or alert only) and a
+`product_regression` handling (offer a fix Job, or file it automatically).
+Every saved definition is an immutable, numbered version that holds ordered
+steps with their assertions, extracts and enabled state, teardown steps and
+references to shared script modules. Comparisons are equals, not equals,
+exists, missing, contains, and length and numeric comparisons; there is no
+regular-expression operator.
+
+All changes go through one rule service, so the UI and agents are held to the
+same checks. A change that loosens a check (removes an assertion or a step,
+widens a deadline or a latency budget, relaxes a comparison, or disables a step
+without an expiry) is saved as a pending version and only becomes current when
+an operator approves it. A disable with an expiry turns itself back on once it
+has passed. Refusals carry a typed reason code and a translated message.
