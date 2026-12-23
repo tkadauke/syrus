@@ -22,6 +22,9 @@ RSpec.describe Problem::Kind do
         step_sources.flat_map { |path| File.read(path).scan(/(?:fail_with!\(|problem_code )[:\s]*:([a-z0-9_]+)/).flatten } +
         # Codes declared at the agent-result boundary rather than by a Step raise.
         step_sources.flat_map { |path| File.read(path).scan(/return "([a-z_]+)" if (?:McpInvocationContext|generic)/).flatten } +
+        # Returned as literals by Steps::Base#agent_result_problem_code, and a
+        # code no longer emitted that persisted classifications still carry.
+        %w[stdin_race_failed run_invocation_ended pr_open_validated_head_lost] +
         Dir[Rails.root.join("app/services/failure_problems/**/*.rb")].flat_map { |path| File.read(path).scan(/declare\(:([a-z0-9_]+)/).flatten } +
         described_class.entries.select { |entry| entry.origin == :workflow }.map(&:code) +
         # Agent outcomes each map to the problem code the step reports.
