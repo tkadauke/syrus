@@ -51,6 +51,30 @@ RSpec.describe MaybeDeployJob do
     expect { described_class.perform_now(repository.id) }.not_to change(Job, :count)
   end
 
+  describe "repository-level and push-triggered requests" do
+    it "deploys a pinned sha without mode: continuous when explicit" do
+      stub_syrus_yml("deploy:\n  run: bin/deploy\n")
+
+      expect { described_class.perform_now(repository.id, sha: "pinned1", explicit: true) }.to change(Job, :count).by(1)
+      expect(Job.last.workflows.last.artifact("deploy_sha")).to eq("pinned1")
+    end
+
+    it "still ignores a non-explicit request for a manual-mode repository" do
+      stub_syrus_yml("deploy:\n  run: bin/deploy\n")
+
+      expect { described_class.perform_now(repository.id, sha: "pinned1") }.not_to change(Job, :count)
+    end
+
+    it "produces exactly one deploy when a landing and a push both request the same head" do
+      configure_continuous_deploy!
+
+      expect {
+        described_class.perform_now(repository.id)
+        described_class.perform_now(repository.id)
+      }.to change(Job, :count).by(1)
+    end
+  end
+
   describe "when eligible" do
     it "creates a deploy anchor Job targeting the current default-branch HEAD" do
       configure_continuous_deploy!
@@ -197,6 +221,14 @@ RSpec.describe MaybeDeployJob do
       workflow.update!(state: "succeeded", finished_at: finished_at)
       job.update_columns(state: "closed", finished_at: finished_at)
       workflow
+    end
+
+    it "keeps the pinned sha when rescheduling a throttled explicit request" do
+      configure_continuous_deploy!(min_interval_minutes: 15)
+      create_finished_deploy_workflow!(finished_at: 5.minutes.ago)
+
+      expect { described_class.perform_now(repository.id, sha: "pinned1", explicit: true) }
+        .to have_enqueued_job(described_class).with(repository.id, sha: "pinned1", explicit: true)
     end
 
     it "reschedules instead of dropping the trigger when still inside the throttle window" do

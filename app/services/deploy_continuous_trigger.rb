@@ -11,7 +11,17 @@
 # MaybeDeployJob; this class only decides whether to enqueue one at all.
 class DeployContinuousTrigger
   def self.after_landing!(repository)
-    enqueue_if_continuous!(repository)
+    enqueue_if_continuous!(repository, trigger: "syrus_landing")
+  end
+
+  # The default branch advanced by a commit Syrus did not necessarily land
+  # (GitHub `push` webhook or the polling fallback). Only repositories that
+  # opted in with `deploy.trigger: [..., push]` deploy on a push; a Syrus
+  # landing that also shows up as a push is de-duplicated by MaybeDeployJob
+  # (one active deploy per repository, and a sha that was already deployed
+  # is never redeployed).
+  def self.after_push!(repository)
+    enqueue_if_continuous!(repository, trigger: "push")
   end
 
   # A landing trigger can be consumed while its predecessor is still
@@ -21,12 +31,14 @@ class DeployContinuousTrigger
     enqueue_if_continuous!(repository)
   end
 
-  private_class_method def self.enqueue_if_continuous!(repository)
+  private_class_method def self.enqueue_if_continuous!(repository, trigger: nil)
     return unless repository
 
     deploy_config = App::DeployAvailability.deploy_config(repository)
     return unless deploy_config&.mode == "continuous"
+    return if trigger && !deploy_config.trigger?(trigger)
 
     MaybeDeployJob.perform_later(repository.id)
+    true
   end
 end

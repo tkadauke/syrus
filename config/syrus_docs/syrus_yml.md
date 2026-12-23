@@ -1412,6 +1412,7 @@ Omitting `deploy` entirely disables the feature for the repository — the same 
 | `mode` | no | `manual` | `manual` or `continuous` |
 | `allow_unapproved` | no | `false` | Allow deploying a Job that hasn't been approved |
 | `min_interval_minutes` | no | — | Positive integer; throttles auto-triggered deploys in `continuous` mode only |
+| `trigger` | no | `[syrus_landing]` | `syrus_landing`, `push`, or both: what starts a `continuous` deploy. `push` also deploys default-branch pushes made outside Syrus; see [`deploy.md`](deploy.md) |
 | `timeout_minutes` | no | `15` | Positive integer; the deploy command is killed (recorded as `timed_out`) after this many minutes |
 | `capabilities` | no | — | `os` only, same shape as `project.capabilities` (e.g. `capabilities: { os: macos }`). Places the deploy Workflow on a matching worker, overriding the Job's own placement for that Workflow only; implementation and graders keep the Job's placement. Omit to keep the Job's placement. |
 | `credentials` | no | `[]` | Credential-store handles leased for the deploy command (`env:` / `file_env:` targets); see [`deploy.md`](deploy.md#deploy-credentials) |

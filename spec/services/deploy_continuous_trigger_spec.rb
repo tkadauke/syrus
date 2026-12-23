@@ -14,6 +14,28 @@ RSpec.describe DeployContinuousTrigger do
     stub_repository_content(repo, files: content ? { SyrusYml::CONFIG_FILE => content } : {})
   end
 
+  describe "deploy.trigger" do
+    it "defaults to syrus_landing: a push does not enqueue, a landing does" do
+      stub_syrus_yml("deploy:\n  run: bin/deploy\n  mode: continuous\n")
+
+      expect { described_class.after_push!(repo) }.not_to have_enqueued_job(MaybeDeployJob)
+      expect { described_class.after_landing!(repo) }.to have_enqueued_job(MaybeDeployJob).with(repo.id)
+    end
+
+    it "enqueues for a push when push is opted in" do
+      stub_syrus_yml("deploy:\n  run: bin/deploy\n  mode: continuous\n  trigger: [syrus_landing, push]\n")
+
+      expect { described_class.after_push!(repo) }.to have_enqueued_job(MaybeDeployJob).with(repo.id)
+      expect { described_class.after_landing!(repo) }.to have_enqueued_job(MaybeDeployJob).with(repo.id)
+    end
+
+    it "does not enqueue a landing deploy when only push is enabled" do
+      stub_syrus_yml("deploy:\n  run: bin/deploy\n  mode: continuous\n  trigger: push\n")
+
+      expect { described_class.after_landing!(repo) }.not_to have_enqueued_job(MaybeDeployJob)
+    end
+  end
+
   describe ".after_landing!" do
     it "enqueues MaybeDeployJob when deploy.mode is continuous" do
       stub_syrus_yml("deploy:\n  run: bin/deploy\n  mode: continuous\n")

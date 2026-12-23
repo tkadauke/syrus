@@ -346,3 +346,13 @@ func diffReviewCommentPath(jobID string, commentID int64, versionID int64, actio
 	}
 	return path
 }
+
+// RequestRepositoryDeploy asks Syrus to deploy a repository without a Job.
+// An empty sha deploys the default branch head.
+func (c *Client) RequestRepositoryDeploy(ctx context.Context, repositoryID int64, sha string) error {
+	payload := map[string]string{}
+	if sha != "" {
+		payload["sha"] = sha
+	}
+	return c.do(ctx, http.MethodPost, "/api/v1/app/repositories/"+url.PathEscape(formatID(repositoryID))+"/deploy", payload, nil)
+}
