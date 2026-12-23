@@ -212,6 +212,24 @@
     }
   }, true)
 
+  // Self-navigation (location.href/assign/replace, meta refresh, form-less
+  // redirects). The Navigation API reports every non-traverse navigation of
+  // this frame before it happens, so an external destination becomes a
+  // "navigate" request instead of a direct browser load. Chrome's embedder
+  // frame-src allowlist is the enforcement below this shim; where the API is
+  // missing the page is still confined by that allowlist.
+  if (window.navigation && typeof window.navigation.addEventListener === "function") {
+    window.navigation.addEventListener("navigate", function (event) {
+      if (event.navigationType === "traverse" || !event.cancelable) return
+      var destination = event.destination && event.destination.url ? absolute(event.destination.url) : null
+      var here = absolute(location.href)
+      if (!destination || !here) return
+      if (!external(destination) || destination.origin === here.origin) return
+      event.preventDefault()
+      navigate(destination.href).catch(function () {})
+    })
+  }
+
   var createObjectURL = URL.createObjectURL.bind(URL)
   URL.createObjectURL = function (object) {
     var url = createObjectURL(object)
