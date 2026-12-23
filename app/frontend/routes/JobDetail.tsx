@@ -3091,7 +3091,8 @@ function AttachmentsTab({
 }
 
 // Epic option labels read "EPIC-<n> — <title>". An exact slug query (case-insensitive)
-// must outrank substring matches such as "EPIC-10" for the query "EPIC-1".
+// must outrank longer slugs that merely contain it as a prefix (a query ending in 1
+// also matches slugs ending in 10, 11, ...).
 export function rankExactEpicSlugFirst<T extends { label: string }>(options: T[], query: string): T[] {
   const needle = query.trim().toLowerCase()
   const isExact = (option: T) => option.label.split(" — ")[0].trim().toLowerCase() === needle
