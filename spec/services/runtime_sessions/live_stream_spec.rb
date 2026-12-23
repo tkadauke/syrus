@@ -42,6 +42,28 @@ RSpec.describe RuntimeSessions::LiveStream do
       expect(described_class.url_for(session)).to be_nil
     end
 
+    it "resolves many sessions' stream_url with one daemon query" do
+      RuntimeRelayDaemon.create!(worker_key: "worker-1", connection_id: "c", last_seen_at: Time.current, connected_at: Time.current)
+      sessions = [ session ] + Array.new(2) do |i|
+        RuntimeSession.create!(
+          repository: repository, chat_session: chat_session, workspace_ref: "b#{i}", provider_key: "stub",
+          display_name: "Stub", state: "running", capabilities: { "stream" => "mjpeg" },
+          metadata: { "relay_worker_key" => "worker-1" }
+        )
+      end
+
+      connected = described_class.connected_workers_for(sessions)
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("runtime_relay_daemons") }
+      urls = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        sessions.map { |s| RuntimeSessionPresenter.session_payload(s, reconcile_liveness: false, connected_workers: connected)[:stream_url] }
+      end
+
+      expect(connected).to eq("worker-1" => true)
+      expect(urls).to all(be_present)
+      expect(queries).to be_empty
+    end
+
     it "keeps a provider-set stream_url when there is no live source" do
       session.update!(stream_url: "https://example.test/live", metadata: {})
 
@@ -146,6 +168,15 @@ RSpec.describe RuntimeSessions::LiveStream do
 
       expect(registry.viewer_count).to eq(0)
       expect(source.subscriptions.first.closed).to be(true)
+    end
+
+    it "checks the session state inside a scoped connection checkout" do
+      viewer = registry.attach(session.id, source)
+      body = RuntimeSessions::LiveStream::Body.new(runtime_session_id: session.id, viewer: viewer, codec: codec, first_frame: nil)
+      expect(ActiveRecord::Base.connection_pool).to receive(:with_connection).at_least(:once).and_call_original
+
+      expect(body.send(:session_active?)).to be(true)
+      viewer.close
     end
 
     it "ends when the source goes idle" do
