@@ -7,7 +7,14 @@ import { PreviewBroker, type PreviewBrokerEffects, type PreviewBrokerState } fro
 // the preview base domain, which the wildcard frame-src cannot exclude, so the
 // trusted chrome falls back to static rather than trusting the frame.
 export function supportsBrokeredNavigation(win: { navigation?: unknown } = window): boolean {
-  return typeof win.navigation === "object" && win.navigation !== null
+  const nav = win.navigation as { addEventListener?: unknown; removeEventListener?: unknown } | null | undefined
+  // Must match what the frame bootstrap needs: a callable addEventListener.
+  return (
+    typeof nav === "object" &&
+    nav !== null &&
+    typeof nav.addEventListener === "function" &&
+    typeof nav.removeEventListener === "function"
+  )
 }
 
 const IDLE: PreviewBrokerState = { prompt: null, queued: 0, notices: [] }
