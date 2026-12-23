@@ -74,7 +74,6 @@ RSpec.describe "text-matched outcomes" do
     "app/services/process_runner.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/process_runner/stall_diagnostic.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/provider_auth_failure.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/provider_circuit_breaker.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/provider_content_refusal.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/provider_model_unsupported.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/provider_quota_reset.rb" => { count: 2, reason: TEXT_OUTCOME },
