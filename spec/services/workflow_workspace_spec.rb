@@ -2001,6 +2001,42 @@ RSpec.describe WorkflowWorkspace, :ci_only do
       expect(workflow.reload.cleaned_up_at).to be_nil
     end
 
+    describe "an undurable stack_agent_rebase head" do
+      def stack_rebase_workspace
+        ws = described_class.new(workflow)
+        ws.setup
+        step = workflow.steps.create!(kind: "stack_agent_rebase", position: 0, state: "succeeded")
+        step.runs.create!(job: job, user: user, trigger_kind: "stack_rebase", state: "succeeded",
+                          head_sha: sh("git -C #{ws.path} rev-parse HEAD").strip)
+        ws
+      end
+
+      it "is cleaned up once the Job is closed" do
+        ws = stack_rebase_workspace
+        job.update_columns(state: "closed")
+
+        expect(described_class.cleanup_for(workflow.reload)).not_to eq(false)
+        expect(ws.path).not_to exist
+        expect(workflow.reload.cleaned_up_at).to be_present
+      end
+
+      it "is still deferred while the Job is open" do
+        ws = stack_rebase_workspace
+
+        expect(described_class.cleanup_for(workflow)).to eq(false)
+        expect(ws.path).to exist
+        expect(workflow.reload.cleaned_up_at).to be_nil
+      end
+
+      it "is removed by a forced local cleanup of an already cleaned-up workflow" do
+        ws = stack_rebase_workspace
+        workflow.update_columns(cleaned_up_at: 1.hour.ago)
+
+        expect(described_class.cleanup_for(workflow.reload, force_local: true)).not_to eq(false)
+        expect(ws.path).not_to exist
+      end
+    end
+
     it "does NOT tear the workspace down on Workflow.fail! (deferred for Retry-from-failed-step)" do
       ws = described_class.new(workflow)
       ws.setup

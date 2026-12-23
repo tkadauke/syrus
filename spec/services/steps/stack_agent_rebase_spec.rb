@@ -250,4 +250,20 @@ RSpec.describe Steps::StackAgentRebase do
       "branch", "-f", "--", job.branch_name, "refs/remotes/origin/#{job.branch_name}", chdir: "/tmp/workspace"
     ).once
   end
+
+  it "publishes a durable checkpoint for the head it records" do
+    entry = { "branch_name" => job.branch_name, "base_branch" => "main" }
+    workflow.set_artifact!(StackRebasePlan::AGENT_PENDING_ARTIFACT, [ entry ])
+    handler = described_class.new(run)
+    allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: nil))
+    allow(handler).to receive(:fetch_pending_branches)
+    allow(handler).to receive(:run_agent)
+    allow(handler).to receive(:verify_rebases_complete!)
+    allow(handler).to receive(:rev_parse).and_return("pre111", "post222")
+    expect(RunCheckpointPublisher).to receive(:publish!) do |run:, **|
+      expect(run.head_sha).to eq("post222")
+    end
+
+    handler.call
+  end
 end
