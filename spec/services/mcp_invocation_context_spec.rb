@@ -329,6 +329,7 @@ RSpec.describe McpInvocationContext do
       expect(Rails.logger).to receive(:warn).with(a_string_matching(/Expired/))
       expect { described_class.resolve(token, worker_id: worker_id) }
         .to raise_error(described_class::Expired, /run #{run.id} ended/)
+      expect(described_class.rejected_after_end?(run)).to be(true)
     end
 
     it "accepts a token that has not yet expired" do
