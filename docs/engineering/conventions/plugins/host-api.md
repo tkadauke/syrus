@@ -4413,6 +4413,7 @@ Supported members:
 
 - `find`
 - `joins`
+- `stale_heartbeat_threshold`
 - `where`
 
 ### `Syrus::Host::RuntimeControlLease`
