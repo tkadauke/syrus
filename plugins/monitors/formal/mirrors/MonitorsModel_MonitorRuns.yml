@@ -61,7 +61,7 @@ models:
   - path: app/services/monitors/interruption.rb
     owner: Interruption
     method: self.sweep!
-    sha: 05de4415d1a6630a
+    sha: 19fd5c3dbde1eb77
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: cancel_run
