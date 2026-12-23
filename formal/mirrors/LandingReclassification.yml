@@ -16,4 +16,8 @@ models:
   - path: app/services/failure_reclassification.rb
     owner: FailureReclassification
     method: rewrite_landing_code!
-    sha: 670961641a84385c
+    sha: 10115d059a129236
+  - path: app/services/failure_reclassification.rb
+    owner: FailureReclassification
+    method: releases_pause?
+    sha: a3cdc4165b926c30
