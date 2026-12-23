@@ -35,6 +35,7 @@ module Api
         def prevent_shared_chat_mutations
           return if request.get? || request.head?
           return unless Current.user
+          return if read_only_chat_post?
 
           chat_id = params[:chat_id].presence
           chat_id ||= params[:id].presence if request.path.match?(%r{/chats/\d+})
@@ -45,6 +46,13 @@ module Api
           return if chat.chat_participants.exists?(user_id: Current.user.id)
 
           render_error("forbidden", I18n.t("api.chats.errors.shared_read_only"), status: :forbidden)
+        end
+
+        # Minting an isolated preview-panel token changes no chat state, so
+        # read-only viewers of a shared chat may use it. Every other POST
+        # under /chats/:id stays forbidden for them.
+        def read_only_chat_post?
+          request.post? && request.path.match?(%r{\A/api/v1/app/chats/\d+/preview_panels/\d+/token\z})
         end
 
         def resume_session
