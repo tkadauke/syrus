@@ -49,7 +49,9 @@ RSpec.describe Coworkers::BranchLifecycle do
 
   it "ignores the production queue when its tables are not loaded" do
     allow(SolidQueue::Job.connection).to receive(:table_exists?).with(:solid_queue_jobs).and_return(false)
-    expect(SolidQueue::Job).not_to receive(:where)
+    # Skip partial-double verification: it introspects the model and loads its
+    # missing table when Solid Queue's schema isn't present.
+    without_partial_double_verification { expect(SolidQueue::Job).not_to receive(:where) }
 
     lifecycle.rename!(handle: "maya-renamed")
 
@@ -65,7 +67,9 @@ RSpec.describe Coworkers::BranchLifecycle do
 
   it "does not query Solid Queue when its tables are unavailable" do
     allow(SolidQueue::Job.connection).to receive(:table_exists?).with(:solid_queue_jobs).and_return(false)
-    expect(SolidQueue::Job).not_to receive(:where)
+    # Skip partial-double verification: it introspects the model and loads its
+    # missing table when Solid Queue's schema isn't present.
+    without_partial_double_verification { expect(SolidQueue::Job).not_to receive(:where) }
 
     lifecycle.rename!(handle: "maya-renamed")
 
