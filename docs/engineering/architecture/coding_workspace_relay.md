@@ -82,7 +82,7 @@ the relay for `/workspace/html-preview`, which
   (tracked and untracked-but-not-ignored files) and the revision is
   `live-<head>+<content digest>`, so any edit changes it.
 - Symlinks, submodules, dot-segments, `node_modules`/`.git`/`.syrus`,
-  credential-named files, ignored files (live) and anything the chat's
+  credential-named files, ignored files (live ignore rules, or the `.gitignore` files committed at the selected commit) and anything the chat's
   workspace read policy denies are left out, not followed.
 - Caps (`ChatWorkspace::PREVIEW_MAX_*`): 200 files, 2 MB per file, 8 MB total.
   An oversized entry is a 413; oversized assets are skipped (`skipped`), and
