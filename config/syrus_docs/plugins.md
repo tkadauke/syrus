@@ -190,16 +190,6 @@ HTTPS. Omitting the version selects the highest indexed semantic version. The
 downloaded archive and detached signature pass through the same validation,
 trust, storage, and confirmation path as an upload.
 
-On the Helm chart, set `plugins.sync.enabled=true` and
-`plugins.sync.manifestPublicKey` (the base64 Ed25519 public key from
-`bin/rails plugin_manifest:keygen`; rendering fails without it) to turn on the
-pre-boot sync (`SYRUS_PLUGIN_SYNC_ENABLED=1`) on every Rails container, including
-the `db-prepare` init container so plugin migrations run before `db:prepare`.
-`plugins.sync.strict=true` sets `SYRUS_PLUGIN_SYNC_STRICT=1`. List Secrets in
-`plugins.envFromSecrets` to expose their keys (for example a plugin's base URL
-and token) as environment variables on those same containers. Synced sets live
-under `$SYRUS_DATA_ROOT/plugin-sync`.
-
 The built-in canonical registry is enabled by default and administrators can
 disable it or add additional HTTPS or git+https registries. The legacy
 SYRUS_PLUGIN_REGISTRY_URL setting adds a read-only source. Registry catalogs
