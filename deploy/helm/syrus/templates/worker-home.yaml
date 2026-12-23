@@ -53,7 +53,7 @@ spec:
         - name: CHAT_CONCURRENCY
           value: {{ $home.chatConcurrency | quote }}
         securityContext:
-          {{- toYaml .Values.workers.securityContext | nindent 10 }}
+          {{- include "syrus.workerSecurityContext" . | nindent 10 }}
         {{- with $home.lifecycle }}
         lifecycle:
           {{- toYaml . | nindent 10 }}

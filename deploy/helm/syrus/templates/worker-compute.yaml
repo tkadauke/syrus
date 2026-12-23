@@ -61,7 +61,7 @@ spec:
         - name: RSPEC_PROCESSES
           value: {{ $pool.rspecProcesses | quote }}
         securityContext:
-          {{- toYaml $.Values.workers.securityContext | nindent 10 }}
+          {{- include "syrus.workerSecurityContext" $ | nindent 10 }}
         {{- with $pool.lifecycle }}
         lifecycle:
           {{- toYaml . | nindent 10 }}
