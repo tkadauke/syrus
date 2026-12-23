@@ -29,6 +29,7 @@ module FailureProblems
   #                                command that failed twice in a row, with
   #                                no network evidence, is not noise.
   module Prepare
+    extend FailureProblems::SourceParser
     module_function
 
     # Failures that only a change to the repository or the worker fixes.
@@ -144,7 +145,7 @@ module FailureProblems
 
       return FailureProblems.declare(:worker_died, base.merge(aliveness_failed: true)) if failure["aliveness_failed"]
       return FailureProblems.declare(:timeout, base.merge(timed_out: true, duration_s: failure["duration_s"])) if failure["timed_out"]
-      return FailureProblems.declare(:disk_full, base) if tail.match?(Steps::Base::DISK_FULL_PATTERN)
+      return FailureProblems.declare(:disk_full, base, provenance: :text_fallback) if tail.match?(Steps::Base::DISK_FULL_PATTERN)
 
       if (missing = environment_gap(tail))
         failure_kind, missing_kind, name = missing
@@ -158,7 +159,7 @@ module FailureProblems
       end
 
       if (network = tail[NETWORK_PATTERN])
-        return FailureProblems.declare(:prepare_network_transient, base.merge(network_error: network.strip.truncate(200)))
+        return FailureProblems.declare(:prepare_network_transient, base.merge(network_error: network.strip.truncate(200)), provenance: :text_fallback)
       end
 
       if (match = first_match(AMBIGUOUS_NOT_FOUND_PATTERNS, tail))
@@ -169,12 +170,14 @@ module FailureProblems
       # command: the program the prepare line starts with is not here.
       if failure["exit_status"].to_i == MISSING_EXECUTABLE_EXIT
         program = failure["command"].to_s.split.first
-        return install_failed(base, tail, "missing_executable", program) if repository_path?(program)
+        return install_failed(base, tail, "missing_executable", program, provenance: :structured) if repository_path?(program)
 
-        return environment_missing(base, tail, "missing_executable", "executable", program)
+        return environment_missing(base, tail, "missing_executable", "executable", program, provenance: :structured)
       end
 
-      install_failed(base, tail, "unrecognized", nil)
+      # No exit status or output named a cause: the failed command itself is
+      # the only fact, and it is one.
+      install_failed(base, tail, "unrecognized", nil, provenance: :structured)
     end
 
     # [failure_kind, missing_kind, name] for a missing worker dependency, or
@@ -202,7 +205,7 @@ module FailureProblems
       program.include?("/")
     end
 
-    def environment_missing(base, tail, failure_kind, missing_kind, name)
+    def environment_missing(base, tail, failure_kind, missing_kind, name, provenance: :text_fallback)
       evidence = base.merge(
         failure_kind: failure_kind,
         missing_kind: missing_kind,
@@ -211,7 +214,7 @@ module FailureProblems
         failed_package: failed_package(tail),
         error_line: error_line(tail)
       )
-      FailureProblems.declare(:worker_environment_missing, evidence)
+      FailureProblems.declare(:worker_environment_missing, evidence, provenance: provenance)
     end
 
     def first_match(patterns, tail)
@@ -224,14 +227,14 @@ module FailureProblems
       nil
     end
 
-    def install_failed(base, tail, kind, subject)
+    def install_failed(base, tail, kind, subject, provenance: :text_fallback)
       evidence = base.merge(
         failure_kind: kind,
         failed_package: failed_package(tail),
         subject: subject,
         error_line: error_line(tail)
       )
-      FailureProblems.declare(:prepare_install_failed, evidence)
+      FailureProblems.declare(:prepare_install_failed, evidence, provenance: provenance)
     end
 
     def failed_package(tail)

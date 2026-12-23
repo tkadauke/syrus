@@ -84,7 +84,7 @@ class WorkflowWorkspace
 
     def declared_problem
       code = workflow_trigger_kind == "merge_train" ? :merge_train_rebuild_required : :git_state_corrupt
-      FailureProblems.declare(code, workspace_path: workspace_path, refused_reclone: true)
+      FailureProblems.declare(code, { workspace_path: workspace_path, refused_reclone: true })
     end
   end
 

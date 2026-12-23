@@ -8,8 +8,9 @@ RSpec.describe RunFailureClassifier, :ci_only do
     described_class.persist!(run.reload)
   end
 
-  def diagnostic(error_class, message, problem_code: nil)
-    run.create_run_diagnostic!(error_class: error_class, error_message: message, problem_code: problem_code)
+  def diagnostic(error_class, message, problem_code: nil, problem_provenance: nil)
+    run.create_run_diagnostic!(error_class: error_class, error_message: message, problem_code: problem_code,
+                               problem_provenance: problem_provenance)
   end
 
   def process(outcome, kind: "agent", command: "agent")
@@ -266,6 +267,47 @@ RSpec.describe RunFailureClassifier, :ci_only do
     classification = run.reload.run_failure_classification
     expect(classification.classification).to eq("worker_died_under_resource_pressure")
     expect(classification.retryable).to eq(true)
+  end
+
+  describe "provenance" do
+    it "carries the provenance the failing step's declared Problem recorded" do
+      diagnostic("GitRunner::GitError", "boom", problem_code: "git_conflict", problem_provenance: "text_fallback")
+
+      classification = described_class.persist!(run)
+
+      expect(classification.classification).to eq("git_conflict")
+      expect(classification.provenance).to eq("text_fallback")
+    end
+
+    it "records a declared code as structured" do
+      diagnostic("Steps::Base::StepFailed", "boom", problem_code: "timeout", problem_provenance: "structured")
+
+      expect(described_class.persist!(run).provenance).to eq("structured")
+    end
+
+    it "does not read a declared code from before provenance existed as structured" do
+      diagnostic("Steps::Base::StepFailed", "boom", problem_code: "timeout")
+
+      expect(described_class.persist!(run).provenance).to eq("inferred")
+    end
+
+    it "marks a classification worked out from the run's evidence as inferred" do
+      diagnostic("Timeout::Error", "execution expired while pushing")
+
+      classification = described_class.persist!(run)
+
+      expect(classification.classification).to eq("timeout")
+      expect(classification.provenance).to eq("inferred")
+      expect(described_class.classify(run).problem.provenance).to eq("inferred")
+    end
+
+    it "rejects a provenance outside the registered three" do
+      diagnostic("Timeout::Error", "x")
+      record = described_class.persist!(run)
+
+      expect(record.update(provenance: "guessed")).to be(false)
+      expect(run.run_diagnostic.tap { |d| d.problem_provenance = "guessed" }).not_to be_valid
+    end
   end
 
   it "uses captured diagnostics when classifying exception failures" do

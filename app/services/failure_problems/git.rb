@@ -9,7 +9,10 @@ module FailureProblems
   # workspace clone fallback shares). A failure that matches neither returns
   # nil -- a git command failing for a reason its output does not name is
   # exactly the opaque case the classifier's inference is for.
+  #
+  # git reports these only as text, so every Problem here is text_fallback.
   module Git
+    extend FailureProblems::SourceParser
     module_function
 
     # Git's own refusal to record a commit/amend that would change nothing.
@@ -26,17 +29,17 @@ module FailureProblems
       command = Array(error.command).join(" ")
       base = { git_command: command.truncate(200), exit_status: error.exit_status }
 
-      return FailureProblems.declare(:branch_diverged, base.merge(push_rejected: true)) if push_rejected?(output)
-      return FailureProblems.declare(:empty_commit, base) if empty_commit_output?(output)
-      return FailureProblems.declare(:git_conflict, base) if output.match?(CONFLICT_PATTERN)
-      return FailureProblems.declare(:git_auth_denied, base) if output.match?(AUTH_PATTERN)
+      return FailureProblems.declare(:branch_diverged, base.merge(push_rejected: true), provenance: :text_fallback) if push_rejected?(output)
+      return FailureProblems.declare(:empty_commit, base, provenance: :text_fallback) if empty_commit_output?(output)
+      return FailureProblems.declare(:git_conflict, base, provenance: :text_fallback) if output.match?(CONFLICT_PATTERN)
+      return FailureProblems.declare(:git_auth_denied, base, provenance: :text_fallback) if output.match?(AUTH_PATTERN)
 
       if (match = output.match(MISSING_REF_PATTERN))
-        return FailureProblems.declare(:git_ref_missing, base.merge(ref: match.captures.compact.first))
+        return FailureProblems.declare(:git_ref_missing, base.merge(ref: match.captures.compact.first), provenance: :text_fallback)
       end
 
       if GitTransportErrors.transient?(output)
-        return FailureProblems.declare(:git_transport_transient, base.merge(transport_error: transport_line(output)))
+        return FailureProblems.declare(:git_transport_transient, base.merge(transport_error: transport_line(output)), provenance: :text_fallback)
       end
 
       nil

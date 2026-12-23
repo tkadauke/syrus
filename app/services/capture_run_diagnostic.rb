@@ -96,6 +96,7 @@ class CaptureRunDiagnostic
       FailureProblems.for_exception(@exception)
     end
     diagnostic.problem_code = problem.code if problem
+    diagnostic.problem_provenance = problem.provenance if problem
     diagnostic.problem_evidence = problem_evidence_with_vendor_error(problem)
   rescue StandardError => e
     # Never let describing a failure become a second failure.
