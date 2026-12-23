@@ -287,6 +287,33 @@ RSpec.describe RunFailureClassifier, :ci_only do
       expect(described_class.classify(run).problem.provenance).to eq("inferred")
     end
 
+    it "copies the declared evidence onto the classification row" do
+      diagnostic("Steps::Base::StepFailed", "boom", problem_code: "timeout", problem_provenance: "structured")
+      run.run_diagnostic.update!(problem_evidence: { "step" => "grader" })
+
+      expect(described_class.persist!(run.reload).problem_evidence).to eq("step" => "grader")
+    end
+
+    it "keeps a declared code when retention has pruned the diagnostic" do
+      diagnostic("Steps::Base::StepFailed", "boom", problem_code: "branch_diverged", problem_provenance: "structured")
+      record = described_class.persist!(run.reload)
+      run.run_diagnostic.destroy!
+
+      again = described_class.persist!(run.reload)
+
+      expect(again.classification).to eq("branch_diverged")
+      expect(again.provenance).to eq("structured")
+      expect(again.id).to eq(record.id)
+    end
+
+    it "still lets a re-declaration replace the row while the diagnostic exists" do
+      diagnostic("Steps::Base::StepFailed", "boom", problem_code: "branch_diverged", problem_provenance: "structured")
+      described_class.persist!(run.reload)
+      run.run_diagnostic.update!(problem_code: "timeout")
+
+      expect(described_class.persist!(run.reload).classification).to eq("timeout")
+    end
+
     it "rejects a provenance outside the registered three" do
       diagnostic("Timeout::Error", "x")
       record = described_class.persist!(run)
