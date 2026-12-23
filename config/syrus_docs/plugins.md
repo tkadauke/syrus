@@ -439,10 +439,9 @@ instance. The standard distribution includes:
 - `global_search` — enabled cross-product search.
 - `go` — enabled Go setup, review, formatting, audit, and affected-test support.
 - `ios` — enabled iOS project intelligence.
-- `java` — experimental, default-disabled JVM project intelligence.
+- `java` — experimental, default-disabled JVM project intelligence; `kotlin` adds Kotlin/JVM support on top of it.
 - `javascript` — enabled JavaScript/TypeScript setup, preview, review, autofix, and audit support.
 - `k8s_cluster` — default-disabled Kubernetes tools; depends on Credential Store.
-- `kotlin` — experimental, default-disabled Kotlin/JVM support; depends on Java.
 - `linear_source` — default-disabled Linear input source.
 - `metrics_dashboard` — default-disabled plugin-hosted metrics dashboard.
 - `monitors` — experimental, default-disabled deterministic end-to-end monitors: targets, versioned definitions and the rule service; depends on Credential Store.
