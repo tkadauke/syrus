@@ -262,7 +262,7 @@ module RuntimeRelay
     rescue RuntimeRelay::RemoteError => e
       respond_error(id, e.code, e.message, retryable: e.retryable) unless context.cancelled?
     rescue StandardError => e
-      respond_error(id, "handler_error", "#{e.class}: #{e.message}".truncate(1000)) unless context.cancelled?
+      respond_error(id, "handler_error", CommandRedactor.redact("#{e.class}: #{e.message}").truncate(1000)) unless context.cancelled?
     ensure
       # Only release our own entry: a reconnected daemon may have admitted a
       # new request under the same id.
