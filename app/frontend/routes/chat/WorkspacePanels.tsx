@@ -669,9 +669,7 @@ export function PreviewPanelFrame({
   const viewerKind = selectedVersion?.entry_viewer_kind ?? panel.entry_viewer_kind
   const rawEntryUrl = chatPreviewPanelFileUrl(panel.app_file_base_path, entryPath, selectedVersionId, true)
   const htmlViewer = viewerKind === "html"
-  const [executionMode, setExecutionMode] = useState<PreviewExecutionMode>(
-    supportsBrokeredNavigation() ? (panel.execution_mode ?? "interactive") : "static"
-  )
+  const [executionMode, setExecutionMode] = useState<PreviewExecutionMode>(supportsBrokeredNavigation() ? (panel.execution_mode ?? "interactive") : "static")
   // Identifies this mounted frame to the server so a "for this preview session"
   // grant outlives the reloads (and fresh origins) it causes.
   const [viewerId] = useState(newViewerId)
@@ -703,11 +701,7 @@ export function PreviewPanelFrame({
           panel={panel}
           queryKey={queryKey}
         />
-        {htmlViewer ? <PreviewModeControl
-            interactiveAvailable={supportsBrokeredNavigation()}
-            mode={executionMode}
-            onChange={setExecutionMode}
-          /> : null}
+        {htmlViewer ? <PreviewModeControl interactiveAvailable={supportsBrokeredNavigation()} mode={executionMode} onChange={setExecutionMode} /> : null}
         <div className="ml-auto flex items-center gap-1">
           <a
             aria-label={t("preview_export_aria", { title: panel.title })}
