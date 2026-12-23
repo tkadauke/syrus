@@ -9,7 +9,7 @@ declarations rather than scheduler special cases.
 | Contribution | What it does |
 |---|---|
 | `ecosystem.detect_prepare` | Detects root `Package.swift`, Xcode workspaces/projects, and Swift source layouts. It contributes `swift package resolve` only for root Swift packages; Xcode dependency resolution remains explicit because it needs the repository's workspace/project and scheme choice. |
-| `ecosystem.deploy_types` | Expands `deploy: { type: zealot_ios }` into the xcodegen, archive, ad-hoc export and Zealot upload commands, with macOS placement, a timeout, and credential-store handles from the plugin settings. |
+| `ecosystem.deploy_types` | Expands `deploy: { type: ios_beta }` (alias `zealot_ios`) into the xcodegen, per-platform archive, and either ad-hoc export plus Zealot upload or TestFlight export-and-upload commands, with macOS placement, a timeout, and credential-store handles from the plugin settings. |
 | `ecosystem.grader_types` | Expands `type: xcodebuild` and `type: swiftpm` entries into shell-backed grader steps with macOS/Xcode capability metadata, isolated DerivedData or SwiftPM build paths, timeout defaults, and structured artifact metadata. |
 
 ## Typed grader examples

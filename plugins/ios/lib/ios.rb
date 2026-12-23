@@ -1,7 +1,9 @@
 require "ios/prepare_detector"
 require "ios/swiftpm_grader_type"
 require "ios/xcodebuild_grader_type"
-require "ios/zealot_deploy_type"
+require "ios/beta_deploy_type"
+require "ios/beta_destination/zealot"
+require "ios/beta_destination/testflight"
 require "ios/ecosystem"
 
 module Ios
@@ -13,7 +15,7 @@ module Ios
     disableable true
     experimental false
     requires_syrus nil
-    description "iOS/Xcode support: typed xcodebuild and SwiftPM graders, plus a typed deploy that ships ad-hoc builds to Zealot"
+    description "iOS/Xcode support: typed xcodebuild and SwiftPM graders, plus a typed deploy that ships iOS and macOS builds to TestFlight or ad-hoc iOS builds to Zealot"
     long_description "iOS provides typed grader declarations for common macOS worker validation patterns: xcodebuild simulator tests with explicit schemes, destinations, DerivedData and xcresult bundles, plus Swift Package Manager build/test commands. It declares normal execution capabilities instead of adding platform-specific scheduler branches.\n\nUse it for iOS and Swift projects that run on native macOS workers with Xcode installed. Coding-mode iOS editor support is intentionally out of scope."
     homepage "https://github.com/tkadauke/syrus"
     icon_url "/plugin-icons/ios.svg"
@@ -29,11 +31,12 @@ module Ios
     provides ecosystem: "Ios::Ecosystem", implements: %i[detect_prepare]
     provides ecosystem: "Ios::XcodebuildEcosystem", key: :xcodebuild, implements: %i[grader_types]
     provides ecosystem: "Ios::SwiftpmEcosystem", key: :swiftpm, implements: %i[grader_types]
+    provides ecosystem: "Ios::IosBetaEcosystem", key: :ios_beta, provisional: %i[deploy_types]
     provides ecosystem: "Ios::ZealotEcosystem", key: :zealot_ios, provisional: %i[deploy_types]
 
     config_schema [
       { key: "zealot_base_url", label: "Zealot base URL", type: :string, required: false,
-        description: "Base URL of the Zealot instance that receives `type: zealot_ios` deploys, e.g. https://apps.example.com." },
+        description: "Base URL of the Zealot instance that receives `type: ios_beta` deploys with `destination: zealot`, e.g. https://apps.example.com." },
       { key: "zealot_token_credential", label: "Zealot API token credential", type: :string, required: false,
         description: "Name or id of the credential-store credential holding the Zealot API token." },
       { key: "asc_api_key_credential", label: "App Store Connect API key (.p8) credential", type: :string, required: false,

@@ -111,7 +111,8 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `ios` | `Ios::Ecosystem` | - | `detect_prepare` | - |
 | `ios` | `Ios::SwiftpmEcosystem` | `swiftpm` | `grader_types` | - |
 | `ios` | `Ios::XcodebuildEcosystem` | `xcodebuild` | `grader_types` | - |
-| `ios` | `Ios::ZealotEcosystem` | `zealot_ios` | - | `deploy_types` |
+| `ios` | `Ios::IosBetaEcosystem` | `ios_beta` | - | `deploy_types` |
+| `ios` | `Ios::ZealotEcosystem` | `zealot_ios` (alias of `ios_beta`) | - | `deploy_types` |
 | `java` | `Java::Ecosystem` | - | `detect_prepare`, `prompt_context`, `review_criteria` | - |
 | `java` | `Java::GradleEcosystem` | `gradle` | `grader_types` | - |
 | `java` | `Java::MavenEcosystem` | `maven` | `grader_types` | - |
