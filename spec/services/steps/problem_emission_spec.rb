@@ -39,6 +39,34 @@ RSpec.describe "Step problem emission" do
       )
       expect(RunFailureClassifier.classify(run.reload).classification).to eq("provider_transient")
     end
+
+    def failure_for(final_text, outcome: "turn_failed")
+      result = AgentInvocation::Result.new(
+        turns: nil, exit_status: 1, timed_out: false, is_error: true,
+        outcome: outcome, final_text: final_text, session_id: "s"
+      )
+      handler.send(:agent_result_failure, result)
+    end
+
+    it "declares run_invocation_ended when the agent's terminal error is the ended-run rejection" do
+      error = failure_for("Mcp error: -32001: Unauthorized: invocation context Expired: invocation token run 4242 ended at 2026-11-19 17:02:11 UTC")
+      CaptureRunDiagnostic.capture(run, error)
+
+      expect(error.problem.code).to eq("run_invocation_ended")
+      expect(RunFailureClassifier.classify(run.reload).classification).to eq("run_invocation_ended")
+    end
+
+    it "declares stdin_race_failed from the agent's terminal error" do
+      error = failure_for("Error: Input must be provided either through stdin or as a prompt argument when using --print")
+      CaptureRunDiagnostic.capture(run, error)
+
+      expect(error.problem.code).to eq("stdin_race_failed")
+      expect(RunFailureClassifier.classify(run.reload).retryable).to be(true)
+    end
+
+    it "declares neither when the terminal error is unrelated" do
+      expect(failure_for("something else").problem.code).to eq("provider_transient")
+    end
   end
 
   describe Steps::Base::StepFailed do
