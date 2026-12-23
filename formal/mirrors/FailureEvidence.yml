@@ -5,16 +5,14 @@
 models:
 - model: FailureEvidence.lean
   conformance:
-    mode: none
-    reason: counterexample_only
-    note: The model's claim is structural. A handler's input type has no String
-      field, and the one place text is read is a registered source adapter that marks
-      what it built as text_fallback. There is no decision to compare against an
-      oracle; the same facts are held on the Ruby side by
-      spec/architecture/no_text_matched_outcomes_spec.rb (text matches only inside
-      registered FailureProblems::SourceParser files, no consumer of failure_reason,
-      reason or execution_error) and by spec/models/problem_spec.rb (provenance
-      names and refusal of an unknown one).
+    mode: pending
+    note: The claim is structural, so no oracle comparison exists yet. Held on
+      the Ruby side only in part. spec/architecture/no_text_matched_outcomes_spec.rb
+      limits text matching to registered FailureProblems::SourceParser files and
+      keeps a shrinking allowlist (11 files) of consumers of failure_reason,
+      reason or execution_error. It does not restrict reads of Problem#evidence,
+      which source parsers fill with text. spec/models/problem_spec.rb covers
+      provenance names and refusal of an unknown one.
   mirrors:
   - path: app/models/problem.rb
     owner: Problem

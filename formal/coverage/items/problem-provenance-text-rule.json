@@ -1,0 +1,17 @@
+{
+  "id": "problem-provenance-text-rule",
+  "area": "steps-workflows",
+  "title": "A failure's Problem records how it was found, and text is read only inside registered source parsers",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "FailureProblems parsers, Problem#initialize, RunFailureClassifier, CaptureRunDiagnostic",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "done_by": "FailureEvidence.lean",
+  "notes": "handler_ignores_evidence proves a decision made from a Problem's code, retryability and provenance is unaffected by its evidence, text included; text-built carriers are marked text_fallback and unknown provenance names are refused. Partial: the Ruby side enforces no text matching outside registered source parsers and no matching on failure_reason, reason or execution_error (11-file consumer allowlist that only shrinks), but does not yet restrict consumers reading Problem#evidence (for example Judgment#error), so the premise that handlers decide from the view alone is not enforced. Conformance mode is pending."
+}

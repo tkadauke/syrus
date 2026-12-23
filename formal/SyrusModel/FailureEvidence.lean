@@ -1,25 +1,23 @@
 /-!
-# A failure's handler input carries no text, and its provenance says how it was found
+# A decision is made from a Problem's code, retryability and provenance
 
-Syrus classifies a failure where it is raised and hands every handler a
-structured carrier (`Problem`): a code, its evidence and a provenance.
-Provenance is `structured` when an exit status, exception class, vendor error
-field or a declared code decided it, `text_fallback` when a registered source
-adapter (`FailureProblems::SourceParser`) had only text to read, and `inferred`
-when a consumer worked it out later (`Problem::PROVENANCES`,
-`FailureProblems.declare`, `Problem#initialize`).
+Syrus classifies a failure where it is raised and hands handlers a structured
+carrier (`Problem`): a code, evidence and a provenance (`Problem::PROVENANCES`,
+`FailureProblems.declare`, `Problem#initialize`). `structured` means an exit
+status, exception class, vendor field or declared code decided it;
+`text_fallback` means a registered source adapter
+(`FailureProblems::SourceParser`) had only text to read; `inferred` means a
+consumer worked it out later.
 
-This model states the rule the architecture spec
-(`spec/architecture/no_text_matched_outcomes_spec.rb`) enforces on the code:
+What is proved: `Problem` here keeps its text-bearing evidence, and a handler
+that decides from `Problem.view` (code, retryable, provenance) cannot be
+influenced by that evidence (`handler_ignores_evidence`). A carrier built from
+text is marked `textFallback`, and an unknown provenance name is refused.
 
-* `HandlerInput`, the only thing a handler receives, has no `String` field, so
-  no handler can read the message. Two failures whose raw text differs but
-  whose carriers agree are decided identically (`no_handler_reads_text`).
-* Only the source side sees text, and a carrier built from it is marked
-  `textFallback` (`text_source_is_visible`), so the fallback is visible and
-  replaceable later.
-* A provenance name outside the three is refused (`unknown_name_refused`),
-  because `Problem#initialize` raises on it rather than defaulting.
+What is NOT proved: that every Ruby handler goes through that view. The
+architecture spec enforces the text-matching half (no text match outside a
+registered source parser; no match on `failure_reason`, `reason` or
+`execution_error`), not reads of `Problem#evidence`.
 -/
 
 namespace SyrusModel
@@ -38,57 +36,73 @@ def Provenance.ofName : String → Option Provenance
   | "inferred" => some .inferred
   | _ => none
 
-/-- What every handler, ladder and repair decision receives. No `String`
-field: the code is an index into `Problem::Kind`, the evidence is reduced to
-the facts a decision may use. -/
-structure HandlerInput where
+/-- One value in `Problem#evidence`. Evidence is an unrestricted hash in Ruby,
+and the source parsers do put text in it (`error_line`, `network_error`,
+`transport_error`, `connection_error`), so the model keeps text evidence. -/
+inductive EvidenceValue where
+  | fact (n : Nat)
+  | text (s : String)
+
+/-- `Problem`: a code, its evidence (which may carry text) and a provenance. -/
+structure Problem where
+  code : Nat
+  retryable : Bool
+  provenance : Provenance
+  evidence : List (String × EvidenceValue)
+
+/-- What a decision may use: `Problem#code`, `#retryable?`, `#provenance`.
+It has no `String` field and no evidence. -/
+structure DecisionView where
   code : Nat
   retryable : Bool
   provenance : Provenance
   deriving DecidableEq, Repr
 
-/-- A failure as it exists at its source: the raw text and the carrier built
-from it. The text never leaves the source side. -/
-structure Failure where
-  text : String
-  input : HandlerInput
+def Problem.view (p : Problem) : DecisionView :=
+  { code := p.code, retryable := p.retryable, provenance := p.provenance }
 
-/-- A handler is a function of the carrier alone. -/
-abbrev Handler (α : Type) := HandlerInput → α
+/-- A handler is a function of the decision view alone. PREMISE: this is the
+discipline, not something the Ruby specs prove. `no_text_matched_outcomes_spec`
+forbids text matching outside registered source parsers and forbids matching
+the stored `failure_reason`/`reason`/`execution_error`; it does not forbid a
+consumer reading `Problem#evidence` (for example `Judgment#error` reads
+`evidence[:reason]`). Narrowing those reads is later children's work. -/
+abbrev Handler (α : Type) := DecisionView → α
 
-/-- The carrier a source adapter builds from text it had to read. -/
-def declareFromText (code : Nat) (retryable : Bool) : HandlerInput :=
-  { code, retryable, provenance := .textFallback }
+/-- Two problems with the same code, retryability and provenance get the same
+decision from any handler, whatever their evidence (text included) says. -/
+theorem handler_ignores_evidence {α : Type} (h : Handler α) (a b : Problem)
+    (hc : a.code = b.code) (hr : a.retryable = b.retryable)
+    (hp : a.provenance = b.provenance) : h a.view = h b.view := by
+  simp [Problem.view, hc, hr, hp]
 
-/-- The carrier built from an exit status, class or declared code. -/
-def declareStructured (code : Nat) (retryable : Bool) : HandlerInput :=
-  { code, retryable, provenance := .structured }
-
-/-- No handler reads text: failures with the same carrier get the same
-answer, whatever their raw text says. -/
-theorem no_handler_reads_text {α : Type} (h : Handler α) (a b : Failure)
-    (same : a.input = b.input) : h a.input = h b.input := by
-  rw [same]
-
-/-- Even when the raw text differs. -/
-theorem differing_text_same_decision {α : Type} (h : Handler α) (c : HandlerInput)
-    (t₁ t₂ : String) :
-    h ({ text := t₁, input := c } : Failure).input = h ({ text := t₂, input := c } : Failure).input :=
+/-- In particular, differing text evidence cannot change a handler's answer. -/
+theorem differing_text_evidence_same_decision {α : Type} (h : Handler α) (p : Problem)
+    (e₁ e₂ : List (String × EvidenceValue)) :
+    h ({ p with evidence := e₁ } : Problem).view = h ({ p with evidence := e₂ } : Problem).view :=
   rfl
 
+/-- The carrier a source adapter builds from text it had to read. -/
+def declareFromText (code : Nat) (retryable : Bool) (ev : List (String × EvidenceValue)) : Problem :=
+  { code, retryable, provenance := .textFallback, evidence := ev }
+
+/-- The carrier built from an exit status, class or declared code. -/
+def declareStructured (code : Nat) (retryable : Bool) (ev : List (String × EvidenceValue)) : Problem :=
+  { code, retryable, provenance := .structured, evidence := ev }
+
 /-- A carrier built from text is marked as such. -/
-theorem text_source_is_visible (code : Nat) (r : Bool) :
-    (declareFromText code r).provenance = .textFallback := rfl
+theorem text_source_is_visible (code : Nat) (r : Bool) (ev) :
+    (declareFromText code r ev).provenance = .textFallback := rfl
 
 /-- A carrier built from structure is never marked as a text fallback. -/
-theorem structured_source_is_not_fallback (code : Nat) (r : Bool) :
-    (declareStructured code r).provenance ≠ .textFallback := by
+theorem structured_source_is_not_fallback (code : Nat) (r : Bool) (ev) :
+    (declareStructured code r ev).provenance ≠ .textFallback := by
   simp [declareStructured]
 
 /-- The same code found two ways stays distinguishable. -/
-theorem provenance_distinguishes_sources (code : Nat) (r : Bool) :
-    declareFromText code r ≠ declareStructured code r := by
-  simp [declareFromText, declareStructured]
+theorem provenance_distinguishes_sources (code : Nat) (r : Bool) (ev) :
+    (declareFromText code r ev).view ≠ (declareStructured code r ev).view := by
+  simp [declareFromText, declareStructured, Problem.view]
 
 theorem known_names_accepted :
     Provenance.ofName "structured" = some .structured ∧
