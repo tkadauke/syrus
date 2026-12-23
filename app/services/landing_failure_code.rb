@@ -110,6 +110,8 @@ module LandingFailureCode
 
   def values = BY_CODE.keys.freeze
 
+  def pausing_codes = CLASSES.select { |klass| klass.new.pause_landing? }.map(&:code)
+
   # A declared Problem decides the landing outcome on its own: retryable ones
   # defer (TRANSIENT_BLOCKER) and every other one is the change's fault
   # (ATTRIBUTABLE_FAILURE) unless it is named above or aliased. The reason text

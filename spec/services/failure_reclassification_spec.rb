@@ -84,6 +84,18 @@ RSpec.describe FailureReclassification do
     expect(job.user.reload).to be_landing_paused
   end
 
+  it "keeps a landing pause another Job of the owner still holds" do
+    job.user.update!(landing_paused: true)
+    defer_with(LandingFailureCode::INFRASTRUCTURE_BLOCKER)
+    other = Factories.job_record(user: user, repository: repository, issue_number: 43, pr_number: 8, state: "implemented")
+    other.update_columns(landing_failure_code: LandingFailureCode::INFRASTRUCTURE_BLOCKER, landing_failure_reason: "landing blocked")
+
+    reclassify("provider_transient")
+
+    expect(job.reload.landing_failure_code).to eq(LandingFailureCode::TRANSIENT_BLOCKER)
+    expect(job.user.reload).to be_landing_paused
+  end
+
   it "re-reads the landing guards under the Job lock, so a landing started meanwhile is untouched" do
     defer_with(LandingFailureCode::TRANSIENT_BLOCKER)
     stale = Job.find(job.id)
