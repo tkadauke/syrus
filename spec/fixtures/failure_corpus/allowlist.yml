@@ -15,17 +15,6 @@
 # is caught and stale entries are pruned when the corpus is re-exported.
 
 - status: intentional
-  to: provider_transient/retryable
-  reason: >-
-    A bare "agent exited N" with no agent outcome is now a retryable
-    provider_transient instead of an unclassified application_error. A Codex
-    session that exited 1 while committing finished work was never retried
-    and stranded every Job stacked on it; the retry budget still bounds a
-    real crash loop.
-  cases:
-    - 63e694edff75-64163105a20229b9
-
-- status: intentional
   to: application_error/final
   reason: >-
     A prepare failure whose only "transient" evidence was a Ruby backtrace
@@ -48,17 +37,6 @@
     - e3322097a1a0-c921127b6bb2f948
     - eb2a243e2075-5884b8b9dd6b4b8f
     - eb2a243e2075-cf1e88c70eda2beb
-
-- status: intentional
-  to: schema_version_skew/retryable
-  reason: >-
-    A missing table or column ("Table '...' doesn't exist") is now retryable
-    schema_version_skew: a Run still on the previous release right after a
-    deploy migrated.
-  cases:
-    - a9181beed9ea-71c550ae57be2fe3
-    - c37a5c04b380-ba19ee9601db3ae7
-    - cc4a0544711d-943a5f640dece12b
 
 - status: intentional
   to: prepare_network_transient/retryable
@@ -127,13 +105,15 @@
     - fb138a9562dd-bfdbddf5c87c3db9
 
 - status: intentional
-  to: grader_failure/final
+  to: application_error/final
   reason: >-
     A grader that exited non-zero is no longer a retryable timeout because its
     own test output said "test timed out" or "exceeded timeout of N ms" (a
     per-test failure printed by the repository's runner). Timeout evidence is
     now the runner's own timed_out/silent_timed_out facts, so a real failing
-    test is repaired instead of retried.
+    test is repaired instead of retried. These recorded failures carry no
+    declared grader_failure Problem, so without the retired text match they
+    replay as an unclassified final application_error.
   cases:
     - 131a6a94097b-46a02f2a13eb3556
     - 3f89b473c81e-680dd05c28d5c668
@@ -149,3 +129,17 @@
     unclassified application error, which is what it is.
   cases:
     - fe9bfa95fd37-26fad93c2fec9f09
+
+- status: intentional
+  to: application_error/final
+  reason: >-
+    The classifier no longer re-parses exception text for database capacity,
+    connection and lock failures (SolidQueue enqueue errors, "table is full").
+    These recorded failures carry no declared Problem, so they replay as an
+    unclassified final application_error; new failures declare the Problem at
+    the raise site.
+  cases:
+    - 050b0dedaa3e-b910469fefed936e
+    - 6767f368de41-2cbc53d691d045aa
+    - 9e883ec7da8b-9c9b49e0037d7fa7
+    - a5d26c5edab8-b910469fefed936e
