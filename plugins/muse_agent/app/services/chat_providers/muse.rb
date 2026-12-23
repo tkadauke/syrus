@@ -148,10 +148,7 @@ module ChatProviders
 
     def stale_resume_failure?(result)
       return false unless result
-      return false unless result.is_error && result.turns.to_i.zero?
-
-      [ result.outcome, result.final_text ].compact.join(" ").match?(/session|conversation|resume/i) &&
-        [ result.outcome, result.final_text ].compact.join(" ").match?(/not found|missing|unavailable|expired|stale/i)
+      result.is_error && result.turns.to_i.zero? && result.outcome == MuseInvocation::SESSION_NOT_FOUND_OUTCOME
     end
 
     def prompt_with_system(prompt)

@@ -8,6 +8,25 @@ class MuseInvocation
   DEFAULT_TRANSCRIPT_POLICY = :redacted_export
   TRANSCRIPT_POLICIES = %i[redacted_export raw_export exec_jsonl].freeze
   STARTUP_ERROR_MAX_BYTES = 4.kilobytes
+  CONTEXT_EXHAUSTED_OUTCOME = "context_exhausted".freeze
+  SESSION_NOT_FOUND_OUTCOME = "session_not_found".freeze
+  # Exact Muse error_type / code values -> Syrus outcome.
+  FAILURE_OUTCOMES = {
+    "quota_exhausted" => Syrus::Host::ProviderUsageLimit::OUTCOME,
+    "model_quota_exhausted" => Syrus::Host::ProviderUsageLimit::OUTCOME,
+    "usage_limit_exceeded" => Syrus::Host::ProviderUsageLimit::OUTCOME,
+    "billing_error" => Syrus::Host::ProviderUsageLimit::OUTCOME,
+    "insufficient_credits" => Syrus::Host::ProviderUsageLimit::OUTCOME,
+    "authentication_error" => Syrus::Host::ProviderAuthFailure::OUTCOME,
+    "unauthorized" => Syrus::Host::ProviderAuthFailure::OUTCOME,
+    "invalid_api_key" => Syrus::Host::ProviderAuthFailure::OUTCOME,
+    "credentials_missing" => Syrus::Host::ProviderAuthFailure::OUTCOME,
+    "context_length_exceeded" => CONTEXT_EXHAUSTED_OUTCOME,
+    "context_window_exceeded" => CONTEXT_EXHAUSTED_OUTCOME,
+    "prompt_too_long" => CONTEXT_EXHAUSTED_OUTCOME,
+    "session_not_found" => SESSION_NOT_FOUND_OUTCOME,
+    "unknown_session" => SESSION_NOT_FOUND_OUTCOME
+  }.freeze
   # The image pins the launcher with MUSE_NO_AUTO_UPDATE (see Dockerfile), but
   # Syrus::Host::AgentRuntime.forwarded_env_keys does not carry it, so every scrubbed invocation
   # would otherwise re-enable the launcher's update check -- which stalls startup
@@ -827,26 +846,19 @@ class MuseInvocation
   end
 
   def classified_failure(detail, payload: {})
-    if muse_usage_limit?(detail, payload)
-      { is_error: true, outcome: Syrus::Host::ProviderUsageLimit::OUTCOME, final_text: detail }
-    elsif muse_auth_failure?(detail, payload)
-      { is_error: true, outcome: Syrus::Host::ProviderAuthFailure::OUTCOME, final_text: detail }
-    else
-      { is_error: true, outcome: "run_failed", final_text: detail }
-    end
+    { is_error: true, outcome: structured_failure_outcome(payload), final_text: detail }
   end
 
-  def muse_usage_limit?(detail, payload)
-    Syrus::Host::ProviderUsageLimit.detect?(detail) ||
-      payload["error_type"].to_s.match?(/usage|quota|billing|credit/i) ||
-      payload["code"].to_s.match?(/usage|quota|billing|credit/i)
-  end
+  # Exact Muse error_type / code values decide the outcome. Free text (the
+  # detail, stderr, startup output) never does; unlisted values are a plain
+  # run_failed and are logged so the table can grow.
+  def structured_failure_outcome(payload)
+    values = %w[code error_type].filter_map { |key| payload[key].to_s.strip.downcase.presence }
+    outcome = values.filter_map { |value| FAILURE_OUTCOMES[value] }.first
+    return outcome if outcome
 
-  def muse_auth_failure?(detail, payload)
-    Syrus::Host::ProviderAuthFailure.detect?(detail) ||
-      detail.match?(/\b(?:invalid|expired|missing)\s+(?:api\s+)?key\b/i) ||
-      payload["error_type"].to_s.match?(/auth|unauthori[sz]ed|credential/i) ||
-      payload["code"].to_s.match?(/auth|unauthori[sz]ed|credential|invalid[_-]?api[_-]?key/i)
+    Rails.logger.warn("[muse] unmapped failure error_type/code: #{values.join('/')}") if values.any?
+    "run_failed"
   end
 
   def apply_missing_terminal_failure!(metadata, runner_result)
@@ -854,9 +866,7 @@ class MuseInvocation
 
     detail = metadata[:startup_output].presence || process_failure_message(runner_result)
     metadata[:is_error] = true
-    metadata.merge!(classified_failure(detail))
-    return if metadata[:outcome].in?([ Syrus::Host::ProviderUsageLimit::OUTCOME, Syrus::Host::ProviderAuthFailure::OUTCOME ])
-
+    metadata[:final_text] = detail
     metadata[:outcome] = if runner_result.success?
       "error"
     else

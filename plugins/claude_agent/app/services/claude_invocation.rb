@@ -300,7 +300,7 @@ class ClaudeInvocation
 
         return {
           is_error: true,
-          outcome: event["error"].presence || "api_error",
+          outcome: api_error_outcome(event),
           final_text: nil
         }
       end
@@ -413,7 +413,7 @@ class ClaudeInvocation
       {
         turns: event["num_turns"],
         is_error: event["is_error"],
-        outcome: event["subtype"],
+        outcome: result_outcome(event),
         final_text: event["result"]
       }.merge(usage_updates)
     else
@@ -422,6 +422,32 @@ class ClaudeInvocation
   rescue JSON::ParserError
     log_sink.call(line.chomp)
     nil
+  end
+
+  # Claude's structured terminal signal for a policy refusal.
+  def result_outcome(event)
+    return Syrus::Host::ProviderPolicyRefusal::OUTCOME if event["stop_reason"].to_s == "refusal"
+
+    event["subtype"]
+  end
+
+  # Maps the API error event's own type/status fields to a Syrus outcome.
+  # Never reads the agent's text. The one message comparison is the
+  # provider's own error string: the API reports an over-long prompt only as a
+  # generic invalid_request_error, so it is told apart by that error's message.
+  def api_error_outcome(event)
+    error = event["error"].to_s
+    status = event["apiErrorStatus"].to_i
+    return Syrus::Host::ProviderAuthFailure::OUTCOME if error == "authentication_failed" || status == 401
+    return Syrus::Host::ProviderModelUnsupported::OUTCOME if error == "model_not_found" || error == "invalid_model"
+    return Syrus::Host::ProviderPromptTooLong::OUTCOME if %w[invalid_request invalid_request_error].include?(error) && provider_error_message(event).match?(/prompt is too long/i)
+    return Syrus::Host::ProviderPolicyRefusal::OUTCOME if event.dig("message", "stop_reason").to_s == "refusal"
+
+    error.presence || "api_error"
+  end
+
+  def provider_error_message(event)
+    event.dig("error_details").to_s.presence || event.dig("message", "content", 0, "text").to_s
   end
 
   def api_error_event?(event)
