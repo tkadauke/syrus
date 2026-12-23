@@ -113,6 +113,26 @@ RSpec.describe Steps::PushAgentRebase do
     expect(run.reload.head_sha).to be_nil
   end
 
+  it "declares rebase_no_progress, from comparing the two HEADs, when the rebase left HEAD where it was" do
+    allow(handler).to receive(:head_sha).and_return("a" * 40, "a" * 40)
+    allow(git).to receive(:run).with(
+      "fetch", push_url, "+refs/heads/syrus/issue-42:#{remote_ref}",
+      chdir: "/tmp/workspace"
+    )
+    allow(git).to receive(:run).with("rev-parse", remote_ref, chdir: "/tmp/workspace").and_return("#{"c" * 40}\n")
+    allow(git).to receive(:run).with("rebase", remote_ref, chdir: "/tmp/workspace")
+    allow(git).to receive(:run).with("rev-parse", "--git-path", "rebase-merge", chdir: "/tmp/workspace").and_return(".git/rebase-merge\n")
+    allow(git).to receive(:run).with("rev-parse", "--git-path", "rebase-apply", chdir: "/tmp/workspace").and_return(".git/rebase-apply\n")
+    allow(git).to receive(:run).with("status", "--porcelain", chdir: "/tmp/workspace").and_return("")
+    allow(git).to receive(:run).with("merge-base", "--is-ancestor", remote_ref, "HEAD", chdir: "/tmp/workspace")
+
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /HEAD did not move/) { |error|
+      expect(error.problem.code).to eq("rebase_no_progress")
+      expect(error.problem.provenance).to eq("structured")
+      expect(error.problem.evidence).to eq(onto: remote_ref, head_sha: "a" * 40)
+    }
+  end
+
   def expect_clean_rebase_verification
     expect(git).to receive(:run).with("rev-parse", "--git-path", "rebase-merge", chdir: "/tmp/workspace").ordered.and_return(".git/rebase-merge\n")
     expect(git).to receive(:run).with("rev-parse", "--git-path", "rebase-apply", chdir: "/tmp/workspace").ordered.and_return(".git/rebase-apply\n")

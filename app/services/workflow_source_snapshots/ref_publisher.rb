@@ -3,7 +3,6 @@ module WorkflowSourceSnapshots
     ARTIFACT_KEY = "source_snapshot_ref_publication_failure"
     MAX_ATTEMPTS = 3
     RETRY_DELAYS = [ 0.25, 1.0 ].freeze
-    TRANSIENT_FAILURE = /(?:commit_refs_rules|internal server error|http 5\d\d|http 429|too many requests|timed? out|timeout|connection (?:lost|reset|refused)|could not resolve host|temporary failure|remote end hung up|service unavailable|bad gateway|gateway timeout|network is unreachable|early eof)/i
 
     def self.publish!(...) = new(...).publish!
 
@@ -92,7 +91,11 @@ module WorkflowSourceSnapshots
     end
 
     def transient?(error)
-      !error.is_a?(GithubPushProtection::Rejected) && error.message.match?(TRANSIENT_FAILURE)
+      return false if error.is_a?(GithubPushProtection::Rejected)
+
+      # The git source adapter decided this from the failed command; the
+      # publisher reads the Problem it declared, never the message.
+      FailureProblems.for_exception(error)&.code == "git_transport_transient"
     end
 
     def permanent_failure(error)

@@ -960,7 +960,9 @@ module Steps
       )
     rescue CodingHandoffRevisionGuard::MissingLatestFix => e
       log("pr_open: #{e.message}", kind: "system")
-      raise StepFailed, "pr_open refused to publish a branch missing the latest coding_handoff_fix: #{e.message}"
+      fail_with!(:handoff_fix_missing,
+                 "pr_open refused to publish a branch missing the latest coding_handoff_fix: #{e.message}",
+                 evidence: e.evidence)
     end
 
     def verify_existing_pr_branch_not_diverged!(git, push_url)
