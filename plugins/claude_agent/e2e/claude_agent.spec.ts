@@ -12,7 +12,7 @@ test("signed-in user can view Claude's credential status and select it as the ag
   const panel = page.getByTestId("provider-accounts-panel")
   await expect(panel).toBeVisible()
   await panel.getByRole("button", { name: "Add subscription" }).click()
-  await expect(panel.getByLabel("Provider").locator("option", { hasText: "Claude" })).toHaveCount(1)
+  await expect(page.getByRole("dialog").getByLabel("Provider").locator("option", { hasText: "Claude" })).toHaveCount(1)
 
   // Provider selection: the Agent Settings page lets the operator pick Claude
   // as their default agent provider.
