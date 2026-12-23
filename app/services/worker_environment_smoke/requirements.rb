@@ -22,7 +22,7 @@ class WorkerEnvironmentSmoke
     def for(workflow:, step:, run: nil)
       checks = BASE.dup
       entry = step_kind_entry(step)
-      checks |= declared_step_checks(entry)
+      checks |= declared_step_checks(entry, workflow: workflow, step: step)
       if entry&.agentic
         provider = (run.agent_provider if run.respond_to?(:agent_provider)).presence || workflow&.agent_provider.presence
         checks |= [ Checks.agent_cli_check_name(provider) ] if provider
@@ -39,8 +39,17 @@ class WorkerEnvironmentSmoke
       nil
     end
 
-    def declared_step_checks(entry)
-      Array(entry&.worker_checks).filter_map { |declared| declared.to_h.transform_keys(&:to_s)["name"].presence&.to_s }
+    def declared_step_checks(entry, workflow: nil, step: nil)
+      declared = Array(entry&.worker_checks).filter_map { |check| check.to_h.transform_keys(&:to_s)["name"].presence&.to_s }
+      return declared if declared.empty? || entry.worker_checks_resolver.blank?
+
+      needed = entry.worker_checks_resolver.to_s.constantize.call(workflow: workflow, step: step)
+      return declared unless needed.is_a?(Array)
+
+      declared & needed.map(&:to_s)
+    rescue StandardError => e
+      Rails.logger.warn("[WorkerEnvironmentSmoke::Requirements] #{entry&.kind} worker_checks_resolver failed: #{e.class}: #{e.message}")
+      declared || []
     end
 
     def repository_checks(workflow)
