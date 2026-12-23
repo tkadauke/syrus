@@ -3495,5 +3495,6 @@
   "preview_blocked_resource": "This preview tried to load content from {{origin}}, which is blocked.",
   "preview_blocked_allow_session": "Allow for this session and reload",
   "preview_blocked_allow_always": "Always allow and reload",
-  "preview_blocked_dismiss": "Dismiss"
+  "preview_blocked_dismiss": "Dismiss",
+  "html_link_read_only": "Preview-panel files can’t be opened from a read-only shared chat."
 }
