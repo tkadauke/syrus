@@ -75,6 +75,12 @@ en:
   hello: "Hello world"
 
   server:
+    runtime_relay:
+      liveness:
+        never_connected: "no runtime relay daemon has ever connected for worker %{worker}"
+        revoked: "the runtime relay credential for worker %{worker} was revoked"
+        dead: "runtime relay daemon for worker %{worker} has been disconnected since %{since}"
+        disconnected: "runtime relay daemon for worker %{worker} is disconnected (last seen %{since}); it reconnects automatically"
     detach_job:
       confirmation: "Detach %{job} from its inferred parent and restack PR #%{pr_number} onto %{destination_base}?"
     permissions:

@@ -34,7 +34,15 @@ RSpec.describe "Column writes that can reopen a record" do
     "plugins/achievements/app/models/achievements/reconciliation.rb#Reconciliation#claim!" =>
       "a plugin marker, not an engine record: pending to running under an atomic conditional UPDATE that never touches a completed row",
     "app/services/retry_workflow_enqueuer.rb#RetryWorkflowEnqueuer#restore_non_failed_retry_state!" =>
-      "a Job, not an engine record: puts implemented back after the retry start, only from queued or running, under the Job lock"
+      "a Job, not an engine record: puts implemented back after the retry start, only from queued or running, under the Job lock",
+    # RuntimeRelayCall rows are relay RPC bookkeeping, not engine records: each
+    # transition is an atomic conditional UPDATE guarded by the expected state.
+    "app/services/runtime_relay/hub.rb#Link#dispatch_pending" =>
+      "a relay call row, not an engine record: pending to dispatched only under a conditional UPDATE on state pending",
+    "app/services/runtime_relay/hub.rb#Link#expire_calls" =>
+      "a relay call row, not an engine record: only pending or dispatched rows move to expired",
+    "app/services/runtime_relay/worker_relay.rb#WorkerRelay#await" =>
+      "a relay call row, not an engine record: only pending or dispatched rows move to expired, so an answer that raced in wins"
   }.freeze
 
   class ReopenWriteFinder < Prism::Visitor
