@@ -22,6 +22,7 @@ deploy:
 | `mode` | no | `manual` | `manual` or `continuous` |
 | `allow_unapproved` | no | `false` | Allow deploying a Job that hasn't been approved |
 | `min_interval_minutes` | no | — | Positive integer; throttles auto-triggered deploys in `continuous` mode only |
+| `trigger` | no | `[syrus_landing]` | What starts a `continuous` deploy: `syrus_landing` (a Job landed by Syrus), `push` (the default branch advanced by a commit Syrus didn't land), or both. A single value or a list. See "Deploying pushes made outside Syrus" |
 | `timeout_minutes` | no | `15` | Positive integer; the deploy command is killed (recorded as `timed_out`) after this many minutes |
 | `capabilities` | no | — | `os` only, same shape as `project.capabilities` (e.g. `capabilities: { os: macos }`). Places the deploy Workflow on a matching worker, overriding the Job's own placement for that Workflow only; implementation and graders keep the Job's placement. Omit to keep the Job's placement. |
 
@@ -142,6 +143,35 @@ The admission job does the actual gating, mirroring main-branch health-check deb
 - **Throttle guard**: if `deploy.min_interval_minutes` is configured and less time has elapsed since the most recent deploy Workflow finished for this repository than that interval, the trigger is **rescheduled** for the earliest allowed time — never silently dropped. A burst of merges inside the throttle window therefore produces exactly one deploy of the latest HEAD once the window opens: the check that runs at that instant resolves the default branch's *current* HEAD, so any commits that landed in between are included.
 - **Launch**: otherwise, admission creates a synthetic anchor Job (kind `deploy`, no issue number — the same shape as the main-branch health-check anchor Job), resolves the default branch's current HEAD sha, and launches the `deploy` Workflow pinned to that sha. The workspace detaches HEAD at that exact commit, so the deploy command runs against the resolved commit even if the default branch advances again before the workspace clones.
 - **Anchor Job closure**: the anchor Job is closed when the deploy Workflow finishes, regardless of outcome, since the pass/fail detail lives on the Workflow/Run, not the Job. A manual deploy's ordinary Job is never closed this way. Like main-branch health-check anchor Jobs, the anchor Job is hidden from the operator dashboard and other Job pickers.
+
+### Deploying pushes made outside Syrus
+
+For repositories with their own landing automation (a script that rebases and pushes straight to the default branch, with no pull request and no Syrus Job), opt in to push-triggered deploys:
+
+```yaml
+deploy:
+  run: bin/deploy
+  mode: continuous
+  trigger: [syrus_landing, push]   # default [syrus_landing]
+```
+
+With `push` enabled, an advance of the default branch starts the same deploy admission described above (concurrency guard, `min_interval_minutes` throttle, synthetic anchor Job, pinned sha). Syrus notices the push two ways:
+
+- **GitHub `push` webhook** (optional). Set `SYRUS_GITHUB_WEBHOOK_SECRET` on the Syrus server and point a repository webhook at `POST /webhooks/github` (content type `application/json`, `push` events). Each delivery's `X-Hub-Signature-256` is verified against the secret; without the secret the endpoint is disabled. Only pushes to the repository's default branch count.
+- **Polling fallback.** Every five minutes Syrus compares the default-branch head of each `push`-enabled repository with the last head it saw, so repositories that send no webhook still deploy.
+
+A burst of pushes inside the throttle window produces one deploy of the latest head. Pushes made by Syrus's own landings need no special handling: the landing already requested a deploy, and admission never starts a second deploy while one is active or for a sha that was already deployed, so a landing in a `push`-enabled repository still produces exactly one deploy.
+
+### Requesting a deploy without a Job
+
+A script can ask for a deploy explicitly, for example at the end of a land script:
+
+```
+POST /api/v1/app/repositories/:id/deploy      # optional JSON body: { "sha": "<commit>" }
+syrus deploy OWNER/REPO [--sha <commit>]
+```
+
+`sha` defaults to the default branch's current head. The request needs write access to the repository and a `deploy:` block (any `mode`) on the default branch (`422 validation_failed` otherwise, and for a malformed sha). It returns `202 accepted` once queued and goes through the same admission as a continuous deploy: the concurrency guard, the `min_interval_minutes` throttle (a throttled request is rescheduled with its sha, not dropped) and the synthetic anchor Job. No existing Job is needed and no Job approval applies.
 
 A manually-triggered deploy (see above) is unaffected by any of this — it always targets the ordinary Job it was launched on and is never subject to the concurrency/throttle checks here, which only gate the synthetic continuous-deploy anchor Job.
 
