@@ -7,6 +7,8 @@ module FailureProblems
   # nil: a git command failing for a reason nothing established is exactly
   # the opaque case the classifier's inference is for.
   module Git
+    extend FailureProblems::SourceParser
+    extend FailureProblems::SourceParser
     module_function
 
     # Git's own refusal to record a commit/amend that would change nothing.

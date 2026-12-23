@@ -55,4 +55,16 @@ RSpec.describe FailureProblems::GithubApi do
 
     expect(codes).not_to include("provider_transient", "rate_limited")
   end
+
+  it "reads the class and status as structured, and the message as text_fallback" do
+    expect(described_class.for(octokit_error(503)).provenance).to eq("structured")
+    expect(described_class.for(octokit_error(404)).provenance).to eq("structured")
+
+    no_commits = octokit_error(422, body: { message: "Validation Failed", errors: [ { message: "No commits between a and b" } ] }.to_json)
+    expect(described_class.for(no_commits).code).to eq("pr_open_no_commits_between")
+    expect(described_class.for(no_commits).provenance).to eq("text_fallback")
+
+    connection = Faraday::ConnectionFailed.new("Failed to open TCP connection to api.github.com:443")
+    expect(described_class.for_connection(connection).provenance).to eq("text_fallback")
+  end
 end
