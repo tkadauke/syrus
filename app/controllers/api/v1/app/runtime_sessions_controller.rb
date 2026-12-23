@@ -60,6 +60,44 @@ module Api
           send_secure_blob(document.file.blob, immutable: params[:latest_frame_at].present?)
         end
 
+        # GET /api/v1/app/chats/:chat_id/runtime_sessions/:id/stream
+        # Live media from the session's relay media channel. The output format
+        # follows the frames' codec metadata (RuntimeSessions::LiveStream::Codecs;
+        # MJPEG as multipart/x-mixed-replace today). Same auth/authorization as
+        # every other route here; viewers are capped per session and globally.
+        def stream
+          source = RuntimeSessions::LiveStream.source_for(@runtime_session)
+          unless source
+            render_error("stream_unavailable", I18n.t("api.runtime_sessions.stream_unavailable"), status: :not_found)
+            return
+          end
+
+          viewer = RuntimeSessions::LiveStream.registry.attach(@runtime_session.id, source)
+          first_frame = viewer.next_frame(timeout: RuntimeSessions::LiveStream::FIRST_FRAME_TIMEOUT)
+          codec = first_frame && RuntimeSessions::LiveStream::Codecs.for(first_frame["codec"])
+          unless codec
+            viewer.close
+            if first_frame
+              render_error("unsupported_codec", I18n.t("api.runtime_sessions.stream_unsupported_codec", codec: first_frame["codec"]), status: :unsupported_media_type)
+            else
+              render_error("stream_unavailable", I18n.t("api.runtime_sessions.stream_no_frames"), status: :service_unavailable)
+            end
+            return
+          end
+
+          response.headers["Content-Type"] = codec.content_type
+          response.headers["Cache-Control"] = "no-cache, no-store"
+          response.headers["X-Accel-Buffering"] = "no"
+          body = RuntimeSessions::LiveStream::Body.new(runtime_session_id: @runtime_session.id, viewer: viewer, codec: codec, first_frame: first_frame)
+          # The stream can outlive this request by many minutes and only polls
+          # the session row; do not pin a pooled DB connection for that long.
+          ActiveRecord::Base.connection_pool.release_connection
+          self.response_body = body
+        rescue RuntimeSessions::LiveStream::CapacityExceeded => e
+          render_error("stream_viewer_limit", I18n.t("api.runtime_sessions.stream_viewer_limit"), status: :too_many_requests)
+          Rails.logger.info("[RuntimeSessions::LiveStream] #{e.message}")
+        end
+
         # POST /api/v1/app/chats/:chat_id/runtime_sessions/:id/take_control
         # Operator-side runtime_acquire_control (owner: "user"). Always
         # aborts any active agent lease first -- DOC-17: "the operator can

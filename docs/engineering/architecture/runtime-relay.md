@@ -91,6 +91,56 @@ provider. `RuntimeSessions::LivenessReconciler` consults
 `RuntimeRelay::Liveness` first, so a disconnected daemon yields inconclusive
 (dead after `DEAD_AFTER`, 15 minutes) with a message instead of a hung probe.
 
+## Live stream endpoint
+
+`GET /api/v1/app/chats/:chat_id/runtime_sessions/:id/stream` turns a session's
+media channel into video (`RuntimeSessions::LiveStream`). It sits behind the same
+auth/authorization as the other runtime session routes. Today it emits MJPEG
+(`multipart/x-mixed-replace`, boundary `syrusframe`) which the panel's
+`GenericVisualFrame` shows as a plain `<img>` with no frontend change; the
+panel falls back to `/frame` if the stream errors.
+
+* A session has a stream when it is active, has a `relay_worker_key`, declares
+  `capabilities["stream"]` as a kind a codec serves (`"mjpeg"`) and that
+  worker's daemon is connected. `RuntimeSessionPresenter` sets `stream_url` to
+  the route while that holds and stops setting it when it ends (a
+  provider-written `stream_url` column is still the fallback), and
+  `latest_frame_url` stamping is untouched.
+* Codec negotiation: the first frame's `codec` picks a `LiveStream::Codecs`
+  class (`mjpeg`/`jpeg` -> `Codecs::Mjpeg`); unsupported codecs answer 415.
+* Fan-out (`LiveStream::Registry`, per web process): one upstream
+  `MediaBus` subscription per session feeds a bounded buffer (8 frames / 8 MiB,
+  drop-oldest, restarted on each keyframe) and one bounded drop-oldest queue per
+  viewer, so a slow viewer sees fewer frames and never blocks the others. A late
+  joiner is seeded from the latest keyframe. Frames are never persisted.
+  Caps: 4 viewers per session, 32 per process (429 beyond). The response
+  holds a Puma thread per viewer, hence the caps.
+* Lifecycle: the body polls the session row once a second and ends when the
+  session is failed/stopped, after 30 s without a frame, after 30 min, or when a
+  write raises (client gone); `close` always releases the viewer, and the last
+  viewer closes the upstream subscription. The request releases its pooled DB
+  connection before streaming.
+
+### Adding H.264 later
+
+Register another class in `LiveStream::Codecs::REGISTRY`; neither the relay
+protocol (it already carries `codec`, `ts`, `seq`, `key`) nor the registry
+changes. An `<img>` cannot show H.264, so that codec serves a binary transport
+for WebCodecs/MSE (or hands off to WebRTC signalling) and uses `key` to start a
+decoder at an IDR frame, which the buffer already preserves (restarts on key).
+The panel would pick the renderer from `capabilities["stream"]`.
+
+### Browser and terminal providers (design note, not implemented)
+
+* Browser (CDP screencast): the provider's relay handler would start
+  `Page.startScreencast` (JPEG), `emit_media(codec: "mjpeg", key: true, ...)` per
+  frame (acking CDP frames after emit for natural backpressure), and declare
+  `capabilities["stream"] = "mjpeg"`. The endpoint and panel work unchanged.
+* Terminal (PTY): bytes belong on the byte channel (`emit_bytes`), not media.
+  A sibling `.../stream` text/event-stream or WebSocket reader over
+  `read_bytes(cursor:)` (the cursor gives late-join replay and resume) would feed
+  xterm.js; `LiveStream` fan-out and caps are reusable for it.
+
 ## Test coverage and its limits
 
 Specs run the real `Protocol`, `Hub::Link` and `Daemon` against in-process
@@ -98,5 +148,7 @@ fakes (`spec/support/runtime_relay_fake.rb`): protocol fuzzing, auth failure,
 reconnect/backoff, deadlines, cross-process routing (separate threads sharing
 only the database), buffer bounds and liveness. `RuntimeRelay::WebSocketConnector`
 (the real TLS WebSocket client) and Action Cable's real network path are NOT
-covered by the specs; verify them against a deployment. The HTTP stream
-endpoint and all iOS code are out of scope.
+covered by the specs; verify them against a deployment. The stream endpoint is
+covered with a fake media source (`spec/support/runtime_live_stream_fake.rb`), not a
+real Puma socket: client disconnect is simulated by a raising write. All iOS code
+is out of scope.
