@@ -9,16 +9,19 @@ module RuntimeRelay
   module MediaBus
     module_function
 
-    def stream_name(session_ref) = "runtime_relay:media:#{session_ref}"
+    # Namespaced by worker so two workers using the same opaque session
+    # reference never share a stream.
+    def stream_name(worker_key, session_ref) = "runtime_relay:media:#{worker_key}:#{session_ref}"
 
-    def publish(session_ref, frame)
-      ActionCable.server.pubsub.broadcast(stream_name(session_ref), JSON.generate(frame.slice("codec", "ts", "seq", "key", "data")))
+    def publish(worker_key, session_ref, frame)
+      ActionCable.server.pubsub.broadcast(stream_name(worker_key, session_ref), JSON.generate(frame.slice("codec", "ts", "seq", "key", "data")))
     end
 
     class Subscription
-      attr_reader :session_ref
+      attr_reader :worker_key, :session_ref
 
-      def initialize(session_ref, capacity: MEDIA_SUBSCRIBER_CAPACITY)
+      def initialize(worker_key, session_ref, capacity: MEDIA_SUBSCRIBER_CAPACITY)
+        @worker_key = worker_key
         @session_ref = session_ref
         @queue = BoundedQueue.new(capacity)
         @callback = lambda do |message|
@@ -29,7 +32,7 @@ module RuntimeRelay
           end
           @queue.push(frame) if frame.is_a?(Hash)
         end
-        ActionCable.server.pubsub.subscribe(MediaBus.stream_name(session_ref), @callback)
+        ActionCable.server.pubsub.subscribe(MediaBus.stream_name(worker_key, session_ref), @callback)
       end
 
       # Next frame ({"codec","ts","seq","key","data"}) or nil on timeout.
@@ -37,7 +40,7 @@ module RuntimeRelay
       def dropped = @queue.dropped
 
       def close
-        ActionCable.server.pubsub.unsubscribe(MediaBus.stream_name(@session_ref), @callback)
+        ActionCable.server.pubsub.unsubscribe(MediaBus.stream_name(@worker_key, @session_ref), @callback)
         @queue.close
       end
     end
