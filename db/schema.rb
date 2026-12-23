@@ -4684,7 +4684,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_191252) do
   end
 
   create_table "runtime_relay_chunks", force: :cascade do |t|
-    t.string "session_ref", null: false
+    t.string "session_ref", limit: 512, null: false
     t.string "stream", limit: 32, default: "log", null: false
     t.bigint "seq", null: false
     t.string "encoding", limit: 8, default: "text", null: false
