@@ -49,13 +49,17 @@ describe("chat HTML link classification", () => {
   const panels = [{ id: 31 }]
 
   it("recognizes this chat's panel files, pinned to a version", () => {
-    expect(panelHtmlLink("/api/v1/app/chats/122/preview_panels/31/files/index.html?version_id=90", 122, panels, origin)).toEqual({
+    expect(panelHtmlLink("/api/v1/app/chats/122/preview_panels/31/files/index.html?v=90", 122, panels, origin)).toEqual({
       kind: "panel",
       panelId: 31,
       versionId: 90,
       path: "index.html"
     })
     expect(panelHtmlLink(`${origin}/api/v1/app/preview_panels/31/files/pages/a.html`, 122, panels, origin)).toMatchObject({ panelId: 31, versionId: null })
+  })
+
+  it("still accepts the version_id spelling", () => {
+    expect(panelHtmlLink("/api/v1/app/preview_panels/31/files/index.html?version_id=7", 122, panels, origin)).toMatchObject({ versionId: 7 })
   })
 
   it("rejects other chats, unattached panels, foreign origins, traversal and non-HTML files", () => {
@@ -68,9 +72,9 @@ describe("chat HTML link classification", () => {
   })
 })
 
-function payload(): ChatPayload {
+function payload(readOnly = false): ChatPayload {
   return {
-    chat: { id: 122, current_user_id: 1, title: "t", repository: { id: 2, slug: "tkadauke/syrus", repository_path: "/repositories/2" } },
+    chat: { id: 122, current_user_id: 1, read_only: readOnly, title: "t", repository: { id: 2, slug: "tkadauke/syrus", repository_path: "/repositories/2" } },
     preview_panels: [{ id: 31 }],
     paths: {
       app_source_file_path: "/api/v1/app/chats/122/source_file",
@@ -118,13 +122,13 @@ function snapshot(mode: "static" | "interactive") {
   }
 }
 
-function renderLink(text: string, extra: { readOnly?: boolean } = {}) {
+function renderLink(text: string, extra: { readOnly?: boolean } = {}, sharedReadOnly = false) {
   const item: Extract<ChatRenderItem, { type: "message" }> = { type: "message", id: 5, role: "assistant", text, bookmarkable: true, pinnable: false, attachments: [] }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ChatMessage item={item} payload={payload()} prefix="" queryKey={["chats", "122", ""] as const} onNotice={() => {}} {...extra} />
+        <ChatMessage item={item} payload={payload(sharedReadOnly)} prefix="" queryKey={["chats", "122", ""] as const} onNotice={() => {}} {...extra} />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -232,7 +236,7 @@ describe("chat HTML links open the shared preview engine", () => {
   })
 
   it("opens an attached preview-panel version in interactive mode by default and loads exactly that version", async () => {
-    renderLink("[v89](/api/v1/app/chats/122/preview_panels/31/files/old.html?version_id=89)")
+    renderLink("[v89](/api/v1/app/chats/122/preview_panels/31/files/old.html?v=89)")
     fireEvent.click(screen.getByRole("link", { name: "v89" }))
 
     expect(await screen.findByTestId("repository-html-preview-mode-badge")).toHaveTextContent("Interactive preview")
@@ -243,8 +247,27 @@ describe("chat HTML links open the shared preview engine", () => {
     expect(document.querySelector("iframe")!.getAttribute("src")).toContain("v=89")
   })
 
+  it("opens the linked file of a panel version, not its entry page", async () => {
+    vi.mocked(fetchPreviewPanelHistory).mockResolvedValue(
+      panelPayload({ versions: [{ id: 89, entry_path: "index.html" }], current_version_id: 89 }) as never
+    )
+    renderLink("[a](/api/v1/app/chats/122/preview_panels/31/files/pages/a.html?v=89)")
+    fireEvent.click(screen.getByRole("link", { name: "a" }))
+    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+    expect(new URL(document.querySelector("iframe")!.getAttribute("src")!).pathname).toBe("/pages/a.html")
+    expect(screen.getByTestId("chat-html-link-raw").getAttribute("href")).toContain("/files/pages/a.html")
+  })
+
+  it("does not mint a token for a panel link in a read-only shared chat", async () => {
+    renderLink("[v89](/api/v1/app/chats/122/preview_panels/31/files/old.html?v=89)", {}, true)
+    fireEvent.click(screen.getByRole("link", { name: "v89" }))
+    expect(await screen.findByText(/read-only shared chat/)).toBeInTheDocument()
+    expect(fetchChatPreviewPanelAccessToken).not.toHaveBeenCalled()
+    expect(fetchPreviewPanelHistory).not.toHaveBeenCalled()
+  })
+
   it("reports a missing panel version instead of falling back to another one", async () => {
-    renderLink("[v1](/api/v1/app/chats/122/preview_panels/31/files/index.html?version_id=1)")
+    renderLink("[v1](/api/v1/app/chats/122/preview_panels/31/files/index.html?v=1)")
     fireEvent.click(screen.getByRole("link", { name: "v1" }))
     expect(await screen.findByText("This preview version no longer exists.")).toBeInTheDocument()
     expect(document.querySelector("iframe")).toBeNull()
