@@ -1225,6 +1225,8 @@ export type SharedChatPayload = {
     title: string | null
   }
   messages: ChatMessageItem[]
+  // Mockup panels with chat-scoped, share-token-bearing token/file paths.
+  preview_panels?: ChatPreviewPanel[]
   has_more_older: boolean
   before_id: number | null
 }
@@ -1891,7 +1893,8 @@ export function fetchChatPreviewPanelAccessToken(path: string, versionId?: numbe
   if (mode) params.set("mode", mode)
   if (viewerId) params.set("viewer_id", viewerId)
   const query = params.toString()
-  return postJson<ChatPreviewPanelAccessToken>(query ? `${path}?${query}` : path)
+  const separator = path.includes("?") ? "&" : "?"
+  return postJson<ChatPreviewPanelAccessToken>(query ? `${path}${separator}${query}` : path)
 }
 
 export function fetchPreviewPanelHistory(panelId: number) {

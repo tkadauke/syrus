@@ -1,12 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { SharedChatRoute } from "../Chat"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { ChatMessage } from "./MessageCards"
 import { isSafeRelativeHtmlPath, panelHtmlLink, repositoryHtmlLink, stripHrefSuffix } from "./chatHtmlLinks"
 import type { ChatPayload, ChatRenderItem } from "../../api/chats"
 import { ApiError } from "../../api/client"
-import { endPreviewViewerSession, fetchChatPreviewPanelAccessToken, fetchPreviewPanelHistory, fetchSourceFileContent, openCodingHtmlPreview } from "../../api/chats"
+import { endPreviewViewerSession, fetchChatPreviewPanelAccessToken, fetchSharedChat, fetchPreviewPanelHistory, fetchSourceFileContent, openCodingHtmlPreview } from "../../api/chats"
 
 vi.mock("../../api/chats", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/chats")>()
@@ -16,7 +17,8 @@ vi.mock("../../api/chats", async (importOriginal) => {
     fetchChatPreviewPanelAccessToken: vi.fn(),
     fetchPreviewPanelHistory: vi.fn(),
     endPreviewViewerSession: vi.fn(),
-    fetchSourceFileContent: vi.fn()
+    fetchSourceFileContent: vi.fn(),
+    fetchSharedChat: vi.fn()
   }
 })
 
@@ -264,6 +266,32 @@ describe("chat HTML links open the shared preview engine", () => {
     fireEvent.click(screen.getByRole("link", { name: "v90" }))
     await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
     expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/chats/122/preview_panels/31/token", 90, "interactive", expect.any(String))
+  })
+
+  it("opens a panel link on the real shared-chat route using the share-token-bearing paths", async () => {
+    const tokenPath = "/api/v1/app/chats/122/preview_panels/31/token?share_token=abc"
+    vi.mocked(fetchSharedChat).mockResolvedValue({
+      chat: { id: 122, title: "Shared" },
+      messages: [{ type: "message", id: 5, role: "assistant", text: "[v90](/api/v1/app/chats/122/preview_panels/31/files/index.html?v=90)", bookmarkable: false }],
+      preview_panels: [{ ...panelPayload(), app_token_path: tokenPath, app_file_base_path: "/api/v1/app/chats/122/preview_panels/31/files" }],
+      has_more_older: false,
+      before_id: null
+    } as never)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/chats/shared/abc"]}>
+          <Routes>
+            <Route element={<SharedChatRoute />} path="/chats/shared/:token" />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    fireEvent.click(await screen.findByRole("link", { name: "v90" }))
+    await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+    expect(fetchPreviewPanelHistory).not.toHaveBeenCalled()
+    expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith(tokenPath, 90, "interactive", expect.any(String))
+    expect(screen.getByTestId("chat-html-link-raw").getAttribute("href")).toMatch(/\/files\/index\.html\?v=90&raw=1&share_token=abc$/)
   })
 
   it("reports a missing panel version instead of falling back to another one", async () => {
