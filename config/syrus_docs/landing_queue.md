@@ -476,3 +476,5 @@ that did not pass through Syrus landing (manual push, external merge), a
 genuine post-merge interaction with a base that moved after validation, or a
 post-merge delta target that fails. Inconclusive or infrastructure outcomes
 never spawn repair.
+
+On the dashboard, while landing lanes are active the lanes strip replaces the landing queue summary banner, and the banner's details (title, summary, links) appear in a tooltip behind a "?" icon in the strip header. With the feature off or no active lanes, the banner is shown as before.
