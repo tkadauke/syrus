@@ -474,3 +474,5 @@ Core's built-in kinds (html, markdown, pdf, image) are checked first, so a
 plugin extends the set rather than reinterpreting a file core already knows how
 to show. A provider that raises is skipped and the entry falls back to source
 text, so a misbehaving plugin cannot take the panel down.
+
+`SharedChatsController#show` includes the chat's mockup panels with `app_token_path` carrying `?share_token=`; `preview_panel_token` and `preview_panel_file` authorize through `preview_panel_access_chat_session`, so `SharedChatRoute` can open panel links without the chat-independent history endpoint.

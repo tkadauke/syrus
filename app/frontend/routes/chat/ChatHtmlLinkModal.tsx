@@ -30,16 +30,19 @@ export function ChatHtmlLinkModal({ link, payload, onClose }: { link: ChatHtmlLi
   const rawBase = payload.paths.app_source_file_raw_path
   const openPath = payload.paths.app_coding_html_preview_path
 
+  // Read-only shared viewers: the attached panel's token path carries the share
+  // token, which is also what authorizes the file and token requests.
+  const attachedPanel = link.kind === "panel" ? payload.preview_panels?.find((candidate) => candidate.id === link.panelId) : undefined
+  const shareToken = new URLSearchParams(attachedPanel?.app_token_path.split("?")[1] ?? "").get("share_token")
+
   const panelQuery = useQuery({
     queryKey: ["chat_html_link_panel", link.kind === "panel" ? link.panelId : null],
     queryFn: () => fetchPreviewPanelHistory((link as Extract<ChatHtmlLink, { kind: "panel" }>).panelId),
-    enabled: link.kind === "panel",
+    enabled: link.kind === "panel" && !shareToken,
     staleTime: 0,
     gcTime: 0,
     retry: false
   })
-
-  const attachedPanel = link.kind === "panel" ? payload.preview_panels?.find((candidate) => candidate.id === link.panelId) : undefined
 
   let rawHref: string | null = null
   let body
@@ -55,7 +58,7 @@ export function ChatHtmlLinkModal({ link, payload, onClose }: { link: ChatHtmlLi
     )
   } else if (!attachedPanel) {
     body = <PanelMessage tone="error">{t("html_link_version_missing")}</PanelMessage>
-  } else if (panelQuery.isPending) {
+  } else if (panelQuery.isPending && !shareToken) {
     body = <PanelMessage>{t("html_preview_loading")}</PanelMessage>
   } else {
     // The attached panel carries this chat's own token/file paths, which also
@@ -69,6 +72,7 @@ export function ChatHtmlLinkModal({ link, payload, onClose }: { link: ChatHtmlLi
       body = <PanelMessage tone="error">{t("html_link_version_missing")}</PanelMessage>
     } else {
       rawHref = chatPreviewPanelFileUrl(panel.app_file_base_path, link.path, versionId, true)
+      if (shareToken) rawHref += `&${new URLSearchParams({ share_token: shareToken })}`
       body = (
         <HtmlPreviewFrame
           defaultMode={supportsBrokeredNavigation() ? (panel.execution_mode ?? "interactive") : "static"}
