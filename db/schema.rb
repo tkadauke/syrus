@@ -4257,6 +4257,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_200000) do
     t.datetime "updated_at", null: false
     t.string "problem_code"
     t.json "problem_evidence"
+    t.string "problem_provenance", limit: 32
     t.index ["created_at"], name: "index_run_diagnostics_on_created_at"
     t.index ["problem_code"], name: "index_run_diagnostics_on_problem_code"
     t.index ["run_id"], name: "index_run_diagnostics_on_run_id", unique: true
@@ -4286,6 +4287,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_200000) do
     t.text "repair_reason"
     t.datetime "repaired_at"
     t.integer "repaired_by_user_id"
+    t.string "provenance", limit: 32
     t.index ["classification", "repair_status", "classified_at"], name: "idx_run_failure_circuit_repair"
     t.index ["classification"], name: "index_run_failure_classifications_on_classification"
     t.index ["classified_at"], name: "index_run_failure_classifications_on_classified_at"
