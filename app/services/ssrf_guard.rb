@@ -66,6 +66,23 @@ class SsrfGuard
     resolved_ips.all? { |resolved_ip| allowed_ip?(resolved_ip) }
   end
 
+  # The vetted addresses a host resolves to, or [] when any of them (or the
+  # host itself) is forbidden. Callers that connect must connect to one of
+  # these addresses, not re-resolve the name: resolving once for the check and
+  # again for the connection lets a rebinding DNS server answer differently.
+  def self.safe_addresses(host)
+    normalized = normalize_host(host)
+    return [] if normalized.blank? || BLOCKED_HOSTNAMES.include?(normalized)
+
+    ip = parse_ip(normalized)
+    return [] if ip == INVALID_IP_LITERAL
+
+    addresses = ip ? [ ip ] : resolved_ips_for(normalized)
+    return [] if addresses.empty? || !addresses.all? { |address| allowed_ip?(address) }
+
+    addresses
+  end
+
   def self.normalize_host(host)
     normalized = host.to_s.strip.downcase
     normalized = normalized.chomp(".") if normalized.length > 1

@@ -19,10 +19,43 @@ the previewed page:
 - **Interactive** (the default for mockups): JavaScript runs. Network
   connections, form submission, top-level navigation, popups, downloads, nested
   frames, and device APIs (camera, microphone, location, clipboard, and similar)
-  are denied. Scripts load only from the published version itself; remote
+  start denied; supported ones can be requested on demand (see below). Scripts load only from the published version itself; remote
   script URLs are blocked.
 - **Static**: scripts and every other active capability are disabled; the page
   is inert.
+
+### Asking for permission (interactive previews)
+
+An interactive preview can ask for narrow authority when it needs it. The
+question is always shown by Syrus, above the preview and outside the previewed
+page; the page cannot see, move, or answer it. You can choose **Allow once**,
+**Allow for this preview session**, **Always allow for this repository** (for
+you only, for exactly that capability and scope), or **Deny**.
+
+What a page can ask for:
+
+- **Network requests** (`fetch`, `XMLHttpRequest`, `sendBeacon`) and **form
+  submissions**, per HTTP method and destination origin. Syrus makes the
+  request from its server without your Syrus login, cookies, or browser
+  credentials, and returns the response to the page. Only `http` and `https`
+  to public addresses work: Syrus itself, preview origins, localhost, private
+  and link-local networks, and cloud metadata addresses are always refused, as
+  are redirects into them, responses over 5 MB, and responses' cookies and
+  security headers.
+- **Opening an external link** or `window.open` in a new tab.
+- **Downloads** of generated files, and **clipboard** read or write.
+- **Camera, microphone, and location.** These apply to the whole page, so they
+  are session or always only, and the preview reloads once to apply them.
+- **External images, styles, fonts, and media** are blocked at first. Syrus
+  shows a notice naming the blocked origin; allowing it (session or always)
+  reloads the preview with only that origin permitted.
+
+Static previews never ask and never get any of this. Top-level Syrus
+navigation, local files and the checkout, unrestricted popups, and service
+workers are never available. WebSockets, EventSource, and WebRTC stay blocked,
+and a page that navigates its own frame to an external site is not
+intercepted (it still has no Syrus credentials). Revoke an always-grant with
+`DELETE /api/v1/app/preview_capabilities/grants/<id>`.
 
 Every panel session, private or public, gets a disposable origin per signed
 session token (`preview-panel-<id>-<session id>`): a token works only on the
