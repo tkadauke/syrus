@@ -52,7 +52,7 @@ import { getAppConsumer } from "../../lib/actionCable"
 import type { Subscription } from "@rails/actioncable"
 import { useT } from "../../hooks/useT"
 import { PreviewBlockedResourceNotice, PreviewCapabilityPrompt } from "./PreviewCapabilityPrompt"
-import { usePreviewBroker } from "./usePreviewBroker"
+import { supportsBrokeredNavigation, usePreviewBroker } from "./usePreviewBroker"
 import { ChatJobStatusPanel } from "../ChatJobStatusPanel"
 import { RuntimePanel } from "../RuntimePanel"
 import { errorMessage } from "../../lib/errorMessage"
@@ -669,7 +669,9 @@ export function PreviewPanelFrame({
   const viewerKind = selectedVersion?.entry_viewer_kind ?? panel.entry_viewer_kind
   const rawEntryUrl = chatPreviewPanelFileUrl(panel.app_file_base_path, entryPath, selectedVersionId, true)
   const htmlViewer = viewerKind === "html"
-  const [executionMode, setExecutionMode] = useState<PreviewExecutionMode>(panel.execution_mode ?? "interactive")
+  const [executionMode, setExecutionMode] = useState<PreviewExecutionMode>(
+    supportsBrokeredNavigation() ? (panel.execution_mode ?? "interactive") : "static"
+  )
   // Identifies this mounted frame to the server so a "for this preview session"
   // grant outlives the reloads (and fresh origins) it causes.
   const [viewerId] = useState(newViewerId)
@@ -701,7 +703,11 @@ export function PreviewPanelFrame({
           panel={panel}
           queryKey={queryKey}
         />
-        {htmlViewer ? <PreviewModeControl mode={executionMode} onChange={setExecutionMode} /> : null}
+        {htmlViewer ? <PreviewModeControl
+            interactiveAvailable={supportsBrokeredNavigation()}
+            mode={executionMode}
+            onChange={setExecutionMode}
+          /> : null}
         <div className="ml-auto flex items-center gap-1">
           <a
             aria-label={t("preview_export_aria", { title: panel.title })}
@@ -773,15 +779,28 @@ export function PreviewPanelFrame({
 // Trusted control, rendered by the app outside the framed document: the
 // previewed page can neither see nor click it, so it cannot escalate its own
 // execution mode. Switching reloads the frame with the matching server policy.
-function PreviewModeControl({ mode, onChange }: { mode: PreviewExecutionMode; onChange: (mode: PreviewExecutionMode) => void }) {
+function PreviewModeControl({
+  mode,
+  onChange,
+  interactiveAvailable
+}: {
+  mode: PreviewExecutionMode
+  onChange: (mode: PreviewExecutionMode) => void
+  interactiveAvailable: boolean
+}) {
   const { t } = useT("chat")
   const next: PreviewExecutionMode = mode === "interactive" ? "static" : "interactive"
   return (
     <Button
       aria-label={t("preview_mode_label")}
+      disabled={!interactiveAvailable && next === "interactive"}
       onClick={() => onChange(next)}
       size="sm"
-      title={t(mode === "interactive" ? "preview_mode_hint_interactive" : "preview_mode_hint_static")}
+      title={
+        !interactiveAvailable && next === "interactive"
+          ? t("preview_mode_unsupported")
+          : t(mode === "interactive" ? "preview_mode_hint_interactive" : "preview_mode_hint_static")
+      }
       variant="secondary"
     >
       {t(mode === "interactive" ? "preview_mode_interactive" : "preview_mode_static")}
