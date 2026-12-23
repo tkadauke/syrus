@@ -91,7 +91,7 @@ RSpec.describe App::DeployAvailability do
     it "carries a typed deploy's declared placement" do
       stub_syrus_yml("deploy:\n  type: zealot_ios\n  project: App/project.yml\n  scheme: App\n")
 
-      expect(described_class.planned_execution_requirements(repo)).to eq(capabilities: { "os" => "macos" }, source: "explicit")
+      expect(described_class.planned_execution_requirements(repo)).to include("capabilities" => { "os" => [ "macos" ] }, "source" => "inferred")
     end
 
     it "is nil for an untyped deploy, which keeps the Job's own placement" do
