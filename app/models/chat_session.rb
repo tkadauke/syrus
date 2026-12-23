@@ -347,8 +347,9 @@ class ChatSession < ApplicationRecord
   end
 
   def pin_chat_provider!(provider = nil, broadcast: true)
-    resolved_provider = provider.to_s.strip.presence || initial_chat_provider
     return chat_provider if chat_provider.present?
+
+    resolved_provider = provider.to_s.strip.presence || initial_chat_provider
 
     unless User.chat_providers.include?(resolved_provider)
       errors.add(:chat_provider, "is not included in the list")
