@@ -28,6 +28,7 @@ jobs:
             diagnostic:
               error_class: Steps::Base::StepFailed
               error_message: "agent exited 1"
+              problem_code: provider_transient
         - kind: summarize
           state: queued
         - kind: pr_open
