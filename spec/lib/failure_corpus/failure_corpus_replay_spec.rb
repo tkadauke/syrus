@@ -167,11 +167,18 @@ RSpec.describe FailureCorpus::Replay do
         .to eq([ [ "rederived", "timeout/retryable -> grader_failure/final" ] ])
     end
 
-    it "replays explicit rate-limit logs through the classifier's database read" do
-      limited = kase(id: "limited", error_message: "agent stopped", recorded: "rate_limited", retryable: true,
-                     logs: [ { "kind" => "rate_limited", "chunk" => "rate limited by provider" } ])
+    it "replays the typed rate-limit outcome through the classifier" do
+      limited = kase(id: "limited", error_message: "agent stopped", recorded: "rate_limited", retryable: true)
+      limited["run"]["agent_outcome"] = "rate_limit"
 
       expect(described_class.new(cases: [ limited ]).call.changes).to be_empty
+    end
+
+    it "no longer reads GitHub rate_limited log rows as provider rate-limit evidence" do
+      github = kase(id: "github", error_message: "agent stopped", recorded: "rate_limited", retryable: true,
+                    logs: [ { "kind" => "rate_limited", "chunk" => "rate limited by provider" } ])
+
+      expect(described_class.new(cases: [ github ]).call.changes.map(&:case_id)).to eq([ "github" ])
     end
   end
 end
