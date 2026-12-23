@@ -36,11 +36,18 @@ module ToolProbe
   # itself rather than the Rails host's filesystem being consulted.
   def on_target(env:, mounts:, run:, workflow:, runner: ProcessRunner)
     lambda do |program|
-      result = runner.new(
-        env: env, command: [ "bash", "-c", "command -v -- \"$1\" >/dev/null || exit #{NOT_FOUND_EXIT}", "probe", program ],
-        mounts: mounts, network: "prepare", timeout: PROBE_TIMEOUT, kind: "prepare",
-        run: run, workflow: workflow
-      ).run
+      begin
+        result = runner.new(
+          env: env, command: [ "bash", "-c", "command -v -- \"$1\" >/dev/null || exit #{NOT_FOUND_EXIT}", "probe", program ],
+          mounts: mounts, network: "prepare", timeout: PROBE_TIMEOUT, kind: "prepare",
+          run: run, workflow: workflow
+        ).run
+      rescue StandardError => e
+        # No answer from the target is an inconclusive probe, never a missing
+        # tool, and must not replace the prepare failure being classified.
+        Rails.logger.warn("ToolProbe: probing #{program} raised #{e.class}: #{e.message}")
+        next nil
+      end
       next true if result.success?
 
       conclusive = !result.timed_out? && !result.silent_timed_out? && !result.stopped && !result.operator_killed
