@@ -51,7 +51,12 @@ module Api
             url: params[:url].to_s,
             headers: request_headers,
             body: params[:body],
-            authorize_origin: ->(origin) { authorization.allowed?(needed.class.new("#{needed.http_method} #{origin}")) }
+            authorize_origin: lambda { |origin, effective_method|
+              # A redirect that rewrote the method to GET is a plain network
+              # read; it needs its own GET grant for the destination.
+              type = effective_method == needed.http_method ? needed.class : PreviewSession::Capability::Network
+              authorization.allowed?(type.new("#{effective_method} #{origin}"))
+            }
           ).call
           render json: { status: result.status, headers: result.headers, body: Base64.strict_encode64(result.body), url: result.url }
         end
