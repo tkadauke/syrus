@@ -246,7 +246,8 @@ RSpec.describe AutoRetryJob do
     run.update_columns(state: "failed", agent_provider: "claude", finished_at: Time.current)
     run.create_run_diagnostic!(
       error_class: "WorkflowSourceSnapshots::InfrastructureStateError",
-      error_message: "immutable source checkout failed: Failed to connect to github.com port 443"
+      error_message: "immutable source checkout failed: Failed to connect to github.com port 443",
+      problem_code: "git_transport_transient"
     )
     expect(run.reload.run_failure_classification).to have_attributes(
       classification: "git_transport_transient",
