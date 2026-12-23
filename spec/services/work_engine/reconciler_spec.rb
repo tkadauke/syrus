@@ -8956,7 +8956,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(plan(result, :schedule_retry_after_rate_limit)).to be_nil
     expect(kind(result, :nonretryable_semantic_git_failure)).to be_present
     expect(run.run_failure_classification.reload).to have_attributes(
-      classification: "git_state_corrupt",
+      classification: "git_failure",
       retryable: false
     )
   end
