@@ -1085,6 +1085,12 @@ export function openCodingHtmlPreview(path: string, filePath: string, ref?: stri
   return postJson<RepositoryHtmlPreviewPayload>(`${path}?${params}`)
 }
 
+// Ends one mounted preview frame's session: its session-only and unused
+// once-grants stop being honored. Standing ("always") grants are untouched.
+export function endPreviewViewerSession(viewerId: string) {
+  return deleteJson<void>(`/api/v1/app/preview_capabilities/sessions/${encodeURIComponent(viewerId)}`)
+}
+
 export function codingFilePreviewUrl(basePath: string, filePath: string, ref?: string | null) {
   const params = new URLSearchParams({ path: filePath })
   if (ref) params.set("ref", ref)
