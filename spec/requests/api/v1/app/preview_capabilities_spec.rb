@@ -35,6 +35,38 @@ RSpec.describe "API: /api/v1/app/preview_capabilities", type: :request do
     expect(response).to have_http_status(:unauthorized).or have_http_status(:found)
   end
 
+  describe "end_session" do
+    it "revokes this viewer's session and once grants but leaves standing grants and other viewers" do
+      grant("clipboard_write", "session")
+      grant("camera", "always")
+      session_grant = PreviewCapabilityGrant.find_by!(capability: "clipboard_write")
+      always_grant = PreviewCapabilityGrant.find_by!(capability: "camera")
+      other = PreviewCapabilityGrant.create!(
+        user: user, chat_session: chat, repository: repository, preview_panel_id: panel.id, viewer_id: SecureRandom.hex(8),
+        capability: "clipboard_write", scope_key: session_grant.scope_key, duration: "session", expires_at: 1.hour.from_now
+      )
+
+      delete "#{base}/sessions/#{viewer_id}"
+
+      expect(response).to have_http_status(:no_content)
+      expect(session_grant.reload.revoked_at).to be_present
+      expect(always_grant.reload.revoked_at).to be_nil
+      expect(other.reload.revoked_at).to be_nil
+    end
+
+    it "does not touch another user's grants for the same viewer id" do
+      stranger = Factories.user
+      theirs = PreviewCapabilityGrant.create!(
+        user: stranger, chat_session: chat, repository: repository, preview_panel_id: panel.id, viewer_id: viewer_id,
+        capability: "clipboard_write", scope_key: "x", duration: "session", expires_at: 1.hour.from_now
+      )
+
+      delete "#{base}/sessions/#{viewer_id}"
+
+      expect(theirs.reload.revoked_at).to be_nil
+    end
+  end
+
   describe "fetch" do
     it "is denied until a grant exists, and does not contact the network" do
       brokered_fetch
