@@ -82,3 +82,11 @@ models:
     owner: ToolProbe
     method: missing_for
     sha: 344122dd9afeb3cf
+  - path: app/services/run_failure_classifier.rb
+    owner: RunFailureClassifier
+    method: self.persist!
+    sha: 74fed94d65a5c574
+  - path: app/services/run_failure_classifier.rb
+    owner: RunFailureClassifier
+    method: self.declared_survives_pruned_diagnostic?
+    sha: ea9129f208928641

@@ -1,0 +1,86 @@
+# A repair-owned, typed re-classification of a failed Run: an operator (or an
+# agent acting for one) says the recorded verdict was wrong -- the manual
+# false-usage-limit repair -- and names the code it should have been.
+#
+# The verdict is written as a repair's (RunFailureClassification.repair_inputs),
+# so RunFailureClassifier.persist! never re-derives over it, and everything
+# that read the old verdict is then re-evaluated from the new Problem rather
+# than from text: the retry (through the reconciler), the Job's
+# `landing_failure_code`, and the landing pause or deferral the old code caused.
+class FailureReclassification
+  DECLARED_BY = "repair_reclassify_failure".freeze
+
+  class Invalid < ArgumentError; end
+
+  def self.call(...) = new(...).call
+
+  def initialize(classification:, code:, reason:, user:)
+    @classification = classification
+    @code = code.to_s
+    @reason = reason.to_s.strip
+    @user = user
+  end
+
+  def call
+    raise Invalid, "reclassify_as is not a known failure code: #{code}" unless problem
+    raise Invalid, "reason is required" if reason.blank?
+
+    previous_code = classification.classification
+    write_verdict!(previous_code)
+    redrive!
+    classification
+  end
+
+  private
+
+  attr_reader :classification, :code, :reason, :user
+
+  def run = classification.run
+
+  def problem
+    @problem ||= Problem.resolve(code, evidence: {}, provenance: :structured)
+  end
+
+  def write_verdict!(previous_code)
+    classification.assign_attributes(
+      classification: problem.code,
+      retryable: problem.retryable?,
+      confidence: 1.0,
+      reason: "Reclassified by an operator repair: #{reason}".truncate(500),
+      provenance: "structured",
+      problem_evidence: { "reclassified_from" => previous_code, "reclassified_by_user_id" => user&.id }.compact,
+      classifier_inputs: RunFailureClassification.repair_inputs(DECLARED_BY, "reclassified_from" => previous_code),
+      classified_at: Time.current
+    )
+    classification.save!
+  end
+
+  def redrive!
+    reevaluate_landing!
+    # Retry is the reconciler's: it owns the budget, the provider circuit and
+    # the work locks, and reads the verdict written above.
+    WorkEngine::Reconciler.request(source: "reclassify_failure", job: run.job, workflow: run.workflow, run: run)
+  end
+
+  # The landing outcome is a function of the Problem (LandingFailureCode.from_problem),
+  # so a verdict that changed means the stored code, and a pause or deferral the
+  # old code caused, may no longer hold.
+  def reevaluate_landing!
+    job = run.job
+    workflow = run.workflow
+    return unless job && workflow&.trigger_kind == "auto_merge"
+    return if job.landing_failure_code.blank? || job.landing?
+
+    old_code = LandingFailureCode.resolve(job.landing_failure_code)
+    new_code = LandingFailureCode.from_problem(problem)
+    return if new_code.nil? || new_code.code == job.landing_failure_code
+
+    job.update!(landing_failure_code: new_code.code)
+    release_landing_pause!(job) if old_code&.pause_landing? && !new_code.pause_landing?
+  end
+
+  def release_landing_pause!(job)
+    owner = job.user
+    owner.update!(landing_paused: false) if owner&.landing_paused?
+  end
+end
