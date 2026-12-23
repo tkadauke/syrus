@@ -626,6 +626,19 @@ the landing queue, and other Syrus automation, so treat the pairing token
 as sensitive — it grants read access immediately and confirmed file/command
 access to this machine for the lifetime of the paired chat session.
 
+## Deploy
+
+```bash
+syrus deploy OWNER/REPO
+syrus deploy OWNER/REPO --sha <commit>
+```
+
+Requests a deploy of a repository's default branch (or a given sha) without
+needing a Job — intended for the end of a repository's own landing script. The
+repository needs a `deploy:` block in `.syrus.yml`; the request goes through the
+same admission (concurrency guard and `min_interval_minutes` throttle) as a
+continuous deploy.
+
 ## Epics
 
 Use `syrus epic` to inspect and create Epics:
