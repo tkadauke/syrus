@@ -993,5 +993,4 @@ RSpec.describe WorkEngine::RepairExecutor do
       expect(run.reload).to be_running
     end
   end
-
 end
