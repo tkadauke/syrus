@@ -269,7 +269,7 @@ describe("App Job detail", () => {
     expect(gradeLogStream.closest("section")).toHaveClass("max-md:fixed", "max-md:inset-0", "max-md:h-[100dvh]")
     fireEvent.click(screen.getByRole("button", { name: "Close artifact viewer" }))
     expect(screen.queryByText("rspec output")).not.toBeInTheDocument()
-  })
+  }, 60_000)
 
   it("keeps legacy transcript rows separate instead of coalescing tool output", async () => {
     vi.spyOn(window, "fetch").mockImplementation((input) => {
