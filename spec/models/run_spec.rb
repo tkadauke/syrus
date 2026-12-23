@@ -311,7 +311,8 @@ RSpec.describe Run, :ci_only do
       RunDiagnostic.create!(
         run: run,
         error_class: "Steps::Base::StepFailed",
-        error_message: "grader rspec failed (exit 1)"
+        error_message: "grader rspec failed (exit 1)",
+        problem_code: "grader_failure"
       )
 
       # The step fails twice over -- its after_update_commit and the Run's own
@@ -869,7 +870,8 @@ RSpec.describe Run, :ci_only do
       run = step.runs.create!(job: job, trigger_kind: "initial", state: "running")
       run.create_run_diagnostic!(
         error_class: "Steps::Base::StepFailed",
-        error_message: "grader react-tests failed (exit 1)"
+        error_message: "grader react-tests failed (exit 1)",
+        problem_code: "grader_failure"
       )
       SpawnedProcess.create!(
         run: run,
