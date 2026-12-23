@@ -638,7 +638,12 @@ describe("ChatWorkspacePanel coding files", () => {
       expect(iframe.getAttribute("sandbox")).toBe("")
       expect(iframe.getAttribute("src")).toContain("preview-panel-31-0123456789abcdef.lvh.me")
       expect(iframe.getAttribute("src")).toContain("mode=static")
-      expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/preview_panels/31/token", 90, "static", expect.stringMatching(/^[0-9a-f]{16}$/))
+      expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith(
+        "/api/v1/app/preview_panels/31/token",
+        90,
+        "static",
+        expect.stringMatching(/^[0-9a-f]{16}$/)
+      )
     })
 
     it("uses the stored static default, never prompts, and never emits capability prompts", async () => {
@@ -749,7 +754,9 @@ describe("ChatWorkspacePanel coding files", () => {
       fireEvent.click(screen.getByRole("button", { name: "Reload" }))
 
       await screen.findByText("live-bbbb")
-      await waitFor(() => expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/preview_panels/31/token", 91, "static", expect.any(String)))
+      await waitFor(() =>
+        expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/preview_panels/31/token", 91, "static", expect.any(String))
+      )
     })
 
     it("tells the user when the checkout relay is unavailable, and about oversized or forbidden files", async () => {

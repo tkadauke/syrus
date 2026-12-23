@@ -2140,12 +2140,7 @@ function CodingFilesPanel({
                 ) : null}
                 {htmlPreviewActive && selectedFile ? (
                   <div className="min-h-0 flex-1" data-testid="coding-html-preview">
-                    <RepositoryHtmlPreview
-                      filePath={selectedFile}
-                      gitRef={selectedRef || null}
-                      key={fileViewKey}
-                      openPath={htmlPreviewPath!}
-                    />
+                    <RepositoryHtmlPreview filePath={selectedFile} gitRef={selectedRef || null} key={fileViewKey} openPath={htmlPreviewPath!} />
                   </div>
                 ) : (
                   <div className="min-h-0 flex-1 overflow-y-auto">
@@ -2161,7 +2156,9 @@ function CodingFilesPanel({
               </div>
             ) : fileRenderKind ? (
               <div className="min-w-0">
-                {fileRenderKind === "markdown" ? <FileViewModeToggle mode={fileViewMode} onChange={setFileViewMode} rightLabelKey="file_view_rendered" /> : null}
+                {fileRenderKind === "markdown" ? (
+                  <FileViewModeToggle mode={fileViewMode} onChange={setFileViewMode} rightLabelKey="file_view_rendered" />
+                ) : null}
                 {fileViewMode === "raw" && fileRenderKind === "markdown" ? (
                   <SourceCodeTable
                     content={fileContent.data?.content ?? ""}

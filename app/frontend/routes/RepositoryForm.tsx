@@ -754,7 +754,10 @@ function PreviewPreferenceSection({ repositoryId }: { repositoryId: number }) {
   const mode = save.variables && save.isPending ? save.variables : (preference.data?.mode ?? "ask")
 
   return (
-    <section className="space-y-3 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4" data-testid="repository-preview-preference">
+    <section
+      className="space-y-3 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4"
+      data-testid="repository-preview-preference"
+    >
       <div>
         <SectionHeading>{t("repository_form.html_preview_heading")}</SectionHeading>
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("repository_form.html_preview_description")}</p>
