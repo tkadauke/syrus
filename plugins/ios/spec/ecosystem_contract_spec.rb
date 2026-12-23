@@ -44,3 +44,16 @@ RSpec.describe Ios::ZealotEcosystem do
     { "type" => "zealot_ios", "project" => "App.xcodeproj", "scheme" => "App" }
   end
 end
+
+RSpec.describe Ios::IosBetaEcosystem do
+  subject { described_class }
+
+  it_behaves_like "a valid ecosystem provider",
+    plugin: "ios", provider: "Ios::IosBetaEcosystem",
+    contexts: -> { { deploy_types: Syrus::Plugin::Context::DeployContext.new(config: valid_config) } },
+    decline_contexts: -> { { deploy_types: Syrus::Plugin::Context::DeployContext.new } }
+
+  def valid_config
+    { "type" => "ios_beta", "destination" => "testflight", "platforms" => %w[ios macos], "project" => "App.xcodeproj", "scheme" => "App" }
+  end
+end

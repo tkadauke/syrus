@@ -27,6 +27,7 @@ RSpec.describe Ios::Engine do
         [ "Ios::Ecosystem", %i[detect_prepare] ],
         [ "Ios::XcodebuildEcosystem", %i[grader_types] ],
         [ "Ios::SwiftpmEcosystem", %i[grader_types] ],
+        [ "Ios::IosBetaEcosystem", %i[deploy_types] ],
         [ "Ios::ZealotEcosystem", %i[deploy_types] ]
       )
     end
