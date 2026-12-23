@@ -1,6 +1,12 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { endPreviewViewerSession, fetchChatPreviewPanelAccessToken, openCodingHtmlPreview, type PreviewExecutionMode, type PreviewPanelPayload } from "../../api/chats"
+import {
+  endPreviewViewerSession,
+  fetchChatPreviewPanelAccessToken,
+  openCodingHtmlPreview,
+  type PreviewExecutionMode,
+  type PreviewPanelPayload
+} from "../../api/chats"
 import { ApiError } from "../../api/client"
 import { Button } from "../../components/Button"
 import { PanelMessage } from "../../components/PanelMessage"

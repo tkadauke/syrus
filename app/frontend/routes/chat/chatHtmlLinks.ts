@@ -2,9 +2,7 @@ import type { ChatPreviewPanel } from "../../api/chats"
 
 // What a chat link resolves to when it points at an HTML file the shared
 // preview engine can render, instead of at raw bytes on the Syrus origin.
-export type ChatHtmlLink =
-  | { kind: "repository"; path: string }
-  | { kind: "panel"; panelId: number; versionId: number | null; path: string }
+export type ChatHtmlLink = { kind: "repository"; path: string } | { kind: "panel"; panelId: number; versionId: number | null; path: string }
 
 const HTML_PATH = /\.html?$/i
 
