@@ -76,5 +76,9 @@ models:
     sha: c1bb0d4ef5c7180a
   - path: app/services/tool_probe.rb
     owner: ToolProbe
+    method: on_target
+    sha: 1b34e46c8c8eafdb
+  - path: app/services/tool_probe.rb
+    owner: ToolProbe
     method: missing_for
     sha: 344122dd9afeb3cf

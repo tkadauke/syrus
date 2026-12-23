@@ -51,6 +51,12 @@ RSpec.describe ToolProbe do
       end
     end
 
+    it "treats a probe that raises as inconclusive instead of masking the prepare failure" do
+      allow(ProcessRunner).to receive(:new).and_raise(Execution::Router::BackendUnavailable)
+
+      expect(described_class.missing_for({ "exit_status" => 127, "command" => "xcodegen generate" }, **target)).to be_nil
+    end
+
     it "does not probe a failure that is not the shell's command-not-found status" do
       expect(ProcessRunner).not_to receive(:new)
 
