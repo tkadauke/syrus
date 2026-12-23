@@ -87,6 +87,24 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
       expect(channel).to have_received(:call)
     end
 
+    it "counts a claimed queued run against the pool so concurrent claims cannot exceed it" do
+      configure_pool(1)
+      other = create_run(create_monitor_with_version(name: "claimed"))
+      other.update_columns(worker_hostname: "worker-1")
+
+      expect { perform(run) }.to have_enqueued_job(described_class).with(run.id)
+      expect(run.reload.worker_hostname).to be_nil
+      expect(channel).not_to have_received(:call)
+    end
+
+    it "claims the slot for the run before handing it to the runner" do
+      configure_pool(1)
+
+      perform(run)
+
+      expect(run.reload.worker_hostname).to eq("worker-1")
+    end
+
     it "takes a slot again once a run ended" do
       configure_pool(1)
       create_run(create_monitor_with_version(name: "done"), state: "passed", worker_hostname: "worker-1")
