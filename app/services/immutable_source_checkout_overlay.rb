@@ -60,7 +60,7 @@ class ImmutableSourceCheckoutOverlay
 
       MAX_DEPTH.times do
         marker = marker_path_for(candidate)
-        return from_marker(marker) if marker.file?
+        return from_marker(marker, candidate) if marker.file?
 
         parent = candidate.dirname
         return nil if parent == candidate || !"#{parent}/".include?(CHECKOUT_MARKER_SEGMENT)
@@ -72,9 +72,27 @@ class ImmutableSourceCheckoutOverlay
       nil
     end
 
-    def self.from_marker(marker)
-      data = JSON.parse(marker.read)
-      new(**data.slice("lower_path", "upper_path", "work_path", "mount_path").symbolize_keys)
+    # The marker sits where the graded command can write, so nothing in it is
+    # trusted for the paths the host acts on: the mount point is the validated
+    # checkout path and the upper/work directories are derived from it. Only
+    # the lower directory is read back, and it is checked to be a plain,
+    # delimiter-free absolute directory. A marker that fails any check is
+    # treated as absent (the command then runs unwrapped, in the empty mount
+    # point, and fails rather than touching anything else).
+    def self.from_marker(marker, mount_path)
+      mount_path = Pathname.new(mount_path.to_s)
+      root = mount_path.dirname.join(".#{mount_path.basename}.overlay")
+      lower = JSON.parse(marker.read)["lower_path"].to_s
+      return nil unless safe_dir?(lower) && safe_dir?(mount_path.to_s)
+
+      new(lower_path: lower, upper_path: root.join("upper").to_s,
+          work_path: root.join("work").to_s, mount_path: mount_path.to_s)
+    end
+
+    def self.safe_dir?(path)
+      pn = Pathname.new(path)
+      pn.absolute? && !path.match?(/[,:\s\0]/) && pn.cleanpath.to_s == path &&
+        pn.directory? && !pn.symlink?
     end
 
     def write_marker!
@@ -96,7 +114,7 @@ class ImmutableSourceCheckoutOverlay
     # mirrored: the host sees only inputs and outputs, never the whole tree.
     def export_outputs!
       upper = Pathname.new(upper_path)
-      return 0 unless upper.directory?
+      return 0 unless upper.directory? && !upper.symlink? && !Pathname.new(mount_path).symlink?
 
       count = 0
       Find.find(upper.to_s) do |entry|
@@ -104,6 +122,7 @@ class ImmutableSourceCheckoutOverlay
 
         stat = File.lstat(entry)
         dest = Pathname.new(mount_path).join(Pathname.new(entry).relative_path_from(upper))
+        next if dest.dirname.exist? && !dest.dirname.realpath.to_s.start_with?("#{Pathname.new(mount_path).realpath}")
         if stat.directory?
           FileUtils.mkdir_p(dest)
         elsif stat.symlink?

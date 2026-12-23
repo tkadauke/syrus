@@ -267,7 +267,7 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
 
     it "builds the unshare wrapper with the overlay options" do
       described_class.mount(lower_path: lower, mount_path: mount)
-      overlay = described_class::NamespaceMount.from_marker(described_class::NamespaceMount.marker_path_for(mount))
+      overlay = described_class::NamespaceMount.from_marker(described_class::NamespaceMount.marker_path_for(mount), mount)
 
       command = overlay.wrap([ "bundle", "exec", "rspec" ], chdir: mount.join("sub"))
 
@@ -277,6 +277,31 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       )
       expect(command.last(3)).to eq(%w[bundle exec rspec])
       expect(command).to include(mount.to_s, mount.join("sub").to_s)
+    end
+
+    it "ignores forged upper, work and mount paths in a marker the graded command rewrote" do
+      mount = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "9")
+      described_class.mount(lower_path: lower, mount_path: mount)
+      victim = @root.join("victim")
+      FileUtils.mkdir_p(victim)
+      marker = described_class::NamespaceMount.marker_path_for(mount)
+      marker.write(JSON.generate(lower_path: lower.to_s, upper_path: victim.to_s,
+                                 work_path: victim.to_s, mount_path: victim.to_s))
+
+      overlay = described_class::NamespaceMount.for(mount)
+
+      expect(overlay.mount_path).to eq(mount.to_s)
+      expect(overlay.upper_path).to eq(mount.dirname.join(".9.overlay", "upper").to_s)
+      expect(overlay.options).not_to include(victim.to_s)
+    end
+
+    it "treats a marker with an unsafe lower path as absent" do
+      mount = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "10")
+      described_class.mount(lower_path: lower, mount_path: mount)
+      marker = described_class::NamespaceMount.marker_path_for(mount)
+      marker.write(JSON.generate(lower_path: "#{lower},upperdir=/etc"))
+
+      expect(described_class::NamespaceMount.for(mount)).to be_nil
     end
 
     it "exports what a command wrote to the upperdir onto the host mount directory, keeping inputs" do
