@@ -1,0 +1,147 @@
+/-!
+# A loosening change never becomes current without an approval
+
+A monitor's checks live in immutable versions. `RuleService#update_monitor`
+diffs the new definition with the monitor's current one (`Diff`) and builds the
+version with `approval_state_for(loosening)`: a loosening change is saved
+`pending`, any other `not_required`. A version is made current only when
+`MonitorVersion#usable_as_current?` holds, which is true for `not_required` and
+`approved` and false for `pending` and `rejected`. `RuleService#decide` moves
+a version only out of `pending`, to `approved` (which also makes it current)
+or `rejected`; deciding any other version is refused and changes nothing.
+
+A change loosens a check exactly when it carries one of six kinds
+(`Diff::LOOSENING_KINDS`): an assertion removed, a step removed, a deadline
+widened, a latency budget widened, an assertion relaxed, or a step disabled
+without an expiry. The model takes the six kinds as given: which concrete edits
+produce each kind (a lower minimum, a longer timeout) is `Diff`'s business and
+is checked by the rule-service specs; this model is about what the rule
+service does with the answer.
+
+Proved for every change and every sequence of decisions: a loosening change
+produces a current version only when some decision approved it
+(`loosening_needs_approval`); with no decision it never becomes current
+(`loosening_not_current_without_decision`); a rejection before any approval
+leaves it never current (`rejection_is_final`); and a change that loosens
+nothing is current at once (`plain_change_is_current`) and cannot be made
+anything else by a later decision (`plain_change_stays_current`).
+-/
+
+namespace MonitorsModel
+namespace LooseningApproval
+
+/-- The six loosening kinds a change can carry (`Diff::LOOSENING_KINDS`). -/
+structure Change where
+  assertionRemoved : Bool
+  stepRemoved : Bool
+  deadlineWidened : Bool
+  latencyWidened : Bool
+  assertionRelaxed : Bool
+  stepDisabledWithoutExpiry : Bool
+  deriving DecidableEq, Repr
+
+/-- `Diff::Result#loosening?`: some change is one of the loosening kinds. -/
+def loosening (c : Change) : Bool :=
+  c.assertionRemoved || c.stepRemoved || c.deadlineWidened || c.latencyWidened
+    || c.assertionRelaxed || c.stepDisabledWithoutExpiry
+
+/-- `MonitorVersion#approval_state`. -/
+inductive Approval where
+  | notRequired | pending | approved | rejected
+  deriving DecidableEq, Repr
+
+/-- `RuleService#approval_state_for`. -/
+def initialState (loosening : Bool) : Approval :=
+  if loosening then .pending else .notRequired
+
+/-- `MonitorVersion#usable_as_current?`: what a monitor may point at. -/
+def usableAsCurrent : Approval → Bool
+  | .notRequired => true
+  | .approved => true
+  | .pending => false
+  | .rejected => false
+
+/-- `RuleService#decide`: `true` approves, `false` rejects. Only a pending
+version moves; any other is refused, which leaves it as it was. -/
+def decide (s : Approval) (approve : Bool) : Approval :=
+  match s with
+  | .pending => if approve then .approved else .rejected
+  | other => other
+
+/-- The version's approval state after a sequence of decisions. -/
+def finalState (c : Change) (decisions : List Bool) : Approval :=
+  decisions.foldl decide (initialState (loosening c))
+
+/-- Whether the monitor's current version is this one: it was made current when
+saved (not required) or when approved. -/
+def isCurrent (c : Change) (decisions : List Bool) : Bool :=
+  usableAsCurrent (finalState c decisions)
+
+theorem rejected_stays_rejected (ds : List Bool) :
+    ds.foldl decide .rejected = .rejected := by
+  induction ds with
+  | nil => rfl
+  | cons d rest ih => simpa [List.foldl, decide] using ih
+
+/-- Starting pending, the version is usable only if some decision approved. -/
+theorem pending_usable_needs_approval (ds : List Bool)
+    (h : usableAsCurrent (ds.foldl decide .pending) = true) : true ∈ ds := by
+  induction ds with
+  | nil => simp [usableAsCurrent] at h
+  | cons d rest ih =>
+    cases d with
+    | true => simp
+    | false =>
+      have : (false :: rest).foldl decide .pending = .rejected := by
+        simpa [List.foldl, decide] using rejected_stays_rejected rest
+      simp [this, usableAsCurrent] at h
+
+/-- No current version is ever produced from a loosening change without an
+approval. -/
+theorem loosening_needs_approval (c : Change) (ds : List Bool)
+    (hl : loosening c = true) (hc : isCurrent c ds = true) : true ∈ ds := by
+  unfold isCurrent finalState initialState at hc
+  simp [hl] at hc
+  exact pending_usable_needs_approval ds hc
+
+/-- With no decision at all, a loosening change is not current. -/
+theorem loosening_not_current_without_decision (c : Change) (hl : loosening c = true) :
+    isCurrent c [] = false := by
+  simp [isCurrent, finalState, initialState, hl, usableAsCurrent]
+
+/-- A rejection ahead of any approval is final. -/
+theorem rejection_is_final (c : Change) (ds : List Bool) (hl : loosening c = true) :
+    isCurrent c (false :: ds) = false := by
+  simp [isCurrent, finalState, initialState, hl, List.foldl, decide]
+  simp [rejected_stays_rejected, usableAsCurrent]
+
+/-- Approving a loosening change makes it current. -/
+theorem approval_makes_current (c : Change) (hl : loosening c = true) :
+    isCurrent c [true] = true := by
+  simp [isCurrent, finalState, initialState, hl, List.foldl, decide, usableAsCurrent]
+
+/-- A change that loosens nothing is current as soon as it is saved. -/
+theorem plain_change_is_current (c : Change) (hn : loosening c = false) :
+    isCurrent c [] = true := by
+  simp [isCurrent, finalState, initialState, hn, usableAsCurrent]
+
+/-- Deciding a version that needed no approval changes nothing. -/
+theorem plain_change_stays_current (c : Change) (ds : List Bool) (hn : loosening c = false) :
+    isCurrent c ds = true := by
+  have key : ∀ (l : List Bool), l.foldl decide .notRequired = .notRequired := by
+    intro l
+    induction l with
+    | nil => rfl
+    | cons d rest ih => simpa [List.foldl, decide] using ih
+  simp [isCurrent, finalState, initialState, hn, key, usableAsCurrent]
+
+/-- Each of the six kinds alone makes a change loosening. -/
+theorem each_kind_loosens (c : Change) :
+    (c.assertionRemoved = true ∨ c.stepRemoved = true ∨ c.deadlineWidened = true
+      ∨ c.latencyWidened = true ∨ c.assertionRelaxed = true
+      ∨ c.stepDisabledWithoutExpiry = true) → loosening c = true := by
+  intro h
+  rcases h with h | h | h | h | h | h <;> simp [loosening, h]
+
+end LooseningApproval
+end MonitorsModel

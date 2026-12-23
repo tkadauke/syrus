@@ -445,6 +445,7 @@ instance. The standard distribution includes:
 - `kotlin` — experimental, default-disabled Kotlin/JVM support; depends on Java.
 - `linear_source` — default-disabled Linear input source.
 - `metrics_dashboard` — default-disabled plugin-hosted metrics dashboard.
+- `monitors` — experimental, default-disabled deterministic end-to-end monitors: targets, versioned definitions and the rule service; depends on Credential Store.
 - `mockups` — enabled preview-panel tools: `write_preview_file`, `edit_preview_file`, `show_preview`, and `close_preview`.
 - `mysql_db_browser` — default-disabled database connection and schema browser.
 - `operator_briefing` — default-disabled operator briefing; depends on Agent Memory and Design Docs.
