@@ -116,6 +116,13 @@ RSpec.describe Run, :ci_only do
       end
     end
 
+    it "stamps the app revision that started it, once" do
+      run = job.initial_run
+      allow(SyrusVersion).to receive(:current).and_return("abc123")
+      run.start!
+      expect(run.reload.app_revision).to eq("abc123")
+    end
+
     # NY37: an UPDATE holds its row lock to commit, and the lock order puts Run
     # before Job. start locked the Job and then wrote the Run; it now locks
     # the Run first, without reloading unsaved attributes.

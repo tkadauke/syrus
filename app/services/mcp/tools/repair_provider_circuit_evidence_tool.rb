@@ -14,6 +14,10 @@ module Mcp::Tools
       the same evidence_type sharing one repair_status/reason (the root
       cause behind repairing every item in the batch), which creates one
       grouped pending action the operator confirms or rejects together.
+      For run_failure_classification evidence, pass reclassify_as (a known
+      failure code) to also write a repair-owned typed verdict the classifier
+      never re-derives; the retry, the Job's landing_failure_code and any
+      landing pause or deferral are then re-evaluated from it.
       Requires operator confirmation.
     DESC
 
@@ -27,18 +31,24 @@ module Mcp::Tools
           description: "Multiple evidence record ids of the same evidence_type to repair as one grouped pending action, sharing one repair_status/reason."
         },
         repair_status: { type: "string", enum: ProviderCircuitEvidenceRepair::REPAIR_STATUSES, description: "Operator classification for this evidence item." },
+        reclassify_as: { type: "string", description: "Optional failure code (Problem::Kind) the run_failure_classification should have been, e.g. provider_transient." },
         reason: { type: "string", description: "Operator-facing audit reason." }
       },
       required: %w[evidence_type repair_status reason]
     )
 
     class << self
-      def call(evidence_type:, repair_status:, reason:, evidence_id: nil, evidence_ids: nil, server_context:)
+      def call(evidence_type:, repair_status:, reason:, evidence_id: nil, evidence_ids: nil, reclassify_as: nil, server_context:)
         chat_session = require_admin(server_context)
         return chat_session if chat_session.is_a?(MCP::Tool::Response)
 
         reason = reason.to_s.strip
         return Mcp::Tools.invalid("reason is required") if reason.empty?
+
+        if reclassify_as.present?
+          return Mcp::Tools.invalid("reclassify_as applies only to run_failure_classification evidence") unless evidence_type.to_s == "run_failure_classification"
+          return Mcp::Tools.invalid("reclassify_as is not a known failure code: #{reclassify_as}") unless Problem::Kind.resolve(reclassify_as)
+        end
 
         ids, bulk, error = resolve_ids(id: evidence_id, ids: evidence_ids, param_name: "evidence_id")
         return error if error
@@ -55,7 +65,7 @@ module Mcp::Tools
             "evidence_id" => id,
             "repair_status" => repair_status.to_s,
             "observed" => observed_payload(record)
-          }
+          }.tap { |payload| payload["reclassify_as"] = reclassify_as.to_s if reclassify_as.present? }
         end
 
         unless bulk
