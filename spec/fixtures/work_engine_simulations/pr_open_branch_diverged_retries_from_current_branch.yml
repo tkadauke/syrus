@@ -40,7 +40,8 @@ jobs:
             state: failed
             agent_provider: codex
             diagnostic:
-              error_class: Steps::Base::StepFailed
+              error_class: Steps::PrOpen::BranchDiverged
+              problem_code: branch_diverged
               error_message: "PR branch changed before Syrus could push WF-1; choose whether to retry from the current PR branch or replace it with this workflow's output."
 runner:
   auto_retry_failed_jobs: false
