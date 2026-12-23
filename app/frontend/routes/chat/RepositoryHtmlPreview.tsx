@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { useRef, useState } from "react"
-import { fetchChatPreviewPanelAccessToken, openCodingHtmlPreview, type PreviewExecutionMode } from "../../api/chats"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { endPreviewViewerSession, fetchChatPreviewPanelAccessToken, openCodingHtmlPreview, type PreviewExecutionMode, type PreviewPanelPayload } from "../../api/chats"
 import { ApiError } from "../../api/client"
 import { Button } from "../../components/Button"
 import { PanelMessage } from "../../components/PanelMessage"
@@ -23,53 +23,42 @@ function newViewerId() {
 // The parent keys this component by file + selected ref, so a different file or
 // a moved ref mounts a fresh component (new snapshot, new token, new origin)
 // and a temporary mode override never outlives the preview it was chosen for.
-export function RepositoryHtmlPreview({ openPath, filePath, gitRef }: { openPath: string; filePath: string; gitRef: string | null }) {
+export function RepositoryHtmlPreview({
+  openPath,
+  filePath,
+  gitRef,
+  endSessionOnUnmount = false,
+  onRevision,
+  toolbarExtra
+}: {
+  openPath: string
+  filePath: string
+  gitRef: string | null
+  // Closing a popup ends the preview session: pending capability requests are
+  // cancelled and session-only grants stop being honored.
+  endSessionOnUnmount?: boolean
+  onRevision?: (revision: string | null) => void
+  toolbarExtra?: ReactNode
+}) {
   const { t } = useT("chat")
   // The mode the user picked from the "ask" prompt; sent with the snapshot request.
   const [chosenMode, setChosenMode] = useState<PreviewExecutionMode | null>(null)
-  // A temporary switch made after the preview opened; it affects this preview only.
-  const [override, setOverride] = useState<PreviewExecutionMode | null>(null)
-  const [viewerId] = useState(newViewerId)
-  const [reloadNonce, setReloadNonce] = useState(0)
-  const frameRef = useRef<HTMLIFrameElement | null>(null)
   const interactiveAvailable = supportsBrokeredNavigation()
 
   const snapshot = useQuery({
     queryKey: ["repository_html_preview", openPath, filePath, gitRef, chosenMode],
     queryFn: () => openCodingHtmlPreview(openPath, filePath, gitRef, chosenMode),
     staleTime: Infinity,
+    gcTime: endSessionOnUnmount ? 0 : undefined,
     retry: false
   })
 
   const askRequired = snapshot.error instanceof ApiError && snapshot.error.code === "preview_mode_required"
   const data = snapshot.data
-  const requestedMode: PreviewExecutionMode = override ?? data?.execution_mode ?? "static"
-  // Interactive previews need a browser that can observe the frame's own
-  // navigations; without it the chrome fails closed to static.
-  const mode: PreviewExecutionMode = requestedMode === "interactive" && !interactiveAvailable ? "static" : requestedMode
-  const modeSource = override || chosenMode ? "override" : (data?.mode_source ?? "default")
-
-  const accessToken = useQuery({
-    // A new session id (reloadNonce) is the only way to change what a frame may
-    // do, so a switch or a granted capability always means a fresh token.
-    queryKey: ["repository_html_preview_token", data?.panel.id, data?.version_id, mode, viewerId, reloadNonce],
-    queryFn: () => fetchChatPreviewPanelAccessToken(data!.panel.app_token_path, data!.version_id, mode, viewerId),
-    enabled: !!data,
-    staleTime: Infinity,
-    retry: false
-  })
-  const token = accessToken.data?.token ?? null
-  const broker = usePreviewBroker({
-    enabled: mode === "interactive",
-    token,
-    frameRef,
-    reloadFrame: () => setReloadNonce((nonce) => nonce + 1)
-  })
-
-  const reload = useMutation({
-    mutationFn: () => snapshot.refetch(),
-    onSuccess: () => setReloadNonce((nonce) => nonce + 1)
-  })
+  const revision = data?.revision ?? null
+  useEffect(() => {
+    onRevision?.(revision)
+  }, [onRevision, revision])
 
   if (askRequired && !chosenMode) {
     return (
@@ -102,10 +91,104 @@ export function RepositoryHtmlPreview({ openPath, filePath, gitRef }: { openPath
     return <PanelMessage tone="error">{errorText(snapshot.error, t)}</PanelMessage>
   }
 
+  return (
+    <HtmlPreviewFrame
+      endSessionOnUnmount={endSessionOnUnmount}
+      frameTitle={t("html_preview_frame_title", { path: filePath })}
+      modeSource={chosenMode ? "override" : data.mode_source}
+      onReload={() => snapshot.refetch()}
+      panel={data.panel}
+      revision={data.revision}
+      skippedCount={data.skipped.length}
+      toolbarExtra={toolbarExtra}
+      truncated={data.truncated}
+      versionId={data.version_id}
+      defaultMode={data.execution_mode}
+    />
+  )
+}
+
+// The shared, trusted frame chrome around one preview panel version: mode
+// badge and switch, reload, capability prompt, and the isolated iframe. Both
+// checked-in repository files and preview-panel mockups opened from chat render
+// through here, so they share one policy and one broker.
+export function HtmlPreviewFrame({
+  panel,
+  versionId,
+  defaultMode,
+  modeSource: initialModeSource,
+  revision,
+  frameTitle,
+  skippedCount = 0,
+  truncated = false,
+  onReload,
+  endSessionOnUnmount = false,
+  toolbarExtra
+}: {
+  panel: PreviewPanelPayload
+  versionId: number
+  defaultMode: PreviewExecutionMode
+  modeSource: "default" | "override"
+  revision: string | null
+  frameTitle: string
+  skippedCount?: number
+  truncated?: boolean
+  onReload: () => Promise<unknown>
+  endSessionOnUnmount?: boolean
+  toolbarExtra?: ReactNode
+}) {
+  const { t } = useT("chat")
+  // A temporary switch made after the preview opened; it affects this preview only.
+  const [override, setOverride] = useState<PreviewExecutionMode | null>(null)
+  const [viewerId] = useState(newViewerId)
+  const [reloadNonce, setReloadNonce] = useState(0)
+  const frameRef = useRef<HTMLIFrameElement | null>(null)
+  const interactiveAvailable = supportsBrokeredNavigation()
+
+  const requestedMode: PreviewExecutionMode = override ?? defaultMode
+  // Interactive previews need a browser that can observe the frame's own
+  // navigations; without it the chrome fails closed to static.
+  const mode: PreviewExecutionMode = requestedMode === "interactive" && !interactiveAvailable ? "static" : requestedMode
+  const modeSource = override ? "override" : initialModeSource
+
+  const accessToken = useQuery({
+    // A new session id (reloadNonce) is the only way to change what a frame may
+    // do, so a switch or a granted capability always means a fresh token.
+    queryKey: ["repository_html_preview_token", panel.id, versionId, mode, viewerId, reloadNonce],
+    queryFn: () => fetchChatPreviewPanelAccessToken(panel.app_token_path, versionId, mode, viewerId),
+    staleTime: Infinity,
+    gcTime: endSessionOnUnmount ? 0 : undefined,
+    retry: false
+  })
+  const token = accessToken.data?.token ?? null
+  const broker = usePreviewBroker({
+    enabled: mode === "interactive",
+    token,
+    frameRef,
+    reloadFrame: () => setReloadNonce((nonce) => nonce + 1)
+  })
+
+  // Closing the popup unmounts this component: the broker's cleanup cancels
+  // pending capability requests, and this expires the viewer's session-only
+  // (and unused once) grants on the server. A new popup gets a new viewer id.
+  useEffect(() => {
+    if (!endSessionOnUnmount) return
+    return () => {
+      void endPreviewViewerSession(viewerId).catch(() => {
+        // handled-error-expected: the session is also bounded by the token expiry, so a failed best-effort revoke is not actionable.
+      })
+    }
+  }, [endSessionOnUnmount, viewerId])
+
+  const reload = useMutation({
+    mutationFn: () => onReload(),
+    onSuccess: () => setReloadNonce((nonce) => nonce + 1)
+  })
+
   // The session origin serves the entry file at its root, so relative assets
   // resolve inside the jailed preview root.
-  const frameUrl = accessToken.data ? sessionUrl(accessToken.data.url, accessToken.data.token, mode, data.version_id) : null
-  const sandbox = data.panel.execution_modes?.[mode] ?? (mode === "static" ? "" : "allow-scripts")
+  const frameUrl = accessToken.data ? sessionUrl(accessToken.data.url, accessToken.data.token, mode, versionId) : null
+  const sandbox = panel.execution_modes?.[mode] ?? (mode === "static" ? "" : "allow-scripts")
   const next: PreviewExecutionMode = mode === "interactive" ? "static" : "interactive"
 
   return (
@@ -133,17 +216,20 @@ export function RepositoryHtmlPreview({ openPath, filePath, gitRef }: { openPath
         <Button disabled={reload.isPending} onClick={() => reload.mutate()} size="sm" type="button" variant="secondary">
           {t("html_preview_reload")}
         </Button>
-        <span className="min-w-0 truncate font-mono text-xs text-text-secondary" title={data.revision}>
-          {data.revision.slice(0, 12)}
-        </span>
+        {revision ? (
+          <span className="min-w-0 truncate font-mono text-xs text-text-secondary" title={revision}>
+            {revision.slice(0, 12)}
+          </span>
+        ) : null}
+        {toolbarExtra}
       </div>
-      {data.truncated || data.skipped.length > 0 ? (
+      {truncated || skippedCount > 0 ? (
         <p
           className="border-b border-border bg-surface-raised px-3 py-1 text-xs text-text-secondary"
           data-testid="repository-html-preview-skipped"
           role="status"
         >
-          {t("html_preview_skipped", { count: data.skipped.length })}
+          {t("html_preview_skipped", { count: skippedCount })}
         </p>
       ) : null}
       {broker.broker && broker.state.prompt ? (
@@ -163,7 +249,7 @@ export function RepositoryHtmlPreview({ openPath, filePath, gitRef }: { openPath
           referrerPolicy="no-referrer"
           sandbox={sandbox}
           src={frameUrl}
-          title={t("html_preview_frame_title", { path: filePath })}
+          title={frameTitle}
         />
       ) : accessToken.isError ? (
         <PanelMessage tone="error">{t("preview_access_denied")}</PanelMessage>
@@ -182,8 +268,9 @@ function sessionUrl(base: string, token: string, mode: PreviewExecutionMode, ver
   return url.toString()
 }
 
-function errorText(error: unknown, t: (key: string) => string) {
+export function errorText(error: unknown, t: (key: string) => string) {
   if (error instanceof ApiError) {
+    if (error.status === 404) return t("html_preview_not_found")
     if (error.code === "relay_unavailable") return t("html_preview_relay_unavailable")
     if (error.status === 413) return t("html_preview_too_large")
     if (error.status === 403) return t("html_preview_forbidden")

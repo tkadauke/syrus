@@ -28,6 +28,8 @@ import { PinIcon } from "../../components/PinIcon"
 import { FilePreviewModal } from "../../components/FilePreviewModal"
 import { BANNER_TONE_CLASSES } from "../../components/StatusPill"
 import { Markdown, PlainText } from "../../lib/Markdown"
+import { ChatHtmlLinkModal } from "./ChatHtmlLinkModal"
+import { panelHtmlLink, repositoryHtmlLink, stripHrefSuffix, type ChatHtmlLink } from "./chatHtmlLinks"
 import { linkifySlugs } from "../../lib/linkifySlugs"
 import { CodeSurface, Pill, Text } from "../../components/ui"
 import { detectHighlighterLanguage } from "../../lib/highlighter"
@@ -108,9 +110,17 @@ export const ChatMessage = memo(function ChatMessage({
   // Motion-safe entrance; reduced-motion users stay at rest.
   const entranceClass = animateIn ? " motion-safe:animate-chat-message-in" : ""
   const [sourcePreview, setSourcePreview] = useState<WorkspaceFileLink | null>(null)
+  const [htmlPreview, setHtmlPreview] = useState<ChatHtmlLink | null>(null)
   const messageMenu = useLongPressMenu(!readOnly && !!item.text)
 
   function handleMarkdownLink(href: string, event: MouseEvent<HTMLAnchorElement>) {
+    const html = resolveChatHtmlLink(href, payload)
+    if (html) {
+      event.preventDefault()
+      setHtmlPreview(html)
+      return
+    }
+
     const resolved = resolveWorkspaceFileLink(href, payload)
     if (resolved) {
       event.preventDefault()
@@ -188,6 +198,7 @@ export const ChatMessage = memo(function ChatMessage({
           ) : null}
         </div>
         {sourcePreview ? <ChatSourcePreviewModal link={sourcePreview} payload={payload} onClose={() => setSourcePreview(null)} /> : null}
+        {htmlPreview ? <ChatHtmlLinkModal link={htmlPreview} payload={payload} onClose={() => setHtmlPreview(null)} /> : null}
       </SharedMessageRenderer>
     )
   }
@@ -850,6 +861,16 @@ export function resolveWorkspaceFileLink(href: string, payload: ChatPayload): Wo
   return parsed
 }
 
+// A link to an HTML file in the attached repository's chat workspace, or to
+// one of this chat's own preview-panel files, opens through the shared preview
+// engine. Anything else -- including every external URL -- returns null and
+// keeps its existing behavior.
+export function resolveChatHtmlLink(href: string, payload: ChatPayload): ChatHtmlLink | null {
+  const repository = repositoryHtmlLink(resolveWorkspaceFileLink(stripHrefSuffix(href), payload))
+  if (repository) return repository
+  return panelHtmlLink(href, payload.chat.id, payload.preview_panels)
+}
+
 function workspaceHrefLooksLocal(href: string) {
   return /^\/(?:[^/]+\/)*\.syrus\/chat-workspaces\//.test(workspacePathname(href) ?? "")
 }
@@ -1190,9 +1211,17 @@ const ToolGroupContent = memo(function ToolGroupContent({ chatSessionId, item, p
   const [open, setOpen] = useState(false)
   const presentation = suppliedPresentation ?? (payload ? { chatId: payload.chat.id, chatMedia, previewPanels: payload.preview_panels } : undefined)
   const [sourcePreview, setSourcePreview] = useState<WorkspaceFileLink | null>(null)
+  const [htmlPreview, setHtmlPreview] = useState<ChatHtmlLink | null>(null)
 
   function handleMarkdownLink(href: string, event: MouseEvent<HTMLAnchorElement>) {
     if (!payload) return
+    const html = resolveChatHtmlLink(href, payload)
+    if (html) {
+      event.preventDefault()
+      setHtmlPreview(html)
+      return
+    }
+
     const resolved = resolveWorkspaceFileLink(href, payload)
     if (resolved) {
       event.preventDefault()
@@ -1285,6 +1314,7 @@ const ToolGroupContent = memo(function ToolGroupContent({ chatSessionId, item, p
         })}
       </div>
       {sourcePreview && payload ? <ChatSourcePreviewModal link={sourcePreview} payload={payload} onClose={() => setSourcePreview(null)} /> : null}
+      {htmlPreview && payload ? <ChatHtmlLinkModal link={htmlPreview} payload={payload} onClose={() => setHtmlPreview(null)} /> : null}
     </details>
   )
 }, sameToolGroupProps)
