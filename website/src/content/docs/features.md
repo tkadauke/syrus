@@ -839,7 +839,7 @@ deploy:
   mode: manual # or continuous — default manual
   run: "bin/deploy" # required
   allow_unapproved: false # default false
-  min_interval_minutes: 15 # optional, continuous-only
+  min_interval_minutes: 15 # optional; throttles continuous and repository-level deploys
   timeout_minutes: 15 # optional, default 15
   capabilities: # optional, where the deploy runs
     os: macos
