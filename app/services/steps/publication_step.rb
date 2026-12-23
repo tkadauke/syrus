@@ -17,6 +17,13 @@ module Steps
     recovers :awaiting_stable_base, with: :defer, automatic: true,
              session: :fresh, target: :self, guidance: :none
 
+    # Declared at the raise sites in the publication and rebase steps.
+    %i[handoff_fix_missing rebase_no_progress base_moved].each do |code|
+      problem = Problem::Kind.resolve(code)
+      recovers code, with: problem.default_remediation, automatic: problem.retryable,
+               session: :fresh, target: :self, guidance: :none
+    end
+
     def self.included(handler)
       handler.extend(TargetResolution)
     end
