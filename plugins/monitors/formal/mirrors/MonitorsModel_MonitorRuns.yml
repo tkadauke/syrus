@@ -1,0 +1,68 @@
+---
+models:
+- model: MonitorsModel/MonitorRuns.lean
+  conformance:
+    mode: fixture
+    oracle: monitor_run_transitions
+    spec: spec/formal/monitor_run_conformance_spec.rb
+    domain: 'Every state, every AASM event, with and without a failing step result,
+      through the real generated events and Run#counts_as_failure?, checking Run#in_flight_monitor_id
+      after each. The model has no teardown results: Run#no_failing_results? looks
+      only at the steps phase, so a failing teardown never decides a run, which the
+      run and runner API specs cover. Interruption reasons and cancellation reasons
+      are labels and never decide a state. The AASM declarations cannot be hashed
+      by the mirror extractor; the fixture fires the real events, and the methods
+      that call them are hash-pinned. The one-in-flight rule is MonitorLaunch.'
+  mirrors:
+  - path: app/models/monitors/run.rb
+    owner: Run
+    constant: TERMINAL_STATES
+    sha: 6217e414c1bee05b
+  - path: app/models/monitors/run.rb
+    owner: Run
+    method: terminal?
+    sha: 13784f208214b296
+  - path: app/models/monitors/run.rb
+    owner: Run
+    method: in_flight?
+    sha: 62e65b4a76b1dec4
+  - path: app/models/monitors/run.rb
+    owner: Run
+    method: counts_as_failure?
+    sha: f85fed3b4422a9ca
+  - path: app/models/monitors/run.rb
+    owner: Run
+    method: no_failing_results?
+    sha: f9c4e3dc2b0e0bd6
+  - path: app/models/monitors/run.rb
+    owner: Run
+    method: any_failing_result?
+    sha: 130c5185d9af109b
+  - path: app/models/monitors/run.rb
+    owner: Run
+    method: track_in_flight
+    sha: c1bb6303570ce257
+  - path: app/services/monitors/runner_api.rb
+    owner: RunnerApi
+    method: start
+    sha: 3a51d5c8d5a5fdbd
+  - path: app/services/monitors/runner_api.rb
+    owner: RunnerApi
+    method: finish
+    sha: 83431286cda73a97
+  - path: app/services/monitors/runner_api.rb
+    owner: RunnerApi
+    method: with_run
+    sha: c4b6ceb159541042
+  - path: app/services/monitors/interruption.rb
+    owner: Interruption
+    method: self.interrupt!
+    sha: bad96a8df69c88b7
+  - path: app/services/monitors/interruption.rb
+    owner: Interruption
+    method: self.sweep!
+    sha: 05de4415d1a6630a
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: cancel_run
+    sha: f4aa2f7b82d21c47

@@ -16,6 +16,14 @@ module Monitors
     depends_on [ "credential_store" ]
     config_schema [
         {
+          key: "runner_pool_size",
+          label: "Runner pool size",
+          type: :integer,
+          default: 2,
+          required: false,
+          description: "How many monitor runs one worker executes at the same time. Each run is one Node process."
+        },
+        {
           key: "step_result_retention_days",
           label: "Step result retention",
           type: :integer,

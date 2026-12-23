@@ -72,6 +72,21 @@ module Monitors
       version_of_other_record: [],
       module_source_blank: [],
       module_source_too_large: %i[max_bytes],
+      monitor_has_no_version: [],
+      run_trigger_invalid: %i[trigger],
+      run_in_flight: %i[run_id],
+      run_not_found: [],
+      run_state_invalid: %i[state expected],
+      run_not_cancellable: %i[state],
+      operation_unknown: %i[operation],
+      step_unknown: %i[step_id phase],
+      step_result_duplicate: %i[step_id],
+      outcome_invalid: %i[outcome],
+      outcome_fields_invalid: %i[outcome],
+      artifact_kind_unknown: %i[kind],
+      artifact_too_large: %i[max_bytes],
+      artifact_content_invalid: %i[kind],
+      results_incomplete: %i[missing],
       record_invalid: %i[record attribute reason]
     }.freeze
 
