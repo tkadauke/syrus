@@ -1006,6 +1006,20 @@ RSpec.describe ChatWorkspace, :ci_only do
       FileUtils.rm_rf(outside.to_s) if outside
     end
 
+    it "ignores unrelated .gitignore files and fails closed on too many relevant ones" do
+      write("site/index.html", "<p>hi</p>")
+      write("site/secret.js", "s")
+      write("site/.gitignore", "secret.js\n")
+      (0..ChatWorkspace::PREVIEW_MAX_IGNORE_FILES + 5).each { |i| write("other/d#{i}/.gitignore", "x\n") }
+      sha = commit_all
+
+      expect(bundle(ref: sha).files.keys).to eq(%w[index.html])
+
+      (0..ChatWorkspace::PREVIEW_MAX_IGNORE_FILES + 5).each { |i| write("site/d#{i}/p.js", "x"); write("site/d#{i}/.gitignore", "y\n") }
+      sha2 = commit_all
+      expect(bundle(ref: sha2).files).to be_empty
+    end
+
     it "rejects traversal, non-HTML entries, missing entries and denied entries" do
       write("site/index.html", "ok")
       write("site/notes.txt", "text")

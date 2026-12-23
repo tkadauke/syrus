@@ -40,6 +40,8 @@ class ChatWorkspace
   # HTML previews carry real assets, so they get their own (still bounded) caps.
   PREVIEW_MAX_FILES = 200
   PREVIEW_MAX_FILE_BYTES = 2.megabytes
+  PREVIEW_MAX_IGNORE_FILES = 64
+  PREVIEW_MAX_IGNORE_BYTES = 1.megabyte
   PREVIEW_MAX_TOTAL_BYTES = 8.megabytes
   PREVIEW_HTML_EXTENSIONS = %w[.html .htm].freeze
   # Never bundled, even when committed: credential-shaped file names.
@@ -1621,8 +1623,20 @@ class ChatWorkspace
       chdir: checkout_dir.to_s, env: @env, limit: self.class::MAX_GIT_FILE_LIST_BYTES)
     return [] unless names.success?
 
-    ignore_files = names.stdout.split("\0").select { |n| File.basename(n) == ".gitignore" }
+    # Only ignore files that can affect a candidate: those in a candidate's
+    # directory or one of its ancestors. Unrelated ones are never read.
+    relevant_dirs = candidates.each_with_object(Set.new([ "" ])) do |c, dirs|
+      parts = File.dirname(c[:path]).split("/").reject { |part| part == "." }
+      parts.each_index { |i| dirs << parts[0..i].join("/") }
+    end
+    ignore_files = names.stdout.split("\0").select do |n|
+      File.basename(n) == ".gitignore" && relevant_dirs.include?(File.dirname(n).sub(/\A\.\z/, ""))
+    end
     return candidates if ignore_files.empty?
+    # Fail closed (serve nothing) beyond the aggregate bounds.
+    return [] if ignore_files.size > self.class::PREVIEW_MAX_IGNORE_FILES
+
+    total_bytes = 0
 
     Dir.mktmpdir("syrus-preview-ignore") do |tmp|
       tmp_dir = Pathname.new(tmp).realpath
@@ -1632,6 +1646,9 @@ class ChatWorkspace
         blob = checked_git_capture("preview ignore blob", "show", "#{sha}:#{ignore_path}",
           chdir: checkout_dir.to_s, env: @env, limit: 1.megabyte)
         return [] unless blob.success?
+
+        total_bytes += blob.stdout.bytesize
+        return [] if total_bytes > self.class::PREVIEW_MAX_IGNORE_BYTES
 
         dest = tmp_dir.join(ignore_path)
         FileUtils.mkdir_p(dest.dirname)
@@ -1643,7 +1660,7 @@ class ChatWorkspace
         "check-ignore", "--no-index", "-z", "--stdin", chdir: tmp_dir.to_s, env: @env,
         stdin_data: stdin, limit: self.class::MAX_GIT_FILE_LIST_BYTES)
       # Exit 1 means "nothing ignored"; anything above that is a failure.
-      return [] unless check.success? || check.exit_status == 1
+      return [] unless check.success? || check.result.exit_status == 1
 
       ignored = check.stdout.split("\0").to_set
       candidates.reject { |c| ignored.include?(c[:path]) }
