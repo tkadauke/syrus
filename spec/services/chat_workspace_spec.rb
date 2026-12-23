@@ -923,6 +923,142 @@ RSpec.describe ChatWorkspace, :ci_only do
     end
   end
 
+  describe ".html_preview_bundle" do
+    let(:checkout_path) do
+      described_class.ensure_coding_checkout!(chat_session, repository)
+      described_class.repo_path_for(chat_session, repository)
+    end
+
+    def write(relative, body)
+      FileUtils.mkdir_p(checkout_path.join(relative).dirname)
+      File.binwrite(checkout_path.join(relative), body)
+    end
+
+    def commit_all(message = "snapshot")
+      sh("git -C #{checkout_path} add -A -f")
+      sh("git -C #{checkout_path} commit -q -m '#{message}'")
+      sh("git -C #{checkout_path} rev-parse HEAD").strip
+    end
+
+    def bundle(path = "site/index.html", **options)
+      described_class.html_preview_bundle(chat_session, repository, path, **options)
+    end
+
+    it "bundles the entry directory only, with paths relative to the derived root" do
+      write("site/index.html", "<link href=css/app.css>")
+      write("site/css/app.css", "body{}")
+      write("other/secret-page.html", "nope")
+      write("top.txt", "outside the root")
+      sha = commit_all
+
+      result = bundle(ref: sha)
+
+      expect(result.status).to eq(:ok)
+      expect(result.root).to eq("site")
+      expect(result.entry).to eq("index.html")
+      expect(result.files.keys).to eq(%w[index.html css/app.css])
+      expect(result.revision).to eq(sha)
+    end
+
+    it "serves the committed content at the selected ref, not the later checkout" do
+      write("site/index.html", "old")
+      old_sha = commit_all("old")
+      write("site/index.html", "new")
+      new_sha = commit_all("new")
+
+      expect(bundle(ref: old_sha).files["index.html"]).to eq("old".b)
+      expect(bundle(ref: new_sha).files["index.html"]).to eq("new".b)
+      expect(bundle(ref: old_sha).revision).not_to eq(bundle(ref: new_sha).revision)
+    end
+
+    it "snapshots the live checkout and changes its revision when content changes" do
+      write("site/index.html", "one")
+      first = bundle
+      write("site/index.html", "two")
+      second = bundle
+
+      expect(first.status).to eq(:ok)
+      expect(first.revision).to start_with("live-")
+      expect(second.revision).not_to eq(first.revision)
+    end
+
+    it "leaves out symlinks, hidden files, credential names, dependencies and ignored files" do
+      outside = Pathname.new(Dir.mktmpdir("syrus-chatws-html"))
+      File.binwrite(outside.join("host-secret"), "host secret")
+      write("site/index.html", "<p>hi</p>")
+      write("site/.env", "TOKEN=1")
+      write("site/.hidden/a.js", "x")
+      write("site/id_rsa", "key")
+      write("site/deploy.pem", "pem")
+      write("site/node_modules/dep/index.js", "x")
+      write("site/ignored.js", "ignored")
+      write(".gitignore", "ignored.js\n")
+      FileUtils.ln_s(outside.join("host-secret"), checkout_path.join("site/link.txt"))
+      FileUtils.ln_s(outside, checkout_path.join("site/linkdir"))
+
+      expect(bundle.files.keys).to eq(%w[index.html])
+      sha = commit_all
+      expect(bundle(ref: sha).files.keys).to include("index.html", "ignored.js")
+      expect(bundle(ref: sha).files.keys).not_to include("link.txt", ".env", "id_rsa", "deploy.pem")
+      expect(bundle(ref: sha).files.keys.grep(/linkdir|node_modules|hidden/)).to be_empty
+    ensure
+      FileUtils.rm_rf(outside.to_s) if outside
+    end
+
+    it "rejects traversal, non-HTML entries, missing entries and denied entries" do
+      write("site/index.html", "ok")
+      write("site/notes.txt", "text")
+      write(".env.html", "x")
+      commit_all
+
+      expect(bundle("../escape.html").status).to eq(:not_found)
+      expect(bundle("site/notes.txt").status).to eq(:unsupported)
+      expect(bundle("site/missing.html").status).to eq(:not_found)
+      expect(bundle(".env.html").status).to eq(:forbidden)
+      expect(bundle("site/index.html", ref: "not-a-sha").status).to eq(:not_found)
+    end
+
+    it "skips oversized assets and rejects an oversized entry" do
+      stub_const("ChatWorkspace::PREVIEW_MAX_FILE_BYTES", 10)
+      write("site/index.html", "small")
+      write("site/big.js", "x" * 11)
+      result = bundle
+
+      expect(result.files.keys).to eq(%w[index.html])
+      expect(result.skipped).to eq([ { path: "big.js", reason: "too_large" } ])
+
+      write("site/index.html", "y" * 11)
+      expect(bundle.status).to eq(:too_large)
+    end
+
+    it "stops at the file-count and total-byte caps and flags truncation" do
+      stub_const("ChatWorkspace::PREVIEW_MAX_FILES", 2)
+      write("site/index.html", "e")
+      write("site/a.js", "a")
+      write("site/b.js", "b")
+      result = bundle
+
+      expect(result.files.keys).to eq(%w[index.html a.js])
+      expect(result.truncated).to be(true)
+      expect(result.skipped).to eq([ { path: "b.js", reason: "limit" } ])
+
+      stub_const("ChatWorkspace::PREVIEW_MAX_FILES", 10)
+      stub_const("ChatWorkspace::PREVIEW_MAX_TOTAL_BYTES", 2)
+      expect(bundle.files.keys).to eq(%w[index.html a.js])
+    end
+
+    it "denies files the chat read policy denies" do
+      write("site/index.html", "ok")
+      write("site/private.js", "p")
+      workspace = described_class.new(chat_session)
+      allow(workspace).to receive(:workspace_file_read_policy) { |path| path == "site/private.js" ? double(max_bytes: 1) : nil }
+
+      result = workspace.html_preview_bundle(repository, "site/index.html")
+
+      expect(result.files.keys).to eq(%w[index.html])
+    end
+  end
+
   describe ".coding_diff" do
     it "returns complete diffs larger than GitRunner's default capture limit" do
       checkout_path = described_class.repo_path_for(chat_session, repository)

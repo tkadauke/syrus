@@ -7,6 +7,10 @@ require "open3"
 # between turns. Repositories are cloned lazily under the session root.
 class ChatWorkspace
   FileBytesResult = Data.define(:status, :bytes)
+  # A jailed snapshot of one HTML file and the assets beneath its directory.
+  # files maps a path relative to `root` to its bytes; skipped lists what was
+  # left out (path + reason) so the viewer can say why an asset is missing.
+  PreviewBundleResult = Data.define(:status, :root, :entry, :revision, :files, :skipped, :truncated)
   include WorkspaceGitTransportPreference
 
   class ResetRefused < StandardError
@@ -33,6 +37,13 @@ class ChatWorkspace
   RECLAIM_IDLE_CODING_AFTER = 48.hours
   EXCLUDED_DIR_NAMES = %w[.git .syrus node_modules].to_set.freeze
   MAX_FILE_BYTES = 500.kilobytes
+  # HTML previews carry real assets, so they get their own (still bounded) caps.
+  PREVIEW_MAX_FILES = 200
+  PREVIEW_MAX_FILE_BYTES = 2.megabytes
+  PREVIEW_MAX_TOTAL_BYTES = 8.megabytes
+  PREVIEW_HTML_EXTENSIONS = %w[.html .htm].freeze
+  # Never bundled, even when committed: credential-shaped file names.
+  PREVIEW_SECRET_NAME = /\A(?:\.env.*|\.npmrc|\.netrc|\.pgpass|id_(?:rsa|dsa|ecdsa|ed25519).*|.*\.(?:pem|key|p12|pfx|keystore|jks|kdbx)|credentials(?:\..*)?|secrets?(?:\..*)?|.*\.secrets?)\z/i
   MAX_GIT_FILE_LIST_BYTES = 16.megabytes
   MAX_GIT_DIFF_BYTES = 64.megabytes
   MAX_COMMIT_MESSAGE_BYTES = 300
@@ -254,6 +265,13 @@ class ChatWorkspace
 
   def self.file_bytes_result(chat_session, repository, relative_path, ref: nil)
     new(chat_session).file_bytes_result(repository, relative_path, ref: ref)
+  end
+
+  # Snapshot of an HTML file and the assets under its directory (the derived
+  # preview root), bound to one immutable commit when `ref` is given or to the
+  # live checkout otherwise. See #html_preview_bundle.
+  def self.html_preview_bundle(chat_session, repository, relative_path, ref: nil)
+    new(chat_session).html_preview_bundle(repository, relative_path, ref: ref)
   end
 
   # Returns the unified diff for the coding checkout.
@@ -998,6 +1016,80 @@ class ChatWorkspace
     FileBytesResult.new(status: :ok, bytes: safe.binread)
   end
 
+  # The preview root is the entry file's own directory: assets reachable from
+  # the page are exactly the files beneath it, never the rest of the checkout.
+  # Symlinks, submodules, dot-directories/files, dependency trees, ignored
+  # files (live checkouts), credential-named files and anything the chat's read
+  # policy denies are left out rather than followed. Entry first, then assets
+  # shallowest-first, until the file-count or byte caps are reached.
+  def html_preview_bundle(repository, relative_path, ref: nil)
+    path = self.class.repo_path_for(@chat_session, repository)
+    return preview_bundle_failure(:not_found) unless path.join(".git").directory?
+
+    safe = safe_checkout_path(path, relative_path)
+    return preview_bundle_failure(:not_found) unless safe
+
+    entry = safe.relative_path_from(path).to_s
+    return preview_bundle_failure(:unsupported) unless self.class::PREVIEW_HTML_EXTENSIONS.include?(File.extname(entry).downcase)
+    return preview_bundle_failure(:forbidden) if preview_path_denied?(entry)
+
+    root = File.dirname(entry)
+    root = "" if root == "."
+    candidates, revision_base =
+      if ref.present?
+        return preview_bundle_failure(:not_found) unless valid_commit_ref?(ref)
+
+        preview_candidates_at_ref(path, ref, root)
+      else
+        preview_candidates_live(path, root)
+      end
+    return preview_bundle_failure(:not_found) unless candidates
+
+    entry_candidate = candidates.find { |candidate| candidate[:path] == entry }
+    return preview_bundle_failure(:not_found) unless entry_candidate
+    return preview_bundle_failure(:too_large) if entry_candidate[:size] > self.class::PREVIEW_MAX_FILE_BYTES
+
+    ordered = [ entry_candidate ] + (candidates - [ entry_candidate ]).sort_by { |candidate| [ candidate[:path].count("/"), candidate[:path] ] }
+    files = {}
+    skipped = []
+    total = 0
+    truncated = false
+    ordered.each do |candidate|
+      relative = root.empty? ? candidate[:path] : candidate[:path].delete_prefix("#{root}/")
+      if candidate[:size] > self.class::PREVIEW_MAX_FILE_BYTES
+        skipped << { path: relative, reason: "too_large" }
+        next
+      end
+      if files.size >= self.class::PREVIEW_MAX_FILES || total + candidate[:size] > self.class::PREVIEW_MAX_TOTAL_BYTES
+        skipped << { path: relative, reason: "limit" }
+        truncated = true
+        next
+      end
+
+      bytes = preview_candidate_bytes(path, candidate, ref)
+      unless bytes
+        skipped << { path: relative, reason: "unreadable" }
+        next
+      end
+
+      files[relative] = bytes
+      total += bytes.bytesize
+    end
+
+    digest = Digest::SHA256.new
+    files.sort.each { |name, bytes| digest << name << "\0" << Digest::SHA256.digest(bytes) }
+    revision = ref.present? ? revision_base : "#{revision_base}+#{digest.hexdigest[0, 12]}"
+    PreviewBundleResult.new(
+      status: :ok,
+      root: root,
+      entry: root.empty? ? entry : entry.delete_prefix("#{root}/"),
+      revision: revision,
+      files: files,
+      skipped: skipped.first(100),
+      truncated: truncated
+    )
+  end
+
   def coding_diff(repository, mode: :cumulative, ref: nil)
     path = self.class.repo_path_for(@chat_session, repository)
     return "" unless path.join(".git").directory?
@@ -1478,6 +1570,83 @@ class ChatWorkspace
       files: files.sort,
       checkout_branch: @chat_session.coding_checkout_branch
     }
+  end
+
+  def preview_bundle_failure(status)
+    PreviewBundleResult.new(status: status, root: nil, entry: nil, revision: nil, files: {}, skipped: [], truncated: false)
+  end
+
+  def preview_path_denied?(relative_path)
+    parts = relative_path.split("/")
+    return true if parts.any? { |part| part.start_with?(".") || self.class::EXCLUDED_DIR_NAMES.include?(part) }
+    return true if parts.last.match?(self.class::PREVIEW_SECRET_NAME)
+
+    workspace_file_read_policy(relative_path).present?
+  end
+
+  def under_preview_root?(relative_path, root)
+    root.empty? || relative_path.start_with?("#{root}/")
+  end
+
+  # [candidates, "<full sha>"] for a commit. Only regular blobs: symlinks
+  # (mode 120000) and submodules (160000) are never part of a bundle.
+  def preview_candidates_at_ref(checkout_dir, ref, root)
+    commit = checked_git_capture("preview commit", "rev-parse", "--verify", "--quiet", "#{ref}^{commit}",
+      chdir: checkout_dir.to_s, env: @env, limit: 1.kilobyte)
+    return [ nil, nil ] unless commit.success?
+
+    sha = commit.stdout.strip
+    listing = checked_git_capture("preview tree", "ls-tree", "-r", "-l", "-z", "--full-tree", sha,
+      chdir: checkout_dir.to_s, env: @env, limit: self.class::MAX_GIT_FILE_LIST_BYTES)
+    return [ nil, nil ] unless listing.success?
+
+    candidates = listing.stdout.split("\0").filter_map do |entry|
+      meta, name = entry.split("\t", 2)
+      mode, type, oid, size = meta.to_s.split(" ")
+      next unless name && type == "blob" && %w[100644 100755].include?(mode)
+      next unless under_preview_root?(name, root) && !preview_path_denied?(name)
+
+      { path: name, size: size.to_i, oid: oid }
+    end
+    [ candidates, sha ]
+  end
+
+  def preview_candidates_live(checkout_dir, root)
+    head = checked_git_capture("preview head", "rev-parse", "--verify", "--quiet", "HEAD",
+      chdir: checkout_dir.to_s, env: @env, limit: 1.kilobyte)
+    listing = checked_git_capture("preview files", "ls-files", "--cached", "--others", "--exclude-standard", "-z",
+      chdir: checkout_dir.to_s, env: @env, limit: self.class::MAX_GIT_FILE_LIST_BYTES)
+    return [ nil, nil ] unless listing.success?
+
+    candidates = listing.stdout.split("\0").uniq.filter_map do |name|
+      next if name.blank? || !under_preview_root?(name, root) || preview_path_denied?(name)
+
+      stat = begin
+        File.lstat(checkout_dir.join(name))
+      rescue SystemCallError
+        nil
+      end
+      next unless stat&.file?
+
+      { path: name, size: stat.size }
+    end
+    [ candidates, head.success? ? "live-#{head.stdout.strip[0, 12]}" : "live" ]
+  end
+
+  def preview_candidate_bytes(checkout_dir, candidate, ref)
+    if ref.present?
+      capture = checked_git_capture("preview blob", "cat-file", "blob", candidate[:oid],
+        chdir: checkout_dir.to_s, env: @env, limit: self.class::PREVIEW_MAX_FILE_BYTES + 1)
+      return capture.success? ? capture.stdout.b : nil
+    end
+
+    safe = safe_checkout_path(checkout_dir, candidate[:path], resolve_symlinks: true)
+    return nil unless safe&.file?
+    return nil unless safe.relative_path_from(checkout_dir.realpath).to_s == candidate[:path]
+
+    safe.binread
+  rescue SystemCallError
+    nil
   end
 
   def valid_commit_ref?(ref)

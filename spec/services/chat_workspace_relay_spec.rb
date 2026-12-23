@@ -238,6 +238,34 @@ RSpec.describe ChatWorkspaceRelay do
       end
     end
 
+    describe "GET /workspace/html-preview" do
+      def bundle(status, files: {})
+        ChatWorkspace::PreviewBundleResult.new(status: status, root: "site", entry: "index.html", revision: "abc", files: files, skipped: [], truncated: false)
+      end
+
+      it "returns the jailed bundle base64-encoded, forwarding the selected ref" do
+        expect(ChatWorkspace).to receive(:html_preview_bundle)
+          .with(chat_session, anything, "site/index.html", ref: "a" * 40)
+          .and_return(bundle(:ok, files: { "index.html" => "<p>hi</p>".b }))
+
+        res = get_relay("/workspace/html-preview?session_id=#{chat_session.id}&path=site/index.html&ref=#{'a' * 40}")
+
+        expect(res.code).to eq("200")
+        body = JSON.parse(res.body)
+        expect(body).to include("root" => "site", "entry" => "index.html", "revision" => "abc", "truncated" => false)
+        expect(Base64.strict_decode64(body["files"]["index.html"])).to eq("<p>hi</p>")
+      end
+
+      it "maps bundle failures to statuses and requires a path and the bearer token" do
+        allow(ChatWorkspace).to receive(:html_preview_bundle).and_return(bundle(:forbidden), bundle(:too_large), bundle(:unsupported), bundle(:not_found))
+
+        codes = 4.times.map { get_relay("/workspace/html-preview?session_id=#{chat_session.id}&path=a.html").code }
+
+        expect(codes).to eq(%w[403 413 415 404])
+        expect(get_relay("/workspace/html-preview?session_id=#{chat_session.id}").code).to eq("422")
+      end
+    end
+
     describe "GET /workspace/commits" do
       it "returns recent commits for an authenticated session" do
         res = get_relay("/workspace/commits?session_id=#{chat_session.id}")

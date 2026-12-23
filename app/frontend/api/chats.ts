@@ -1060,7 +1060,29 @@ export type CodingFileContentPayload = {
   binary: boolean
   too_large: boolean
   size?: number
-  preview_kind?: "markdown" | "image" | "pdf"
+  preview_kind?: "markdown" | "image" | "pdf" | "html"
+}
+
+export type RepositoryHtmlPreviewPayload = {
+  panel: PreviewPanelPayload
+  execution_mode: PreviewExecutionMode
+  mode_source: "default" | "override"
+  revision: string
+  version_id: number
+  root: string
+  entry: string
+  skipped: { path: string; reason: string }[]
+  truncated: boolean
+}
+
+// Snapshots a checked-in HTML file (at `ref`, or the live checkout) behind the
+// shared preview engine. Without `mode` the server applies the user's stored
+// repository default and answers 409 `preview_mode_required` for "ask".
+export function openCodingHtmlPreview(path: string, filePath: string, ref?: string | null, mode?: PreviewExecutionMode | null) {
+  const params = new URLSearchParams({ path: filePath })
+  if (ref) params.set("ref", ref)
+  if (mode) params.set("mode", mode)
+  return postJson<RepositoryHtmlPreviewPayload>(`${path}?${params}`)
 }
 
 export function codingFilePreviewUrl(basePath: string, filePath: string, ref?: string | null) {
@@ -1146,6 +1168,7 @@ export type ChatPayload = {
     app_coding_commits_path?: string
     app_coding_file_path?: string
     app_coding_file_preview_path?: string
+    app_coding_html_preview_path?: string
     app_coding_diff_path?: string
     app_source_file_path?: string
     app_source_file_raw_path?: string
@@ -1350,6 +1373,7 @@ export function chatPaths(chatId: string | number): ChatPayload["paths"] {
     app_coding_commits_path: `${base}/coding_commits`,
     app_coding_file_path: `${base}/coding_file`,
     app_coding_file_preview_path: `${base}/coding_file_preview`,
+    app_coding_html_preview_path: `${base}/coding_html_preview`,
     app_coding_diff_path: `${base}/coding_diff`,
     app_source_file_path: `${base}/source_file`,
     app_source_file_raw_path: `${base}/source_file/raw`
