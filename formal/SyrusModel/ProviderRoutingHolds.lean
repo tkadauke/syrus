@@ -158,6 +158,13 @@ theorem reevaluate_safe (s : State) (actor : Nat) (held : Bool) (h : Safe s) :
         | true => simpa [ha] using h
       · simpa [ha] using h
 
+/-- A repair-owned reclassification (`FailureReclassification#reevaluate_landing!`)
+can only clear the hold a stale verdict created: the re-evaluation is a locked
+recheck like `reevaluateWrite`, so a selection that is no longer active is a no-op
+and the reclassified, no-longer-held outcome never leaves two active holds. -/
+theorem reevaluate_cleared_safe (s : State) (actor : Nat) (h : Safe s) :
+    Safe (reevaluateWrite s actor false) := reevaluate_safe s actor false h
+
 theorem step_safe (s : State) (action : Action) (h : Safe s) : Safe (step s action) := by
   cases action with
   | admitSuccess actor =>
