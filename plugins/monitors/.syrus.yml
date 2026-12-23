@@ -1,0 +1,9 @@
+project:
+  id: monitors
+  label: "monitors plugin"
+  kind: plugin
+
+grade:
+  - type: rspec
+    deps:
+      - "//:plugin-api"

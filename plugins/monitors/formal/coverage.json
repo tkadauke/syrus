@@ -1,0 +1,11 @@
+{
+  "areas": [
+    {
+      "id": "monitors",
+      "title": "Monitors",
+      "summary": "A change that loosens a monitor's checks never becomes the monitor's current version without an operator's approval."
+    }
+  ],
+  "items": [],
+  "needs_you": []
+}
