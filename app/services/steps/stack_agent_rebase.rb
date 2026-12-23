@@ -20,6 +20,9 @@ module Steps
       verify_rebases_complete!(pushes)
       workflow.set_artifact!(StackRebasePlan::AGENT_PUSHES_ARTIFACT, pushes)
       run.update!(head_sha: pushes.last&.fetch("post_sha", nil))
+      # head_sha is the last child branch's head, which is not a commit on the
+      # Job's branch; a checkpoint is the only durable record of it.
+      publish_run_checkpoint!
     end
 
     private
