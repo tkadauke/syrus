@@ -44,10 +44,12 @@ class McpInvocationContext
   end
 
   def self.record_rejected_after_end!(run)
-    artifacts = run.artifacts.to_h
-    return if artifacts[ENDED_REJECTION_ARTIFACT].present?
+    run.with_lock do
+      artifacts = run.artifacts.to_h
+      next if artifacts[ENDED_REJECTION_ARTIFACT].present?
 
-    run.update_columns(artifacts: artifacts.merge(ENDED_REJECTION_ARTIFACT => Time.current.utc.iso8601))
+      run.update_columns(artifacts: artifacts.merge(ENDED_REJECTION_ARTIFACT => Time.current.utc.iso8601))
+    end
   end
   class WrongWorker < InvalidContext; end
   class Unauthorized < InvalidContext; end
