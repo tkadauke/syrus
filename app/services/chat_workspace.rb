@@ -1608,7 +1608,46 @@ class ChatWorkspace
 
       { path: name, size: size.to_i, oid: oid }
     end
-    [ candidates, sha ]
+    [ drop_ignored_at_ref(checkout_dir, sha, candidates), sha ]
+  end
+
+  # Applies the .gitignore files committed in the selected tree (never the
+  # live checkout's) so a tracked-but-ignored path stays unavailable to a
+  # preview. Fails closed: if ignore evaluation fails, nothing is served.
+  def drop_ignored_at_ref(checkout_dir, sha, candidates)
+    return candidates if candidates.empty?
+
+    names = checked_git_capture("preview ignore files", "ls-tree", "-r", "-z", "--full-tree", "--name-only", sha,
+      chdir: checkout_dir.to_s, env: @env, limit: self.class::MAX_GIT_FILE_LIST_BYTES)
+    return [] unless names.success?
+
+    ignore_files = names.stdout.split("\0").select { |n| File.basename(n) == ".gitignore" }
+    return candidates if ignore_files.empty?
+
+    Dir.mktmpdir("syrus-preview-ignore") do |tmp|
+      tmp_dir = Pathname.new(tmp).realpath
+      return [] unless @git.capture("init", "--quiet", chdir: tmp_dir.to_s, env: @env, limit: 1.kilobyte).success?
+
+      ignore_files.each do |ignore_path|
+        blob = checked_git_capture("preview ignore blob", "show", "#{sha}:#{ignore_path}",
+          chdir: checkout_dir.to_s, env: @env, limit: 1.megabyte)
+        return [] unless blob.success?
+
+        dest = tmp_dir.join(ignore_path)
+        FileUtils.mkdir_p(dest.dirname)
+        File.binwrite(dest, blob.stdout.b)
+      end
+
+      stdin = candidates.map { |c| c[:path] }.join("\0") + "\0"
+      check = checked_git_capture("preview check-ignore", "-c", "core.excludesFile=/dev/null",
+        "check-ignore", "--no-index", "-z", "--stdin", chdir: tmp_dir.to_s, env: @env,
+        stdin_data: stdin, limit: self.class::MAX_GIT_FILE_LIST_BYTES)
+      # Exit 1 means "nothing ignored"; anything above that is a failure.
+      return [] unless check.success? || check.exit_status == 1
+
+      ignored = check.stdout.split("\0").to_set
+      candidates.reject { |c| ignored.include?(c[:path]) }
+    end
   end
 
   def preview_candidates_live(checkout_dir, root)
