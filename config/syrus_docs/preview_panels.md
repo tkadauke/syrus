@@ -53,8 +53,11 @@ What a page can ask for:
 Static previews never ask and never get any of this. Top-level Syrus
 navigation, local files and the checkout, unrestricted popups, and service
 workers are never available. WebSockets, EventSource, and WebRTC stay blocked,
-and a page that navigates its own frame to an external site is not
-intercepted (it still has no Syrus credentials). Revoke an always-grant with
+and a page that navigates its own frame to an external site (`location.href`,
+`assign`, `replace`, or a meta refresh) is turned into the same approval-gated
+open-link request instead of loading directly; the embedding Syrus page's
+`frame-src` allowlist additionally refuses any frame load outside the preview
+origins. Revoke an always-grant with
 `DELETE /api/v1/app/preview_capabilities/grants/<id>`.
 
 Every panel session, private or public, gets a disposable origin per signed
