@@ -136,6 +136,33 @@ RSpec.describe RuntimeRelay::Daemon do
     expect(delays.first(2)).to eq([ 1.0, 1.0 ]) # reset after each successful handshake
   end
 
+  it "releases in-flight slots on disconnect even when a handler ignores cancellation" do
+    release = Queue.new
+    handlers["ios"] = lambda do |method, _p, _c|
+      method == "stuck" ? release.pop(timeout: 10) : "ok"
+    end
+    daemon = build(max_inflight: 1)
+    with_daemon(daemon) do
+      wait_until { transports.first&.link&.ready? }
+      first = transports.first
+      first.instance_variable_get(:@inbox) << RuntimeRelay::Protocol.encode(:rpc, :request, id: "stuck1", handler: "ios",
+        method: "stuck", deadline_ms: 60_000)
+      wait_until { daemon.instance_variable_get(:@inflight).size == 1 }
+      first.instance_variable_get(:@inbox) << :closed
+
+      wait_until { transports.size >= 2 && transports.last.link.ready? }
+      expect(daemon.instance_variable_get(:@inflight)).to be_empty
+      second = transports.last
+      second.instance_variable_get(:@inbox) << RuntimeRelay::Protocol.encode(:rpc, :request, id: "fresh", handler: "ios",
+        method: "quick", deadline_ms: 3000)
+      wait_until { second.sent.any? { |raw| raw.include?("fresh") } }
+      expect(second.sent.join).not_to include("overloaded")
+      expect(second.sent.join).not_to include("stuck1")
+    ensure
+      release << :go
+    end
+  end
+
   it "backs off exponentially while the relay stays down and never exceeds the cap" do
     backoff = described_class::Backoff.new(base: 0.5, max: 4.0, jitter: 0.0)
     expect(Array.new(6) { backoff.next_delay }).to eq([ 0.5, 1.0, 2.0, 4.0, 4.0, 4.0 ])
