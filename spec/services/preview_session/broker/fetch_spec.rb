@@ -105,9 +105,28 @@ RSpec.describe PreviewSession::Broker::Fetch do
       stub_request(:get, "https://api.example.com/go").to_return(status: 302, headers: { "Location" => "https://other.example.com/x" })
       stub_request(:get, "https://other.example.com/x").to_return(status: 200, body: "ok")
 
-      result = fetch(url: "https://api.example.com/go", authorize_origin: ->(origin) { origin == "https://other.example.com" })
+      result = fetch(url: "https://api.example.com/go", authorize_origin: ->(origin, _method) { origin == "https://other.example.com" })
 
       expect(result.body).to eq("ok")
+    end
+
+    it "authorizes a cross-origin hop with the method rewritten by the redirect" do
+      stub_request(:post, "https://api.example.com/form").to_return(status: 303, headers: { "Location" => "https://other.example.com/x" })
+      stub_request(:get, "https://other.example.com/x").to_return(status: 200, body: "ok")
+      seen = []
+
+      post_only = ->(origin, method) { seen << [ origin, method ]; method == "POST" }
+      code = begin
+        fetch(url: "https://api.example.com/form", method: "POST", authorize_origin: post_only)
+        nil
+      rescue described_class::Failure => e
+        e.code
+      end
+      expect(code).to eq(:redirect_not_granted)
+      expect(seen).to eq([ [ "https://other.example.com", "GET" ] ])
+
+      get_ok = ->(_origin, method) { method == "GET" }
+      expect(fetch(url: "https://api.example.com/form", method: "POST", authorize_origin: get_ok).body).to eq("ok")
     end
 
     it "gives up on redirect loops" do
