@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { MemoryRouter } from "react-router-dom"
 import { ChatSettingsDialog, ChatWorkspacePanel, PreviewPanelFrame } from "./WorkspacePanels"
 import type { ChatPayload } from "../../api/chats"
@@ -24,7 +24,13 @@ import { ApiError } from "../../api/client"
 
 // jsdom has no Navigation API; interactive previews fail closed without it.
 beforeAll(() => {
-  Object.defineProperty(window, "navigation", { value: {}, configurable: true })
+  Object.defineProperty(window, "navigation", {
+    value: { addEventListener: () => {}, removeEventListener: () => {} },
+    configurable: true
+  })
+})
+afterAll(() => {
+  delete (window as unknown as { navigation?: unknown }).navigation
 })
 import type { WorkspaceTab } from "./workspaceTabs"
 import { attachMediaLibraryImage } from "./attachMediaLibraryImage"
