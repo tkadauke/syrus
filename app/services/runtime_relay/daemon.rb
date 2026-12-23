@@ -116,6 +116,7 @@ module RuntimeRelay
       @media_outbox = BoundedQueue.new(MEDIA_OUTBOX_CAPACITY)
       @bytes_outbox = BoundedQueue.new(BYTES_OUTBOX_CAPACITY)
       @media_seq = Hash.new(-1)
+      @media_lock = Mutex.new
     end
 
     def stop = @stop = true
@@ -153,10 +154,14 @@ module RuntimeRelay
     end
 
     def emit_media(session:, codec:, ts:, key:, data:, seq: nil)
-      seq ||= (@media_seq[session] += 1)
-      frame = Protocol.encode(:media, :frame, session: session, codec: codec, ts: ts, seq: seq, key: key ? true : false,
-        data: Base64.strict_encode64(data))
-      @media_outbox.push(frame)
+      encoded = Base64.strict_encode64(data)
+      # Sequence allocation and enqueue are one critical section so concurrent
+      # emitters cannot duplicate or reorder per-session sequence numbers.
+      @media_lock.synchronize do
+        seq ||= (@media_seq[session] += 1)
+        @media_outbox.push(Protocol.encode(:media, :frame, session: session, codec: codec, ts: ts, seq: seq,
+          key: key ? true : false, data: encoded))
+      end
     end
 
     def emit_bytes(session:, data:, stream: "log", encoding: "text")

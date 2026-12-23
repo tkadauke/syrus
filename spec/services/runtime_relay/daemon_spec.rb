@@ -226,6 +226,27 @@ RSpec.describe RuntimeRelay::Daemon do
     expect(daemon.media_dropped).to eq(10)
   end
 
+  it "allocates unique, ordered media sequence numbers across concurrent emitters" do
+    daemon = build
+    outbox = daemon.instance_variable_get(:@media_outbox)
+    gate = Queue.new
+    threads = Array.new(8) do
+      Thread.new do
+        gate.pop
+        20.times { daemon.emit_media(session: "s1", codec: "mjpeg", ts: 1, key: false, data: "x") }
+      end
+    end
+    8.times { gate << true }
+    threads.each(&:join)
+    seqs = []
+    while (frame = outbox.pop(timeout: 0))
+      seqs << JSON.parse(frame)["seq"]
+    end
+    # The bounded outbox drops the oldest frames; what remains is the contiguous, ordered tail.
+    expect(seqs).to eq(((160 - seqs.size)...160).to_a)
+    expect(seqs.size).to eq(described_class::MEDIA_OUTBOX_CAPACITY)
+  end
+
   it "streams media and bytes emitted by a handler to the hub" do
     handlers["ios"] = lambda do |_m, _p, context|
       context.emit_bytes("log line\n")
