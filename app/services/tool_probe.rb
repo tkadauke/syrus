@@ -10,7 +10,12 @@
 module ToolProbe
   module_function
 
-  PROBE_TIMEOUT = 30
+  PROBE_TIMEOUT = 10
+  # A repository-controlled command can name arbitrarily many programs; the
+  # probe looks at the first few and stops once the total budget is spent, so
+  # classifying one failure cannot cost an unbounded number of executions.
+  MAX_PROBED_PROGRAMS = 5
+  TOTAL_PROBE_BUDGET = 30
   # The probe script's own "looked it up and it is not there" status, distinct
   # from a timeout, a kill or any other failure to run the probe at all.
   NOT_FOUND_EXIT = 111
@@ -27,7 +32,12 @@ module ToolProbe
   def first_missing(command, &available)
     raise ArgumentError, "first_missing needs an availability probe" unless available
 
-    programs(command).find { |program| available.call(program) == false }
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TOTAL_PROBE_BUDGET
+    programs(command).first(MAX_PROBED_PROGRAMS).find do |program|
+      next false if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      available.call(program) == false
+    end
   end
 
   # The probe a failed command's own execution target answers: `command -v`
