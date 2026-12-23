@@ -51,7 +51,7 @@ RSpec.describe Steps::PrepareTargetExecution do
     runner = instance_double(ProcessRunner)
     allow(ProcessRunner).to receive(:mounts).and_return([])
     allow(ProcessRunner).to receive(:new) do |**kwargs|
-      kwargs[:on_output_chunk].call("bash: line 1: xcodegen: command not found\n")
+      kwargs[:on_output_chunk]&.call("bash: line 1: xcodegen: command not found\n")
       runner
     end
     allow(runner).to receive(:run).and_return(
@@ -61,5 +61,9 @@ RSpec.describe Steps::PrepareTargetExecution do
     expect {
       host.send(:execute_prepare_target_commands!, label: "//ios:prepare", commands: [ "xcodegen generate" ], workdir: Dir.tmpdir)
     }.to raise_error(Steps::Base::StepFailed) { |error| expect(error.problem.code).to eq("worker_environment_missing") }
+
+    # The tool was found missing by a probe run through the same runner, not
+    # read from the output.
+    expect(ProcessRunner).to have_received(:new).with(hash_including(command: array_including("probe", "xcodegen")))
   end
 end

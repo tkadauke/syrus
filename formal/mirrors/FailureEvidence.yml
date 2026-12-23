@@ -54,3 +54,27 @@ models:
     owner: RequiredBranchUnavailable
     method: declared_problem
     sha: d16f6901c5faef0c
+  - path: app/services/git_runner.rb
+    owner: GitError
+    method: initialize
+    sha: a08a0f682c18e6a6
+  - path: app/services/failure_problems/git.rb
+    owner: Git
+    method: kind_for
+    sha: ffac3c12a825e59c
+  - path: app/services/failure_problems/git.rb
+    owner: Git
+    method: for
+    sha: 118ffab3a1322058
+  - path: app/services/failure_problems/prepare.rb
+    owner: Prepare
+    method: for
+    sha: 962a75fc1b8361ce
+  - path: app/services/tool_probe.rb
+    owner: ToolProbe
+    method: first_missing
+    sha: c6fd59035264c165
+  - path: app/services/tool_probe.rb
+    owner: ToolProbe
+    method: missing_for
+    sha: 344122dd9afeb3cf
