@@ -104,6 +104,10 @@ de:
         credentials_forbidden: "darf keine Anmeldedaten enthalten"
         host_not_permitted: "Host ist nicht zulässig"
         invalid_url: "ist ungültig"
+      repository_deploys:
+        invalid_sha: "sha muss eine hexadezimale Commit-ID sein."
+        not_configured: "Im .syrus.yml von %{slug} ist auf dem Standard-Branch kein deploy:-Block konfiguriert."
+        requested: "Deploy angefordert; er startet, sobald die Nebenläufigkeits- und Drosselungsprüfungen bestanden sind."
       chat_attachments:
         default_name: "Anhang"
         must_be_array: "Anhänge müssen als Array angegeben werden."

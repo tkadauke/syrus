@@ -135,6 +135,10 @@ en:
         credentials_forbidden: "must not contain credentials"
         host_not_permitted: "host is not permitted"
         invalid_url: "is invalid"
+      repository_deploys:
+        invalid_sha: "sha must be a hexadecimal commit id."
+        not_configured: "No deploy: block is configured in %{slug}'s .syrus.yml on its default branch."
+        requested: "Deploy requested; it launches once the concurrency and throttle checks pass."
       chat_attachments:
         default_name: "Attachment"
         must_be_array: "Attachments must be an array."

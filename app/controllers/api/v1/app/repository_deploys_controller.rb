@@ -15,17 +15,17 @@ module Api
 
           sha = params[:sha].to_s.strip.presence
           if sha && !SHA_PATTERN.match?(sha)
-            render_error("validation_failed", "sha must be a hexadecimal commit id.", status: :unprocessable_content)
+            render_error("validation_failed", I18n.t("server.errors.repository_deploys.invalid_sha"), status: :unprocessable_content)
             return
           end
           unless ::App::DeployAvailability.configured?(repository, user: Current.user)
-            render_error("validation_failed", "No deploy: block is configured in #{repository.slug}'s .syrus.yml on its default branch.", status: :unprocessable_content)
+            render_error("validation_failed", I18n.t("server.errors.repository_deploys.not_configured", slug: repository.slug), status: :unprocessable_content)
             return
           end
 
           MaybeDeployJob.perform_later(repository.id, sha: sha, explicit: true)
           render json: {
-            message: "Deploy requested; it launches once the concurrency and throttle checks pass.",
+            message: I18n.t("server.errors.repository_deploys.requested"),
             repository_id: repository.id,
             sha: sha
           }, status: :accepted
