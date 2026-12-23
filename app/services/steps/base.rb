@@ -317,6 +317,7 @@ module Steps
       "mcp_sidecar_failed" => "mcp_sidecar_failure",
       "muse_rules_context_too_large" => "muse_rules_context_too_large",
       "process_failed" => "provider_transient",
+      "process_start_failed" => "agent_start_failed",
       "server_error" => "provider_transient",
       "turn_failed" => "provider_transient",
       ProviderAuthFailure::OUTCOME => "provider_auth_expired",

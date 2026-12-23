@@ -3,8 +3,9 @@ require "digest"
 module Runs
   # What makes two failed Runs "the same failure": the recorded problem code,
   # error class, and error message with volatile tokens (numbers, hex ids,
-  # workspace paths) masked, so failures that differ only in a run id or a
-  # timestamp count as one failure repeated.
+  # workspace and agent-home paths) masked, so failures that differ only in a
+  # run id, a timestamp or a temp-directory name count as one failure
+  # repeated.
   #
   # The classification is deliberately not part of it when an error was
   # recorded: the classifier can label the same error differently from run to
@@ -25,7 +26,7 @@ module Runs
       end
 
       normalized = error_message.to_s
-                                .gsub(%r{/[^\s:'"]*/(?:workflows|runs|tmp)/[^\s:'"]*}, "<path>")
+                                .gsub(%r{/[^\s:'"]*/(?:workflows|runs|tmp|agent_homes)/[^\s:'"]*}, "<path>")
                                 .gsub(/\b[0-9a-f]{7,40}\b/i, "<hex>")
                                 .gsub(/\d+/, "<n>")
                                 .squish

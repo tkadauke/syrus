@@ -41,6 +41,18 @@ RSpec.describe Runs::RepeatedFailure do
       expect(described_class.stop_in_place?(rerun)).to be(true)
     end
 
+    # Regression: a start failure named a fresh temp directory under the
+    # agent home on every attempt, so no two failures looked alike and the
+    # identical-failure budget never stopped the retries.
+    it "treats failures that differ only in an agent-home temp directory as identical" do
+      step = step_in(workflow)
+      message = "Muse process failed to start: No such file or directory @ dir_s_mkdir - /syrus-home/.syrus/agent_homes/jobs/7/muse/.syrus-muse-invocation-20261219-474-%s"
+      failed_run(step, message: format(message, "ofkqln"), error_class: "Steps::Base::StepFailed")
+      rerun = failed_run(step, message: format(message, "x8oz1o"), error_class: "Steps::Base::StepFailed")
+
+      expect(described_class.repeats_previous_run?(rerun)).to be(true)
+    end
+
     it "keeps rerunning when the rerun failed differently" do
       step = step_in(workflow)
       failed_run(step, message: "execution expired")

@@ -9,6 +9,11 @@ class MuseInvocation
   TRANSCRIPT_POLICIES = %i[redacted_export raw_export exec_jsonl].freeze
   STARTUP_ERROR_MAX_BYTES = 4.kilobytes
   CONTEXT_EXHAUSTED_OUTCOME = "context_exhausted".freeze
+  # Muse never started (the executable or a path it needs is missing). Typed
+  # apart from process_failed, a started process that exited non-zero, because
+  # a retry on the same worker fails the same way and must not be scheduled
+  # as a transient provider failure.
+  START_FAILED_OUTCOME = "process_start_failed".freeze
   SESSION_NOT_FOUND_OUTCOME = "session_not_found".freeze
   # Exact Muse error_type / code values -> Syrus outcome.
   FAILURE_OUTCOMES = {
@@ -125,6 +130,11 @@ class MuseInvocation
     @required_mcp_failed = false
     @required_mcp_failure_logged = false
 
+    # The prompt lives inside the Muse home so a confined run can read it
+    # through the home mount. The home is per Job or chat and nothing else
+    # creates it, so a first run used to fail here with ENOENT before Muse
+    # ever started.
+    FileUtils.mkdir_p(@muse_home) if @muse_home.present?
     Dir.mktmpdir(".syrus-muse-invocation-", @muse_home.presence || Dir.tmpdir) do |tmpdir|
       prompt_path = File.join(tmpdir, "prompt.txt")
       File.write(prompt_path, prompt)
@@ -925,13 +935,13 @@ class MuseInvocation
       exit_status: nil,
       timed_out: false,
       is_error: true,
-      outcome: "process_failed",
+      outcome: START_FAILED_OUTCOME,
       final_text: detail,
       session_id: @session_id,
       transcript_jsonl: failure_transcript_jsonl(
         transcript_jsonl: nil,
         primary_detail: detail,
-        outcome: "process_failed",
+        outcome: START_FAILED_OUTCOME,
         session_id: @session_id,
         export_failure: nil
       ),
