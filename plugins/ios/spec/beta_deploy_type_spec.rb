@@ -1,7 +1,7 @@
 require "rails_helper"
 require "tmpdir"
 
-RSpec.describe Ios::ZealotDeployType do
+RSpec.describe Ios::BetaDeployType do
   let(:stored) do
     { "zealot_base_url" => "https://apps.example.com/", "zealot_token_credential" => "zealot-token",
       "asc_api_key_credential" => "asc-p8", "asc_key_id_credential" => "asc-key-id",
@@ -30,7 +30,7 @@ RSpec.describe Ios::ZealotDeployType do
 
   it "keeps DerivedData and outputs under the workspace" do
     archive = command(plan, "archive")
-    expect(archive).to include("-derivedDataPath .syrus/DerivedData", "-archivePath build/syrus/SoundFinder.xcarchive")
+    expect(archive).to include("-derivedDataPath .syrus/DerivedData", "-archivePath build/syrus/SoundFinder-ios.xcarchive")
     expect(plan.outputs.values).to all(start_with("build/syrus/"))
   end
 
@@ -235,6 +235,108 @@ RSpec.describe Ios::ZealotDeployType do
 
     it "rejects a multi-line display name suffix" do
       expect { plan("display_name_suffix" => "a\nb") }.to raise_error(ArgumentError, /single line/)
+    end
+  end
+
+  describe "destination: testflight" do
+    let(:config) do
+      { "type" => "ios_beta", "destination" => "testflight", "platforms" => %w[ios macos], "project" => "App/project.yml",
+        "scheme" => "DesignWall", "testflight_groups" => [ "Internal", "QA" ] }
+    end
+    let(:tf) { plan }
+
+    it "archives, checks and uploads each platform, then finalizes each" do
+      expect(tf.commands.map(&:name)).to eq([
+        "preflight", "xcodegen", "build number", "write App Store Connect helper",
+        "archive ios", "check App Store Connect app ios", "upload ios to TestFlight",
+        "archive macos", "check App Store Connect app macos", "upload macos to TestFlight",
+        "finalize ios on TestFlight", "finalize macos on TestFlight"
+      ])
+    end
+
+    it "archives generic iOS and macOS destinations with a shared build number" do
+      expect(command(tf, "archive ios")).to include("-destination 'generic/platform=iOS'", 'CURRENT_PROJECT_VERSION="$BUILD_NUMBER"')
+      expect(command(tf, "archive macos")).to include("-destination 'generic/platform=macOS'", 'CURRENT_PROJECT_VERSION="$BUILD_NUMBER"')
+      expect(command(tf, "archive macos")).to include("-archivePath build/syrus/DesignWall-macos.xcarchive")
+    end
+
+    it "exports app-store-connect with destination upload and no version management" do
+      upload = command(tf, "upload macos to TestFlight")
+      expect(upload).to include("<string>app-store-connect</string>", "<key>destination</key><string>upload</string>",
+        "<key>manageAppVersionAndBuildNumber</key><false/>", "<key>uploadSymbols</key><true/>",
+        "-exportArchive", '-authenticationKeyPath "$ASC_KEY_PATH"', "ExportOptions-macos.plist")
+    end
+
+    it "needs no Zealot setting and names only the App Store Connect credentials" do
+      expect(tf.credentials.keys).to contain_exactly("ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID")
+      expect(tf.env.keys).to contain_exactly("APPLE_TEAM_ID", "TESTFLIGHT_GROUPS", "TESTFLIGHT_MAX_WAIT_MINUTES", "TESTFLIGHT_WAIT_MARGIN_MINUTES")
+      expect(command(tf, "preflight")).not_to include("ZEALOT")
+      expect(tf.env["TESTFLIGHT_GROUPS"]).to eq('["Internal","QA"]')
+    end
+
+    it "collects one TestFlight URL per platform" do
+      expect(tf.outputs).to eq("testflight_url_ios" => "build/syrus/testflight_url_ios.txt",
+        "testflight_url_macos" => "build/syrus/testflight_url_macos.txt")
+      expect(plan("platforms" => %w[macos]).outputs.keys).to eq([ "testflight_url_macos" ])
+    end
+
+    it "fails before uploading when the app record is missing, naming the bundle ID" do
+      expect(command(tf, "write App Store Connect helper")).to include("no app record for bundle ID %s", "cannot create one")
+      expect(command(tf, "check App Store Connect app ios")).to include("python3 build/syrus/testflight.py check ios", "BUNDLE_ID=")
+    end
+
+    it "reports 'still processing' instead of failing when processing outlives the deadline" do
+      expect(command(tf, "write App Store Connect helper")).to include("uploaded, still processing", "DEPLOY_DEADLINE", "betaGroups")
+    end
+
+    it "defaults platforms to iOS" do
+      config.delete("platforms")
+      expect(plan.commands.map(&:name)).to include("archive ios")
+      expect(plan.commands.map(&:name)).not_to include("archive macos")
+    end
+
+    it "rejects groups that are not a list of names" do
+      expect { plan("testflight_groups" => "Internal") }.to raise_error(ArgumentError, /testflight_groups/)
+    end
+
+    it "rejects Zealot-only keys" do
+      expect { plan("channel_key" => "x") }.to raise_error(ArgumentError, /unknown key.*channel_key/)
+    end
+
+    it "emits valid bash and valid Python" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "deploy.sh")
+        File.write(path, tf.script)
+        expect(system("bash", "-n", path)).to be(true)
+        helper = File.join(dir, "helper.py")
+        File.write(helper, Ios::BetaDestination::TestFlight::HELPER_SOURCE)
+        expect(system("python3", "-I", "-m", "py_compile", helper)).to be(true)
+      end
+    end
+
+    it "signs the JWT's ECDSA signature as raw r||s" do
+      Dir.mktmpdir do |dir|
+        src = Ios::BetaDestination::TestFlight::HELPER_SOURCE.split("mode, platform = sys.argv").first
+        File.write(File.join(dir, "h.py"), src + "\nder = bytes([0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02])\nprint(der_to_raw(der).hex())\n")
+        out = IO.popen([ "python3", "-I", File.join(dir, "h.py") ], &:read).strip
+        expect(out).to eq(("00" * 31 + "01") + ("00" * 31 + "02"))
+      end
+    end
+  end
+
+  describe "destination: zealot" do
+    it "rejects macOS with the reason" do
+      expect { plan("platforms" => %w[ios macos]) }.to raise_error(ArgumentError, /macos cannot ship to Zealot.*no ad-hoc/)
+    end
+
+    it "rejects unknown destinations and platforms" do
+      expect { plan("destination" => "appstore") }.to raise_error(ArgumentError, /destination must be one of/)
+      expect { plan("platforms" => %w[tvos]) }.to raise_error(ArgumentError, /unsupported platform/)
+      expect { plan("platforms" => []) }.to raise_error(ArgumentError, /at least one/)
+    end
+
+    it "treats the zealot_ios alias like ios_beta with destination zealot" do
+      expect(plan("type" => "ios_beta", "destination" => "zealot").commands.map(&:name)).to eq(plan.commands.map(&:name))
     end
   end
 

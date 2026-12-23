@@ -40,16 +40,19 @@ What a typed deploy declares is applied when it runs:
 - **Environment.** The type's non-secret variables are set, plus `SYRUS_DEPLOY_BRANCH` (the default branch), `SYRUS_DEPLOY_SHA` (the deployed sha, for continuous deploys), `SYRUS_DEPLOY_CI_URL` (the deploy Workflow link) and `SYRUS_DEPLOY_PREVIOUS_SHA` (the previous successful deploy's sha).
 - **Outputs.** Files the type declares are read from the workspace after the command succeeds and recorded as the Workflow's `deploy_outputs` artifact; http(s) release URLs are shown as links on the deploy Job. The outputs of the previous successful deploy of the repository are exposed to the next one as `SYRUS_DEPLOY_PREVIOUS_OUTPUT_<NAME>`, which is how a type remembers state (such as a channel key) without per-repository storage.
 
-### `type: zealot_ios` (iOS plugin)
+### `type: ios_beta` (iOS plugin)
 
-Ships an ad-hoc signed iOS build to a self-hosted [Zealot](https://github.com/tryzealot/zealot) after every landing:
+Builds signed iOS and/or macOS archives after every landing and ships them to a Zealot instance (ad hoc, iOS only) or to TestFlight. `zealot_ios` is the previous name of this type and stays as an alias, so existing `.syrus.yml` files keep parsing; it behaves exactly like `ios_beta` with `destination: zealot`.
 
 ```yaml
 deploy:
   mode: continuous
-  type: zealot_ios
+  type: ios_beta
+  destination: testflight         # zealot (default) | testflight
+  platforms: [ios, macos]         # default [ios]
   project: App/project.yml        # XcodeGen spec (.yml/.yaml) or an .xcodeproj; or use workspace:
-  scheme: SoundFinder
+  scheme: DesignWall
+  testflight_groups: [Internal]   # optional, testflight only
   bundle_id_suffix: .alpha        # optional
   display_name_suffix: " α"       # optional
   channel_key: abc123             # optional; omit and Zealot creates the app on first upload
@@ -64,7 +67,13 @@ deploy:
 
 The expansion: `xcodegen generate` (spec projects only); the `before` commands, if any; the `expected_bundle_id` check, if set; a build number (the commit count of the deployed sha by default, or the project's own with `build_number: project`); `xcodebuild archive` for the configured `configuration` (default Release) and `generic/platform=iOS` with `DEVELOPMENT_TEAM`, automatic signing, `CURRENT_PROJECT_VERSION` (commit count only) and any `build_settings`; `xcodebuild -exportArchive` with `method: release-testing`; and `POST /api/apps/upload` to Zealot with the `.ipa`, `release_type=adhoc`, `branch`, `git_commit`, a changelog of commit subjects, and `ci_url`. Signing uses `-allowProvisioningUpdates` with an App Store Connect API key, so the worker needs no signing keychain. DerivedData lives in `.syrus/DerivedData` and outputs in `build/syrus/`.
 
-The plugin settings (Admin → Plugins → iOS) hold the Zealot base URL, the Apple team ID, and credential-store handles (names or ids, never values) for the Zealot API token, the App Store Connect `.p8` key, key ID and issuer ID. Secrets never appear in `.syrus.yml`, the expanded script, or the Job log. The expansion declares `os: macos` and a 60-minute timeout.
+Common to both destinations: the expansion performs the configured pre-build and build-option behavior above, then archives iOS and/or macOS with automatic signing. The same build number is shared by all selected platforms. Signing uses `-allowProvisioningUpdates` with an App Store Connect API key, so the worker needs no signing keychain.
+
+**`destination: zealot`** (default; today's behaviour, iOS only): `xcodebuild -exportArchive` with `method: release-testing`, then `POST /api/apps/upload` to Zealot with the `.ipa`, `release_type=adhoc`, `branch`, `git_commit`, a changelog of commit subjects, and `ci_url`. Listing `macos` in `platforms` is a parse error, because Mac builds have no ad-hoc distribution.
+
+**`destination: testflight`**: for each platform, `-exportArchive` with `method: app-store-connect`, `destination: upload`, `manageAppVersionAndBuildNumber: false` and `uploadSymbols: true`, authenticated with the same App Store Connect key. iOS and macOS are separate TestFlight platforms under one app record and share the build number. The app record must already exist in App Store Connect (Apple's API cannot create one): the deploy checks for it by the archive's bundle ID before uploading and fails naming that bundle ID if it is missing. If `testflight_groups` is set, the named internal groups must exist (checked before upload), and once Apple finishes processing the build is added to them through the App Store Connect API. The wait for processing is bounded (30 minutes, and never past the deploy timeout); if it is not done in time the deploy still succeeds and logs "uploaded, still processing", and the build is not added to groups. Archiving and uploading all platforms happens before any waiting.
+
+The plugin settings (Admin → Plugins → iOS) hold the Apple team ID, credential-store handles (names or ids, never values) for the App Store Connect `.p8` key, key ID and issuer ID, and, for Zealot, the base URL and API token handle. Secrets never appear in `.syrus.yml`, the expanded script, or the Job log. The expansion declares `os: macos` and a 60-minute timeout.
 
 **App contract for the suffixes.** The plugin passes `BUNDLE_ID_SUFFIX` and `DISPLAY_NAME_SUFFIX` to `xcodebuild` as build settings. The app must reference them, for example `PRODUCT_BUNDLE_IDENTIFIER: com.example.app$(BUNDLE_ID_SUFFIX)` for the app **and every extension**, `INFOPLIST_KEY_CFBundleDisplayName: App$(DISPLAY_NAME_SUFFIX)`, and App Group / keychain-group entitlements such as `group.com.example.app$(BUNDLE_ID_SUFFIX)`. Targets that do not use the variables are not renamed.
 
@@ -79,6 +88,8 @@ The plugin settings (Admin → Plugins → iOS) hold the Zealot base URL, the Ap
 **Two ways to build a test copy.** Use `bundle_id_suffix` / `display_name_suffix` for simple apps whose targets read `$(BUNDLE_ID_SUFFIX)`. Use a named variant `scheme` (a separate target with its own bundle ID, scheme and configuration) for apps with an iCloud container (which can never be renamed or deleted), App Groups, a Firebase config, StoreKit products or other per-ID services; leave the suffixes unset there.
 
 The upload uses `SYRUS_DEPLOY_BRANCH`, `SYRUS_DEPLOY_CI_URL` and `SYRUS_DEPLOY_PREVIOUS_SHA` (changelog lower bound; default: the last 20 commits). The Zealot release URL is written to `build/syrus/zealot_release_url.txt`, collected as the `zealot_release_url` deploy output, and shown as a link on the deploy Job. The channel key Zealot returns is collected as `zealot_channel_key` and reused by the next deploy when `channel_key` is not set in `.syrus.yml`, so no per-app Zealot setup is needed. Each credential handle must name a credential-store credential that allows the `workflow` surface and the `credential.exec` tool. The Zealot token is sent only to `<Zealot base URL>/api/apps/upload`, so it may be restricted to the Zealot host's URL prefix.
+
+TestFlight outputs one link per platform, `testflight_url_ios` and `testflight_url_macos`, pointing at the App Store Connect build page, or at the app's TestFlight page while the build is still processing. All outputs are shown as links on the deploy Job.
 
 ## The `deploy` Workflow
 
