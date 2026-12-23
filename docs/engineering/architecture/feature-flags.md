@@ -38,9 +38,13 @@ marker and wraps every command whose working directory is in that checkout in
 overlay; cd; exec command>'`, so the graded command (and any git command in the
 checkout) runs as the mapped user inside the namespace, with the namespace
 disappearing when it exits. Because the tree is only visible there, host-side
-file inspection (for example the grader's tracked-file check) is skipped for
-such checkouts, and files a host-side step writes into the checkout path --
-the grade log -- land in the empty mount directory.
+file inspection (the grader's tracked-file check, git status and `.git`
+digest) is skipped for such checkouts. The host mount directory is layered on
+top of the lower tree, so files a host-side step writes there beforehand
+(grader inputs, the grade log) are visible inside the namespace, and after
+each command everything it wrote to the upper layer is hardlinked back into
+the mount directory so output collection (coverage, JUnit) finds it. Deletions
+are not propagated.
 
 Each step records the strategy it actually used in `immutable_source_workspace`
 (`strategy` and `overlay_mode` of `direct` or `user_namespace`, or a
