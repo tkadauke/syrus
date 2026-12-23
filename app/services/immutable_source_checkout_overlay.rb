@@ -1,5 +1,6 @@
 require "rbconfig"
 require "tmpdir"
+require "find"
 require "fileutils"
 
 class ImmutableSourceCheckoutOverlay
@@ -82,7 +83,46 @@ class ImmutableSourceCheckoutOverlay
       marker.write(JSON.generate(to_h.stringify_keys))
     end
 
-    def options = "lowerdir=#{lower_path},upperdir=#{upper_path},workdir=#{work_path}"
+    # The host-side mount directory is layered on top of the lower tree, so
+    # files written there before a command runs (grader inputs, runtime
+    # profiles) are visible inside the namespace.
+    def options = "lowerdir=#{mount_path}:#{lower_path},upperdir=#{upper_path},workdir=#{work_path}"
+
+    # Makes what a command wrote visible on the host. The overlay is gone once
+    # the command's namespace exits, but host-side readers (coverage and test
+    # output collection) look at the mount directory, so each file in the
+    # upperdir is hardlinked (copied across filesystems) into it. Whiteouts
+    # (deletions) are not propagated, and the untouched lower tree is not
+    # mirrored: the host sees only inputs and outputs, never the whole tree.
+    def export_outputs!
+      upper = Pathname.new(upper_path)
+      return 0 unless upper.directory?
+
+      count = 0
+      Find.find(upper.to_s) do |entry|
+        next if entry == upper.to_s
+
+        stat = File.lstat(entry)
+        dest = Pathname.new(mount_path).join(Pathname.new(entry).relative_path_from(upper))
+        if stat.directory?
+          FileUtils.mkdir_p(dest)
+        elsif stat.symlink?
+          FileUtils.rm_f(dest)
+          File.symlink(File.readlink(entry), dest)
+          count += 1
+        elsif stat.file?
+          FileUtils.mkdir_p(dest.dirname)
+          FileUtils.rm_f(dest)
+          begin
+            File.link(entry, dest)
+          rescue SystemCallError
+            FileUtils.cp(entry, dest)
+          end
+          count += 1
+        end
+      end
+      count
+    end
 
     # The command that runs +command+ inside the overlay, as an argv. It must
     # be spawned with +mount_path+ as its working directory (the only part of
@@ -423,9 +463,9 @@ class ImmutableSourceCheckoutOverlay
 
   # Nothing is mounted now; the marker arms the command wrapper.
   def mount_in_namespace
-    unless [ lower_path, upper_path, work_path, mount_path ].none? { |path| path.to_s.match?(/[,\s]/) }
+    unless [ lower_path, upper_path, work_path, mount_path ].none? { |path| path.to_s.match?(/[,:\s]/) }
       FileUtils.rm_rf(overlay_root.to_s)
-      return fallback("user-namespace overlay paths must not contain commas or whitespace")
+      return fallback("user-namespace overlay paths must not contain commas, colons or whitespace")
     end
 
     NamespaceMount.new(lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s).write_marker!
