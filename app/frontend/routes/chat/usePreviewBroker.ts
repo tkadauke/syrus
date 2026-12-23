@@ -9,12 +9,7 @@ import { PreviewBroker, type PreviewBrokerEffects, type PreviewBrokerState } fro
 export function supportsBrokeredNavigation(win: { navigation?: unknown } = window): boolean {
   const nav = win.navigation as { addEventListener?: unknown; removeEventListener?: unknown } | null | undefined
   // Must match what the frame bootstrap needs: a callable addEventListener.
-  return (
-    typeof nav === "object" &&
-    nav !== null &&
-    typeof nav.addEventListener === "function" &&
-    typeof nav.removeEventListener === "function"
-  )
+  return typeof nav === "object" && nav !== null && typeof nav.addEventListener === "function" && typeof nav.removeEventListener === "function"
 }
 
 const IDLE: PreviewBrokerState = { prompt: null, queued: 0, notices: [] }
