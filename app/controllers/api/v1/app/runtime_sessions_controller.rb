@@ -22,7 +22,8 @@ module Api
           records = @chat_session.runtime_sessions.order(:created_at).to_a
           RuntimeSessions::LivenessReconciler.reconcile_all!(records)
           ActiveRecord::Associations::Preloader.new(records:, associations: :active_input_leases).call
-          payload = { runtime_sessions: records.map { |session| session_payload(session, reconcile_liveness: false) } }
+          connected = RuntimeSessions::LiveStream.connected_workers_for(records)
+          payload = { runtime_sessions: records.map { |session| session_payload(session, reconcile_liveness: false, connected_workers: connected) } }
           # The panel polls this; unchanged payloads answer 304 with no body.
           render json: payload if stale?(etag: payload)
         end
@@ -235,8 +236,8 @@ module Api
           raise
         end
 
-        def session_payload(runtime_session, reconcile_liveness: true)
-          RuntimeSessionPresenter.session_payload(runtime_session, reconcile_liveness: reconcile_liveness).merge(
+        def session_payload(runtime_session, reconcile_liveness: true, connected_workers: nil)
+          RuntimeSessionPresenter.session_payload(runtime_session, reconcile_liveness: reconcile_liveness, connected_workers: connected_workers).merge(
             active_user_input_lease: RuntimeSessionPresenter.lease_payload(current_user_input_lease(runtime_session))
           )
         end

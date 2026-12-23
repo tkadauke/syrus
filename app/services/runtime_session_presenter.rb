@@ -12,7 +12,7 @@ module RuntimeSessionPresenter
   # if it were provider-reported metadata like `url`/`port`.
   INTERNAL_METADATA_KEYS = %w[latest_frame_document_id runtime_operation runtime_operation_logs runtime_liveness].freeze
 
-  def session_payload(session, reconcile_liveness: true)
+  def session_payload(session, reconcile_liveness: true, connected_workers: nil)
     operation = RuntimeSessions::Operation.reconcile_expired!(session)
     RuntimeSessions::LivenessReconciler.reconcile!(session) if reconcile_liveness
 
@@ -28,7 +28,7 @@ module RuntimeSessionPresenter
       # A live media source (relay media channel) wins; the column is the
       # provider-set fallback and is cleared by simply not matching once the
       # source ends.
-      stream_url: RuntimeSessions::LiveStream.url_for(session) || session.stream_url,
+      stream_url: RuntimeSessions::LiveStream.url_for(session, connected_workers: connected_workers) || session.stream_url,
       latest_frame_url: session.latest_frame_url,
       latest_frame_at: session.latest_frame_at&.iso8601,
       last_error: session.last_error,
