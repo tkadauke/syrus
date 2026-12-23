@@ -24,8 +24,8 @@ module MainBranchHealth
           severity: :alarm,
           title: "Main branch repair is stuck.",
           message: "Main remains broken on <code>#{ERB::Util.html_escape(repository.slug)}</code> at <code>#{ERB::Util.html_escape(sha_short)}</code>, " \
-                   "but repair <code>#{ERB::Util.html_escape(job.slug)}</code> has been <code>#{ERB::Util.html_escape(job.state)}</code> since " \
-                   "<code>#{ERB::Util.html_escape(job.updated_at&.iso8601)}</code>.",
+                   "but repair <code>#{ERB::Util.html_escape(job.slug)}</code> has been <code>#{ERB::Util.html_escape(job.state)}</code> " \
+                   "#{Syrus::Host::SystemAlert.relative_time(job.updated_at)}.",
           action_steps: [
             "Open the stuck-items page to inspect the repair Job and its reconciler evidence.",
             "Retry or force-fail the stuck repair Job so Syrus can spawn a replacement if main is still broken."
