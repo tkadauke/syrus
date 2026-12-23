@@ -12,7 +12,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: reopen_workflow_for_retry!
-    sha: 50e40e69cbecf229
+    sha: a78ad894f4174f8f
   conformance:
     mode: none
     reason: concurrency

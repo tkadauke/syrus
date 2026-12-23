@@ -767,8 +767,26 @@ class RetryFailedStepEnqueuer
   def reopen_workflow_for_retry!
     workflow.reopen!
     clear_workflow_failure_reason!
+    replan_defaulted_placement!
     workflow.save!
     workflow.sync_work_unit_running! if workflow.running? && workflow.work_unit && !workflow.work_unit.running?
+  end
+
+  # A Workflow keeps the placement it was planned with, so a retry of one that
+  # fell back to the Linux default would fail the same way forever after its
+  # repository (or its branch's .syrus.yml) declared a different OS. When the
+  # placement was only the default and no Step has succeeded yet, nothing in
+  # the workspace ties the Workflow to its worker, so the retry plans again and
+  # takes whatever is declared now. A declared placement is never replaced,
+  # and a Workflow that has done work keeps the worker that holds it.
+  def replan_defaulted_placement!
+    return unless workflow.planned_execution_requirement.source == "defaulted"
+    return if workflow.steps.where(state: "succeeded").exists?
+
+    requirement = workflow.job.ensure_planned_execution_requirements!
+    return if requirement.source == "defaulted"
+
+    requirement.assign_to(workflow)
   end
 
   def clear_workflow_failure_reason!

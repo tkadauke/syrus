@@ -1654,4 +1654,64 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(reloaded.details).to eq("name" => "n", "output" => "grader log")
   end
 
+  describe "placement on retry" do
+    let(:user) { Factories.user }
+    let(:repository) { Factories.repository(user: user) }
+    let(:job) { Factories.job_record(user: user, repository: repository, state: "failed", branch_name: "syrus/direct-1") }
+    let(:linux_default) { { planned_execution_source: "defaulted", planned_execution_capabilities: { "os" => [ "linux" ] } } }
+    let(:macos_yml) { "project:\n  label: iOS App\n  capabilities:\n    os: macos\nprepare:\n  - brew install xcodegen\n" }
+
+    def failed_workflow(steps:)
+      job.update_columns(linux_default)
+      workflow = Workflow.create!(job: job, trigger_kind: "chat_feedback")
+      workflow.update_columns(state: "failed", started_at: 10.minutes.ago, finished_at: 1.minute.ago, **linux_default)
+      steps.each_with_index do |(kind, state), index|
+        Step.create!(workflow: workflow, kind: kind, position: index + 1)
+          .update_columns(state: state, started_at: 5.minutes.ago, finished_at: 4.minutes.ago)
+      end
+      workflow
+    end
+
+    # Regression: a follow-up Workflow was planned on the Linux default before
+    # the Job's branch declared macOS. Every retry reused that placement, so
+    # its prepare ran `brew` on Linux and failed the same way each time.
+    it "plans again from the declared .syrus.yml when the defaulted Workflow never got past prepare" do
+      stub_repository_content(repository, files: {})
+      stub_repository_content(repository, ref: "syrus/direct-1", files: { ".syrus.yml" => macos_yml })
+      workflow = failed_workflow(steps: [ [ "prepare", "failed" ] ])
+
+      result = described_class.call(workflow: workflow)
+
+      expect(result).to be_success
+      expect(workflow.reload.planned_execution_json).to include("capabilities" => { "os" => [ "macos" ] }, "source" => "inferred")
+      expect(job.reload.planned_execution_json["capabilities"]).to eq("os" => [ "macos" ])
+    end
+
+    it "keeps the placement of a Workflow that has already done work on its worker" do
+      stub_repository_content(repository, files: {})
+      stub_repository_content(repository, ref: "syrus/direct-1", files: { ".syrus.yml" => macos_yml })
+      workflow = failed_workflow(steps: [ [ "prepare", "succeeded" ], [ "implement", "failed" ] ])
+
+      expect(described_class.call(workflow: workflow)).to be_success
+      expect(workflow.reload.planned_execution_json["capabilities"]).to eq("os" => [ "linux" ])
+    end
+
+    it "never replaces a declared placement" do
+      stub_repository_content(repository, files: {})
+      stub_repository_content(repository, ref: "syrus/direct-1", files: { ".syrus.yml" => macos_yml })
+      workflow = failed_workflow(steps: [ [ "prepare", "failed" ] ])
+      workflow.update_columns(planned_execution_source: "explicit", planned_execution_capabilities: { "os" => [ "linux" ] })
+
+      expect(described_class.call(workflow: workflow)).to be_success
+      expect(workflow.reload.planned_execution_json).to include("capabilities" => { "os" => [ "linux" ] }, "source" => "explicit")
+    end
+
+    it "stays on the default when nothing declares a platform" do
+      stub_repository_content(repository, files: {})
+      workflow = failed_workflow(steps: [ [ "prepare", "failed" ] ])
+
+      expect(described_class.call(workflow: workflow)).to be_success
+      expect(workflow.reload.planned_execution_json).to include("capabilities" => { "os" => [ "linux" ] }, "source" => "defaulted")
+    end
+  end
 end
