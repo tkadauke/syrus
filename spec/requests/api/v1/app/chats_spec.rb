@@ -387,6 +387,22 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       expect(body).not_to have_key("agent_questions")
     end
 
+    it "serializes shared preview panels without per-panel version queries" do
+      chat_session.update!(share_token: SecureRandom.uuid)
+      3.times { |i| PreviewPanel::Service.open!(chat_session: chat_session, title: "Mock #{i}", files: { "index.html" => "<p>#{i}</p>" }) }
+      sign_in_as(Factories.user)
+
+      version_queries = []
+      callback = ->(*, payload) { version_queries << payload[:sql] if payload[:sql].match?(/FROM .preview_panel_versions./) && payload[:name] != "SCHEMA" }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get "/api/v1/app/shared_chats/#{chat_session.share_token}"
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(parse_body["preview_panels"].size).to eq(3)
+      expect(version_queries.size).to be <= 2
+    end
+
     it "paginates shared history, omits tool results, and supports conditional caching" do
       chat_session.update!(share_token: SecureRandom.uuid)
       3.times { |index| chat_session.messages.create!(role: "user", content: { "text" => "Message #{index}" }) }
