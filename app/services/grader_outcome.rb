@@ -5,8 +5,10 @@
 # evidence of the failure (log output, a log artifact, or a JUnit/JSON
 # reference). Everything that merely means "we could not observe the tests
 # run" -- missing exit status, worker death, setup or dependency-install
-# failure, database lock/resource contention, lost result transport, timeout --
-# is never a source-code failure.
+# failure, lost result transport, timeout --
+# is never a source-code failure. Those are decided from runner-observed facts
+# (exit status, signals, timeouts, run outcomes), never from the repository's
+# own test output: a spec printing "database is locked" is still a test failure.
 class GraderOutcome
   PASSED = "passed".freeze
   TEST_FAILED = "test_failed".freeze
@@ -15,19 +17,6 @@ class GraderOutcome
   CANCELLED = "cancelled".freeze
   ALL = [ PASSED, TEST_FAILED, INFRASTRUCTURE_FAILED, INCONCLUSIVE, CANCELLED ].freeze
 
-  INFRASTRUCTURE_OUTPUT_PATTERNS = [
-    /database is locked/i,
-    /SQLite3::BusyException/i,
-    /Lock wait timeout exceeded/i,
-    /Mysql2::Error::(?:TimeoutError|ConnectionError)/i,
-    /could not obtain a connection from the pool/i,
-    /ActiveRecord::ConnectionTimeoutError/i,
-    /no space left on device/i,
-    /Could not find .* in locally installed gems/i,
-    /An error occurred while installing/i,
-    /npm ERR! (?:code E(?:AI_AGAIN|NOTFOUND|CONNRESET|TIMEDOUT)|network)/i,
-    /Cannot allocate memory/i
-  ].freeze
   INFRASTRUCTURE_RUN_OUTCOMES = %w[worker_died disk_full].freeze
 
   Result = Data.define(:outcome, :reason, :evidence) do
@@ -65,8 +54,6 @@ class GraderOutcome
       return result(INCONCLUSIVE, "silent_timed_out", evidence) if silent_timed_out?(details)
       return result(INCONCLUSIVE, "timed_out", evidence) if timed_out?(details)
 
-      output = details["output"].to_s
-      return result(INFRASTRUCTURE_FAILED, "infrastructure_output", evidence) if infrastructure_output?(output)
       return result(INCONCLUSIVE, "missing_exit_status", evidence) if details["exit_code"].nil?
       return result(INCONCLUSIVE, "invalid_exit_status", evidence) unless valid_exit_status?(details["exit_code"])
       return result(INCONCLUSIVE, "exit_status_zero_without_pass", evidence) if details["exit_code"].to_i.zero?
@@ -80,10 +67,6 @@ class GraderOutcome
       return false unless value.is_a?(Integer) || value.to_s.match?(/\A\d+\z/)
 
       value.to_i.between?(0, 255)
-    end
-
-    def infrastructure_output?(output)
-      output.to_s.match?(Regexp.union(INFRASTRUCTURE_OUTPUT_PATTERNS))
     end
 
     private

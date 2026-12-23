@@ -578,6 +578,13 @@ function DeployControls({
     )
   }
 
+  const releaseUrl = safeHttpUrl(deploy?.outputs?.zealot_release_url)
+  const releaseLink = releaseUrl ? (
+    <a className="text-xs font-medium text-brand-emphasis underline underline-offset-2" href={releaseUrl} rel="noopener noreferrer" target="_blank">
+      {t("deploy_release_link")}
+    </a>
+  ) : null
+
   const statusLabel =
     state === "succeeded" ? (
       <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">{t("deploy_succeeded")}</span>
@@ -588,10 +595,24 @@ function DeployControls({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {statusLabel}
+      {releaseLink}
       {viewLink}
       {deployButton}
     </div>
   )
+}
+
+// Typed-deploy outputs come from a repository's own scripts, so only http(s)
+// values become links.
+function safeHttpUrl(value: string | undefined): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null
+  } catch {
+    // handled-error-expected: a malformed URL from a repository script is simply not linked.
+    return null
+  }
 }
 
 function Spinner() {

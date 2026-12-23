@@ -102,14 +102,17 @@ describe("PreviewPanel", () => {
 
   it("shows a project selector and starts the selected preview project", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse({
-        preview: preview({ state: "starting", url: null, expires_at: null, project_id: "admin", project_label: "Admin" }),
-        preview_projects: [
-          previewProject({ id: "web", label: "Web" }),
-          previewProject({ id: "admin", label: "Admin", path: "apps/admin", owner_config_path: "apps/admin/.syrus.yml" })
-        ],
-        message: "Preview environment starting."
-      }, 201)
+      jsonResponse(
+        {
+          preview: preview({ state: "starting", url: null, expires_at: null, project_id: "admin", project_label: "Admin" }),
+          preview_projects: [
+            previewProject({ id: "web", label: "Web" }),
+            previewProject({ id: "admin", label: "Admin", path: "apps/admin", owner_config_path: "apps/admin/.syrus.yml" })
+          ],
+          message: "Preview environment starting."
+        },
+        201
+      )
     )
 
     renderPanel({
@@ -124,24 +127,24 @@ describe("PreviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start Preview" }))
 
     await waitFor(() => {
-      expect(window.fetch).toHaveBeenCalledWith(
-        "/api/v1/app/jobs/42/preview",
-        expect.objectContaining({ body: JSON.stringify({ project_id: "admin" }) })
-      )
+      expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/jobs/42/preview", expect.objectContaining({ body: JSON.stringify({ project_id: "admin" }) }))
     })
   })
 
   it("resets a remembered project id that is not in the current preview choices", async () => {
     window.localStorage.setItem("syrus:job:42:preview_project_id", "admin")
     vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse({
-        preview: preview({ state: "starting", url: null, expires_at: null, project_id: "web", project_label: "Web" }),
-        preview_projects: [
-          previewProject({ id: "web", label: "Web" }),
-          previewProject({ id: "api", label: "API", path: "apps/api", owner_config_path: "apps/api/.syrus.yml" })
-        ],
-        message: "Preview environment starting."
-      }, 201)
+      jsonResponse(
+        {
+          preview: preview({ state: "starting", url: null, expires_at: null, project_id: "web", project_label: "Web" }),
+          preview_projects: [
+            previewProject({ id: "web", label: "Web" }),
+            previewProject({ id: "api", label: "API", path: "apps/api", owner_config_path: "apps/api/.syrus.yml" })
+          ],
+          message: "Preview environment starting."
+        },
+        201
+      )
     )
 
     renderPanel({
@@ -156,10 +159,7 @@ describe("PreviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start Preview" }))
 
     await waitFor(() => {
-      expect(window.fetch).toHaveBeenCalledWith(
-        "/api/v1/app/jobs/42/preview",
-        expect.objectContaining({ body: JSON.stringify({ project_id: "web" }) })
-      )
+      expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/jobs/42/preview", expect.objectContaining({ body: JSON.stringify({ project_id: "web" }) }))
     })
     expect(window.localStorage.getItem("syrus:job:42:preview_project_id")).toBe("web")
   })
@@ -244,7 +244,8 @@ describe("PreviewPanel", () => {
         state: "failed",
         url: null,
         expires_at: null,
-        error_message: "preview process is healthy on 127.0.0.1:28009 but is not reachable at syrus-preview:28009; configure the preview start command to bind to 0.0.0.0",
+        error_message:
+          "preview process is healthy on 127.0.0.1:28009 but is not reachable at syrus-preview:28009; configure the preview start command to bind to 0.0.0.0",
         error_reason: "not_reachable"
       })
     })
@@ -253,12 +254,15 @@ describe("PreviewPanel", () => {
 
   it("creates a direct job scoped to the repository and navigates there when Fix preview is clicked", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse({
-        message: "Direct job created.",
-        create_more: false,
-        redirect_to: "/jobs/99",
-        job: { id: 99, title: "Fix preview", state: "queued", repository: { id: 7 }, job_path: "/jobs/99" }
-      }, 201)
+      jsonResponse(
+        {
+          message: "Direct job created.",
+          create_more: false,
+          redirect_to: "/jobs/99",
+          job: { id: 99, title: "Fix preview", state: "queued", repository: { id: 7 }, job_path: "/jobs/99" }
+        },
+        201
+      )
     )
 
     renderPanel({
@@ -267,7 +271,8 @@ describe("PreviewPanel", () => {
         state: "failed",
         url: null,
         expires_at: null,
-        error_message: "preview process is healthy on 127.0.0.1:28009 but is not reachable at syrus-preview:28009; configure the preview start command to bind to 0.0.0.0",
+        error_message:
+          "preview process is healthy on 127.0.0.1:28009 but is not reachable at syrus-preview:28009; configure the preview start command to bind to 0.0.0.0",
         error_reason: "not_reachable"
       })
     })
@@ -275,10 +280,7 @@ describe("PreviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fix preview" }))
 
     await waitFor(() => {
-      expect(window.fetch).toHaveBeenCalledWith(
-        "/api/v1/app/jobs",
-        expect.objectContaining({ method: "POST" })
-      )
+      expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/jobs", expect.objectContaining({ method: "POST" }))
     })
 
     const call = (window.fetch as ReturnType<typeof vi.fn>).mock.calls.find(([input]) => String(input) === "/api/v1/app/jobs")
@@ -291,13 +293,15 @@ describe("PreviewPanel", () => {
     vi.spyOn(window, "fetch").mockImplementation((input) => {
       const path = String(input)
       if (path.endsWith("/preview/logs")) {
-        return Promise.resolve(jsonResponse({
-          preview: preview({ state: "running" }),
-          logs: [
-            { path: "log/development.log", content: "Started POST /signup\nCompleted 500", missing: false },
-            { path: "log/vite.log", content: "", missing: true }
-          ]
-        }))
+        return Promise.resolve(
+          jsonResponse({
+            preview: preview({ state: "running" }),
+            logs: [
+              { path: "log/development.log", content: "Started POST /signup\nCompleted 500", missing: false },
+              { path: "log/vite.log", content: "", missing: true }
+            ]
+          })
+        )
       }
       return Promise.resolve(jsonResponse({ preview: preview({ state: "running" }) }))
     })
@@ -308,10 +312,7 @@ describe("PreviewPanel", () => {
 
     expect(screen.getByRole("dialog")).toBeInTheDocument()
     await waitFor(() => {
-      expect(window.fetch).toHaveBeenCalledWith(
-        "/api/v1/app/jobs/42/preview/logs",
-        expect.objectContaining({ credentials: "same-origin" })
-      )
+      expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/jobs/42/preview/logs", expect.objectContaining({ credentials: "same-origin" }))
     })
     const dialog = screen.getByRole("dialog")
     expect(await within(dialog).findByText(/Started POST \/signup/)).toBeInTheDocument()
@@ -401,7 +402,9 @@ describe("PreviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "View logs" }))
     const log = await screen.findByText("select me")
     log.focus()
-    await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 1100)) })
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 1100))
+    })
     expect(log).toHaveFocus()
   })
 
@@ -414,10 +417,7 @@ describe("PreviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start Preview" }))
 
     await waitFor(() => {
-      expect(window.fetch).toHaveBeenCalledWith(
-        "/api/v1/app/jobs/42/preview",
-        expect.objectContaining({ method: "POST" })
-      )
+      expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/jobs/42/preview", expect.objectContaining({ method: "POST" }))
     })
   })
 
@@ -430,17 +430,12 @@ describe("PreviewPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop Preview" }))
 
     await waitFor(() => {
-      expect(window.fetch).toHaveBeenCalledWith(
-        "/api/v1/app/jobs/42/preview",
-        expect.objectContaining({ method: "DELETE" })
-      )
+      expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/jobs/42/preview", expect.objectContaining({ method: "DELETE" }))
     })
   })
 
   it("shows fetch error message when start fails", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse({ error: { code: "validation_failed", message: "Job not implemented." } }, 422)
-    )
+    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ error: { code: "validation_failed", message: "Job not implemented." } }, 422))
 
     renderPanel({ canStart: true, initialPreview: null })
     fireEvent.click(screen.getByRole("button", { name: "Start Preview" }))
@@ -535,7 +530,7 @@ describe("PreviewPanel Deploy controls", () => {
     expect(screen.getByRole("button", { name: "Deploy again" })).toBeInTheDocument()
   })
 
-  it("shows a failed status and a Deploy again button when the deploy failed" , () => {
+  it("shows a failed status and a Deploy again button when the deploy failed", () => {
     renderPanel({ canStart: false, initialPreview: null, canDeploy: true, initialDeploy: deploy({ state: "failed", failure_reason: "boom" }) })
     expect(screen.getByText("Deploy failed")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Deploy again" })).toBeInTheDocument()
@@ -545,6 +540,26 @@ describe("PreviewPanel Deploy controls", () => {
     renderPanel({ canStart: false, initialPreview: null, canDeploy: false, initialDeploy: deploy({ state: "succeeded" }) })
     expect(screen.getByText("Deployed")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Deploy again" })).not.toBeInTheDocument()
+  })
+
+  it("links to the release a typed deploy produced", () => {
+    renderPanel({
+      canStart: false,
+      initialPreview: null,
+      canDeploy: true,
+      initialDeploy: deploy({ state: "succeeded", outputs: { zealot_release_url: "https://apps.example.com/releases/9" } })
+    })
+    expect(screen.getByRole("link", { name: "Open release" })).toHaveAttribute("href", "https://apps.example.com/releases/9")
+  })
+
+  it("does not link a non-http release output", () => {
+    renderPanel({
+      canStart: false,
+      initialPreview: null,
+      canDeploy: true,
+      initialDeploy: deploy({ state: "succeeded", outputs: { zealot_release_url: "javascript:alert(1)" } })
+    })
+    expect(screen.queryByRole("link", { name: "Open release" })).not.toBeInTheDocument()
   })
 
   it("links to the deploy workflow", () => {
@@ -561,18 +576,13 @@ describe("PreviewPanel Deploy controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Deploy" }))
 
     await waitFor(() => {
-      expect(window.fetch).toHaveBeenCalledWith(
-        "/api/v1/app/jobs/42/deploy",
-        expect.objectContaining({ method: "POST" })
-      )
+      expect(window.fetch).toHaveBeenCalledWith("/api/v1/app/jobs/42/deploy", expect.objectContaining({ method: "POST" }))
     })
     expect(await screen.findByText("Deploy queued…")).toBeInTheDocument()
   })
 
-  it("shows an error message when starting a deploy fails" , async () => {
-    vi.spyOn(window, "fetch").mockImplementation(() =>
-      Promise.resolve(jsonResponse({ error: { code: "forbidden", message: "Approve the Job first." } }, 403))
-    )
+  it("shows an error message when starting a deploy fails", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse({ error: { code: "forbidden", message: "Approve the Job first." } }, 403)))
 
     renderPanel({ canStart: false, initialPreview: null, canDeploy: true, initialDeploy: null })
     fireEvent.click(screen.getByRole("button", { name: "Deploy" }))
@@ -587,12 +597,7 @@ describe("PreviewStopModal", () => {
   afterEach(() => vi.restoreAllMocks())
 
   it("renders the modal with title and action buttons", () => {
-    render(
-      <PreviewStopModal
-        onStop={vi.fn()}
-        onKeepRunning={vi.fn()}
-      />
-    )
+    render(<PreviewStopModal onStop={vi.fn()} onKeepRunning={vi.fn()} />)
     expect(screen.getByRole("dialog")).toBeInTheDocument()
     expect(screen.getByText("A preview environment is running")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Yes, stop it" })).toBeInTheDocument()
@@ -632,7 +637,12 @@ describe("PreviewStopModal", () => {
   it("traps focus and restores it to the opener when closed", () => {
     function Fixture() {
       const [open, setOpen] = useState(false)
-      return <><button onClick={() => setOpen(true)}>Open stop dialog</button>{open ? <PreviewStopModal onStop={vi.fn()} onKeepRunning={() => setOpen(false)} /> : null}</>
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Open stop dialog</button>
+          {open ? <PreviewStopModal onStop={vi.fn()} onKeepRunning={() => setOpen(false)} /> : null}
+        </>
+      )
     }
 
     render(<Fixture />)

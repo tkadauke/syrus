@@ -8301,6 +8301,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       commits_behind_base: 0,
       approved_at: 2.minutes.ago,
       approved_via: "github_review",
+      landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED,
       landing_failure_reason: "landing start blocked: workflow admission budget",
       runaway_protection: "too_many_failed_workflows",
       runaway_protection_at: 1.minute.ago
@@ -8357,7 +8358,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
         state: "approved",
         pr_number: 100 + index,
         branch_name: "syrus/issue-#{index + 1}",
-        landing_failure_reason: "landing start blocked: stack dependencies not ready"
+        landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED,
+      landing_failure_reason: "landing start blocked: stack dependencies not ready"
       )
     end
     result = reconcile_and_execute(job_id: primary.id)
@@ -8396,6 +8398,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       issue_number: 1,
       pr_number: 101,
       branch_name: "syrus/issue-1",
+      landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED,
       landing_failure_reason: "landing start blocked: stack dependencies not ready"
     )
     JobDependency.create!(job: primary, depends_on_job: blocker, source: "manual", created_by_user: job.user)
@@ -8953,7 +8956,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(plan(result, :schedule_retry_after_rate_limit)).to be_nil
     expect(kind(result, :nonretryable_semantic_git_failure)).to be_present
     expect(run.run_failure_classification.reload).to have_attributes(
-      classification: "git_state_corrupt",
+      classification: "git_failure",
       retryable: false
     )
   end

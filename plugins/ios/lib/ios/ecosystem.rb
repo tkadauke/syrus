@@ -42,4 +42,19 @@ module Ios
       end
     end
   end
+
+  class ZealotEcosystem
+    class << self
+      def key = :zealot_ios
+      def display_name = "Zealot (iOS ad hoc)"
+
+      def deploy_types(context)
+        return nil if context.config.nil?
+
+        ZealotDeployType.plan(config: context.config)
+      rescue ArgumentError => e
+        raise Syrus::Host::CapabilityValidationError, e.message
+      end
+    end
+  end
 end

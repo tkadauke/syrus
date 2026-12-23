@@ -137,7 +137,7 @@ RSpec.describe Steps::GraderCollect do
     expect(TargetHealthRecord.sole.input_fingerprint).to eq("abc123")
   end
 
-  it "records timeout conclusions without making them reusable" do
+  it "records a test-runner timeout message as an ordinary failed conclusion" do
     fingerprint = "timeout-fingerprint"
     workflow.set_artifact!(GraderConclusionCache::ARTIFACT_FINGERPRINT_KEY, fingerprint)
     workflow.steps.find_by!(kind: "grader").update!(
@@ -156,8 +156,8 @@ RSpec.describe Steps::GraderCollect do
 
     conclusions = GraderConclusion.where(workflow: workflow).pluck(:grader_name, :status).to_h
     expect(conclusions).to include(
-      "react-tests" => "timed_out",
-      GraderConclusion::AGGREGATE_NAME => "timed_out"
+      "react-tests" => "failed",
+      GraderConclusion::AGGREGATE_NAME => "failed"
     )
     expect(GraderConclusionCache.successful?(
       repository: job.repository,

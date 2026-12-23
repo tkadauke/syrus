@@ -84,6 +84,14 @@ RSpec.describe MaybeDeployJob do
       expect(Workflow.last.planned_execution_capabilities).to include("os" => [ "macos" ])
     end
 
+    it "places a typed deploy on the capability its plan declares" do
+      stub_syrus_yml("deploy:\n  mode: continuous\n  type: zealot_ios\n  project: App/project.yml\n  scheme: App\n")
+
+      described_class.perform_now(repository.id)
+
+      expect(Workflow.last.planned_execution_capabilities).to include("os" => [ "macos" ])
+    end
+
     it "keeps the Linux default when deploy.capabilities is omitted" do
       configure_continuous_deploy!
 

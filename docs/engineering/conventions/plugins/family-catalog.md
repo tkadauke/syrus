@@ -87,6 +87,8 @@ Shape: `facet`. Required core: `key`, `display_name`.
 | `analyze_coverage` | `first_claim` | `nil` | `nil` | `stable` | `Syrus::Plugin::Context::WorkspaceContext` | `Object` |
 | `autofix` | `collect` | `[]` | `nil` | `stable` | `Syrus::Plugin::Context::WorkspaceContext` | `String or NilClass` |
 | `dependency_audit` | `collect` | `[]` | `nil` | `stable` | `Syrus::Plugin::Context::WorkspaceContext` | `Syrus::Plugin::Ecosystem::DependencyAuditPlan or NilClass` |
+| `deploy_credential` | `first_claim` | `nil` | `nil` | `provisional` | `Syrus::Plugin::Context::DeployCredentialContext` | `String or NilClass` |
+| `deploy_types` | `keyed` | `:configuration_error` | `nil` | `provisional` | `Syrus::Plugin::Context::DeployContext` | `Ecosystem::DeployPlan` |
 | `detect_prepare` | `collect` | `[]` | `[]` | `stable` | `Syrus::Plugin::Context::RepoContext` | `Array<PreparePlan>` |
 | `focused_tests` | `first_claim` | `nil` | `nil` | `stable` | `Syrus::Plugin::Context::GraderContext` | `String or NilClass` |
 | `grade_candidates` | `collect` | `[]` | `[]` | `stable` | `Syrus::Plugin::Context::RepoContext` | `Array` |
@@ -103,11 +105,13 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 
 | Plugin | Provider | Key | Stable capabilities | Provisional capabilities |
 |---|---|---|---|---|
+| `credential_store` | `CredentialStore::DeployCredentialEcosystem` | `credential_store` | - | `deploy_credential` |
 | `go` | `Go::Ecosystem` | - | `detect_prepare`, `review_criteria`, `autofix`, `dependency_audit`, `analyze_coverage` | - |
 | `go` | `Go::TestEcosystem` | `go-test` | `grader_types` | - |
 | `ios` | `Ios::Ecosystem` | - | `detect_prepare` | - |
 | `ios` | `Ios::SwiftpmEcosystem` | `swiftpm` | `grader_types` | - |
 | `ios` | `Ios::XcodebuildEcosystem` | `xcodebuild` | `grader_types` | - |
+| `ios` | `Ios::ZealotEcosystem` | `zealot_ios` | - | `deploy_types` |
 | `java` | `Java::Ecosystem` | - | `detect_prepare`, `prompt_context`, `review_criteria` | - |
 | `java` | `Java::GradleEcosystem` | `gradle` | `grader_types` | - |
 | `java` | `Java::MavenEcosystem` | `maven` | `grader_types` | - |

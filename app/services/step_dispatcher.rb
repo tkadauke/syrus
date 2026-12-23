@@ -653,9 +653,11 @@ class StepDispatcher
     )
   end
 
-  def self.fail_unstartable_landing_workflow!(workflow, reason, details: nil, next_check_at: nil, extra_artifacts: {})
+  def self.fail_unstartable_landing_workflow!(workflow, reason, details: nil, next_check_at: nil, extra_artifacts: {},
+                                              failure_code: LandingFailureCode::LANDING_START_BLOCKED)
     artifacts = (workflow.artifacts || {}).merge(
       "failure_reason" => reason,
+      Workflows::AutoMerge::LANDING_FAILURE_CODE_ARTIFACT => failure_code,
       "start_blocked_reason" => reason,
       "start_blocked_at" => Time.current.iso8601
     ).merge(extra_artifacts)
@@ -1082,7 +1084,8 @@ class StepDispatcher
         workflow,
         "#{LandingFailureCode::NO_CAPABLE_WORKER}: no live worker can run #{step.kind} " \
           "(requires #{decision.requirements.to_h.to_json})",
-        details: details
+        details: details,
+        failure_code: LandingFailureCode::NO_CAPABLE_WORKER
       )
       return true
     end

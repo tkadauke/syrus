@@ -201,23 +201,33 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
 
       described_class.call(workflow: workflow)
 
-      expect(LandingFailureHandler.transient_blocker?(train.reload.failure_reason)).to be(true)
-      expect(train.failure_code).to eq(LandingFailureCode::TRANSIENT_BLOCKER)
+      expect(train.reload.failure_code).to eq(LandingFailureCode::TRANSIENT_BLOCKER)
       # `approved`, not `implemented`: defer_landing keeps whatever approval
       # the Job had, where fail_landing would have cleared it.
       expect(a.reload).to be_approved
       expect(a.landing_failure_code).to eq(LandingFailureCode::TRANSIENT_BLOCKER)
     end
 
-    it "lets a GitHub rate limit defer rather than clear the member's approval" do
+    it "lets a structured rate_limited classification defer rather than clear approval" do
+      a = member_job(issue_number: 1)
+      train = build_train([ a ])
+      workflow = build_workflow(train, a)
+      record_retryable_failure!(workflow, a, classification: "rate_limited")
+
+      described_class.call(workflow: workflow)
+
+      expect(a.reload).to be_approved
+    end
+
+    it "does not defer on rate-limit prose alone" do
       a = member_job(issue_number: 1)
       train = build_train([ a ])
       workflow = build_workflow(train, a, failure_reason: "Octokit::TooManyRequests: GitHub API rate limit exceeded")
 
       described_class.call(workflow: workflow)
 
-      expect(LandingFailureHandler.transient_blocker?(train.reload.failure_reason)).to be(true)
-      expect(a.reload).to be_approved
+      expect(train.reload.failure_code).not_to eq(LandingFailureCode::TRANSIENT_BLOCKER)
+      expect(a.reload).not_to be_approved
     end
 
     it "keeps the assembly and integration branch on a retryable failure when the policy says so" do
@@ -681,6 +691,10 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
         failure_reason: "merge_train: base moved from oldbase to newbase; rebuild required"
       )
       workflow.set_artifact!("merge_train_base_sha", "oldbase")
+      stale_step = Step.create!(workflow: workflow, kind: "merge_train_land", state: "failed", position: 0)
+      stale_run = Run.create!(job: a, step: stale_step, trigger_kind: "merge_train", state: "failed")
+      RunDiagnostic.create!(run: stale_run, error_class: "Steps::Base::StepFailed", error_message: "stale",
+                            problem_code: "merge_train_rebuild_required")
       repair = Step.create!(workflow: workflow, kind: "landing_fix", state: "succeeded", position: 1)
       Run.create!(job: a, step: repair, trigger_kind: "merge_train", state: "succeeded",
         base_sha: "oldint122", head_sha: "oldint123")

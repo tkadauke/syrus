@@ -96,6 +96,8 @@ RSpec.shared_examples "evidence hold conformance" do |cases, full_fixture: true|
 
       landing = job.workflows.where(trigger_kind: WorkDefinitions.landing_workflow_kinds).reorder(id: :desc).first
       landing.update!(failure_reason: "Octokit::BadGateway: 502 Bad Gateway")
+      # The handler reads the structured code, never the reason text.
+      landing.set_artifact!(Workflows::AutoMerge::LANDING_FAILURE_CODE_ARTIFACT, LandingFailureCode::TRANSIENT_BLOCKER)
       landing.fail!
       job.reload.approved? ? "deferred" : "failed_to_#{job.state}"
     end

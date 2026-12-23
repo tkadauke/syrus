@@ -26,7 +26,8 @@ RSpec.describe Ios::Engine do
       expect(registration.family_provides.map { |entry| [ entry.provider, entry.capabilities ] }).to contain_exactly(
         [ "Ios::Ecosystem", %i[detect_prepare] ],
         [ "Ios::XcodebuildEcosystem", %i[grader_types] ],
-        [ "Ios::SwiftpmEcosystem", %i[grader_types] ]
+        [ "Ios::SwiftpmEcosystem", %i[grader_types] ],
+        [ "Ios::ZealotEcosystem", %i[deploy_types] ]
       )
     end
   end

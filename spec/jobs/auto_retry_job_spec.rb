@@ -861,9 +861,9 @@ RSpec.describe AutoRetryJob do
       described_class.perform_now(attempt.id)
     }.not_to change { step.runs.count }
 
-    expect(attempt.reload.skipped_reason).to eq("failure classification changed from rate_limited to git_state_corrupt before retry")
+    expect(attempt.reload.skipped_reason).to eq("failure classification changed from rate_limited to git_failure before retry")
     expect(attempt.performed_at).to be_nil
-    expect(run.run_failure_classification.reload.classification).to eq("git_state_corrupt")
+    expect(run.run_failure_classification.reload.classification).to eq("git_failure")
   end
 
   it "skips stale turn_failed attempts when fresh classification shows expired provider auth" do

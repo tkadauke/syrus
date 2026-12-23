@@ -9,6 +9,46 @@ class IngestionClassifier
   DUPLICATE_TEXT_BYTES = 20_000
   DUPLICATE_TOKEN_LIMIT = 400
 
+  INFRASTRUCTURE_ERROR_PATTERNS = [
+    /\bENOSPC\b/i,
+    /No space left on device/i,
+    /Disk quota exceeded/i,
+    /database or disk is full/i,
+    /insufficient (?:disk|storage|space)/i,
+    /not enough (?:disk|storage|space)/i
+  ].freeze
+
+  # Conditions that say nothing about whether the work is landable -- GitHub
+  # having a bad minute, an MCP sidecar that did not come up, a worker that
+  # died, another WorkUnit holding the lock we wanted.
+  #
+  # These used to fall through to `fail_landing`, which reverts the Job to
+  # :implemented and clears its approval, so a five-second GitHub outage cost
+  # an operator a round of re-approving every member of a train. They are
+  # deferrals: the Job stays :approved and the landing queue tries again.
+  #
+  # Landing no longer reads these: it decides from declared Problems. They
+  # remain only to retry an ingestion classifier call that died on a
+  # provider/infrastructure error, where no Problem exists.
+  TRANSIENT_ERROR_PATTERNS = [
+    /No server is currently available to service your request/i,
+    /\b50[0234]\b[^\n]*(?:Bad Gateway|Service Unavailable|Gateway Time-?out|Server Error)/i,
+    /Octokit::(?:BadGateway|ServiceUnavailable|InternalServerError)/,
+    /Octokit::TooManyRequests/,
+    /(?:GitHub|API|installation).*rate limit/i,
+    /\bmcp_sidecar_failed\b/i,
+    /\bworker_died\b/i,
+    /already owns lock\b/i,
+    /\bECONNRESET\b|\bETIMEDOUT\b|\bEHOSTUNREACH\b/i,
+    /execution expired/i,
+    # A landing workflow that dies in `prepare` never reached a grader, so
+    # nothing about the change was rejected -- the environment failed to build.
+    # A production Job lost its approval to a `bundle install` ordering race
+    # (llhttp-ffi's native extension built before the `ffi` it needs at build
+    # time), and an operator had to re-approve work that was never judged.
+    /prepare command failed/i
+  ].freeze
+
   Result = Data.define(:invalid_kind, :reason, :evidence_urls, :placement_recommendation, :raw_output, :spawned_process_id, :error) do
     def success? = error.nil?
     def invalid? = invalid_kind.present?
@@ -81,8 +121,8 @@ class IngestionClassifier
 
   def retryable_infrastructure_failure?(exception, error)
     AutoRetryFailureClassifier.retryable_exception?(exception) ||
-      LandingFailureHandler.transient_blocker?(error) ||
-      LandingFailureHandler.infrastructure_blocker?(error)
+      TRANSIENT_ERROR_PATTERNS.any? { |pattern| error.to_s.match?(pattern) } ||
+      INFRASTRUCTURE_ERROR_PATTERNS.any? { |pattern| error.to_s.match?(pattern) }
   end
 
   def start_attempt!

@@ -86,13 +86,29 @@ RSpec.describe Workflows::AutoMerge do
     end
   end
 
+  describe ".after_fail" do
+    it "passes the structured code recorded on an unstartable landing, not its reason text" do
+      workflow = described_class.instantiate(job: job)
+      workflow.update!(
+        failure_reason: "an unrelated sentence",
+        artifacts: { described_class::LANDING_FAILURE_CODE_ARTIFACT => LandingFailureCode::NO_CAPABLE_WORKER }
+      )
+
+      expect(LandingFailureHandler).to receive(:call).with(
+        job: job, reason: "an unrelated sentence", run: nil, code: LandingFailureCode::NO_CAPABLE_WORKER
+      )
+
+      described_class.after_fail(workflow)
+    end
+  end
+
   describe ".after_cancel" do
     it "reverts a landing job to :implemented via LandingFailureHandler" do
       workflow = described_class.instantiate(job: job)
       workflow.update!(state: "cancelled")
 
       expect(LandingFailureHandler).to receive(:call).with(
-        job: job, reason: "operator stopped landing", run: nil
+        job: job, reason: "operator stopped landing", code: LandingFailureCode::ATTRIBUTABLE_FAILURE
       )
 
       described_class.after_cancel(workflow)

@@ -8,15 +8,15 @@ models:
   - path: app/services/steps/auto_merge.rb
     owner: AutoMerge
     method: merge_pull_request
-    sha: 671fa98fb125f18a
+    sha: a7f602cbbc36dba5
   - path: app/services/steps/external_pr_merge.rb
     owner: ExternalPrMerge
     method: merge_pull_request
-    sha: ae0e78c93ea45ded
+    sha: 9f12789a6cda8feb
   - path: app/services/steps/merge_train_land.rb
     owner: MergeTrainLand
     method: merge_integration_pr
-    sha: 9160f08b8f4aabb2
+    sha: dbbee54c2cadaf3b
   conformance:
     mode: pending
     note: An interleaving of the landing step's actions with an external cancel; simulator

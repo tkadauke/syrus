@@ -27,6 +27,41 @@ deploy:
 
 Omitting `deploy:` disables the feature for the repository — the same safe default `formatters:`/`generated:` use. See [`syrus_yml.md`](syrus_yml.md#deploy) for how this fits alongside the rest of the `.syrus.yml` schema, including why it is independent of `deployment_stages`' read-only tag tracking.
 
+## Typed deploys
+
+Instead of `run:`, a `deploy:` block can name a plugin-provided `type:`. The plugin expands the type's own keys into an ordered list of shell commands plus data: the placement the deploy needs (for example `os: macos`), a timeout, the credential-store handles it needs, and files it writes for collection. Syrus joins the commands, in order, into a single strict (`set -euo pipefail`) bash script and stores it as the deploy's `run`, so everything below about the `deploy` step applies unchanged. `run:` cannot be combined with `type:`. An unknown type, or keys the plugin rejects, is a `.syrus.yml` parse error naming the type.
+
+What a typed deploy declares is applied when it runs:
+
+- **Placement.** The deploy Workflow is placed on a worker with the capabilities the type declares (for example `os: macos`), for both manual and continuous deploys; an untyped deploy keeps the Job's own placement.
+- **Timeout.** The type's timeout replaces the fixed 15-minute default for the deploy command.
+- **Credentials.** Each credential-store handle the type names is resolved when the step runs, as the deploy Run, so scope, revocation and the `credential.exec` opt-in on the credential are enforced and every use is audited. A credential must allow the `workflow` surface and the `credential.exec` tool. Values are delivered as environment variables or as a `0600` file whose path is the variable's value (removed after the command), are scrubbed from the Job log, and are never stored. If a handle cannot be resolved the step fails naming the variable.
+- **Environment.** The type's non-secret variables are set, plus `SYRUS_DEPLOY_BRANCH` (the default branch), `SYRUS_DEPLOY_SHA` (the deployed sha, for continuous deploys), `SYRUS_DEPLOY_CI_URL` (the deploy Workflow link) and `SYRUS_DEPLOY_PREVIOUS_SHA` (the previous successful deploy's sha).
+- **Outputs.** Files the type declares are read from the workspace after the command succeeds and recorded as the Workflow's `deploy_outputs` artifact; http(s) release URLs are shown as links on the deploy Job. The outputs of the previous successful deploy of the repository are exposed to the next one as `SYRUS_DEPLOY_PREVIOUS_OUTPUT_<NAME>`, which is how a type remembers state (such as a channel key) without per-repository storage.
+
+### `type: zealot_ios` (iOS plugin)
+
+Ships an ad-hoc signed iOS build to a self-hosted [Zealot](https://github.com/tryzealot/zealot) after every landing:
+
+```yaml
+deploy:
+  mode: continuous
+  type: zealot_ios
+  project: App/project.yml        # XcodeGen spec (.yml/.yaml) or an .xcodeproj; or use workspace:
+  scheme: SoundFinder
+  bundle_id_suffix: .alpha        # optional
+  display_name_suffix: " α"       # optional
+  channel_key: abc123             # optional; omit and Zealot creates the app on first upload
+```
+
+The expansion: `xcodegen generate` (spec projects only); a build number equal to the commit count of the deployed sha; `xcodebuild archive` for Release and `generic/platform=iOS` with `DEVELOPMENT_TEAM`, `CURRENT_PROJECT_VERSION` and automatic signing; `xcodebuild -exportArchive` with `method: release-testing`; and `POST /api/apps/upload` to Zealot with the `.ipa`, `release_type=adhoc`, `branch`, `git_commit`, a changelog of commit subjects, and `ci_url`. Signing uses `-allowProvisioningUpdates` with an App Store Connect API key, so the worker needs no signing keychain. DerivedData lives in `.syrus/DerivedData` and outputs in `build/syrus/`.
+
+The plugin settings (Admin → Plugins → iOS) hold the Zealot base URL, the Apple team ID, and credential-store handles (names or ids, never values) for the Zealot API token, the App Store Connect `.p8` key, key ID and issuer ID. Secrets never appear in `.syrus.yml`, the expanded script, or the Job log. The expansion declares `os: macos` and a 60-minute timeout.
+
+**App contract for the suffixes.** The plugin passes `BUNDLE_ID_SUFFIX` and `DISPLAY_NAME_SUFFIX` to `xcodebuild` as build settings. The app must reference them, for example `PRODUCT_BUNDLE_IDENTIFIER: com.example.app$(BUNDLE_ID_SUFFIX)` for the app **and every extension**, `INFOPLIST_KEY_CFBundleDisplayName: App$(DISPLAY_NAME_SUFFIX)`, and App Group / keychain-group entitlements such as `group.com.example.app$(BUNDLE_ID_SUFFIX)`. Targets that do not use the variables are not renamed.
+
+The upload uses `SYRUS_DEPLOY_BRANCH`, `SYRUS_DEPLOY_CI_URL` and `SYRUS_DEPLOY_PREVIOUS_SHA` (changelog lower bound; default: the last 20 commits). The Zealot release URL is written to `build/syrus/zealot_release_url.txt`, collected as the `zealot_release_url` deploy output, and shown as a link on the deploy Job. The channel key Zealot returns is collected as `zealot_channel_key` and reused by the next deploy when `channel_key` is not set in `.syrus.yml`, so no per-app Zealot setup is needed. Each credential handle must name a credential-store credential that allows the `workflow` surface and the `credential.exec` tool.
+
 ## The `deploy` Workflow
 
 The `deploy` Workflow is a short, entirely non-agentic chain:

@@ -4,7 +4,7 @@ models:
   - path: app/services/step_dispatcher.rb
     owner: StepDispatcher
     method: self.capability_worker_deferred?
-    sha: 5a67fa9c8bd317b6
+    sha: a304eee8e05b3e34
   - path: app/services/landing_capability_hold.rb
     owner: LandingCapabilityHold
     method: self.active_for

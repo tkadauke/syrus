@@ -12,6 +12,9 @@ module FailureProblems
   module Git
     module_function
 
+    # Git's own refusal to record a commit/amend that would change nothing.
+    EMPTY_COMMIT_PATTERN = /would make it empty|nothing to commit|no changes added to commit/i
+
     CONFLICT_PATTERN = /^CONFLICT \(|Merge conflict in |error: could not apply |\bneeds merge\b|unmerged files|Resolve all conflicts manually|after resolving the conflicts/i
 
     AUTH_PATTERN = /Authentication failed|could not read Username|Permission denied \(publickey\)|Permission to \S+ denied|remote: Permission denied|Repository not found|The requested URL returned error: 40[13]\b|Invalid username or (?:password|token)|terminal prompts disabled/i
@@ -24,6 +27,7 @@ module FailureProblems
       base = { git_command: command.truncate(200), exit_status: error.exit_status }
 
       return FailureProblems.declare(:branch_diverged, base.merge(push_rejected: true)) if push_rejected?(output)
+      return FailureProblems.declare(:empty_commit, base) if empty_commit_output?(output)
       return FailureProblems.declare(:git_conflict, base) if output.match?(CONFLICT_PATTERN)
       return FailureProblems.declare(:git_auth_denied, base) if output.match?(AUTH_PATTERN)
 
@@ -36,6 +40,14 @@ module FailureProblems
       end
 
       nil
+    end
+
+    def empty_commit_output?(output)
+      output.to_s.match?(EMPTY_COMMIT_PATTERN)
+    end
+
+    def auth_denied_output?(output)
+      output.to_s.match?(AUTH_PATTERN)
     end
 
     # The same parenthesized rejection reasons Steps::Base#push_rejected?

@@ -40,6 +40,7 @@ module CredentialStore
       { path: %w[credential_store credentials], summary: "List accessible credential handles", handler: "CredentialStore::Cli::Credentials", flags: [ { name: "json", type: :boolean, default: false }, { name: "type" } ] }
     ]
     data_policy purge_contributors: "CredentialStore::PurgeContributor"
+    provides ecosystem: "CredentialStore::DeployCredentialEcosystem", key: :credential_store, provisional: %i[deploy_credential]
     provides admin_pages: "CredentialStore::AdminPages",
              sidebar_pages: "CredentialStore::SidebarPages"
     toolkit workflow_tools: "CredentialStore::WorkflowToolSet", chat_tools: "CredentialStore::ChatToolSet", permissions: "CredentialStore::PermissionProvider"

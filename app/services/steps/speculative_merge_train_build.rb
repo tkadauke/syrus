@@ -93,7 +93,10 @@ module Steps
     def verify_rebased!(branch, temp)
       @git.run("checkout", temp, chdir: @chdir)
       status = @git.run("status", "--porcelain", chdir: @chdir).to_s.strip
-      raise StepFailed, "speculative_merge_train: integrating #{branch} left a dirty worktree" unless status.empty?
+      unless status.empty?
+        fail_with!(:merge_train_rebase_conflict, "speculative_merge_train: integrating #{branch} left a dirty worktree",
+                   evidence: { branch: branch })
+      end
 
       @git.run("merge-base", "--is-ancestor", @integration, temp, chdir: @chdir)
     rescue GitRunner::GitError => e

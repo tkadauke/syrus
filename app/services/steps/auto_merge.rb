@@ -9,7 +9,6 @@ module Steps
       Octokit::ServiceUnavailable,
       Octokit::InternalServerError
     ].freeze
-    REBASE_MERGE_REJECTED_ERROR = /(?:can(?:not|'t)|could not) be rebased/i
 
     # GitHub computes PR mergeability asynchronously: for a few
     # seconds after a push the API returns mergeable_state="unknown"
@@ -241,49 +240,45 @@ module Steps
         commit_title: "Merge #{repository.slug}##{job.pr_number} via Syrus",
         expected_sha: merge_head_sha(gate)
       )
-    rescue Octokit::MethodNotAllowed => e
-      if rebase_merge_rejected?(e)
-        handle_rebase_merge_rejection!(gate, e, client: client)
-        nil
-      elsif retryable_method_not_allowed?(e)
-        defer_after_transient_merge_error!(e)
-        nil
-      else
-        raise StepFailed, "auto_merge: GitHub merge failed: #{e.message}"
-      end
+    rescue Octokit::MethodNotAllowed, Octokit::UnprocessableEntity => e
+      handle_refused_merge!(client, gate, e)
     rescue *TRANSIENT_MERGE_ERRORS => e
       defer_after_transient_merge_error!(e)
       nil
-    rescue Octokit::UnprocessableEntity => e
-      if retryable_merge_race_error?(e)
-        defer_after_transient_merge_error!(e)
-        return nil
-      end
-
-      raise StepFailed, "auto_merge: GitHub merge failed: #{e.message}"
     rescue Octokit::Error => e
       raise StepFailed, "auto_merge: GitHub merge failed: #{e.message}"
+    end
+
+    # A 405/422 body is free text, so the outcome comes from the PR's state
+    # after the refusal: a moved base or head, or mergeability still being
+    # computed, defers; rebaseable=false switches to the rebase workflow; any
+    # other refusal is final.
+    def handle_refused_merge!(client, gate, error)
+      expected_sha = merge_head_sha(gate)
+      return nil if defer_if_base_moved_since_validation!(client, gate.pr, context: "auto_merge")
+
+      verdict, pr = merge_refusal_verdict(client, job.pr_number, expected_sha)
+      if verdict == :needs_rebase
+        handle_rebase_merge_rejection!(gate, error, client: client, pr: pr)
+      elsif retryable_merge_refusal?(verdict)
+        defer_after_transient_merge_error!(error)
+      else
+        raise StepFailed, "auto_merge: GitHub merge failed: #{error.message}"
+      end
+      nil
     end
 
     def defer_after_transient_merge_error!(error)
       defer_landing_for_retry!(context: "auto_merge", reason: transient_error_message(error))
     end
 
-    def retryable_method_not_allowed?(error)
-      !rebase_merge_rejected?(error) || retryable_merge_race_error?(error)
-    end
-
-    def rebase_merge_rejected?(error)
-      REBASE_MERGE_REJECTED_ERROR.match?(error.message.to_s)
-    end
-
-    def handle_rebase_merge_rejection!(gate, error, client:)
+    def handle_rebase_merge_rejection!(gate, error, client:, pr: nil)
       reason = "GitHub rejected rebase merge: #{transient_error_message(error)}"
       rebase_gate = AutoMergeGate::Result.new(
         outcome: :needs_rebase,
         approved: gate.approved?,
         reason: reason,
-        pr: gate.pr
+        pr: pr || gate.pr
       )
       handle_needs_rebase!(rebase_gate, defer_reason: reason, client: client)
     end

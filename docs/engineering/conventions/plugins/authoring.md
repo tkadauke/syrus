@@ -156,6 +156,7 @@ core exclusively through the family dispatcher.
 | `detect_prepare` | collect | Detect a repository and return preparation plans, version files, and command-span labels. | stable |
 | `grade_candidates` | collect | Propose complete grader configurations during onboarding. | stable |
 | `grader_types` | keyed | Expand a named declarative grader type into concrete grade steps. | stable |
+| `deploy_types` | keyed | Expand a `deploy:` block's `type:` into a `DeployPlan` (ordered commands, placement, timeout, credential handles, outputs). | provisional |
 | `grader_diagnostics` | broadcast | Add structured detail after grader failures. | stable |
 | `review_criteria` | collect | Add repository-specific adversarial and security review criteria. | stable |
 | `prompt_context` | collect | Add bounded ecosystem context to workflow prompts. | stable |

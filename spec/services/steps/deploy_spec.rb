@@ -98,4 +98,190 @@ RSpec.describe Steps::Deploy do
 
     expect { handler.call }.to raise_error(Steps::Base::StepFailed, /\.syrus\.yml could not be parsed/)
   end
+
+  describe "a typed deploy plan" do
+    let(:credentials) { {} }
+    let(:outputs) { { "release_url" => "build/out/url.txt" } }
+    let(:timeout_minutes) { 45 }
+    let(:script) { "mkdir -p build/out\necho \"token=${MY_TOKEN:-none} key=${MY_KEY_FILE:-none} prev=${SYRUS_DEPLOY_PREVIOUS_OUTPUT_RELEASE_URL:-none}\"\necho https://apps.example.com/r/1 > build/out/url.txt\n" }
+    let(:plan) do
+      Syrus::Host::EcosystemDeployPlan.new(
+        commands: [ Syrus::Host::EcosystemDeployCommand.new(name: "go", run: script) ],
+        capabilities: { "os" => "macos" }, timeout_minutes: timeout_minutes, credentials: credentials,
+        env: { "STATIC_FLAG" => "on", "EMPTY_ONE" => "" }, outputs: outputs, label: "Test"
+      )
+    end
+    let(:config) do
+      SyrusYml::DeployConfig.new(mode: "manual", run: plan.script, allow_unapproved: false, min_interval_minutes: nil, timeout_minutes: 15,
+        type: "test_type", plan: plan)
+    end
+    let(:logs) { run.reload.job_logs.pluck(:chunk).join("\n") }
+
+    def deploy_timeout_seen
+      seen = nil
+      allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **kwargs|
+        seen = kwargs[:timeout] if kwargs[:kind] == "deploy"
+        original.call(**kwargs)
+      end
+      yield
+      seen
+    end
+
+    before do
+      File.write(@ws_path.join(".syrus.yml"), "deploy:\n  run: true\n")
+      allow(SyrusYml).to receive(:load_repo).and_return(instance_double(SyrusYml::Config, deploy: config))
+    end
+
+    it "uses the plan's timeout instead of the fixed default" do
+      expect(deploy_timeout_seen { handler.call }).to eq(45.minutes.to_i)
+    end
+
+    it "keeps the fixed timeout for an untyped deploy" do
+      untyped = SyrusYml::DeployConfig.new(mode: "manual", run: "true", allow_unapproved: false, min_interval_minutes: nil, timeout_minutes: 15)
+      allow(SyrusYml).to receive(:load_repo).and_return(instance_double(SyrusYml::Config, deploy: untyped))
+      expect(deploy_timeout_seen { handler.call }).to eq(15.minutes.to_i)
+    end
+
+    it "collects declared outputs as the deploy_outputs artifact and logs them" do
+      handler.call
+
+      expect(workflow.reload.artifact("deploy_outputs")).to eq("release_url" => "https://apps.example.com/r/1")
+      expect(logs).to include("output release_url: https://apps.example.com/r/1")
+    end
+
+    context "when a declared output was not produced" do
+      let(:outputs) { { "release_url" => "build/out/missing.txt", "escape" => "../outside.txt" } }
+
+      it "logs it and does not fail the deploy" do
+        handler.call
+
+        expect(workflow.reload.artifact("deploy_outputs")).to be_nil
+        expect(logs).to include("was not produced")
+      end
+    end
+
+    context "when a declared output is a symlink to a file outside the workspace" do
+      let(:outputs) { { "release_url" => "build/out/url.txt" } }
+      let(:script) { "true" }
+
+      it "refuses to read it" do
+        outside = Pathname.new(Dir.mktmpdir("syrus-outside")).join("secret.txt")
+        File.write(outside, "top-secret-value")
+        FileUtils.mkdir_p(@ws_path.join("build/out"))
+        File.symlink(outside, @ws_path.join("build/out/url.txt"))
+
+        handler.call
+
+        expect(workflow.reload.artifact("deploy_outputs")).to be_nil
+        expect(logs).not_to include("top-secret-value")
+        expect(logs).to include("was not produced")
+      ensure
+        FileUtils.rm_rf(outside.dirname) if outside
+      end
+    end
+
+    it "exposes the previous successful deploy's sha and outputs to the script" do
+      previous = Workflows::Deploy.instantiate(job: Factories.job(repository: job.repository))
+      previous.set_artifact!("deploy_sha", "abc123")
+      previous.set_artifact!("deploy_outputs", { "release_url" => "https://old.example.com" })
+      previous.update_columns(state: "succeeded", finished_at: Time.current)
+
+      handler.call
+
+      expect(logs).to include("prev=https://old.example.com")
+    end
+
+    it "passes plan env, dropping empty values" do
+      env_seen = nil
+      allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **kwargs|
+        env_seen = kwargs[:env]
+        original.call(**kwargs)
+      end
+
+      handler.call
+
+      expect(env_seen).to include("STATIC_FLAG" => "on", "SYRUS_DEPLOY_BRANCH" => job.repository.default_branch)
+      expect(env_seen).not_to have_key("EMPTY_ONE")
+      expect(env_seen["SYRUS_DEPLOY_CI_URL"]).to include("?tab=workflows#workflow-#{workflow.id}")
+    end
+
+    context "with credential handles" do
+      let(:credentials) do
+        { "MY_TOKEN" => { "handle" => "tok", "delivery" => "env" }, "MY_KEY_FILE" => { "handle" => "key", "delivery" => "file" } }
+      end
+      let(:secrets) { { "tok" => "s3cr3t-token-value", "key" => "-----BEGIN KEY-----\nabc\n" } }
+
+      before do
+        allow(Syrus::Plugin::Dispatch).to receive(:call).and_call_original
+        allow(Syrus::Plugin::Dispatch).to receive(:call).with(:ecosystem, :deploy_credential, anything) { |*, ctx| secrets[ctx.handle] }
+      end
+
+      it "injects env secrets and file paths, scrubs the output, and removes the files afterwards" do
+        file_content = nil
+        allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **kwargs|
+          file_content = File.read(kwargs[:env]["MY_KEY_FILE"])
+          expect(File.stat(kwargs[:env]["MY_KEY_FILE"]).mode & 0o777).to eq(0o600)
+          original.call(**kwargs)
+        end
+
+        handler.call
+
+        expect(file_content).to eq(secrets["key"])
+        expect(logs).to include("token=[credential redacted]")
+        expect(logs).not_to include("s3cr3t-token-value")
+        expect(Dir.glob(@ws_path.join(".syrus/deploy-credentials/*"))).to be_empty
+      end
+
+      context "when the output echoes a secret split across chunks, and a short secret" do
+        let(:secrets) { { "tok" => "s3cr3t-token-value", "key" => "ab" } }
+        let(:script) { "true" }
+
+        it "redacts across chunk boundaries and redacts short values" do
+          allow(ProcessRunner).to receive(:new).and_wrap_original do |original, **kwargs|
+            callback = kwargs[:on_output_chunk]
+            kwargs[:on_output_chunk] = ->(chunk) {
+              callback.call("x s3cr3t-tok")
+              callback.call("en-value y ab z\n")
+            }
+            original.call(**kwargs)
+          end
+
+          handler.call
+
+          expect(logs).to include("[credential redacted]")
+          expect(logs).not_to include("s3cr3t")
+          expect(logs).not_to include("en-value")
+          expect(logs).not_to match(/\bab\b/)
+        end
+      end
+
+      it "fails the step, naming the variable, when no provider resolves a handle" do
+        secrets.delete("tok")
+
+        expect { handler.call }.to raise_error(Steps::Base::StepFailed, /deploy credential MY_TOKEN: no enabled credential provider resolved "tok"/)
+      end
+
+      it "surfaces a provider's validation error as a step failure" do
+        allow(Syrus::Plugin::Dispatch).to receive(:call).with(:ecosystem, :deploy_credential, anything)
+          .and_raise(Syrus::Plugin::Dispatch::ValidationError.new("credential revoked"))
+
+        expect { handler.call }.to raise_error(Steps::Base::StepFailed, /credential revoked/)
+      end
+    end
+  end
+end
+
+RSpec.describe Steps::Deploy::StreamRedactor do
+  it "redacts a secret split across feeds and flushes held text on finish" do
+    redactor = described_class.new([ "hunter2" ])
+    out = redactor.feed("pw=hun") + redactor.feed("ter2 and hun") + redactor.finish
+
+    expect(out).to eq("pw=[credential redacted] and hun")
+  end
+
+  it "redacts one-character secrets" do
+    redactor = described_class.new([ "z" ])
+
+    expect(redactor.feed("abz") + redactor.finish).to eq("ab[credential redacted]")
+  end
 end

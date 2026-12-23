@@ -1,3 +1,5 @@
+require "open3"
+
 module Steps
   # Base class for all v1 step handlers. A handler is a PORO that
   # takes a Run, does the work for one Step's one attempt, and
@@ -977,8 +979,22 @@ module Steps
         .any? { |chunk| chunk.to_s.match?(AGENT_RESUME_UNAVAILABLE_PATTERN) }
     end
 
-    def disk_full_text?(text)
-      text.to_s.match?(DISK_FULL_PATTERN)
+    # Disk exhaustion is decided from the filesystem, not from what a process
+    # printed: statvfs (via `df`) the workspace, data-root and tmp mounts.
+    def disk_nearly_full?(threshold: Steps::Grader::DISK_FULL_FREE_BYTES_THRESHOLD)
+      paths = [ workspace.path.to_s, ENV["SYRUS_DATA_ROOT"], Dir.tmpdir ].compact_blank.select { |p| File.directory?(p) }
+      paths.any? do |path|
+        capture = ProcessRunner.new(
+          env: {}, command: [ "df", "-Pk", path ], mounts: ProcessRunner.mounts(path),
+          network: "grader", timeout: 30, kind: "filesystem"
+        ).capture
+        next false unless capture.success?
+
+        available_kb = capture.stdout.lines.last.to_s.split[3]
+        available_kb.to_s.match?(/\A\d+\z/) && available_kb.to_i * 1024 < threshold
+      end
+    rescue StandardError
+      false
     end
 
     # Most recent successful Run among this Workflow's Steps of the given

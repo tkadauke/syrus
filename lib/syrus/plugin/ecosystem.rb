@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "shellwords"
+
 module Syrus
   module Plugin
     # Language and toolchain contributions.
@@ -18,6 +20,9 @@ module Syrus
         })
       REVIEW_PATTERNS = ReturnShape.new(description: "Array<String or Hash>",
         validator: ->(value) { value.is_a?(Array) && value.all? { |entry| entry.is_a?(String) || entry.is_a?(Hash) } })
+
+      DEPLOY_PLAN = ReturnShape.new(description: "Ecosystem::DeployPlan",
+        validator: ->(value) { value.is_a?(Ecosystem::DeployPlan) })
 
       PreparePlan = Data.define(:detected, :commands, :version_file, :span_labels, :label) do
         def initialize(detected:, commands: [], version_file: nil, span_labels: [], label: nil)
@@ -50,6 +55,61 @@ module Syrus
           raise ArgumentError, "env_append must name at least one variable" if pairs.empty?
 
           super(env_append: pairs.freeze, label:)
+        end
+      end
+
+      # One shell command of an expanded typed deploy. Core joins the commands
+      # of a plan, in order, into the single script the deploy step runs; a
+      # command that exits non-zero fails the deploy.
+      DeployCommand = Data.define(:name, :run) do
+        def initialize(name:, run:)
+          raise ArgumentError, "deploy command name is required" if name.to_s.strip.empty?
+          raise ArgumentError, "deploy command #{name} has no run" if run.to_s.strip.empty?
+
+          super(name: name.to_s.strip, run: run.to_s)
+        end
+      end
+
+      # What a typed deploy expands to. Everything here is data: `capabilities`
+      # is the placement the deploy needs (same shape as a grader's), `timeout_minutes`
+      # the budget for the whole command list, `credentials` maps an environment
+      # variable name to a credential-store handle (name or id, never a secret
+      # value) the deploy needs injected: `{ "handle" => ..., "delivery" => "env" }`
+      # puts the value in the variable, `"delivery" => "file"` puts a path to a
+      # materialized file there, `env` is non-secret environment, and
+      # `outputs` maps an output name to a workspace-relative file the commands
+      # write for core to collect after the deploy.
+      DeployPlan = Data.define(:commands, :capabilities, :timeout_minutes, :credentials, :env, :outputs, :label) do
+        def initialize(commands:, capabilities: {}, timeout_minutes: nil, credentials: {}, env: {}, outputs: {}, label: nil)
+          list = Array(commands).dup.freeze
+          raise ArgumentError, "a deploy plan needs at least one command" if list.empty?
+          raise ArgumentError, "deploy commands must be DeployCommand values" unless list.all?(DeployCommand)
+
+          super(commands: list, capabilities: capabilities.to_h.deep_stringify_keys.freeze, timeout_minutes:,
+            credentials: self.class.normalize_credentials(credentials),
+            env: env.to_h.transform_keys(&:to_s).transform_values(&:to_s).freeze,
+            outputs: outputs.to_h.transform_keys(&:to_s).transform_values(&:to_s).freeze, label:)
+        end
+
+        CREDENTIAL_DELIVERIES = %w[env file].freeze
+
+        def self.normalize_credentials(raw)
+          raw.to_h.to_h do |name, value|
+            entry = value.is_a?(Hash) ? value.transform_keys(&:to_s) : { "handle" => value }
+            handle = entry["handle"].to_s.strip
+            delivery = (entry["delivery"] || "env").to_s
+            raise ArgumentError, "credential #{name} has no handle" if handle.empty?
+            raise ArgumentError, "credential #{name} delivery must be one of #{CREDENTIAL_DELIVERIES.join(', ')}" unless CREDENTIAL_DELIVERIES.include?(delivery)
+
+            [ name.to_s, { "handle" => handle, "delivery" => delivery }.freeze ]
+          end.freeze
+        end
+
+        # The one bash script core runs: strict mode, then each command under a
+        # `[name]` banner so the Job log shows which stage is running.
+        def script
+          body = commands.map { |command| "printf '%s\\n' #{"[deploy] #{command.name}".shellescape}\n#{command.run.chomp}" }
+          ([ "set -euo pipefail" ] + body).join("\n\n") + "\n"
         end
       end
 
@@ -86,6 +146,10 @@ module Syrus
         context: Context::RepoContext, returns: Array
       capability :grader_types, composition: :keyed, absent: :configuration_error, decline: nil, tier: :stable,
         context: Context::GraderContext, returns: Array
+      capability :deploy_types, composition: :keyed, absent: :configuration_error, decline: nil, tier: :provisional,
+        context: Context::DeployContext, returns: Ecosystem::DEPLOY_PLAN
+      capability :deploy_credential, composition: :first_claim, absent: nil, decline: nil, tier: :provisional,
+        context: Context::DeployCredentialContext, returns: [ String, NilClass ]
       capability :grader_diagnostics, composition: :collect, absent: [], tier: :stable,
         context: Context::GraderContext, returns: [ Array, NilClass ]
       capability :review_criteria, composition: :collect, absent: [], tier: :stable,

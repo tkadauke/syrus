@@ -50,6 +50,10 @@ module Workflows
       )
     end
 
+    # Structured landing failure code recorded when a landing is failed before
+    # any Run exists (StepDispatcher.fail_unstartable_landing_workflow!).
+    LANDING_FAILURE_CODE_ARTIFACT = "landing_failure_code".freeze
+
     def self.after_success(workflow)
       LandingQueueProcessor.try_land!
       DeployContinuousTrigger.after_landing!(workflow.job.repository)
@@ -61,15 +65,17 @@ module Workflows
       LandingWorkJobState.ensure_landing!(job: job, workflow: workflow, reason: "auto_merge_failed") if job && !job.landing?
       return unless job&.landing?
 
-      LandingFailureHandler.call(job: job, reason: failure_reason_for(workflow), run: latest_failed_run(workflow))
+      LandingFailureHandler.call(
+        job: job, reason: failure_reason_for(workflow), run: latest_failed_run(workflow),
+        code: workflow.artifact(LANDING_FAILURE_CODE_ARTIFACT).presence
+      )
     end
 
     # Without this hook, a cancelled auto_merge workflow (e.g. the operator
     # clicking "Stop Landing") leaves the Job stuck in :landing forever --
     # unlike merge_train, whose after_cancel already reverts members via
     # MergeTrainFailureHandler. Mirrors after_fail's revert path; the
-    # generic "operator stopped landing" reason doesn't match any of
-    # LandingFailureHandler's transient-blocker patterns, so it always
+    # explicit ATTRIBUTABLE_FAILURE code is not a deferral, so it always
     # fail_landings (-> :implemented, approval cleared) rather than
     # silently re-queueing.
     def self.after_cancel(workflow)
@@ -77,7 +83,7 @@ module Workflows
       cleanup_unrepaired_workspace(workflow)
       return unless job&.landing?
 
-      LandingFailureHandler.call(job: job, reason: "operator stopped landing", run: nil)
+      LandingFailureHandler.call(job: job, reason: "operator stopped landing", code: LandingFailureCode::ATTRIBUTABLE_FAILURE)
     end
 
     def self.cleanup_unrepaired_workspace(workflow)

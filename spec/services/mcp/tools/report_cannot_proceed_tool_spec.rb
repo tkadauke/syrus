@@ -64,31 +64,29 @@ RSpec.describe Mcp::Tools::ReportCannotProceedTool do
     expect(job.reload.needs_attention_reason).to eq("agent_cannot_proceed")
   end
 
-  it "classifies timeout reports as retryable failures without attention-marking the Job" do
+  it "does not infer a retryable timeout from the report's prose" do
     response = call(
       reason: "The required grader timed out without reporting a failing example",
       details: "All other graders passed."
     )
 
-    expect(response.content.first[:text]).to include("retryable timeout failure")
+    expect(response.content.first[:text]).to include("mark this step blocked")
     expect(workflow.reload.artifact("cannot_proceed")).to include(
-      "disposition" => "failed",
-      "failure_classification" => "timeout",
-      "retryable" => true
+      "disposition" => "blocked",
+      "retryable" => false
     )
-    expect(job.reload.needs_attention_reason).to be_nil
+    expect(job.reload.needs_attention_reason).to eq("agent_cannot_proceed")
     expect(WorkflowWarning.last).to have_attributes(kind: "agent_cannot_proceed")
   end
 
-  it "classifies network reports as retryable failures" do
+  it "does not infer a retryable network failure from the report's prose" do
     call(reason: "Dependency preparation failed with a network error", details: "proxy connection reset")
 
     expect(workflow.reload.artifact("cannot_proceed")).to include(
-      "disposition" => "failed",
-      "failure_classification" => "provider_transient",
-      "retryable" => true
+      "disposition" => "blocked",
+      "retryable" => false
     )
-    expect(job.reload.needs_attention_reason).to be_nil
+    expect(job.reload.needs_attention_reason).to eq("agent_cannot_proceed")
   end
 
   it "does not reuse a previous retryable classification for a permanent blocker" do

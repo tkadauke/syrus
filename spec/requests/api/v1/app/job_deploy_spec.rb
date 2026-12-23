@@ -28,6 +28,15 @@ RSpec.describe "App API job deploy", type: :request do
       expect(parse_body["deploy"]).to include("id" => workflow.id, "state" => "running")
     end
 
+    it "returns the outputs a typed deploy collected" do
+      workflow = Workflows::Deploy.instantiate(job: job)
+      workflow.set_artifact!("deploy_outputs", { "zealot_release_url" => "https://apps.example.com/r/1" })
+
+      get deploy_path(job), as: :json
+
+      expect(parse_body["deploy"]["outputs"]).to eq("zealot_release_url" => "https://apps.example.com/r/1")
+    end
+
     it "does not expose another user's job" do
       other_user = Factories.user
       other_repo = Factories.repository(user: other_user)
@@ -110,6 +119,17 @@ RSpec.describe "App API job deploy", type: :request do
       post deploy_path(job), as: :json
 
       expect(job.workflows.find_by!(trigger_kind: "deploy").planned_execution_capabilities).to include("os" => [ "linux" ])
+    end
+
+    it "places the deploy on the capability a typed deploy declares" do
+      allow(App::DeployAvailability).to receive(:planned_execution_requirements)
+        .and_return(capabilities: { "os" => "macos" }, source: "explicit")
+      job.update_columns(state: "approved")
+
+      post deploy_path(job), as: :json
+
+      workflow = job.workflows.where(trigger_kind: "deploy").last
+      expect(workflow.planned_execution_capabilities).to include("os" => [ "macos" ])
     end
 
     it "allows an approved job regardless of the allow_unapproved config" do

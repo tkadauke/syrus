@@ -47,7 +47,7 @@ class MergeTrainFixReplay
        .where(steps: { workflow_id: workflow.id })
        .where(state: "failed")
        .order(id: :desc)
-       .includes(:run_failure_classification)
+       .includes(:run_failure_classification, :run_diagnostic)
        .first
   end
 
@@ -57,7 +57,10 @@ class MergeTrainFixReplay
     stale = workflow.artifact(Steps::MergeTrainLand::STALE_BASE_ARTIFACT)
     return true if stale.is_a?(Hash) && stale["reason"].in?(%w[base_moved missing_built_base_sha])
 
-    LandingFailureHandler.merge_train_rebuild_required?(workflow.failure_reason)
+    # Otherwise the failed run's declared Problem; the reason text is not read.
+    run = failed_run_for(workflow)
+    code = run&.run_diagnostic&.problem_code.presence || run&.run_failure_classification&.classification
+    code.to_s == LandingFailureCode::MERGE_TRAIN_REBUILD_REQUIRED
   end
 
   def initialize(workflow:, train:, git:, chdir:, fetch_branch:, log:)

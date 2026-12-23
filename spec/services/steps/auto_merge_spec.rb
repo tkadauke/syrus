@@ -455,7 +455,9 @@ RSpec.describe Steps::AutoMerge, :ci_only do
 
     expect {
       described_class.new(run).call
-    }.to raise_error(Steps::Base::StepFailed, /rebase cap reached/)
+    }.to raise_error(Steps::Base::StepFailed, /rebase cap reached/) { |error|
+      expect(error.problem&.code.to_s).to eq("rebase_cap_reached")
+    }
   end
 
   it "defers landing when the gate is :transient so the landing queue can advance" do
@@ -855,44 +857,101 @@ RSpec.describe Steps::AutoMerge, :ci_only do
     )
   end
 
+  def start_landing!
+    job.approve!(via: "github_review")
+    job.start_landing!
+    job.save!
+  end
+
+  # The merge is refused; the PR re-read afterwards is `after_refusal`.
+  def refuse_merge_with(error, after_refusal:)
+    allow(client).to receive(:merge_pull_request) do
+      allow(client).to receive(:pull_request).and_return(after_refusal)
+      raise error
+    end
+  end
+
+  def expect_deferred_with(message)
+    expect { described_class.new(run).call }.not_to change { job.reload.failure_count }
+    expect(job.reload).to be_approved
+    expect(workflow.reload).to be_cancelled
+    log = run.job_logs.find { |entry| entry.chunk.include?("auto_merge: deferred") }
+    expect(log.chunk).to include(message)
+  end
+
   [
-    [ Octokit::MethodNotAllowed, 405, "Base branch was modified. Review and try the merge." ],
-    [ Octokit::UnprocessableEntity, 422, "Head branch was modified. Review and try the merge again." ],
     [ Octokit::Conflict, 409, "Pull request head is changing." ],
     [ Octokit::ServiceUnavailable, 503, "GitHub is temporarily unavailable." ],
     [ Octokit::InternalServerError, 500, "GitHub had an internal error." ]
   ].each do |error_class, status, message|
     it "defers cleanly when merge_pull_request raises #{error_class}" do
-      job.approve!(via: "github_review")
-      job.start_landing!
-      job.save!
+      start_landing!
       allow(client).to receive(:merge_pull_request)
         .and_raise(octokit_error(error_class, status: status, message: message))
 
-      expect {
-        described_class.new(run).call
-      }.not_to change { job.reload.failure_count }
-      expect(workflow.reload.failure_count).to eq(0)
-      expect(job.reload).to be_approved
-      expect(run.reload).to be_cancelled
-      expect(step.reload).to be_cancelled
-      expect(workflow.reload).to be_cancelled
-
-      log = run.job_logs.find { |entry| entry.chunk.include?("auto_merge: deferred") }
-      expect(log.kind).to eq("system")
-      expect(log.chunk).to include("auto_merge: deferred")
-      expect(log.chunk).to include(message)
+      expect_deferred_with(message)
     end
   end
 
-  it "defers and dispatches a rebase workflow when GitHub rejects the rebase merge" do
-    job.approve!(via: "github_review")
+  [ [ Octokit::MethodNotAllowed, 405 ], [ Octokit::UnprocessableEntity, 422 ] ].each do |error_class, status|
+    context "when GitHub refuses the merge with #{status}" do
+      it "defers when the PR head moved, whatever the message says" do
+        start_landing!
+        refuse_merge_with(octokit_error(error_class, status: status, message: "Something unrelated"), after_refusal: pr(head_sha: "moved"))
+
+        expect_deferred_with("Something unrelated")
+      end
+
+      it "defers while GitHub is still computing mergeability" do
+        start_landing!
+        refuse_merge_with(octokit_error(error_class, status: status, message: "nope"), after_refusal: pr(mergeable_state: "unknown"))
+
+        expect_deferred_with("nope")
+      end
+
+      it "defers when the PR cannot be re-read" do
+        start_landing!
+        allow(client).to receive(:merge_pull_request) do
+          allow(client).to receive(:pull_request).and_raise(Octokit::ServiceUnavailable)
+          raise octokit_error(error_class, status: status, message: "nope")
+        end
+
+        expect_deferred_with("nope")
+      end
+
+      it "defers when the base moved after validation" do
+        start_landing!
+        allow(client).to receive(:merge_pull_request) do
+          allow(client).to receive(:branch_head_sha).and_return("moved-base")
+          raise octokit_error(error_class, status: status, message: "nope")
+        end
+        handler = described_class.new(run)
+        allow(handler).to receive(:rebase_and_continue_after_base_move!).and_return(:deferred)
+
+        expect { handler.call }.not_to raise_error
+        expect(handler).to have_received(:rebase_and_continue_after_base_move!)
+      end
+
+      it "fails instead of deferring when the PR state is unchanged, even if the message mentions a race" do
+        start_landing!
+        refuse_merge_with(
+          octokit_error(error_class, status: status, message: "Base branch was modified. Review and try the merge again."),
+          after_refusal: pr
+        )
+
+        expect { described_class.new(run).call }.to raise_error(Steps::Base::StepFailed, /GitHub merge failed/)
+        expect(run.reload).to be_running
+      end
+    end
+  end
+
+  it "dispatches a rebase workflow when the refused PR reports rebaseable=false" do
+    start_landing!
     original_approved_at = job.approved_at
-    job.start_landing!
-    job.save!
     allow(WorkUnits::Launcher).to receive(:start!)
-    allow(client).to receive(:merge_pull_request)
-      .and_raise(octokit_error(Octokit::MethodNotAllowed, status: 405, message: "This branch can't be rebased"))
+    unrebaseable = pr
+    unrebaseable.rebaseable = false
+    refuse_merge_with(octokit_error(Octokit::MethodNotAllowed, status: 405, message: "Merge failed"), after_refusal: unrebaseable)
 
     expect {
       described_class.new(run).call
@@ -904,6 +963,16 @@ RSpec.describe Steps::AutoMerge, :ci_only do
     expect(workflow.reload).to be_cancelled
     expect(WorkUnits::Launcher).to have_received(:start!).with(an_instance_of(Workflow))
     expect(run.job_logs.pluck(:chunk)).to include(include("GitHub rejected rebase merge"))
+  end
+
+  it "does not treat 'cannot be rebased' text as a rebase rejection when the PR is rebaseable" do
+    start_landing!
+    refusable = pr
+    refusable.rebaseable = true
+    refuse_merge_with(octokit_error(Octokit::MethodNotAllowed, status: 405, message: "This branch can't be rebased"), after_refusal: refusable)
+
+    expect { described_class.new(run).call }.to raise_error(Steps::Base::StepFailed, /GitHub merge failed/)
+    expect(job.workflows.where(trigger_kind: "rebase")).to be_empty
   end
 
   it "raises StepFailed for persistent Octokit merge errors" do

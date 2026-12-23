@@ -139,8 +139,6 @@ class RunFailureClassifier
       result("muse_rules_context_too_large", 1.0, false, "Muse refused to start because the workspace rules file exceeds its startup context limit.")
     when stdin_race_failed?
       result("stdin_race_failed", 0.90, true, "The agent process started before its stdin prompt was delivered; retrying should rerun the invocation with the same prompt.")
-    when test_checkout_contention?
-      result("database_lock", 0.85, true, "The run failed because another test run was already active in the same checkout; retry when the checkout is free.")
     when mcp_invocation_ended?
       result("run_invocation_ended", 0.95, false, "The agent's MCP calls were rejected because its Run had already ended; that earlier outcome, not credentials, is what stopped the run.")
     when provider_auth_expired?
@@ -178,12 +176,10 @@ class RunFailureClassifier
     # raw GitHub/git messages classifiable.
     when branch_diverged?
       result("branch_diverged", 0.95, false, "The PR branch changed before Syrus could push this workflow.")
-    when merge_train_rebase_conflict?
-      result("merge_train_rebase_conflict", 0.90, false, "The merge-train integration rebase needs operator attention before the train can continue.")
-    when merge_train_rebuild_required?
-      result("merge_train_rebuild_required", 0.90, false, "The merge-train integration branch must be rebuilt before this workflow can continue.")
     when empty_commit?
       result("empty_commit", 0.85, false, "A git commit or amend was rejected because it would be empty (not a corrupt workspace).")
+    when git_auth_denied?
+      result("provider_auth_or_config", 0.80, false, "The provider authentication or configuration was invalid.")
     when git_state_corrupt?
       result("git_state_corrupt", 0.85, false, "The workspace git state was corrupt or unsafe.")
     when max_turns?
@@ -387,11 +383,6 @@ class RunFailureClassifier
     text_match?(/no stdin data received|Input must be provided either through stdin|No deferred tool marker found in the resumed session/i)
   end
 
-  def test_checkout_contention?
-    %w[grader preflight_grader].include?(run.step&.kind.to_s) &&
-      text_match?(/Another bin\/rspec-fast run is already active in this checkout/i)
-  end
-
   # Syrus's own MCP server refusing a call because the Run it was issued for
   # has ended. It reads "Unauthorized", but it means the agent outlived its
   # Run, not that any provider credential is wrong.
@@ -592,24 +583,15 @@ class RunFailureClassifier
     text_match?(/no stored rollout JSONL|no rollout found|thread\/resume failed|No conversation found|does not have a canonical rollout filename/i)
   end
 
-  def merge_train_rebuild_required?
-    text_match?(
-      /merge_train: base moved .* rebuild required|merge_train: missing built base SHA; rebuild required|merge_train_reconcile: built integration branch .* rebuild required|merge_train_agent_rebase: .* rebuild required/i
-    )
-  end
-
-  def merge_train_rebase_conflict?
-    text_match?(
-      /merge_train: rebase for .* was not completed|merge_train: integrating .* left a dirty worktree|merge_train: .* was not rebased onto the integration branch|merge_train_agent_rebase: rebase is still in progress|merge_train_agent_rebase: working tree is not clean|merge_train_agent_rebase: .* was not rebased onto the moved base|speculative_merge_train: could not integrate .* cleanly|speculative_merge_train: .* was not cleanly rebased onto the predicted integration branch/i
-    )
-  end
-
+  # Declared at the raise site by FailureProblems::Git for new rows. Rows
+  # recorded before that read only the GitError's own output (the diagnostic
+  # message, which is git's stderr), never agent or tool log text.
   def empty_commit?
-    # A commit/amend git refused because it would introduce no changes — a
-    # benign situation (e.g. relabeling an empty "re-trigger CI" commit), NOT
-    # workspace corruption. Must be checked before git_state_corrupt?, which
-    # matches every GitRunner::GitError.
-    text_match?(/would make it empty|nothing to commit|no changes added to commit/i)
+    git_error_diagnostic? && FailureProblems::Git.empty_commit_output?(diagnostic.error_message)
+  end
+
+  def git_error_diagnostic?
+    diagnostic&.error_class.to_s.match?(/GitRunner::GitError/)
   end
 
   # Remote transport failures can happen during any operation that contacts
@@ -654,27 +636,27 @@ class RunFailureClassifier
 
   def git_state_corrupt?
     run.agent_outcome == "git_state_corrupt" ||
-    diagnostic&.error_class.to_s.match?(/GitRunner::GitError|AgentBrokeGitState/) ||
-      text_match?(/git state corrupt|merge conflict|conflict markers|orphan|detached head|no common ancestor|not a git repository|unmerged files|refusing to fetch|merge-base|bad revision|unrelated histories/i)
+      diagnostic&.error_class.to_s.match?(/AgentBrokeGitState/)
   end
 
   def max_turns?
     run.agent_outcome == "error_max_turns" || text_match?(/max turns|turn limit/i)
   end
 
+  # Provider configuration failures declare provider_auth_or_config at the
+  # raise site (AgentProviders::ConfigurationError) and git auth refusals
+  # declare git_auth_denied via FailureProblems::Git. There is deliberately no
+  # free-text fallback: exception messages can carry agent, tool or external
+  # service text ("403 Forbidden", "permission denied").
   def auth_or_config?
-    # NOTE: match specific configuration/token phrasings, not bare `config` or
-    # `token` substrings. `config` matched the `--mcp-config` flag echoed in
-    # an unrelated command line (e.g. the Errno::E2BIG argv-too-long
-    # failure); `token` matched the `x-access-token` identifier that always
-    # appears in a logged authenticated git push URL (the redaction scrubs
-    # the credential value, not that identifier), which mislabeled an
-    # ordinary rejected push (branch_diverged) as a provider auth/config
-    # failure. Likewise `auth` is never enough on its own: a bare `auth`
-    # matched `webauthn` in a dependency-install log, and even the whole word
-    # `OAuth` appears in grader output as a test name. Only an auth *failure*
-    # phrasing counts ("Authentication failed", "auth error", ...).
-    text_match?(/\b(?:o?auth(?:entication|orization)?)[\s_-]*(?:failed|failure|error|required|denied|rejected|invalid|expired)|token.{0,20}(?:invalid|expired|revoked|missing|not[\s_-]*found)|(?:invalid|expired|revoked|missing|no)[\s_-]*(?:access[\s_-]*)?token|api key|unauthorized|forbidden|permission denied|not configured|misconfigur|invalid configuration|missing.+credential|invalid.+credential|mcp.+(?:failed|error).+initialize|connection closed: initialize/i)
+    diagnostic&.error_class.to_s.match?(/AgentProviders::ConfigurationError/) || git_auth_denied?
+  end
+
+  # A GitError whose own output is git's authentication refusal. Checked before
+  # the coarse GitError => git_state_corrupt rule so a refused credential is not
+  # reported as a corrupt workspace.
+  def git_auth_denied?
+    git_error_diagnostic? && FailureProblems::Git.auth_denied_output?(diagnostic.error_message)
   end
 
   def argument_list_too_long?
@@ -683,8 +665,7 @@ class RunFailureClassifier
   end
 
   def validation_or_user_error?
-    diagnostic&.error_class.to_s.match?(/ActiveRecord::RecordInvalid|ActiveModel::ValidationError|ArgumentError|URI::InvalidURIError/) ||
-      text_match?(/validation_failed|record invalid|invalid params|invalid input|cannot be blank|must be present|bad request|unprocessable|pending migration|ActiveRecord::PendingMigrationError/i)
+    diagnostic&.error_class.to_s.match?(/ActiveRecord::RecordInvalid|ActiveModel::ValidationError|ArgumentError|URI::InvalidURIError|Octokit::UnprocessableEntity/)
   end
 
   def pr_open_no_commits_between?
@@ -769,6 +750,10 @@ class RunFailureClassifier
     diagnostic&.error_class.to_s.include?("Git") || text_match?(/\bgit\b.*(failed|error|fatal)/i)
   end
 
+  def diagnostic_text
+    [diagnostic&.error_class, diagnostic&.error_message].compact.join("\n")
+  end
+
   def text_match?(pattern)
     searchable_text.match?(pattern)
   end
@@ -776,15 +761,12 @@ class RunFailureClassifier
   def searchable_text
     @searchable_text ||= [
       run.agent_outcome,
-      run.agent_summary,
-      run.agent_pr_title,
-      run.agent_pr_body,
       diagnostic&.error_class,
       diagnostic&.error_message,
       diagnostic&.error_backtrace,
       diagnostic&.repo_snapshot&.dig("run_outcome"),
       diagnostic&.repo_snapshot&.dig("workflow_failure_reason"),
-      recent_logs.map(&:chunk)
+      system_logs.map(&:chunk)
     ].flatten.compact.join("\n")
   end
 
@@ -798,8 +780,16 @@ class RunFailureClassifier
       diagnostic&.error_class,
       diagnostic&.error_message,
       diagnostic&.error_backtrace,
-      recent_logs.map(&:chunk)
+      system_logs.map(&:chunk)
     ].flatten.compact.join("\n")
+  end
+
+  # Only Syrus's own `system` log lines are classifier input. Every other kind
+  # carries text the agent or a tool wrote ("resolved the merge conflict", a
+  # `git status` "nothing to commit", a curl "403 Forbidden"), so an allowlist
+  # keeps legacy, plugin-provided and future kinds out by default.
+  def system_logs
+    recent_logs.select { |log| log.kind.to_s == "system" }
   end
 
   def provider_terminal_log_text
@@ -849,8 +839,8 @@ class RunFailureClassifier
     @diagnostic ||= run.run_diagnostic
   end
 
-  # The text provider_transient? reads: the searchable text minus Syrus's own
-  # system log lines and Ruby backtrace frames. A deterministic `mysql2` build
+  # The text provider_transient? reads: the outcome and Syrus's own recorded
+  # exception, minus Ruby backtrace frames (no log lines at all). A deterministic `mysql2` build
   # failure in prepare was classified transient, and retried a dozen times
   # an hour, because the log held "Bundler::Settings#temporary" (a backtrace
   # frame) and Syrus's own "deferred landing after a transient failure" --
@@ -863,10 +853,9 @@ class RunFailureClassifier
   def provider_transient_text
     @provider_transient_text ||= [
       run.agent_outcome,
-      run.agent_summary,
       diagnostic&.error_class,
       diagnostic&.error_message,
-      recent_logs.reject { |log| log.kind.to_s == "system" }.map(&:chunk)
+      []
     ].flatten.compact.join("\n")
       .gsub(WRAPPED_BACKTRACE_FRAME, "")
       .lines.grep_v(BACKTRACE_FRAME).join

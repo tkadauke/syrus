@@ -1011,6 +1011,7 @@
   "deploy_failed_status": "Bereitstellung fehlgeschlagen",
   "deploy_cancelled": "Bereitstellung abgebrochen",
   "deploy_view": "Bereitstellung ansehen",
+  "deploy_release_link": "Release öffnen",
   "deploy_failed": "Bereitstellung konnte nicht gestartet werden",
   "delivery": {
     "heading": "Auslieferung",

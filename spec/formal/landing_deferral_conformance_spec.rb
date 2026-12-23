@@ -51,6 +51,7 @@ RSpec.describe "RetryTermination landing deferral conformance" do
 
   def fail_transient!(job, workflow)
     workflow.reload
+    workflow.set_artifact!(Workflows::AutoMerge::LANDING_FAILURE_CODE_ARTIFACT, LandingFailureCode::TRANSIENT_BLOCKER)
     workflow.failure_reason = transient_reason
     workflow.finished_at = Time.current
     workflow.fail!

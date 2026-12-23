@@ -333,7 +333,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
   end
 
   it "classifies Claude transient provider failures from result text" do
-    run.update!(state: "failed", agent_provider: "claude", agent_summary: "Claude is overloaded, please retry later.")
+    run.update!(state: "failed", agent_provider: "claude")
+    diagnostic("Steps::Base::StepFailed", "Claude is overloaded, please retry later.")
 
     expect(classification.classification).to eq("provider_transient")
     expect(classification.retryable).to eq(true)
@@ -426,10 +427,18 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(false)
   end
 
-  it "classifies Codex auth/config failures from final payload text" do
-    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed", agent_summary: "CODEX_API_KEY is invalid or not configured.")
+  it "classifies Codex auth/config failures from the structured ConfigurationError class" do
+    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed")
+    diagnostic("AgentProviders::ConfigurationError", "CODEX_API_KEY is invalid or not configured.")
 
     expect(classification.classification).to eq("provider_auth_or_config")
+  end
+
+  it "does not infer provider_auth_or_config from an undeclared StandardError message" do
+    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed")
+    diagnostic("StandardError", "CODEX_API_KEY is invalid or not configured.")
+
+    expect(classification.classification).not_to eq("provider_auth_or_config")
   end
 
   it "classifies expired provider auth before downstream MCP sidecar cleanup failures" do
@@ -677,29 +686,29 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.classification).not_to eq("provider_auth_or_config")
   end
 
+  # Deliberately dropped legacy behaviour: undeclared StandardError rows whose
+  # message merely says "OAuth token expired" or "403 Forbidden" used to be
+  # classified from that text. The message can carry agent or tool prose, so
+  # only declared problems and structured exception classes decide now.
   [
-    "fatal: Authentication failed for 'https://github.com/acme/widgets.git/'",
     "OAuth token expired",
-    "auth error: provider rejected the request"
+    "auth error: provider rejected the request",
+    "Request failed: the access token is invalid, please reauthorize.",
+    "invalid provider credential",
+    "403 Forbidden",
+    "Permission denied @ rb_sysopen"
   ].each do |message|
-    it "still classifies #{message.inspect} as provider auth/config" do
+    it "does not infer provider auth/config from the free text #{message.inspect}" do
       run.update!(state: "failed")
       diagnostic("StandardError", message)
 
-      expect(classification.classification).to eq("provider_auth_or_config")
+      expect(classification.classification).not_to eq("provider_auth_or_config")
     end
   end
 
-  it "still classifies a genuine invalid/expired/missing token message as provider auth/config" do
+  it "classifies AgentProviders::ConfigurationError as provider auth/config" do
     run.update!(state: "failed")
-    diagnostic("StandardError", "Request failed: the access token is invalid, please reauthorize.")
-
-    expect(classification.classification).to eq("provider_auth_or_config")
-  end
-
-  it "still classifies an invalid provider credential as provider auth/config" do
-    run.update!(state: "failed")
-    diagnostic("StandardError", "invalid provider credential")
+    diagnostic("AgentProviders::ConfigurationError", "api key missing")
 
     expect(classification.classification).to eq("provider_auth_or_config")
   end
@@ -770,7 +779,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
 
     result = classification
 
-    expect(result.classification).to eq("validation_or_user_error")
+    # Pending-migration prose in grader output no longer decides the outcome.
+    expect(result.classification).not_to eq("validation_or_user_error")
     expect(result.retryable).to eq(false)
   end
 
@@ -781,6 +791,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.classification).not_to eq("rate_limited")
   end
 
+  # An opaque GitError is no longer assumed to be a corrupt workspace; only a
+  # declared git_state_corrupt Problem or AgentBrokeGitState says so.
   it "does not classify Git's ambiguous HEAD help text as provider rate-limit evidence" do
     run.update!(state: "failed", agent_provider: "claude")
     diagnostic(
@@ -794,7 +806,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
 
     result = classification
 
-    expect(result.classification).to eq("git_state_corrupt")
+    expect(result.classification).to eq("git_failure")
     expect(result.retryable).to eq(false)
   end
 
@@ -1220,21 +1232,30 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(false)
   end
 
-  it "classifies rspec checkout lock contention as retryable infrastructure contention" do
+  it "does not read an agent's CannotProceed reason as provider auth evidence" do
+    run.update!(state: "failed")
+    diagnostic("Steps::Base::CannotProceed", "curl returned 403 Forbidden and permission denied from the app under test")
+
+    expect(classification.classification).not_to eq("provider_auth_or_config")
+  end
+
+  it "classifies a declared checkout-contention Problem as retryable, and ignores the same words in grade logs" do
     run.step.update!(kind: "grader")
     run.update!(state: "failed")
-    diagnostic("Steps::Base::StepFailed", "grader rspec failed (exit 1)")
+    run_diagnostic = diagnostic("Steps::Base::StepFailed", "grader rspec failed (exit 1)")
     JobLog.append!(
       run: run,
       chunk: "Another bin/rspec-fast run is already active in this checkout; refusing to share SQLite test databases.",
       kind: "grade_log"
     )
 
+    expect(classification.classification).not_to eq("database_lock")
+
+    run_diagnostic.update!(problem_code: "database_lock")
     result = classification
 
     expect(result.classification).to eq("database_lock")
     expect(result.retryable).to eq(true)
-    expect(result.reason).to include("another test run")
   end
 
   it "classifies ActiveRecord connection exhaustion as retryable database contention" do
@@ -1569,7 +1590,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     diagnostic(
       "Steps::Base::StepFailed",
       "merge_train_reconcile: built integration branch syrus/merge-train-epic-1-2 at abc123 is unavailable; rebuild required"
-    )
+    ).update!(problem_code: "merge_train_rebuild_required")
 
     expect(classification.classification).to eq("merge_train_rebuild_required")
     expect(classification.retryable).to eq(false)
@@ -1580,7 +1601,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     diagnostic(
       "Steps::Base::StepFailed",
       "merge_train_agent_rebase: checkout is on syrus/issue-1, not integration branch syrus/job-bundle-4705; rebuild required"
-    )
+    ).update!(problem_code: "merge_train_rebuild_required")
 
     expect(classification.classification).to eq("merge_train_rebuild_required")
     expect(classification.retryable).to eq(false)
@@ -1602,7 +1623,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
 
   it "classifies unresolved merge-train rebase conflicts separately from generic git corruption" do
     run.update!(state: "failed")
-    diagnostic("Steps::Base::StepFailed", "merge_train: rebase for syrus/issue-3 was not completed")
+    diagnostic("Steps::Base::StepFailed", "merge_train: rebase for syrus/issue-3 was not completed").update!(problem_code: "merge_train_rebase_conflict")
 
     expect(classification.classification).to eq("merge_train_rebase_conflict")
     expect(classification.retryable).to eq(false)
@@ -1615,7 +1636,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     diagnostic(
       "Steps::Base::StepFailed",
       "speculative_merge_train: could not integrate JOB-9505 cleanly: git rebase __syrus_speculative_merge_train_65905 exited 1"
-    )
+    ).update!(problem_code: "merge_train_rebase_conflict")
 
     expect(classification.classification).to eq("merge_train_rebase_conflict")
     expect(classification.retryable).to eq(false)
@@ -1626,7 +1647,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     diagnostic(
       "Steps::Base::StepFailed",
       "merge_train_agent_rebase: rebase is still in progress; run git rebase --continue until it completes"
-    )
+    ).update!(problem_code: "merge_train_rebase_conflict")
 
     expect(classification.classification).to eq("merge_train_rebase_conflict")
     expect(classification.retryable).to eq(false)
@@ -1863,6 +1884,65 @@ RSpec.describe RunFailureClassifier, :ci_only do
                 inputs: { "run_state" => "failed", "step_kind" => "implement" })
 
       expect(classification.reason).to include("unclassified application error")
+    end
+  end
+
+  describe "agent-authored text never decides the outcome" do
+    before do
+      run.update!(
+        state: "failed", agent_provider: "claude", agent_outcome: nil,
+        agent_summary: "resolved the merge conflict; 403 Forbidden; can't be blank; nothing to commit",
+        agent_pr_title: "Fix merge conflict", agent_pr_body: "cannot be blank, permission denied"
+      )
+      diagnostic("Steps::Base::StepFailed", "agent exited 1")
+    end
+
+    %w[assistant_text tool_result tool_use thinking result plugin_custom_kind].each do |kind|
+      it "ignores #{kind} log text" do
+        run.job_logs.create!(sequence: 900, kind: kind, chunk: <<~TEXT)
+          nothing to commit, working tree clean
+          resolved the merge conflict in x.rb
+          403 Forbidden
+          Permission denied @ rb_sysopen
+          Validation failed: Name can't be blank, must be present, pending migration
+        TEXT
+
+        result = classification
+        expect(result.classification).to eq("provider_transient")
+        expect(result.retryable).to eq(true)
+      end
+    end
+
+    it "still classifies from structured signals" do
+      run.update!(agent_outcome: "git_state_corrupt")
+      expect(classification.classification).to eq("git_state_corrupt")
+    end
+
+    it "classifies git's own empty-commit output from the diagnostic" do
+      run.run_diagnostic.update!(error_class: "GitRunner::GitError", error_message: "git commit failed: nothing to commit, working tree clean")
+      expect(classification.classification).to eq("empty_commit")
+    end
+
+    it "classifies a declared empty_commit Problem without reading any text" do
+      run.run_diagnostic.update!(error_class: "Steps::Base::StepFailed", error_message: "commit failed", problem_code: "empty_commit")
+      result = classification
+      expect(result.classification).to eq("empty_commit")
+      expect(result.retryable).to eq(false)
+    end
+
+    it "does not read a non-GitError diagnostic message as an empty commit" do
+      run.run_diagnostic.update!(error_class: "Steps::Base::StepFailed", error_message: "agent said nothing to commit")
+      expect(classification.classification).not_to eq("empty_commit")
+    end
+
+    it "classifies a git authentication refusal as auth, not a corrupt workspace" do
+      run.run_diagnostic.update!(error_class: "GitRunner::GitError", error_message: "git fetch failed: fatal: Authentication failed for 'https://github.com/a/b.git/'")
+      expect(classification.classification).to eq("provider_auth_or_config")
+    end
+
+    it "classifies a recorded RecordInvalid as a validation error" do
+      run.run_diagnostic.update!(error_class: "ActiveRecord::RecordInvalid", error_message: "Validation failed")
+      expect(classification.classification).to eq("validation_or_user_error")
     end
   end
 end

@@ -93,7 +93,7 @@ writer of the tree its siblings are reading.
 ## Formatter-like grader failures
 
 `Steps::Grader` also records a `kind: "formatter_like_grader_failure"`
-warning when a failing grader's name or command looks like a deterministic
+warning when a failing grader's parsed command executable (after launchers such as `bundle exec` or `npx`) is a deterministic
 formatter/style checker (`usort`, `black`, `ruff`, `rubocop`, `prettier`,
 `eslint`, `gofmt`, `rustfmt`, and similar tools). The warning includes
 `evidence: { "grader_name" => ..., "command" => ..., "exit_code" => ...,

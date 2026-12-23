@@ -1,10 +1,14 @@
 module Steps
   module AutoMergeControl
+    extend Base::RecoveryDeclarations
+    recovery_family
+
+    # Landing keeps the Job's approval and waits for the PR head/base to change
+    # (LandingFailureCode::REBASE_CAP_REACHED); nothing retries automatically.
+    recovers :rebase_cap_reached, with: :escalate, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+
     MERGE_BASE_MOVED_MESSAGE = "base branch moved after landing validation".freeze
-    RETRYABLE_MERGE_RACE_ERROR = /
-      (?:base\s+branch|head\s+branch|pull\s+request\s+head).*?(?:modified|changing)|
-      review\s+and\s+try\s+(?:the\s+)?merge
-    /ix
     # Step detail naming the final clean rebase a merge step ran because the
     # base moved after validation, and whether the grade was carried onto it.
     # The work-engine simulator's graded-landing invariant reads it.
@@ -136,8 +140,39 @@ module Steps
       cancel_workflow!
     end
 
-    def retryable_merge_race_error?(error)
-      RETRYABLE_MERGE_RACE_ERROR.match?(error.message.to_s)
+    # Why GitHub refused a merge, decided from the PR's structured state
+    # rather than the refusal's message (a 405/409/422 body carries only free
+    # text). Re-fetches the PR uncached and compares it with the head SHA the
+    # merge was sent with:
+    #   :unverifiable -- the PR could not be read; nothing proves the refusal final
+    #   :closed       -- the PR is no longer open
+    #   :head_moved   -- head.sha is no longer the validated head (a race)
+    #   :computing    -- GitHub is still computing mergeability (mergeable_state "unknown")
+    #   :needs_rebase -- rebaseable is false, so the rebase merge cannot apply
+    #   :refused      -- a final refusal (branch protection, checks, reviews)
+    # The merge base is checked by defer_if_base_moved_since_validation!.
+    def merge_refusal_verdict(client, pr_number, expected_sha)
+      pr = begin
+        client.pull_request(repository.slug, pr_number, bypass_cache: true)
+      rescue StandardError => e
+        log("#{step.kind}: could not re-read PR ##{pr_number} after merge refusal: #{e.class}: #{e.message}", kind: "system")
+        nil
+      end
+      return [ :unverifiable, nil ] unless pr
+
+      persist_github_mergeability(pr)
+      verdict =
+        if pr.state.to_s != "open" || pr.try(:merged) == true then :closed
+        elsif expected_sha.present? && pr.head&.sha.present? && pr.head.sha != expected_sha then :head_moved
+        elsif pr.try(:mergeable_state).to_s == "unknown" then :computing
+        elsif pr.try(:rebaseable) == false then :needs_rebase
+        else :refused
+        end
+      [ verdict, pr ]
+    end
+
+    def retryable_merge_refusal?(verdict)
+      %i[unverifiable closed head_moved computing].include?(verdict)
     end
 
     def defer_if_base_moved_since_validation!(client, pr, context:, branch_name: nil)
@@ -212,7 +247,7 @@ module Steps
 
       if rebase_attempt_cap_reached?(gate.pr)
         log("auto_merge: needs_rebase but #{PollRebaseJob::REBASE_ATTEMPT_CAP} consecutive rebase attempts have failed; failing landing", kind: "system")
-        raise Base::StepFailed, "auto_merge: #{gate.reason} and rebase cap reached"
+        fail_with!(:rebase_cap_reached, "auto_merge: #{gate.reason} and rebase cap reached")
       end
 
       log("auto_merge: deferred - #{defer_reason}; dispatching rebase workflow inline", kind: "system")
