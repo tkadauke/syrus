@@ -26,8 +26,8 @@ module Steps
         # Nothing has been published at this point -- assemble only names the
         # branch -- so the honest outcome is "this train is stale, build a new
         # one", which is exactly what merge_train_rebuild_required means.
-        fail_with!(
-          :merge_train_rebuild_required,
+        rebuild_required!(
+          :members_not_landing,
           "merge_train: members not in :landing (#{not_landing.map(&:id).join(', ')}); rebuild required",
           evidence: { "member_job_ids" => not_landing.map(&:id), "member_states" => not_landing.map(&:state).uniq }
         )
@@ -46,8 +46,8 @@ module Steps
     def validate_epic_dependencies!(train)
       return if train.epic.landing_dependencies_satisfied?
 
-      fail_with!(
-        :merge_train_rebuild_required,
+      rebuild_required!(
+        :epic_dependencies_incomplete,
         "merge_train: upstream Epic dependencies are not complete; rebuild required",
         evidence: { "epic_id" => train.epic_id }
       )

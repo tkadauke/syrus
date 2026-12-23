@@ -7,7 +7,31 @@ module Steps
       handler.include(MergeTrainUnit)
     end
 
+    # Why a train has to be rebuilt, as a closed set. The code says that the
+    # train must be rebuilt; this says which precondition of the train failed,
+    # so nothing downstream has to read the message to tell them apart.
+    REBUILD_REASONS = %w[
+      train_terminal
+      integration_branch_missing
+      integration_branch_unavailable
+      integration_checkout_foreign
+      integration_head_foreign
+      members_not_landing
+      epic_dependencies_incomplete
+      base_moved
+      built_base_unknown
+      moved_base_unknown
+    ].freeze
+
     private
+
+    # Fails the step with merge_train_rebuild_required and a typed reason.
+    def rebuild_required!(reason, message, evidence: {})
+      reason = reason.to_s
+      raise ArgumentError, "unknown merge train rebuild reason #{reason.inspect}" unless REBUILD_REASONS.include?(reason)
+
+      fail_with!(:merge_train_rebuild_required, message, evidence: evidence.merge(rebuild_reason: reason))
+    end
 
     def merge_train
       @merge_train ||= begin
@@ -17,8 +41,8 @@ module Steps
         train = MergeTrain.find_by(id: id) ||
           raise(Base::StepFailed, "merge_train: MergeTrain ##{id} not found")
         if train.terminal?
-          fail_with!(:merge_train_rebuild_required, "merge_train: MergeTrain ##{id} is #{train.state}; rebuild required",
-                     evidence: { merge_train_id: id, state: train.state })
+          rebuild_required!(:train_terminal, "merge_train: MergeTrain ##{id} is #{train.state}; rebuild required",
+                            evidence: { merge_train_id: id, state: train.state })
         end
 
         train
@@ -31,8 +55,8 @@ module Steps
 
     def checkout_integration_branch!(git, train, chdir:, context:)
       if train.integration_branch.blank?
-        fail_with!(:merge_train_rebuild_required, "#{context}: integration branch is missing; rebuild required",
-                   evidence: { context: context, merge_train_id: train.id })
+        rebuild_required!(:integration_branch_missing, "#{context}: integration branch is missing; rebuild required",
+                          evidence: { context: context, merge_train_id: train.id })
       end
 
       if train.integration_sha.present?
@@ -41,11 +65,11 @@ module Steps
         git.run("checkout", train.integration_branch, chdir: chdir)
       end
     rescue GitRunner::GitError => e
-      fail_with!(:merge_train_rebuild_required,
-                 "#{context}: built integration branch #{train.integration_branch} " \
-                 "at #{train.integration_sha.presence || 'unknown SHA'} is unavailable; rebuild required (#{e.message})",
-                 evidence: { context: context, integration_branch: train.integration_branch,
-                             integration_sha: train.integration_sha })
+      rebuild_required!(:integration_branch_unavailable,
+                        "#{context}: built integration branch #{train.integration_branch} " \
+                        "at #{train.integration_sha.presence || 'unknown SHA'} is unavailable; rebuild required (#{e.message})",
+                        evidence: { context: context, integration_branch: train.integration_branch,
+                                    integration_sha: train.integration_sha })
     end
 
     def current_git_branch(git, chdir)
@@ -63,8 +87,8 @@ module Steps
     def ensure_integration_branch_ref_at_head!(git, train, chdir:, context:)
       branch = train.integration_branch.to_s
       if branch.blank?
-        fail_with!(:merge_train_rebuild_required, "#{context}: integration branch is missing; rebuild required",
-                   evidence: { context: context, merge_train_id: train.id })
+        rebuild_required!(:integration_branch_missing, "#{context}: integration branch is missing; rebuild required",
+                          evidence: { context: context, merge_train_id: train.id })
       end
 
       head_sha = git.run("rev-parse", "HEAD", chdir: chdir).to_s.strip
@@ -77,10 +101,10 @@ module Steps
         return head_sha
       end
 
-      fail_with!(:merge_train_rebuild_required,
-                 "#{context}: checkout is on #{current_branch.presence || 'unknown branch'}, " \
-                 "not integration branch #{branch}; rebuild required",
-                 evidence: { context: context, current_branch: current_branch, integration_branch: branch })
+      rebuild_required!(:integration_checkout_foreign,
+                        "#{context}: checkout is on #{current_branch.presence || 'unknown branch'}, " \
+                        "not integration branch #{branch}; rebuild required",
+                        evidence: { context: context, current_branch: current_branch, integration_branch: branch })
     rescue GitRunner::GitError => e
       raise Base::StepFailed,
             "#{context}: could not update integration branch #{train.integration_branch}: #{e.message}"
@@ -115,11 +139,11 @@ module Steps
       log("#{context}: integration branch #{branch} remote=#{expected.first(9)} is #{truth.relation} -> #{truth.outcome}", kind: "system")
       return [ "--force-with-lease=refs/heads/#{branch}:#{expected}" ] if truth.publish? || truth.up_to_date?
 
-      fail_with!(:merge_train_rebuild_required,
-                 "#{context}: integration branch #{branch} holds #{expected.first(9)}, which neither the train recorded " \
-                 "nor Syrus published, and which carries work this publication lacks (#{truth.relation}); rebuild required",
-                 evidence: truth.to_h.merge("context" => context, "integration_branch" => branch,
-                                            "integration_sha" => train&.integration_sha))
+      rebuild_required!(:integration_head_foreign,
+                        "#{context}: integration branch #{branch} holds #{expected.first(9)}, which neither the train recorded " \
+                        "nor Syrus published, and which carries work this publication lacks (#{truth.relation}); rebuild required",
+                        evidence: truth.to_h.symbolize_keys.merge(context: context, integration_branch: branch,
+                                                                  integration_sha: train&.integration_sha))
     end
 
     def protected_integration_head?(train, branch, sha)

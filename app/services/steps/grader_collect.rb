@@ -320,7 +320,7 @@ module Steps
       return if outcome.in?(%w[no_graders_configured all_graders_skipped cached_conclusion])
 
       fail_with!(
-        :worker_died,
+        :grader_fanout_empty,
         "grader fanout completed without graders or explicit skip evidence",
         evidence: { fanout_step_id: current_iteration_fanout&.id, fanout_outcome: outcome }
       )

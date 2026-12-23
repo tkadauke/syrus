@@ -119,7 +119,11 @@ RSpec.describe Steps::StackAgentRebase do
     allow(git).to receive(:run).with("rev-parse", "--git-path", "rebase-apply", chdir: "/tmp/workspace").and_return("")
     allow(git).to receive(:run).with("status", "--porcelain", chdir: "/tmp/workspace").and_return("")
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /did not move after rebase/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /did not move after rebase/) { |error|
+      expect(error.problem.code).to eq("rebase_no_progress")
+      expect(error.problem.provenance).to eq("structured")
+      expect(error.problem.evidence).to include(branch: job.branch_name, head_sha: "same-sha")
+    }
     expect(workflow.artifact(StackRebasePlan::AGENT_PUSHES_ARTIFACT)).to be_nil
   end
 

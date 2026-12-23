@@ -66,7 +66,41 @@ class WorkflowWorkspace
   # Raised when the workspace cannot be put on the Workflow's required
   # branch. Callers should treat this as fatal for the Step: continuing means
   # operating on the wrong tree.
-  class RequiredBranchUnavailable < StandardError; end
+  #
+  # A site that knows why declares it (`problem_code:` plus evidence), so the
+  # failure is classified where it is raised rather than from this message.
+  class RequiredBranchUnavailable < StandardError
+    attr_reader :problem_code, :evidence
+
+    def initialize(message = nil, problem_code: nil, evidence: {})
+      super(message)
+      @problem_code = problem_code&.to_sym
+      @evidence = evidence.to_h
+    end
+
+    def declared_problem
+      case problem_code
+      when :base_branch_missing then FailureProblems::Workspace.base_branch_missing(**evidence)
+      when :required_commit_unavailable then FailureProblems::Workspace.required_commit_unavailable(**evidence)
+      end
+    end
+  end
+
+  # `git ls-remote` found no head for a branch the workspace must clone. It is
+  # a GitError so existing rescues keep working, and it declares its Problem.
+  class MissingRemoteBranch < GitRunner::GitError
+    attr_reader :branch, :repository_slug
+
+    def initialize(command, exit_status, output, branch:, repository_slug:)
+      @branch = branch
+      @repository_slug = repository_slug
+      super(command, exit_status, output)
+    end
+
+    def declared_problem
+      FailureProblems::Workspace.base_branch_missing(branch: branch, repository: repository_slug)
+    end
+  end
 
   # Setup found a checkout with no valid HEAD and refused to discard it because
   # an agentic step may have produced commits that exist nowhere else. It
@@ -778,9 +812,12 @@ class WorkflowWorkspace
         return
       end
 
-      raise RequiredBranchUnavailable,
-            "Workflow ##{@workflow.id} requires branch '#{@required_branch}', " \
-            "which is not on #{@repository.slug}"
+      raise RequiredBranchUnavailable.new(
+        "Workflow ##{@workflow.id} requires branch '#{@required_branch}', " \
+        "which is not on #{@repository.slug}",
+        problem_code: :base_branch_missing,
+        evidence: { branch: @required_branch, repository: @repository.slug }
+      )
     elsif restore_durable_workflow_progress!
       return
     elsif published_job_branch_required?
@@ -1119,7 +1156,8 @@ class WorkflowWorkspace
 
   def raise_missing_remote_branch!(branch)
     message = "remote branch #{branch} does not exist for #{@repository.slug}; non-retryable workspace setup failure"
-    raise GitRunner::GitError.new([ "ls-remote", "--heads", "origin", "refs/heads/#{branch}" ], 2, message)
+    raise MissingRemoteBranch.new([ "ls-remote", "--heads", "origin", "refs/heads/#{branch}" ], 2, message,
+                                  branch: branch, repository_slug: @repository.slug)
   end
 
   def authenticated_git(operation_type, &block)
@@ -1383,9 +1421,12 @@ class WorkflowWorkspace
       return
     end
 
-    raise RequiredBranchUnavailable,
-          "workspace for Workflow ##{@workflow.id} requires '#{@required_branch}' " \
-          "at #{expected_sha}, but that commit is not available from the branch or a checkpoint"
+    raise RequiredBranchUnavailable.new(
+      "workspace for Workflow ##{@workflow.id} requires '#{@required_branch}' " \
+      "at #{expected_sha}, but that commit is not available from the branch or a checkpoint",
+      problem_code: :required_commit_unavailable,
+      evidence: { branch: @required_branch, expected_sha: expected_sha }
+    )
   end
 
   def git_object_present?(revision)

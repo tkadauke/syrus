@@ -83,7 +83,12 @@ RSpec.describe Steps::BaseRefreshRebase do
     expect { handler.call }.to raise_error(
       Steps::Base::StepFailed,
       /moved during base refresh startup: main resolved to resolved-base-sha immediately before fetch, but fetch returned raced-base-sha/
-    )
+    ) { |error|
+      expect(error.problem.code).to eq("base_moved")
+      expect(error.problem.provenance).to eq("structured")
+      expect(error.problem.retryable?).to be(true)
+      expect(error.problem.evidence).to eq(base_ref: "main", old_sha: "resolved-base-sha", new_sha: "raced-base-sha")
+    }
     expect(git).not_to have_received(:run).with("rebase", anything, any_args)
     expect(workflow.reload.artifact(RebaseTarget::BASE_SHA_ARTIFACT)).to eq("base-sha")
   end
