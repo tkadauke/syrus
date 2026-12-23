@@ -160,5 +160,32 @@ theorem raise_site_replaces_text_fallback (code : Nat) (r : Bool) (ev) :
     (declareStructured code r ev).code = (declareFromText code r ev).code ∧
     (declareStructured code r ev).retryable = (declareFromText code r ev).retryable := ⟨rfl, rfl⟩
 
+
+/-- `RunFailureClassifier.persist!`: the row a classification writes. `pruned`
+means the RunDiagnostic that carried the declaration no longer exists, so the
+re-derivation (`derived`) can only be inferred. A declared row (structured or
+text_fallback) is kept untouched in that case
+(`declared_survives_pruned_diagnostic?`); otherwise the derived answer wins. -/
+def Provenance.declared : Provenance → Bool
+  | .structured => true
+  | .textFallback => true
+  | .inferred => false
+
+def persist (stored derived : Problem) (pruned : Bool) : Problem :=
+  if stored.provenance.declared && derived.provenance = .inferred && pruned then stored else derived
+
+/-- Headline (Z1): once the diagnostic is pruned, an inferred re-derivation
+never downgrades a declared code. PREMISE: the Ruby guard reads `run_diagnostic.nil?`
+for `pruned` and `record.declared?` for the stored provenance. -/
+theorem declared_never_downgraded (stored derived : Problem)
+    (hd : stored.provenance.declared = true) (hi : derived.provenance = .inferred) :
+    persist stored derived true = stored := by
+  simp [persist, hd, hi]
+
+/-- A re-derivation that declares again still replaces the stored row. -/
+theorem redeclaration_wins (stored derived : Problem) (hd : derived.provenance ≠ .inferred) :
+    persist stored derived true = derived := by
+  simp [persist, hd]
+
 end FailureEvidence
 end SyrusModel

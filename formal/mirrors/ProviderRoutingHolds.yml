@@ -43,6 +43,10 @@ models:
     owner: ProviderRoutingHold
     method: active?
     sha: d6ee38f4b363568d
+  - path: app/services/failure_reclassification.rb
+    owner: FailureReclassification
+    method: reevaluate_landing!
+    sha: 83e88c85b6bf6286
   - path: db/migrate/20261219210007_make_provider_routing_hold_active_workflow_unique.rb
     owner: MakeProviderRoutingHoldActiveWorkflowUnique
     method: up

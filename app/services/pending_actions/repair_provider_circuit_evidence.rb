@@ -10,7 +10,8 @@ module PendingActions
         evidence_id: payload.fetch("evidence_id"),
         repair_status: payload.fetch("repair_status"),
         reason: reason,
-        user: user
+        user: user,
+        reclassify_as: payload["reclassify_as"]
       )
     end
 
@@ -26,7 +27,7 @@ module PendingActions
     end
 
     def action_detail
-      "#{payload["evidence_type"]}: #{payload["evidence_id"]}, status: #{payload["repair_status"]}"
+      "#{payload["evidence_type"]}: #{payload["evidence_id"]}, status: #{payload["repair_status"]}#{", reclassify as: #{payload["reclassify_as"]}" if payload["reclassify_as"].present?}"
     end
 
     def presentation_label
