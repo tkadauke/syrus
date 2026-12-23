@@ -41,7 +41,7 @@ class CreateRuntimeRelayTables < ActiveRecord::Migration[8.1]
       t.string :stream, limit: 32, null: false, default: "log"
       t.bigint :seq, null: false
       t.string :encoding, limit: 8, null: false, default: "text"
-      t.text :data
+      t.text :data, limit: 16_777_215 # MEDIUMTEXT: base64 of a max bytes payload exceeds MySQL TEXT
       t.datetime :created_at, null: false
     end
     add_index :runtime_relay_chunks, [ :session_ref, :seq ], unique: true, if_not_exists: true
