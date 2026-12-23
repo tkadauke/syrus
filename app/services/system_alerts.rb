@@ -178,7 +178,7 @@ module SystemAlerts
   def self.github_installation_blocked(installation)
     reason = ERB::Util.html_escape(installation.gh_api_blocked_reason.to_s)
     reset = installation.gh_rate_limit_reset_at
-    reset_message = reset.present? ? " GitHub reports that the #{ERB::Util.html_escape(installation.gh_rate_limit_resource.presence || "core")} bucket resets at <code>#{ERB::Util.html_escape(reset.utc.iso8601)}</code>." : ""
+    reset_message = reset.present? ? " GitHub reports that the #{ERB::Util.html_escape(installation.gh_rate_limit_resource.presence || "core")} bucket resets #{Syrus::Host::SystemAlert.relative_time(reset)}." : ""
     Alert.new(
       id: "github_installation_api:#{installation.id}",
       dismissal_key: "github_installation_api:#{installation.id}:#{installation.gh_api_blocked_at&.to_i}",
