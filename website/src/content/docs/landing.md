@@ -185,7 +185,7 @@ identified as `best_case`. Clients receive `landing_lanes.updated` app events
 when landing workflow or grader state changes and can refetch the payload
 without polling.
 
-The feature is off by default during rollout and gates only the dashboard strip, full landing-lanes page, and API payload. Turning it off does not change the existing landing queue summary, configured concurrency, or landing behavior.
+The feature is off by default during rollout and gates only the dashboard strip, full landing-lanes page, and API payload. While lanes are active, the dashboard shows the lanes strip instead of the landing queue summary banner; the banner's details (title, summary, and links) move into a tooltip behind a "?" icon in the strip header. When the feature is off or no lanes are active, the banner is shown as before. Turning it off does not change the existing landing queue summary, configured concurrency, or landing behavior.
 
 ## Reusing Green Results
 
