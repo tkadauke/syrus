@@ -289,7 +289,9 @@ class PreviewProxyMiddleware
 
     session = PreviewSession::ForPanel.build(panel, version: version, mode: mode, request: request,
                                           expires_at: PreviewPanel::AccessToken.expires_at_for(access_token),
-                                          session_id: host_session_id)
+                                          session_id: host_session_id,
+                                          devices: PreviewPanel::AccessToken.devices_for(access_token),
+                                          asset_origins: PreviewPanel::AccessToken.asset_origins_for(access_token))
     return panel_unauthorized_response if session.expired? || !session.serves_host?(request.host)
 
     file = begin
@@ -301,7 +303,7 @@ class PreviewProxyMiddleware
 
     headers = session.response_headers(content_type: file.content_type)
     set_panel_access_cookie!(headers, request, access_token) if access_token
-    [200, headers, [file.body]]
+    [200, headers, [session.body_for(file, brokered: access_token.present? && PreviewPanel::AccessToken.viewer_id_for(access_token).present?)]]
   end
 
   def retained_preview_panel?(panel)

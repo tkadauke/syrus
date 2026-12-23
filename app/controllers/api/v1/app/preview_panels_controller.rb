@@ -79,11 +79,12 @@ module Api
             return
           end
 
-          token = PreviewPanel::AccessToken.issue(panel, version: version, mode: params[:mode])
+          token = PreviewSession::TokenMinter.issue(user: Current.user, panel: panel, version: version, mode: params[:mode], viewer_id: params[:viewer_id])
           render json: {
             token: token,
             url: panel.preview_session_url(ENV.fetch("SYRUS_PREVIEW_BASE_DOMAIN", "lvh.me"), PreviewPanel::AccessToken.session_id_for(token), scheme: request.scheme),
-            expires_in: PreviewPanel::AccessToken::TTL.to_i
+            expires_in: PreviewPanel::AccessToken::TTL.to_i,
+            allow: PreviewSession::Policy.for(PreviewPanel::AccessToken.mode_for(token), devices: PreviewPanel::AccessToken.devices_for(token)).iframe_allow
           }
         end
 

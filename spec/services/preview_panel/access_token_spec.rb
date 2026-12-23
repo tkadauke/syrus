@@ -76,3 +76,34 @@ RSpec.describe PreviewPanel::AccessToken do
     end
   end
 end
+
+RSpec.describe PreviewPanel::AccessToken, "capability claims" do
+  let(:user) { Factories.user }
+  let(:chat_session) { ChatSession.create!(user: user, repository: Factories.repository(user: user)) }
+  let(:panel) { PreviewPanel.create!(chat_session: chat_session, title: "Widget preview") }
+
+  it "binds the viewer, device features and asset origins for interactive tokens" do
+    viewer = SecureRandom.hex(8)
+    token = described_class.issue(panel, mode: "interactive", viewer_id: viewer, devices: %w[ camera root ], asset_origins: [ "https://cdn.example.com" ])
+
+    expect(described_class.viewer_id_for(token)).to eq(viewer)
+    expect(described_class.devices_for(token)).to eq([ "camera" ])
+    expect(described_class.asset_origins_for(token)).to eq([ "https://cdn.example.com" ])
+  end
+
+  it "carries none of them on static tokens, and ignores a malformed viewer id" do
+    static = described_class.issue(panel, mode: "static", viewer_id: SecureRandom.hex(8), devices: [ "camera" ])
+
+    expect(described_class.viewer_id_for(static)).to be_nil
+    expect(described_class.devices_for(static)).to be_empty
+    expect(described_class.viewer_id_for(described_class.issue(panel, viewer_id: "<script>"))).to be_nil
+  end
+
+  it "cannot be edited: a tampered token yields no claims" do
+    token = described_class.issue(panel, viewer_id: SecureRandom.hex(8), devices: [ "camera" ])
+    tampered = token.sub(/.\z/) { |char| char == "A" ? "B" : "A" }
+
+    expect(described_class.devices_for(tampered)).to be_empty
+    expect(described_class.viewer_id_for(tampered)).to be_nil
+  end
+end
