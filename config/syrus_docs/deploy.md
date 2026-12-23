@@ -56,6 +56,13 @@ deploy:
   bundle_id_suffix: .alpha        # optional
   display_name_suffix: " α"       # optional
   channel_key: abc123             # optional, zealot only; omit and Zealot creates the app on first upload
+  configuration: Release          # optional, default Release
+  build_settings:                 # optional extra NAME: value pairs passed to archive
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) TESTFLIGHT_BETA"
+  build_number: commit_count      # optional: commit_count (default) | project
+  expected_bundle_id: com.example.app  # optional; fail before archiving on a mismatch
+  before:                         # optional repository commands run before the archive
+    - Scripts/check-pack-pins.sh
 ```
 
 Common to both destinations: `xcodegen generate` (spec projects only); a build number equal to the commit count of the deployed sha (shared by all platforms); and `xcodebuild archive` for Release with `DEVELOPMENT_TEAM`, `CURRENT_PROJECT_VERSION` and automatic signing, for `generic/platform=iOS` and/or `generic/platform=macOS`. Signing uses `-allowProvisioningUpdates` with an App Store Connect API key, so the worker needs no signing keychain. DerivedData lives in `.syrus/DerivedData` and outputs in `build/syrus/`.
@@ -67,6 +74,16 @@ Common to both destinations: `xcodegen generate` (spec projects only); a build n
 The plugin settings (Admin → Plugins → iOS) hold the Apple team ID, credential-store handles (names or ids, never values) for the App Store Connect `.p8` key, key ID and issuer ID, and, for Zealot, the base URL and API token handle. Secrets never appear in `.syrus.yml`, the expanded script, or the Job log. The expansion declares `os: macos` and a 60-minute timeout.
 
 **App contract for the suffixes.** The plugin passes `BUNDLE_ID_SUFFIX` and `DISPLAY_NAME_SUFFIX` to `xcodebuild` as build settings. The app must reference them, for example `PRODUCT_BUNDLE_IDENTIFIER: com.example.app$(BUNDLE_ID_SUFFIX)` for the app **and every extension**, `INFOPLIST_KEY_CFBundleDisplayName: App$(DISPLAY_NAME_SUFFIX)`, and App Group / keychain-group entitlements such as `group.com.example.app$(BUNDLE_ID_SUFFIX)`. Targets that do not use the variables are not renamed.
+
+**Build options.**
+
+- `configuration` (default `Release`) is the archive configuration.
+- `build_settings` adds `NAME: value` pairs to the archive. Values are passed literally (`$(inherited)` reaches Xcode unexpanded). Naming a setting the plugin owns is a parse error: `DEVELOPMENT_TEAM`, `CODE_SIGN_STYLE`, `CURRENT_PROJECT_VERSION` while `build_number` is `commit_count`, and the suffix variables when their suffix is configured.
+- `build_number: project` keeps the number in the project file: Syrus reads the resolved `CURRENT_PROJECT_VERSION` and passes nothing to the archive. Use it when the app already controls its App Store Connect build numbers, because the commit count would jump past them and can never come back down.
+- `expected_bundle_id` resolves `PRODUCT_BUNDLE_IDENTIFIER` with `xcodebuild -showBuildSettings` for the scheme, configuration and `iphoneos` SDK, and fails before archiving if it differs.
+- `before` lists repository commands run in the workspace after project generation and before the archive, in the same `set -euo pipefail` shell. A non-zero exit fails the deploy before anything is archived or uploaded.
+
+**Two ways to build a test copy.** Use `bundle_id_suffix` / `display_name_suffix` for simple apps whose targets read `$(BUNDLE_ID_SUFFIX)`. Use a named variant `scheme` (a separate target with its own bundle ID, scheme and configuration) for apps with an iCloud container (which can never be renamed or deleted), App Groups, a Firebase config, StoreKit products or other per-ID services; leave the suffixes unset there.
 
 **Outputs.** Zealot: the release URL is collected as `zealot_release_url` and the channel key as `zealot_channel_key` (reused by the next deploy when `channel_key` is not set, so no per-app Zealot setup is needed); the upload uses `SYRUS_DEPLOY_BRANCH`, `SYRUS_DEPLOY_CI_URL` and `SYRUS_DEPLOY_PREVIOUS_SHA` (changelog lower bound; default: the last 20 commits). TestFlight: one link per platform, `testflight_url_ios` and `testflight_url_macos`, pointing at the App Store Connect build page, or at the app's TestFlight page while the build is still processing. All outputs are shown as links on the deploy Job. Each credential handle must name a credential-store credential that allows the `workflow` surface and the `credential.exec` tool. The Zealot token is sent only to `<Zealot base URL>/api/apps/upload`, so it may be restricted to the Zealot host's URL prefix.
 
