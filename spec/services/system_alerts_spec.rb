@@ -618,6 +618,7 @@ RSpec.describe SystemAlerts do
     end
 
     it "surfaces stuck main-branch repair jobs to admins" do
+      freeze_time
       admin = Factories.user(admin: true)
       owner = Factories.user
       repository = Factories.repository(
