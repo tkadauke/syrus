@@ -96,6 +96,31 @@ controller guard), are not reachable through the chat's mockup endpoints, and
 `RepositoryPreviewPreference` (per user and repository, written only through
 `/api/v1/app/repositories/:id/preview_preference` for the signed-in user).
 
+## HTML links in chat
+
+`MessageCards.resolveChatHtmlLink` classifies a clicked chat link (message
+markdown, autolinks and tool-card markdown share one handler) before the source
+preview. `chatHtmlLinks.ts` accepts only (a) a link
+`resolveWorkspaceFileLink` already ties to this chat's attached repository whose
+path is plainly relative and ends in `.html`/`.htm` (query/fragment stripped,
+`..`, `.`, empty segments, backslashes and NULs rejected, external and
+protocol-relative origins never match), or (b) a same-origin
+`/api/v1/app/[chats/<this chat>/]preview_panels/<id>/files/*.html` link for a
+panel in the chat payload. `ChatHtmlLinkModal` is the trusted shell (`Modal`
+focus trap, Escape, full screen below `sm`) around `RepositoryHtmlPreview`
+(repository links, jailed relay snapshot, user's mode default) or
+`HtmlPreviewFrame` directly (panel links; server `execution_mode`, default
+interactive). Authorization is entirely server-side: the existing
+`coding_html_preview`/panel endpoints return 403/404 for revoked access, missing
+files or missing versions and the popup renders those as messages.
+
+Both popups mount with `endSessionOnUnmount`: closing unmounts the frame, the
+`PreviewBroker` is destroyed (pending requests cancelled, late answers dropped)
+and `DELETE /api/v1/app/preview_capabilities/sessions/:viewer_id` revokes this
+user's live `session` and unused `once` grants for that viewer. Each popup mount
+generates a new viewer id, so session authority cannot be inherited by a reopened
+link; `always` grants are bound to user + repository and are untouched.
+
 ## Preview sessions and execution policy
 
 `PreviewSession` (`app/services/preview_session.rb`) is the shared,

@@ -328,6 +328,7 @@ Rails.application.routes.draw do
         post "preview_capabilities/fetch", to: "preview_capabilities#fetch"
         get "preview_capabilities/grants", to: "preview_capabilities#index"
         delete "preview_capabilities/grants/:id", to: "preview_capabilities#destroy", constraints: { id: /\d+/ }
+        delete "preview_capabilities/sessions/:viewer_id", to: "preview_capabilities#end_session", constraints: { viewer_id: /[0-9a-f]{16,32}/ }
         post "chats/onboarding", to: "chats#onboarding"
         get "chats/:id", to: "chats#show", constraints: { id: /\d+/ }
         get "chats/:id/mentionables", to: "chats#mentionables", constraints: { id: /\d+/ }

@@ -70,6 +70,16 @@ module Api
           head :no_content
         end
 
+        # Closing a preview ends its session: this user's session-only and unused
+        # once-grants for that viewer stop being honored. Standing ("always")
+        # grants belong to the user and repository, not the frame, and stay.
+        def end_session
+          PreviewCapabilityGrant.live
+            .where(user_id: Current.user.id, duration: %w[once session], viewer_id: params[:viewer_id].to_s)
+            .find_each(&:revoke!)
+          head :no_content
+        end
+
         private
 
         def authority

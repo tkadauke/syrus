@@ -387,6 +387,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/preview_capabilities/grants` | `api/v1/app/preview_capabilities#index` |
 | core | POST | `/api/v1/app/preview_capabilities/grants` | `api/v1/app/preview_capabilities#create` |
 | core | DELETE | `/api/v1/app/preview_capabilities/grants/:id` | `api/v1/app/preview_capabilities#destroy` |
+| core | DELETE | `/api/v1/app/preview_capabilities/sessions/:viewer_id` | `api/v1/app/preview_capabilities#end_session` |
 | core | POST | `/api/v1/app/preview_capabilities/use` | `api/v1/app/preview_capabilities#use` |
 | core | GET | `/api/v1/app/preview_panels/:id` | `api/v1/app/preview_panels#show` |
 | core | PATCH | `/api/v1/app/preview_panels/:id` | `api/v1/app/preview_panels#update` |

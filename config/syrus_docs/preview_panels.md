@@ -131,6 +131,31 @@ It belongs to you alone; `.syrus.yml` and repository content cannot set it. The
 mode switch on a preview overrides it for that preview only. Repository file
 previews are always private.
 
+## HTML links in chat
+
+A link in a chat message or tool card that points at an `.html`/`.htm` file in
+the attached repository's chat workspace, or at a file of one of this chat's own
+preview panels (optionally pinned with `?version_id=`), opens in a **HTML
+preview popup** instead of navigating to raw bytes or away from Syrus. Ordinary
+external links, links into other chats or repositories, and non-HTML files keep
+their existing behavior.
+
+The popup is trusted Syrus chrome around the same isolated frame used by Files:
+the **Static**/**Interactive** badge, mode switch, **Reload**, permission
+prompts, an **Open source** link (the raw file at the previewed revision) and
+**Close**. Repository links use your per-repository default (**Ask each time**
+prompts first); panel links open interactive by default like mockups. Static
+previews never ask. The preview is pinned to the revision it opened at, shown in
+the toolbar; **Reload** re-reads the live checkout. A file that was renamed or
+deleted, a panel version that no longer exists, or a repository you can no
+longer access shows a message instead of a preview.
+
+Closing the popup (Close, Escape, or the backdrop) cancels pending permission
+requests and ends the preview session: "for this preview session" grants stop
+working, and reopening the link starts a new session. "Always allow for this
+repository" grants are not affected. The popup is full screen on narrow screens
+and traps focus while open.
+
 Preview panels reuse `SYRUS_PREVIEW_BASE_DOMAIN`. See [Preview
 Environments](preview_environments.md). Internal storage, proxy, authentication,
 payload, exporter, and viewer-extension details live in [preview-panel
