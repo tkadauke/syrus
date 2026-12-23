@@ -168,6 +168,8 @@ per-user/private:
   - app/controllers/api/v1/app/epics_controller.rb
   - plugins/mockups/app/controllers/api/v1/app/mockups_controller.rb
   - app/controllers/api/v1/app/preview_panels_controller.rb
+  - app/controllers/api/v1/app/preview_capabilities_controller.rb
+  - app/controllers/api/v1/app/repository_preview_preferences_controller.rb
   - app/controllers/api/v1/app/filters_controller.rb
   - app/controllers/api/v1/app/input_sources_controller.rb
   - app/controllers/api/v1/app/job_attachments_controller.rb
@@ -403,6 +405,8 @@ instead of broader model scopes.
 | `app/controllers/api/v1/app/chats_controller.rb` | per-user/private | Chat sessions, proposals, attached repositories/jobs/documents/epics, and pending actions are all owned or selected through the current user's associations. |
 | `plugins/mockups/app/controllers/api/v1/app/mockups_controller.rb` | per-user/private | Mockups are scoped to the preview panels the current user can reach, which is the panel's own access rule rather than a second one. |
 | `app/controllers/api/v1/app/preview_panels_controller.rb` | per-user/private | Panels are scoped by `PreviewPanel.accessible_to(Current.user)` — you can see a panel if you can see its chat. |
+| `app/controllers/api/v1/app/preview_capabilities_controller.rb` | per-user/private | Capability grants are always queried with `user_id: Current.user.id`; tokens are verified against the current user before any grant is minted or revoked. |
+| `app/controllers/api/v1/app/repository_preview_preferences_controller.rb` | per-user/private | The preview-mode preference is keyed by `Current.user` and a repository the user can read; one user never reads or writes another's default. |
 | `app/controllers/concerns/chat_attachable_resolution.rb` | per-user/private | Attachable-resolution helpers (extracted from `ChatsController`) resolve a specific repository/job/document/epic through `Current.user`'s associations. |
 | `app/controllers/api/v1/app/chat_attachments_controller.rb` | per-user/private | Upload and file reads resolve the chat through `Current.user.accessible_chat_sessions`, so attachments are only reachable by users who can access the chat. |
 | `app/controllers/concerns/chat_message_params.rb` | per-user/private | Attachment-reference validation resolves the target chat through `Current.user.accessible_chat_sessions`. |
