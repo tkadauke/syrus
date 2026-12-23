@@ -15,8 +15,12 @@ class ProviderCircuitEvidenceRepair
 
   def call
     validate!
-    record.mark_circuit_repair!(status: repair_status, reason: reason, user: user)
-    reclassify! if reclassify_as
+    # An invalid reclassify_as code raises inside the transaction, so the
+    # circuit-evidence mark is rolled back rather than left half-repaired.
+    ActiveRecord::Base.transaction do
+      record.mark_circuit_repair!(status: repair_status, reason: reason, user: user)
+      reclassify! if reclassify_as
+    end
     clear_availability_cache!
     record
   end
