@@ -1051,6 +1051,11 @@ class ChatWorkspace
     return preview_bundle_failure(:not_found) unless entry_candidate
     return preview_bundle_failure(:too_large) if entry_candidate[:size] > self.class::PREVIEW_MAX_FILE_BYTES
 
+    # A root-level page has no directory of its own to jail it, so the root
+    # would be the whole checkout. Fail closed: only files the page itself
+    # references (single level) are bundled alongside it.
+    candidates = referenced_root_candidates(path, entry_candidate, candidates, ref) if root.empty?
+
     ordered = [ entry_candidate ] + (candidates - [ entry_candidate ]).sort_by { |candidate| [ candidate[:path].count("/"), candidate[:path] ] }
     files = {}
     skipped = []
@@ -1576,6 +1581,23 @@ class ChatWorkspace
 
   def preview_bundle_failure(status)
     PreviewBundleResult.new(status: status, root: nil, entry: nil, revision: nil, files: {}, skipped: [], truncated: false)
+  end
+
+  PREVIEW_REFERENCE_PATTERN = /(?:src|href|poster|data|srcset|content)\s*=\s*["']?([^"'\s>]+)|url\(\s*["']?([^"')\s]+)/i
+
+  def referenced_root_candidates(checkout_dir, entry_candidate, candidates, ref)
+    bytes = preview_candidate_bytes(checkout_dir, entry_candidate, ref)
+    return [ entry_candidate ] unless bytes
+
+    html = bytes.dup.force_encoding(Encoding::UTF_8).scrub
+    referenced = html.scan(self.class::PREVIEW_REFERENCE_PATTERN).flatten.compact.flat_map do |value|
+      value.split(",").map { |part| part.strip.split(/\s+/).first }
+    end.filter_map do |value|
+      next if value.blank? || value.match?(%r{\A([a-z][a-z0-9+.-]*:|//|#|/)}i)
+
+      value.sub(/[?#].*\z/, "").delete_prefix("./")
+    end.to_set
+    candidates.select { |candidate| candidate == entry_candidate || referenced.include?(candidate[:path]) }
   end
 
   def preview_path_denied?(relative_path)
