@@ -23,6 +23,10 @@ module Api
 
           visibility = (params.dig(:preview_panel, :visibility).presence || params[:visibility]).to_s
 
+          if panel.repository_file? && visibility != "private"
+            return render_error("validation_failed", "Repository file previews cannot be made public.", status: :unprocessable_content)
+          end
+
           unless PreviewPanel::VISIBILITIES.include?(visibility)
             return render_error("validation_failed", "Invalid visibility. Must be one of: #{PreviewPanel::VISIBILITIES.join(", ")}.", status: :unprocessable_content)
           end
@@ -76,6 +80,11 @@ module Api
           version = params[:version_id].present? ? panel.preview_panel_versions.find_by(id: params[:version_id]) : panel.current_version
           if params[:version_id].present? && version.nil?
             render_error("not_found", t("api.chats.errors.preview_version_not_found"), status: :not_found)
+            return
+          end
+
+          if panel.explicit_mode_required? && !PreviewSession::Policy::MODES.include?(params[:mode].to_s)
+            render_error("preview_mode_required", t("api.chats.errors.preview_mode_required"), status: :unprocessable_content)
             return
           end
 

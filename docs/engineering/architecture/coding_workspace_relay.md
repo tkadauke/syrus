@@ -31,6 +31,7 @@ These routes are served by the relay:
 | `GET /workspace/commits?session_id=N` | Up to 50 recent commits on the checkout branch |
 | `GET /workspace/file?session_id=N&path=<rel>[&ref=<sha>]` | File content from the live checkout or a commit |
 | `GET /workspace/file-preview?session_id=N&path=<rel>[&ref=<sha>]` | Bytes for an allowlisted image, SVG, or PDF preview |
+| `GET /workspace/html-preview?session_id=N&path=<rel>[&ref=<sha>]` | Jailed snapshot (base64 files) of an `.html`/`.htm` file and the assets under its directory |
 | `GET /workspace/diff?session_id=N&mode=<cumulative\|turn>[&ref=<sha>]` | Live checkout diff or a single-commit diff |
 
 ## Read-only file browsing outside Coding Mode
@@ -59,10 +60,41 @@ Allowlisted raster images, SVG, and PDF open directly as rendered resources;
 their authenticated response is signature-inspected, uses an exact content
 type and `X-Content-Type-Options: nosniff`. Images use a sandbox CSP; PDFs use
 the browser's isolated native PDF viewer with scripts and subresources denied.
-HTML and all other text formats remain raw-only. SVG is loaded as an image
+Other text formats remain raw-only. `.html`/`.htm` also open as raw source
+(`preview_kind: "html"`) with an opt-in **Preview** (see "HTML previews"
+below). SVG is loaded as an image
 resource and PDF uses a native viewer frame, so repository content is never
 inserted as active application-origin markup. Chats with a restricted workspace
 read policy do not expose binary preview bytes.
+
+## HTML previews
+
+`POST /api/v1/app/chats/:id/coding_html_preview?path=&ref=&mode=` turns a
+checked-in HTML file into a snapshot served by the shared preview engine (see
+[preview panels](preview-panels.md#repository-html-previews)). The web pod asks
+the relay for `/workspace/html-preview`, which
+`ChatWorkspace#html_preview_bundle` answers from the checkout:
+
+- The **preview root** is the entry file's own directory. Only files beneath it
+  are bundled, entry first, then assets shallowest-first.
+- With `ref` (a commit SHA) the bundle is read from git objects at that commit
+  and the revision is the full SHA. Without it the live checkout is read
+  (tracked and untracked-but-not-ignored files) and the revision is
+  `live-<head>+<content digest>`, so any edit changes it.
+- Symlinks, submodules, dot-segments, `node_modules`/`.git`/`.syrus`,
+  credential-named files, ignored files (live) and anything the chat's
+  workspace read policy denies are left out, not followed.
+- Caps (`ChatWorkspace::PREVIEW_MAX_*`): 200 files, 2 MB per file, 8 MB total.
+  An oversized entry is a 413; oversized assets are skipped (`skipped`), and
+  hitting the count/byte cap sets `truncated`. `ChatHtmlPreview` re-checks every
+  limit and path on the web side.
+- Unreachable relay: the endpoint answers `relay_unavailable` like the other
+  coding endpoints and queues a relay refresh.
+
+The mode is the signed-in user's: an explicit `mode` override, else their
+`RepositoryPreviewPreference` for the chat's repository. A default of `ask`
+with no override answers `409 preview_mode_required` before the relay is
+touched. Nothing from the repository (`.syrus.yml`, file contents) feeds this.
 
 ## Configuration
 
