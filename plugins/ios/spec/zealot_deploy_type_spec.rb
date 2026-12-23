@@ -185,6 +185,14 @@ RSpec.describe Ios::ZealotDeployType do
         "PRODUCT_BUNDLE_IDENTIFIER", "!= com.example.designwall", "exit 1")
     end
 
+    it "resolves the bundle ID and project build number with the archive's suffix and build settings" do
+      plan = plan("build_number" => "project", "bundle_id_suffix" => ".dev", "expected_bundle_id" => "com.example.designwall.dev",
+        "build_settings" => { "FOO" => "bar" })
+      [ "verify bundle ID", "build number" ].each do |name|
+        expect(command(plan, name)).to include("-sdk iphoneos", "BUNDLE_ID_SUFFIX=.dev", "FOO=bar")
+      end
+    end
+
     it "does not verify the bundle ID unless asked" do
       expect(plan.commands.map(&:name)).not_to include("verify bundle ID")
     end
