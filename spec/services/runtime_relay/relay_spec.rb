@@ -169,12 +169,22 @@ RSpec.describe RuntimeRelay do
 
   describe RuntimeRelay::ByteChannel do
     it "keeps only the newest chunks and reports truncation to a slow reader" do
-      (RuntimeRelay::BYTES_RETAINED_CHUNKS + 5).times { |i| described_class.append("s", "c#{i}") }
-      expect(RuntimeRelayChunk.where(session_ref: "s").count).to eq(RuntimeRelay::BYTES_RETAINED_CHUNKS)
-      stale = described_class.read("s", cursor: 1)
+      (RuntimeRelay::BYTES_RETAINED_CHUNKS + 5).times { |i| described_class.append("w", "s", "c#{i}") }
+      expect(RuntimeRelayChunk.where(session_ref: "w/s").count).to eq(RuntimeRelay::BYTES_RETAINED_CHUNKS)
+      stale = described_class.read("w", "s", cursor: 1)
       expect(stale[:truncated]).to be(true)
       expect(stale[:chunks].first[:seq]).to eq(6)
-      expect(described_class.read("s", cursor: 0)[:truncated]).to be(false)
+      expect(described_class.read("w", "s", cursor: 0)[:truncated]).to be(false)
+    end
+  end
+
+  describe "worker isolation of identical opaque session refs" do
+    it "keeps byte chunks and media streams separate per worker" do
+      RuntimeRelay::ByteChannel.append("a", "s1", "from-a")
+      RuntimeRelay::ByteChannel.append("b", "s1", "from-b")
+      expect(RuntimeRelay::ByteChannel.read("a", "s1")[:chunks].map { |c| c[:data] }).to eq(%w[from-a])
+      expect(RuntimeRelay::ByteChannel.read("b", "s1")[:chunks].map { |c| c[:data] }).to eq(%w[from-b])
+      expect(RuntimeRelay::MediaBus.stream_name("a", "s1")).not_to eq(RuntimeRelay::MediaBus.stream_name("b", "s1"))
     end
   end
 
