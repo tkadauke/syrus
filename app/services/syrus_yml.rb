@@ -100,8 +100,8 @@ class SyrusYml
   # auto-detected fallback for a deploy command. `mode` is `"manual"`
   # (default, launched on demand via the Job's Deploy action) or
   # `"continuous"` (auto-triggered after a landing Workflow succeeds).
-  # `min_interval_minutes` only matters in continuous mode (throttles
-  # auto-triggered deploys); parsed here as a plain positive integer, not a
+  # `min_interval_minutes` throttles continuous-mode and repository-level
+  # deploy admission (not the Job-level manual Deploy action); parsed here as a plain positive integer, not a
   # duration string, matching `timeout_minutes`/`hitmap_ttl_days` elsewhere
   # in this file.
   DEFAULT_DEPLOY_TIMEOUT_MINUTES = 15
