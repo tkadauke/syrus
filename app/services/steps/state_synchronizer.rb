@@ -41,6 +41,7 @@ module Steps
       when "failed"
         return result(false, "Step cannot transition to failed", run: run) unless step.may_fail?
 
+        step.declare_failure_problem(Problem.from_run(run))
         step.fail!
       when "cancelled"
         return result(false, "Step cannot transition to cancelled", run: run) unless step.may_cancel?
