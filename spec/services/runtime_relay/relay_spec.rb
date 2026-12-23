@@ -178,6 +178,17 @@ RSpec.describe RuntimeRelay do
     end
   end
 
+  describe "byte chunk key capacity" do
+    it "declares a session_ref column wide enough for the maximum worker key plus session reference" do
+      limit = RuntimeRelayChunk.columns_hash["session_ref"].limit
+      expect(limit).to be >= (128 + 1 + 255)
+      worker_key = "w" * 128
+      ref = "s" * 255
+      RuntimeRelay::ByteChannel.append(worker_key, ref, "x")
+      expect(RuntimeRelay::ByteChannel.read(worker_key, ref)[:chunks].size).to eq(1)
+    end
+  end
+
   describe "worker isolation of identical opaque session refs" do
     it "keeps byte chunks and media streams separate per worker" do
       RuntimeRelay::ByteChannel.append("a", "s1", "from-a")
