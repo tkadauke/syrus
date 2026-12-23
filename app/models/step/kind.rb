@@ -52,6 +52,13 @@ class Step
     #   check failed is not chosen for this step kind. A plugin whose step
     #   shells out to its own tool declares it here so a worker missing the
     #   tool stops claiming the step instead of failing it.
+    #
+    # worker_checks_resolver: optional class name (String) responding to
+    #   `call(workflow:, step:)` and returning the subset of the declared
+    #   `worker_checks` names this particular step needs, so a step that will
+    #   skip without touching its tool is not held on that tool's check.
+    #   Fail closed: a resolver that raises or returns a non-array leaves every
+    #   declared check required.
     Entry = Data.define(:kind, :handler, :label, :style, :agentic,
                         :required_mcp_tools, :dynamic_required_mcp_tools,
                         :fail_policy, :reconcile_strategy,
@@ -60,7 +67,8 @@ class Step
                         :resource_profile_step_kinds, :resource_profile_grader_name_key,
                         :resource_profile_fallback_step_kinds, :resource_profile_default_overrides, :waits_for_terminal_step_kind,
                         :review_gate, :panel_capable, :reviewer_target_required, :runtime_inserted,
-                        :outcome_override_collector_kind, :placement_policy, :worker_checks) do
+                        :outcome_override_collector_kind, :placement_policy, :worker_checks,
+                        :worker_checks_resolver) do
       def initialize(kind:, handler:, label:, style:, agentic:,
                      required_mcp_tools: [],
                      dynamic_required_mcp_tools: nil,
@@ -82,7 +90,8 @@ class Step
                      runtime_inserted: false,
                      outcome_override_collector_kind: nil,
                      placement_policy: Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE,
-                     worker_checks: [])
+                     worker_checks: [],
+                     worker_checks_resolver: nil)
         repair_semantics ||= agentic ? :agentic : :operator_review
         worker_checks = Array(worker_checks).map { |check| check.to_h.transform_keys(&:to_s).freeze }.freeze
         resource_profile_step_kinds ||= [ kind ]
