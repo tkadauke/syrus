@@ -250,6 +250,9 @@ en:
       retry_storms:
         title: "Deterministic failures are not retried as transient"
         violation: "%{job} failed its %{step} step %{count} times in %{window_minutes} minutes with the same failure (%{classification})."
+      provider_outages:
+        title: "Agent providers do not stay unable to run"
+        violation: "%{provider} has failed %{count} agent step(s) on %{jobs} Job(s) since its last success (%{last_success})."
       failed_blockers:
         title: "Failed Jobs do not silently block other work"
         violation: "%{job} has been failed for %{hours}h and blocks %{count} Job(s): %{blocked}."

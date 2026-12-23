@@ -31,6 +31,7 @@ module Invariants
       Invariants::ApprovalBacking,
       Invariants::SlotHolders,
       Invariants::RetryStorms,
+      Invariants::ProviderOutages,
       Invariants::FailedBlockers,
       Invariants::AbandonedBlockers,
       Invariants::ZombieWorkflows,

@@ -220,6 +220,9 @@ la:
       retry_storms:
         title: "Errores certi non ut transitorii iterantur"
         violation: "%{job} gradum %{step} %{count} vicibus intra %{window_minutes} minuta eodem errore defecit (%{classification})."
+      provider_outages:
+        title: "Provisores agentium non diu currere nequeunt"
+        violation: "%{provider} in %{count} gradibus agentis %{jobs} operum defecit post ultimum successum (%{last_success})."
       failed_blockers:
         title: "Jobs defecti aliud opus clam non impediunt"
         violation: "%{job} iam %{hours} horas defecit et %{count} Job(s) impedit: %{blocked}."
