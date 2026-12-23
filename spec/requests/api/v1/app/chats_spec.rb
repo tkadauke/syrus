@@ -6327,6 +6327,22 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it "lets a user-level read-only chat share viewer mint a preview token while other chat mutations stay forbidden" do
+    owner = Factories.user
+    shared_chat = ChatSession.create!(user: owner, last_message_at: Time.current)
+    panel = PreviewPanel::Service.open!(chat_session: shared_chat, title: "Layout mockup", files: { "index.html" => "<p>hi</p>" })
+    shared_chat.chat_shares.create!(target: user, shared_by_user: owner)
+    sign_in_as(user)
+
+    post "/api/v1/app/chats/#{shared_chat.id}/preview_panels/#{panel.id}/token"
+
+    expect(response).to have_http_status(:ok)
+    expect(PreviewPanel::AccessToken.panel_id_for(parse_body["token"])).to eq(panel.id)
+
+    patch "/api/v1/app/chats/#{shared_chat.id}/preview_panels/#{panel.id}", params: { visibility: "public" }
+    expect(response).to have_http_status(:forbidden)
+  end
+
   it "mints an access token via a valid shared-chat token for a chat the user does not otherwise have access to" do
     other_user = Factories.user
     other_chat = ChatSession.create!(user: other_user, share_token: SecureRandom.uuid, last_message_at: Time.current)
