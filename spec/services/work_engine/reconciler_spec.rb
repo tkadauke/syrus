@@ -9521,7 +9521,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
         run: run,
         error_class: "GitRunner::GitError",
         error_message: "git ls-remote --heads https://github.com/owner/repo.git refs/heads/topic exited 128\n" \
-          "fatal: Failed to connect to github.com port 443: Could not connect to server"
+          "fatal: Failed to connect to github.com port 443: Could not connect to server",
+        problem_code: "git_transport_transient"
       )
 
       expect {
