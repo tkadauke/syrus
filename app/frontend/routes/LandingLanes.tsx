@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import type { ReactNode } from "react"
+import { useId, type ReactNode } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { fetchLandingLanes, landingLaneSections, type LandingLane, type LandingLanesPayload, type LandingLanesRepository } from "../api/landingLanes"
 import type { DashboardLandingQueueStatus } from "../api/dashboard"
@@ -281,9 +281,11 @@ export function LandingLanesStrip({ prefix = "", status = null, fallback = null 
 
 function LandingQueueStatusHelp({ status, prefix }: { status: DashboardLandingQueueStatus; prefix: string }) {
   const { t } = useT("dashboard")
+  const tooltipId = useId()
   return (
     <span className="group relative inline-flex">
       <button
+        aria-describedby={tooltipId}
         aria-label={t("landing_lanes.status_details")}
         className={classes("inline-flex h-4 w-4 items-center justify-center rounded-full border border-current", "text-[10px] font-semibold text-muted hover:text-default focus:text-default")}
         type="button"
@@ -292,6 +294,7 @@ function LandingQueueStatusHelp({ status, prefix }: { status: DashboardLandingQu
       </button>
       <Surface
         className={classes("invisible absolute left-0 top-full z-20 mt-1 w-72 max-w-[80vw] p-3", "text-xs font-normal text-default shadow-lg group-focus-within:visible group-hover:visible")}
+        id={tooltipId}
         role="tooltip"
       >
         <span className="block font-semibold">{status.title}</span>
