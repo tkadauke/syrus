@@ -756,12 +756,17 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
     end
 
     it "fails the Run with worker_died on re-entrancy (run already running)" do
+      # No replacement is queued (the retry budget is spent), so RunJob itself
+      # fails the Step and must carry the reason.
+      allow_any_instance_of(Runs::LifecyclePropagation).to receive(:scheduled_in_place_step_retry?).and_return(true)
       StepDispatcher.start_workflow(workflow)
       run = s_implement.runs.last
       run.update!(state: "running", started_at: 1.hour.ago)
       described_class.perform_now(run.id)
       expect(run.reload.state).to eq("failed")
       expect(run.agent_outcome).to eq("worker_died")
+      expect(s_implement.reload.failure_problem).to have_attributes(code: "worker_died", provenance: "structured")
+      expect(s_implement.failure_problem.evidence).to include(run_id: run.id)
     end
 
     it "reconciles a completed pr_open run on re-entrancy instead of failing it" do
@@ -806,6 +811,7 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
       described_class.perform_now(run.id)
 
       expect(run.reload.agent_outcome).to eq("execution_owner_mismatch")
+      expect(run.step.reload.failure_problem.evidence).to include(reason: "execution_owner_mismatch")
     end
 
     it "refuses to execute a Run whose explicit owner does not match the Job owner" do
