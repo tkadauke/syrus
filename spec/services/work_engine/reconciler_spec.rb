@@ -5830,7 +5830,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
     policy = WorkEngine::RepairExecutor::Policies::ReenqueueRun.new(plan: stale_plan, now: Time.current)
     allow(policy).to receive(:perform).and_raise(
-      ActiveRecord::StatementInvalid.new("Mysql2::Error::TimeoutError: Lock wait timeout exceeded; try restarting transaction")
+      ActiveRecord::LockWaitTimeout.new("Mysql2::Error::TimeoutError: Lock wait timeout exceeded; try restarting transaction")
     )
 
     execution = policy.execute
