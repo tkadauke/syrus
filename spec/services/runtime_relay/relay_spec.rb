@@ -119,13 +119,44 @@ RSpec.describe RuntimeRelay do
   end
 
   describe RuntimeRelay::WorkerSelector do
+    let(:repository) { Factories.repository(user: Factories.user) }
+
+    def create_session(worker_key, name, state: "running")
+      RuntimeSession.create!(repository: repository, workspace_ref: name, provider_key: "stub", display_name: name, state: state,
+        metadata: { RuntimeSession::RELAY_WORKER_METADATA_KEY => worker_key })
+    end
+
+    it "balances sequential assignments across workers from persisted ownership" do
+      caps = { "os" => [ "macos" ] }
+      connect_daemon("mac-a", capabilities: caps)
+      connect_daemon("mac-b", capabilities: caps)
+      picks = 4.times.map do |i|
+        worker = described_class.select({ "os" => "macos" }).worker_key
+        create_session(worker, "s#{i}")
+        worker
+      end
+      expect(picks).to eq(%w[mac-a mac-b mac-a mac-b])
+    end
+
+    it "honours the wildcard capability a worker may advertise" do
+      connect_daemon("mac-any", capabilities: { "os" => [ "macos" ], "runtime" => [ described_class::WILDCARD ] })
+      expect(described_class.select({ "os" => "macos", "runtime" => "ios_simulator" }).worker_key).to eq("mac-any")
+    end
+
+    it "requires every dimension to match" do
+      connect_daemon("mac-x", capabilities: { "os" => [ "macos" ] })
+      expect(described_class.select({ "os" => "macos", "runtime" => "ios_simulator" })).to be_nil
+    end
+
     it "selects connected workers satisfying the capability requirement" do
-      connect_daemon("mac-1", capabilities: { "os" => [ "macos" ], "runtime" => [ "ios_simulator" ] }, sessions: [ "a", "b" ])
+      connect_daemon("mac-1", capabilities: { "os" => [ "macos" ], "runtime" => [ "ios_simulator" ] })
       connect_daemon("mac-2", capabilities: { "os" => [ "macos" ], "runtime" => [ "ios_simulator" ] })
       connect_daemon("mac-no-sim", capabilities: { "os" => [ "macos" ] })
       connect_daemon("linux-1", capabilities: { "os" => [ "linux" ] })
       gone = connect_daemon("mac-gone", capabilities: { "os" => [ "macos" ], "runtime" => [ "ios_simulator" ] })
       gone.disconnected!
+      2.times { |i| create_session("mac-1", "load-#{i}") }
+      create_session("mac-2", "stopped", state: "stopped")
 
       requirement = { "os" => "macos", "runtime" => "ios_simulator" }
       expect(described_class.candidates(requirement).map(&:worker_key)).to eq(%w[mac-1 mac-2])
