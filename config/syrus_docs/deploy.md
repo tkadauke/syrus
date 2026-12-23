@@ -181,3 +181,15 @@ zone unless the operator names another one. Ordinary workflow workers do not
 receive this interactive time context. User-facing spending date filters,
 daily buckets, coworker daily memory, and journaling boundaries use the user's
 zone; persisted instants and database sessions remain UTC.
+
+## Helm: external plugins
+
+On the Helm chart, set `plugins.sync.enabled=true` and
+`plugins.sync.manifestPublicKey` (the base64 Ed25519 public key from
+`bin/rails plugin_manifest:keygen`; rendering fails without it) to turn on the
+pre-boot plugin sync (`SYRUS_PLUGIN_SYNC_ENABLED=1`) on every Rails container,
+including the `db-prepare` init container so plugin migrations run before
+`db:prepare`. `plugins.sync.strict=true` sets `SYRUS_PLUGIN_SYNC_STRICT=1`. List
+Secrets in `plugins.envFromSecrets` to expose their keys (for example a plugin's
+base URL and token) as environment variables on those same containers. Synced
+sets live under `$SYRUS_DATA_ROOT/plugin-sync`.
