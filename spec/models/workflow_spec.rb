@@ -284,6 +284,7 @@ RSpec.describe Workflow, :ci_only do
       expect(failed_run.reload).to be_failed
       expect(unused_retry.reload).to be_cancelled
       expect(publication.reload).to be_failed
+      expect(publication.failure_problem.evidence).to include(reason: "publication_failure_preserved_during_cleanup")
       expect(downstream.reload).to be_cancelled
       expect(workflow.reload).to be_failed
       expect(job.reload).to be_failed
