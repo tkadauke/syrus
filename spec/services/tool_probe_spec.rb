@@ -26,7 +26,7 @@ RSpec.describe ToolProbe do
       probed = []
       allow(ProcessRunner).to receive(:new) do |**opts|
         probed << opts
-        instance_double(ProcessRunner, run: double("result", success?: opts[:command].last == "bundle"))
+        instance_double(ProcessRunner, run: result_for(opts[:command].last == "bundle" ? ok : not_found))
       end
 
       missing = described_class.missing_for({ "exit_status" => 127, "command" => "bundle install && xcodegen generate" }, **target)
@@ -34,6 +34,21 @@ RSpec.describe ToolProbe do
       expect(missing).to eq("xcodegen")
       expect(probed.map { |o| o[:command].last }).to eq(%w[bundle xcodegen])
       expect(probed).to all(include(env: { "A" => "1" }, run: run, workflow: workflow, kind: "prepare"))
+    end
+
+    def result_for(attrs)
+      double("result", { success?: false, timed_out?: false, silent_timed_out?: false, stopped: false, operator_killed: false, exit_status: 0 }.merge(attrs))
+    end
+
+    let(:ok) { { success?: true } }
+    let(:not_found) { { exit_status: described_class::NOT_FOUND_EXIT } }
+
+    it "does not call a program missing when the probe timed out or failed some other way" do
+      [ { timed_out?: true, exit_status: nil }, { stopped: true, exit_status: nil }, { exit_status: 1 }, { exit_status: 255 } ].each do |attrs|
+        allow(ProcessRunner).to receive(:new).and_return(instance_double(ProcessRunner, run: result_for(attrs)))
+
+        expect(described_class.missing_for({ "exit_status" => 127, "command" => "xcodegen generate" }, **target)).to be_nil
+      end
     end
 
     it "does not probe a failure that is not the shell's command-not-found status" do
