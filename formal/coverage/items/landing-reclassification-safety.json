@@ -1,0 +1,17 @@
+{
+  "id": "landing-reclassification-safety",
+  "area": "failure-classification",
+  "title": "A repair-owned failure reclassification re-drives landing without clobbering a concurrent landing or releasing a pause it did not cause",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "FailureReclassification#reevaluate_landing!, LandingFailureHandler",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "done_by": "LandingReclassification.lean",
+  "notes": "reclassify_landing_untouched, reclassify_no_new_pause, reclassify_release_sound and reclassify_idempotent prove the guarded rewrite of the stored landing code and the owner's landing pause as one locked section (owner then Job). step_pause_attributable and run_pause_origin prove, over every interleaving with landing restarts and failures, that a pause appears only from a failing pausing landing and clears only through a reclassification that replaced a pausing code. Conformance is pending: the Ruby spec covers each guard on one connection; no two-connection interleaving spec or oracle fixture exists yet."
+}
