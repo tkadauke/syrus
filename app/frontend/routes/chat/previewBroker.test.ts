@@ -325,6 +325,10 @@ describe("supportsBrokeredNavigation", () => {
     const { supportsBrokeredNavigation } = await import("./usePreviewBroker")
     expect(supportsBrokeredNavigation({})).toBe(false)
     expect(supportsBrokeredNavigation({ navigation: null })).toBe(false)
-    expect(supportsBrokeredNavigation({ navigation: {} })).toBe(true)
+    expect(supportsBrokeredNavigation({ navigation: {} })).toBe(false)
+    expect(supportsBrokeredNavigation({ navigation: { addEventListener: () => {} } })).toBe(false)
+    expect(
+      supportsBrokeredNavigation({ navigation: { addEventListener: () => {}, removeEventListener: () => {} } }),
+    ).toBe(true)
   })
 })
