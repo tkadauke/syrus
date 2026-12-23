@@ -22,21 +22,45 @@ fallback rather than mounting anything.
 Support is probed once per process rather than attempted per materialization,
 because the old check -- Linux, plus `overlay` in `/proc/filesystems` -- could
 not see the missing capability and so logged a failed mount every time
-(2,232 of them in one production day). The probe also reports whether a mount
-**inside a user namespace** would succeed, which is what a stock worker can
-do on kernels 5.11 and newer (`unshare --user --map-root-user --mount
---propagation unchanged`; the default `private` remount of `/` is itself
-privileged). Nothing uses that strategy yet: such a mount exists only inside
-the namespace, so the graded command would have to execute there too, which is
-a change to how commands are run rather than how workspaces are materialized.
-The fallback log says when a host is ready for it.
+(2,232 of them in one production day). The probe runs in a temporary directory
+under the data root's `workflow-scratch` directory -- the filesystem real
+checkouts live on, not `/tmp`, because an overlay whose upper/work directories
+sit on overlayfs fails with EINVAL -- and removes it afterwards.
+
+Two strategies are used. **Direct**: a real mount, needing an effective
+`CAP_SYS_ADMIN` (a non-root worker process never has one, even when the
+container's bounding set does). **User namespace**: kernels 5.11 and newer let
+an unprivileged process mount overlayfs inside a user and mount namespace. No
+mount exists on the host; the checkout's host path is an empty directory plus a
+marker beside the step's upper/work directories. `ProcessRunner` sees the
+marker and wraps every command whose working directory is in that checkout in
+`unshare --user --map-root-user --mount --propagation unchanged sh -c '<mount
+overlay; cd; exec command>'`, so the graded command (and any git command in the
+checkout) runs as the mapped user inside the namespace, with the namespace
+disappearing when it exits. Because the tree is only visible there, host-side
+file inspection (for example the grader's tracked-file check) is skipped for
+such checkouts, and files a host-side step writes into the checkout path --
+the grade log -- land in the empty mount directory.
+
+Each step records the strategy it actually used in `immutable_source_workspace`
+(`strategy` and `overlay_mode` of `direct` or `user_namespace`, or a
+`hardlink`/`copy` strategy with `fallback_reason`), and worker health reports the
+probed capability. When a grader step finishes, its upper and work directories
+(everything the grader wrote) and the marker are removed; the mount directory
+and grade logs stay until workflow cleanup. Grader collection, retries and
+rematerialization read recorded results or rebuild the workspace, not the old
+upper layer.
+
+If the container's AppArmor profile blocks `mount` even inside the namespace
+(the overlay diagnostics show EACCES rather than EINVAL), set the opt-in
+`workers.appArmorProfile` chart value; see the Helm chart guide.
 
 ### Host requirements and diagnosing a fallback
 
 Overlay mounts only work when the worker host satisfies all of:
 
 - **Linux** with `overlay` listed in `/proc/filesystems`.
-- **Privileges**: either an effective `CAP_SYS_ADMIN` (direct mount), or kernel 5.11+ with unprivileged user namespaces enabled (`/proc/sys/user/max_user_namespaces` above 0, `kernel.unprivileged_userns_clone` not 0, and no AppArmor/seccomp profile blocking `unshare`). Only the direct mount is used today.
+- **Privileges**: either an effective `CAP_SYS_ADMIN` (direct mount), or kernel 5.11+ with unprivileged user namespaces enabled (`/proc/sys/user/max_user_namespaces` above 0, `kernel.unprivileged_userns_clone` not 0, and no AppArmor/seccomp profile blocking `unshare`). Both are used; the user-namespace strategy needs `unshare` and `mount` on the worker.
 - **Filesystem**: the workspace root must be a filesystem that can host overlay upper/work directories (not itself an overlayfs that refuses nesting).
 - `mount` and `unshare` binaries on `PATH`.
 

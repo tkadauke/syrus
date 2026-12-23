@@ -123,6 +123,21 @@ class ImmutableSourceCheckout
     false
   end
 
+  # True when this step's checkout is an overlay that exists only inside a
+  # user namespace: the host path is an empty directory, so code that inspects
+  # the tree directly (rather than through a command) must not conclude
+  # anything from it.
+  def namespace_overlay?
+    ImmutableSourceCheckoutOverlay::NamespaceMount.for(path).present?
+  end
+
+  # Frees the per-step overlay state (upperdir, workdir, namespace marker)
+  # once the step no longer needs the tree. The host-side mount directory and
+  # the grade logs written into it are kept. Safe to call repeatedly.
+  def release_step_state!
+    ImmutableSourceCheckoutOverlay.release_namespace_state!(path, log: ->(message) { log(message) })
+  end
+
   def branch_name
     source_snapshot.source_ref.to_s.delete_prefix("refs/heads/").presence || "HEAD"
   end
@@ -1162,7 +1177,8 @@ class ImmutableSourceCheckout
 
   def record_workspace_materialization!(result, started_at:)
     details = if result.is_a?(ImmutableSourceCheckoutOverlay::Result)
-      result.to_h.stringify_keys.merge("strategy" => result.strategy).tap do |payload|
+      result.to_h.stringify_keys.except("mode").merge("strategy" => result.strategy).tap do |payload|
+        payload["overlay_mode"] = result.mode.to_s if result.mounted?
         payload["fallback_reason"] = result.reason if result.reason.present?
       end
     else
@@ -1194,6 +1210,7 @@ class ImmutableSourceCheckout
 
     payload = details.compact.slice(
       "strategy",
+      "overlay_mode",
       "fallback_reason",
       "lower_path",
       "upper_path",
