@@ -49,15 +49,19 @@ module RuntimeRelay
         @session = session
         @deadline_at = deadline_at
         @cancelled = false
+        @emit_lock = Mutex.new
       end
 
-      def cancel! = @cancelled = true
+      def cancel! = @emit_lock.synchronize { @cancelled = true }
       def cancelled? = @cancelled
 
       def remaining = [ @deadline_at - Process.clock_gettime(Process::CLOCK_MONOTONIC), 0 ].max
 
-      def emit_media(**fields) = @daemon.emit_media(session: session, **fields)
-      def emit_bytes(data, **fields) = @daemon.emit_bytes(session: session, data: data, **fields)
+      # Emission is atomic with cancellation: once a context is cancelled
+      # (deadline, caller cancel, or disconnect) nothing it emits is queued,
+      # so an abandoned handler cannot publish onto a later connection.
+      def emit_media(**fields) = @emit_lock.synchronize { @daemon.emit_media(session: session, **fields) unless @cancelled }
+      def emit_bytes(data, **fields) = @emit_lock.synchronize { @daemon.emit_bytes(session: session, data: data, **fields) unless @cancelled }
     end
 
     MEDIA_OUTBOX_CAPACITY = 32
@@ -331,6 +335,9 @@ module RuntimeRelay
       deadline = now + HANDLER_GRACE
       workers.each { |worker| worker.join([ deadline - now, 0 ].max) }
       @inflight_lock.synchronize { @workers.reject! { |w| !w.alive? } }
+      # Every context is cancelled by now, so nothing new can be queued;
+      # discard output that belonged to the dead connection.
+      [ @bytes_outbox, @media_outbox ].each { |queue| nil while queue.pop(timeout: 0) }
     end
   end
 end
