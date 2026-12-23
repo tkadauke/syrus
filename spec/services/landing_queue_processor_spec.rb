@@ -151,7 +151,7 @@ RSpec.describe LandingQueueProcessor, :ci_only do
     blocked = queue_job(issue_number: 1, approved_at: 2.minutes.ago)
     ready = queue_job(issue_number: 2, approved_at: 1.minute.ago)
     retry_at = 10.minutes.from_now
-    blocked.update!(landing_failure_reason: "landing start blocked: workflow admission budget")
+    blocked.update!(landing_failure_reason: "landing start blocked: workflow admission budget", landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED)
     Workflow.create!(
       job: blocked,
       trigger_kind: "auto_merge",
