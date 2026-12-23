@@ -327,8 +327,6 @@ describe("supportsBrokeredNavigation", () => {
     expect(supportsBrokeredNavigation({ navigation: null })).toBe(false)
     expect(supportsBrokeredNavigation({ navigation: {} })).toBe(false)
     expect(supportsBrokeredNavigation({ navigation: { addEventListener: () => {} } })).toBe(false)
-    expect(
-      supportsBrokeredNavigation({ navigation: { addEventListener: () => {}, removeEventListener: () => {} } }),
-    ).toBe(true)
+    expect(supportsBrokeredNavigation({ navigation: { addEventListener: () => {}, removeEventListener: () => {} } })).toBe(true)
   })
 })
