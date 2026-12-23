@@ -8,7 +8,7 @@ description: >-
 type: application
 # The chart's own version. Bump it when the templates or chart-owned defaults
 # change; the application revision is image.tag, not this.
-version: 0.2.1
+version: 0.3.0
 # The deployed revision is image.tag (a commit SHA). appVersion stays a
 # placeholder so a tag bump never requires a chart version bump.
 appVersion: "main"
