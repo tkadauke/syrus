@@ -1,7 +1,6 @@
 require "ipaddr"
 require "monitor"
 require "socket"
-require "timeout"
 require "uri"
 
 module RuntimeRelay
@@ -108,6 +107,7 @@ module RuntimeRelay
       @stop = false
       @write_lock = Mutex.new
       @inflight = {}
+      @workers = []
       @inflight_lock = Mutex.new
       @media_outbox = BoundedQueue.new(MEDIA_OUTBOX_CAPACITY)
       @bytes_outbox = BoundedQueue.new(BYTES_OUTBOX_CAPACITY)
@@ -245,16 +245,42 @@ module RuntimeRelay
       handler = @registry.fetch(frame["handler"])
       return respond_error(id, "unknown_handler", "no handler registered for #{frame['handler']}") unless handler
 
-      result = Timeout.timeout(context.remaining) { handler.call(frame["method"], frame.fetch("params", {}), context) }
-      respond_ok(id, result) unless context.cancelled?
-    rescue Timeout::Error
-      respond_error(id, "deadline_exceeded", "handler exceeded its deadline", retryable: true)
+      outcome = call_with_deadline(handler, frame, context)
+      return if outcome == :deadline && respond_deadline(id, context)
+
+      respond_ok(id, outcome) unless context.cancelled?
     rescue RuntimeRelay::RemoteError => e
       respond_error(id, e.code, e.message, retryable: e.retryable)
     rescue StandardError => e
       respond_error(id, "handler_error", "#{e.class}: #{e.message}".truncate(1000))
     ensure
       @inflight_lock.synchronize { @inflight.delete(id) }
+    end
+
+    # Deadlines are cooperative: the handler runs on its own thread and is
+    # never interrupted mid-call (no Timeout.timeout injecting an exception
+    # into plugin code holding a DB connection or mutex). When the deadline
+    # passes the context is cancelled so the handler can stop, the caller gets
+    # deadline_exceeded, and the handler's late result is discarded.
+    def call_with_deadline(handler, frame, context)
+      worker = Thread.new do
+        Thread.current.report_on_exception = false
+        handler.call(frame["method"], frame.fetch("params", {}), context)
+      end
+      @inflight_lock.synchronize { @workers << worker }
+      begin
+        return worker.value if worker.join(context.remaining)
+
+        context.cancel!
+        :deadline
+      ensure
+        @inflight_lock.synchronize { @workers.delete(worker) } unless worker.alive?
+      end
+    end
+
+    def respond_deadline(id, _context)
+      respond_error(id, "deadline_exceeded", "handler exceeded its deadline", retryable: true)
+      true
     end
 
     def respond_ok(id, result)
@@ -280,8 +306,19 @@ module RuntimeRelay
       @write_lock.synchronize { @transport&.send_text(json) }
     end
 
+    HANDLER_GRACE = 2.0
+
+    # Cancels in-flight work and waits (bounded) for handler threads so none
+    # survives into the next connection. A handler that ignores cancellation
+    # past the grace period is abandoned to finish on its own; its response
+    # writes go to the then-current transport only if it still matches.
     def cancel_inflight
-      @inflight_lock.synchronize { @inflight.each_value(&:cancel!) }
+      workers = @inflight_lock.synchronize do
+        @inflight.each_value(&:cancel!)
+        @workers.dup
+      end
+      deadline = now + HANDLER_GRACE
+      workers.each { |worker| worker.join([ deadline - now, 0 ].max) }
     end
   end
 end

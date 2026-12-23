@@ -85,13 +85,19 @@ RSpec.describe RuntimeRelay::Daemon do
   end
 
   it "enforces the deadline on the daemon and on the caller" do
-    handlers["ios"] = ->(_m, _p, _c) { sleep 5 }
+    cancelled_seen = Queue.new
+    handlers["ios"] = lambda do |_m, _p, context|
+      sleep 0.02 until context.cancelled?
+      cancelled_seen << true
+    end
     with_daemon(build) do
       wait_until { transports.first&.link&.ready? }
       pumper = RuntimeRelayFake::Pumper.new(transports.first.link)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       expect { RuntimeRelay.for_worker(key).call("ios", "slow", {}, deadline: 0.4) }.to raise_error(RuntimeRelay::DeadlineExceeded)
       expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 2
+      # Cooperative deadline: the handler is told to stop, never interrupted.
+      expect(cancelled_seen.pop(timeout: 2)).to be(true)
     ensure
       pumper&.stop
     end

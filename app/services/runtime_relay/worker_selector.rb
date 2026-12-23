@@ -20,8 +20,16 @@ module RuntimeRelay
       list = candidates(requirement)
       return nil if list.empty?
 
+      loads = session_loads
       list.find { |daemon| daemon.worker_key == prefer.to_s } ||
-        list.min_by { |daemon| [ Array(daemon.sessions).size, daemon.worker_key ] }
+        list.min_by { |daemon| [ loads.fetch(daemon.worker_key, 0), daemon.worker_key ] }
+    end
+
+    # Sessions per worker, derived from persisted RuntimeSession ownership so
+    # it is current the moment a session is assigned (the daemon's own session
+    # list is only reported at handshake).
+    def session_loads
+      RuntimeSession.active.select(:id, :metadata).filter_map(&:relay_worker_key).tally
     end
 
     def satisfies?(worker_capabilities, required)

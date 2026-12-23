@@ -231,6 +231,10 @@ module Mcp::Tools
             "start the relay daemon on a matching worker (rake runtime_relay:daemon)"
         end
 
+        # The startup Operation keeps its own bookkeeping in metadata; merge into
+        # the fresh row so a stale in-memory copy cannot overwrite it (which
+        # would read as the operation being superseded).
+        runtime_session.reload
         runtime_session.update!(metadata: runtime_session.metadata.merge(RuntimeSession::RELAY_WORKER_METADATA_KEY => daemon.worker_key))
         config.merge(relay_worker_key: daemon.worker_key)
       end
