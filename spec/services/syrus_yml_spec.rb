@@ -1879,6 +1879,17 @@ RSpec.describe SyrusYml do
       end
     end
 
+    it "parses deploy.trigger, defaulting to syrus_landing" do
+      expect(parse("deploy:\n  run: bin/deploy\n").deploy.triggers).to eq(%w[syrus_landing])
+      expect(parse("deploy:\n  run: bin/deploy\n  trigger: push\n").deploy.triggers).to eq(%w[push])
+      expect(parse("deploy:\n  run: bin/deploy\n  trigger: [syrus_landing, push]\n").deploy.triggers).to eq(%w[syrus_landing push])
+    end
+
+    it "rejects an unknown deploy.trigger" do
+      expect { parse("deploy:\n  run: bin/deploy\n  trigger: [nightly]\n") }
+        .to raise_error(SyrusYml::ParseError, /deploy.trigger/)
+    end
+
     it "rejects a non-mapping deploy value" do
       expect {
         parse("deploy: true\n")
