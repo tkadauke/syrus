@@ -998,7 +998,8 @@ RSpec.describe ChatWorkspace, :ci_only do
 
       expect(bundle.files.keys).to eq(%w[index.html])
       sha = commit_all
-      expect(bundle(ref: sha).files.keys).to include("index.html", "ignored.js")
+      expect(bundle(ref: sha).files.keys).to include("index.html")
+      expect(bundle(ref: sha).files.keys).not_to include("ignored.js")
       expect(bundle(ref: sha).files.keys).not_to include("link.txt", ".env", "id_rsa", "deploy.pem")
       expect(bundle(ref: sha).files.keys.grep(/linkdir|node_modules|hidden/)).to be_empty
     ensure
