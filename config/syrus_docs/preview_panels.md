@@ -57,7 +57,9 @@ and a page that navigates its own frame to an external site (`location.href`,
 `assign`, `replace`, or a meta refresh) is turned into the same approval-gated
 open-link request instead of loading directly; the embedding Syrus page's
 `frame-src` allowlist additionally refuses any frame load outside the preview
-origins. Revoke an always-grant with
+base domain. Because that allowlist is a wildcard, interactive mode is only
+offered in browsers that expose the Navigation API (so every self-navigation is
+brokered); other browsers keep the preview static. Revoke an always-grant with
 `DELETE /api/v1/app/preview_capabilities/grants/<id>`.
 
 Every panel session, private or public, gets a disposable origin per signed

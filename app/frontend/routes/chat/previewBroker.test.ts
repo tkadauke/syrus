@@ -319,3 +319,12 @@ describe("blocked external assets", () => {
     expect(state().notices).toEqual([])
   })
 })
+
+describe("supportsBrokeredNavigation", () => {
+  it("requires the Navigation API so interactive previews fail closed without it", async () => {
+    const { supportsBrokeredNavigation } = await import("./usePreviewBroker")
+    expect(supportsBrokeredNavigation({})).toBe(false)
+    expect(supportsBrokeredNavigation({ navigation: null })).toBe(false)
+    expect(supportsBrokeredNavigation({ navigation: {} })).toBe(true)
+  })
+})
