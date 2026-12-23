@@ -25,7 +25,10 @@ module RuntimeSessionPresenter
       workspace_ref: session.workspace_ref,
       capabilities: session.capabilities,
       metadata: session.metadata.except(*INTERNAL_METADATA_KEYS),
-      stream_url: session.stream_url,
+      # A live media source (relay media channel) wins; the column is the
+      # provider-set fallback and is cleared by simply not matching once the
+      # source ends.
+      stream_url: RuntimeSessions::LiveStream.url_for(session) || session.stream_url,
       latest_frame_url: session.latest_frame_url,
       latest_frame_at: session.latest_frame_at&.iso8601,
       last_error: session.last_error,

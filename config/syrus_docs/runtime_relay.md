@@ -63,3 +63,12 @@ The hub accepts media frames and byte chunks only for sessions the server bound
 to the sending worker: a `RuntimeSession` whose recorded relay worker matches
 (use the RuntimeSession id as the session reference), or a session the server
 addressed to that worker in an RPC. Frames for any other session are dropped.
+
+## Live video stream
+
+A session whose provider declares `capabilities.stream = "mjpeg"`, runs on a
+relay worker and emits JPEG media frames gets a `stream_url` in its payload
+(`GET /api/v1/app/chats/:chat_id/runtime_sessions/:id/stream`). The Runtime
+panel shows it live and falls back to the latest captured frame when the stream
+is unavailable. The stream ends when the session stops or fails, and is limited
+to 4 viewers per session and 32 per web process (HTTP 429 beyond that).

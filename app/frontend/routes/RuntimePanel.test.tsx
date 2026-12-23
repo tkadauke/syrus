@@ -238,6 +238,25 @@ describe("RuntimePanel session detail", () => {
     expect(await screen.findByText("Live frame")).toBeInTheDocument()
   })
 
+  it("renders an mjpeg live stream as an image with no extra frontend wiring", async () => {
+    mockFetch((url) => {
+      if (url.includes("/logs")) return jsonResponse({ entries: [], cursor: 0 })
+      return jsonResponse({
+        runtime_sessions: [
+          sessionFixture({
+            capabilities: { stream: "mjpeg" },
+            stream_url: "/api/v1/app/chats/8/runtime_sessions/101/stream"
+          })
+        ]
+      })
+    })
+
+    renderPanel()
+
+    const image = await screen.findByAltText("Latest screenshot")
+    expect(image).toHaveAttribute("src", "/api/v1/app/chats/8/runtime_sessions/101/stream")
+  })
+
   it("falls back to the latest captured frame when a visual stream fails", async () => {
     mockFetch((url) => {
       if (url.includes("/logs")) return jsonResponse({ entries: [], cursor: 0 })
