@@ -1,5 +1,6 @@
 require "rails_helper"
 require_relative "../../support/monitor_definitions"
+require_relative "../../support/monitor_runs"
 
 RSpec.describe Monitors::RuleService, :monitors do
   let(:target) { create_target }
@@ -384,6 +385,66 @@ RSpec.describe Monitors::RuleService, :monitors do
       result = rules.create_monitor(name: "uses-module", target: target, definition: definition(modules: [ { "name" => "helpers" } ]))
 
       expect(result.value.version.definition["modules"]).to eq([ { "name" => "helpers", "version" => 1 } ])
+    end
+  end
+
+  describe "cancelling runs" do
+    let(:monitor) { create_monitor_with_version }
+
+    it "cancels a queued run at once" do
+      run = create_run(monitor)
+
+      outcome = rules.cancel_run(run, reason: "monitor_disabled")
+
+      expect(outcome).to be_ok
+      expect(run.reload).to be_cancelled
+      expect(run.cancellation_reason).to eq("monitor_disabled")
+      expect(run.in_flight_monitor_id).to be_nil
+    end
+
+    it "asks a running run to stop and leaves its ending to the runner" do
+      run = create_run(monitor, state: "running")
+
+      expect(rules.cancel_run(run)).to be_ok
+
+      expect(run.reload).to be_running
+      expect(run.cancel_requested_at).to be_present
+      expect(run.cancellation_reason).to eq("operator_request")
+    end
+
+    it "keeps the first request when asked twice" do
+      run = create_run(monitor, state: "running")
+      rules.cancel_run(run)
+      first = run.reload.cancel_requested_at
+
+      rules.cancel_run(run)
+
+      expect(run.reload.cancel_requested_at).to eq(first)
+    end
+
+    it "refuses a run that has ended" do
+      %w[passed failed cancelled interrupted].each do |state|
+        outcome = rules.cancel_run(create_run(create_monitor_with_version(name: "m-#{state}"), state: state))
+
+        expect(outcome.codes).to eq([ :run_not_cancellable ])
+        expect(outcome.refusals.first.fields).to eq(state: state)
+      end
+    end
+
+    it "refuses a reason that is not a known one" do
+      run = create_run(monitor)
+
+      expect(rules.cancel_run(run, reason: "because").codes).to eq([ :record_invalid ])
+      expect(run.reload).to be_queued
+    end
+
+    it "cancels every in-flight run of a monitor" do
+      run = create_run(monitor)
+      other = create_run(create_monitor_with_version(name: "other"))
+
+      expect(rules.cancel_runs_of(monitor, reason: "monitor_changed")).to eq([ run ])
+      expect(run.reload).to be_cancelled
+      expect(other.reload).to be_queued
     end
   end
 end

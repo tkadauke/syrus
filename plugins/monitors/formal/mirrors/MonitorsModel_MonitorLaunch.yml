@@ -1,0 +1,28 @@
+---
+models:
+- model: MonitorsModel/MonitorLaunch.lean
+  conformance:
+    mode: fixture
+    oracle: monitor_run_launch
+    spec: spec/formal/monitor_run_conformance_spec.rb
+    domain: 'A due scheduled run against a monitor with nothing, a queued run or a
+      running run in flight, with and without an ended run, through RunLauncher#call.
+      A deploy run takes the same path (RunLauncher::COUNTED_TRIGGERS). A manual,
+      dry-run or confirmation-repeat launch that collides with a run in flight is
+      refused with run_in_flight and counts no skip rather than being skipped; that
+      policy is covered by run_launcher_spec.rb. The model leaves out the unique-index
+      race: the database settles it, RunLauncher#create_run turns RecordNotUnique
+      into the same skip, and run_launcher_spec.rb covers it.'
+  mirrors:
+  - path: app/services/monitors/run_launcher.rb
+    owner: RunLauncher
+    method: call
+    sha: 9d9f62d59e056c5f
+  - path: app/services/monitors/run_launcher.rb
+    owner: RunLauncher
+    method: create_run
+    sha: 9e4721182c4403af
+  - path: app/services/monitors/run_launcher.rb
+    owner: RunLauncher
+    method: collision
+    sha: 578372b04ee6189b

@@ -19,6 +19,12 @@ module Monitors
       inverse_of: :monitor,
       dependent: :restrict_with_error
 
+    has_many :runs,
+      class_name: "Monitors::Run",
+      foreign_key: :monitor_id,
+      inverse_of: :monitor,
+      dependent: :restrict_with_error
+
     attribute :notification_channels, :json, default: -> { [] }
 
     validates :name, presence: true, length: { maximum: NAME_MAX_LENGTH }, uniqueness: true

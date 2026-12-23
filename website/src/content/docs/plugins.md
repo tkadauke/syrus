@@ -926,7 +926,7 @@ The experimental Monitors plugin checks deployed apps with deterministic
 steps and typed assertions, and starts an agent only when a confirmed failure
 needs investigating. It is disabled by default and depends on Credential Store.
 
-This first part provides the records and the rule service. A **target** names a
+This part provides the records, the rule service and the runner. A **target** names a
 base URL, the hosts steps may reach, credential references that point at
 Credential Store credentials by name, and an optional revision source. A
 **monitor** has a schedule of 1 to 60 minutes, an optional run after each
@@ -944,3 +944,14 @@ widens a deadline or a latency budget, relaxes a comparison, or disables a step
 without an expiry) is saved as a pending version and only becomes current when
 an operator approves it. A disable with an expiry turns itself back on once it
 has passed. Refusals carry a typed reason code and a translated message.
+
+Each execution of a monitor is a **run**: `queued`, then `running`, then
+exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
+counts as a failure; a run interrupted by a lost worker or runner never does.
+A monitor has at most one run in flight, so a scheduled run that is due
+meanwhile is skipped and counted on the monitor. Every run keeps a typed
+result per step (passed, assertion failed, timeout, unreachable, auth failed,
+script error, setup failed or skipped) with redacted evidence such as bodies
+and logs, and never creates a Job, Workflow, Step or Run. A pool of Node
+processes on workers executes runs, up to the **runner pool size** setting per
+worker, and a run only goes to a worker that has what it needs.

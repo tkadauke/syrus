@@ -1,0 +1,8 @@
+{"model": "monitor_run_launch", "mode": "fixture", "cases": [
+  {"input":{"ended_run":false,"in_flight":"none"},"output":{"in_flight_after":1,"queued":true,"skipped_added":0}},
+  {"input":{"ended_run":true,"in_flight":"none"},"output":{"in_flight_after":1,"queued":true,"skipped_added":0}},
+  {"input":{"ended_run":false,"in_flight":"queued"},"output":{"in_flight_after":1,"queued":false,"skipped_added":1}},
+  {"input":{"ended_run":true,"in_flight":"queued"},"output":{"in_flight_after":1,"queued":false,"skipped_added":1}},
+  {"input":{"ended_run":false,"in_flight":"running"},"output":{"in_flight_after":1,"queued":false,"skipped_added":1}},
+  {"input":{"ended_run":true,"in_flight":"running"},"output":{"in_flight_after":1,"queued":false,"skipped_added":1}}
+]}
