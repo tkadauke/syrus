@@ -44,6 +44,12 @@ la:
   coworkers:
     environment_unavailable: "Environmentum collegae non praesto aut incompatibile est. Administratorem roga ut imaginem et congruentiam runtime inspiciat."
   server:
+    runtime_relay:
+      liveness:
+        never_connected: "Nullus daemon relay runtime umquam cum operario %{worker} coniunctus est"
+        revoked: "Testimonium relay runtime operarii %{worker} revocatum est"
+        dead: "Daemon relay runtime operarii %{worker} ab %{since} disiunctus est"
+        disconnected: "Daemon relay runtime operarii %{worker} disiunctus est (ultimo visus: %{since}); sponte se iterum coniungit"
     detach_job:
       confirmation: "%{job} a Job superiore deducto separare et PR #%{pr_number} super %{destination_base} denuo ordinare?"
     permissions:

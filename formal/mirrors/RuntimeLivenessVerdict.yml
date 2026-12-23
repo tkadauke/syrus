@@ -20,7 +20,7 @@ models:
   - path: app/services/runtime_sessions/liveness_reconciler.rb
     owner: LivenessReconciler
     method: reconcile!
-    sha: 979557ee354a18fd
+    sha: 6acf2db308852f49
   - path: app/services/runtime_sessions/liveness_reconciler.rb
     owner: LivenessReconciler
     method: operation_id
