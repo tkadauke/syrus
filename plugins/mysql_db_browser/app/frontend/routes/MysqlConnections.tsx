@@ -861,13 +861,28 @@ function ConnectionFieldsGrid({
 
 function ActionIcon({ children }: { children: ReactNode }) {
   return (
-    <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+    <svg
+      aria-hidden="true"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+      viewBox="0 0 24 24"
+    >
       {children}
     </svg>
   )
 }
 
-function TestResult({ align, test }: { align: "start" | "end"; test: { isSuccess: boolean; isError: boolean; data?: MysqlConnectionTestResult; error: unknown } }) {
+function TestResult({
+  align,
+  test
+}: {
+  align: "start" | "end"
+  test: { isSuccess: boolean; isError: boolean; data?: MysqlConnectionTestResult; error: unknown }
+}) {
   const { t } = useT("mysql_db_browser")
   const alignment = align === "end" ? "text-right" : ""
   return (
