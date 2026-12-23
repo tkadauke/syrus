@@ -117,7 +117,7 @@ so repeated downloads do not rebuild the same zip in memory.
 The chat's **Files** workspace can preview `.html`/`.htm` files from an attached
 repository with the same engine. Files always open as raw source first;
 **Preview** is an explicit choice. The preview shows the selected commit (or the
-live checkout), serves relative assets only from the HTML file's own directory
+live checkout), serves relative assets only from the HTML file's own directory (for a repository-root page, only the files the page itself references)
 (no symlinks, hidden, ignored, dependency or credential-looking files; at most
 200 files and 8 MB), and shows an always-visible **Static** or **Interactive**
 badge outside the frame. Static never asks for permissions. Interactive uses the
