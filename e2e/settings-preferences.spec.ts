@@ -36,8 +36,8 @@ test("edits settings, provider defaults, locale, and theme preferences", async (
     await page.goto("/credentials")
     await expect(page.getByRole("main", { name: "Credentials" })).toBeVisible()
     await expect(page.getByTestId("credential-card-github").getByRole("heading", { name: "GitHub" })).toBeVisible()
-    await expect(page.getByTestId("credential-card-codex").getByRole("heading", { name: "Codex" })).toBeVisible()
-    await expect(page.getByTestId("credential-card-codex")).toContainText("Connected")
+    // After setup, agent-provider subscriptions are managed in one list.
+    await expect(page.getByTestId("provider-accounts-panel").getByRole("button", { name: "Add subscription" })).toBeVisible()
 
     await page.goto("/settings/agent")
     await expect(page.getByRole("main", { name: "Agent Settings" })).toBeVisible()
