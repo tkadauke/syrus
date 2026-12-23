@@ -17,7 +17,7 @@ class StorageConnectivity
   ].freeze
 
   TRANSIENT_ERROR_NAME_PATTERN = /\A(?:Seahorse::Client::NetworkingError|Aws::S3::Errors::(?:ServiceError|InternalError|ServiceUnavailable|SlowDown|RequestTimeout))\z/
-  TRANSIENT_MESSAGE_PATTERN = /connection refused|failed to open tcp connection|execution expired|timed out|temporarily unavailable|try again|econnrefused|econnreset|ehostunreach|enetunreach|etimedout/i
+  TRANSIENT_HTTP_STATUS = (500..599)
 
   Result = Data.define(:available, :service, :error_class, :message) do
     def as_json(*)
@@ -71,13 +71,21 @@ class StorageConnectivity
     each_cause(error).any? do |cause|
       TRANSIENT_ERROR_CLASSES.any? { |klass| cause.is_a?(klass) } ||
         cause.class.name.match?(TRANSIENT_ERROR_NAME_PATTERN) ||
-        cause.message.to_s.match?(TRANSIENT_MESSAGE_PATTERN)
+        transient_http_status?(cause)
     end
   end
 
   private
 
   attr_reader :service
+
+  # An AWS service error carries the HTTP response it was built from; a 5xx
+  # (503 SlowDown included) is the service failing, not the request.
+  def transient_http_status?(error)
+    return false unless error.respond_to?(:context) && error.context.respond_to?(:http_response)
+
+    TRANSIENT_HTTP_STATUS.cover?(error.context.http_response&.status_code.to_i)
+  end
 
   def each_cause(error)
     Enumerator.new do |yielder|

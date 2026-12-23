@@ -153,7 +153,7 @@ RSpec.describe AgentProviders::Muse do
         turns: 0,
         exit_status: 1,
         is_error: true,
-        outcome: "context_length_exceeded",
+        outcome: "context_exhausted",
         final_text: "The maximum context length was exceeded",
         session_id: "muse-parent"
       ),
@@ -174,6 +174,19 @@ RSpec.describe AgentProviders::Muse do
     expect(logs).to include(a_string_including("exhausted its context window", "fresh session"))
   end
 
+  it "does not retry when only the failure text mentions context" do
+    invocation = instance_double(
+      MuseInvocation,
+      run: result_fixture(exit_status: 1, is_error: true, outcome: "run_failed", final_text: "prompt is too long, context window exhausted")
+    )
+    expect(MuseInvocation).to receive(:new).once.and_return(invocation)
+
+    result = described_class.new(run: run, workspace: workspace, parent_session_id: "muse-parent")
+      .run(prompt: "repair", log_sink: ->(*, **) { })
+
+    expect(result.outcome).to eq("run_failed")
+  end
+
   it "does not retry a non-context Muse workflow failure" do
     invocation = instance_double(
       MuseInvocation,
@@ -186,5 +199,27 @@ RSpec.describe AgentProviders::Muse do
 
     expect(result.is_error).to be true
     expect(result.outcome).to eq("tool_failed")
+  end
+
+  describe ".invoke_one_shot with a routed provider account" do
+    let(:routed) do
+      ProviderAccount.create!(
+        user: user, provider_key: "muse", authentication_kind: "api_key",
+        credential_payload: { "muse_api_key" => "routed-secret" }, position: 1
+      )
+    end
+
+    it "uses the routed account credentials instead of the user's default" do
+      invocation = double(:invocation, run: :ran)
+      expect(MuseInvocation).to receive(:new).with(anything, hash_including(api_key: "routed-secret")).and_return(invocation)
+
+      Dir.mktmpdir do |dir|
+        result = described_class.invoke_one_shot(
+          workspace_path: dir, user: user, runner: nil, scope: "chat_title", prompt: "p",
+          log_sink: ->(*, **) { }, timeout: 5, max_turns: 1, provider_account: routed
+        )
+        expect(result).to eq(:ran)
+      end
+    end
   end
 end

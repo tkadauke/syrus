@@ -148,6 +148,10 @@ en:
       unland_confirmation:
         job: "Unland %{subject}? Operator confirmation is required."
         epic: "Unland %{subject}? Operator confirmation is required."
+      answer_agent_question_confirmation:
+        message: "Answer the workflow question on %{job}?"
+        label: "Answer workflow question on %{job}"
+        detail_line: "%{question} → %{answer}"
       hold_job_confirmation:
         message: "Hold %{job}?"
         label: "Hold %{job}"
@@ -246,6 +250,9 @@ en:
       retry_storms:
         title: "Deterministic failures are not retried as transient"
         violation: "%{job} failed its %{step} step %{count} times in %{window_minutes} minutes with the same failure (%{classification})."
+      provider_outages:
+        title: "Agent providers do not stay unable to run"
+        violation: "%{provider} has failed %{count} agent step(s) on %{jobs} Job(s) since its last success (%{last_success})."
       failed_blockers:
         title: "Failed Jobs do not silently block other work"
         violation: "%{job} has been failed for %{hours}h and blocks %{count} Job(s): %{blocked}."
@@ -296,6 +303,7 @@ en:
       legacy_task_key_required: "legacy task_key is required"
       unknown_keys: "contains unknown keys: %{values}"
       unknown_workflow_trigger_kinds: "workflow_trigger_kind contains unknown values: %{values}"
+      workflow_trigger_kind_not_allowed_for_trigger: "workflow_trigger_kind (workflow started by) cannot be combined with a chat role; chat has no workflow origin"
       predicate_must_be_object: "%{key} must be an object"
       usage_unknown_keys: "usage contains unknown keys: %{values}"
       usage_states_must_be_array: "usage states must be an array"

@@ -1,6 +1,17 @@
 class PluginRegistrySearch
   Result = Data.define(:entries, :errors, :stale)
 
+  # Several non-canonical registries offer the same release. Callers branch on
+  # this class (or the API code built from it), never on the message.
+  class AmbiguousRelease < PluginRegistryClient::Error
+    attr_reader :registries
+
+    def initialize(message = "plugin release is ambiguous; choose a registry explicitly", registries: [])
+      super(message)
+      @registries = registries.compact.uniq.sort
+    end
+  end
+
   def initialize(sources: PluginRegistry.sources, client_factory: ->(source) { PluginRegistryClient.new(source:) })
     @sources = sources.select(&:enabled?)
     @client_factory = client_factory
@@ -19,7 +30,7 @@ class PluginRegistrySearch
     raise PluginRegistryClient::Error, "compatible plugin release is not present in an enabled registry: #{name}" if matches.empty?
     candidates = matches.group_by { |entry| entry.version }.max_by { |release, _| Gem::Version.new(release) }.last
     candidates.find(&:registry_canonical) || (candidates.one? ? candidates.first :
-      raise(PluginRegistryClient::Error, "plugin release is ambiguous; choose a registry explicitly"))
+      raise(AmbiguousRelease.new(registries: candidates.map(&:registry_name))))
   end
 
   def client_for(entry)

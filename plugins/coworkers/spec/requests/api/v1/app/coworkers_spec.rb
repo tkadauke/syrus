@@ -473,6 +473,7 @@ RSpec.describe "API: coworkers", type: :request do
     expect(response).to have_http_status(:ok)
     body = JSON.parse(response.body)
     expect(body.dig("syrus", "built_in")).to be(true)
+    expect(body["syrus"]).not_to include("id", "path")
     expect(body.fetch("coworkers")).to contain_exactly(include("id" => mine.id, "handle" => "maya"))
     get "/api/v1/app/coworkers/options"
     expect(response.parsed_body.fetch("model_options")).to include(
@@ -1282,6 +1283,35 @@ RSpec.describe "API: coworkers", type: :request do
     expect(response).to have_http_status(:ok)
     expect(attempt.reload).to have_attributes(acknowledged_by: owner)
     expect(attempt.acknowledged_at).to be_present
+  end
+
+  it "returns only unresolved provisioning attempts" do
+    make = lambda do |key, state, **attrs|
+      Coworkers::ProvisioningAttempt.create!({ owner_user: owner, idempotency_key: key,
+        remote_owner: "acme", remote_name: "homes", handle: "h-#{key}", branch: "coworkers/h-#{key}",
+        state: state }.merge(attrs))
+    end
+    active = make.call("active", "provisioning")
+    pending = make.call("pending", "cleanup_pending")
+    manual = make.call("manual", "manual_attention", manual_attention_at: Time.current)
+    make.call("cleaned", "cleaned", cleaned_at: Time.current)
+    make.call("done", "completed", completed_at: Time.current)
+    make.call("acked", "manual_attention", manual_attention_at: Time.current,
+      acknowledged_at: Time.current, acknowledged_by: owner)
+    Coworkers::ProvisioningAttempt.create!(owner_user: Factories.user, idempotency_key: "other",
+      remote_owner: "acme", remote_name: "homes", handle: "h-other", branch: "coworkers/h-other",
+      state: "cleanup_pending")
+    sign_in_as(owner)
+
+    get "/api/v1/app/coworkers"
+    expect(response.parsed_body.fetch("provisioning_attempts").pluck("id"))
+      .to contain_exactly(active.id, pending.id, manual.id)
+
+    post "/api/v1/app/coworkers/provisioning_attempts/#{manual.id}/acknowledge"
+    get "/api/v1/app/coworkers"
+    expect(response.parsed_body.fetch("provisioning_attempts").pluck("id"))
+      .to contain_exactly(active.id, pending.id)
+    expect(manual.reload.acknowledged_at).to be_present
   end
 
   it "enqueues an owner-requested cleanup retry" do

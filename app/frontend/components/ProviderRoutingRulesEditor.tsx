@@ -11,6 +11,7 @@ import { errorMessage } from "../lib/errorMessage"
 import { useT } from "../hooks/useT"
 import { matchingReviewContribution, renderReviewContribution } from "../pluginReviewContributions"
 import {
+  WORKFLOW_ORIGIN_KEY,
   activeConditionTypes,
   availableConditionTypes,
   conditionSummaries,
@@ -651,7 +652,7 @@ function RuleEditorModal({
         <div className="grid gap-3 sm:grid-cols-2">
           <Form.Field error={errors.trigger}>
             <Form.Label required>{t("provider_routing.trigger")}</Form.Label>
-            <Form.Select onChange={(event) => onUpdate({ ...currentDraft, triggerKey: event.target.value })} value={currentDraft.triggerKey}>
+            <Form.Select onChange={(event) => onUpdate(changeTrigger(currentDraft, event.target.value))} value={currentDraft.triggerKey}>
               {triggerOptions.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
@@ -675,6 +676,7 @@ function RuleEditorModal({
         <ConditionsSection
           conditions={currentDraft.conditions}
           onChange={(conditions) => onUpdate({ ...currentDraft, conditions })}
+          workflowOrigin={!isChatRoleTrigger(currentDraft.triggerKey)}
           options={options}
           scope={scope}
           t={t}
@@ -938,22 +940,25 @@ function ConditionsSection({
   onChange,
   options,
   scope,
-  t
+  t,
+  workflowOrigin
 }: {
   conditions: ProviderRoutingConditions
   onChange: (conditions: ProviderRoutingConditions) => void
   options: ProviderRoutingOptions
   scope: ConditionScope
+  workflowOrigin: boolean
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
-  const active = activeConditionTypes(conditions, scope)
-  const available = availableConditionTypes(conditions, scope)
+  const active = activeConditionTypes(conditions, scope, workflowOrigin)
+  const available = availableConditionTypes(conditions, scope, workflowOrigin)
 
   return (
     <section aria-label={t("provider_routing.conditions.title")} className="space-y-2">
       <h3 className="text-sm font-medium text-text-primary">{t("provider_routing.conditions.title")}</h3>
       {active.length === 0 ? <p className="text-xs text-text-secondary">{t("provider_routing.conditions.empty")}</p> : null}
+      {workflowOrigin ? null : <p className="text-xs text-text-secondary">{t("provider_routing.conditions.workflow_origin_unavailable")}</p>}
       {active.map((type) => (
         <div className="rounded-[var(--radius-panel)] border border-[length:var(--border-width)] border-border p-3" key={type.key}>
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -1098,6 +1103,18 @@ function validateDraft(draft: DraftRule, options: ProviderRoutingOptions, t: (ke
   return errors
 }
 
+function isChatRoleTrigger(triggerKey: string) {
+  return triggerKey.startsWith("chat_role:")
+}
+
+/** Changing to a chat role drops the workflow-origin condition: chat has no workflow origin. */
+function changeTrigger(draft: DraftRule, triggerKey: string): DraftRule {
+  if (!isChatRoleTrigger(triggerKey) || !(WORKFLOW_ORIGIN_KEY in draft.conditions)) return { ...draft, triggerKey }
+  const conditions = { ...draft.conditions }
+  delete conditions[WORKFLOW_ORIGIN_KEY]
+  return { ...draft, triggerKey, conditions }
+}
+
 function stepKindForTrigger(triggerKey: string) {
   return triggerKey.startsWith("step:") ? triggerKey.slice("step:".length) : null
 }
@@ -1122,6 +1139,7 @@ function draftToInput(draft: DraftRule): ProviderRoutingRuleInput {
   const candidates = draft.candidates.filter((candidate) => candidate.provider)
   const trigger = keyToTrigger(draft.triggerKey)
   const conditions = pruneEmptyConditions(draft.conditions)
+  if (isChatRoleTrigger(draft.triggerKey)) delete conditions[WORKFLOW_ORIGIN_KEY]
   const action: ProviderRoutingAction =
     draft.actionType === "hold"
       ? {

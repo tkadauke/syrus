@@ -22,6 +22,39 @@ RSpec.describe JobAttachmentContext do
     end
   end
 
+  # Regression: every agent turn materializes the attachments again. The first
+  # copy was visible to git, so the end-of-implement commit swept it into the
+  # PR, and the next (metadata-only) turn found the name taken and wrote an
+  # "index-2.html" that tripped the metadata-only workspace guard.
+  it "keeps attachments out of git and reuses an identical copy on a later turn" do
+    upload = job.job_attachments.build(attachment_type: "uploaded_file")
+    upload.file.attach(io: StringIO.new("<p>mockup</p>"), filename: "index.html", content_type: "text/html")
+    upload.save!
+
+    Dir.mktmpdir do |dir|
+      system("git", "init", "-q", dir, exception: true)
+      2.times { described_class.new(job: job, workspace_path: dir).apply_to("Prompt") }
+
+      expect(Dir.children(File.join(dir, "tmp/attachments"))).to eq([ "index.html" ])
+      expect(`git -C #{dir} status --porcelain`).to be_empty
+      expect(File.read(File.join(dir, ".git/info/exclude"))).to include("/tmp/attachments/")
+    end
+  end
+
+  it "still writes a numbered copy when a different file has the same name" do
+    upload = job.job_attachments.build(attachment_type: "uploaded_file")
+    upload.file.attach(io: StringIO.new("new"), filename: "index.html", content_type: "text/html")
+    upload.save!
+
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "tmp/attachments"))
+      File.write(File.join(dir, "tmp/attachments/index.html"), "old")
+      described_class.new(job: job, workspace_path: dir).apply_to("Prompt")
+
+      expect(File.read(File.join(dir, "tmp/attachments/index-2.html"))).to eq("new")
+    end
+  end
+
   # Production: a main-branch repair's implement step crashed with
   # NoMethodError on an uploaded-file attachment that had no file.
   it "notes an uploaded-file attachment whose file is gone instead of raising" do

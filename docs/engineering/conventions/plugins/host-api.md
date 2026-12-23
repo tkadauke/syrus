@@ -1950,6 +1950,18 @@ Supported members:
 
 - `register!`
 
+### `Syrus::Host::GitPushResult`
+
+Since: `0.1.16`
+
+Classifies a failed `git push --porcelain` GitError from its command and per-ref porcelain status (non_fast_forward, rejected, transport); progress and message text is never inspected. Callers must push with --porcelain.
+
+Supported members:
+
+- `classify`
+- `non_fast_forward?`
+- `parse`
+
 ### `Syrus::Host::GitRunner`
 
 Since: `0.1.16`
@@ -3692,6 +3704,28 @@ Supported members:
 
 - `OUTCOME`
 - `detect?`
+
+### `Syrus::Host::ProviderPolicyRefusal`
+
+Since: `0.1.16`
+
+Names the OUTCOME a run records when the provider's structured terminal event reports a policy refusal. Only the listed members are supported.
+
+Supported members:
+
+- `OUTCOME`
+- `outcome?`
+
+### `Syrus::Host::ProviderPromptTooLong`
+
+Since: `0.1.16`
+
+Names the OUTCOME a run records when the provider rejects a prompt that exceeds the model context budget. Only the listed members are supported.
+
+Supported members:
+
+- `OUTCOME`
+- `outcome?`
 
 ### `Syrus::Host::ProviderQuotaReset`
 

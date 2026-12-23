@@ -49,6 +49,8 @@ module App
         provider_circuit_open: provider_circuit_open?,
         retry_delayed_until: iso8601(retry_delayed_until),
         retry_delay_reason: retry_delay_reason,
+        retry_blocker: retry_blocker&.as_json,
+        retry_unavailable_message: retry_unavailable_message,
         state_label: state_label
       }
     end
@@ -97,7 +99,7 @@ module App
       @classification ||= begin
         explicit = first_present(CLASSIFICATION_KEYS - [ "failure_reason" ])&.to_s&.presence
         explicit ||
-          ("non_retryable_failure" if non_retryable_failure_text?) ||
+          ("non_retryable_failure" if non_retryable_failure?) ||
           first_present([ "failure_reason" ])&.to_s&.presence
       end
     end
@@ -107,13 +109,42 @@ module App
     end
 
     def retryable?
-      explicit = boolean_value(first_present(RETRYABLE_KEYS))
-      return explicit unless explicit.nil?
+      # A stored flag is classification evidence only: it can withhold Retry
+      # but never grants it past the executor's own checks below.
+      return false if boolean_value(first_present(RETRYABLE_KEYS)) == false
       return false unless latest_failed_workflow || latest_failed_run
       return false if auto_retry_exhausted?
-      return false if non_retryable_failure_text?
+      return false if non_retryable_failure?
+      return false unless job.open? && !any_active_run?
+      return false if retry_blocker
+      return false if retry_unavailable_message
 
-      job.open? && !any_active_run?
+      true
+    end
+
+    # The executor's own preflight, so the UI cannot offer a retry the
+    # executor refuses because other work is active on the Job.
+    def retry_blocker
+      return @retry_blocker if defined?(@retry_blocker)
+
+      @retry_blocker = (RetryFailedStepEnqueuer.preflight(workflow: latest_failed_workflow) if latest_failed_workflow)
+    end
+
+    # The executor's own resume check for the failed step, when the failed
+    # step cannot be resumed in place the executor refuses the retry.
+    def retry_unavailable_message
+      return @retry_unavailable_message if defined?(@retry_unavailable_message)
+
+      @retry_unavailable_message = begin
+        workflow = latest_failed_workflow
+        step = workflow && RetryFailedStepEnqueuer.failed_step_for(workflow)
+        if workflow && step.nil?
+          "No failed step to retry."
+        elsif step
+          eligibility = RetryFailedStepEnqueuer.resume_eligibility(workflow: workflow, failed_step: step)
+          eligibility.message unless eligibility.eligible?
+        end
+      end
     end
 
     def next_auto_retry_at
@@ -173,29 +204,23 @@ module App
       "No failure"
     end
 
-    # The UI's "is this retryable" label. A step that declared its Problem
-    # already answered it; the text patterns are the fallback for failures
-    # that declared nothing.
-    def non_retryable_failure_text?
-      return @non_retryable_failure_text if defined?(@non_retryable_failure_text)
+    # The UI's "is this retryable" label comes from structured signals only: a
+    # declared Problem, else the run's stored failure classification. Failure
+    # text is never consulted; a failure with neither is not called
+    # non-retryable here.
+    def non_retryable_failure?
+      return @non_retryable_failure if defined?(@non_retryable_failure)
 
       declared = Problem.resolve(latest_run_diagnostic&.problem_code)
-      @non_retryable_failure_text =
+      stored = latest_failed_run&.run_failure_classification
+      @non_retryable_failure =
         if declared
           !declared.retryable?
+        elsif stored && stored.classification != RunFailureClassifier::UNCLASSIFIED
+          !stored.retryable?
         else
-          AutoRetryFailureClassifier.non_retryable_message?(failure_text)
+          false
         end
-    end
-
-    def failure_text
-      [
-        job.landing_failure_reason,
-        latest_failed_workflow&.failure_reason,
-        artifacts["failure_reason"],
-        latest_run_diagnostic&.error_class,
-        latest_run_diagnostic&.error_message
-      ].compact.join("\n")
     end
 
     def first_present(keys)

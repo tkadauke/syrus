@@ -208,6 +208,46 @@ RSpec.describe ProviderRoutingRule do
     expect(record).to be_valid
   end
 
+  describe "workflow-origin conditions" do
+    let(:invocation) { { "type" => "step", "kind" => "implement" } }
+    let(:step_trigger) { { type: "step", kind: "implement" } }
+
+    it "matches conjunctively with a step invocation" do
+      record = rule(trigger: step_trigger, conditions: { workflow_trigger_kind: [ "initial" ] })
+
+      expect(record).to be_valid
+      expect(record.matches?(invocation: invocation, job: job, workflow_trigger_kind: "initial")).to be(true)
+      expect(record.matches?(invocation: invocation, job: job, workflow_trigger_kind: "ci_failure")).to be(false)
+      expect(record.matches?(invocation: { "type" => "step", "kind" => "rebase" }, job: job, workflow_trigger_kind: "initial")).to be(false)
+    end
+
+    it "is allowed on default rules" do
+      expect(rule(trigger: { type: "default" }, conditions: { workflow_trigger_kind: [ "initial" ] })).to be_valid
+    end
+
+    it "is rejected on chat-role rules" do
+      record = rule(trigger: { type: "chat_role", role: AgentRole::CHAT_CODING }, conditions: { workflow_trigger_kind: [ "initial" ] })
+
+      expect(record).not_to be_valid
+      expect(record.errors.where(:conditions, :workflow_trigger_kind_not_allowed_for_trigger)).to be_present
+    end
+
+    it "allows chat-role rules without the condition, or with an empty one" do
+      chat = { type: "chat_role", role: AgentRole::CHAT_CODING }
+
+      expect(rule(trigger: chat)).to be_valid
+      expect(rule(trigger: chat, conditions: { workflow_trigger_kind: [] })).to be_valid
+    end
+
+    it "never matches a stale persisted chat-role rule carrying the condition" do
+      record = rule(trigger: { type: "chat_role", role: AgentRole::CHAT_CODING }, conditions: { workflow_trigger_kind: [ "initial" ] })
+      chat_invocation = { "type" => "chat_role", "role" => AgentRole::CHAT_CODING }
+
+      expect(record.matches?(invocation: chat_invocation, job: job, workflow_trigger_kind: "initial")).to be(false)
+      expect(record.matches?(invocation: chat_invocation, job: job)).to be(false)
+    end
+  end
+
   it "rejects malformed action payloads" do
     missing_candidates = rule(action: { strategy: "fallback_order" })
     unknown_strategy = rule(action: { strategy: "round_robin", candidates: [ { provider: "claude" } ] })

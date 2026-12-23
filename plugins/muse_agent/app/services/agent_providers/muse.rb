@@ -20,11 +20,11 @@ module AgentProviders
       "mcp__#{normalized_server}__#{tool_name}"
     end
 
-    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil)
+    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil, provider_account: nil)
       MuseInvocation.new(
         workspace_path,
         prompt: prompt,
-        api_key: user.muse_api_key,
+        api_key: provider_account&.credential(:muse_api_key) || user.muse_api_key,
         log_sink: log_sink,
         runner: runner,
         timeout: timeout,
@@ -95,9 +95,7 @@ module AgentProviders
     def context_exhausted_failure?(result)
       return false unless result&.is_error
 
-      [ result.outcome, result.final_text ].compact.join(" ").match?(
-        /prompt is too long|context.*too long|maximum context|context length|context window.*(?:full|exhausted)|ran out of room in the model's context window/i
-      )
+      result.outcome == MuseInvocation::CONTEXT_EXHAUSTED_OUTCOME
     end
 
     def mcp_server

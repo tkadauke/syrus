@@ -112,4 +112,35 @@ RSpec.describe ChatTitleGenerator do
     expect(generated.error).to eq("chat provider is not configured")
     expect(called).to eq(false)
   end
+
+  it "generates the title with the provider account routing pinned for the chat" do
+    routed = ProviderAccount.create!(
+      user: user, provider_key: "claude", authentication_kind: "oauth_token",
+      credential_payload: { "claude_oauth_token" => "oat-routed" }, position: 5
+    )
+    chat.update!(chat_provider: "claude", artifacts: { "provider_routing" => { "account_id" => routed.public_id } })
+    seen = nil
+    allow(Judgment).to receive(:call) do |**kwargs|
+      seen = kwargs[:provider_account]
+      Judgment::Result.new(value: { "title" => "Routed" }, raw_text: "", problem: nil, cost_usd: nil, spawned_process_id: nil)
+    end
+
+    generated = described_class.new(chat_session: chat, message_text: "hi", chat_provider: "claude").call
+
+    expect(generated.title).to eq("Routed")
+    expect(seen).to eq(routed)
+  end
+
+  it "uses no routed account when the chat has none pinned" do
+    chat.update!(chat_provider: "claude")
+    seen = :unset
+    allow(Judgment).to receive(:call) do |**kwargs|
+      seen = kwargs[:provider_account]
+      Judgment::Result.new(value: { "title" => "Plain" }, raw_text: "", problem: nil, cost_usd: nil, spawned_process_id: nil)
+    end
+
+    described_class.new(chat_session: chat, message_text: "hi", chat_provider: "claude").call
+
+    expect(seen).to be_nil
+  end
 end

@@ -3,6 +3,7 @@ require "mcp"
 module Mcp::Tools
   class SubmitVisualReviewTool < MCP::Tool
     VERDICTS = %w[needs_work approved skipped].freeze
+    SKIP_REASONS = VisualReviewEvidenceGuard::SKIP_REASONS
 
     tool_name "submit_visual_review"
 
@@ -25,13 +26,18 @@ module Mcp::Tools
           type: "string",
           enum: VERDICTS,
           description: "needs_work when implementation changes are needed; approved when the change looks correct; skipped when the change isn't visually testable."
+        },
+        skip_reason: {
+          type: "string",
+          enum: SKIP_REASONS,
+          description: "Required when verdict is skipped. environment_blocked when the preview, auth, credentials, seed data or tooling prevented review; not_ui_relevant when the change has no visual surface; other otherwise."
         }
       },
       required: %w[critique verdict]
     )
 
     class << self
-      def call(critique:, verdict:, server_context:)
+      def call(critique:, verdict:, server_context:, skip_reason: nil)
         run = Mcp::Tools.run_from_context(server_context)
         context = McpToolContext.from_run(run)
         return Mcp::Tools.not_authorized unless McpToolPolicy.capability_permitted?(context, :submit_visual_review)
@@ -42,15 +48,21 @@ module Mcp::Tools
         return Mcp::Tools.invalid("critique is required") if normalized_critique.empty?
         return Mcp::Tools.invalid("verdict must be one of: #{VERDICTS.join(', ')}") unless VERDICTS.include?(normalized_verdict)
 
+        normalized_skip_reason = Mcp::Tools.utf8(skip_reason).strip.presence
+        if normalized_verdict == "skipped" && !SKIP_REASONS.include?(normalized_skip_reason)
+          return Mcp::Tools.invalid("skip_reason is required when verdict is skipped and must be one of: #{SKIP_REASONS.join(', ')}")
+        end
+        normalized_skip_reason = nil unless normalized_verdict == "skipped"
+
         workflow = run.workflow
         iterations = Array(workflow.artifact("visual_review_iterations"))
         artifact_evidence = visual_artifacts_for_run(workflow, run)
-        artifacts = artifact_evidence.map { |artifact| artifact.except("text") }
+        artifacts = artifact_evidence
         blocked_evidence_reason = VisualReviewEvidenceGuard.blocked_evidence_reason(
           job: run.job,
           artifacts: artifact_evidence,
           verdict: normalized_verdict,
-          critique: normalized_critique,
+          skip_reason: normalized_skip_reason,
           prompt: run.prompt
         )
         iteration = {
@@ -61,6 +73,7 @@ module Mcp::Tools
           "verdict" => normalized_verdict,
           "artifacts" => artifacts
         }
+        iteration["skip_reason"] = normalized_skip_reason if normalized_skip_reason
         iteration["blocked_evidence_reason"] = blocked_evidence_reason if blocked_evidence_reason.present?
         iterations << iteration
         workflow.set_artifact!("visual_review_iterations", iterations)
@@ -107,7 +120,6 @@ module Mcp::Tools
             "target_name" => payload["target_name"],
             "screen_generation" => payload["screen_generation"],
             "checkpoint_label" => payload["checkpoint_label"],
-            "text" => payload["text"] || payload["dom_text"] || payload["body_text"],
             "created_at" => entry["created_at"]
           }.compact
         end

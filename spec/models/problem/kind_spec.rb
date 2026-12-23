@@ -22,6 +22,8 @@ RSpec.describe Problem::Kind do
         step_sources.flat_map { |path| File.read(path).scan(/(?:fail_with!\(|problem_code )[:\s]*:([a-z0-9_]+)/).flatten } +
         Dir[Rails.root.join("app/services/failure_problems/**/*.rb")].flat_map { |path| File.read(path).scan(/declare\(:([a-z0-9_]+)/).flatten } +
         described_class.entries.select { |entry| entry.origin == :workflow }.map(&:code) +
+        # Agent outcomes each map to the problem code the step reports.
+        Steps::Base::AGENT_RESULT_PROBLEM_CODES.values +
         [ RunFailureClassifier::UNCLASSIFIED, ProviderUsageLimit::CLASSIFICATION, ProviderModelUnsupported::CLASSIFICATION,
           ProviderContentRefusal::CLASSIFICATION ]
     end

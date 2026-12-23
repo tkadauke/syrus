@@ -76,6 +76,22 @@ RSpec.describe MaybeDeployJob do
       expect(StepDispatcher).to have_received(:start_workflow).once
     end
 
+    it "places the deploy Workflow on deploy.capabilities.os without touching the default placement" do
+      stub_syrus_yml("deploy:\n  run: bin/deploy\n  mode: continuous\n  capabilities:\n    os: macos\n")
+
+      described_class.perform_now(repository.id)
+
+      expect(Workflow.last.planned_execution_capabilities).to include("os" => [ "macos" ])
+    end
+
+    it "keeps the Linux default when deploy.capabilities is omitted" do
+      configure_continuous_deploy!
+
+      described_class.perform_now(repository.id)
+
+      expect(Workflow.last.planned_execution_capabilities).to include("os" => [ "linux" ])
+    end
+
     it "does not redeploy a sha whose latest deploy attempt already finished" do
       configure_continuous_deploy!
       deployed_job = Job.create!(

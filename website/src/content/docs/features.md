@@ -824,6 +824,9 @@ deploy:
   run: "bin/deploy" # required
   allow_unapproved: false # default false
   min_interval_minutes: 15 # optional, continuous-only
+  timeout_minutes: 15 # optional, default 15
+  capabilities: # optional, where the deploy runs
+    os: macos
 ```
 
 Once configured, a Job's detail page shows a **Deploy** button next to
@@ -844,6 +847,16 @@ deploy is already running, it doesn't pile up. `min_interval_minutes`
 optionally throttles how often auto-triggered deploys can happen — a burst of
 several merges inside the throttle window still results in exactly one
 deploy of the latest code once the window opens, never a dropped deploy.
+
+`deploy.timeout_minutes` (a positive integer, default 15) sets how long the
+deploy command may run before it is killed and the deploy fails as timed out —
+raise it for slow builds such as an iOS archive.
+
+`deploy.capabilities` (same shape as `project.capabilities`, `os` only) declares
+where the deploy runs. It overrides the Job's own placement for the deploy
+Workflow only, so a Linux repository can ship from a macOS worker — for
+example to build and upload an iOS app. Omit it and the deploy keeps the
+Job's placement.
 
 ## Epics
 
@@ -1578,10 +1591,15 @@ Because routing admission happens before Run creation, a hold never interrupts
 an already-running provider process. Usage-based rules can match provider state
 or remaining-capacity thresholds, and fresh provider evidence wakes matching
 holds immediately rather than waiting for their safety timer.
-The rule editor's "Only when" section can add workflow trigger, provider usage,
+The rule editor's "Only when" section can add "Workflow started by" (the workflow origin, such as initial
+implementation, PR feedback, retry, or rebase), provider usage,
 day and time, job type, and repository conditions. Day and time windows use the
 server time zone and must not cross midnight (start after end is rejected by the
-editor and the API; use two rules instead). Job type matches kinds, priorities,
+editor and the API; use two rules instead). The rule's top-level "Applies to"
+selector chooses the agent invocation (any invocation, a specific agentic step,
+or a chat role); "Workflow started by" is a separate condition and is not
+available for chat-role rules (the editor removes it when you switch to a chat
+role and the API rejects it). Job type matches kinds, priorities,
 and investigation Jobs. The repository condition is only offered for user-level
 rules, since repository and Job rule sets already apply to one repository.
 Existing workflow pins are not rewritten. A low-usage or unavailable provider
@@ -1653,9 +1671,14 @@ artifacts; the operator does not need to add another GitHub comment.
 Attached repository checkouts are read-only for the chat agent. Chat can run
 through Claude, Codex, Antigravity, or Muse when the corresponding plugin and
 user credentials are configured. Syrus stores a concrete provider on each chat
-when it is created, seeded from the operator's current chat provider setting
-and then the default agent provider, so later user-default changes do not
-silently move the conversation between providers. When multiple providers are
+when it is created. A new chat first evaluates the matching chat-role
+provider-routing rules (ordered, first match, with usage conditions and
+account-specific candidates), so a rule such as "Codex remaining below 25% →
+Claude, then Codex" picks Claude for the new chat. With no matching rule it
+falls back to the operator's chat provider setting and then the default agent
+provider. The routed account is pinned with the provider and is also used for
+the chat's title generation and first turn, so later usage or user-default
+changes do not silently move the conversation. When multiple providers are
 configured, a new chat's composer shows an inline provider dropdown next to
 the mode/model controls until the first message is sent; picking a different
 provider there switches the still-unstarted chat immediately, with no

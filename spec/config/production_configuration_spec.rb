@@ -38,10 +38,10 @@ RSpec.describe "production configuration" do
     expect(production_config).to include("ActiveRecordEncryptionConfig.apply_env_overrides!(config)")
   end
 
-  it "lets local health probes reach liveness and readiness without host or SSL redirects" do
-    expect(production_config).to include('healthcheck_path = ->(request) { request.path.in?(%w[/up /readyz]) }')
-    expect(production_config).to include("config.ssl_options = { redirect: { exclude: healthcheck_path } }")
-    expect(production_config).to include("config.host_authorization = { exclude: healthcheck_path }")
+  it "lets health probes and the metrics scrape in by pod IP, without host or SSL redirects" do
+    expect(production_config).to include('in_cluster_path = ->(request) { request.path.in?(%w[/up /readyz /metrics]) }')
+    expect(production_config).to include("config.ssl_options = { redirect: { exclude: in_cluster_path } }")
+    expect(production_config).to include("config.host_authorization = { exclude: in_cluster_path }")
   end
 
   it "sets build-only runtime placeholders while precompiling assets" do

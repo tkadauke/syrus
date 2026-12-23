@@ -320,7 +320,7 @@ RSpec.describe WorkUnits::Launcher do
 
     it "treats MySQL duplicate active_dedup_key errors as lock conflicts" do
       owner = described_class.instantiate(kind: "initial", job: job)
-      error = ActiveRecord::StatementInvalid.new(
+      error = ActiveRecord::RecordNotUnique.new(
         "Mysql2::Error: Duplicate entry 'job:#{job.id}:initial' for key 'work_units.idx_work_units_active_dedup_key_unique'"
       )
       allow(WorkUnit).to receive(:create!).and_raise(error)
@@ -364,12 +364,33 @@ RSpec.describe WorkUnits::Launcher do
       expect(WorkIntent.count).to eq(intent_count)
     end
 
-    it "treats duplicate active_dedup_key errors as lock conflicts when the owner is not immediately visible" do
-      error = ActiveRecord::StatementInvalid.new(
-        "Mysql2::Error: Duplicate entry 'job:#{job.id}:initial' for key 'work_units.idx_work_units_active_dedup_key_unique'"
-      )
+    it "does not read the violated index from the message: an unrelated violation naming the dedup index re-raises when no unit owns the key" do
+      error = ActiveRecord::RecordNotUnique.new("Duplicate entry for key 'idx_work_units_active_dedup_key_unique'")
       allow(WorkUnit).to receive(:create!).and_raise(error)
-      allow(WorkUnits::Ownership).to receive(:active_unit_for_dedup_key).with("job:#{job.id}:initial").and_return(nil)
+      stub_const("#{described_class}::ACTIVE_DEDUP_OWNER_LOOKUP_DELAY", 0)
+
+      expect {
+        described_class.instantiate(kind: "initial", job: job)
+      }.to raise_error(ActiveRecord::RecordNotUnique)
+    end
+
+    it "treats a violation with a different message as the dedup race when an active unit owns the key" do
+      owner = described_class.instantiate(kind: "initial", job: job)
+      allow(WorkUnit).to receive(:create!).and_raise(ActiveRecord::RecordNotUnique.new("UNIQUE constraint failed: something else"))
+
+      expect {
+        described_class.instantiate(kind: "initial", job: job)
+      }.to raise_error(WorkUnits::Launcher::LockConflict) { |e| expect(e.work_unit).to eq(owner.work_unit) }
+    end
+
+    it "treats a duplicate active_dedup_key error as a lock conflict once the owner becomes visible" do
+      owner = described_class.instantiate(kind: "initial", job: job)
+      allow(WorkUnit).to receive(:create!).and_raise(ActiveRecord::RecordNotUnique.new("Duplicate entry"))
+      lookups = 0
+      allow(WorkUnits::Ownership).to receive(:active_unit_for_dedup_key).with("job:#{job.id}:initial") do
+        lookups += 1
+        lookups == 1 ? nil : owner.work_unit
+      end
       stub_const("#{described_class}::ACTIVE_DEDUP_OWNER_LOOKUP_DELAY", 0)
 
       expect {

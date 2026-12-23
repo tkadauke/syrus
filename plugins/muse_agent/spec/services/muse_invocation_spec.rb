@@ -90,6 +90,28 @@ RSpec.describe MuseInvocation do
     end
   end
 
+  # Regression: the prompt directory moved into the Muse home, which nothing
+  # created, so a Job or chat's first Muse run failed with ENOENT before Muse
+  # started -- every Muse agent step failed for weeks.
+  it "creates a Muse home that does not exist yet before writing the prompt into it" do
+    captured = []
+    stub_process_runners(lines: completed_lines_with, captured: captured)
+
+    Dir.mktmpdir do |root|
+      workspace = File.join(root, "workspace")
+      FileUtils.mkdir_p(workspace)
+      muse_home = File.join(root, "agent_homes", "jobs", "1", "muse")
+
+      result = described_class.new(workspace, prompt: "first run", api_key: "test-key", muse_home: muse_home,
+                                              transcript_policy: :exec_jsonl).run
+
+      expect(result).to be_success
+      request = captured.find { |kwargs| kwargs[:command][0, 2] == %w[muse exec] }
+      expect(request[:prompt_file_content]).to eq("first run")
+      expect(request[:command][request[:command].index("--prompt-file") + 1]).to start_with("#{muse_home}/")
+    end
+  end
+
   it "delegates to an injected runner with the generated session and options" do
     received = nil
     runner = ->(**kwargs) {
@@ -425,7 +447,7 @@ RSpec.describe MuseInvocation do
       expect(Syrus::Host::ProcessRunner).not_to receive(:new)
 
       result = invocation.send(:capture_transcript, workspace_path: "/tmp/wkt", session_id: unsafe, policy: :redacted_export,
-        transcript_dir: Dir.mktmpdir, exec_jsonl: "{\"exec\":true}\n", log_sink: ->(*) {}, stop_requested: -> { false })
+        transcript_dir: Dir.mktmpdir, exec_jsonl: "{\"exec\":true}\n", log_sink: ->(*) { }, stop_requested: -> { false })
 
       expect(result).to eq(jsonl: "{\"exec\":true}\n", path: nil, export_failure: nil)
     end
@@ -522,7 +544,7 @@ RSpec.describe MuseInvocation do
     ])
   end
 
-  it "maps a missing muse executable to a process failure result" do
+  it "maps a missing muse executable to a typed start failure, apart from a failed process" do
     runner = instance_double(ProcessRunner)
     allow(runner).to receive(:run)
       .and_raise(Errno::ENOENT, "No such file or directory - muse")
@@ -537,7 +559,7 @@ RSpec.describe MuseInvocation do
     ).run
 
     expect(result).not_to be_success
-    expect(result.outcome).to eq("process_failed")
+    expect(result.outcome).to eq("process_start_failed")
     expect(result.process_outcome).to eq("process_failed")
     expect(result.session_id).to eq("11111111-2222-4333-8444-555555555555")
     expect(result.final_text).to include("Muse process failed to start")
@@ -664,9 +686,9 @@ RSpec.describe MuseInvocation do
     expect(result.final_text).to include("killed by an operator")
   end
 
-  it "maps auth failures to the shared provider auth outcome" do
+  it "maps structured auth codes to the shared provider auth outcome" do
     lines = [
-      { record_type: "event", payload_type: "run.terminal.failed", sequence: 1, stream: "stdout", payload: { message: "HTTP 401 Unauthorized: invalid api key muse-secret" } }.to_json
+      { record_type: "event", payload_type: "run.terminal.failed", sequence: 1, stream: "stdout", payload: { code: "invalid_api_key", message: "HTTP 401 Unauthorized: invalid api key muse-secret" } }.to_json
     ]
     stub_process_runners(lines: lines)
 
@@ -677,7 +699,29 @@ RSpec.describe MuseInvocation do
     expect(result.final_text).not_to include("muse-secret")
   end
 
-  it "maps usage-limit text to the shared provider usage outcome" do
+  it "does not map auth-looking text or an unlisted code like oauth_scope_missing to an auth outcome" do
+    lines = [
+      { record_type: "event", payload_type: "run.terminal.failed", sequence: 1, stream: "stdout", payload: { code: "oauth_scope_missing", message: "401 Unauthorized invalid api key" } }.to_json
+    ]
+    stub_process_runners(lines: lines)
+
+    result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+
+    expect(result.outcome).to eq("run_failed")
+  end
+
+  it "maps context and unknown-session codes to their outcomes" do
+    { "context_length_exceeded" => "context_exhausted", "session_not_found" => "session_not_found" }.each do |code, outcome|
+      lines = [ { record_type: "event", payload_type: "run.terminal.failed", sequence: 1, stream: "stdout", payload: { code: code, message: "x" } }.to_json ]
+      stub_process_runners(lines: lines)
+
+      result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
+
+      expect(result.outcome).to eq(outcome)
+    end
+  end
+
+  it "does not map usage-limit text to the shared provider usage outcome" do
     lines = [
       { record_type: "event", payload_type: "run.terminal.failed", sequence: 1, stream: "stdout", payload: { message: "weekly usage limit for model llama-test has been exhausted" } }.to_json
     ]
@@ -685,7 +729,7 @@ RSpec.describe MuseInvocation do
 
     result = described_class.new("/tmp/wkt", prompt: "P", api_key: "muse-secret", transcript_policy: :exec_jsonl).run
 
-    expect(result.outcome).to eq("provider_usage_limit")
+    expect(result.outcome).to eq("run_failed")
     expect(result.final_text).to include("weekly usage limit")
   end
 

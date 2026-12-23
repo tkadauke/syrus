@@ -79,6 +79,6 @@ class BackfillChatSearchIndexJob < ApplicationJob
   end
 
   def sqlite_busy_error?(error)
-    error.message.match?(/SQLite3::BusyException|database is locked/i)
+    TransientDatabaseError.lock_contention?(error) || TransientDatabaseError.statement_timeout?(error)
   end
 end

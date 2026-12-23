@@ -178,7 +178,8 @@ RSpec.describe Steps::Summarize, :ci_only do
         prompt: kind_of(String),
         max_turns: described_class::SUMMARIZE_TURN_BUDGET,
         resume_session_id: nil,
-        required_mcp_tools: %w[submit_summary]
+        required_mcp_tools: %w[submit_summary],
+        disallowed_tools: Steps::Base::METADATA_ONLY_DISALLOWED_TOOLS
       ) do
         run.update!(
           agent_pr_title: "Add greeting helper",
@@ -497,6 +498,29 @@ RSpec.describe Steps::Summarize, :ci_only do
       }.to raise_error(Steps::Base::StepFailed, /metadata-only steps must only call MCP tools/)
       expect(commit_message).to eq("Unrelated content change")
       expect(workflow.reload.artifact("pr_title")).to be_nil
+    end
+
+    it "restores the workspace and retries once, warning the agent, when a summarize turn changes it" do
+      head_before = head_sha
+      prompts = []
+      allow(handler).to receive(:run_agent) do |prompt:, disallowed_tools:, **|
+        prompts << prompt
+        expect(disallowed_tools).to include("Write", "Edit", "Bash")
+        if prompts.size == 1
+          File.write(@ws_path.join("stray.html"), "<p>stray</p>\n")
+        else
+          run.update!(agent_pr_title: "Add greeting helper", agent_pr_body: "Adds a tiny helper.", agent_summary: "Added a greeting helper.")
+        end
+      end
+
+      handler.call
+
+      expect(prompts.size).to eq(2)
+      expect(prompts.first).not_to include(Steps::Base::METADATA_ONLY_RETRY_WARNING)
+      expect(prompts.last).to include(Steps::Base::METADATA_ONLY_RETRY_WARNING)
+      expect(@ws_path.join("stray.html")).not_to exist
+      expect(sh("git -C #{@ws_path} rev-parse HEAD~0^{tree}").strip).to eq(sh("git -C #{@ws_path} rev-parse #{head_before}^{tree}").strip)
+      expect(workflow.reload.artifact("pr_title")).to eq("Add greeting helper")
     end
 
     it "includes pr_body in the commit message body when present" do

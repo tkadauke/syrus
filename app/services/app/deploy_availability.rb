@@ -21,6 +21,21 @@ module App
       deploy_config(repository, user: user)&.allow_unapproved || false
     end
 
+    # Placement for the deploy Workflow when `deploy.capabilities` is declared,
+    # as attributes `Workflows::Base` accepts as `planned_execution_requirements:`;
+    # nil keeps the Job's own placement.
+    def self.planned_execution_requirements(repository, user: nil)
+      capabilities = deploy_config(repository, user: user)&.capabilities
+      return nil if capabilities.nil? || capabilities.to_h.blank?
+
+      PlannedExecutionRequirement.new(
+        project_label: "Deploy",
+        target_label: TargetGraph.root_label.to_s,
+        capabilities: capabilities,
+        source: "inferred"
+      ).to_h
+    end
+
     def self.deploy_config(repository, user: nil)
       RepoDefaultBranchSyrusYml.new(repository: repository, user: user || repository.user).resolve.config&.deploy
     end

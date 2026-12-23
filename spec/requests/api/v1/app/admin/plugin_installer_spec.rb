@@ -132,6 +132,29 @@ RSpec.describe "API: plugin installer", type: :request do
     expect(PluginRelease.find_by!(name: "weather", version: "2.0.0")).to have_attributes(trust_label: "verified", source: "registry")
   end
 
+  it "renders plugin_release_ambiguous with the candidate registries" do
+    sign_in_as(admin)
+    allow_any_instance_of(PluginInstaller).to receive(:stage_release!)
+      .and_raise(PluginInstaller::AmbiguousRelease.new(registries: [ "partners", "community" ]))
+
+    post "/api/v1/app/admin/plugin_installer/stage_release", params: { name: "weather" }
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(JSON.parse(response.body).fetch("error")).to include(
+      "code" => "plugin_release_ambiguous", "registries" => [ "community", "partners" ]
+    )
+  end
+
+  it "keeps other installer errors under invalid_plugin_package even when they mention ambiguity" do
+    sign_in_as(admin)
+    allow_any_instance_of(PluginInstaller).to receive(:stage_release!)
+      .and_raise(PluginInstaller::Error, "plugin release is ambiguous")
+
+    post "/api/v1/app/admin/plugin_installer/stage_release", params: { name: "weather" }
+
+    expect(JSON.parse(response.body).dig("error", "code")).to eq("invalid_plugin_package")
+  end
+
   it "rejects a revoked release when confirmation would change desired state" do
     sign_in_as(admin)
     change = PluginChange.create!(plugin_name: "weather", action: "install", plugin_release: release,

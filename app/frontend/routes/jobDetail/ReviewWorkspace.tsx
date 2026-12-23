@@ -40,6 +40,7 @@ import { DiffReviewVersionSelector, canonicalReviewVersions, type DiffReviewRang
 import { ReviewDiffSettingsModal, type ReviewDiffSettingsMetricOption } from "./ReviewDiffSettingsModal"
 import { activeDiffMetricGutterId, coverageDiffLineMetricProviders, metricCandidateFromProvider, useReviewDiffSettingsMutation } from "./reviewDiffMetrics"
 import { PanelMessage } from "./components"
+import { staleRangeErrorMessage } from "./staleRangeError"
 import { stepArtifactAdversarialReview, stepArtifactSecurityReview, stepArtifactTestPlan, stepArtifactVisualReview } from "./stepArtifacts"
 import { Section, Select, Surface, SURFACE_CLIP_ROUNDED_CLASS, surfaceClasses } from "../../components/ui"
 
@@ -1010,14 +1011,6 @@ function ReviewMetricGutterShortcut({
     }
   )
   return null
-}
-
-function staleRangeErrorMessage(error: unknown, t: (key: string, options?: Record<string, unknown>) => string) {
-  const message = error instanceof Error ? error.message : errorMessage(error, t("source_diff_error"))
-  const staleRef = message.match(/unknown ref\s+([^\s]+)/i)?.[1]
-  if (!staleRef) return message
-
-  return t("source_diff_stale_ref_error", { ref: staleRef })
 }
 
 function preferredReviewVersionId(

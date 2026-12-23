@@ -38,7 +38,7 @@ RSpec.describe PluginRegistrySearch do
     ambiguous = described_class.new(sources: [ other, Source.new(id: 3, name: "third", canonical: false) ], client_factory: ->(source) {
       instance_double(PluginRegistryClient, search: PluginRegistryClient::Result.new(entries: [ entry(source) ], configured: true, error: nil, stale: false))
     })
-    expect { ambiguous.resolve(name: "acme_weather") }.to raise_error(PluginRegistryClient::Error, /ambiguous/)
+    expect { ambiguous.resolve(name: "acme_weather") }.to raise_error(PluginRegistrySearch::AmbiguousRelease, /ambiguous/) { |e| expect(e.registries).to eq(%w[other third]) }
   end
 
   it "rejects an entry whose source is no longer enabled instead of constructing another client" do

@@ -117,6 +117,10 @@ la:
       unland_confirmation:
         job: "%{subject} revocare? Confirmatio operatoris requiritur."
         epic: "%{subject} revocare? Confirmatio operatoris requiritur."
+      answer_agent_question_confirmation:
+        message: "Responsum ad quaestionem workflow in %{job} dare?"
+        label: "Responsum ad quaestionem in %{job}"
+        detail_line: "%{question} → %{answer}"
       hold_job_confirmation:
         message: "%{job} retinere?"
         label: "%{job} retinere"
@@ -216,6 +220,9 @@ la:
       retry_storms:
         title: "Errores certi non ut transitorii iterantur"
         violation: "%{job} gradum %{step} %{count} vicibus intra %{window_minutes} minuta eodem errore defecit (%{classification})."
+      provider_outages:
+        title: "Provisores agentium non diu currere nequeunt"
+        violation: "%{provider} in %{count} gradibus agentis %{jobs} operum defecit post ultimum successum (%{last_success})."
       failed_blockers:
         title: "Jobs defecti aliud opus clam non impediunt"
         violation: "%{job} iam %{hours} horas defecit et %{count} Job(s) impedit: %{blocked}."
@@ -266,6 +273,7 @@ la:
       legacy_task_key_required: "task_key vetus requiritur"
       unknown_keys: "claves ignotas continet: %{values}"
       unknown_workflow_trigger_kinds: "workflow_trigger_kind valores ignotos continet: %{values}"
+      workflow_trigger_kind_not_allowed_for_trigger: "workflow_trigger_kind (fluxus incohatus a) cum munere colloquii coniungi non potest; colloquium originem fluxus non habet"
       predicate_must_be_object: "%{key} obiectum esse debet"
       usage_unknown_keys: "usage claves ignotas continet: %{values}"
       usage_states_must_be_array: "usage states series esse debet"

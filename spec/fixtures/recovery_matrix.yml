@@ -1,7 +1,7 @@
 ---
 meta:
   step_kinds: 78
-  failure_codes: 78
+  failure_codes: 79
   synthetic_context:
     trigger_kind: initial
     workspace_available: true
@@ -94,6 +94,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -1735,6 +1756,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -3372,6 +3414,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -5013,6 +5076,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     application_error:
       recovery_decision:
         action: operator_only
@@ -6650,6 +6734,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -8291,6 +8396,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     application_error:
       recovery_decision:
         action: operator_only
@@ -9928,6 +10054,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -11569,6 +11716,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     application_error:
       recovery_decision:
         action: operator_only
@@ -13206,6 +13374,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -14847,6 +15036,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -16484,6 +16694,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -18125,6 +18356,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     application_error:
       recovery_decision:
         action: operator_only
@@ -19762,6 +20014,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -21403,6 +21676,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     application_error:
       recovery_decision:
         action: operator_only
@@ -23040,6 +23334,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: operator_review
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: operator_review
     application_error:
@@ -24681,6 +24996,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     application_error:
       recovery_decision:
         action: operator_only
@@ -26318,6 +26654,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -27959,6 +28316,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     application_error:
       recovery_decision:
         action: operator_only
@@ -29596,6 +29974,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -31237,6 +31636,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     application_error:
       recovery_decision:
         action: operator_only
@@ -32874,6 +33294,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -34515,6 +34956,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     application_error:
       recovery_decision:
         action: operator_only
@@ -36152,6 +36614,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -37793,6 +38276,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     application_error:
       recovery_decision:
         action: operator_only
@@ -39430,6 +39934,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -41071,6 +41596,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -42708,6 +43254,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -44349,6 +44916,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -45986,6 +46574,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -47627,6 +48236,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -49264,6 +49894,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -50905,6 +51556,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -52542,6 +53214,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -54183,6 +54876,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -55820,6 +56534,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -57461,6 +58196,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: rebuild
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: rebuild
     application_error:
       recovery_decision:
         action: operator_only
@@ -59098,6 +59854,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -60739,6 +61516,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     application_error:
       recovery_decision:
         action: operator_only
@@ -62376,6 +63174,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -64017,6 +64836,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     application_error:
       recovery_decision:
         action: operator_only
@@ -65654,6 +66494,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -67295,6 +68156,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     application_error:
       recovery_decision:
         action: operator_only
@@ -68932,6 +69814,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -70573,6 +71476,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     application_error:
       recovery_decision:
         action: operator_only
@@ -72210,6 +73134,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -73851,6 +74796,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     application_error:
       recovery_decision:
         action: operator_only
@@ -75488,6 +76454,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -77129,6 +78116,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     application_error:
       recovery_decision:
         action: operator_only
@@ -78766,6 +79774,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -80407,6 +81436,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     application_error:
       recovery_decision:
         action: operator_only
@@ -82044,6 +83094,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -83685,6 +84756,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     application_error:
       recovery_decision:
         action: operator_only
@@ -85322,6 +86414,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -86963,6 +88076,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     application_error:
       recovery_decision:
         action: operator_only
@@ -88600,6 +89734,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -90241,6 +91396,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     application_error:
       recovery_decision:
         action: operator_only
@@ -91878,6 +93054,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -93519,6 +94716,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -95156,6 +96374,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -96797,6 +98036,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     application_error:
       recovery_decision:
         action: operator_only
@@ -98434,6 +99694,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -100075,6 +101356,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -101712,6 +103014,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -103353,6 +104676,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     application_error:
       recovery_decision:
         action: operator_only
@@ -104990,6 +106334,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -106631,6 +107996,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -108268,6 +109654,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -109909,6 +111316,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -111546,6 +112974,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -113187,6 +114636,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -114824,6 +116294,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -116465,6 +117956,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -118102,6 +119614,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -119743,6 +121276,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -121380,6 +122934,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -123021,6 +124596,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: publication
     application_error:
       recovery_decision:
         action: operator_only
@@ -124660,6 +126256,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     application_error:
       recovery_decision:
         action: operator_only
@@ -126297,6 +127914,27 @@ matrix:
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    agent_start_failed:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: escalate
+        source: step_declaration
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: agent_start_failed
+        retryable: false
+      landing_merge_train:
+        landing_failure_code:
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:

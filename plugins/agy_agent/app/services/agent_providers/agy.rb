@@ -48,8 +48,8 @@ module AgentProviders
       ]
     end
 
-    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil)
-      api_key = user.gemini_api_key.presence
+    def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil, provider_account: nil)
+      api_key = (provider_account&.credential(:gemini_api_key) || user.gemini_api_key).presence
       raise Syrus::Host::AgentProviderConfigurationError, "Gemini API key is required for Antigravity" if api_key.blank?
 
       agy_home = File.join(Syrus::Host::WorkflowWorkspace.data_root, "agent_homes", scope, user.id.to_s, "agy")

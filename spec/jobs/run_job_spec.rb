@@ -840,6 +840,22 @@ RSpec.describe RunJob, :ci_only do
     end
   end
 
+  describe "implement step: agent process could not start" do
+    it "records a non-retryable agent_start_failed problem, not a transient provider failure" do
+      RunJob.agent_runner = ->(**_) {
+        AgentInvocation::Result.new(turns: nil, exit_status: nil, timed_out: false, is_error: true,
+                                    outcome: "process_start_failed", final_text: "Muse process failed to start: No such file or directory",
+                                    session_id: nil)
+      }
+      job; drain_workflow!(job)
+
+      run = job.workflows.last.steps.find_by(kind: "implement").runs.first
+      expect(run.state).to eq("failed")
+      expect(run.run_diagnostic.problem_code).to eq("agent_start_failed")
+      expect(run.run_failure_classification).to have_attributes(classification: "agent_start_failed", retryable: false)
+    end
+  end
+
   describe "implement step: agent produced no changes" do
     it "Run + Step + Workflow fail; Job closes no_changes; no PR opened" do
       RunJob.agent_runner = ->(**_) {

@@ -1006,7 +1006,7 @@ RSpec.describe CodexInvocation do
       )
       event = {
         type: "turn.failed",
-        error: "Your weekly usage limit has been exhausted for this model. Check billing to continue."
+        error: { "type" => "usage_limit_reached", "message" => "Your weekly usage limit has been exhausted for this model. Check billing to continue." }.to_json
       }.to_json
 
       update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
@@ -1041,7 +1041,7 @@ RSpec.describe CodexInvocation do
       invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test", model: "gpt-5.5")
       event = {
         type: "turn.failed",
-        error: { "type" => "invalid_request_error", "message" => "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." }.to_json
+        error: { "type" => "invalid_request_error", "code" => "model_not_found", "message" => "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." }.to_json
       }.to_json
 
       update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
@@ -1055,7 +1055,7 @@ RSpec.describe CodexInvocation do
 
     it "captures a refused model reported on the error event too" do
       invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test", model: "gpt-5.5")
-      event = { type: "error", message: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." }.to_json
+      event = { type: "error", message: { "error" => { "code" => "model_not_found", "message" => "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." } }.to_json }.to_json
 
       update = invocation.send(:process_event, event, ->(*, **) { })
 
@@ -1066,7 +1066,7 @@ RSpec.describe CodexInvocation do
     # step was resumed into the same refusal again and again.
     it "captures a content refusal as a distinct outcome" do
       invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
-      event = { type: "turn.failed", error: { "message" => "This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request." }.to_json }.to_json
+      event = { type: "turn.failed", error: { "code" => "cyber_policy", "message" => "This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request." }.to_json }.to_json
 
       update = invocation.send(:process_event, event, ->(*, **) { })
 
@@ -1078,7 +1078,7 @@ RSpec.describe CodexInvocation do
       invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test", model: "gpt-5.5")
       event = {
         type: "turn.failed",
-        error: "Failed to refresh token: auth error code: token_expired"
+        error: "Failed to refresh token: " + { "error" => { "code" => "token_expired", "message" => "Failed to refresh token: auth error code: token_expired" } }.to_json
       }.to_json
 
       update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
@@ -1086,25 +1086,55 @@ RSpec.describe CodexInvocation do
       expect(update).to include(
         is_error: true,
         outcome: "provider_auth_expired",
-        final_text: "Failed to refresh token: auth error code: token_expired"
+        final_text: a_string_including("token_expired")
       )
-      expect(events).to include([
-        "[codex error] Failed to refresh token: auth error code: token_expired",
-        { kind: "system" }
-      ])
+      expect(events).to include([ a_string_including("[codex error]", "token_expired"), { kind: "system" } ])
     end
 
-    it "captures Codex websocket 401 errors as expired auth" do
+    it "captures a structured 401 status on the error event as expired auth" do
       invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
-      event = { type: "error", message: "websocket connection failed: HTTP 401 Unauthorized" }.to_json
+      event = { type: "error", message: { "status" => 401, "error" => { "message" => "denied" } }.to_json }.to_json
 
       update = invocation.send(:process_event, event, ->(_line, **_) { })
 
-      expect(update).to include(
-        is_error: true,
-        outcome: "provider_auth_expired",
-        final_text: "websocket connection failed: HTTP 401 Unauthorized"
-      )
+      expect(update).to include(is_error: true, outcome: "provider_auth_expired")
+    end
+
+    it "reads a Hash error payload structurally" do
+      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
+      event = { type: "turn.failed", error: { "type" => "usage_limit_reached", "message" => "slow down" } }.to_json
+
+      update = invocation.send(:process_event, event, ->(_line, **_) { })
+
+      expect(update).to include(outcome: "provider_usage_limit", final_text: a_string_including("slow down"))
+    end
+
+    # Wording that used to trip the text patterns must not change the outcome
+    # without a structured signal.
+    [
+      "Your weekly usage limit has been exhausted for this model.",
+      "websocket connection failed: HTTP 401 Unauthorized",
+      "Failed to refresh token: auth error code: token_expired",
+      "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.",
+      "This content was flagged for possible cybersecurity risk."
+    ].each do |text|
+      it "keeps prose-only failure generic: #{text[0, 40]}" do
+        invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
+        [ "turn.failed", "error" ].each do |type|
+          key = type == "error" ? :message : :error
+          update = invocation.send(:process_event, { type: type, key => text }.to_json, ->(_line, **_) { })
+          expect(update).to include(outcome: type == "error" ? "error" : "turn_failed", final_text: text)
+        end
+      end
+    end
+
+    it "does not treat an unrelated structured code as a provider outcome" do
+      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
+      event = { type: "error", message: { "error" => { "code" => "server_error", "message" => "usage limit 401 token_expired" } }.to_json }.to_json
+
+      update = invocation.send(:process_event, event, ->(_line, **_) { })
+
+      expect(update).to include(outcome: "error")
     end
   end
 

@@ -143,7 +143,8 @@ RSpec.describe Steps::SummarizeAmend, :ci_only do
       expect(handler).to receive(:run_agent).with(
         prompt: kind_of(String),
         max_turns: described_class::SUMMARIZE_TURN_BUDGET,
-        required_mcp_tools: %w[submit_summary]
+        required_mcp_tools: %w[submit_summary],
+        disallowed_tools: Steps::Base::METADATA_ONLY_DISALLOWED_TOOLS
       ) do
         run.update!(
           agent_pr_title: "Address review feedback: tighten docstring",

@@ -366,13 +366,53 @@ RSpec.describe ClaudeInvocation do
 
       update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
 
-      expect(update).to eq(is_error: true, outcome: "authentication_failed", final_text: nil)
+      expect(update).to eq(is_error: true, outcome: "provider_auth_expired", final_text: nil)
       expect(events).to contain_exactly(
         [
           "Claude authentication failed. Refresh the Claude OAuth token in Credentials, then send the message again. (401 Failed to authenticate. API Error: 401 Invalid authentication credentials)",
           { kind: "system" }
         ]
       )
+    end
+
+    describe "structured outcome mapping" do
+      let(:sink) { ->(_line, **_kwargs) { } }
+
+      def api_error(text: "boom", **fields)
+        { type: "assistant", isApiErrorMessage: true, message: { content: [ { type: "text", text: text } ] } }.merge(fields).to_json
+      end
+
+      it "maps stop_reason refusal on the result event to provider_policy_refusal" do
+        line = { type: "result", subtype: "success", is_error: false, stop_reason: "refusal", result: "x" }.to_json
+        expect(invocation.send(:process_event, line, sink)).to include(outcome: "provider_policy_refusal")
+      end
+
+      it "does not treat refusal words in the agent's result text as a refusal" do
+        line = { type: "result", subtype: "success", is_error: false, stop_reason: "end_turn",
+                 result: "I refuse to approve; this enforces refusal as a safety property." }.to_json
+        expect(invocation.send(:process_event, line, sink)).to include(outcome: "success")
+      end
+
+      it "maps authentication errors by status or type, not text" do
+        expect(invocation.send(:process_event, api_error(apiErrorStatus: 401), sink)).to include(outcome: "provider_auth_expired")
+        expect(invocation.send(:process_event, api_error(error: "authentication_failed"), sink)).to include(outcome: "provider_auth_expired")
+        expect(invocation.send(:process_event, api_error(text: "401 unauthorized sign in again", apiErrorStatus: 500), sink))
+          .to include(outcome: "api_error")
+      end
+
+      it "maps an invalid model error to provider_model_unsupported" do
+        expect(invocation.send(:process_event, api_error(error: "invalid_model", apiErrorStatus: 400), sink))
+          .to include(outcome: "provider_model_unsupported")
+      end
+
+      it "maps a prompt-too-long invalid_request by the provider's error message only" do
+        line = api_error(error: "invalid_request", text: "Prompt is too long", apiErrorStatus: 400)
+        expect(invocation.send(:process_event, line, sink)).to include(outcome: "provider_prompt_too_long")
+        real = api_error(error: "invalid_request_error", text: "Prompt is too long", apiErrorStatus: 400)
+        expect(invocation.send(:process_event, real, sink)).to include(outcome: "provider_prompt_too_long")
+        other = api_error(error: "invalid_request", text: "bad field", apiErrorStatus: 400)
+        expect(invocation.send(:process_event, other, sink)).to include(outcome: "invalid_request")
+      end
     end
 
     it "captures Claude usage-limit API errors as a distinct outcome" do

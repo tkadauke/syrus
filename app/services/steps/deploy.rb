@@ -7,15 +7,16 @@ module Steps
   # absent `deploy:` block, or a failing command are all hard failures —
   # any configured deploy failure is real, so it always raises StepFailed.
   class Deploy < Base
-    PER_COMMAND_TIMEOUT = 15.minutes.to_i
+    DEFAULT_TIMEOUT = SyrusYml::DEFAULT_DEPLOY_TIMEOUT_MINUTES.minutes.to_i
     OUTPUT_TAIL_BYTES = 8.kilobytes
 
     def call
       workspace.setup
-      command = deploy_config.run
+      config = deploy_config
+      command = config.run
 
       log("[deploy] $ #{command}")
-      run_shell(command)
+      run_shell(command, timeout: config.timeout_minutes.minutes.to_i)
       log("[deploy] deploy command completed successfully")
     end
 
@@ -40,7 +41,7 @@ module Steps
     # JobLog one buffered chunk at a time so the operator can watch the
     # deploy live. Hard timeout via a watcher thread that SIGTERMs the
     # process tree if it exceeds the budget.
-    def run_shell(cmd)
+    def run_shell(cmd, timeout: DEFAULT_TIMEOUT)
       buffer = new_log_buffer
       tail = +""
       result = ProcessRunner.new(
@@ -48,7 +49,7 @@ module Steps
         command: [ "bash", "-c", cmd ],
         mounts: ProcessRunner.mounts(workspace.path),
         network: "agent",
-        timeout: PER_COMMAND_TIMEOUT,
+        timeout: timeout,
         kind: "deploy",
         run: run,
         workflow: workflow,
@@ -62,17 +63,18 @@ module Steps
 
       return if result.success? && !result.timed_out
 
-      failure = deploy_failure_payload(cmd, result, tail)
+      failure = deploy_failure_payload(cmd, result, tail, timeout)
       record_deploy_failure!(failure)
       raise StepFailed, deploy_failure_message(failure)
     end
 
-    def deploy_failure_payload(cmd, result, tail)
+    def deploy_failure_payload(cmd, result, tail, timeout)
       {
         "command" => cmd,
         "workdir" => workspace.path.to_s,
         "exit_status" => result.exit_status,
         "timed_out" => result.timed_out?,
+        "timeout_s" => timeout,
         "stopped" => result.stopped?,
         "operator_killed" => result.operator_killed?,
         "aliveness_failed" => result.aliveness_failed?,
@@ -89,7 +91,7 @@ module Steps
 
     def deploy_failure_message(failure)
       status = if failure["timed_out"]
-        "timed out after #{PER_COMMAND_TIMEOUT}s"
+        "timed out after #{failure["timeout_s"] || DEFAULT_TIMEOUT}s"
       elsif failure["operator_killed"]
         "operator killed"
       elsif failure["stopped"]

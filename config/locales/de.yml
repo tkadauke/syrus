@@ -117,6 +117,10 @@ de:
       unland_confirmation:
         job: "%{subject} zurücksetzen? Eine Bestätigung durch einen Operator ist erforderlich."
         epic: "%{subject} zurücksetzen? Eine Bestätigung durch einen Operator ist erforderlich."
+      answer_agent_question_confirmation:
+        message: "Workflow-Frage bei %{job} beantworten?"
+        label: "Workflow-Frage bei %{job} beantworten"
+        detail_line: "%{question} → %{answer}"
       hold_job_confirmation:
         message: "%{job} anhalten?"
         label: "%{job} anhalten"
@@ -216,6 +220,9 @@ de:
       retry_storms:
         title: "Deterministische Fehler werden nicht als vorübergehend wiederholt"
         violation: "%{job} ist im Schritt %{step} %{count}-mal in %{window_minutes} Minuten mit demselben Fehler gescheitert (%{classification})."
+      provider_outages:
+        title: "Agent-Provider bleiben nicht dauerhaft funktionsunfähig"
+        violation: "%{provider} ist seit dem letzten Erfolg (%{last_success}) in %{count} Agent-Schritt(en) von %{jobs} Job(s) gescheitert."
       failed_blockers:
         title: "Fehlgeschlagene Jobs blockieren keine andere Arbeit unbemerkt"
         violation: "%{job} ist seit %{hours} h fehlgeschlagen und blockiert %{count} Job(s): %{blocked}."
@@ -266,6 +273,7 @@ de:
       legacy_task_key_required: "veralteter task_key ist erforderlich"
       unknown_keys: "enthält unbekannte Schlüssel: %{values}"
       unknown_workflow_trigger_kinds: "workflow_trigger_kind enthält unbekannte Werte: %{values}"
+      workflow_trigger_kind_not_allowed_for_trigger: "workflow_trigger_kind (Workflow gestartet durch) kann nicht mit einer Chat-Rolle kombiniert werden; Chats haben keinen Workflow-Ursprung"
       predicate_must_be_object: "%{key} muss ein Objekt sein"
       usage_unknown_keys: "usage enthält unbekannte Schlüssel: %{values}"
       usage_states_must_be_array: "usage states muss ein Array sein"

@@ -100,7 +100,16 @@ class SyrusYml
   # auto-triggered deploys); parsed here as a plain positive integer, not a
   # duration string, matching `timeout_minutes`/`hitmap_ttl_days` elsewhere
   # in this file.
-  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes)
+  DEFAULT_DEPLOY_TIMEOUT_MINUTES = 15
+  #
+  # `capabilities` (`os` only, same shape and validation as
+  # `project.capabilities`) declares where the deploy Workflow runs, overriding
+  # the Job's own placement for that Workflow only. nil keeps the Job's placement.
+  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes, :timeout_minutes, :capabilities) do
+    def initialize(capabilities: nil, **rest)
+      super(capabilities: capabilities, **rest)
+    end
+  end
   # Modeled on docs/plans/complete/delivery-tracks-and-promotion.md. `delivery:` is
   # optional the same way `deploy:`/`formatters:`/`generated:` are: absence
   # means "current behavior," never a parse error.
@@ -1350,8 +1359,22 @@ class SyrusYml
       mode: mode,
       run: run,
       allow_unapproved: ActiveModel::Type::Boolean.new.cast(raw["allow_unapproved"]) || false,
-      min_interval_minutes: parse_deploy_min_interval_minutes(raw["min_interval_minutes"])
+      min_interval_minutes: parse_deploy_min_interval_minutes(raw["min_interval_minutes"]),
+      timeout_minutes: parse_deploy_timeout_minutes(raw["timeout_minutes"]),
+      capabilities: parse_capabilities(raw["capabilities"], "deploy.capabilities")
     )
+  end
+
+  def parse_deploy_timeout_minutes(raw)
+    return DEFAULT_DEPLOY_TIMEOUT_MINUTES if raw.nil?
+    raise ParseError, "deploy.timeout_minutes: must be a positive integer" if raw.is_a?(Float)
+
+    minutes = Integer(raw)
+    raise ParseError, "deploy.timeout_minutes: must be a positive integer" unless minutes.positive?
+
+    minutes
+  rescue ArgumentError, TypeError
+    raise ParseError, "deploy.timeout_minutes: must be a positive integer"
   end
 
   def parse_deploy_min_interval_minutes(raw)

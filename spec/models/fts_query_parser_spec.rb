@@ -9,12 +9,12 @@ RSpec.describe FtsQueryParser do
     parser.send(:parse_fts_query, input)
   end
 
-  it "returns an empty string for an empty input" do
-    expect(parse("")).to eq("")
+  it "returns an empty phrase for an empty input" do
+    expect(parse("")).to eq('""')
   end
 
-  it "returns an empty string for nil" do
-    expect(parse(nil)).to eq("")
+  it "returns an empty phrase for nil" do
+    expect(parse(nil)).to eq('""')
   end
 
   it "passes through a plain single word unchanged" do
@@ -58,7 +58,7 @@ RSpec.describe FtsQueryParser do
   end
 
   it "skips empty quoted strings" do
-    expect(parse('""')).to eq("")
+    expect(parse('""')).to eq('""')
   end
 
   it "trims whitespace inside unquoted segments when splitting into tokens" do

@@ -95,10 +95,22 @@ module Runs
       fingerprints[run.id] == fingerprints[previous.id]
     end
 
-    # Failed Runs of this Job and step kind, since the Job's latest reopen,
-    # that failed with this Run's fingerprint (this Run included).
+    # How many attempts of this Job failed this step kind with this Run's
+    # fingerprint since the Job's latest reopen (this Run included). An
+    # attempt, not a Run: see attempt_count.
     def identical_failures(run)
-      identical_failure_ids(run).size
+      ids = identical_failure_ids(run)
+      attempt_count(Run.joins(:step).where(id: ids).pluck("steps.workflow_id", "runs.step_id"))
+    end
+
+    # Failed Runs, as [workflow_id, step_id] pairs, counted as attempts. A
+    # retry is a rerun of a Step or a fresh Workflow; sibling Steps of one
+    # Workflow -- the parallel shards of a grader round -- fail together in a
+    # single attempt, and their messages differ only in the shard number the
+    # fingerprint masks. So each Workflow counts its most-rerun Step's
+    # failures, not one per sibling.
+    def attempt_count(pairs)
+      pairs.group_by(&:first).sum { |_workflow_id, rows| rows.map(&:last).tally.values.max }
     end
 
     def identical_failure_ids(run)

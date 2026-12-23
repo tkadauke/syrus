@@ -170,4 +170,54 @@ RSpec.describe PlannedExecutionRequirement do
     )
     expect(job.reload.planned_execution_json).to eq(requirement.to_h)
   end
+
+  describe "planning from the Job's published branch" do
+    let(:user) { Factories.user }
+    let(:repository) { Factories.repository(user: user) }
+    let(:job) { Factories.job_record(user: user, repository: repository, branch_name: "syrus/direct-1") }
+    let(:macos_yml) do
+      <<~YAML
+        project:
+          label: iOS App
+          capabilities:
+            os: macos
+        prepare:
+          - brew install xcodegen
+      YAML
+    end
+
+    # Regression: a new repository's first Job added `.syrus.yml` (declaring
+    # macOS and a brew prepare) on its branch only. The follow-up's prepare ran
+    # that branch file, but placement read the default branch, found nothing,
+    # and kept the Linux default, so `brew` was missing on the worker.
+    it "takes the platform from the branch the workflow will check out" do
+      stub_repository_content(repository, files: {})
+      stub_repository_content(repository, ref: "syrus/direct-1", files: { ".syrus.yml" => macos_yml })
+
+      requirement = job.ensure_planned_execution_requirements!
+
+      expect(requirement.to_h).to include("capabilities" => { "os" => [ "macos" ] }, "source" => "inferred")
+      expect(job.reload.planned_execution_json["capabilities"]).to eq("os" => [ "macos" ])
+    end
+
+    it "reads the default branch while the Job's branch is not published" do
+      stub_repository_content(repository, files: { ".syrus.yml" => macos_yml })
+
+      expect(job.ensure_planned_execution_requirements!.to_h["capabilities"]).to eq("os" => [ "macos" ])
+    end
+
+    it "keeps the default branch's declaration when the branch has no .syrus.yml" do
+      stub_repository_content(repository, files: { ".syrus.yml" => macos_yml })
+      stub_repository_content(repository, ref: "syrus/direct-1", files: { "README.md" => "hi" })
+
+      expect(job.ensure_planned_execution_requirements!.to_h["capabilities"]).to eq("os" => [ "macos" ])
+    end
+
+    it "stays on the Linux default when neither revision declares a platform" do
+      stub_repository_content(repository, files: {})
+      stub_repository_content(repository, ref: "syrus/direct-1", files: { ".syrus.yml" => "prepare:\n  - bin/setup\n" })
+
+      expect(job.ensure_planned_execution_requirements!.to_h).to include("capabilities" => { "os" => [ "linux" ] }, "source" => "defaulted")
+    end
+  end
 end

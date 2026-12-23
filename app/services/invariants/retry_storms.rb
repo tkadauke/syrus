@@ -14,6 +14,10 @@ module Invariants
   # it (the classifier can label one error differently from run to run); it is
   # reported instead, as a tally.
   #
+  # Failures are counted as attempts (Runs::RepeatedFailure.attempt_count),
+  # the same way the policy counts them: the parallel shards of one grader
+  # round failing together are one attempt, not a storm.
+  #
   # An external outage (every failure classified as one of
   # AutoRetryAttempt::OUTAGE_CLASSIFICATIONS) repeats identically by nature
   # and is retried on a time-based backoff, so failing more than
@@ -40,11 +44,12 @@ module Invariants
         [ job_id, step_kind, fingerprint_for(classifications[run_id], diagnostics[run_id]) ]
       end
 
+      attempts = groups.transform_values { |group| Runs::RepeatedFailure.attempt_count(group.map { |row| row[4..5] }) }
       storms = groups.select do |key, group|
-        next false unless group.size > options.fetch(:max_failures)
+        next false unless attempts[key] > options.fetch(:max_failures)
         next true unless outage_group?(group, classifications)
 
-        group.size > options.fetch(:outage_max_failures) || outlasted_outage_horizon?(key)
+        attempts[key] > options.fetch(:outage_max_failures) || outlasted_outage_horizon?(key)
       end
       return [] if storms.empty?
 
@@ -53,7 +58,7 @@ module Invariants
         job = jobs[job_id]
         next unless job
 
-        ordered = group.sort_by { |_, _, _, finished_at| finished_at }
+        ordered = group.sort_by { |row| row[3] }
         verdicts = ordered.map { |run_id, *| classifications[run_id] || [ nil, nil ] }
         tally = verdicts.map { |classification, _| classification || "unclassified" }.tally
         classification = tally.max_by { |name, count| [ count, name ] }.first
@@ -65,18 +70,18 @@ module Invariants
           subject_type: "Job",
           subject_id: job.id,
           discriminator: "#{step_kind}:#{fingerprint}",
-          since: ordered.first.last,
-          message_params: { job: job.slug, step: step_kind, count: group.size, window_minutes: (options.fetch(:window) / 1.minute).round,
+          since: ordered.first[3],
+          message_params: { job: job.slug, step: step_kind, count: attempts[[ job_id, step_kind, fingerprint ]], window_minutes: (options.fetch(:window) / 1.minute).round,
                             classification: classification },
           affected_ids: { job_ids: [ job.id ], run_ids: ordered.last(SAMPLE_RUN_IDS).map(&:first) },
           details: {
             job: job_ref(job),
             step_kind: step_kind,
-            failures: group.size,
+            failures: attempts[[ job_id, step_kind, fingerprint ]],
             max_failures: options.fetch(:max_failures),
             window_seconds: options.fetch(:window).to_i,
-            first_failure_at: iso(ordered.first.last),
-            last_failure_at: iso(ordered.last.last),
+            first_failure_at: iso(ordered.first[3]),
+            last_failure_at: iso(ordered.last[3]),
             fingerprint: fingerprint,
             classification: classification,
             classifications: tally,
@@ -95,7 +100,7 @@ module Invariants
     def failed_runs
       relation = Run.joins(:step)
                     .where(state: "failed", finished_at: (now - options.fetch(:window))..now)
-      scope.restrict(relation, :job_id).pluck("runs.id", "runs.job_id", "steps.kind", "runs.finished_at")
+      scope.restrict(relation, :job_id).pluck("runs.id", "runs.job_id", "steps.kind", "runs.finished_at", "steps.workflow_id", "runs.step_id")
     end
 
     def outage_group?(group, classifications)

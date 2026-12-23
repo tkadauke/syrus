@@ -23,17 +23,6 @@ class ProviderCircuitBreaker
     server_error
   ].freeze
 
-  TRANSIENT_PATTERNS = [
-    /provider[_ -]?transient/i,
-    /temporar(?:y|ily)/i,
-    /overloaded/i,
-    /service unavailable/i,
-    /upstream/i,
-    /silent timeout/i,
-    /timed out/i,
-    /timeout/i
-  ].freeze
-
   Decision = Data.define(:provider, :open, :reason, :retry_after, :failure_count, :job_count, :signature, :model, :usage_limit, :evidence) do
     def initialize(provider:, open:, reason:, retry_after:, failure_count:, job_count:, signature:, model: nil, usage_limit: false, evidence: nil)
       super
@@ -284,36 +273,17 @@ class ProviderCircuitBreaker
     return false if run.run_failure_classification&.repaired_for_circuit?
     return false if positive_provider_evidence_after?(run)
 
+    # Typed outcomes only. Untyped catch-alls (turn_failed, error_during_execution)
+    # and free text from logs or tool output are never provider evidence.
     return true if RETRYABLE_OUTCOMES.include?(run.agent_outcome.to_s)
-    return true if run.run_failure_classification&.classification == "provider_transient" &&
-      transient_text?(provider_transient_text(run))
-    if run.run_failure_classification&.classification == "rate_limited"
-      return true if ProviderRateLimitEvidence.direct?(run, include_logs: include_logs?, provider_only: true)
-    end
-    return true if ProviderRateLimitEvidence.direct?(run, include_logs: include_logs?, provider_only: true)
 
-    return true if transient_text?(provider_transient_text(run))
-
-    false
-  end
-
-  def transient_text?(text)
-    TRANSIENT_PATTERNS.any? { |pattern| text.match?(pattern) }
+    ProviderRateLimitEvidence.direct?(run)
   end
 
   def diagnostic_text(run)
     [
       run.agent_outcome,
       run.run_failure_classification&.classification,
-      run.run_diagnostic&.error_class,
-      run.run_diagnostic&.error_message,
-      include_logs? ? recent_log_text(run) : nil
-    ].compact.join(" ")
-  end
-
-  def provider_transient_text(run)
-    [
-      run.agent_outcome,
       run.run_diagnostic&.error_class,
       run.run_diagnostic&.error_message,
       include_logs? ? recent_log_text(run) : nil

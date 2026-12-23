@@ -71,6 +71,34 @@ RSpec.describe Invariants::RetryStorms do
     expect(described_class.call(now: Time.current)).to be_empty
   end
 
+  # Regression: every shard of one grader round that failed was counted as a
+  # retry, because the shard name ("rspec-ci-3-of-8") differs only in digits
+  # the fingerprint masks -- six shards failing once raised a storm.
+  it "counts the parallel shards of one grader round as one attempt" do
+    workflow = Workflow.create!(job: job, user: job.user, trigger_kind: "merge_train_validation", state: "failed", finished_at: Time.current)
+    8.times do |index|
+      step = Step.create!(workflow: workflow, kind: "grader", position: index, state: "failed")
+      run = Run.create!(job: job, step: step, trigger_kind: "merge_train_validation", state: "skipped")
+      run.update_columns(state: "failed", finished_at: index.minutes.ago)
+      RunDiagnostic.create!(run: run, error_class: "Steps::Base::StepFailed", error_message: "grader rspec-ci-#{index + 1}-of-8 failed (exit 1)")
+      RunFailureClassification.find_or_initialize_by(run_id: run.id).update!(classification: "grader_failure", retryable: false, confidence: 0.9, classified_at: Time.current)
+    end
+
+    expect(described_class.call(now: Time.current)).to be_empty
+  end
+
+  it "counts reruns of one step as attempts" do
+    workflow = Workflow.create!(job: job, user: job.user, trigger_kind: "initial", state: "failed", finished_at: Time.current)
+    step = Step.create!(workflow: workflow, kind: "landing_fix", position: 0, state: "failed")
+    6.times do |index|
+      run = Run.create!(job: job, step: step, trigger_kind: "initial", state: "skipped")
+      run.update_columns(state: "failed", finished_at: index.minutes.ago)
+      RunDiagnostic.create!(run: run, error_class: "RuntimeError", error_message: "landing fix failed")
+    end
+
+    expect(described_class.call(now: Time.current).sole.details).to include("failures" => 6)
+  end
+
   it "is only a warning when the failure is already classified as not retryable" do
     6.times { |index| failed_attempt(message: native_gem_failure(index), classification: "application_error", retryable: false) }
 

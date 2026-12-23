@@ -58,6 +58,29 @@ RSpec.describe App::DeployAvailability do
     end
   end
 
+  describe ".planned_execution_requirements" do
+    it "is nil when deploy.capabilities is not declared" do
+      stub_syrus_yml("deploy:\n  run: bin/deploy\n")
+
+      expect(described_class.planned_execution_requirements(repo)).to be_nil
+    end
+
+    it "is nil when deploy is not configured" do
+      stub_syrus_yml(nil)
+
+      expect(described_class.planned_execution_requirements(repo)).to be_nil
+    end
+
+    it "returns the declared os placement" do
+      stub_syrus_yml("deploy:\n  run: bin/deploy\n  capabilities:\n    os: macos\n")
+
+      expect(described_class.planned_execution_requirements(repo)).to include(
+        "capabilities" => include("os" => [ "macos" ]),
+        "source" => "inferred"
+      )
+    end
+  end
+
   it "falls back to the repository owner's credentials when no user is given" do
     stub_syrus_yml("deploy:\n  run: bin/deploy\n  allow_unapproved: true\n")
 

@@ -188,8 +188,6 @@ module CognitumMemory
       text
     end
 
-    NEGATION = /\b(?:not|never|no|nothing|unable|cannot|failed|fails|error)\b|n't\b/
-
     def normalize_remember(value)
       source = value.stringify_keys
       status = source["status"].to_s.downcase
@@ -201,24 +199,6 @@ module CognitumMemory
       status = "drafted" if source["draft"] == true && status.blank?
       status = "saved" if source["saved"] == true && status.blank?
       status = "rejected" if source["rejected"] == true && status.blank?
-      if status.blank?
-        message = source["message"].to_s.downcase
-        status = if message.match?(/confirm|approval|approve/)
-          "pending_confirmation"
-        elsif message.match?(/draft/)
-          "drafted"
-        elsif message.match?(/reject|declin|not saved|not stored/)
-          "rejected"
-        elsif message.match?(NEGATION)
-          # "could not be saved", "was never stored": a negated message is
-          # never read as a save; the tool then reports it as unverified.
-          "unknown"
-        elsif message.match?(/saved|stored|remembered|created/)
-          "saved"
-        else
-          "unknown"
-        end
-      end
       status = "unknown" unless %w[saved drafted rejected pending_confirmation unknown].include?(status)
 
       { "status" => status, "message" => source["message"].to_s.safe_byteslice(0, 2.kilobytes).presence }.compact
@@ -228,19 +208,15 @@ module CognitumMemory
       raise MalformedResult, "Cognitum returned an invalid MCP error" unless error.is_a?(Hash)
 
       code = error["code"].to_i
-      message = error["message"].to_s.downcase
-      raise AuthenticationError, "Cognitum account authorization is invalid or revoked" if code.in?([ 401, 403, -32001 ]) || message.match?(/unauthor|forbidden|revok|credential/)
-      raise RateLimited, "Cognitum rate limit was reached" if code.in?([ 429, -32029 ]) || message.match?(/rate.?limit|too many/)
-      raise Unavailable, "Cognitum is temporarily unavailable" if code.in?([ -32603, -32000 ]) || message.match?(/timeout|temporar|unavailable/)
+      raise AuthenticationError, "Cognitum account authorization is invalid or revoked" if code.in?([ 401, 403, -32001 ])
+      raise RateLimited, "Cognitum rate limit was reached" if code.in?([ 429, -32029 ])
+      raise Unavailable, "Cognitum is temporarily unavailable" if code.in?([ -32603, -32000 ])
 
       raise ToolError, "Cognitum declined the memory write"
     end
 
-    def safe_tool_error(message)
-      value = message.to_s.downcase
-      return "Cognitum requires confirmation before saving this memory" if value.match?(/confirm|approval|approve/)
-      return "Cognitum declined the memory write" if value.match?(/reject|declin|denied|not saved/)
-
+    # isError results carry no structured status, so the text is never read.
+    def safe_tool_error(_message)
       "Cognitum could not save the memory"
     end
   end

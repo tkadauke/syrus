@@ -172,6 +172,10 @@ class Problem
       Entry.new(origin: :agentic, code: "no_changes_produced", scope: :run, retryable: false, default_remediation: :escalate,
                 label: "Agent produced no changes"),
       Entry.new(origin: :agentic, code: "provider_transient", scope: :run, retryable: true, default_remediation: :retry_step),
+      # The agent executable never started: it or a path it needs is missing
+      # on this worker. Retrying in place repeats it, so it escalates instead.
+      Entry.new(origin: :agentic, code: "agent_start_failed", scope: :external, retryable: false,
+                default_remediation: :escalate, label: "Agent could not start"),
       Entry.new(origin: :agentic, code: "provider_auth_expired", scope: :external, retryable: false,
                 default_remediation: :escalate),
       Entry.new(origin: :agentic, code: "provider_auth_or_config", scope: :external, retryable: false,

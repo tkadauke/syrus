@@ -14,7 +14,7 @@ module Api
             coworkers: coworkers.map { |coworker| summary_json(coworker, weekly_spend_usd: weekly_spend.fetch(coworker.id)) },
             syrus: syrus_json,
             provisioning_attempts: Coworkers::ProvisioningAttempt.where(owner_user: Syrus::Host::Current.user)
-              .where.not(state: "completed").order(updated_at: :desc).limit(25).map(&:public_status)
+              .unresolved.order(updated_at: :desc).limit(25).map(&:public_status)
           }
         end
 
@@ -578,7 +578,7 @@ module Api
         end
 
         def syrus_json
-          { id: "syrus", name: "Syrus", handle: "syrus", role_summary: "Engineer", state: "active", accent_hex: "#FBCFD3", avatar_key: nil, avatar_url: nil, path: "/coworkers/syrus", built_in: true, chat_model: nil }
+          { name: "Syrus", handle: "syrus", role_summary: "Engineer", state: "active", accent_hex: "#FBCFD3", avatar_key: nil, avatar_url: nil, built_in: true }
         end
 
         def model_options_json

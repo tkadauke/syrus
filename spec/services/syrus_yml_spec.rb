@@ -1346,6 +1346,23 @@ RSpec.describe SyrusYml do
     end
   end
 
+  describe "deploy.capabilities" do
+    it "parses os like project.capabilities" do
+      config = parse("deploy:\n  run: bin/deploy\n  capabilities:\n    os: macos\n")
+
+      expect(config.deploy.capabilities.to_h).to include("os" => [ "macos" ])
+    end
+
+    it "defaults to nil" do
+      expect(parse("deploy:\n  run: bin/deploy\n").deploy.capabilities).to be_nil
+    end
+
+    it "rejects keys other than os" do
+      expect { parse("deploy:\n  run: bin/deploy\n  capabilities:\n    arch: arm64\n") }
+        .to raise_error(described_class::ParseError, /deploy\.capabilities/)
+    end
+  end
+
   describe "deployment_stages: key" do
     it "parses stages with a fixed tag" do
       config = parse(<<~YAML)
@@ -1845,6 +1862,22 @@ RSpec.describe SyrusYml do
       config = parse("deploy:\n  run: bin/deploy\n  mode: manual\n")
 
       expect(config.deploy.mode).to eq("manual")
+    end
+
+    it "defaults deploy.timeout_minutes to 15" do
+      expect(parse("deploy:\n  run: bin/deploy\n").deploy.timeout_minutes).to eq(15)
+    end
+
+    it "parses a configured deploy.timeout_minutes" do
+      expect(parse("deploy:\n  run: bin/deploy\n  timeout_minutes: 45\n").deploy.timeout_minutes).to eq(45)
+    end
+
+    [ "0", "-5", "soon", "1.5" ].each do |bad|
+      it "rejects deploy.timeout_minutes: #{bad}" do
+        expect {
+          parse("deploy:\n  run: bin/deploy\n  timeout_minutes: #{bad}\n")
+        }.to raise_error(SyrusYml::ParseError, /deploy\.timeout_minutes: must be a positive integer/)
+      end
     end
 
     it "rejects a non-positive min_interval_minutes" do

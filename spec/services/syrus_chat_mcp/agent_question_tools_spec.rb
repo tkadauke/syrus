@@ -13,47 +13,98 @@ RSpec.describe "workflow question chat tools", :full_chat_access do
     )
   end
 
-  it "lists and answers an owned open question" do
-    listed = Mcp::Tools::ListOpenAgentQuestionsTool.call(server_context: { chat_session: chat })
-    expect(listed.content.first.fetch(:text)).to include("Which path?")
-    allow(AgentQuestions::Resume).to receive(:call)
-
-    answered = Mcp::Tools::AnswerAgentQuestionTool.call(
-      question_id: question.id, answers: [ "Fast" ], server_context: { chat_session: chat }
+  def request_answer(session, answers, reason: "Agreed in chat")
+    Mcp::Tools::AnswerAgentQuestionTool.call(
+      question_id: question.id, answers: answers, reason: reason, server_context: { chat_session: session }
     )
+  end
 
-    expect(answered).not_to be_error
-    expect(question.reload).to have_attributes(answers: [ "Fast" ], answered_by: user, answer_source: "chat_tool")
+  it "lists an open question with job state and run/workflow links" do
+    listed = Mcp::Tools::ListOpenAgentQuestionsTool.call(server_context: { chat_session: chat })
+    entry = JSON.parse(listed.content.first.fetch(:text)).fetch("questions").first
+
+    expect(entry).to include("job_id" => run.job_id, "job_state" => run.job.state, "run_id" => run.id,
+                             "job_url" => "/jobs/#{run.job_id}", "run_url" => "/admin/runs/#{run.id}/transcript")
+    expect(entry.fetch("questions").first).to include("question" => "Which path?", "default" => "Careful", "multiple" => false)
+  end
+
+  it "creates a pending action and does not answer" do
+    expect { request_answer(chat, [ "Fast" ]) }.to change { chat.pending_actions.count }.by(1)
+
+    action = chat.pending_actions.last
+    expect(action).to have_attributes(action: "answer_agent_question", reason: "Agreed in chat")
+    expect(action.payload).to include("question_id" => question.id, "answers" => [ "Fast" ])
+    expect(question.reload).to have_attributes(answers: nil, answered_by: nil)
+  end
+
+  it "rejects malformed answers, a missing reason and closed questions before creating a card" do
+    expect(request_answer(chat, [ "Fast", "Extra" ])).to be_error
+    expect(request_answer(chat, [ " " ])).to be_error
+    expect(request_answer(chat, [ "Fast" ], reason: " ")).to be_error
+    question.withdraw!
+    expect(request_answer(chat, [ "Fast" ])).to be_error
+    expect(chat.pending_actions.count).to eq(0)
   end
 
   it "does not expose another user's question" do
     other_chat = ChatSession.create!(user: Factories.user)
 
     listed = Mcp::Tools::ListOpenAgentQuestionsTool.call(server_context: { chat_session: other_chat })
-    answered = Mcp::Tools::AnswerAgentQuestionTool.call(
-      question_id: question.id, answers: [ "Fast" ], server_context: { chat_session: other_chat }
-    )
 
     expect(listed.content.first.fetch(:text)).not_to include("Which path?")
-    expect(answered).to be_error
+    expect(request_answer(other_chat, [ "Fast" ])).to be_error
+    expect(other_chat.pending_actions.count).to eq(0)
   end
 
-  it "does not allow repository members who do not own execution to answer" do
+  it "does not allow repository members without write access to request an answer" do
     reader = Factories.user
     writer = Factories.user
     repository.repository_memberships.create!(user: reader, role: "read")
     repository.repository_memberships.create!(user: writer, role: "write")
 
-    denied = Mcp::Tools::AnswerAgentQuestionTool.call(
-      question_id: question.id, answers: [ "Fast" ], server_context: { chat_session: ChatSession.create!(user: reader) }
-    )
-    allowed = Mcp::Tools::AnswerAgentQuestionTool.call(
-      question_id: question.id, answers: [ "Careful" ], server_context: { chat_session: ChatSession.create!(user: writer) }
-    )
-
-    expect(denied).to be_error
-    expect(allowed).to be_error
+    expect(request_answer(ChatSession.create!(user: reader), [ "Fast" ])).to be_error
+    expect(request_answer(ChatSession.create!(user: writer), [ "Careful" ])).to be_error
     expect(question.reload).to have_attributes(answers: nil, answered_by: nil)
+  end
+
+  describe "confirmation" do
+    before { allow(AgentQuestions::Resume).to receive(:call) }
+
+    def pending
+      request_answer(chat, [ "Fast" ])
+      chat.pending_actions.last
+    end
+
+    it "answers through AgentQuestions::Answer with the chat_tool source" do
+      action = pending
+
+      action.confirm!(user: user)
+
+      expect(action.reload).to be_confirmed
+      expect(question.reload).to have_attributes(answers: [ "Fast" ], answered_by: user, answer_source: "chat_tool")
+    end
+
+    it "fails clearly when the question was closed before confirmation" do
+      action = pending
+      question.withdraw!
+
+      expect { action.confirm!(user: user) }.to raise_error(/no longer open/)
+      expect(question.reload.answers).to be_nil
+    end
+
+    it "leaves the question open when the card is rejected" do
+      action = pending
+
+      action.reject!(user: user)
+
+      expect(question.reload).to be_active
+    end
+
+    it "describes each question and proposed answer on the card" do
+      detail = PendingActions.for("answer_agent_question").new(pending).presentation_detail
+
+      expect(detail).to include("Which path?").and include("Fast")
+    end
   end
 
   it "preloads runs and jobs for a batch instead of querying per question" do

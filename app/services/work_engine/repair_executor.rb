@@ -577,10 +577,7 @@ module WorkEngine
         end
 
         def transient_database_lock_error?(error)
-          return true if defined?(ActiveRecord::LockWaitTimeout) && error.is_a?(ActiveRecord::LockWaitTimeout)
-
-          error.is_a?(ActiveRecord::StatementInvalid) &&
-            error.message.match?(/Lock wait timeout|database is locked/i)
+          TransientDatabaseError.lock_contention?(error)
         end
       end
 

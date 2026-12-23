@@ -82,6 +82,55 @@ RSpec.describe ChatSession do
     expect(session.chat_provider).to eq("codex")
   end
 
+  describe "provider routing at creation" do
+    let(:routed_user) { Factories.user(claude_oauth_token: "oat-test", codex_api_key: "sk-test", chat_provider: "codex") }
+
+    before do
+      allow_any_instance_of(User).to receive(:promote_first_user_to_admin)
+      allow(App::ProviderAvailability).to receive(:for_user).and_return(
+        state: "available", usage: { remaining_percent: 20, observed_at: Time.current.iso8601 }
+      )
+      ProviderRoutingRule.create!(
+        scope_type: "user", scope_id: routed_user.id,
+        trigger: { type: "chat_role", role: "chat:planner" },
+        conditions: { usage: { provider: "codex", remaining_percent_less_than: 25 } },
+        action: { strategy: "fallback_order", candidates: [ { provider: "claude" }, { provider: "codex" } ] }
+      )
+    end
+
+    it "applies chat-role rules when no provider is given" do
+      session = described_class.create!(user: routed_user)
+
+      expect(session.chat_provider).to eq("claude")
+      expect(session.artifacts.dig("provider_routing", "source")).to eq("routing_rule")
+    end
+
+    it "keeps an explicitly chosen provider" do
+      expect(described_class.create!(user: routed_user, chat_provider: "codex").chat_provider).to eq("codex")
+    end
+
+    it "stays on the pinned provider when usage changes later" do
+      session = described_class.create!(user: routed_user)
+      allow(App::ProviderAvailability).to receive(:for_user).and_return(
+        state: "available", usage: { remaining_percent: 90, observed_at: Time.current.iso8601 }
+      )
+
+      expect(session.reload.pin_chat_provider!).to eq("claude")
+      expect(session.effective_chat_provider).to eq("claude")
+    end
+
+    it "uses the pinned routed account for the chat provider" do
+      account = ProviderAccount.create!(
+        user: routed_user, provider_key: "claude", authentication_kind: "oauth_token",
+        credential_payload: { "claude_oauth_token" => "second-token" }, position: 1
+      )
+      session = described_class.create!(user: routed_user)
+      session.update!(artifacts: session.artifacts.merge("provider_routing" => { "account_id" => account.public_id }))
+
+      expect(ChatProviders.for("claude").new(chat: session).selected_provider_account).to eq(account)
+    end
+  end
+
   it "rejects unknown chat providers" do
     session = described_class.new(user: repo.user, chat_provider: "oracle")
 
