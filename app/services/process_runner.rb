@@ -1433,6 +1433,8 @@ class ProcessRunner
     return "timed_out" if result.timed_out?
     return "stopped" if result.stopped?
     return "succeeded" if result.success?
+    # The child failed after closing stdin before it took the whole payload.
+    return "stdin_not_consumed" if @stdin_unconsumed && @stdin_data
 
     "failed"
   end
@@ -1465,6 +1467,7 @@ class ProcessRunner
     rescue Errno::EPIPE, IOError
       # Child closed stdin before consuming the whole payload (e.g. it exited
       # early or read only what it needed). It already has what it read.
+      @stdin_unconsumed = true
     ensure
       stdin.close unless stdin.closed?
     end
@@ -1476,6 +1479,7 @@ class ProcessRunner
     stdin.write(prefix)
     remaining
   rescue Errno::EPIPE, IOError
+    @stdin_unconsumed = true
     +""
   end
 

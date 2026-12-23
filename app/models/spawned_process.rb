@@ -23,6 +23,7 @@ class SpawnedProcess < ApplicationRecord
     aliveness_failed
     operator_killed
     stopped
+    stdin_not_consumed
     orphaned
   ].freeze
 
