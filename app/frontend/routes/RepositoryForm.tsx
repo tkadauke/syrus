@@ -15,6 +15,7 @@ import {
   fetchRepositoryBranches,
   fetchRepositoryOptions,
   fetchRepositoryOwners,
+  fetchRepositoryPreviewPreference,
   type GitHubRepositoryOption,
   type InsightScheduleConfigRecord,
   type InsightScheduleConfigInput,
@@ -23,12 +24,14 @@ import {
   type PrCheckGate,
   type RepositoryFormPayload,
   type RepositoryInput,
+  type RepositoryPreviewMode,
   type RepositoryReviewPolicy,
   saveInputSource,
   syncFork,
   unarchiveRepositoryFromPath,
   updateInsightScheduleConfig,
-  updateRepository
+  updateRepository,
+  updateRepositoryPreviewPreference
 } from "../api/repositories"
 import { createRepositoryFinalApprover, deleteRepositoryFinalApprover, fetchRepositoryFinalApprovers } from "../api/repositoryFinalApprovers"
 import { RepositoryMembersSection } from "./RepositoryMembers"
@@ -658,6 +661,8 @@ function RepositoryForm({ mode, payload, prefix }: { mode: "new" | "edit"; paylo
 
       {mode === "edit" && payload.repository.id ? <RepositoryMembersSection repositoryId={payload.repository.id} /> : null}
 
+      {mode === "edit" && payload.repository.id ? <PreviewPreferenceSection repositoryId={payload.repository.id} /> : null}
+
       {mode === "edit" && payload.repository.id && values.review_policy === "final_say" ? <FinalApproversSection repositoryId={payload.repository.id} /> : null}
 
       {mode === "edit" && payload.repository.id
@@ -731,6 +736,43 @@ function DangerZoneSection({ payload, prefix }: { payload: RepositoryFormPayload
       )}
       {dialog}
     </Surface>
+  )
+}
+
+// Personal setting, saved on its own: it belongs to the signed-in user, applies
+// only to them, and is deliberately not part of the repository record or
+// `.syrus.yml`, so repository content can never choose its own trust level.
+function PreviewPreferenceSection({ repositoryId }: { repositoryId: number }) {
+  const { t } = useT("settings")
+  const queryClient = useQueryClient()
+  const queryKey = ["repositories", repositoryId, "preview_preference"] as const
+  const preference = useQuery({ queryKey, queryFn: () => fetchRepositoryPreviewPreference(repositoryId) })
+  const save = useMutation({
+    mutationFn: (mode: RepositoryPreviewMode) => updateRepositoryPreviewPreference(repositoryId, mode),
+    onSuccess: (updated) => queryClient.setQueryData(queryKey, updated)
+  })
+  const mode = save.variables && save.isPending ? save.variables : (preference.data?.mode ?? "ask")
+
+  return (
+    <section className="space-y-3 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4" data-testid="repository-preview-preference">
+      <div>
+        <SectionHeading>{t("repository_form.html_preview_heading")}</SectionHeading>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("repository_form.html_preview_description")}</p>
+      </div>
+      {preference.isError ? <PanelMessage tone="error">{errorMessage(preference.error, t("repository_form.html_preview_unable_to_load"))}</PanelMessage> : null}
+      {save.isError ? <PanelMessage tone="error">{errorMessage(save.error, t("repository_form.html_preview_unable_to_save"))}</PanelMessage> : null}
+      <Select
+        aria-label={t("repository_form.html_preview_label")}
+        disabled={preference.isPending || save.isPending}
+        onChange={(event) => save.mutate(event.target.value as RepositoryPreviewMode)}
+        value={mode}
+      >
+        <option value="ask">{t("repository_form.html_preview_ask")}</option>
+        <option value="static">{t("repository_form.html_preview_static")}</option>
+        <option value="interactive">{t("repository_form.html_preview_interactive")}</option>
+      </Select>
+      <p className="text-xs text-gray-500 dark:text-gray-400">{t(`repository_form.html_preview_hint_${mode}`)}</p>
+    </section>
   )
 }
 

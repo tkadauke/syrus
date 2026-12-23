@@ -938,3 +938,21 @@ export function fetchInsightScheduleConfig(id: number | string) {
 export function updateInsightScheduleConfig(id: number | string, values: InsightScheduleConfigInput) {
   return patchJson<{ message: string; config: InsightScheduleConfigRecord }>(`/api/v1/app/repositories/${id}/insight_schedule_config`, values)
 }
+
+export type RepositoryPreviewMode = "static" | "interactive" | "ask"
+
+export type RepositoryPreviewPreference = {
+  repository_id: number
+  mode: RepositoryPreviewMode
+  modes: RepositoryPreviewMode[]
+}
+
+// The signed-in user's own default for previewing this repository's HTML
+// files. Per user and repository; nothing in the repository can set it.
+export function fetchRepositoryPreviewPreference(repositoryId: number) {
+  return getJson<RepositoryPreviewPreference>(`/api/v1/app/repositories/${repositoryId}/preview_preference`)
+}
+
+export function updateRepositoryPreviewPreference(repositoryId: number, mode: RepositoryPreviewMode) {
+  return patchJson<RepositoryPreviewPreference>(`/api/v1/app/repositories/${repositoryId}/preview_preference`, { mode })
+}

@@ -2,6 +2,10 @@ class ChatFilePreview
   Result = Data.define(:content_type, :bytes, :viewer_kind)
 
   MARKDOWN_EXTENSIONS = %w[.md .markdown .mdown .mkd].freeze
+  # HTML opens as raw source like any text file; "html" only tells the Files
+  # viewer it may offer an opt-in Preview (never rendered by default, and never
+  # inline in the application origin -- see ChatHtmlPreview).
+  HTML_EXTENSIONS = %w[.html .htm].freeze
 
   SIGNATURES = [
     [ "image/png", ->(bytes) { bytes.start_with?("\x89PNG\r\n\x1A\n".b) } ],
@@ -40,7 +44,10 @@ class ChatFilePreview
       return inspect(bytes, path:)&.viewer_kind if EXTENSIONS.key?(File.extname(path).downcase)
       return if binary
 
-      MARKDOWN_EXTENSIONS.include?(File.extname(path).downcase) ? "markdown" : nil
+      extension = File.extname(path).downcase
+      return "markdown" if MARKDOWN_EXTENSIONS.include?(extension)
+
+      "html" if HTML_EXTENSIONS.include?(extension)
     end
 
     private

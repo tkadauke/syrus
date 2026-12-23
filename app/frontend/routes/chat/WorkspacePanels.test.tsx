@@ -18,6 +18,7 @@ import {
   fetchCodingFileTree,
   refreshCodingRelay,
   fetchWhiteboardSnapshots,
+  openCodingHtmlPreview,
   updateChatPreviewPanelVisibility
 } from "../../api/chats"
 import { ApiError } from "../../api/client"
@@ -76,6 +77,7 @@ vi.mock("../../api/chats", async (importOriginal) => {
     fetchCodingFileTree: vi.fn(),
     refreshCodingRelay: vi.fn(),
     fetchWhiteboardSnapshots: vi.fn(),
+    openCodingHtmlPreview: vi.fn(),
     updateChatPreviewPanelVisibility: vi.fn()
   }
 })
@@ -504,7 +506,7 @@ describe("ChatWorkspacePanel coding files", () => {
     expect(document.querySelector(".chat-prose")).toHaveClass("min-w-0", "overflow-x-auto")
   })
 
-  it("keeps source and HTML Raw-only and opens binary renderables directly", async () => {
+  it("keeps plain source Raw-only (no preview kind) and opens binary renderables directly", async () => {
     vi.mocked(fetchCodingFileTree).mockResolvedValue({ checkout_branch: "syrus/chat-1", files: ["index.html", "logo.svg", "manual.pdf"] })
     vi.mocked(fetchCodingFileContent).mockImplementation(async (_path, filePath) => ({
       binary: filePath !== "index.html",
@@ -531,6 +533,310 @@ describe("ChatWorkspacePanel coding files", () => {
       return element!
     })
     expect(frame).not.toHaveAttribute("sandbox")
+  })
+
+  describe("repository HTML preview", () => {
+    const sha = "abc1234abc1234abc1234abc1234abc1234abc12"
+    const otherSha = "def5678def5678def5678def5678def5678def56"
+
+    function snapshot(mode: "static" | "interactive", overrides: Record<string, unknown> = {}) {
+      return {
+        panel: {
+          id: 31,
+          title: "index.html",
+          file_count: 2,
+          url: "http://preview-panel-31.lvh.me",
+          visibility: "private",
+          app_visibility_path: "/api/v1/app/preview_panels/31",
+          app_export_path: "/api/v1/app/preview_panels/31/export",
+          app_file_base_path: "/api/v1/app/preview_panels/31/files",
+          app_token_path: "/api/v1/app/preview_panels/31/token",
+          current_version_id: 90,
+          entry_path: "index.html",
+          entry_content_type: "text/html",
+          entry_viewer_kind: "html",
+          execution_modes: { static: "", interactive: "allow-scripts" },
+          versions: []
+        },
+        execution_mode: mode,
+        mode_source: "default" as const,
+        revision: "feedface00112233",
+        version_id: 90,
+        root: "site",
+        entry: "index.html",
+        skipped: [],
+        truncated: false,
+        ...overrides
+      } as unknown as Awaited<ReturnType<typeof openCodingHtmlPreview>>
+    }
+
+    function withHtmlPath(payload: ChatPayload): ChatPayload {
+      return { ...payload, paths: { ...payload.paths, app_coding_html_preview_path: "/api/v1/app/chats/1/coding_html_preview" } }
+    }
+
+    beforeEach(() => {
+      vi.mocked(fetchCodingFileTree).mockResolvedValue({ checkout_branch: "syrus/chat-1", files: ["index.html", "notes.txt"] })
+      vi.mocked(fetchCodingFileContent).mockImplementation(async (_path, filePath) => ({
+        binary: false,
+        content: filePath === "index.html" ? "<script>alert(1)</script>" : "plain",
+        path: filePath,
+        preview_kind: filePath === "index.html" ? ("html" as const) : undefined,
+        too_large: false
+      }))
+      vi.mocked(fetchChatPreviewPanelAccessToken).mockImplementation(async (_path, _version, mode) => ({
+        token: `tok-${mode}`,
+        url: "http://preview-panel-31-0123456789abcdef.lvh.me",
+        expires_in: 3600,
+        allow: ""
+      }))
+    })
+
+    async function openHtmlFile() {
+      fireEvent.click(await screen.findByRole("button", { name: "index.html" }))
+      expect(await screen.findByTestId("coding-source-viewer")).toBeInTheDocument()
+    }
+
+    it("shows raw source first and never renders or fetches a preview until Preview is chosen", async () => {
+      renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+      await openHtmlFile()
+
+      expect(screen.getByRole("button", { name: "Raw" })).toHaveAttribute("aria-pressed", "true")
+      expect(screen.getByRole("button", { name: "Preview" })).toHaveAttribute("aria-pressed", "false")
+      expect(document.querySelector("iframe")).toBeNull()
+      expect(openCodingHtmlPreview).not.toHaveBeenCalled()
+      expect(fetchChatPreviewPanelAccessToken).not.toHaveBeenCalled()
+    })
+
+    it("offers no Preview toggle when the chat has no preview endpoint", async () => {
+      renderWorkspacePanel(makeCodingPayload())
+      await openHtmlFile()
+
+      expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument()
+    })
+
+    it("prompts in trusted chrome for ask mode and only previews after a choice, then locks that mode in as an override", async () => {
+      vi.mocked(openCodingHtmlPreview).mockImplementation(async (_path, _file, _ref, mode) => {
+        if (!mode) throw new ApiError("Choose", { status: 409, code: "preview_mode_required" })
+        return snapshot(mode, { mode_source: "override" })
+      })
+      renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+      await openHtmlFile()
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+
+      expect(await screen.findByTestId("repository-html-preview-ask")).toBeInTheDocument()
+      expect(document.querySelector("iframe")).toBeNull()
+      expect(fetchChatPreviewPanelAccessToken).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole("button", { name: "Static preview" }))
+
+      const badge = await screen.findByTestId("repository-html-preview-mode-badge")
+      expect(badge).toHaveTextContent("Static preview")
+      expect(badge).toHaveTextContent("this preview only")
+      expect(openCodingHtmlPreview).toHaveBeenLastCalledWith("/api/v1/app/chats/1/coding_html_preview", "index.html", null, "static")
+      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+      const iframe = document.querySelector("iframe")!
+      expect(iframe.getAttribute("sandbox")).toBe("")
+      expect(iframe.getAttribute("src")).toContain("preview-panel-31-0123456789abcdef.lvh.me")
+      expect(iframe.getAttribute("src")).toContain("mode=static")
+      expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/preview_panels/31/token", 90, "static", expect.stringMatching(/^[0-9a-f]{16}$/))
+    })
+
+    it("uses the stored static default, never prompts, and never emits capability prompts", async () => {
+      vi.mocked(openCodingHtmlPreview).mockResolvedValue(snapshot("static"))
+      renderWorkspacePanel(withHtmlPath(makePlanningFilesPayload()))
+      await openHtmlFile()
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+
+      const badge = await screen.findByTestId("repository-html-preview-mode-badge")
+      expect(badge).toHaveTextContent("Static preview")
+      expect(badge).toHaveTextContent("repository default")
+      expect(screen.queryByTestId("repository-html-preview-ask")).not.toBeInTheDocument()
+      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+      expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe("")
+      expect(screen.queryByTestId("preview-capability-prompt")).not.toBeInTheDocument()
+      expect(previewCapabilityApi.checkPreviewCapability).not.toHaveBeenCalled()
+    })
+
+    it("inherits an interactive default with a script-only sandbox that never allows same-origin", async () => {
+      vi.mocked(openCodingHtmlPreview).mockResolvedValue(snapshot("interactive"))
+      renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+      await openHtmlFile()
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+
+      expect(await screen.findByTestId("repository-html-preview-mode-badge")).toHaveTextContent("Interactive preview")
+      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
+      const sandbox = document.querySelector("iframe")?.getAttribute("sandbox")
+      expect(sandbox).toBe("allow-scripts")
+      expect(sandbox).not.toContain("allow-same-origin")
+      expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/preview_panels/31/token", 90, "interactive", expect.any(String))
+      // The mode badge is trusted chrome outside the frame.
+      expect(document.querySelector("iframe")?.contains(screen.getByTestId("repository-html-preview-mode-badge"))).toBe(false)
+    })
+
+    it("applies a temporary override from trusted chrome without touching the default", async () => {
+      vi.mocked(openCodingHtmlPreview).mockResolvedValue(snapshot("interactive"))
+      renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+      await openHtmlFile()
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+      await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe("allow-scripts"))
+
+      fireEvent.click(screen.getByRole("button", { name: "Switch to static" }))
+
+      await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe(""))
+      const badge = screen.getByTestId("repository-html-preview-mode-badge")
+      expect(badge).toHaveTextContent("Static preview")
+      expect(badge).toHaveTextContent("this preview only")
+      expect(fetchChatPreviewPanelAccessToken).toHaveBeenLastCalledWith("/api/v1/app/preview_panels/31/token", 90, "static", expect.any(String))
+      expect(openCodingHtmlPreview).toHaveBeenCalledTimes(1)
+    })
+
+    it("fails closed to static when the browser cannot broker navigation", async () => {
+      const original = (window as unknown as { navigation?: unknown }).navigation
+      delete (window as unknown as { navigation?: unknown }).navigation
+      try {
+        vi.mocked(openCodingHtmlPreview).mockResolvedValue(snapshot("interactive"))
+        renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+        await openHtmlFile()
+        fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+
+        expect(await screen.findByTestId("repository-html-preview-mode-badge")).toHaveTextContent("Static preview")
+        expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/preview_panels/31/token", 90, "static", expect.any(String))
+        expect(screen.getByRole("button", { name: "Switch to interactive" })).toBeDisabled()
+      } finally {
+        Object.defineProperty(window, "navigation", { value: original, configurable: true })
+      }
+    })
+
+    it("binds the preview to the selected commit and resets to Raw when the ref moves", async () => {
+      vi.mocked(fetchCodingCommits).mockResolvedValue({
+        commits: [
+          { sha, date: "2026-07-30 12:00:00 +0000", message: "First" },
+          { sha: otherSha, date: "2026-07-31 12:00:00 +0000", message: "Second" }
+        ]
+      })
+      vi.mocked(openCodingHtmlPreview).mockImplementation(async (_path, _file, ref) => snapshot("static", { revision: ref ?? "live-1" }))
+      renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+      await screen.findByRole("option", { name: /First/ })
+      fireEvent.change(screen.getByLabelText("Commit"), { target: { value: sha } })
+      await waitFor(() => expect(fetchCodingFileTree).toHaveBeenCalledWith("/api/v1/app/chats/1/coding_files", sha))
+      await openHtmlFile()
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+
+      await waitFor(() => expect(openCodingHtmlPreview).toHaveBeenCalledWith("/api/v1/app/chats/1/coding_html_preview", "index.html", sha, null))
+      expect(await screen.findByText(sha.slice(0, 12))).toBeInTheDocument()
+
+      fireEvent.change(screen.getByLabelText("Commit"), { target: { value: otherSha } })
+
+      // A moved ref never keeps the old session or its Preview selection.
+      await waitFor(() => expect(document.querySelector("iframe")).toBeNull())
+      fireEvent.click(await screen.findByRole("button", { name: "index.html" }))
+      expect(await screen.findByTestId("coding-source-viewer")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Raw" })).toHaveAttribute("aria-pressed", "true")
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+      await waitFor(() => expect(openCodingHtmlPreview).toHaveBeenCalledWith("/api/v1/app/chats/1/coding_html_preview", "index.html", otherSha, null))
+      expect(await screen.findByText(otherSha.slice(0, 12))).toBeInTheDocument()
+    })
+
+    it("re-snapshots from the Reload control and requests a fresh session when the revision changed", async () => {
+      vi.mocked(openCodingHtmlPreview)
+        .mockResolvedValueOnce(snapshot("static", { revision: "live-aaaa", version_id: 90 }))
+        .mockResolvedValue(snapshot("static", { revision: "live-bbbb", version_id: 91 }))
+      renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+      await openHtmlFile()
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+      await screen.findByText("live-aaaa")
+
+      fireEvent.click(screen.getByRole("button", { name: "Reload" }))
+
+      await screen.findByText("live-bbbb")
+      await waitFor(() => expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/preview_panels/31/token", 91, "static", expect.any(String)))
+    })
+
+    it("tells the user when the checkout relay is unavailable, and about oversized or forbidden files", async () => {
+      vi.mocked(openCodingHtmlPreview).mockRejectedValue(new ApiError("down", { status: 503, code: "relay_unavailable" }))
+      renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+      await openHtmlFile()
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+
+      expect(await screen.findByText(/repository checkout is reconnecting/i)).toBeInTheDocument()
+      expect(document.querySelector("iframe")).toBeNull()
+    })
+
+    it.each([
+      [413, "too large to preview"],
+      [403, "not available for preview"],
+      [500, "could not be previewed"]
+    ])("maps a %i snapshot failure to a specific message", async (status, text) => {
+      vi.mocked(openCodingHtmlPreview).mockRejectedValue(new ApiError("nope", { status, code: "failed" }))
+      renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+      await openHtmlFile()
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+
+      expect(await screen.findByText(new RegExp(text, "i"))).toBeInTheDocument()
+    })
+
+    it("reports assets that were left out of the bundle", async () => {
+      vi.mocked(openCodingHtmlPreview).mockResolvedValue(snapshot("static", { skipped: [{ path: "big.js", reason: "too_large" }], truncated: false }))
+      renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+      await openHtmlFile()
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+
+      expect(await screen.findByTestId("repository-html-preview-skipped")).toHaveTextContent("1 file was left out")
+    })
+
+    it("returns to Raw from Preview and for other files", async () => {
+      vi.mocked(openCodingHtmlPreview).mockResolvedValue(snapshot("static"))
+      renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+      await openHtmlFile()
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+      await screen.findByTestId("repository-html-preview")
+
+      fireEvent.click(screen.getByRole("button", { name: "Raw" }))
+      expect(await screen.findByTestId("coding-source-viewer")).toBeInTheDocument()
+      expect(document.querySelector("iframe")).toBeNull()
+
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+      await screen.findByTestId("repository-html-preview")
+      fireEvent.click(screen.getByRole("button", { name: "notes.txt" }))
+      expect(await screen.findByTestId("coding-source-viewer")).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument()
+    })
+
+    it("keeps the file tree beside the preview on desktop", async () => {
+      const restoreViewport = mockViewportMatches(true)
+      try {
+        vi.mocked(openCodingHtmlPreview).mockResolvedValue(snapshot("static"))
+        renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+        await openHtmlFile()
+        fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+        await screen.findByTestId("repository-html-preview")
+
+        expect(screen.getByRole("button", { name: "notes.txt" })).toBeInTheDocument()
+        expect(screen.getByRole("separator", { name: "Resize file tree" })).toBeInTheDocument()
+      } finally {
+        restoreViewport()
+      }
+    })
+
+    it("gives the whole width to the preview below the lg breakpoint and brings the tree back on Raw", async () => {
+      const restoreViewport = mockViewportMatches(false)
+      try {
+        vi.mocked(openCodingHtmlPreview).mockResolvedValue(snapshot("static"))
+        renderWorkspacePanel(withHtmlPath(makeCodingPayload()))
+        await openHtmlFile()
+        fireEvent.click(screen.getByRole("button", { name: "Preview" }))
+        await screen.findByTestId("repository-html-preview")
+
+        expect(screen.queryByRole("button", { name: "notes.txt" })).not.toBeInTheDocument()
+        expect(screen.queryByRole("separator", { name: "Resize file tree" })).not.toBeInTheDocument()
+        expect(screen.getByTestId("repository-html-preview").className).toContain("flex-col")
+
+        fireEvent.click(screen.getByRole("button", { name: "Raw" }))
+        expect(await screen.findByRole("button", { name: "notes.txt" })).toBeInTheDocument()
+      } finally {
+        restoreViewport()
+      }
+    })
   })
 
   it("does not infer Markdown rendering from an untrusted extension", async () => {
