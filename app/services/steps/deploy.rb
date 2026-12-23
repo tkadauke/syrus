@@ -333,17 +333,26 @@ module Steps
         raise StepFailed, "deploy.credentials is configured but no enabled plugin provides credential leases (enable the Credential Store plugin)"
       end
 
-      failure = nil
-      provider.with_credentials(requirements: requirements, run: run) do |leased_env, secrets|
-        # StepFailed raised here would be rewrapped by the broker's redaction
-        # guard, so carry it out of the lease and raise after release.
-        yield(leased_env, secrets)
-      rescue StepFailed => e
-        failure = e
+      # The deploy command runs inside the lease block, so anything it raises
+      # is carried out and re-raised after release: only the provider's own
+      # failures should count against the plugin boundary (and StepFailed
+      # raised here would be rewrapped by the broker's redaction guard).
+      carried = nil
+      result = Syrus::PluginInvocation.call(
+        extension_point: :step_environment, provider: provider, operation: :with_credentials
+      ) do
+        provider.with_credentials(requirements: requirements, run: run) do |leased_env, secrets|
+          yield(leased_env, secrets)
+        rescue StandardError => e
+          carried = e
+        end
       end
-      raise failure if failure
-    rescue Syrus::Plugin::StepEnvironment::CredentialError => e
-      raise StepFailed, "deploy credential lease failed: #{e.message}"
+      raise carried if carried
+
+      if result.is_a?(Syrus::PluginInvocation::Failed)
+        detail = result.message.presence || "credential lease unavailable (#{result.reason})"
+        raise StepFailed, "deploy credential lease failed: #{detail}"
+      end
     end
 
     def env
