@@ -56,7 +56,7 @@ class PlannedExecutionPlanner
   # The stored source stays "inferred" for continuity with existing rows; it
   # means "derived from repository configuration", not derived from the text.
   def declared_repository_requirement
-    loaded = RepoDefaultBranchSyrusYml.for_job(job)
+    loaded = branch_syrus_yml || RepoDefaultBranchSyrusYml.for_job(job)
     return nil unless loaded.loaded?
 
     project = loaded.config&.project
@@ -68,5 +68,27 @@ class PlannedExecutionPlanner
       capabilities: project.capabilities,
       source: "inferred"
     )
+  end
+
+  # Once the Job's branch is published, the workflow workspace checks it out
+  # and the prepare step runs that checkout's `.syrus.yml`, so placement has to
+  # read the same file. A repository whose first Job is the one that adds
+  # `.syrus.yml` declares its platform only on that branch: reading the
+  # default branch alone left the follow-up on the Linux default while its
+  # prepare ran macOS-only commands. A branch that is not published yet, or
+  # has no parseable `.syrus.yml`, says nothing, and the default branch still
+  # decides -- this only ever adds a declaration, never drops one.
+  def branch_syrus_yml
+    branch = job.branch_name
+    return nil if branch.blank? || job.external_pr? || branch == job.repository&.default_branch
+
+    content = RepositoryContent.for(job.repository, user: job.user)
+    blob = content.read_if_present(content.resolve(branch), SyrusYml::CONFIG_FILE)
+    return nil unless blob
+
+    RepoDefaultBranchSyrusYml::Result.new(config: SyrusYml.new(blob.text).parse, source: ".syrus.yml", note: nil)
+  rescue SyrusYml::ParseError, RepositoryContent::Error => e
+    Rails.logger.info("[PlannedExecutionPlanner] no branch .syrus.yml for #{job.slug || "Job##{job.id}"}: #{e.class}: #{e.message}")
+    nil
   end
 end
