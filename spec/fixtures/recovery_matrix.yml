@@ -1,7 +1,7 @@
 ---
 meta:
   step_kinds: 78
-  failure_codes: 80
+  failure_codes: 81
   synthetic_context:
     trigger_kind: initial
     workspace_available: true
@@ -1645,6 +1645,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -3331,6 +3352,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -5007,6 +5049,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -6693,6 +6756,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -8369,6 +8453,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -10055,6 +10160,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -11731,6 +11857,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -13417,6 +13564,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -15093,6 +15261,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -16779,6 +16968,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -18455,6 +18665,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -20141,6 +20372,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -21817,6 +22069,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -23503,6 +23776,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -25179,6 +25473,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: operator_review
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -26865,6 +27180,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -28541,6 +28877,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -30227,6 +30584,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -31903,6 +32281,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -33589,6 +33988,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -35265,6 +35685,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -36951,6 +37392,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -38627,6 +39089,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -40313,6 +40796,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -41989,6 +42493,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -43675,6 +44200,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -45351,6 +45897,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -47037,6 +47604,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -48713,6 +49301,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -50399,6 +51008,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -52075,6 +52705,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -53761,6 +54412,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -55437,6 +56109,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -57123,6 +57816,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -58799,6 +59513,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -60485,6 +61220,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: rebuild
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: operator_only
+        mode: operator_only
+      retry_failed_step_enqueuer:
+        action: fail
+        source: work_definition
+      auto_retry_job:
+        action: operator_only
+      repair_planner:
+        action: operator_review_retryable_failure
+        automatic: false
+      lifecycle_in_place_retry:
+        scheduled: false
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: rebuild
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -62161,6 +62917,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -63847,6 +64624,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -65523,6 +66321,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -67209,6 +68028,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -68885,6 +69725,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -70571,6 +71432,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -72247,6 +73129,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -73933,6 +74836,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -75609,6 +76533,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -77295,6 +78240,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -78971,6 +79937,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -80657,6 +81644,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -82333,6 +83341,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: rerun_unchanged
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: rerun_unchanged
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -84019,6 +85048,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -85695,6 +86745,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -87381,6 +88452,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -89057,6 +90149,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -90743,6 +91856,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -92419,6 +93553,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -94105,6 +95260,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -95781,6 +96957,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -97467,6 +98664,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -99143,6 +100361,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -100829,6 +102068,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -102505,6 +103765,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -104191,6 +105472,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -105867,6 +107169,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -107553,6 +108876,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -109229,6 +110573,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -110915,6 +112280,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -112591,6 +113977,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -114277,6 +115684,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -115953,6 +117381,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -117639,6 +119088,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -119315,6 +120785,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -121001,6 +122492,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -122677,6 +124189,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -124363,6 +125896,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -126039,6 +127593,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: deterministic_idempotent
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker
@@ -127725,6 +129300,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: publication
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: publication
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -129406,6 +131002,27 @@ matrix:
         landing_failure_code: transient_blocker
         merge_train_rung: restart
         step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
     workspace_lost:
       recovery_decision:
         action: fresh_implementation
@@ -131082,6 +132699,27 @@ matrix:
         scheduled: true
       auto_retry_failure_classifier:
         classification: workspace_clone_timeout
+        retryable: true
+      landing_merge_train:
+        landing_failure_code: transient_blocker
+        merge_train_rung: restart
+        step_repair_semantics: agentic
+    workspace_lock_unavailable:
+      recovery_decision:
+        action: retry_fresh_session
+        mode: failed_step
+      retry_failed_step_enqueuer:
+        action: resume_step
+        source: step_declaration
+      auto_retry_job:
+        action: retry_fresh_session
+      repair_planner:
+        action: retry_failed_step
+        automatic: true
+      lifecycle_in_place_retry:
+        scheduled: true
+      auto_retry_failure_classifier:
+        classification: workspace_lock_unavailable
         retryable: true
       landing_merge_train:
         landing_failure_code: transient_blocker

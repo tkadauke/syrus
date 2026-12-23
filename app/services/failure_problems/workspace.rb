@@ -25,6 +25,14 @@ module FailureProblems
       FailureProblems.declare(:workspace_lost, workflow_id: workflow_id.to_i, workspace_path: root)
     end
 
+    # The kernel refused the workspace preparation lock (macOS flock with
+    # ENOTSUP) while nothing held it: the lock call failed, not the change,
+    # and the next attempt takes it. WorkflowWorkspace raises this after its
+    # own short retries are spent.
+    def lock_refused(lock_path:, errno:)
+      FailureProblems.declare(:workspace_lock_unavailable, lock_path: lock_path, errno: errno)
+    end
+
     # [root, workflow_id] when an ENOENT message names a workflow workspace
     # root itself, else nil. Shared with RunFailureClassifier's fallback for
     # rows recorded before the code was declared here.

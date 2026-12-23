@@ -118,6 +118,12 @@ class Problem
                 default_remediation: :retry_step),
       Entry.new(origin: :any_run, code: "workspace_clone_timeout", scope: :run, retryable: true,
                 default_remediation: :retry_step),
+      # The worker's kernel refused the workspace preparation lock itself
+      # (macOS flock returning ENOTSUP), not another holder: infrastructure,
+      # and the next attempt takes the lock.
+      Entry.new(origin: :any_run, code: "workspace_lock_unavailable", scope: :run, retryable: true,
+                default_remediation: :retry_step,
+                label: "Workspace lock unavailable"),
       # The workflow's workspace directory vanished under a running step (the
       # spawn's chdir raised ENOENT on the root). Infrastructure, not the
       # change; a fresh workflow recreates the checkout.

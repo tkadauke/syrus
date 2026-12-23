@@ -471,10 +471,48 @@ class WorkflowWorkspace
     lock_path = self.class.preparation_lock_path_for(@workflow)
     FileUtils.mkdir_p(lock_path.dirname)
     File.open(lock_path, File::CREAT | File::RDWR) do |lock|
+      acquire_preparation_lock!(lock, lock_path)
+      begin
+        yield
+      ensure
+        lock.flock(File::LOCK_UN)
+      end
+    end
+  end
+
+  # A macOS worker's kernel now and then refuses flock on this lock file with
+  # ENOTSUP even though nothing else holds it; the next call succeeds. The
+  # refusal is about the lock call, not the workspace, so it is retried here
+  # and, if it persists, declared as a retryable Problem instead of escaping
+  # as an unclassified error that escalates to the operator.
+  PREPARATION_LOCK_ATTEMPTS = 5
+  PREPARATION_LOCK_RETRY_DELAY = 0.2
+  REFUSED_LOCK_ERRORS = [ Errno::ENOTSUP, Errno::ENOLCK ].freeze
+
+  class PreparationLockUnavailable < StandardError
+    attr_reader :lock_path, :errno_class
+
+    def initialize(lock_path:, error:)
+      @lock_path = lock_path.to_s
+      @errno_class = error.class.name
+      super("workspace preparation lock #{@lock_path} unavailable: #{error.class}: #{error.message}")
+    end
+
+    def problem
+      FailureProblems::Workspace.lock_refused(lock_path: lock_path, errno: errno_class)
+    end
+  end
+
+  def acquire_preparation_lock!(lock, lock_path)
+    attempt = 0
+    begin
+      attempt += 1
       lock.flock(File::LOCK_EX)
-      yield
-    ensure
-      lock.flock(File::LOCK_UN)
+    rescue *REFUSED_LOCK_ERRORS => e
+      raise PreparationLockUnavailable.new(lock_path: lock_path, error: e) if attempt >= PREPARATION_LOCK_ATTEMPTS
+
+      sleep(PREPARATION_LOCK_RETRY_DELAY)
+      retry
     end
   end
 

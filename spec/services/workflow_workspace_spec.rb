@@ -158,6 +158,47 @@ RSpec.describe WorkflowWorkspace, :ci_only do
     end
   end
 
+  describe "#with_preparation_lock" do
+    # Regression: a macOS worker's kernel refused flock on the preparation
+    # lock with ENOTSUP while nothing else held it. The raw Errno escaped
+    # unclassified, so the step failed and its retry escalated to the
+    # operator instead of simply running again.
+    let(:ws) { described_class.new(workflow) }
+
+    before { allow(ws).to receive(:sleep) }
+
+    it "retries a refused lock and runs the block once it is granted" do
+      calls = 0
+      allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, mode|
+        calls += 1 if mode == File::LOCK_EX
+        raise Errno::ENOTSUP if mode == File::LOCK_EX && calls == 1
+
+        original.call(mode)
+      end
+
+      ran = false
+      ws.send(:with_preparation_lock) { ran = true }
+
+      expect(ran).to be(true)
+      expect(calls).to eq(2)
+    end
+
+    it "declares a retryable Problem when the lock stays refused" do
+      allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, mode|
+        raise Errno::ENOTSUP if mode == File::LOCK_EX
+
+        original.call(mode)
+      end
+
+      expect { ws.send(:with_preparation_lock) { raise "must not run" } }
+        .to raise_error(described_class::PreparationLockUnavailable) { |error|
+          expect(error.problem).to have_attributes(code: "workspace_lock_unavailable")
+          expect(error.problem.retryable?).to be(true)
+          expect(error.problem.default_remediation).to eq(:retry_step)
+        }
+    end
+  end
+
   describe "#reclaim_partial_clone!" do
     it "removes debris left by a dead clone so the retry can proceed" do
       ws = described_class.new(workflow)
