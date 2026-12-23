@@ -806,7 +806,7 @@ module Steps
       return "provider_model_unsupported" if ProviderModelUnsupported.detect?(text)
       # Structured facts recorded where Syrus observed them, never prose.
       return "run_invocation_ended" if McpInvocationContext.rejected_after_end?(run)
-      return "stdin_race_failed" if run.spawned_processes.where(outcome: "stdin_not_consumed").exists?
+      return "stdin_race_failed" if run.spawned_processes.where(kind: "agent", outcome: "stdin_not_consumed").exists?
 
       AGENT_RESULT_PROBLEM_CODES[result.outcome.to_s]
     end

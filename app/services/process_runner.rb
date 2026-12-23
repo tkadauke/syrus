@@ -1433,8 +1433,11 @@ class ProcessRunner
     return "timed_out" if result.timed_out?
     return "stopped" if result.stopped?
     return "succeeded" if result.success?
-    # The child failed after closing stdin before it took the whole payload.
-    return "stdin_not_consumed" if @stdin_unconsumed && @stdin_data
+    # The child closed stdin before taking the whole payload and then failed
+    # without ever producing output: it never started work, which is the
+    # stdin-delivery race. A child that spoke before failing, or that read all
+    # it needed, failed for its own reason and stays "failed".
+    return "stdin_not_consumed" if @stdin_unconsumed && @stdin_data && !@output_seen
 
     "failed"
   end
@@ -1502,6 +1505,7 @@ class ProcessRunner
 
       begin
         chunk = output.read_nonblock(READ_CHUNK_BYTES)
+        @output_seen = true
         last_chunk_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         heartbeat!
         @on_output_chunk&.call(chunk)
@@ -1526,6 +1530,7 @@ class ProcessRunner
   def drain_output(output, line_buffer, fragmented_line)
     loop do
       chunk = output.read_nonblock(READ_CHUNK_BYTES)
+      @output_seen = true
       @on_output_chunk&.call(chunk)
       fragmented_line = stream_lines(chunk, line_buffer, fragmented_line)
     rescue IO::WaitReadable
