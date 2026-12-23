@@ -83,7 +83,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       received = nil
       allow_any_instance_of(stub_runtime_provider_class).to receive(:start_session) do |_provider, _workspace, config|
         received = config[:relay_worker_key]
-        {}
+        { pid: 123, port: 4000 }
       end
 
       with_workspace do
