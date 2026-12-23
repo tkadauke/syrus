@@ -134,6 +134,37 @@ class PersistentMcpDaemon
     @server.present?
   end
 
+  # The daemon starts while Rails boots, which on a worker is SolidQueue's
+  # fork supervisor; its worker processes are forked from it and inherit the
+  # listening socket but not the threads that serve it. When a deploy replaced
+  # a Mac worker's supervisor, a forked worker still draining a long Run kept
+  # that copy open: the kernel went on accepting connections nobody read, the
+  # new supervisor could not bind the port, and every new Run's MCP health
+  # check timed out. A child closes its copy so the port lives exactly as long
+  # as the process serving it. It stays marked started, so it keeps using the
+  # parent's daemon instead of binding a second one beside it.
+  def release_inherited_listener!
+    return unless @server
+
+    @server.binder.ios.each { |io| io.close unless io.closed? }
+  end
+
+  def self.release_inherited_listener!
+    @instance&.release_inherited_listener!
+  rescue StandardError => e
+    Rails.logger.warn("[PersistentMcpDaemon] could not release inherited listener: #{e.class}: #{e.message}")
+  end
+
+  # Ruby calls Process._fork for every fork, including SolidQueue's.
+  module ReleaseListenerOnFork
+    def _fork
+      pid = super
+      PersistentMcpDaemon.release_inherited_listener! if pid.zero?
+      pid
+    end
+  end
+  Process.singleton_class.prepend(ReleaseListenerOnFork) unless Process.singleton_class.include?(ReleaseListenerOnFork)
+
   # Blocks the caller until the server thread exits (SIGTERM/SIGINT handler
   # calling #stop, or a fatal error). Entry points call this to stay alive.
   def join

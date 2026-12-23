@@ -832,4 +832,28 @@ RSpec.describe PersistentMcpDaemon do
       expect { daemon.start }.to raise_error(/already started/)
     end
   end
+
+  describe "after a fork" do
+    # Regression: the daemon runs in SolidQueue's fork supervisor and its
+    # workers inherited the listening socket. A draining worker that outlived
+    # a replaced supervisor kept the port bound with nothing serving it, so
+    # the new supervisor could not bind and every Run's MCP health check
+    # timed out.
+    it "closes the inherited listener in the child and keeps it in the parent" do
+      listener = TCPServer.new("127.0.0.1", 0)
+      fake_server = instance_double(Puma::Server, binder: instance_double(Puma::Binder, ios: [ listener ]))
+      daemon.instance_variable_set(:@server, fake_server)
+      previous = described_class.instance_variable_get(:@instance)
+      described_class.instance_variable_set(:@instance, daemon)
+
+      pid = fork { exit!(listener.closed? && daemon.started? ? 0 : 1) }
+      _, status = Process.wait2(pid)
+
+      expect(status.exitstatus).to eq(0)
+      expect(listener).not_to be_closed
+    ensure
+      described_class.instance_variable_set(:@instance, previous)
+      listener&.close unless listener&.closed?
+    end
+  end
 end
