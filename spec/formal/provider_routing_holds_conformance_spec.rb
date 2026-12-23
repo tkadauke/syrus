@@ -123,6 +123,9 @@ RSpec.describe "Provider-routing holds model conformance", :ci_only do
   def cleanup_for(job)
     lambda do
       user = job.user
+      # This spec is non-transactional; routing rules are keyed by scope_id,
+      # not a foreign key, so they would otherwise outlive the repository.
+      ProviderRoutingRule.where(scope_type: "repository", scope_id: job.repository_id).delete_all
       job.repository.destroy!
       complete_memory_offboarding!(user)
     end

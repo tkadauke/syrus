@@ -627,6 +627,9 @@ RSpec.describe App::JobSourceDiffPayload do
       metadata: { "range_kind" => "all_changes", "final_snapshot" => true }
     )
     stub_repository_content_failure(repo, RepositoryContent::UnknownRevision.new("unknown ref syrus/issue-42"))
+    # Creating the Job and its initial Workflow reads the repository too;
+    # only calls made while building the payload are under test.
+    FakeRepositoryContentProvider.calls.clear
 
     payload = described_class.build(job: job, user: user)
 
