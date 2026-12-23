@@ -64,7 +64,7 @@ function sessionSupportsVisualFrames(session: RuntimeSession): boolean {
     ...capabilityStrings(session.capabilities.screenshots)
   ].map((value) => value.toLowerCase())
 
-  return values.some((value) => ["frame", "frames", "image", "screenshot", "screenshots"].includes(value))
+  return values.some((value) => ["frame", "frames", "image", "mjpeg", "screenshot", "screenshots"].includes(value))
 }
 
 function latestFrameIsStale(session: RuntimeSession): boolean {
