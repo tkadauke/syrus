@@ -160,3 +160,5 @@ Preview panels reuse `SYRUS_PREVIEW_BASE_DOMAIN`. See [Preview
 Environments](preview_environments.md). Internal storage, proxy, authentication,
 payload, exporter, and viewer-extension details live in [preview-panel
 architecture](../../docs/engineering/architecture/preview-panels.md).
+
+In a read-only shared chat (`/chats/shared/<token>`), links to the shared chat's own mockup panels open the same way; repository file links are not available there.

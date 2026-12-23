@@ -856,7 +856,9 @@ module Api
         end
 
         def preview_panel_file
-          chat_session = find_chat_session
+          chat_session = preview_panel_access_chat_session
+          return if performed?
+
           panel = chat_session.preview_panels.mockups.find(params[:panel_id])
           version = params[:v].present? ? panel.preview_panel_versions.find_by(id: params[:v]) : panel.current_version
           return render_error("not_found", t("api.chats.errors.preview_version_not_found"), status: :not_found) unless version

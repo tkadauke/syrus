@@ -6339,6 +6339,27 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(PreviewPanel::AccessToken.panel_id_for(parse_body["token"])).to eq(panel.id)
   end
 
+  it "serves a shared chat's mockup panels with share-token paths a viewer can use to open them" do
+    other_chat = ChatSession.create!(user: Factories.user, share_token: SecureRandom.uuid, last_message_at: Time.current)
+    panel = PreviewPanel::Service.open!(chat_session: other_chat, title: "Layout mockup", files: { "index.html" => "<p>hi</p>" })
+    sign_in_as(user)
+
+    get "/api/v1/app/shared_chats/#{other_chat.share_token}"
+
+    shared_panel = parse_body.fetch("preview_panels").fetch(0)
+    expect(shared_panel["id"]).to eq(panel.id)
+    expect(shared_panel["app_token_path"]).to eq("/api/v1/app/chats/#{other_chat.id}/preview_panels/#{panel.id}/token?share_token=#{other_chat.share_token}")
+
+    post shared_panel["app_token_path"]
+    expect(response).to have_http_status(:ok)
+
+    get "#{shared_panel["app_file_base_path"]}/index.html", params: { share_token: other_chat.share_token, raw: 1 }
+    expect(response).to have_http_status(:ok)
+
+    get "#{shared_panel["app_file_base_path"]}/index.html", params: { share_token: "wrong-token", raw: 1 }
+    expect(response).to have_http_status(:not_found)
+  end
+
   it "404s minting an access token with an incorrect shared-chat token" do
     other_user = Factories.user
     other_chat = ChatSession.create!(user: other_user, share_token: SecureRandom.uuid, last_message_at: Time.current)
