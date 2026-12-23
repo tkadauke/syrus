@@ -283,7 +283,11 @@ class WorkflowWorkspace
     # directory that does not exist). The scratch tree is derived data, so it
     # goes even when the workspace has to stay -- a deferred workspace used to
     # keep tens of gigabytes of grader checkouts beside it for good.
-    undurable_run = new(workflow).send(:undurable_successful_mutation_run) if p.exist?
+    #
+    # There is nothing left to recover when the Job is closed, or when the
+    # Workflow was already cleaned up (a stray copy on another worker being
+    # removed by a forced local cleanup); the guard only protects open work.
+    undurable_run = new(workflow).send(:undurable_successful_mutation_run) if p.exist? && !recovery_moot?(workflow)
 
     if p.exist? || scratch.exist?
       lock_file = acquire_exclusive_lock(workflow)
@@ -332,6 +336,11 @@ class WorkflowWorkspace
       lock_file.close
     end
   end
+
+  def self.recovery_moot?(workflow)
+    workflow.cleaned_up_at.present? || workflow.job&.closed?
+  end
+  private_class_method :recovery_moot?
 
   def self.remove_scratch!(scratch)
     return unless scratch.exist?
