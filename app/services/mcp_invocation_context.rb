@@ -33,6 +33,17 @@ class McpInvocationContext
   class InvalidContext < StandardError; end
   class Malformed < InvalidContext; end
   class Expired < InvalidContext; end
+
+  # The wording of the Expired raised for an already-ended Run. The step that
+  # relays the agent's terminal error reads it back with `ended_run_rejection?`
+  # to declare run_invocation_ended at that boundary; the classifier never
+  # sees this text.
+  ENDED_RUN_MESSAGE_PREFIX = "invocation token run".freeze
+  ENDED_RUN_REJECTION = /#{Regexp.escape(ENDED_RUN_MESSAGE_PREFIX)} \d+ ended at/
+
+  def self.ended_run_rejection?(text)
+    text.to_s.match?(ENDED_RUN_REJECTION)
+  end
   class WrongWorker < InvalidContext; end
   class Unauthorized < InvalidContext; end
   class TurnEnded < InvalidContext; end
@@ -268,7 +279,7 @@ class McpInvocationContext
     def validate_run_expiry!(payload, run)
       if run.terminal?
         finished_at = run.finished_at&.utc || Time.current.utc
-        raise Expired, "invocation token run #{run.id} ended at #{finished_at}"
+        raise Expired, "#{ENDED_RUN_MESSAGE_PREFIX} #{run.id} ended at #{finished_at}"
       end
 
       validate_expiry!(payload)
