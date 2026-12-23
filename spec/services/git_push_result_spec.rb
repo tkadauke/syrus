@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe GitPushResult do
-  def error(output, command: [ "push", "--porcelain", "origin" ]) = GitRunner::GitError.new(command, 1, output)
+  def error(output, command: [ "push", "--porcelain", "origin" ], kind: nil) = GitRunner::GitError.new(command, 1, output, kind:)
   def ref_line(flag, summary) = "#{flag}\trefs/heads/x:refs/heads/x\t#{summary}"
 
   it "parses porcelain ref statuses and ignores progress output" do
@@ -24,7 +24,7 @@ RSpec.describe GitPushResult do
   it "classifies other rejections as rejected and server-side failures as transport" do
     expect(described_class.classify(error(ref_line("!", "[rejected] (already exists)"))).kind).to eq(:rejected)
     expect(described_class.classify(error(ref_line("!", "[remote failure] (unpack failed)"))).kind).to eq(:transport)
-    expect(described_class.classify(error("fatal: unable to access 'https://x/': connection reset")).kind).to eq(:transport)
+    expect(described_class.classify(error("fatal: unable to access 'https://x/': connection reset", kind: :transport_transient)).kind).to eq(:transport)
   end
 
   it "keeps ref-less authentication and permission failures permanent, even with progress numbers" do
