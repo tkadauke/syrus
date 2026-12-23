@@ -43,18 +43,27 @@ module Ios
     end
   end
 
-  class ZealotEcosystem
+  class IosBetaEcosystem
     class << self
-      def key = :zealot_ios
-      def display_name = "Zealot (iOS ad hoc)"
+      def key = :ios_beta
+      def display_name = "iOS beta (TestFlight or Zealot)"
 
       def deploy_types(context)
         return nil if context.config.nil?
 
-        ZealotDeployType.plan(config: context.config)
+        BetaDeployType.plan(config: context.config)
       rescue ArgumentError => e
         raise Syrus::Host::CapabilityValidationError, e.message
       end
+    end
+  end
+
+  # The pre-rename name of `ios_beta`, kept so existing `.syrus.yml` files
+  # still parse. `destination` defaults to `zealot`, so behaviour is unchanged.
+  class ZealotEcosystem < IosBetaEcosystem
+    class << self
+      def key = :zealot_ios
+      def display_name = "Zealot (iOS ad hoc)"
     end
   end
 end
