@@ -1,0 +1,19 @@
+models:
+- model: LandingReclassification.lean
+  conformance:
+    mode: pending
+    note: The model is the locked critical section of reevaluate_landing! plus two
+      interleaved landing writers (restart, failure). The Ruby spec
+      spec/services/failure_reclassification_spec.rb exercises each guard (no stored
+      code, Job landing, same code, pause kept vs released) and a landing restarted
+      after the repair loaded the Job, on one connection; a two-connection
+      interleaving spec and an oracle fixture are not written yet.
+  mirrors:
+  - path: app/services/failure_reclassification.rb
+    owner: FailureReclassification
+    method: reevaluate_landing!
+    sha: 8cd3d860b69601db
+  - path: app/services/failure_reclassification.rb
+    owner: FailureReclassification
+    method: rewrite_landing_code!
+    sha: 670961641a84385c
