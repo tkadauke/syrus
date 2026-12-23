@@ -93,9 +93,9 @@ module WorkflowSourceSnapshots
     def transient?(error)
       return false if error.is_a?(GithubPushProtection::Rejected)
 
-      # The git source adapter decided this from the failed command; the
-      # publisher reads the Problem it declared, never the message.
-      FailureProblems.for_exception(error)&.code == "git_transport_transient"
+      # The failed command carries the kind it was classified as where it ran;
+      # the publisher reads that, never the message or the output.
+      error.respond_to?(:kind) && error.kind == :transport_transient
     end
 
     def permanent_failure(error)
