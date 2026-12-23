@@ -52,6 +52,13 @@ class RuntimeSession < ApplicationRecord
     active_agent_input_lease.present?
   end
 
+  # The worker whose relay daemon owns this session's provider resource, or
+  # nil when the provider runs in-process. Stored in metadata so no provider
+  # needs to know the column layout.
+  RELAY_WORKER_METADATA_KEY = "relay_worker_key".freeze
+
+  def relay_worker_key = metadata[RELAY_WORKER_METADATA_KEY].presence
+
   def current_runtime_operation = RuntimeSessions::Operation.current(self)
   def runtime_operation_logs = RuntimeSessions::Operation.logs(self)
 
