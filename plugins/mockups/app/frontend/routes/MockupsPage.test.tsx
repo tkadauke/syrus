@@ -161,7 +161,7 @@ describe("MockupsPage", () => {
     expect(screen.getByRole("link", { name: "Open chat" })).toHaveAttribute("href", "/chats/2")
     expect(screen.getByRole("link", { name: "Open Nav sketch in new tab" })).toHaveAttribute(
       "href",
-      "http://preview-panel-4-0123456789abcdef.lvh.me/?v=9&token=session-token"
+      "http://preview-panel-4-0123456789abcdef.lvh.me/?mode=static&v=9&token=session-token"
     )
     expect(screen.getByRole("link", { name: "Export Nav sketch as zip" })).toHaveAttribute("href", "/api/v1/app/preview_panels/4/export?v=9")
   })
@@ -196,7 +196,7 @@ describe("MockupsPage", () => {
     renderPage("/mockups/MOCKUP-1")
 
     await waitFor(() => {
-      expect(screen.getByTitle("Nav sketch")).toHaveAttribute("src", "http://preview-panel-4-0123456789abcdef.lvh.me/?v=9&token=fresh-token")
+      expect(screen.getByTitle("Nav sketch")).toHaveAttribute("src", "http://preview-panel-4-0123456789abcdef.lvh.me/?mode=static&v=9&token=fresh-token")
     })
   })
 

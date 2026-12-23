@@ -1,8 +1,8 @@
 class CreateRepositoryPreviewPreferencesAndPanelSources < ActiveRecord::Migration[8.1]
   def up
     create_table :repository_preview_preferences, if_not_exists: true do |t|
-      t.references :user, null: false
-      t.references :repository, null: false
+      t.references :user, null: false, foreign_key: false
+      t.references :repository, null: false, foreign_key: false
       t.string :mode, null: false, default: "ask", limit: 16
       t.timestamps
     end
