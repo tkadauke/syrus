@@ -99,12 +99,6 @@ class RunFailureClassifier
       result("rate_limited", 0.90, true, "The run hit an external rate limit.")
     when workspace_clone_timeout?
       result("workspace_clone_timeout", 0.95, true, "The workflow workspace clone timed out before producing a usable checkout.")
-    when workspace_checkout_refused_reclone?
-      result("git_state_corrupt", 0.95, false, "The workflow workspace has no valid git HEAD and may contain unpushed agent work; operator review is required before discarding it.")
-    when merge_train_workspace_checkout_invalid?
-      result("merge_train_rebuild_required", 0.95, false, "The merge-train workspace exists but has no valid git HEAD; rebuild the train from durable member branches.")
-    when workspace_checkout_invalid?
-      result("workspace_checkout_invalid", 0.95, true, "The workflow workspace exists but has no valid git HEAD; recreate the checkout before retrying.")
     when source_snapshot_base_ref_unavailable?
       result("source_snapshot_base_ref_unavailable", 1.0, false, "The recorded source snapshot base ref was deleted and neither its parent merge commit nor the default branch resolves.")
     # ImmutableSourceCheckout wraps GitRunner::GitError so transport evidence
@@ -152,15 +146,11 @@ class RunFailureClassifier
     when provider_policy_refusal?
       result(ProviderPolicyRefusal::CLASSIFICATION, 0.98, false,
              "The provider refused the request under its policy. Retrying the same reviewer cannot help.")
-    # Legacy/external text fallback: new Syrus-owned agent invocation failures
-    # declare Problems in Steps::Base#run_agent, but old RunDiagnostic rows and
-    # third-party provider text still reach this classifier with prose only.
+    # New Syrus-owned agent invocation failures declare Problems in
+    # Steps::Base#run_agent; the agent outcome every adapter sets is the only
+    # sidecar signal read here, never agent prose.
     when mcp_sidecar?
       result("mcp_sidecar_failure", 0.75, true, "The agent sidecar failed or disconnected.")
-    when grader_failure?
-      result("grader_failure", 0.90, false, "A configured grader command failed.")
-    when missing_required_tool_call?
-      result("missing_required_tool_call", 0.85, true, "The reviewer agent completed analysis but didn't call the step's required MCP tool; safe to retry since these steps are read-only (workspace changes are discarded before this failure is raised).")
     when process_died_during_macos_worker_update?
       result("worker_died", 0.98, true, "The worker or agent process disappeared while its macOS worker was draining or updating.")
     when process_died_under_resource_pressure?
@@ -195,32 +185,18 @@ class RunFailureClassifier
         true,
         "GitHub rejected PR creation because the pushed branch had no commits against base; retry from the last mutation checkpoint before PR publication."
       )
-    when pr_open_validated_head_lost?
-      result(
-        "pr_open_validated_head_lost",
-        0.95,
-        true,
-        "Implementation and validation succeeded, but PR publication lost the validated implementation head; retry publication so the checkpoint can be restored and replayed."
-      )
     when validation_or_user_error?
       result("validation_or_user_error", 0.75, false, "The run failed on validation or user-supplied input.")
     when provider_transient?
       result("provider_transient", 0.75, true, "The provider failed transiently.")
-    # Legacy/external text fallback: Prepare/Grader raise disk_full when their
-    # captured output identifies local capacity exhaustion; this remains for
-    # lower-level exceptions and rows created before Problems were recorded.
+    # Prepare/Grader declare disk_full from their captured output; this reads
+    # only a raw Errno::ENOSPC from Syrus's own process.
     when disk_full?
       result("disk_full", 0.90, true, "The run failed because the worker disk was full (e.g. Errno::ENOSPC); this is transient infrastructure capacity, not a code defect.")
-    when schema_version_skew?
-      result("schema_version_skew", 0.80, true, "The run's code expected a table or column the database no longer has, which is what a Run still on the previous release sees right after a deploy migrated; a retry runs on an updated worker.")
-    when database_capacity?
-      result("database_capacity", 0.85, true, "The run failed because the database ran out of storage capacity (e.g. a MySQL table-full condition); this is transient infrastructure capacity, not a code defect.")
     when database_lock?
       result("database_lock", 0.80, true, "The run failed during transient database contention, timeout, or connection exhaustion.")
     when provider_turn_failed?
       result("provider_transient", 0.65, true, "The provider reported a generic failed turn; retrying should rerun the same step.")
-    when agent_process_exited_without_outcome?
-      result("provider_transient", 0.60, true, "The agent process exited non-zero without reporting an outcome; retrying resumes the captured session.")
     when git_failure?
       result("git_failure", 0.70, false, "A git operation failed.")
     else
@@ -272,26 +248,6 @@ class RunFailureClassifier
     ProviderUsageLimit::LegacyText.detect?(text)
   end
 
-  # Text that says an operation actually timed out. The bare word is not
-  # evidence: `bundle install` prints "Installing timeout 0.6.1" (a gem), and
-  # grader_collect reports every grader's "configured_timeout=60s" whether it
-  # ran 3.9 seconds or not -- both made deterministic failures look like
-  # retryable timeouts. What counts: "timed out" / a `timed_out` outcome
-  # token, "timeout after N", Ruby's `execution expired`, timeout error
-  # classes, a named network/operation timeout, or exit status 124 (the
-  # `timeout` utility's).
-  TIMEOUT_SIGNAL = /
-    (?:\b|_)timed[\s_]out\b|
-    \btime[\s-]?out\s+after\s+\d|
-    execution\s+expired|
-    \bNet::(?:Open|Read|Write)Timeout\b|
-    \bTimeout::Error\b|
-    \b\w*TimeoutError\b|
-    \b(?:read|connect|connection|operation|request|gateway|idle|lock\s+wait)\s+timeout\b|
-    deadline\s+exceeded|
-    \bexit(?:ed|\s+status|\s+code)?[\s=:(]*124\b
-  /ix
-
   def timeout?
     if %w[grader preflight_grader].include?(run.step&.kind.to_s)
       return true if run.agent_outcome.to_s.match?(/timeout|timed_out/)
@@ -305,9 +261,10 @@ class RunFailureClassifier
       return GraderFailureSignal.timeout_like_step?(run.step)
     end
 
+    # Structured signals only. The text of an agent's tool output ("Net::ReadTimeout"
+    # from the code under test) is not evidence that this run timed out.
     run.agent_outcome.to_s.match?(/timeout|timed_out/) ||
-    diagnostic&.error_class.to_s.match?(/Timeout/) ||
-      text_match?(TIMEOUT_SIGNAL) ||
+      diagnostic&.error_class.to_s.match?(/Timeout/) ||
       spawned_processes.any? { |process| %w[timed_out silent_timed_out].include?(process.outcome) }
   end
 
@@ -319,46 +276,8 @@ class RunFailureClassifier
     end
   end
 
-  # "existing workflow workspace at X has no valid HEAD; recloning from <ref>"
-  # is workspace setup reporting that it healed itself, and it is routine --
-  # 102 runs emitted it in one production day, across analysis,
-  # summarize, format, implement and merge_train_land alike, almost all of
-  # which then succeeded.
-  #
-  # Treating that notice as evidence of a broken checkout meant any merge-train
-  # run that failed for an unrelated reason was read as a corrupt train
-  # workspace: one landing_fix run whose agent errored was classified
-  # merge_train_rebuild_required, which failed a two-hour train and sent its
-  # ten jobs back to approved, while the actual failure was never reported.
-  #
-  # So the notice only counts when the workspace was *not* recloned. The
-  # genuine fatal case announces itself separately -- setup refuses to discard
-  # possible agent work -- and is detected without reference to this, so a run
-  # carrying both a routine reclone and a real refusal still classifies as the
-  # refusal.
-  def workspace_checkout_invalid?
-    workspace_checkout_without_head? && !workspace_checkout_recloned?
-  end
-
-  def workspace_checkout_without_head?
-    text_match?(/existing workflow workspace .* has no valid HEAD|workflow workspace .* no valid HEAD/i)
-  end
-
-  def workspace_checkout_recloned?
-    text_match?(/no valid HEAD; recloning/i)
-  end
-
-  def workspace_checkout_refused_reclone?
-    workspace_checkout_without_head? && text_match?(/refusing to discard possible agent work/i)
-  end
-
-  def merge_train_workspace_checkout_invalid?
-    run.workflow&.trigger_kind == "merge_train" && workspace_checkout_invalid?
-  end
-
   def source_snapshot_metadata_invalid?
-    diagnostic&.error_class.to_s.match?(/WorkflowSourceSnapshots::InfrastructureStateError/) ||
-      text_match?(/workflow source snapshot metadata (missing|mismatch)|source snapshot metadata (missing|mismatch)/i)
+    diagnostic&.error_class.to_s.match?(/WorkflowSourceSnapshots::InfrastructureStateError/)
   end
 
   def source_snapshot_base_ref_unavailable?
@@ -366,8 +285,7 @@ class RunFailureClassifier
   end
 
   def storage_unavailable?
-    diagnostic&.error_class.to_s.match?(/JobAttachmentContext::StorageUnavailable/) ||
-      text_match?(/storage is temporarily unavailable|Active Storage.*unavailable|storage_unavailable|ECONNREFUSED.*minio|MinIO.*connection refused/i)
+    diagnostic&.error_class.to_s.match?(/JobAttachmentContext::StorageUnavailable/)
   end
 
   def provider_prompt_too_long?
@@ -412,7 +330,7 @@ class RunFailureClassifier
 
   def process_died?
     run.agent_outcome == "worker_died" ||
-      text_match?(/ProcessPrunedError|worker died|process (is )?gone|process died|sigkill|killed|terminated/i) ||
+      diagnostic&.error_class.to_s.match?(/ProcessPrunedError/) ||
       spawned_processes.any? { |process| %w[aliveness_failed stopped operator_killed].include?(process.outcome) }
   end
 
@@ -543,29 +461,6 @@ class RunFailureClassifier
     clauses.empty? ? "1=1" : [ clauses.join(" OR "), values ]
   end
 
-  def grader_failure?
-    %w[grader preflight_grader grader_collect preflight_grader_collect].include?(run.step&.kind.to_s) &&
-      diagnostic&.error_class.to_s.match?(/Steps::Base::StepFailed/) &&
-      text_match?(/grader .*failed|required graders failed/i)
-  end
-
-  def missing_required_tool_call?
-    %w[adversarial_review security_review visual_review].include?(run.step&.kind.to_s) &&
-      diagnostic&.error_class.to_s.match?(/Steps::Base::StepFailed/) &&
-      text_match?(/agent didn't call/i)
-  end
-
-  # Steps::Base raises a bare "agent exited N" when the provider CLI exits
-  # non-zero with no outcome of its own. A Codex session that had finished
-  # its work and was committing exited 1 this way; as an unclassified
-  # application error it was never retried, and its failure stranded every
-  # Job stacked on it for days. The retry budget still bounds a real crash
-  # loop.
-  def agent_process_exited_without_outcome?
-    run.agent_outcome.blank? &&
-      diagnostic&.error_message.to_s.match?(/\Aagent exited \d+\z/)
-  end
-
   def provider_turn_failed?
     run.agent_provider.present? && run.agent_outcome.to_s == "turn_failed"
   end
@@ -575,8 +470,7 @@ class RunFailureClassifier
   end
 
   def branch_diverged?
-    diagnostic&.error_class.to_s.match?(/Steps::PrOpen::BranchDiverged/) ||
-      text_match?(/PR branch changed before Syrus could push|branch diverged|non-fast-forward/i)
+    diagnostic&.error_class.to_s.match?(/Steps::PrOpen::BranchDiverged/)
   end
 
   def agent_resume_unavailable?
@@ -640,7 +534,7 @@ class RunFailureClassifier
   end
 
   def max_turns?
-    run.agent_outcome == "error_max_turns" || text_match?(/max turns|turn limit/i)
+    run.agent_outcome == "error_max_turns"
   end
 
   # Provider configuration failures declare provider_auth_or_config at the
@@ -674,11 +568,6 @@ class RunFailureClassifier
       text_match?(/No commits between/i)
   end
 
-  def pr_open_validated_head_lost?
-    run.step&.kind.to_s == "pr_open" &&
-      text_match?(/workspace HEAD does not contain the validated implementation head/i)
-  end
-
   def provider_transient?
     return true if diagnostic&.error_class.to_s.match?(OCTOKIT_TRANSIENT_ERROR_CLASS)
     return false if run.agent_provider.blank?
@@ -705,35 +594,20 @@ class RunFailureClassifier
     }ix)
   end
 
+  # Decided from the exception Syrus's own process raised, never from log or
+  # test output: an agent's SQLite spec printing "database is locked" or
+  # "no such table:" is a failure in the code under test. The Mysql2 vendor
+  # error number is captured at the raise site (FailureProblems::Database).
   def database_lock?
-    diagnostic&.error_class.to_s.match?(/Deadlocked|LockWaitTimeout|StatementTimeout|ConnectionNotEstablished|ConnectionTimeoutError/) ||
-      text_match?(/database is locked|SQLite3::BusyException|Deadlocked|LockWaitTimeout|StatementTimeout|ConnectionNotEstablished|ConnectionTimeoutError|too many connections|could not obtain a connection/i)
+    diagnostic&.error_class.to_s.match?(/Deadlocked|LockWaitTimeout|StatementTimeout|ConnectionNotEstablished|ConnectionTimeoutError|SQLite3::BusyException/)
   end
 
-  # A deploy migrates before every worker has the new release: draining pods
-  # and macOS workers run old code against the new schema for a while.
-  def schema_version_skew?
-    text_match?(/Table '[^']+' doesn't exist|Unknown column '[^']+' in|no such table:|no such column:/i)
-  end
-
-  def database_capacity?
-    text_match?(/table .* is full|ER_RECORD_FILE_FULL|record file full/i)
-  end
-
-  # Same signal LandingFailureHandler pauses landing on -- a full worker disk.
-  # Kept as the same pattern set so the classification and the landing pause
-  # agree; the shared code ("disk_full") is what ties them together.
   def disk_full?
-    text_match?(
-      /\bENOSPC\b|No space left on device|Disk quota exceeded|database or disk is full|insufficient (?:disk|storage|space)|not enough (?:disk|storage|space)/i
-    )
+    diagnostic&.error_class.to_s == "Errno::ENOSPC"
   end
 
   def mcp_sidecar?
-    run.agent_outcome == "mcp_sidecar_failed" ||
-      text_match?(
-        /\[mcp_servers\].*failed|No such tool available: mcp__syrus-mcp-sidecar|mcp.*sidecar.*failed|sidecar.*failed|(?:failed|error).*initialize response|initialize response.*(?:failed|error)|connection closed: initialize/i
-      )
+    run.agent_outcome == "mcp_sidecar_failed"
   end
 
   def no_changes_produced?
@@ -742,12 +616,11 @@ class RunFailureClassifier
   end
 
   def muse_rules_context_too_large?
-    run.agent_outcome == "muse_rules_context_too_large" ||
-      text_match?(/Muse workspace rules file AGENTS\.md is \d+ bytes, which exceeds Muse's \d+-byte startup context limit/i)
+    run.agent_outcome == "muse_rules_context_too_large"
   end
 
   def git_failure?
-    diagnostic&.error_class.to_s.include?("Git") || text_match?(/\bgit\b.*(failed|error|fatal)/i)
+    diagnostic&.error_class.to_s.include?("Git")
   end
 
   def diagnostic_text
