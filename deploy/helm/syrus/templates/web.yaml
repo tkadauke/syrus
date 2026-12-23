@@ -56,15 +56,19 @@ spec:
       {{- end }}
       - name: db-prepare
         image: {{ .Values.image.repository }}:{{ $tag }}
-        command: ["sh", "-c", "rm -f db/schema.rb && bundle exec rails db:prepare"]
+        # Through the image entrypoint, not around it: its pre-boot plugin
+        # sync must run before db:prepare so synced plugins' migrations apply.
+        command: ["/rails/bin/docker-entrypoint", "sh", "-c", "rm -f db/schema.rb && bundle exec rails db:prepare"]
         env:
         {{- include "syrus.railsEnv" . | nindent 8 }}
+        {{- include "syrus.railsEnvFrom" . | nindent 8 }}
         volumeMounts:
         - mountPath: {{ .Values.search.mountPath }}
           name: syrus-search
       containers:
       - name: syrus-web
         image: {{ .Values.image.repository }}:{{ $tag }}
+        {{- include "syrus.railsEnvFrom" . | nindent 8 }}
         env:
         {{- include "syrus.railsEnv" . | nindent 8 }}
         {{- if and .Values.oidc.issuer .Values.secrets.oidc }}
