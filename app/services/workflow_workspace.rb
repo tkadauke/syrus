@@ -68,6 +68,26 @@ class WorkflowWorkspace
   # operating on the wrong tree.
   class RequiredBranchUnavailable < StandardError; end
 
+  # Setup found a checkout with no valid HEAD and refused to discard it because
+  # an agentic step may have produced commits that exist nowhere else. It
+  # declares its own Problem, so nothing re-reads its prose: a merge-train
+  # workspace has to be rebuilt from member branches, any other needs operator
+  # review.
+  class RecloneRefused < GitRunner::GitError
+    attr_reader :workflow_trigger_kind, :workspace_path
+
+    def initialize(command, exit_status, output, workflow_trigger_kind:, workspace_path:)
+      @workflow_trigger_kind = workflow_trigger_kind.to_s
+      @workspace_path = workspace_path.to_s
+      super(command, exit_status, output)
+    end
+
+    def declared_problem
+      code = workflow_trigger_kind == "merge_train" ? :merge_train_rebuild_required : :git_state_corrupt
+      FailureProblems.declare(code, workspace_path: workspace_path, refused_reclone: true)
+    end
+  end
+
   # Raised when a fresh checkout of a Workflow that already produced work can
   # be rebuilt neither from its branch nor from a durable checkpoint. Creating
   # the branch off the base instead would silently drop the work.
@@ -1161,10 +1181,12 @@ class WorkflowWorkspace
 
     message = "existing workflow workspace at #{path} has no valid HEAD"
     unless safe_to_reclone_existing_workspace?
-      raise GitRunner::GitError.new(
+      raise RecloneRefused.new(
         [ "rev-parse", "--verify", "HEAD" ],
         128,
-        "#{message}; refusing to discard possible agent work"
+        "#{message}; refusing to discard possible agent work",
+        workflow_trigger_kind: @workflow.trigger_kind,
+        workspace_path: path
       )
     end
     if path.join(".git").directory? && local_source_path.blank?

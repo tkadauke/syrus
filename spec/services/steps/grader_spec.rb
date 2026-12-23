@@ -326,7 +326,27 @@ RSpec.describe Steps::Grader, :ci_only do
     }
   end
 
-  it "declares checkout contention from bin/rspec-fast as a retryable database_lock Problem" do
+  it "declares checkout contention from the EX_TEMPFAIL exit code as a retryable database_lock Problem" do
+    fake_result = ProcessRunner::Result.new(
+      exit_status: 75, timed_out: false, stopped: false,
+      silent_timed_out: false, operator_killed: false,
+      aliveness_failed: false, duration_s: 1.0, spawned_process_id: nil
+    )
+    allow(ProcessRunner).to receive(:new).with(hash_including(kind: "grader")) do |**kwargs|
+      runner = instance_double(ProcessRunner)
+      allow(runner).to receive(:run) do
+        kwargs[:on_output_chunk]&.call("Another bin/rspec-fast run is already active in this checkout; refusing to share SQLite test databases.\n")
+        fake_result
+      end
+      runner
+    end
+
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("database_lock")
+    }
+  end
+
+  it "does not read the contention message from a grader that exits 1 as a database_lock" do
     fake_result = ProcessRunner::Result.new(
       exit_status: 1, timed_out: false, stopped: false,
       silent_timed_out: false, operator_killed: false,
@@ -342,7 +362,7 @@ RSpec.describe Steps::Grader, :ci_only do
     end
 
     expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
-      expect(error.problem.code).to eq("database_lock")
+      expect(error.problem.code).to eq("grader_failure")
     }
   end
 

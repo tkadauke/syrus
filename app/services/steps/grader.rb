@@ -42,7 +42,10 @@ module Steps
     OUTPUT_FAILURE_SNIPPET_LIMIT = 6
     OUTPUT_FAILURE_HEAD_SNIPPETS = 2
     DIAGNOSTIC_CAPTURE_MAX_BYTES = 1.megabyte
-    CHECKOUT_CONTENTION_MARKER = "Another bin/rspec-fast run is already active in this checkout"
+    # sysexits EX_TEMPFAIL: the grader command's own way of saying "nothing was
+    # judged, try again" -- bin/rspec-fast and bin/rspec-ci exit with it when
+    # another run holds their checkout. Its output is never read for it.
+    TEMPFAIL_EXIT_CODE = 75
     # Lines that match FAILURE_OUTPUT_PATTERN while carrying no diagnostic
     # weight. They matter because only a handful of matches become excerpts:
     # a parallel rspec run prints one "N examples, 0 failures" per worker and
@@ -338,9 +341,10 @@ module Steps
         # some other process of this Run timed out -- both of which the text
         # classifier used to read as an infrastructure timeout.
         # bin/rspec-fast refuses to share a checkout's SQLite test databases
-        # and says so on its own stderr. That is contention, not a verdict on
-        # the tree, so it is declared here rather than read back from logs.
-        if diagnostic_buffer.include?(CHECKOUT_CONTENTION_MARKER)
+        # and exits EX_TEMPFAIL. That is contention, not a verdict on the
+        # tree, so it is declared from the recorded exit code rather than read
+        # back from the output.
+        if exit_code.to_i == TEMPFAIL_EXIT_CODE
           fail_with!(:database_lock, "grader #{name} failed because another test run was already active in the same checkout (exit #{exit_code})",
                      evidence: { grader_name: name, exit_code: exit_code, checkout_contention: true })
         end

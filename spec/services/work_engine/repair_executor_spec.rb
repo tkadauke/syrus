@@ -378,7 +378,7 @@ RSpec.describe WorkEngine::RepairExecutor do
       )
       RunDiagnostic.where(run_id: run.id).delete_all
       RunDiagnostic.insert!({ run_id: run.id, error_class: "Steps::Base::StepFailed", error_message: "grader rspec failed (exit 1)",
-                              created_at: Time.current, updated_at: Time.current })
+                              problem_code: "grader_failure", created_at: Time.current, updated_at: Time.current })
 
       expect(run.reload.run_failure_classification).to be_written_by_repair
       expect(RunFailureClassifier.classify(run)).to have_attributes(classification: "grader_failure")
