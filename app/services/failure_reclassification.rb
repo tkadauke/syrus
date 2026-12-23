@@ -67,7 +67,7 @@ class FailureReclassification
   # old code caused, may no longer hold. The guards are read with the owner and
   # the Job row-locked (User before Job, the lock order), so a landing attempt
   # that starts or fails concurrently is never overwritten from a stale read
-  # and a pause it just set is never released
+  # and a pause another Job still holds is never released
   # (formal/SyrusModel/LandingReclassification.lean).
   def reevaluate_landing!
     job = run.job
@@ -90,7 +90,18 @@ class FailureReclassification
 
       old_code = LandingFailureCode.resolve(job.landing_failure_code)
       job.update!(landing_failure_code: new_code.code)
-      owner.update!(landing_paused: false) if owner&.landing_paused? && old_code&.pause_landing? && !new_code.pause_landing?
+      owner.update!(landing_paused: false) if releases_pause?(job, owner, old_code, new_code)
     end
+  end
+
+  # The owner's pause is shared by all their Jobs, so this Job's old code is
+  # only a reason to clear it when no other Job of the owner still holds a
+  # pausing code: a pause another Job's failure set stays. Read inside the
+  # owner lock; a Job that fails afterwards pauses again after this commit.
+  def releases_pause?(job, owner, old_code, new_code)
+    return false unless owner&.landing_paused? && old_code&.pause_landing? && !new_code.pause_landing?
+
+    !Job.where(user_id: owner.id, landing_failure_code: LandingFailureCode.pausing_codes)
+        .where.not(id: job.id).exists?
   end
 end
