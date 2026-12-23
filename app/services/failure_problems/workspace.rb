@@ -11,6 +11,7 @@ module FailureProblems
   # (a file the change deleted, a script it forgot to add) is exactly the
   # kind of failure the change can cause, so it makes no claim.
   module Workspace
+    extend FailureProblems::SourceParser
     module_function
 
     ROOT_PATTERN = %r{No such file or directory(?: @ \w+)? - (\S*/workflows/(\d+))/?\z}
@@ -22,7 +23,7 @@ module FailureProblems
       # is either there or not.
       return nil if File.directory?(root)
 
-      FailureProblems.declare(:workspace_lost, workflow_id: workflow_id.to_i, workspace_path: root)
+      FailureProblems.declare(:workspace_lost, { workflow_id: workflow_id.to_i, workspace_path: root }, provenance: :text_fallback)
     end
 
     # The kernel refused the workspace preparation lock (macOS flock with
