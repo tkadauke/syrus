@@ -389,77 +389,9 @@ class CodexInvocation
           cache_read_input_tokens: usage["cached_input_tokens"]
         )
     when "turn.failed"
-      message = event["error"] || event["message"] || "turn failed"
-      detail = message.to_s
-      scoped_detail = codex_error_detail(detail)
-      detail = scoped_detail if Syrus::Host::ProviderUsageLimit.detect?(scoped_detail)
-      log_sink.call("[codex error] #{detail}", kind: "system")
-      if Syrus::Host::ProviderUsageLimit.detect?(detail)
-        return {
-          is_error: true,
-          outcome: Syrus::Host::ProviderUsageLimit::OUTCOME,
-          final_text: detail
-        }
-      end
-      if Syrus::Host::ProviderAuthFailure.detect?(detail)
-        return {
-          is_error: true,
-          outcome: Syrus::Host::ProviderAuthFailure::OUTCOME,
-          final_text: detail
-        }
-      end
-      if Syrus::Host::ProviderModelUnsupported.detect?(detail)
-        return {
-          is_error: true,
-          outcome: Syrus::Host::ProviderModelUnsupported::OUTCOME,
-          final_text: detail
-        }
-      end
-      if Syrus::Host::ProviderContentRefusals.detect?(detail)
-        return {
-          is_error: true,
-          outcome: Syrus::Host::ProviderContentRefusals.outcome,
-          final_text: detail
-        }
-      end
-
-      { is_error: true, outcome: "turn_failed", final_text: detail }
+      codex_error_update(event["error"] || event["message"] || "turn failed", "turn_failed", log_sink)
     when "error"
-      message = event["message"] || event["error"] || "error"
-      detail = message.to_s
-      scoped_detail = codex_error_detail(detail)
-      detail = scoped_detail if Syrus::Host::ProviderUsageLimit.detect?(scoped_detail)
-      log_sink.call("[codex error] #{detail}", kind: "system")
-      if Syrus::Host::ProviderUsageLimit.detect?(detail)
-        return {
-          is_error: true,
-          outcome: Syrus::Host::ProviderUsageLimit::OUTCOME,
-          final_text: detail
-        }
-      end
-      if Syrus::Host::ProviderAuthFailure.detect?(detail)
-        return {
-          is_error: true,
-          outcome: Syrus::Host::ProviderAuthFailure::OUTCOME,
-          final_text: detail
-        }
-      end
-      if Syrus::Host::ProviderModelUnsupported.detect?(detail)
-        return {
-          is_error: true,
-          outcome: Syrus::Host::ProviderModelUnsupported::OUTCOME,
-          final_text: detail
-        }
-      end
-      if Syrus::Host::ProviderContentRefusals.detect?(detail)
-        return {
-          is_error: true,
-          outcome: Syrus::Host::ProviderContentRefusals.outcome,
-          final_text: detail
-        }
-      end
-
-      { is_error: true, outcome: "error", final_text: detail }
+      codex_error_update(event["message"] || event["error"] || "error", "error", log_sink)
     when "item.started", "item.completed"
       process_item_event(event, log_sink)
     else
@@ -473,6 +405,16 @@ class CodexInvocation
     detail = sanitize_startup_output(line.chomp)
     log_sink.call(detail)
     detail.present? ? { startup_output: detail } : nil
+  end
+
+  # Outcome comes from the structured upstream error body only (see
+  # CodexErrorClassifier); the message text is just logged and reported.
+  def codex_error_update(message, generic_outcome, log_sink)
+    detail = message.is_a?(Hash) ? (message["message"] || message.to_json).to_s : message.to_s
+    outcome = CodexErrorClassifier.outcome_for(message)
+    detail = codex_error_detail(detail) if outcome == Syrus::Host::ProviderUsageLimit::OUTCOME
+    log_sink.call("[codex error] #{detail}", kind: "system")
+    { is_error: true, outcome: outcome || generic_outcome, final_text: detail }
   end
 
   def codex_error_detail(message)

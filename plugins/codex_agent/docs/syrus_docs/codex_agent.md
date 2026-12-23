@@ -93,17 +93,19 @@ handles the outcome-determining events:
 - `thread.started` — captures `thread_id` as the session id.
 - `turn.completed` — success outcome; logs input/output/reasoning token
   usage.
-- `turn.failed` / `error` — failure. The message is scoped with
-  `codex_error_detail` (prefixed `"model <model>: ..."`) before usage-limit
-  detection so a rate-limit match is attributed to the right model; matches
-  against `ProviderUsageLimit.detect?`, `ProviderAuthFailure.detect?` and
-  `ProviderModelUnsupported.detect?` are classified into
-  `ProviderUsageLimit::OUTCOME` / `ProviderAuthFailure::OUTCOME` /
-  `ProviderModelUnsupported::OUTCOME` respectively. A safety-filter refusal
-  of the content (`Syrus::Host::ProviderContentRefusals.detect?`) reports
-  `Syrus::Host::ProviderContentRefusals.outcome`, so Syrus reruns the step on
-  another provider instead of resuming the refused session. Anything else
-  falls back to a generic `turn_failed`/`error` outcome.
+- `turn.failed` / `error` — failure. `codex exec --json` gives only a message
+  (or Hash) here with no typed variant, so `CodexErrorClassifier` parses the
+  upstream API error JSON embedded in it (the whole message, or the JSON
+  object inside it) and reads the structured `type` / `code` / `status`
+  fields. Message wording is never matched. `usage_limit_reached` /
+  `insufficient_quota` map to `ProviderUsageLimit::OUTCOME` (the logged text
+  is prefixed `"model <model>: ..."` so the limit is attributed to the right
+  model); `token_expired` / `invalid_api_key` / status 401 to
+  `ProviderAuthFailure::OUTCOME`; `model_not_found` / `unsupported_model` to
+  `ProviderModelUnsupported::OUTCOME`; `cyber_policy` / `content_policy_violation`
+  to `Syrus::Host::ProviderContentRefusals.outcome`, so Syrus reruns the step
+  on another provider. Anything without a structured signal falls back to a
+  generic `turn_failed`/`error` outcome.
 
   `ProviderModelUnsupported` covers the provider refusing the model it was
   asked for on an otherwise-healthy account — a 400 whose message says the
