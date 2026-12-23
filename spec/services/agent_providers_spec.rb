@@ -80,6 +80,19 @@ RSpec.describe AgentProviders do
     end
   end
 
+  describe "model resolution" do
+    # Review evidence pins the reviewer's exact model before it launches, so
+    # a provider that cannot name a default model fails every review step it
+    # is chosen for.
+    it "gives every registered agent provider a default model" do
+      providers = Syrus::Plugin::ServiceProvider.providers(:agent_provider)
+      expect(providers).not_to be_empty
+
+      unresolved = providers.reject { |provider| provider.resolve_model(nil).present? }.map(&:provider_key)
+      expect(unresolved).to be_empty
+    end
+  end
+
   describe ".for" do
     it "returns the registered provider adapter class" do
       expect(described_class.for("agy")).to eq(AgentProviders::Agy)

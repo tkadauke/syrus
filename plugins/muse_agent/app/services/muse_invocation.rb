@@ -15,6 +15,15 @@ class MuseInvocation
   # as a transient provider failure.
   START_FAILED_OUTCOME = "process_start_failed".freeze
   SESSION_NOT_FOUND_OUTCOME = "session_not_found".freeze
+  # The catalog model Muse Code runs when none is chosen. Syrus passes it
+  # explicitly with --model so the model recorded for a Run (and pinned in
+  # review evidence) is the one that actually ran, not whatever a CLI
+  # upgrade later makes the default.
+  DEFAULT_MODEL = "muse-wonder-1.0".freeze
+
+  def self.configured_model
+    ENV["SYRUS_MUSE_MODEL"].to_s.strip.presence || DEFAULT_MODEL
+  end
   # Exact Muse error_type / code values -> Syrus outcome.
   FAILURE_OUTCOMES = {
     "quota_exhausted" => Syrus::Host::ProviderUsageLimit::OUTCOME,

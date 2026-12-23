@@ -85,6 +85,34 @@ RSpec.describe AgentProviders::Muse do
     expect(described_class.configured_for_user?(user)).to be false
   end
 
+  describe "model resolution" do
+    # Review evidence pins the reviewer's exact model before launch, so a
+    # provider with no default model fails every review it runs.
+    it "resolves a default model when none is chosen" do
+      expect(described_class.resolve_model(nil)).to eq(MuseInvocation::DEFAULT_MODEL)
+    end
+
+    it "takes the configured model from SYRUS_MUSE_MODEL" do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("SYRUS_MUSE_MODEL").and_return("muse-spark-1.3")
+
+      expect(described_class.resolve_model(nil)).to eq("muse-spark-1.3")
+    end
+
+    it "passes the chosen model to Muse explicitly" do
+      received = nil
+      allow(MuseInvocation).to receive(:new) do |_workspace_path, **kwargs|
+        received = kwargs
+        instance_double(MuseInvocation, run: result_fixture)
+      end
+
+      described_class.new(run: run, workspace: workspace, parent_session_id: nil)
+        .run(prompt: "review", log_sink: ->(*, **) { }, model: "muse-spark-1.3")
+
+      expect(received[:model]).to eq("muse-spark-1.3")
+    end
+  end
+
   it "invokes MuseInvocation with a per-workflow home and sidecar config" do
     received = nil
     invocation = instance_double(MuseInvocation, run: result_fixture)
@@ -103,6 +131,7 @@ RSpec.describe AgentProviders::Muse do
       api_key: "muse-secret",
       session_id: "muse-parent",
       max_model_steps: 7,
+      model: MuseInvocation::DEFAULT_MODEL,
       required_mcp_tools: %w[submit_summary]
     )
     expect(received[:muse_home].to_s).to eq(WorkflowWorkspace.agent_home_for(workflow, "muse").to_s)
@@ -170,6 +199,7 @@ RSpec.describe AgentProviders::Muse do
 
     expect(result).to be_success
     expect(calls.map { |_path, kwargs| kwargs[:session_id] }).to eq([ "muse-parent", nil ])
+    expect(calls.map { |_path, kwargs| kwargs[:model] }).to eq([ MuseInvocation::DEFAULT_MODEL, MuseInvocation::DEFAULT_MODEL ])
     expect(calls.map { |_path, kwargs| kwargs[:prompt] }).to eq([ "repair the failing graders", "repair the failing graders" ])
     expect(logs).to include(a_string_including("exhausted its context window", "fresh session"))
   end

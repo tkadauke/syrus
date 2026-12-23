@@ -8,6 +8,7 @@ module AgentProviders
 
     def self.provider = "muse"
     def self.credential_attributes = %i[muse_api_key]
+    def self.default_model = MuseInvocation.configured_model
 
     def self.configured_for_user?(user)
       user.muse_api_key.present?
@@ -29,6 +30,7 @@ module AgentProviders
         runner: runner,
         timeout: timeout,
         max_model_steps: max_turns,
+        model: default_model,
         muse_home: File.join(Syrus::Host::WorkflowWorkspace.data_root, "agent_homes", scope, user.id.to_s, "muse"),
         mcp_server: mcp_servers
       ).run
@@ -37,7 +39,8 @@ module AgentProviders
     private
 
     def invoke(workspace_path:, prompt:, log_sink:, timeout:, max_turns:, mcp:, resume_session_id:, required_mcp_tools: nil,
-               workload_policy: nil, **_ignored)
+               model: nil, workload_policy: nil, **_ignored)
+      model = self.class.resolve_model(model)
       log_mcp_transport_decision!(effective_stdio_mcp_transport_decision) if mcp
 
       result = run_invocation(
@@ -49,6 +52,7 @@ module AgentProviders
         mcp: mcp,
         resume_session_id: resume_session_id,
         required_mcp_tools: required_mcp_tools,
+        model: model,
         workload_policy: workload_policy
       )
 
@@ -66,6 +70,7 @@ module AgentProviders
           mcp: mcp,
           resume_session_id: nil,
           required_mcp_tools: required_mcp_tools,
+          model: model,
           workload_policy: workload_policy
         )
       end
@@ -74,7 +79,7 @@ module AgentProviders
     end
 
     def run_invocation(workspace_path:, prompt:, log_sink:, timeout:, max_turns:, mcp:, resume_session_id:,
-                       required_mcp_tools:, workload_policy:)
+                       required_mcp_tools:, model:, workload_policy:)
       MuseInvocation.new(
         workspace_path,
         prompt: prompt,
@@ -84,6 +89,7 @@ module AgentProviders
         timeout: timeout,
         session_id: resume_session_id,
         max_model_steps: max_turns,
+        model: model,
         muse_home: Syrus::Host::WorkflowWorkspace.agent_home_for(workflow, provider),
         mcp_server: (mcp ? mcp_server : nil),
         required_mcp_tools: required_mcp_tools,
