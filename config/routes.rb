@@ -9,6 +9,7 @@ Rails.application.routes.draw do
   get "auth/:provider/callback", to: "sign_in_providers#callback", as: :sign_in_provider_callback
   get "passwords/new", to: "spa#show", as: :new_password
   post "passwords", to: "passwords#create", as: :passwords
+  post "webhooks/github", to: "webhooks/github#create"
   get "passwords/:token/edit", to: "spa#show", as: :edit_password
   match "passwords/:token", to: "passwords#update", as: :password, via: %i[ patch put ]
   get "users/new", to: "spa#show", as: :new_user
@@ -256,6 +257,7 @@ Rails.application.routes.draw do
         post "jobs/:job_id/recheck_pr_checks", to: "job_run_commands#recheck_pr_checks", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         post "jobs/:job_id/ref_movement_actions", to: "job_ref_movement_actions#create", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         post "repositories/:repository_id/ref_movement_actions", to: "repository_ref_movement_actions#create"
+        post "repositories/:id/deploy", to: "repository_deploys#create", constraints: { id: /\d+/ }
         post "jobs/:job_id/check_mergeability", to: "job_run_commands#check_mergeability", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         post "jobs/:job_id/resume", to: "job_run_commands#resume", constraints: { job_id: /[a-zA-Z0-9_-]+/ }
         post "jobs/:job_id/runs/:run_id/stop", to: "job_run_commands#stop_run", constraints: { job_id: /[a-zA-Z0-9_-]+/, run_id: /\d+/ }
