@@ -119,7 +119,7 @@ class PreviewPanel < ApplicationRecord
   # Repository content is only ever shown to someone who can already open the
   # chat; a public panel would serve it to anyone holding the bare URL.
   def validate_repository_file_private
-    errors.add(:visibility, "must be private for repository files") if repository_file? && public?
+    errors.add(:visibility, I18n.t("server.errors.preview_panels.repository_file_must_be_private")) if repository_file? && public?
   end
 
   def broadcast_payload
