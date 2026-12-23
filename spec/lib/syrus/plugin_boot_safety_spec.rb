@@ -172,7 +172,15 @@ RSpec.describe Syrus::PluginBootSafety do
       candidate = plugin(root, "weather")
       ledger = described_class.new(path: root.join("state.json"), env: { "SYRUS_SAFE_MODE" => "typo" })
 
-      expect { expect(ledger.skip_reason(candidate)).to be_nil }.to output(/Invalid SYRUS_SAFE_MODE/).to_stderr
+      # `warn` is silent when the process runs with -W0 ($VERBOSE nil), as some
+      # grader environments do; the warning is the behavior under test.
+      original_verbose = $VERBOSE
+      begin
+        $VERBOSE = false
+        expect { expect(ledger.skip_reason(candidate)).to be_nil }.to output(/Invalid SYRUS_SAFE_MODE/).to_stderr
+      ensure
+        $VERBOSE = original_verbose
+      end
     end
   end
 
