@@ -26,6 +26,7 @@ RSpec.describe "InvocationLiveness model conformance" do
         state = example.fetch("active") ? Run::ACTIVE_STATES.first : "succeeded"
         run = instance_double(Run, id: 123, terminal?: example.fetch("terminal"), state:,
           finished_at: example.fetch("terminal") ? Time.current : nil)
+        allow(McpInvocationContext).to receive(:record_rejected_after_end!)
         begin
           McpInvocationContext.send(:validate_run_expiry!, payload, run)
           true

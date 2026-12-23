@@ -48,20 +48,34 @@ RSpec.describe "Step problem emission" do
       handler.send(:agent_result_failure, result)
     end
 
-    it "declares run_invocation_ended when the agent's terminal error is the ended-run rejection" do
-      error = failure_for("Mcp error: -32001: Unauthorized: invocation context Expired: invocation token run 4242 ended at 2026-11-19 17:02:11 UTC")
+    it "declares run_invocation_ended from the recorded ended-run rejection" do
+      McpInvocationContext.record_rejected_after_end!(run)
+      error = failure_for("unrelated terminal text")
       CaptureRunDiagnostic.capture(run, error)
 
       expect(error.problem.code).to eq("run_invocation_ended")
       expect(RunFailureClassifier.classify(run.reload).classification).to eq("run_invocation_ended")
     end
 
-    it "declares stdin_race_failed from the agent's terminal error" do
-      error = failure_for("Error: Input must be provided either through stdin or as a prompt argument when using --print")
+    it "ignores prose quoting the ended-run rejection when none was recorded" do
+      error = failure_for("Mcp error: invocation token run 4242 ended at 2026-11-19 17:02:11 UTC")
+
+      expect(error.problem.code).to eq("provider_transient")
+    end
+
+    it "declares stdin_race_failed from a stdin_not_consumed process outcome" do
+      SpawnedProcess.create!(run: run, kind: "agent", command: "claude", hostname: "h", started_at: Time.current, outcome: "stdin_not_consumed")
+      error = failure_for("unrelated terminal text")
       CaptureRunDiagnostic.capture(run, error)
 
       expect(error.problem.code).to eq("stdin_race_failed")
       expect(RunFailureClassifier.classify(run.reload).retryable).to be(true)
+    end
+
+    it "ignores stdin prose when no process recorded the outcome" do
+      error = failure_for("Error: Input must be provided either through stdin or as a prompt argument when using --print")
+
+      expect(error.problem.code).to eq("provider_transient")
     end
 
     it "declares neither when the terminal error is unrelated" do
