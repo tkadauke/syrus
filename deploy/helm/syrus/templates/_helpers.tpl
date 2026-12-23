@@ -238,3 +238,16 @@ it), and the image graders run in.
     secretName: {{ .Values.secrets.containerExecution }}
 {{- end }}
 {{- end -}}
+
+{{/*
+Worker container securityContext: workers.securityContext, plus the opt-in
+workers.appArmorProfile when one is set. Left unset, the container keeps the
+runtime's default AppArmor profile.
+*/}}
+{{- define "syrus.workerSecurityContext" -}}
+{{- $context := deepCopy .Values.workers.securityContext -}}
+{{- with .Values.workers.appArmorProfile -}}
+{{- $_ := set $context "appArmorProfile" . -}}
+{{- end -}}
+{{- toYaml $context -}}
+{{- end -}}

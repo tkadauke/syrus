@@ -179,6 +179,15 @@ workers:
     allowPrivilegeEscalation: true
     capabilities:
       add: [SYS_ADMIN]
+  # -- [chart] Opt-in AppArmor profile for worker containers (Kubernetes 1.30+
+  # `securityContext.appArmorProfile`). Empty keeps the runtime default
+  # (`cri-containerd.apparmor.d`). Grader overlay checkouts mount overlayfs
+  # inside a user namespace; if that profile refuses `mount` there (EACCES in
+  # the worker's overlay diagnostics, rather than EINVAL), set e.g.
+  # `{type: Localhost, localhostProfile: syrus-worker}` to a profile that
+  # allows it. `{type: Unconfined}` also works but drops AppArmor confinement
+  # entirely. Neither grants real root.
+  appArmorProfile: {}
   # -- [chart]
   livenessProbe:
     exec:

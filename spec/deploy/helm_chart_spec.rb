@@ -202,6 +202,31 @@ RSpec.describe Deploy::HelmChartEquivalence do
       expect(err).to include("shutdownTimeoutSeconds (3600) must be below terminationGracePeriodSeconds (3600)")
     end
 
+    it "leaves the workers' AppArmor profile alone unless workers.appArmorProfile is set" do
+      docs, = render
+      workers = docs.select { |d| d.dig("metadata", "name").to_s.start_with?("syrus-worker-") }
+
+      expect(workers.length).to eq(3)
+      workers.each do |worker|
+        context = worker.dig("spec", "template", "spec", "containers", 0, "securityContext")
+        expect(context).not_to have_key("appArmorProfile")
+        expect(context.dig("capabilities", "add")).to eq([ "SYS_ADMIN" ])
+      end
+    end
+
+    it "applies the opt-in AppArmor profile to every worker container" do
+      docs, err = render("workers.appArmorProfile.type=Localhost", "workers.appArmorProfile.localhostProfile=syrus-worker")
+      expect(docs).not_to be_nil, err
+      workers = docs.select { |d| d.dig("metadata", "name").to_s.start_with?("syrus-worker-") }
+
+      expect(workers.length).to eq(3)
+      workers.each do |worker|
+        context = worker.dig("spec", "template", "spec", "containers", 0, "securityContext")
+        expect(context["appArmorProfile"]).to eq("type" => "Localhost", "localhostProfile" => "syrus-worker")
+        expect(context.dig("capabilities", "add")).to eq([ "SYS_ADMIN" ])
+      end
+    end
+
     it "exposes the rollout tuning as values" do
       tuning = {
         "workers" => {

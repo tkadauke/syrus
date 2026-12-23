@@ -87,9 +87,8 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
 
     # Kernels 5.11+ allow an unprivileged overlayfs mount inside a user
     # namespace, which is what a stock Kubernetes worker can actually do. The
-    # strategy is recorded rather than used: the mount lives in the namespace,
-    # so the graded command would have to run inside it too.
-    it "reports a user-namespace mount when only the unprivileged path works" do
+    # strategy is used end to end: commands in the checkout run inside it.
+    it "reports a user-namespace mount as available when only the unprivileged path works" do
       allow(described_class).to receive(:capture).and_return(
         capture(success: false, stderr: "must be superuser to use mount"),
         capture(success: true)
@@ -98,8 +97,39 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       capability = described_class.probe_capability
 
       expect(capability).to be_user_namespace
-      expect(capability).not_to be_available
+      expect(capability).not_to be_direct
+      expect(capability).to be_available
       expect(capability.reason).to include("must be superuser")
+    end
+
+    it "probes under the data-root scratch directory, not Dir.tmpdir, and cleans up" do
+      probed = []
+      allow(described_class).to receive(:capture) do |_command, workdir:|
+        probed << workdir.to_s
+        expect(workdir).to be_directory
+        capture(success: true)
+      end
+      allow(described_class).to receive(:unmount)
+
+      capability = described_class.probe_capability
+
+      expect(capability).to be_direct
+      expect(described_class.probe_root.to_s).to start_with(WorkflowWorkspace.data_root.to_s)
+      expect(described_class.probe_root.to_s).to include("/#{WorkflowWorkspace::SCRATCH_DIR}/")
+      expect(probed).to all(start_with("#{described_class.probe_root}/"))
+      expect(capability.diagnostics["probe_dir"]).to start_with(described_class.probe_root.to_s)
+      expect(probed.first).to eq(capability.diagnostics["probe_dir"])
+      expect(Dir.children(described_class.probe_root)).to be_empty
+    end
+
+    it "unmounts and removes the probe directory even when the probe raises" do
+      allow(described_class).to receive(:capture).and_raise(Errno::ENOSPC)
+
+      capability = described_class.probe_capability
+
+      expect(capability.strategy).to eq(:unavailable)
+      expect(capability.reason).to include("overlay support probe failed")
+      expect(Dir.children(described_class.probe_root)).to be_empty
     end
 
     it "reports neither when both paths are refused" do
@@ -213,6 +243,92 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       expect(described_class.filesystem_type("/data/x")).to eq("overlay")
       expect(described_class.filesystem_type("/other")).to eq("ext4")
     end
+  end
+
+  describe "user-namespace materialization" do
+    let(:namespace) { described_class::Capability.new(:user_namespace, "direct mount denied", { "x" => 1 }) }
+
+    before { allow(described_class).to receive(:capability).and_return(namespace) }
+
+    it "prepares upper/work state and a marker instead of mounting on the host" do
+      expect(described_class).not_to receive(:capture)
+
+      result = described_class.mount(lower_path: lower, mount_path: mount)
+
+      expect(result).to be_mounted
+      expect(result).to be_user_namespace
+      expect(result.mode).to eq(:user_namespace)
+      expect(result.strategy).to eq("overlay")
+      expect(Pathname.new(result.upper_path)).to be_directory
+      expect(Pathname.new(result.work_path)).to be_directory
+      expect(mount).to be_directory
+      expect(described_class::NamespaceMount.marker_path_for(mount)).to be_file
+    end
+
+    it "builds the unshare wrapper with the overlay options" do
+      described_class.mount(lower_path: lower, mount_path: mount)
+      overlay = described_class::NamespaceMount.from_marker(described_class::NamespaceMount.marker_path_for(mount))
+
+      command = overlay.wrap([ "bundle", "exec", "rspec" ], chdir: mount.join("sub"))
+
+      expect(command.first(8)).to eq(%w[unshare --user --map-root-user --mount --propagation unchanged sh -c])
+      expect(command).to include(
+        "lowerdir=#{lower},upperdir=#{mount.dirname.join(".mount.overlay", 'upper')},workdir=#{mount.dirname.join(".mount.overlay", 'work')}"
+      )
+      expect(command.last(3)).to eq(%w[bundle exec rspec])
+      expect(command).to include(mount.to_s, mount.join("sub").to_s)
+    end
+
+    it "wraps commands run in the checkout through ProcessRunner, starting at the mount point" do
+      checkout = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "9")
+      described_class.mount(lower_path: lower, mount_path: checkout)
+
+      runner = ProcessRunner.new(
+        env: {}, command: [ "echo", "hi" ], mounts: ProcessRunner.mounts(checkout.join("sub")),
+        network: "grader", timeout: 5
+      )
+      request = runner.send(:execution_request)
+
+      expect(request.command.first(2)).to eq(%w[unshare --user])
+      expect(request.command.last(2)).to eq(%w[echo hi])
+      expect(request.chdir).to eq(checkout.to_s)
+    end
+
+    it "leaves commands outside a namespace checkout alone" do
+      request = ProcessRunner.new(
+        env: {}, command: [ "echo", "hi" ], mounts: ProcessRunner.mounts(@root), network: "grader", timeout: 5
+      ).send(:execution_request)
+
+      expect(request.command).to eq(%w[echo hi])
+      expect(request.chdir).to eq(@root.to_s)
+    end
+
+    it "falls back, with the reason, when a path cannot be expressed as mount options" do
+      result = described_class.mount(lower_path: lower, mount_path: @root.join("a,b"))
+
+      expect(result).not_to be_mounted
+      expect(result.reason).to include("commas or whitespace")
+    end
+
+    it "frees upper/work state and disarms the wrapper on release, keeping the mount directory" do
+      checkout = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "9")
+      result = described_class.mount(lower_path: lower, mount_path: checkout)
+      File.write(File.join(result.upper_path, "big"), "x")
+      File.write(checkout.join("grade.log"), "log")
+
+      expect(described_class.release_namespace_state!(checkout)).to be(true)
+
+      expect(Pathname.new(result.upper_path)).not_to exist
+      expect(Pathname.new(result.work_path)).not_to exist
+      expect(described_class::NamespaceMount.for(checkout)).to be_nil
+      expect(checkout.join("grade.log").read).to eq("log")
+      expect(described_class.release_namespace_state!(checkout)).to be(false)
+    end
+  end
+
+  it "reports a mounted overlay's mode" do
+    expect(described_class::Result.new(true, nil, "l", "u", "w", "m").mode).to eq(:direct)
+    expect(described_class::Result.new(false, "no", "l", "u", "w", "m").mode).to be_nil
   end
 
   it "serializes a capability with its diagnostics" do
