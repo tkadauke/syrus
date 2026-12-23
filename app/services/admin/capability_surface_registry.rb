@@ -131,6 +131,7 @@ module Admin
       admin_unpause_user_scheduling
       accept_insights
       adopt_current_pr_head
+      answer_agent_question
       apply_permission_preset
       approve_job
       archive_epic
