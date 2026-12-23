@@ -498,7 +498,7 @@ function sharedChatRenderPayload(payload: SharedChatPayload): ChatPayload {
     queued_messages: [],
     scratchpad_items: [],
     video_walkthroughs: [],
-    preview_panels: [],
+    preview_panels: payload.preview_panels ?? [],
     workspace_tabs: [],
     documents_in_scope: [],
     whiteboard: { version: 1, elements: [], appState: {}, files: {} },
