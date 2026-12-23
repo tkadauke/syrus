@@ -38,3 +38,19 @@ models:
     owner: FailureCarrier
     method: ensure_failure_problem
     sha: 794327b5ba552364
+  - path: app/services/steps/base.rb
+    owner: Base
+    method: fail_with!
+    sha: 91b0f4ddbc1d0789
+  - path: app/services/steps/merge_train_step.rb
+    owner: MergeTrainStep
+    method: rebuild_required!
+    sha: 65577b2df9fc0ea8
+  - path: app/services/failure_problems/provider.rb
+    owner: Provider
+    method: for_code
+    sha: b283f289b86457bf
+  - path: app/services/workflow_workspace.rb
+    owner: RequiredBranchUnavailable
+    method: declared_problem
+    sha: d16f6901c5faef0c

@@ -50,7 +50,9 @@ module Steps
       end
       fetched = git.run("rev-parse", "FETCH_HEAD", chdir: workspace.path.to_s).strip
       unless fetched == current_base_sha
-        raise StepFailed, "effective base moved during base refresh startup: #{pinned_base_ref} resolved to #{current_base_sha} immediately before fetch, but fetch returned #{fetched}; retry to resolve the latest base"
+        fail_with!(:base_moved,
+                   "effective base moved during base refresh startup: #{pinned_base_ref} resolved to #{current_base_sha} immediately before fetch, but fetch returned #{fetched}; retry to resolve the latest base",
+                   evidence: { base_ref: pinned_base_ref, old_sha: current_base_sha, new_sha: fetched })
       end
 
       workflow.set_artifact!(RebaseTarget::BASE_SHA_ARTIFACT, fetched)

@@ -1936,7 +1936,12 @@ RSpec.describe Steps::GraderCollect do
 
     it "fails retryably when fanout produced neither graders nor skip evidence" do
       expect { handler.call }
-        .to raise_error(Steps::Base::StepFailed, "grader fanout completed without graders or explicit skip evidence")
+        .to raise_error(Steps::Base::StepFailed, "grader fanout completed without graders or explicit skip evidence") { |error|
+          expect(error.problem.code).to eq("grader_fanout_empty")
+          expect(error.problem.provenance).to eq("structured")
+          expect(error.problem.retryable?).to be(true)
+          expect(error.problem.evidence).to include(:fanout_step_id, :fanout_outcome)
+        }
     end
 
     it "allows an explicitly empty configured grader plan" do

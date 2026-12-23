@@ -286,6 +286,46 @@ class Problem
                 default_remediation: :escalate,
                 label: "Rebase attempt cap reached"),
 
+      # -- Declared at the raise site that knows (no text read) --------------
+      #
+      # The grade loop's collect step found neither graders nor any evidence
+      # that the fanout skipped them on purpose. Nothing was graded, so the
+      # loop is rerun; it was once recorded as a worker death.
+      Entry.new(origin: :declared_only, code: "grader_fanout_empty", scope: :step, retryable: true,
+                default_remediation: :restart_grade_loop,
+                label: "Grader fanout produced no graders"),
+      # Publication refused a rebased branch because the latest coding handoff
+      # fix is not on it. The same refusal repeats on every rebase until the
+      # fix is restored, so it is not retried.
+      Entry.new(origin: :declared_only, code: "handoff_fix_missing", scope: :step, retryable: false,
+                default_remediation: :escalate,
+                label: "Latest handoff fix missing from the branch"),
+      # An agent rebase finished with HEAD where it started: nothing was
+      # rebased. Decided by comparing the two SHAs, not by reading output.
+      Entry.new(origin: :declared_only, code: "rebase_no_progress", scope: :step, retryable: false,
+                default_remediation: :escalate,
+                label: "Rebase did not move HEAD"),
+      # The base branch advanced between two reads inside one step (base
+      # refresh resolved it, then fetched a different commit). Evidence names
+      # the SHAs on both sides; running the step again follows the new base.
+      Entry.new(origin: :declared_only, code: "base_moved", scope: :external, retryable: true,
+                default_remediation: :retry_step,
+                label: "Base branch moved during the step"),
+      # Another run holds the provider's login-refresh lock and the wait for
+      # it ran out. The login is fine; it is only busy.
+      Entry.new(origin: :agentic, code: "codex_login_refresh_busy", scope: :external, retryable: true,
+                default_remediation: :defer,
+                label: "Provider login refresh is busy"),
+      # The branch a workspace must clone or check out is not on the remote.
+      Entry.new(origin: :git, code: "base_branch_missing", scope: :external, retryable: false,
+                default_remediation: :escalate,
+                label: "Base branch missing on the remote"),
+      # A workflow requires a branch at an exact commit that neither the
+      # branch nor a checkpoint can supply.
+      Entry.new(origin: :git, code: "required_commit_unavailable", scope: :workflow, retryable: false,
+                default_remediation: :escalate,
+                label: "Required commit unavailable"),
+
       # -- Workflow topology and retry-loop outcomes -------------------------
       Entry.new(origin: :workflow, code: "loop_exhausted_after_grader_failure", scope: :workflow, retryable: false,
                 default_remediation: :repair_with,

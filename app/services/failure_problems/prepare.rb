@@ -151,7 +151,11 @@ module FailureProblems
         failure_kind, missing_kind, name = missing
         return install_failed(base, tail, failure_kind, name) if missing_kind == :repository
 
-        return environment_missing(base, tail, failure_kind, missing_kind, name)
+        # The shell's own "command not found" status is what makes a missing
+        # tool a fact about this worker; the text only names the tool. Without
+        # that status the match is all there is, so it is marked as such.
+        return environment_missing(base, tail, failure_kind, missing_kind, name,
+                                   provenance: failure["exit_status"].to_i == MISSING_EXECUTABLE_EXIT ? :structured : :text_fallback)
       end
 
       if (match = first_match(DETERMINISTIC_PATTERNS, tail))
