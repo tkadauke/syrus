@@ -11,7 +11,7 @@ deploy:
   mode: manual              # or continuous — default manual
   run: "bin/deploy"         # required
   allow_unapproved: false   # default false
-  min_interval_minutes: 15  # optional, continuous-only
+  min_interval_minutes: 15  # optional; throttles continuous and repository-level deploys
   capabilities:             # optional, where the deploy runs
     os: macos
 ```
@@ -21,7 +21,7 @@ deploy:
 | `run` | yes | — | Shell command that performs the deploy |
 | `mode` | no | `manual` | `manual` or `continuous` |
 | `allow_unapproved` | no | `false` | Allow deploying a Job that hasn't been approved |
-| `min_interval_minutes` | no | — | Positive integer; throttles auto-triggered deploys in `continuous` mode only |
+| `min_interval_minutes` | no | — | Positive integer; throttles auto-triggered continuous deploys and repository-level deploy requests (not the Job-level manual Deploy action) |
 | `trigger` | no | `[syrus_landing]` | What starts a `continuous` deploy: `syrus_landing` (a Job landed by Syrus), `push` (the default branch advanced by a commit Syrus didn't land), or both. A single value or a list. See "Deploying pushes made outside Syrus" |
 | `timeout_minutes` | no | `15` | Positive integer; the deploy command is killed (recorded as `timed_out`) after this many minutes |
 | `capabilities` | no | — | `os` only, same shape as `project.capabilities` (e.g. `capabilities: { os: macos }`). Places the deploy Workflow on a matching worker, overriding the Job's own placement for that Workflow only; implementation and graders keep the Job's placement. Omit to keep the Job's placement. |
