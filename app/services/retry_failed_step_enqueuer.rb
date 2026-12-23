@@ -397,7 +397,8 @@ class RetryFailedStepEnqueuer
     return unless failed_step
     return failed_step if failed_step.workflow_id == workflow.id &&
       (failed_step.failed? || failed_step.cancelled? || declared_recovery_target?(failed_step) ||
-        self.class.unstarted_retry_behind_failure?(failed_step))
+        self.class.unstarted_retry_behind_failure?(failed_step) ||
+        cancelled_grade_loop_restart_target?(failed_step))
 
     raise ArgumentError, "targeted retry Step must be failed, cancelled, or a declared recovery target in Workflow ##{workflow.id}"
   end
@@ -427,6 +428,14 @@ class RetryFailedStepEnqueuer
 
   def declared_recovery_target?(step)
     step.succeeded? && recovery_source_step_for(step) != step
+  end
+
+  # A grade loop whose iteration was cancelled restarts from its succeeded
+  # fanout. failed_step_for picks that fanout, so a caller that hands it back
+  # as the explicit target -- the Job page and dashboard asking whether Retry
+  # can run -- must get the same answer instead of an ArgumentError.
+  def cancelled_grade_loop_restart_target?(step)
+    step.succeeded? && self.class.send(:cancelled_grade_loop_restart_step_for, workflow)&.id == step.id
   end
 
   def retry_parent_session_id

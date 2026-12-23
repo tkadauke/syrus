@@ -426,6 +426,10 @@ RSpec.describe RetryFailedStepEnqueuer do
     downstream.runs.create!(job: job, trigger_kind: "initial", state: "failed")
 
     expect(described_class.failed_step_for(workflow)).to eq(fanout)
+    # Regression: the dashboard and Job page ask about the step failed_step_for
+    # picked; refusing it as an explicit target raised and 500'd the dashboard.
+    expect(described_class.resume_eligibility(workflow: workflow, failed_step: fanout).step).to eq(fanout)
+    expect(described_class.resumable?(workflow: workflow, failed_step: fanout)).to be(true)
 
     result = described_class.call(workflow: workflow)
 
@@ -1649,4 +1653,5 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(reloaded.inline_details).to eq("name" => "n")
     expect(reloaded.details).to eq("name" => "n", "output" => "grader log")
   end
+
 end
