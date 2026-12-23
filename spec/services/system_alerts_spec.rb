@@ -253,13 +253,18 @@ RSpec.describe SystemAlerts do
       )
       allow(DataRootDiskUsage).to receive(:current).and_return(nil)
 
-      alert = described_class.active_for(user: user).detect { |candidate| candidate.id == "github_installation_api:#{installation.id}" }
+      travel_to(Time.zone.parse("2026-09-11T21:00:00Z")) do
+        alert = described_class.active_for(user: user).detect { |candidate| candidate.id == "github_installation_api:#{installation.id}" }
 
       expect(alert.title).to eq("GitHub App API access is rate-limited.")
       expect(alert.message).to include("acme")
-      expect(alert.message).to include("2026-09-11T23:00:00Z")
+      expect(alert.message).to include("resets <time")
+      expect(alert.message).to include(">in 2h<")
+      expect(alert.message).not_to match(/>\s*20\d\d-\d\d-\d\dT/)
       expect(alert.action_steps.join).to include("PAT rotation will not fix")
       expect(alert.cta).to eq(text: "GitHub App settings", path: "/admin/github_app/confirm")
+      expect(alert.message).not_to include("2026-09-11T23:00:00Z</code>")
+      end
     end
 
     it "html-escapes the verbatim API reason before wrapping in <code> (untrusted content)" do
@@ -644,6 +649,8 @@ RSpec.describe SystemAlerts do
         cta: { text: "Open stuck items", path: "/admin/stuck?refresh=1" }
       )
       expect(alert.message).to include(repository.slug, repair_job.slug, "triaging")
+      expect(alert.message).to include("for 45 minutes")
+      expect(alert.message).not_to match(/<code>\d{4}-\d\d-\d\dT/)
     end
 
     it "surfaces no-progress main-branch repairs with a repair Job CTA" do
