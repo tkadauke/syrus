@@ -32,7 +32,6 @@ class Coworkers::WorkspaceBrowser
       incomplete_reasons: result[:incomplete_reasons] + (partial ? [ "tree_limit" ] : []),
       partial: partial || result[:incomplete_reasons].any?,
       selected_file: selected,
-      commits: commits(home),
       conflicts: active_conflicts(home),
       branch_counts: branch_counts
     }
@@ -180,37 +179,6 @@ class Coworkers::WorkspaceBrowser
     { path: path, content: binary ? "" : blob.text, truncated: blob.truncated, binary: binary }
   rescue Syrus::Host::RepositoryContent::NotFound
     nil
-  end
-
-  def commits(home)
-    history = @reader.commits(revision: home, limit: 50)
-    runs_by_sha = source_runs(history)
-    history.map do |commit|
-      chat_id = commit.message[/\bchat (\d+)\b/i, 1]
-      run = runs_by_sha[commit.sha]
-      {
-        sha: commit.sha, message: commit.message, authored_at: commit.authored_at,
-        source: chat_id ? "chat" : run ? "run" : "unattributed",
-        source_id: chat_id&.to_i || run&.id
-      }
-    end
-  rescue Syrus::Host::RepositoryContent::Error
-    []
-  end
-
-  def source_runs(commits)
-    shas = commits.map(&:sha)
-    candidates = Syrus::Host::Runs.joins(:job)
-      .where(user_id: @coworker.owner_user_id, jobs: { repository_id: @repository.id })
-      .where(head_sha: shas + shas.map { |sha| sha.first(12) })
-      .where.not(head_sha: [ nil, "" ])
-      .order(id: :desc)
-      .to_a
-
-    commits.to_h do |commit|
-      run = candidates.find { |candidate| commit.sha.start_with?(candidate.head_sha) }
-      [ commit.sha, run ]
-    end
   end
 
   def active_conflicts(home)

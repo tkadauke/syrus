@@ -3,6 +3,8 @@
   "title": "Mitarbeiter",
   "loading": "Mitarbeiter werden geladen…",
   "error": "Mitarbeiter konnten nicht geladen werden.",
+  "start_chat": "Chat starten",
+  "start_chat_error": "Chat konnte nicht gestartet werden.",
   "built_in": "Integriert · Entwickler",
   "card": { "weekly_spend": "${{amount}} diese Woche" },
   "coming_later": "Kommt später",
@@ -85,11 +87,6 @@
     "binary": "Binärdateien können nicht angezeigt werden.",
     "partial": "Dieser Workspace-Baum ist unvollständig. Nur die verfügbaren Dateien werden angezeigt.",
     "truncated": "Diese große Datei wird nur teilweise angezeigt.",
-    "history": "Commit-Verlauf",
-    "no_commits": "Kein Commit-Verlauf ist verfügbar.",
-    "chat_source": "Chat {{id}}",
-    "run_source": "Run {{id}}",
-    "unattributed_source": "Quelle nicht verfügbar",
     "conflict": "Nicht zusammengeführter Chat-Branch {{branch}}:",
     "branch_counts": "Branches: {{home}} Home · {{chat}} Chat · {{run}} Run",
     "test_push": "Push-Zugriff testen",
@@ -481,9 +478,7 @@
     "choose_chat": "Chat auswählen",
     "on_roster": "hinzugefügt",
     "main_chat": "Hauptchat",
-    "account_default": "Kontostandard",
-    "engineer_capabilities": "Feste Entwicklerfähigkeiten",
-    "existing_link": "Öffne diese Funktion über ihre bestehende Syrus-Seite."
+    "account_default": "Kontostandard"
   },
   "edit": { "title": "Coworker bearbeiten", "save": "Änderungen speichern", "saving": "Wird gespeichert…" }
 }

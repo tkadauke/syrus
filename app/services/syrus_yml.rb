@@ -101,7 +101,15 @@ class SyrusYml
   # duration string, matching `timeout_minutes`/`hitmap_ttl_days` elsewhere
   # in this file.
   DEFAULT_DEPLOY_TIMEOUT_MINUTES = 15
-  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes, :timeout_minutes)
+  #
+  # `capabilities` (`os` only, same shape and validation as
+  # `project.capabilities`) declares where the deploy Workflow runs, overriding
+  # the Job's own placement for that Workflow only. nil keeps the Job's placement.
+  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes, :timeout_minutes, :capabilities) do
+    def initialize(capabilities: nil, **rest)
+      super(capabilities: capabilities, **rest)
+    end
+  end
   # Modeled on docs/plans/complete/delivery-tracks-and-promotion.md. `delivery:` is
   # optional the same way `deploy:`/`formatters:`/`generated:` are: absence
   # means "current behavior," never a parse error.
@@ -1352,7 +1360,8 @@ class SyrusYml
       run: run,
       allow_unapproved: ActiveModel::Type::Boolean.new.cast(raw["allow_unapproved"]) || false,
       min_interval_minutes: parse_deploy_min_interval_minutes(raw["min_interval_minutes"]),
-      timeout_minutes: parse_deploy_timeout_minutes(raw["timeout_minutes"])
+      timeout_minutes: parse_deploy_timeout_minutes(raw["timeout_minutes"]),
+      capabilities: parse_capabilities(raw["capabilities"], "deploy.capabilities")
     )
   end
 

@@ -3,6 +3,8 @@
   "title": "Collegae",
   "loading": "Collegae onerantur…",
   "error": "Collegae onerari non potuerunt.",
+  "start_chat": "Colloquium incipe",
+  "start_chat_error": "Colloquium incipi non potuit.",
   "built_in": "Inclusus · machinator",
   "card": { "weekly_spend": "${{amount}} hac hebdomade" },
   "coming_later": "Postea veniet",
@@ -80,11 +82,6 @@
     "binary": "Fasciculi binarii inspici non possunt.",
     "partial": "Haec arbor spatii imperfecta est. Soli fasciculi praesto ostenduntur.",
     "truncated": "Hic magnus fasciculus ex parte ostenditur.",
-    "history": "Historia committendi",
-    "no_commits": "Historia committendi praesto non est.",
-    "chat_source": "Colloquium {{id}}",
-    "run_source": "Cursus {{id}}",
-    "unattributed_source": "Origo non praesto",
     "conflict": "Ramus colloquii nondum coniunctus {{branch}}:",
     "branch_counts": "Rami: {{home}} domus · {{chat}} colloquium · {{run}} cursus",
     "test_push": "Accessum mittendi proba",
@@ -472,9 +469,7 @@
     "choose_chat": "Colloquium elige",
     "on_roster": "additus",
     "main_chat": "Colloquium principale",
-    "account_default": "Praedefinitum rationis",
-    "engineer_capabilities": "Facultates machinatoriae fixae",
-    "existing_link": "Hanc facultatem ex pagina Syrus iam exstante aperi."
+    "account_default": "Praedefinitum rationis"
   },
   "edit": { "title": "Collegam emenda", "save": "Mutationes serva", "saving": "Servatur…" }
 }

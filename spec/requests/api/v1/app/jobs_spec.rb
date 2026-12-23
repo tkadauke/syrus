@@ -1472,6 +1472,12 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     )
     job.current_run.update!(state: "failed", finished_at: Time.current)
 
+    # Retryability is the executor's own answer; this example is about the
+    # payload shape, so let the failed step resume and no other work be active.
+    allow(RetryFailedStepEnqueuer).to receive(:resume_eligibility)
+      .and_return(double("eligibility", eligible?: true, message: nil))
+    allow_any_instance_of(App::RetryState).to receive(:any_active_run?).and_return(false)
+
     get "/api/v1/app/jobs/#{job.id}"
 
     expect(response).to have_http_status(:ok)

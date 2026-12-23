@@ -117,6 +117,10 @@ de:
       unland_confirmation:
         job: "%{subject} zurücksetzen? Eine Bestätigung durch einen Operator ist erforderlich."
         epic: "%{subject} zurücksetzen? Eine Bestätigung durch einen Operator ist erforderlich."
+      answer_agent_question_confirmation:
+        message: "Workflow-Frage bei %{job} beantworten?"
+        label: "Workflow-Frage bei %{job} beantworten"
+        detail_line: "%{question} → %{answer}"
       hold_job_confirmation:
         message: "%{job} anhalten?"
         label: "%{job} anhalten"

@@ -1,7 +1,7 @@
 import { deleteJson, getJson, patchJson, postForm, postJson } from "@app/api/client"
 
 export type CoworkerSummary = {
-  id: number | "syrus"
+  id: number
   name: string
   handle: string
   role_summary: string | null
@@ -13,6 +13,10 @@ export type CoworkerSummary = {
   built_in?: boolean
   chat_model?: string | null
   weekly_spend_usd?: number
+}
+/** The manufactured, informational Syrus entry: no id and no detail resource. */
+export type BuiltInCoworkerSummary = Pick<CoworkerSummary, "name" | "handle" | "role_summary" | "state" | "accent_hex" | "avatar_key" | "avatar_url"> & {
+  built_in: true
 }
 export type CoworkerDetail = CoworkerSummary & {
   chat_provider: string | null
@@ -276,7 +280,6 @@ export type CoworkerWorkspacePayload = {
   incomplete_reasons: string[]
   partial: boolean
   selected_file: { path: string; content: string; truncated: boolean; binary: boolean } | null
-  commits: { sha: string; message: string; authored_at: string | null; source: "chat" | "run" | "unattributed"; source_id: number | null }[]
   conflicts: { branch: string; files: string[]; detail: string | null }[]
   branch_counts: { home: number | null; chat: number | null; run: number | null }
 }
@@ -284,7 +287,7 @@ export type CoworkerWorkspacePayload = {
 export const fetchCoworkers = () =>
   getJson<{
     coworkers: CoworkerSummary[]
-    syrus: CoworkerSummary
+    syrus: BuiltInCoworkerSummary
     provisioning_attempts: ProvisioningAttempt[]
   }>("/api/v1/app/coworkers")
 export const fetchCoworkerOptions = () =>

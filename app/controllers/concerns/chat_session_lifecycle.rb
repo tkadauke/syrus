@@ -42,7 +42,7 @@ module ChatSessionLifecycle
     content = message_content(text) if text.present?
     return if performed?
 
-    chat_provider = validated_chat_provider_param(params[:chat_provider].presence || Current.user.effective_chat_provider)
+    chat_provider = validated_chat_provider_param(params[:chat_provider].presence)
     return if performed?
 
     additional_participants = group_participant_users_from_params

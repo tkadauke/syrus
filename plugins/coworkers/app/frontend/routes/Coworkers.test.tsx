@@ -29,7 +29,6 @@ const grantCatalog = [
 const summaryPayload = {
   accent_hexes: ["#E5484D"],
   syrus: {
-    id: "syrus",
     name: "Syrus",
     handle: "syrus",
     role_summary: "Engineer",
@@ -37,7 +36,6 @@ const summaryPayload = {
     accent_hex: "#FBCFD3",
     avatar_key: null,
     avatar_url: null,
-    path: "/coworkers/syrus",
     built_in: true
   },
   coworkers: [
@@ -1059,7 +1057,6 @@ it("redirects old profile and memory links into scoped Workspace views", async (
           incomplete_reasons: [],
           partial: false,
           selected_file: null,
-          commits: [],
           conflicts: [],
           branch_counts: { home: 1, chat: 0, run: 0 }
         })
@@ -1102,7 +1099,6 @@ it("navigates the accessible workspace tree, scopes paths, and renders breadcrum
           incomplete_reasons: [],
           partial: false,
           selected_file: selected ? { path: selected, content: "# Nested", truncated: false, binary: false } : null,
-          commits: [],
           conflicts: [],
           branch_counts: { home: 1, chat: 0, run: 0 }
         })
@@ -1167,7 +1163,6 @@ it("highlights workspace matches, paginates, and warns about bounded results", a
           incomplete_reasons: ["search_limit"],
           partial: true,
           selected_file: null,
-          commits: [],
           conflicts: [],
           branch_counts: { home: 1, chat: 0, run: 0 }
         })
@@ -1204,7 +1199,6 @@ it("warns when the workspace tree and selected file are truncated", async () => 
           incomplete_reasons: [],
           partial: true,
           selected_file: path.includes("path=") ? { path: "README.md", content: "# Partial", truncated: true, binary: false } : null,
-          commits: [],
           conflicts: [],
           branch_counts: { home: 1, chat: 4, run: 2 }
         })
@@ -1233,7 +1227,6 @@ it("hides branch counts when the remote count is unavailable", async () => {
           files: [],
           partial: false,
           selected_file: null,
-          commits: [],
           conflicts: [],
           branch_counts: { home: null, chat: null, run: null }
         })
@@ -1291,7 +1284,7 @@ it("keeps unsaved recovery visible when the remote workspace is unavailable", as
   )
 })
 
-it("renders chat, run, and unavailable commit provenance honestly", async () => {
+it("does not render a commit history section in the workspace tab", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
@@ -1302,11 +1295,6 @@ it("renders chat, run, and unavailable commit provenance honestly", async () => 
           files: [],
           partial: false,
           selected_file: null,
-          commits: [
-            { sha: "a".repeat(40), message: "Chat change", authored_at: null, source: "chat", source_id: 91 },
-            { sha: "b".repeat(40), message: "Run change", authored_at: null, source: "run", source_id: 42 },
-            { sha: "c".repeat(40), message: "Seed", authored_at: null, source: "unattributed", source_id: null }
-          ],
           conflicts: [],
           branch_counts: { home: 1, chat: 1, run: 0 }
         })
@@ -1317,9 +1305,10 @@ it("renders chat, run, and unavailable commit provenance honestly", async () => 
   await screen.findByRole("heading", { name: "Maya" })
   fireEvent.click(screen.getByRole("button", { name: "Workspace" }))
 
-  expect(await screen.findByText("Chat 91")).toBeInTheDocument()
-  expect(screen.getByText("Run 42")).toBeInTheDocument()
-  expect(screen.getByText("Source unavailable")).toBeInTheDocument()
+  await screen.findByText("coworkers/maya")
+  expect(screen.queryByText("Commit history")).not.toBeInTheDocument()
+  expect(screen.queryByText("Chat change")).not.toBeInTheDocument()
+  expect(screen.queryByText("Chat 91")).not.toBeInTheDocument()
 })
 
 it("lists and manages schedules on the coworker page", async () => {
@@ -1383,21 +1372,61 @@ it("shows autonomous evidence and holds a self-approved Job with one click", asy
   await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/jobs/42/pause", expect.objectContaining({ method: "POST" })))
 })
 
-it("renders Syrus without a workspace or main chat and links its fixed surfaces", async () => {
-  const fetchSpy = vi.fn()
+it("redirects /coworkers/syrus to the Coworkers index without fetching a detail", async () => {
+  const fetchSpy = vi.fn(async () => jsonResponse(summaryPayload))
   vi.stubGlobal("fetch", fetchSpy)
   renderRoute("/coworkers/syrus")
-  expect(screen.getByRole("heading", { name: "Syrus" })).toBeInTheDocument()
-  expect(screen.queryByText("Main chat")).not.toBeInTheDocument()
-  expect(screen.queryByText("Workspace")).not.toBeInTheDocument()
-  expect(screen.getByRole("link", { name: "Chats" })).toHaveAttribute("href", "/chats/search")
-  fireEvent.click(screen.getByRole("button", { name: "Capabilities" }))
-  expect(screen.getByText("Fixed engineer capabilities")).toBeInTheDocument()
-  fireEvent.click(screen.getByRole("button", { name: "Schedule" }))
-  expect(screen.getByRole("link", { name: "Schedule" })).toHaveAttribute("href", "/scheduled_tasks")
-  fireEvent.click(screen.getByRole("button", { name: "Memory" }))
-  expect(screen.getByRole("link", { name: "Memory" })).toHaveAttribute("href", "/memories")
-  expect(fetchSpy).not.toHaveBeenCalled()
+  expect(await screen.findByText("Maya")).toBeInTheDocument()
+  expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/coworkers/syrus", expect.anything())
+  expect(fetchSpy.mock.calls.map((call) => String((call as unknown[])[0]))).toEqual(["/api/v1/app/coworkers"])
+})
+
+it("redirects /app-shell/coworkers/syrus to the prefixed Coworkers index", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => jsonResponse(summaryPayload))
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/app-shell/coworkers/syrus"]}>
+        <Routes>
+          <Route path="/app-shell/coworkers" element={<CoworkersRoute />} />
+          <Route path="/app-shell/coworkers/:id" element={<CoworkersRoute />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText("Maya")).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: /Maya/ })).toHaveAttribute("href", "/app-shell/coworkers/7")
+})
+
+it("renders the built-in Syrus card as informational with a Start a chat action", async () => {
+  const fetchSpy = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/v1/app/chats" && init?.method === "POST") return jsonResponse({ chat: { id: 99 }, redirect_to: "/chats/99" })
+    return jsonResponse(summaryPayload)
+  })
+  vi.stubGlobal("fetch", fetchSpy)
+  renderRoute("/coworkers")
+  const card = await screen.findByTestId("built-in-syrus-card")
+  expect(card.closest("a")).toBeNull()
+  expect(within(card).queryByRole("link")).toBeNull()
+  expect(within(card).getByText("Syrus")).toBeInTheDocument()
+  expect(within(card).getByText("@syrus")).toBeInTheDocument()
+  expect(within(card).getByText("Engineer")).toBeInTheDocument()
+  expect(within(card).getByText("Built-in · engineer")).toBeInTheDocument()
+  fireEvent.click(within(card).getByRole("button", { name: "Start a chat" }))
+  expect(await screen.findByText("Chat destination")).toBeInTheDocument()
+  expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/chats", expect.objectContaining({ method: "POST" }))
+})
+
+it("keeps custom coworker cards linked to their detail routes", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => jsonResponse(summaryPayload))
+  )
+  renderRoute("/coworkers")
+  expect(await screen.findByRole("link", { name: /Maya/ })).toHaveAttribute("href", "/coworkers/7")
 })
 
 it("shows running blockers and navigates after archiving a coworker", async () => {

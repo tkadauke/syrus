@@ -12,6 +12,7 @@ class Coworkers::Chat < Syrus::Host::Record
   validates :coworker_id, uniqueness: { scope: :source_chat_session_id }, if: :mention?
   validates :coworker_id, uniqueness: { conditions: -> { where(role: "main") } }, if: :main?
   validate :chat_and_coworker_share_owner
+  after_save :refresh_chat_session_link
 
   def main? = role == "main"
   def mention? = role == "mention"
@@ -27,6 +28,14 @@ class Coworkers::Chat < Syrus::Host::Record
   end
 
   private
+
+  # A chat session instance that already cached "no coworker link" must see the
+  # link created for it, not keep answering as a plain chat.
+  def refresh_chat_session_link
+    return unless chat_session&.class&.reflect_on_association(:coworker_chat)
+
+    chat_session.association(:coworker_chat).target = self
+  end
 
   def chat_and_coworker_share_owner
     return if coworker.nil? || chat_session.nil?

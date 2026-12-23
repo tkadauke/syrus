@@ -78,7 +78,8 @@ class MaybeDeployJob < ApplicationJob
       workflow = WorkUnits::Launcher.instantiate(
         kind: "deploy",
         job: job,
-        artifacts: { "deploy_sha" => sha }
+        artifacts: { "deploy_sha" => sha },
+        planned_execution_requirements: App::DeployAvailability.planned_execution_requirements(repository, user: user)
       )
 
       WorkUnits::Launcher.start!(workflow)

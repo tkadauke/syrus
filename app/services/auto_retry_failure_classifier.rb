@@ -40,39 +40,6 @@ class AutoRetryFailureClassifier
     Steps::Base::AgentGaveUpWaiting
   ].freeze
 
-  # Fallback for failures with no declared Problem -- including every row
-  # written before steps carried one. Prefer declaring a Problem at the raise
-  # site over adding a pattern here; a pattern cannot be checked against the
-  # code it describes, which is how the merge-train entries below drifted out
-  # of sync with the messages those steps actually raise.
-  #
-  # Keep these patterns to legacy external tool/provider prose only. Syrus-owned
-  # failures carry a Problem code and are resolved through their declaration.
-  NON_RETRYABLE_MESSAGE_PATTERNS = [
-    /agent's branch has no common ancestor/i,
-    /non-retryable workspace setup failure/i,
-    /prepare command failed/i,
-    /has no completed implement (?:session|run)/i,
-    /rebase cap reached/i,
-    /This branch can't be rebased/i
-  ].freeze
-
-  RETRYABLE_MESSAGE_PATTERNS = [
-    /agent timed out/i,
-    /timed out/i,
-    /execution expired/i,
-    /worker died/i,
-    /connection reset/i,
-    /temporar(?:y|ily)/i,
-    /rate[_ -]?limit/i,
-    /too many requests/i,
-    /too many connections/i,
-    /could not obtain a connection/i,
-    /ConnectionNotEstablished/i,
-    /ConnectionTimeoutError/i,
-    /5\d\d/
-  ].freeze
-
   def self.call(...) = new(...).call
 
   def self.declared_problem_result(problem:, alternate_provider_available: nil, reason: nil)
@@ -85,24 +52,15 @@ class AutoRetryFailureClassifier
     Result.new(classification: problem.code, retryable: retryable, reason: reason)
   end
 
-  def self.non_retryable_message?(message)
-    NON_RETRYABLE_MESSAGE_PATTERNS.any? { |pattern| message.to_s.match?(pattern) }
-  end
-
+  # Exception class only. Message text is never consulted: a class name is a
+  # structured value, a message can contain anything.
   def self.retryable_exception?(exception)
-    retryable_error_class?(exception.class.name) ||
-      retryable_message?("#{exception.class}: #{exception.message}")
+    retryable_error_class?(exception.class.name)
   end
 
   def self.retryable_error_class?(error_class)
     RETRYABLE_ERROR_CLASSES.include?(error_class.to_s) ||
       error_class.to_s.end_with?("TimeoutError", "Timeout")
-  end
-
-  def self.retryable_message?(message)
-    text = message.to_s
-    !non_retryable_message?(text) &&
-      RETRYABLE_MESSAGE_PATTERNS.any? { |pattern| text.match?(pattern) }
   end
 
   def initialize(workflow:)
@@ -112,6 +70,15 @@ class AutoRetryFailureClassifier
   def call
     run = latest_failed_run
     return non_retryable("unknown", "no failed run") unless run
+    diagnostic = run.run_diagnostic
+    # The declared Problem is canonical and outranks every stored classification.
+    # New Syrus-owned operational failures declare a Problem on the captured
+    # diagnostic. Read that before agent-outcome compatibility shims so outcome
+    # names such as `mcp_sidecar_failed` do not mask the canonical Problem code.
+    if diagnostic && (declared = declared_problem(diagnostic))
+      return self.class.declared_problem_result(problem: declared)
+    end
+
     if run.run_failure_classification&.classification == "agent_resume_unavailable"
       return retryable("agent_resume_unavailable", run.run_failure_classification.reason)
     end
@@ -133,25 +100,19 @@ class AutoRetryFailureClassifier
       reason = classification.reason.presence || "run failure classifier marked #{classification.classification}"
       return classification.retryable? ? retryable(classification.classification, reason) : non_retryable(classification.classification, reason)
     end
-    return provider_result(run, Problem[ProviderAuthFailure::CLASSIFICATION], nil) if provider_auth_failure?(run)
-
-    diagnostic = run.run_diagnostic
-    # New Syrus-owned operational failures declare a Problem on the captured
-    # diagnostic. Read that before agent-outcome compatibility shims so outcome
-    # names such as `mcp_sidecar_failed` do not mask the canonical Problem code.
-    if diagnostic && (declared = declared_problem(diagnostic))
-      return self.class.declared_problem_result(problem: declared)
+    stored = run.run_failure_classification
+    if stored && stored.classification != RunFailureClassifier::UNCLASSIFIED
+      reason = stored.reason.presence || "run failure classifier marked #{stored.classification}"
+      return stored.retryable? ? retryable(stored.classification, reason) : non_retryable(stored.classification, reason)
     end
 
     outcome = run.agent_outcome.to_s.presence
+    return provider_result(run, Problem[ProviderAuthFailure::CLASSIFICATION], nil) if outcome == ProviderAuthFailure::OUTCOME
     return non_retryable(outcome, NON_RETRYABLE_AGENT_OUTCOMES.fetch(outcome)) if NON_RETRYABLE_AGENT_OUTCOMES.key?(outcome)
     return retryable(outcome, RETRYABLE_AGENT_OUTCOMES.fetch(outcome)) if RETRYABLE_AGENT_OUTCOMES.key?(outcome)
 
-    if diagnostic
-      message = [ diagnostic.error_message, diagnostic.error_class ].compact.join(" ")
-      return non_retryable("non_retryable_failure", "known user/code/config failure") if self.class.non_retryable_message?(message)
-      return retryable(diagnostic.error_class, "retryable exception class") if retryable_error_class?(diagnostic.error_class)
-      return retryable("transient_process_failure", "retryable diagnostic message") if RETRYABLE_MESSAGE_PATTERNS.any? { |pattern| message.match?(pattern) }
+    if diagnostic && retryable_error_class?(diagnostic.error_class)
+      return retryable(diagnostic.error_class, "retryable exception class")
     end
 
     non_retryable(outcome || diagnostic&.error_class || "unknown", "failure is not retryable")
@@ -174,7 +135,7 @@ class AutoRetryFailureClassifier
   end
 
   # Resolved through the registry rather than trusted verbatim, so a code that
-  # no longer exists falls back to the patterns instead of raising.
+  # no longer exists is ignored instead of raising.
   def declared_problem(diagnostic)
     code = diagnostic.problem_code
     return nil if code.blank?
@@ -238,24 +199,6 @@ class AutoRetryFailureClassifier
 
   def retryable_error_class?(error_class)
     self.class.retryable_error_class?(error_class)
-  end
-
-  def provider_auth_failure?(run)
-    return false if run.agent_provider.blank?
-
-    diagnostic = run.run_diagnostic
-    text = [
-      run.agent_outcome,
-      diagnostic&.error_class,
-      diagnostic&.error_message,
-      diagnostic&.error_backtrace,
-      recent_log_chunks(run)
-    ].flatten.compact.join("\n")
-    ProviderAuthFailure.detect?(text)
-  end
-
-  def recent_log_chunks(run)
-    run.job_logs.reorder(sequence: :desc).limit(RunFailureClassifier::RECENT_LOG_LIMIT).pluck(:chunk)
   end
 
   def retryable(classification, reason)

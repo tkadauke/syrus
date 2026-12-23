@@ -224,7 +224,17 @@ RSpec.describe PollScheduledTasksJob do
     end
 
     [
-      ["sort memory", -> { ActiveRecord::StatementInvalid.new("Mysql2::Error: Out of sort memory, consider increasing server sort buffer size") }],
+      ["sort memory", -> {
+        begin
+          raise Mysql2::Error.new("Out of sort memory, consider increasing server sort buffer size", nil, 1038)
+        rescue Mysql2::Error
+          begin
+            raise ActiveRecord::StatementInvalid, "Mysql2::Error: sort failed"
+          rescue ActiveRecord::StatementInvalid => wrapped
+            wrapped
+          end
+        end
+      }],
       ["lock wait", -> { ActiveRecord::LockWaitTimeout.new("Lock wait timeout exceeded") }]
     ].each do |label, error|
       it "retries a transient #{label} failure and then fires the due task once" do
@@ -243,6 +253,20 @@ RSpec.describe PollScheduledTasksJob do
           expect { perform_poll }.not_to raise_error
           expect(fires).to eq(1)
         end
+      end
+    end
+
+    it "does not retry a statement error that only mentions sort memory in its message" do
+      freeze_time Time.current.change(min: 2, sec: 0, usec: 0) do
+        due_task
+        calls = 0
+        allow(ScheduledTasks::Task).to receive(:alive) do
+          calls += 1
+          raise ActiveRecord::StatementInvalid, "Out of sort memory, Lock wait timeout, Deadlock found"
+        end
+
+        expect { described_class.new.perform }.to raise_error(PollScheduledTasksJob::ScanFailed, /non_transient/)
+        expect(calls).to eq(1)
       end
     end
 

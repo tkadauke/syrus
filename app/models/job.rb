@@ -1886,15 +1886,17 @@ class Job < ApplicationRecord
       self.class.transaction(requires_new: true) { super(*args, &block) }
     rescue ActiveRecord::RecordNotUnique => e
       attempts += 1
-      raise unless slug_unique_violation?(e) && attempts < SLUG_INSERT_ATTEMPTS
+      raise unless attempts < SLUG_INSERT_ATTEMPTS && slug_taken_by_another_job?
 
       @lost_slug_insert_race = true
       retry
     end
   end
 
-  def slug_unique_violation?(error)
-    error.message.match?(/index_jobs_on_slug|jobs\.slug\b/)
+  # The adapter does not say which unique index was violated, so ask the
+  # data: the violation was the slug race when another Job now holds the slug.
+  def slug_taken_by_another_job?
+    self[:slug].present? && self.class.unscoped.where(slug: self[:slug]).exists?
   end
 
   # These keep their `saved_change_to_*` names because that is what the

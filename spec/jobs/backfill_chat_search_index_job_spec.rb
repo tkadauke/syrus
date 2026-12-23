@@ -120,6 +120,37 @@ RSpec.describe BackfillChatSearchIndexJob do
     expect(calls).to eq(2)
   end
 
+  it "does not retry a statement error that only says the database is locked in its message" do
+    job = described_class.new
+    calls = 0
+
+    expect {
+      job.send(:with_sqlite_busy_retries) do
+        calls += 1
+        raise ActiveRecord::StatementInvalid, "SQLite3::BusyException: database is locked"
+      end
+    }.to raise_error(ActiveRecord::StatementInvalid)
+    expect(calls).to eq(1)
+  end
+
+  it "retries when the cause is a SQLite busy exception" do
+    job = described_class.new
+    calls = 0
+
+    job.send(:with_sqlite_busy_retries) do
+      calls += 1
+      next if calls > 1
+
+      begin
+        raise SQLite3::BusyException, "busy"
+      rescue SQLite3::BusyException
+        raise ActiveRecord::StatementInvalid, "wrapped"
+      end
+    end
+
+    expect(calls).to eq(2)
+  end
+
   def indexed_message_ids
     SearchRecord.connection.select_values("SELECT chat_message_id FROM chat_message_fts ORDER BY chat_message_id").map(&:to_i)
   end

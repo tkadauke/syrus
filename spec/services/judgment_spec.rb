@@ -40,6 +40,15 @@ RSpec.describe Judgment do
     described_class.call(scope: "chat-title", prompt: "p", user: user, provider: "claude")
   end
 
+  it "passes a routed provider account through to the provider" do
+    account = double(:provider_account)
+    expect(AgentProviders).to receive(:run_one_shot)
+      .with(hash_including(provider_account: account))
+      .and_return(agent_result)
+
+    described_class.call(scope: "chat-title", prompt: "p", user: user, provider: "claude", provider_account: account)
+  end
+
   it "propagates a provider configuration error as an application problem" do
     allow(AgentProviders).to receive(:run_one_shot).and_raise(AgentProviders::ConfigurationError, "Unknown agent provider")
 

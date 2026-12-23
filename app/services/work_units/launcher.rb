@@ -211,13 +211,6 @@ module WorkUnits
       )
     end
 
-    def self.active_dedup_unique_violation?(error)
-      message = error.message.to_s
-      message.include?("idx_work_units_active_dedup_key_unique") ||
-        message.include?("UNIQUE constraint failed: work_units.active_dedup_key") ||
-        message.match?(/Duplicate entry .*active_dedup_key/i)
-    end
-
     def initialize(kind:, job:, artifacts:, agent_provider:, idempotency_key:, source_type:, source_id:, options:, existing_intent: nil)
       @definition = WorkDefinitions.for(kind)
       @job = job
@@ -357,11 +350,14 @@ module WorkUnits
         parent_work_unit: parent_work_unit,
         **unit_ref_metadata_attributes(intent)
       )
-    rescue ActiveRecord::RecordNotUnique, ActiveRecord::StatementInvalid => e
-      raise unless active_dedup_unique_violation?(e)
-
+    rescue ActiveRecord::RecordNotUnique
+      # The adapter does not say which unique index was violated, so ask the
+      # data: if an active unit now owns this dedup key, the lost race is the
+      # one handled here; otherwise it is some other violation.
       dedup_key = "#{scope_type}:#{scope_id}:#{definition.kind}"
       owner = active_dedup_owner_for_conflict(dedup_key)
+      raise unless owner
+
       raise LockConflict.new(lock_key: dedup_key, work_unit: owner)
     end
 
@@ -472,10 +468,6 @@ module WorkUnits
         .where(kind: "ci_failure", state: %w[queued blocked running])
         .where.not(id: excluding.id)
         .includes(:workflow)
-    end
-
-    def active_dedup_unique_violation?(error)
-      self.class.active_dedup_unique_violation?(error)
     end
 
     def active_dedup_owner_for_conflict(dedup_key)

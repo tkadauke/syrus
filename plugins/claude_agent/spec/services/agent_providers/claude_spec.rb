@@ -532,4 +532,24 @@ RSpec.describe AgentProviders::Claude do
       expect(capture.missing_message).to include("invalid Claude session id")
     end
   end
+
+  describe ".invoke_one_shot with a routed provider account" do
+    it "uses the routed account credentials instead of the user's default" do
+      routed = ProviderAccount.create!(
+        user: user, provider_key: "claude", authentication_kind: "oauth_token",
+        credential_payload: { "claude_oauth_token" => "routed-secret" }, position: 1
+      )
+      allow(ClaudeUsageProbe).to receive(:refresh_for)
+      expect(ClaudeInvocation).to receive(:new)
+        .with(anything, hash_including(oauth_token: "routed-secret")).and_return(double(:invocation, run: :ran))
+
+      Dir.mktmpdir do |dir|
+        result = described_class.invoke_one_shot(
+          workspace_path: dir, user: user, runner: nil, scope: "chat_title", prompt: "p",
+          log_sink: ->(*, **) { }, timeout: 5, max_turns: 1, provider_account: routed
+        )
+        expect(result).to eq(:ran)
+      end
+    end
+  end
 end

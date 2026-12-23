@@ -119,6 +119,11 @@ module Mcp::Tools
       # normal ranked FTS path everywhere it is available and fall back to the
       # durable primary database only for that exact topology signal.
       def search_results(query, chat_session_ids:, limit:)
+        unless SyrusSearchDatabaseTasks.table_exists?("chat_message_fts")
+          Rails.logger.info("[search_chats] local full-text index unavailable; using primary database fallback")
+          return primary_database_results(query, chat_session_ids:, limit:)
+        end
+
         ChatMessageSearchIndex.search(
           query,
           chat_session_ids: chat_session_ids,
@@ -127,17 +132,6 @@ module Mcp::Tools
           snippet_end: "</b>",
           snippet_tokens: 50
         )
-      rescue ActiveRecord::StatementInvalid => error
-        raise unless missing_chat_search_table?(error)
-
-        Rails.logger.info("[search_chats] local full-text index unavailable; using primary database fallback")
-        primary_database_results(query, chat_session_ids:, limit:)
-      end
-
-      def missing_chat_search_table?(error)
-        [ error.message, error.cause&.message ].compact.any? do |message|
-          message.match?(/no such table:\s*(?:\w+\.)?chat_message_fts\b/i)
-        end
       end
 
       def primary_database_results(query, chat_session_ids:, limit:)

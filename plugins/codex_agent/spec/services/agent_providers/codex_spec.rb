@@ -346,4 +346,25 @@ RSpec.describe AgentProviders::Codex do
       expect(messages.join("\n")).to include("captured codex codex-thread")
     end
   end
+
+  describe ".invoke_one_shot with a routed provider account" do
+    it "prepares auth from the routed account under its own refresh lock" do
+      routed = ProviderAccount.create!(
+        user: user, provider_key: "codex", authentication_kind: "api_key",
+        credential_payload: { "codex_auth_mode" => "api_key", "codex_api_key" => "sk-routed" }, position: 1
+      )
+      expect(CodexAuth).to receive(:with_refresh_lock).with(user: user, provider_account: routed).and_call_original
+      expect(CodexInvocation).to receive(:new)
+        .with(anything, hash_including(api_key: "sk-routed")).and_return(double(:invocation, run: :ran))
+
+      Dir.mktmpdir do |dir|
+        allow(Syrus::Host::WorkflowWorkspace).to receive(:data_root).and_return(dir)
+        result = described_class.invoke_one_shot(
+          workspace_path: dir, user: user, runner: nil, scope: "chat_title", prompt: "p",
+          log_sink: ->(*, **) { }, timeout: 5, max_turns: 1, provider_account: routed
+        )
+        expect(result).to eq(:ran)
+      end
+    end
+  end
 end

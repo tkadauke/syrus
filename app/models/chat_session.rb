@@ -347,8 +347,9 @@ class ChatSession < ApplicationRecord
   end
 
   def pin_chat_provider!(provider = nil, broadcast: true)
-    resolved_provider = provider.to_s.strip.presence || initial_chat_provider
     return chat_provider if chat_provider.present?
+
+    resolved_provider = provider.to_s.strip.presence || initial_chat_provider
 
     unless User.chat_providers.include?(resolved_provider)
       errors.add(:chat_provider, "is not included in the list")
@@ -366,7 +367,21 @@ class ChatSession < ApplicationRecord
   end
 
   def initial_chat_provider
-    user&.effective_chat_provider || "claude"
+    routing_selection.provider
+  end
+
+  # AgentRole whose provider-routing rules apply to this chat.
+  def routing_role
+    case mode
+    when "coding" then AgentRole::CHAT_CODING
+    when "local" then AgentRole::CHAT_LOCAL
+    else AgentRole::CHAT_PLANNER
+    end
+  end
+
+  # The routed provider account pinned when this chat was created, if any.
+  def pinned_provider_account_id
+    (artifacts || {}).dig("provider_routing", "account_id").presence
   end
 
   def workspace_root
@@ -379,7 +394,15 @@ class ChatSession < ApplicationRecord
   end
 
   def seed_chat_provider
-    self.chat_provider ||= initial_chat_provider
+    return if chat_provider.present?
+
+    selection = routing_selection
+    self.chat_provider = selection.provider
+    self.artifacts = (artifacts || {}).merge("provider_routing" => selection.pin_payload)
+  end
+
+  def routing_selection
+    @routing_selection ||= ProviderRouting::ChatSelector.call(user: user, repository: repository, role: routing_role)
   end
 
   def attached_documents_in_scope

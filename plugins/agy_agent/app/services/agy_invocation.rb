@@ -422,7 +422,7 @@ class AgyInvocation
     text = event["result"].presence || event["text"].presence || event.dig("message", "content")
     turns = event["num_turns"].presence || event["turns"].presence
     is_error = event["is_error"] == true || event["subtype"].to_s == "error"
-    outcome = is_error ? error_outcome(text.presence || event["error"]) : (event["subtype"].presence || "success")
+    outcome = is_error ? error_outcome(event) : (event["subtype"].presence || "success")
 
     log_sink.call(
       "[agy result] outcome=#{outcome} turns=#{turns} input_tokens=#{usage_value(usage, 'input')} output_tokens=#{usage_value(usage, 'output')} thinking_tokens=#{usage_value(usage, 'thinking')} cache_tokens=#{usage_value(usage, 'cache')} total_tokens=#{usage_value(usage, 'total')}",
@@ -442,16 +442,19 @@ class AgyInvocation
   end
 
   def process_error(event, log_sink)
-    detail = (event["message"].presence || event["error"].presence || "Agy reported an error.").to_s
+    err = event["error"]
+    err_text = err.is_a?(Hash) ? (err["message"].presence || err["status"].presence || err["code"].presence) : err.presence
+    detail = (event["message"].presence || err_text || "Agy reported an error.").to_s
     log_sink.call("[agy error] #{detail}", kind: "system")
-    { is_error: true, outcome: error_outcome(detail), final_text: detail }
+    { is_error: true, outcome: error_outcome(event), final_text: detail }
   end
 
-  def error_outcome(detail)
-    return Syrus::Host::ProviderUsageLimit::OUTCOME if Syrus::Host::ProviderUsageLimit.detect?(detail)
-    return Syrus::Host::ProviderAuthFailure::OUTCOME if Syrus::Host::ProviderAuthFailure.detect?(detail)
-
-    "error"
+  def error_outcome(event)
+    case AgyErrorClassification.kind(event)
+    when :exhausted then Syrus::Host::ProviderUsageLimit::OUTCOME
+    when :auth then Syrus::Host::ProviderAuthFailure::OUTCOME
+    else "error"
+    end
   end
 
   def usage_value(usage, name)

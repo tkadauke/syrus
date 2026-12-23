@@ -105,7 +105,7 @@ module WorkIntents
         "#{e.lock_key} is already owned by #{e.work_unit&.slug}"
       )
       nil
-    rescue ActiveRecord::RecordNotUnique, ActiveRecord::StatementInvalid => e
+    rescue ActiveRecord::RecordNotUnique => e
       handle_active_dedup_collision!(e, workflow.trigger_kind, workflow.slug)
     end
 
@@ -117,13 +117,11 @@ module WorkIntents
         "#{e.lock_key} is already owned by #{e.work_unit&.slug}"
       )
       nil
-    rescue ActiveRecord::RecordNotUnique, ActiveRecord::StatementInvalid => e
+    rescue ActiveRecord::RecordNotUnique => e
       handle_active_dedup_collision!(e, intent.kind, "WorkIntent ##{intent.id}")
     end
 
     def handle_active_dedup_collision!(error, kind, label)
-      raise unless WorkUnits::Launcher.active_dedup_unique_violation?(error)
-
       dedup_key = "job:#{job.id}:#{kind}"
       owner = WorkUnits::Ownership.active_unit_for_dedup_key(dedup_key)
       raise unless owner

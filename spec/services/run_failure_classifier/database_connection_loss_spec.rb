@@ -8,10 +8,10 @@ RSpec.describe RunFailureClassifier, "for a lost database connection" do
   let(:job) { Factories.job }
   let(:run) { job.initial_run }
 
-  def classify!(error_class:, error_message:, agent_outcome: nil, logs: [])
+  def classify!(error_class:, error_message:, agent_outcome: nil, logs: [], problem_evidence: nil)
     run.step.update!(kind: "format")
     run.update!(state: "failed", agent_outcome: agent_outcome)
-    RunDiagnostic.create!(run: run, error_class: error_class, error_message: error_message)
+    RunDiagnostic.create!(run: run, error_class: error_class, error_message: error_message, problem_evidence: problem_evidence)
     logs.each_with_index do |chunk, index|
       run.job_logs.create!(sequence: 900 + index, kind: "system", chunk: chunk)
     end
@@ -32,13 +32,33 @@ RSpec.describe RunFailureClassifier, "for a lost database connection" do
     expect(result.reason).to include("lost its database connection")
   end
 
-  it "classifies a MySQL server gone away as a lost worker" do
+  it "classifies a MySQL server gone away as a lost worker from the recorded vendor error number" do
+    result = classify!(
+      error_class: "ActiveRecord::StatementInvalid",
+      error_message: "Mysql2::Error: MySQL server has gone away",
+      problem_evidence: { "database_error_number" => 2006 }
+    )
+
+    expect(result).to have_attributes(classification: "worker_died", retryable: true)
+  end
+
+  it "does not read a lost connection out of the recorded message when no vendor number was recorded" do
     result = classify!(
       error_class: "ActiveRecord::StatementInvalid",
       error_message: "Mysql2::Error: MySQL server has gone away"
     )
 
-    expect(result).to have_attributes(classification: "worker_died", retryable: true)
+    expect(result.classification).not_to eq("worker_died")
+  end
+
+  it "does not treat another recorded vendor error number as a lost connection" do
+    result = classify!(
+      error_class: "ActiveRecord::StatementInvalid",
+      error_message: "Mysql2::Error: Lost connection to MySQL server",
+      problem_evidence: { "database_error_number" => 1062 }
+    )
+
+    expect(result.classification).not_to eq("worker_died")
   end
 
   it "classifies an unreachable database as a lost worker when RunJob recorded the worker as lost" do

@@ -22,6 +22,7 @@ module Prompts
 
         #{role_context}
         #{admin_repair_guidance}
+        #{workflow_question_guidance}
 
         Repository context:
         #{repository_context}
@@ -837,6 +838,19 @@ module Prompts
         - Immediately before emitting a `propose_epic_with_jobs` card,
           call `set_bookmark(label, kind: "epic_origin")` to mark the
           message where that epic discussion began.
+      TEXT
+    end
+
+    def workflow_question_guidance
+      <<~TEXT.strip
+        ## Workflow questions
+
+        When discussing a Job, read its open workflow questions with
+        `list_open_agent_questions`. Call `answer_agent_question` only when
+        the operator asked you to answer or agreed to an answer in
+        conversation; it creates a confirmation card and answers nothing
+        until the operator confirms. Never say an answer was submitted
+        before the pending action is confirmed.
       TEXT
     end
 

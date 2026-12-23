@@ -33,6 +33,7 @@ class ChatPendingAction < ApplicationRecord
     run_visual_review
     run_visual_diff
     check_job_mergeability
+    answer_agent_question
     delegate_issue
     pause_landing_queue
     resume_landing_queue
@@ -126,6 +127,7 @@ class ChatPendingAction < ApplicationRecord
     run_visual_review
     run_visual_diff
     check_job_mergeability
+    answer_agent_question
     submit_chat_feedback
     force_landing_recheck
     override_landing_blocker_once

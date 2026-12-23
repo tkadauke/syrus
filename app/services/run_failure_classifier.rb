@@ -434,9 +434,13 @@ class RunFailureClassifier
   def database_connection_lost?
     return false unless diagnostic
 
-    DatabaseConnectionLoss.lost?(diagnostic.error_class, diagnostic.error_message) ||
+    DatabaseConnectionLoss.lost?(diagnostic.error_class, recorded_database_error_number) ||
       (run.agent_outcome == AutoRetryAttempt::WORKER_DIED_CLASSIFICATION &&
         diagnostic.error_class.to_s.in?(DatabaseConnectionLoss::UNREACHABLE_ERROR_CLASS_NAMES))
+  end
+
+  def recorded_database_error_number
+    (diagnostic.problem_evidence || {}).to_h[DatabaseConnectionLoss::ERROR_NUMBER_EVIDENCE_KEY]
   end
 
   def process_cgroup_oom_kill?(process)

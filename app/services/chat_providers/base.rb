@@ -14,7 +14,16 @@ module ChatProviders
       @image_paths = Array(image_paths).compact
       @file_paths = Array(file_paths).compact
       @env = env || {}
-      @provider_account = chat.provider_session_metadata&.provider_account || chat.user.default_provider_account(self.class.provider)
+      @provider_account = chat.provider_session_metadata&.provider_account || routed_provider_account || chat.user.default_provider_account(self.class.provider)
+    end
+
+    # The account chosen by provider routing at chat creation, while the chat
+    # still runs on that provider.
+    def routed_provider_account
+      account_id = chat.try(:pinned_provider_account_id)
+      return nil if account_id.blank? || chat.chat_provider.to_s != self.class.provider
+
+      chat.user.enabled_provider_accounts(self.class.provider).find_by(public_id: account_id)
     end
 
     def self.provider
