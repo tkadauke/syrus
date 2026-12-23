@@ -205,7 +205,7 @@ module Monitors
     def decide(version, actor:, state:, reason:)
       monitor = version.monitor
       monitor.with_lock do
-        version.reload
+        version.reload(lock: true)
         next Result.refused([ Refusal.new(:version_not_pending, state: version.approval_state) ]) unless version.pending?
 
         if state == "approved"
