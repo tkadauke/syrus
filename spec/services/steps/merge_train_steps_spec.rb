@@ -2726,6 +2726,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:streaming_git).and_return(git)
       allow(handler).to receive(:run_agent)
+      allow(RunCheckpointPublisher).to receive(:publish!)
       allow(git).to receive(:run)
       allow(git).to receive(:run).with("rev-parse", "--git-path", "rebase-merge", chdir: "/tmp/ws").and_return("/tmp/ws/.git/rebase-merge\n")
       allow(git).to receive(:run).with("rev-parse", "--git-path", "rebase-apply", chdir: "/tmp/ws").and_return("/tmp/ws/.git/rebase-apply\n")
@@ -2743,6 +2744,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       expect(workflow.artifact(Steps::MergeTrainLand::BASE_SHA_ARTIFACT)).to eq("newbase222")
       expect(train.reload.integration_sha).to eq("newintsha999")
       expect(run.head_sha).to eq("newintsha999")
+      expect(RunCheckpointPublisher).to have_received(:publish!).with(hash_including(run: run))
       # An agent-resolved rebase rewrites the branch too, so its head is
       # local-only until pushed and the land step may run on another node.
       expect(git).to have_received(:run).with(
