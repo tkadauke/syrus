@@ -26,7 +26,7 @@ models:
   - path: app/services/mcp_invocation_context.rb
     owner: McpInvocationContext
     method: validate_run_expiry!
-    sha: 1f98a1785c3a9429
+    sha: 81c43a5cdc169979
   - path: app/services/mcp_invocation_context.rb
     owner: McpInvocationContext
     method: run_active?
