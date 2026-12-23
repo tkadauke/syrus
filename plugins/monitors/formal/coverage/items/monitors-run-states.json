@@ -1,0 +1,17 @@
+{
+  "id": "monitors-run-states",
+  "area": "monitors",
+  "title": "A monitor run ends in exactly one terminal state, is never counted as failed when interrupted, and a monitor has at most one run in flight",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "MonitorRuns",
+  "notes": "terminal_absorbing and terminal_stays: a terminal run takes no event, so each run ends in exactly one terminal state. counts_as_failure_iff_failed and no_failure_without_failing_event: only a failed run counts as a failure, and no sequence of events without record_failure reaches failed, so an interrupted or cancelled run is never counted. inFlight_le_one_after_launch, inFlight_le_one_after_advance and collision_skips: a monitor has at most one run in flight, and a due run that collides is skipped and counted. The fixtures cover every state and event with and without a failing step result, and a due launch against each in-flight situation, through the real AASM events and the real launcher."
+}

@@ -1,0 +1,108 @@
+require "rails_helper"
+require_relative "../../support/monitor_definitions"
+require_relative "../../support/monitor_runs"
+
+RSpec.describe Monitors::ExecuteRunJob, :monitors do
+  include ActiveJob::TestHelper
+
+  let(:monitor) { create_monitor_with_version }
+  let(:run) { create_run(monitor) }
+  let(:channel) { instance_double(Monitors::RunChannel, call: nil) }
+
+  before do
+    allow(Monitors::RunChannel).to receive(:new).and_return(channel)
+    register_worker("worker-1")
+  end
+
+  def perform(run) = described_class.perform_now(run.id, hostname: "worker-1")
+
+  it "runs on the runs queue" do
+    expect(described_class.new.queue_name).to eq("runs")
+  end
+
+  it "hands a queued run to the runner on a worker that can take it" do
+    perform(run)
+
+    expect(Monitors::RunChannel).to have_received(:new).with(run, worker_hostname: "worker-1")
+    expect(channel).to have_received(:call)
+  end
+
+  it "ignores a run that is gone or no longer queued" do
+    run.begin_execution!
+
+    perform(run)
+    described_class.perform_now(0, hostname: "worker-1")
+
+    expect(channel).not_to have_received(:call)
+  end
+
+  it "offers the run again when this worker lacks a needed capability" do
+    needy = create_run(create_monitor_with_version(name: "needy"), required_capabilities: { "feature" => [ "browser" ] })
+
+    expect { perform(needy) }.to have_enqueued_job(described_class).with(needy.id)
+    expect(channel).not_to have_received(:call)
+    expect(needy.reload).to be_queued
+  end
+
+  it "runs a run on a worker that has the capability" do
+    InstanceVersion.where(hostname: "worker-1").update_all(capabilities: { "feature" => [ "browser" ] }.to_json)
+    needy = create_run(create_monitor_with_version(name: "needy"), required_capabilities: { "feature" => [ "browser" ] })
+
+    perform(needy)
+
+    expect(channel).to have_received(:call)
+  end
+
+  describe "the runner pool" do
+    def configure_pool(size)
+      record = Syrus::Host::PluginRecords.ensure!("monitors")
+      record.update!(config: record.config.to_h.merge("settings" => { "runner_pool_size" => size }))
+    end
+
+    it "defaults to two runs per worker" do
+      expect(Monitors::RunSettings.pool_size).to eq(2)
+    end
+
+    it "is an instance setting" do
+      configure_pool(5)
+
+      expect(Monitors::RunSettings.pool_size).to eq(5)
+    end
+
+    it "waits for a free slot when the worker is running as many runs as the pool allows" do
+      configure_pool(1)
+      create_run(create_monitor_with_version(name: "busy"), state: "running", worker_hostname: "worker-1")
+
+      expect { perform(run) }.to have_enqueued_job(described_class).with(run.id)
+      expect(channel).not_to have_received(:call)
+    end
+
+    it "does not count runs on other workers against this one" do
+      configure_pool(1)
+      create_run(create_monitor_with_version(name: "elsewhere"), state: "running", worker_hostname: "worker-2")
+      register_worker("worker-2")
+
+      perform(run)
+
+      expect(channel).to have_received(:call)
+    end
+
+    it "takes a slot again once a run ended" do
+      configure_pool(1)
+      create_run(create_monitor_with_version(name: "done"), state: "passed", worker_hostname: "worker-1")
+
+      perform(run)
+
+      expect(channel).to have_received(:call)
+    end
+  end
+
+  it "does not start a run the sweep just interrupted" do
+    run.update_columns(queued_at: 1.hour.ago)
+
+    perform(run)
+
+    expect(run.reload).to be_interrupted
+    expect(channel).not_to have_received(:call)
+  end
+end

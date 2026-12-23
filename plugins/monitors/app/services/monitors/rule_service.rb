@@ -170,6 +170,36 @@ module Monitors
       end
     end
 
+    # --- runs --------------------------------------------------------------
+
+    # Cancels a run. A queued run ends at once; a running run is asked to stop
+    # and ends when its runner finishes it as cancelled (or is interrupted if the
+    # runner is gone). A run that has ended cannot be cancelled.
+    def cancel_run(run, reason: "operator_request")
+      run.with_lock do
+        next Result.refused(Refusal.new(:run_not_cancellable, state: run.state)) unless run.in_flight?
+
+        run.cancellation_reason = reason.to_s
+        if run.queued?
+          run.record_cancellation!
+        else
+          run.cancel_requested_at ||= Time.current
+          run.save!
+        end
+        Result.ok(run)
+      end
+    rescue ActiveRecord::RecordInvalid => error
+      Result.refused(record_refusals(error.record, "run"))
+    end
+
+    # Asks every in-flight run of a monitor to stop, for example because it was
+    # disabled. Returns the runs that were asked.
+    def cancel_runs_of(monitor, reason:)
+      Run.in_flight.where(monitor_id: monitor.id).filter_map do |run|
+        cancel_run(run, reason: reason).then { |outcome| outcome.value if outcome.ok? }
+      end
+    end
+
     private
 
     def definition_of(value) = value.respond_to?(:definition) ? value.definition : value
