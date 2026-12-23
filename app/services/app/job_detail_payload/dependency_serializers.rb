@@ -77,11 +77,27 @@ module App
         scope = Job.visible_to(@user)
                     .joins(:repository)
                     .where.not(id: @job.id)
-        if @params[:q].present?
-          pattern = "%#{ActiveRecord::Base.sanitize_sql_like(@params[:q].to_s.downcase)}%"
-          scope = scope.where("LOWER(jobs.issue_title) LIKE :pattern OR CAST(jobs.id AS CHAR) LIKE :pattern OR LOWER(repositories.owner) LIKE :pattern OR LOWER(repositories.name) LIKE :pattern", pattern: pattern)
+        query = @params[:q].to_s.strip
+        exact_id = nil
+        if query.present?
+          pattern = "%#{ActiveRecord::Base.sanitize_sql_like(query.downcase)}%"
+          conditions = [ "LOWER(jobs.issue_title) LIKE :pattern", "CAST(jobs.id AS CHAR) LIKE :pattern", "LOWER(repositories.owner) LIKE :pattern", "LOWER(repositories.name) LIKE :pattern" ]
+          values = { pattern: pattern }
+          # A Job slug ("JOB-123", case-insensitive) is a keyword in its own right:
+          # strip the prefix so it matches by id, and rank an exact slug first.
+          slug_digits = query[/\Ajob-(\d+)\z/i, 1]
+          if slug_digits
+            exact_id = slug_digits.to_i
+            conditions << "CAST(jobs.id AS CHAR) LIKE :slug_pattern"
+            values[:slug_pattern] = "%#{slug_digits}%"
+          elsif query.match?(/\A\d+\z/)
+            exact_id = query.to_i
+          end
+          scope = scope.where(conditions.join(" OR "), values)
         end
-        rows = scope.order("jobs.created_at DESC", "jobs.id DESC")
+        order_clauses = [ "jobs.created_at DESC", "jobs.id DESC" ]
+        order_clauses.unshift(Arel.sql(ActiveRecord::Base.sanitize_sql_array([ "CASE WHEN jobs.id = ? THEN 0 ELSE 1 END", exact_id ]))) if exact_id
+        rows = scope.order(*order_clauses)
                     .limit(limit)
                     .pluck(
                       "jobs.id",
