@@ -34,6 +34,10 @@ class SyrusYml
 
 
   DEPLOY_MODES = %w[manual continuous].freeze
+  # What may start a `continuous` deploy: Syrus's own landings, and/or a
+  # default-branch push made outside Syrus.
+  DEPLOY_TRIGGERS = %w[syrus_landing push].freeze
+  DEFAULT_DEPLOY_TRIGGERS = %w[syrus_landing].freeze
   DEFAULT_DEPLOY_MODE = "manual".freeze
 
   DELIVERY_NAME_PATTERN = /\A[A-Za-z0-9_]+\z/
@@ -111,10 +115,12 @@ class SyrusYml
   # type's expansion and `plan` is that expansion's data (placement,
   # timeout, credential handles, outputs) for the layers that apply it.
   # Untyped deploys have `type` and `plan` nil.
-  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes, :timeout_minutes, :capabilities, :type, :plan) do
-    def initialize(capabilities: nil, type: nil, plan: nil, **rest)
-      super(capabilities: capabilities, type: type, plan: plan, **rest)
+  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes, :timeout_minutes, :capabilities, :type, :plan, :triggers) do
+    def initialize(capabilities: nil, type: nil, plan: nil, triggers: DEFAULT_DEPLOY_TRIGGERS, **rest)
+      super(capabilities: capabilities, type: type, plan: plan, triggers: triggers, **rest)
     end
+
+    def trigger?(name) = mode == "continuous" && triggers.include?(name.to_s)
   end
   # Modeled on docs/plans/complete/delivery-tracks-and-promotion.md. `delivery:` is
   # optional the same way `deploy:`/`formatters:`/`generated:` are: absence
@@ -1372,8 +1378,21 @@ class SyrusYml
       timeout_minutes: parse_deploy_timeout_minutes(raw["timeout_minutes"]),
       capabilities: parse_capabilities(raw["capabilities"], "deploy.capabilities"),
       type: type,
-      plan: plan
+      plan: plan,
+      triggers: parse_deploy_triggers(raw["trigger"])
     )
+  end
+
+  def parse_deploy_triggers(raw)
+    return DEFAULT_DEPLOY_TRIGGERS if raw.nil?
+
+    values = Array(raw).map { |value| value.to_s.strip }
+    unknown = values - DEPLOY_TRIGGERS
+    if values.empty? || unknown.any?
+      raise ParseError, "deploy.trigger: must be one or more of #{DEPLOY_TRIGGERS.join(', ')}"
+    end
+
+    values.uniq
   end
 
   # Typed deploys mirror typed graders: the `ecosystem` family's
