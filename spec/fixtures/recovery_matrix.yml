@@ -1,7 +1,7 @@
 ---
 meta:
   step_kinds: 78
-  failure_codes: 79
+  failure_codes: 80
   synthetic_context:
     trigger_kind: initial
     workspace_available: true
@@ -114,7 +114,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -1795,7 +1795,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -3476,7 +3476,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -5157,7 +5157,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -6838,7 +6838,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -8519,7 +8519,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -10200,7 +10200,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -11881,7 +11881,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -13562,7 +13562,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -15243,7 +15243,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -16924,7 +16924,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -18605,7 +18605,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -20286,7 +20286,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -21967,7 +21967,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -23648,7 +23648,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: operator_review
     application_error:
@@ -25329,7 +25329,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -27010,7 +27010,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -28691,7 +28691,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -30372,7 +30372,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -32053,7 +32053,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -33734,7 +33734,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -35415,7 +35415,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -37096,7 +37096,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -38777,7 +38777,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -40458,7 +40458,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -42139,7 +42139,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -43820,7 +43820,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -45501,7 +45501,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -47182,7 +47182,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -48863,7 +48863,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -50544,7 +50544,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -52225,7 +52225,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -53906,7 +53906,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -55587,7 +55587,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -57268,7 +57268,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -58949,7 +58949,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: rebuild
     application_error:
@@ -60630,7 +60630,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -62311,7 +62311,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -63992,7 +63992,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -65673,7 +65673,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -67354,7 +67354,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -69035,7 +69035,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -70716,7 +70716,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -72397,7 +72397,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -74078,7 +74078,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -75759,7 +75759,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -77440,7 +77440,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -79121,7 +79121,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -80802,7 +80802,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -82483,7 +82483,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -84164,7 +84164,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -85845,7 +85845,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -87526,7 +87526,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -89207,7 +89207,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -90888,7 +90888,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -92569,7 +92569,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -94250,7 +94250,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -95931,7 +95931,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -97612,7 +97612,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -99293,7 +99293,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -100974,7 +100974,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -102655,7 +102655,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -104336,7 +104336,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -106017,7 +106017,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -107698,7 +107698,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -109379,7 +109379,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -111060,7 +111060,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -112741,7 +112741,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -114422,7 +114422,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -116103,7 +116103,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -117784,7 +117784,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -119465,7 +119465,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -121146,7 +121146,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -122827,7 +122827,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -124508,7 +124508,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: deterministic_idempotent
     application_error:
@@ -126189,7 +126189,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: publication
     application_error:
@@ -127870,7 +127870,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
@@ -129551,7 +129551,7 @@ matrix:
         classification: agent_start_failed
         retryable: false
       landing_merge_train:
-        landing_failure_code:
+        landing_failure_code: attributable_failure
         merge_train_rung: restart
         step_repair_semantics: agentic
     application_error:
