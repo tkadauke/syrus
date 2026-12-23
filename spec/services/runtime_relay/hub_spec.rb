@@ -8,6 +8,16 @@ RSpec.describe RuntimeRelay::Hub::Link do
   let(:closed) { [] }
   let(:link) { described_class.new(authorized_key: key, transmit: ->(json) { sent << JSON.parse(json) }, closer: ->(reason) { closed << reason }) }
 
+  def runtime_session_on(worker_key)
+    user = Factories.user
+    repository = Factories.repository(user: user)
+    RuntimeSession.create!(
+      repository: repository, chat_session: ChatSession.create!(user: user, repository: repository, mode: "coding"),
+      workspace_ref: "/tmp/ws", provider_key: "stub", display_name: "Stub", state: "running",
+      metadata: { RuntimeSession::RELAY_WORKER_METADATA_KEY => worker_key }
+    )
+  end
+
   def hello(worker_key: key, **extra)
     RuntimeRelay::Protocol.encode(:ctl, :hello, worker_key: worker_key, capabilities: { "os" => [ "macos" ] },
       handlers: [ "ios" ], sessions: [ "s1" ], **extra)
@@ -52,7 +62,12 @@ RSpec.describe RuntimeRelay::Hub::Link do
   end
 
   describe "channels" do
-    before { link.receive(hello) }
+    before do
+      link.receive(hello)
+      # The server addressed session "s1" to this worker, which binds it.
+      RuntimeRelayCall.create!(call_id: "bind-s1", worker_key: key, handler_key: "h", method_name: "m",
+        session_ref: "s1", state: "completed", deadline_at: 1.minute.from_now)
+    end
 
     it "publishes media frames to subscribers in any process" do
       subscription = RuntimeRelay.for_worker(key).subscribe_media("s1")
@@ -63,6 +78,29 @@ RSpec.describe RuntimeRelay::Hub::Link do
       expect(Base64.strict_decode64(frame["data"])).to eq("jpg")
     ensure
       subscription&.close
+    end
+
+    it "drops media and bytes for a session the server did not bind to this worker" do
+      subscription = RuntimeRelay.for_worker(key).subscribe_media("victim")
+      link.receive(RuntimeRelay::Protocol.encode(:media, :frame, session: "victim", codec: "mjpeg", ts: 1, seq: 1, key: true,
+        data: Base64.strict_encode64("x")))
+      link.receive(RuntimeRelay::Protocol.encode(:bytes, :chunk, session: "victim", data: "forged\n"))
+      expect(subscription.next_frame(timeout: 0.2)).to be_nil
+      expect(RuntimeRelayChunk.where(session_ref: "victim")).to be_empty
+    ensure
+      subscription&.close
+    end
+
+    it "drops frames for a RuntimeSession assigned to another worker" do
+      session = runtime_session_on("someone-else")
+      link.receive(RuntimeRelay::Protocol.encode(:bytes, :chunk, session: session.id.to_s, data: "forged\n"))
+      expect(RuntimeRelayChunk.where(session_ref: session.id.to_s)).to be_empty
+    end
+
+    it "accepts frames for a RuntimeSession assigned to this worker" do
+      session = runtime_session_on(key)
+      link.receive(RuntimeRelay::Protocol.encode(:bytes, :chunk, session: session.id.to_s, data: "ok\n"))
+      expect(RuntimeRelayChunk.where(session_ref: session.id.to_s).count).to eq(1)
     end
 
     it "stores byte chunks readable by cursor" do
