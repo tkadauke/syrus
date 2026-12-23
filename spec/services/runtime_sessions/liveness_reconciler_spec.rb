@@ -88,6 +88,54 @@ RSpec.describe RuntimeSessions::LivenessReconciler do
     expect(calls).to eq(2)
   end
 
+  describe "sessions owned by a runtime relay daemon" do
+    def relay_session(worker_key: "mac-1")
+      RuntimeSession.create!(repository:, workspace_ref: "workspace", provider_key: "stub", display_name: "Runtime",
+        state: "running", metadata: { "relay_worker_key" => worker_key })
+    end
+
+    def connect(worker_key)
+      link = RuntimeRelay::Hub::Link.new(authorized_key: worker_key, transmit: ->(_json) { }, closer: ->(_reason) { })
+      link.receive(RuntimeRelay::Protocol.encode(:ctl, :hello, worker_key: worker_key))
+      link
+    end
+
+    it "probes the provider normally while the daemon is connected" do
+      connect("mac-1")
+      runtime_session = relay_session
+      allow_any_instance_of(stub_runtime_provider_class).to receive(:session_live?).and_return(true)
+
+      expect(described_class.reconcile!(runtime_session, use_cache: false)).to be_live
+    end
+
+    it "is inconclusive, without calling the provider, while the daemon is briefly disconnected" do
+      connect("mac-1").disconnected!
+      runtime_session = relay_session
+      expect_any_instance_of(stub_runtime_provider_class).not_to receive(:session_live?)
+
+      result = described_class.reconcile!(runtime_session, use_cache: false)
+
+      expect(result).to be_inconclusive
+      expect(result.error).to be_a(RuntimeRelay::Disconnected)
+      expect(result.error.message).to include("mac-1", "disconnected")
+      expect(runtime_session.reload.state).to eq("running")
+      expect(runtime_session.metadata.fetch("runtime_liveness")).to include("status" => "inconclusive")
+      expect(described_class.probe(runtime_session)).to eq(:inconclusive)
+    end
+
+    it "is dead once the daemon has been gone past the grace period or never existed" do
+      RuntimeRelayDaemon.create!(worker_key: "mac-1", last_seen_at: 1.hour.ago, disconnected_at: 1.hour.ago)
+      lost = relay_session
+      expect(described_class.reconcile!(lost, use_cache: false)).to be_dead
+      expect(lost.reload).to have_attributes(state: "failed")
+      expect(lost.last_error).to include("disconnected since")
+
+      unknown = relay_session(worker_key: "never-seen")
+      expect(described_class.reconcile!(unknown, use_cache: false)).to be_dead
+      expect(described_class.probe(relay_session(worker_key: "never-seen"))).to eq(:dead)
+    end
+  end
+
   it "does not probe stopped or failed historical sessions" do
     historical = [ session(state: "stopped"), session(state: "failed") ]
     expect_any_instance_of(stub_runtime_provider_class).not_to receive(:session_live?)

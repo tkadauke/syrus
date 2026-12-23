@@ -1,0 +1,181 @@
+require "rails_helper"
+
+RSpec.describe RuntimeRelay do
+  include RuntimeRelayFake
+
+  let(:key) { "mac-worker-1" }
+
+  def connect_daemon(worker_key, capabilities: {}, sessions: [])
+    link = RuntimeRelay::Hub::Link.new(authorized_key: worker_key, transmit: ->(_json) { }, closer: ->(_r) { })
+    link.receive(RuntimeRelay::Protocol.encode(:ctl, :hello, worker_key: worker_key, capabilities: capabilities, handlers: [ "h" ], sessions: sessions))
+    link
+  end
+
+  describe RuntimeRelay::Credential do
+    it "authorizes only the worker it was minted for" do
+      token = described_class.issue(key)
+      expect(described_class.verify!(token)).to eq(key)
+    end
+
+    it "rejects missing, forged, tampered and expired credentials" do
+      token = described_class.issue(key)
+      expect { described_class.verify!(nil) }.to raise_error(described_class::Invalid)
+      expect { described_class.verify!("garbage") }.to raise_error(described_class::Invalid)
+      expect { described_class.verify!(token.reverse) }.to raise_error(described_class::Invalid)
+      expired = described_class.issue(key, expires_in: 1.second)
+      travel(2.seconds) { expect { described_class.verify!(expired) }.to raise_error(described_class::Invalid) }
+    end
+
+    it "does not accept another purpose's signed message" do
+      other = Rails.application.message_verifier("something_else").generate({ "worker_key" => key })
+      expect { described_class.verify!(other) }.to raise_error(described_class::Invalid)
+    end
+
+    it "rejects a revoked worker" do
+      token = described_class.issue(key)
+      RuntimeRelayDaemon.create!(worker_key: key, revoked_at: Time.current)
+      expect { described_class.verify!(token) }.to raise_error(described_class::Invalid, /revoked/)
+    end
+
+    it "compares worker keys in constant time form" do
+      expect(described_class.matches_worker?("abc", "abc")).to be(true)
+      expect(described_class.matches_worker?("abc", "abd")).to be(false)
+      expect(described_class.matches_worker?("abc", "abcd")).to be(false)
+    end
+  end
+
+  describe "cross-process RPC routing" do
+    it "delivers a call made in one process through the link held by another" do
+      frames = Queue.new
+      link = RuntimeRelay::Hub::Link.new(authorized_key: key, transmit: ->(json) { frames << JSON.parse(json) }, closer: ->(_r) { })
+      link.receive(RuntimeRelay::Protocol.encode(:ctl, :hello, worker_key: key, handlers: [ "h" ]))
+      frames.pop # welcome
+
+      # The "web process" owning the daemon connection answers requests...
+      owner = Thread.new do
+        Thread.current.report_on_exception = false
+        request = nil
+        until request
+          link.pump
+          frame = (frames.pop(timeout: 0.02) rescue nil)
+          request = frame if frame && frame["t"] == "request"
+        end
+        link.receive(RuntimeRelay::Protocol.encode(:rpc, :response, id: request["id"], ok: true, result: { "from" => "owner", "echo" => request["params"] }))
+      end
+      # ...while this "other process" only knows the database.
+      result = RuntimeRelay.for_worker(key).call("h", "ping", { a: 1 }, deadline: 3)
+      owner.join(3)
+      expect(result).to eq("from" => "owner", "echo" => { "a" => 1 })
+    end
+
+    it "raises Disconnected instead of hanging when no daemon is connected" do
+      expect { RuntimeRelay.for_worker("never-seen").call("h", "m") }.to raise_error(RuntimeRelay::Disconnected, /ever connected/)
+      connect_daemon(key).disconnected!
+      expect { RuntimeRelay.for_worker(key).call("h", "m") }.to raise_error(RuntimeRelay::Disconnected, /disconnected/)
+    end
+
+    it "applies backpressure when too many calls queue up" do
+      connect_daemon(key)
+      RuntimeRelay::MAX_PENDING_RPCS.times do |i|
+        RuntimeRelayCall.create!(call_id: "q#{i}", worker_key: key, handler_key: "h", method_name: "m", deadline_at: 1.minute.from_now)
+      end
+      expect { RuntimeRelay.for_worker(key).call("h", "m", {}, deadline: 1) }.to raise_error(RuntimeRelay::Overloaded)
+    end
+
+    it "rejects oversize params and non-positive deadlines before queuing anything" do
+      connect_daemon(key)
+      big = { blob: "x" * (RuntimeRelay::MAX_RPC_PARAMS_BYTES + 1) }
+      expect { RuntimeRelay.for_worker(key).call("h", "m", big) }.to raise_error(RuntimeRelay::Protocol::Error)
+      expect { RuntimeRelay.for_worker(key).call("h", "m", {}, deadline: 0) }.to raise_error(ArgumentError)
+      expect(RuntimeRelayCall.count).to eq(0)
+    end
+
+    it "times out when the owner never answers" do
+      connect_daemon(key)
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      expect { RuntimeRelay.for_worker(key).call("h", "m", {}, deadline: 0.3) }.to raise_error(RuntimeRelay::DeadlineExceeded)
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 1.5
+      expect(RuntimeRelayCall.last.state).to eq("expired")
+    end
+  end
+
+  describe RuntimeRelay::Liveness do
+    it "is live for a connected daemon, inconclusive when recently gone, dead after a long absence" do
+      link = connect_daemon(key)
+      expect(described_class.for_worker(key)).to be_live
+      link.disconnected!
+      expect(described_class.for_worker(key)).to be_inconclusive
+      expect(described_class.for_worker(key).message).to include("reconnects automatically")
+      RuntimeRelayDaemon.find_by!(worker_key: key).update!(last_seen_at: 1.hour.ago, disconnected_at: 1.hour.ago)
+      expect(described_class.for_worker(key)).to be_dead
+      expect(described_class.for_worker("nobody")).to be_dead
+    end
+
+    it "treats a daemon that stopped heartbeating as disconnected" do
+      connect_daemon(key)
+      RuntimeRelayDaemon.find_by!(worker_key: key).update!(last_seen_at: 2.minutes.ago)
+      expect(described_class.for_worker(key)).to be_inconclusive
+    end
+  end
+
+  describe RuntimeRelay::WorkerSelector do
+    it "selects connected workers satisfying the capability requirement" do
+      connect_daemon("mac-1", capabilities: { "os" => [ "macos" ], "runtime" => [ "ios_simulator" ] }, sessions: [ "a", "b" ])
+      connect_daemon("mac-2", capabilities: { "os" => [ "macos" ], "runtime" => [ "ios_simulator" ] })
+      connect_daemon("mac-no-sim", capabilities: { "os" => [ "macos" ] })
+      connect_daemon("linux-1", capabilities: { "os" => [ "linux" ] })
+      gone = connect_daemon("mac-gone", capabilities: { "os" => [ "macos" ], "runtime" => [ "ios_simulator" ] })
+      gone.disconnected!
+
+      requirement = { "os" => "macos", "runtime" => "ios_simulator" }
+      expect(described_class.candidates(requirement).map(&:worker_key)).to eq(%w[mac-1 mac-2])
+      expect(described_class.select(requirement).worker_key).to eq("mac-2") # fewest sessions
+      expect(described_class.select(requirement, prefer: "mac-1").worker_key).to eq("mac-1")
+      expect(described_class.select(requirement, prefer: "mac-gone").worker_key).to eq("mac-2")
+      expect(described_class.select({ "os" => "macos", "runtime" => "android" })).to be_nil
+    end
+  end
+
+  describe RuntimeRelay::ByteChannel do
+    it "keeps only the newest chunks and reports truncation to a slow reader" do
+      (RuntimeRelay::BYTES_RETAINED_CHUNKS + 5).times { |i| described_class.append("s", "c#{i}") }
+      expect(RuntimeRelayChunk.where(session_ref: "s").count).to eq(RuntimeRelay::BYTES_RETAINED_CHUNKS)
+      stale = described_class.read("s", cursor: 1)
+      expect(stale[:truncated]).to be(true)
+      expect(stale[:chunks].first[:seq]).to eq(6)
+      expect(described_class.read("s", cursor: 0)[:truncated]).to be(false)
+    end
+  end
+
+  describe RuntimeRelay::BoundedQueue do
+    it "drops the oldest entry when full and never grows past capacity" do
+      queue = described_class.new(3)
+      5.times { |i| queue.push(i) }
+      expect(queue.size).to eq(3)
+      expect(queue.dropped).to eq(2)
+      expect([ queue.pop, queue.pop, queue.pop ]).to eq([ 2, 3, 4 ])
+      expect(queue.pop(timeout: 0.01)).to be_nil
+    end
+
+    it "wakes a blocked reader on close" do
+      queue = described_class.new(1)
+      reader = Thread.new { queue.pop(timeout: 2) }
+      sleep 0.05
+      queue.close
+      expect(reader.value).to be_nil
+    end
+  end
+
+  describe RuntimeRelay::HandlerRegistry do
+    after { described_class.unregister("spec_handler") }
+
+    it "registers handlers by key without any provider knowledge" do
+      handler = ->(*) { :ok }
+      described_class.register("spec_handler", handler)
+      expect(described_class.fetch("spec_handler")).to equal(handler)
+      expect(described_class.keys).to include("spec_handler")
+      expect { described_class.register("bad key", handler) }.to raise_error(ArgumentError)
+      expect { described_class.register("x", :not_callable) }.to raise_error(ArgumentError)
+    end
+  end
+end

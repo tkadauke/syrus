@@ -1,0 +1,26 @@
+# One row per worker that has ever connected a runtime relay daemon. The row
+# is the cross-process source of truth for "is this worker's daemon connected":
+# the web process holding the WebSocket updates it, and every other process
+# (another web pod, the chat sidecar, a job) only reads it.
+class RuntimeRelayDaemon < ApplicationRecord
+  # A connected daemon pings every few seconds; two missed intervals mean the
+  # connection is gone even if the hub never saw it close (process killed).
+  STALE_AFTER = 45.seconds
+
+  attribute :capabilities, :json, default: -> { {} }
+  attribute :handlers, :json, default: -> { [] }
+  attribute :sessions, :json, default: -> { [] }
+
+  validates :worker_key, presence: true, uniqueness: true
+
+  scope :connected, -> {
+    where(disconnected_at: nil, revoked_at: nil).where.not(connection_id: nil).where("last_seen_at > ?", STALE_AFTER.ago)
+  }
+
+  def connected?
+    connection_id.present? && disconnected_at.nil? && revoked_at.nil? &&
+      last_seen_at.present? && last_seen_at > STALE_AFTER.ago
+  end
+
+  def revoked? = revoked_at.present?
+end

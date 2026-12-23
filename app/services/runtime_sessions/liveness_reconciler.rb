@@ -38,6 +38,19 @@ module RuntimeSessions
         return Result.new(status: :not_applicable, error: nil) unless applicable
         return Result.new(status: :live, error: nil) if operation_active || cached_live
 
+        relay = relay_status(session)
+        if relay && !relay.live?
+          error = RuntimeRelay::Disconnected.new(relay.message)
+          if relay.dead?
+            return superseded_result unless mark_dead!(session, error, probed_operation_id)
+
+            return Result.new(status: :dead, error: error)
+          end
+          return superseded_result unless record_inconclusive!(session, error, probed_operation_id)
+
+          return Result.new(status: :inconclusive, error: error)
+        end
+
         provider_class = RuntimeSessionProviders.for(session.provider_key)
         failure = nil
         PROBE_ATTEMPTS.times do
@@ -82,6 +95,9 @@ module RuntimeSessions
       # transition (operation reconciliation) can act only on conclusive
       # evidence.
       def probe(session)
+        relay = relay_status(session)
+        return (relay.dead? ? :dead : :inconclusive) if relay && !relay.live?
+
         provider_class = RuntimeSessionProviders.for(session.provider_key)
         PROBE_ATTEMPTS.times do
           invocation = Syrus::PluginInvocation.call(
@@ -120,6 +136,14 @@ module RuntimeSessions
       end
 
       private
+
+      # A session owned by a relay daemon is only as reachable as that daemon.
+      # Checking the daemon first means a disconnected worker yields a clear
+      # inconclusive/dead answer instead of a provider call that hangs.
+      def relay_status(session)
+        key = session.relay_worker_key
+        RuntimeRelay.liveness_for(key) if key
+      end
 
       def operation_id(session)
         RuntimeSessions::Operation.current(session)&.fetch("id", nil)
