@@ -952,6 +952,7 @@
   "preview_mode_label": "Preview mode",
   "preview_mode_hint_interactive": "Scripts run; network, forms, popups and downloads stay blocked. Click to view a static copy.",
   "preview_mode_hint_static": "Scripts are disabled. Click to run it interactively.",
+  "preview_mode_unsupported": "Interactive previews need a browser with the Navigation API, so this preview stays static.",
   "preview_open_new_tab_aria": "Open {{title}} in new tab",
   "preview_export": "Export as zip",
   "preview_export_aria": "Export {{title}} as zip",
