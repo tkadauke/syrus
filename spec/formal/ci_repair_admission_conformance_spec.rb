@@ -80,7 +80,7 @@ RSpec.describe "CI repair admission model conformance", :ci_only do
       end
     end
 
-    run_concurrent_writers(callers)
+    run_concurrent_writers(callers, timeout: 30)
 
     expect(2.times.map { lookup_results.pop }).to all(be(false))
     reserving = WorkUnit.where(
