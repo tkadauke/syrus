@@ -22,6 +22,10 @@ default: &default
     class: PollAllExternalOpenPrsJob
     queue: polling
     schedule: every 5 minutes
+  poll_deploy_pushes:
+    class: PollAllDeployPushesJob
+    queue: polling
+    schedule: every 5 minutes
   poll_merge_states:
     class: PollAllMergeStatesJob
     queue: polling
