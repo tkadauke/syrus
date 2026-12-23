@@ -12,8 +12,7 @@ import { supportsBrokeredNavigation } from "./usePreviewBroker"
 
 // Full screen below `sm`; a centered, bounded dialog above it.
 const BACKDROP_CLASS = "fixed inset-0 z-50 flex h-[100dvh] w-[100dvw] items-stretch justify-center bg-black/40 p-0 sm:items-center sm:p-4"
-const PANEL_CLASS =
-  "flex h-[100dvh] w-[100dvw] flex-col overflow-hidden bg-surface shadow-2xl sm:h-[min(88dvh,56rem)] sm:w-[min(94dvw,80rem)] sm:rounded-lg"
+const PANEL_CLASS = "flex h-[100dvh] w-[100dvw] flex-col overflow-hidden bg-surface shadow-2xl sm:h-[min(88dvh,56rem)] sm:w-[min(94dvw,80rem)] sm:rounded-lg"
 const CLOSE_CLASS = "rounded p-1.5 text-text-secondary hover:bg-surface-raised hover:text-text-primary focus:outline-none focus:ring-2 focus:ring-brand"
 
 // Trusted popup shell for an HTML file linked from chat. Everything in the
@@ -90,13 +89,7 @@ export function ChatHtmlLinkModal({ link, payload, onClose }: { link: ChatHtmlLi
   }
 
   return (
-    <Modal
-      backdropClassName={BACKDROP_CLASS}
-      className={PANEL_CLASS}
-      label={t("html_link_dialog_label", { title })}
-      onClose={onClose}
-      open
-    >
+    <Modal backdropClassName={BACKDROP_CLASS} className={PANEL_CLASS} label={t("html_link_dialog_label", { title })} onClose={onClose} open>
       <header className="flex shrink-0 items-center gap-3 border-b border-border bg-surface px-4 py-3">
         <h2 className="min-w-0 flex-1 truncate font-mono text-sm font-semibold text-text-primary" data-testid="chat-html-link-title">
           {title}
@@ -106,12 +99,7 @@ export function ChatHtmlLinkModal({ link, payload, onClose }: { link: ChatHtmlLi
             {t("html_link_open_source")}
           </a>
         ) : null}
-        <button
-          aria-label={t("html_link_close")}
-          className={CLOSE_CLASS}
-          onClick={onClose}
-          type="button"
-        >
+        <button aria-label={t("html_link_close")} className={CLOSE_CLASS} onClick={onClose} type="button">
           <CloseIcon className="h-4 w-4" />
         </button>
       </header>

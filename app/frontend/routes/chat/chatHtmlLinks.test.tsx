@@ -7,7 +7,14 @@ import { ChatMessage } from "./MessageCards"
 import { isSafeRelativeHtmlPath, panelHtmlLink, repositoryHtmlLink, stripHrefSuffix } from "./chatHtmlLinks"
 import type { ChatPayload, ChatRenderItem } from "../../api/chats"
 import { ApiError } from "../../api/client"
-import { endPreviewViewerSession, fetchChatPreviewPanelAccessToken, fetchSharedChat, fetchPreviewPanelHistory, fetchSourceFileContent, openCodingHtmlPreview } from "../../api/chats"
+import {
+  endPreviewViewerSession,
+  fetchChatPreviewPanelAccessToken,
+  fetchSharedChat,
+  fetchPreviewPanelHistory,
+  fetchSourceFileContent,
+  openCodingHtmlPreview
+} from "../../api/chats"
 
 vi.mock("../../api/chats", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/chats")>()
@@ -77,7 +84,15 @@ describe("chat HTML link classification", () => {
 function payload(readOnly = false): ChatPayload {
   return {
     chat: { id: 122, current_user_id: 1, read_only: readOnly, title: "t", repository: { id: 2, slug: "tkadauke/syrus", repository_path: "/repositories/2" } },
-    preview_panels: [{ id: 31, app_token_path: "/api/v1/app/chats/122/preview_panels/31/token", app_file_base_path: "/api/v1/app/chats/122/preview_panels/31/files", current_version_id: 90, versions: [] }],
+    preview_panels: [
+      {
+        id: 31,
+        app_token_path: "/api/v1/app/chats/122/preview_panels/31/token",
+        app_file_base_path: "/api/v1/app/chats/122/preview_panels/31/files",
+        current_version_id: 90,
+        versions: []
+      }
+    ],
     paths: {
       app_source_file_path: "/api/v1/app/chats/122/source_file",
       app_source_file_raw_path: "/api/v1/app/chats/122/source_file/raw",
@@ -125,7 +140,15 @@ function snapshot(mode: "static" | "interactive") {
 }
 
 function renderLink(text: string, extra: { readOnly?: boolean } = {}, sharedReadOnly = false) {
-  const item: Extract<ChatRenderItem, { type: "message" }> = { type: "message", id: 5, role: "assistant", text, bookmarkable: true, pinnable: false, attachments: [] }
+  const item: Extract<ChatRenderItem, { type: "message" }> = {
+    type: "message",
+    id: 5,
+    role: "assistant",
+    text,
+    bookmarkable: true,
+    pinnable: false,
+    attachments: []
+  }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
@@ -144,8 +167,12 @@ describe("chat HTML links open the shared preview engine", () => {
       url: "http://preview-panel-31-0123456789abcdef.lvh.me",
       expires_in: 60
     })
-    vi.mocked(fetchPreviewPanelHistory).mockReset().mockResolvedValue(panelPayload() as never)
-    vi.mocked(endPreviewViewerSession).mockReset().mockResolvedValue(undefined as never)
+    vi.mocked(fetchPreviewPanelHistory)
+      .mockReset()
+      .mockResolvedValue(panelPayload() as never)
+    vi.mocked(endPreviewViewerSession)
+      .mockReset()
+      .mockResolvedValue(undefined as never)
     vi.mocked(fetchSourceFileContent).mockReset()
   })
 
@@ -244,15 +271,18 @@ describe("chat HTML links open the shared preview engine", () => {
     expect(await screen.findByTestId("repository-html-preview-mode-badge")).toHaveTextContent("Interactive preview")
     await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
     expect(fetchPreviewPanelHistory).toHaveBeenCalledWith(31)
-    expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith("/api/v1/app/chats/122/preview_panels/31/token", 89, "interactive", expect.stringMatching(/^[0-9a-f]{16}$/))
+    expect(fetchChatPreviewPanelAccessToken).toHaveBeenCalledWith(
+      "/api/v1/app/chats/122/preview_panels/31/token",
+      89,
+      "interactive",
+      expect.stringMatching(/^[0-9a-f]{16}$/)
+    )
     expect(screen.getByTestId("chat-html-link-raw").getAttribute("href")).toContain("/api/v1/app/chats/122/preview_panels/31/files/old.html")
     expect(document.querySelector("iframe")!.getAttribute("src")).toContain("v=89")
   })
 
   it("opens the linked file of a panel version, not its entry page", async () => {
-    vi.mocked(fetchPreviewPanelHistory).mockResolvedValue(
-      panelPayload({ versions: [{ id: 89, entry_path: "index.html" }], current_version_id: 89 }) as never
-    )
+    vi.mocked(fetchPreviewPanelHistory).mockResolvedValue(panelPayload({ versions: [{ id: 89, entry_path: "index.html" }], current_version_id: 89 }) as never)
     renderLink("[a](/api/v1/app/chats/122/preview_panels/31/files/pages/a.html?v=89)")
     fireEvent.click(screen.getByRole("link", { name: "a" }))
     await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull())
@@ -272,7 +302,9 @@ describe("chat HTML links open the shared preview engine", () => {
     const tokenPath = "/api/v1/app/chats/122/preview_panels/31/token?share_token=abc"
     vi.mocked(fetchSharedChat).mockResolvedValue({
       chat: { id: 122, title: "Shared" },
-      messages: [{ type: "message", id: 5, role: "assistant", text: "[v90](/api/v1/app/chats/122/preview_panels/31/files/index.html?v=90)", bookmarkable: false }],
+      messages: [
+        { type: "message", id: 5, role: "assistant", text: "[v90](/api/v1/app/chats/122/preview_panels/31/files/index.html?v=90)", bookmarkable: false }
+      ],
       preview_panels: [{ ...panelPayload(), app_token_path: tokenPath, app_file_base_path: "/api/v1/app/chats/122/preview_panels/31/files" }],
       has_more_older: false,
       before_id: null
