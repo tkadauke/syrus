@@ -654,6 +654,72 @@ RSpec.describe SystemAlerts do
       expect(alert.message).not_to match(/<code>\d{4}-\d\d-\d\dT/)
     end
 
+    describe "stuck main-branch repair with a repair workflow" do
+      let(:admin) { Factories.user(admin: true) }
+      let(:owner) { Factories.user }
+      let(:repository) do
+        Factories.repository(
+          user: owner,
+          main_branch_health_enabled: true,
+          main_branch_repair_enabled: true,
+          last_health_checked_sha: "427145bed",
+          ci_health: "healthy",
+          grader_health: "broken"
+        )
+      end
+      let!(:repair_job) do
+        job = repository.jobs.create!(
+          user: owner, kind: "direct", system_kind: Job::SYSTEM_KIND_MAIN_BRANCH_REPAIR,
+          issue_title: "Fix broken main branch", issue_body: "fixing main",
+          agent_provider: "claude", priority: "urgent", state: "queued"
+        )
+        job.update_columns(updated_at: 45.minutes.ago)
+        job
+      end
+
+      before { allow(DataRootDiskUsage).to receive(:current).and_return(nil) }
+
+      def stuck_alert
+        described_class.active_for(user: admin).find { |c| c.id == "stuck_main_branch_repair:#{repository.id}:#{repair_job.id}" }
+      end
+
+
+      def repair_workflow!(state:, run_state:, activity_at:)
+        workflow = Workflow.create!(job: repair_job, user: owner, trigger_kind: "main_branch_repair")
+        step = Step.create!(workflow: workflow, kind: "prepare", position: 0)
+        run = Run.create!(job: repair_job, step: step, trigger_kind: "main_branch_repair", agent_provider: "claude")
+        run.update_columns(state: run_state, started_at: activity_at, last_heartbeat_at: activity_at, updated_at: activity_at)
+        step.update_columns(updated_at: activity_at)
+        workflow.update_columns(state: state, updated_at: activity_at)
+      end
+
+      it "does not alert while the running workflow has a fresh Run heartbeat" do
+        repair_workflow!(state: "running", run_state: "running", activity_at: 1.minute.ago)
+
+        expect(stuck_alert).to be_nil
+        expect(BaseBranchHealth.stuck_repair_job(repository)).to be_nil
+      end
+
+      it "still alerts when the running workflow's Runs and Steps are all stale" do
+        repair_workflow!(state: "running", run_state: "running", activity_at: 2.hours.ago)
+
+        expect(stuck_alert).to be_present
+        expect(BaseBranchHealth.stuck_repair_job(repository)).to eq(repair_job)
+      end
+
+      it "still alerts when the only workflow is terminal" do
+        repair_workflow!(state: "failed", run_state: "failed", activity_at: 1.minute.ago)
+
+        expect(stuck_alert).to be_present
+        expect(BaseBranchHealth.stuck_repair_job(repository)).to eq(repair_job)
+      end
+
+      it "still alerts when the repair Job has no workflow" do
+        expect(stuck_alert).to be_present
+        expect(BaseBranchHealth.stuck_repair_job(repository)).to eq(repair_job)
+      end
+    end
+
     it "surfaces no-progress main-branch repairs with a repair Job CTA" do
       admin = Factories.user(admin: true)
       owner = Factories.user

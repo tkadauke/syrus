@@ -15,6 +15,7 @@ module MainBranchHealth
         repository = repositories_by_id.fetch(repository_id)
         next unless job.state.in?(MainHealthChangedService::NON_PROGRESSING_FIX_JOB_STATES)
         next unless job.updated_at && job.updated_at <= MainHealthChangedService::STUCK_REPAIR_ALERT_AFTER.ago
+        next if MainHealthChangedService.repair_workflow_progressing?(job)
 
         sha = repository.last_health_checked_sha.to_s.presence || "unknown"
         sha_short = sha.length > 8 ? sha[0, 8] : sha
