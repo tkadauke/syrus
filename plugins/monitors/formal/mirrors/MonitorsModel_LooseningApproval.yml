@@ -53,7 +53,7 @@ models:
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: decide
-    sha: bf6a95d8d3f38e24
+    sha: 4997e4cbe454917a
   - path: app/models/monitors/monitor_version.rb
     owner: MonitorVersion
     method: usable_as_current?
