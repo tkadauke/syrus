@@ -127,12 +127,29 @@ module RuntimeRelay
           RuntimeRelayDaemon.where(worker_key: worker_key).update_all(sessions: frame["sessions"])
         in [ "ctl", "bye" ] then disconnected!
         in [ "rpc", "response" ] then complete_call(frame)
-        in [ "media", "frame" ] then MediaBus.publish(frame["session"], frame)
+        in [ "media", "frame" ]
+          MediaBus.publish(frame["session"], frame) if session_owned?(frame["session"])
         in [ "bytes", "chunk" ]
+          return unless session_owned?(frame["session"])
+
           ByteChannel.append(frame["session"], frame["data"], stream: frame.fetch("stream", "log"), encoding: frame.fetch("encoding", "text"))
         else
           fail_link("protocol_error", "unexpected #{frame['ch']}/#{frame['t']} from daemon")
         end
+      end
+
+      # A daemon may only emit media/bytes for sessions the server bound to
+      # its worker: a RuntimeSession assigned to this worker (session ref is
+      # the RuntimeSession id), or a session the server itself addressed to
+      # this worker in an RPC. A session owned by a different worker is never
+      # accepted. The daemon's self-reported session list is not consulted.
+      def session_owned?(session_ref)
+        ref = session_ref.to_s
+        if ref.match?(/\A\d+\z/) && (record = RuntimeSession.select(:id, :metadata).find_by(id: ref))
+          return record.relay_worker_key == worker_key
+        end
+
+        RuntimeRelayCall.where(worker_key: worker_key, session_ref: ref).exists?
       end
 
       def complete_call(frame)
