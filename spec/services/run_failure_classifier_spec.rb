@@ -607,13 +607,9 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(false)
   end
 
-  it "classifies agent stdin delivery races as retryable infrastructure failures" do
+  it "classifies a declared stdin race as a retryable infrastructure failure" do
     run.update!(state: "failed", agent_provider: "claude", agent_outcome: "turn_failed")
-    JobLog.append!(
-      run: run,
-      chunk: "Warning: no stdin data received in 3s, proceeding without it.\nError: Input must be provided either through stdin or as a prompt argument when using --print",
-      kind: "system"
-    )
+    diagnostic("Steps::Base::StepFailed", "agent reported turn_failed", problem_code: "stdin_race_failed")
 
     result = classification
 
@@ -621,7 +617,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(true)
   end
 
-  it "classifies claude resume stdin races as retryable before generic resume failures" do
+  it "does not read stdin-race wording from system logs" do
     run.update!(state: "failed", agent_provider: "claude", agent_outcome: "turn_failed")
     JobLog.append!(
       run: run,
@@ -629,10 +625,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
       kind: "system"
     )
 
-    result = classification
-
-    expect(result.classification).to eq("stdin_race_failed")
-    expect(result.retryable).to eq(true)
+    expect(classification.classification).not_to eq("stdin_race_failed")
   end
 
   it "does not mislabel an E2BIG failure whose command echoes --mcp-config as auth/config (regression)" do
@@ -1613,15 +1606,19 @@ RSpec.describe RunFailureClassifier, :ci_only do
   # The agent was launched after its Run had already been ended elsewhere;
   # Syrus's MCP server then refused its calls with an "Unauthorized" that has
   # nothing to do with provider credentials.
-  it "classifies an MCP rejection for an already-ended run as run_invocation_ended, not an auth problem" do
+  it "classifies a declared ended-run rejection as run_invocation_ended, not an auth problem" do
     run.update!(state: "failed")
-    diagnostic(
-      "Steps::Base::StepFailed",
-      "agent reported error: Mcp error: -32001: Unauthorized: invocation context Expired: invocation token run 4242 ended at 2026-11-19 17:02:11 UTC"
-    )
+    diagnostic("Steps::Base::StepFailed", "agent reported error", problem_code: "run_invocation_ended")
 
     expect(classification.classification).to eq("run_invocation_ended")
     expect(classification.retryable).to eq(false)
+  end
+
+  it "does not read ended-run wording from an undeclared diagnostic message" do
+    run.update!(state: "failed")
+    diagnostic("Steps::Base::StepFailed", "Unauthorized: invocation token run 4242 ended at 2026-11-19 17:02:11 UTC")
+
+    expect(classification.classification).not_to eq("run_invocation_ended")
   end
 
   it "classifies unresolved merge-train rebase conflicts separately from generic git corruption" do

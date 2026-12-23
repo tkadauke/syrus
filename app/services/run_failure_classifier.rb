@@ -131,10 +131,6 @@ class RunFailureClassifier
       result("provider_prompt_too_long", 0.95, false, "The provider rejected the request because the prompt exceeded the model context budget.")
     when muse_rules_context_too_large?
       result("muse_rules_context_too_large", 1.0, false, "Muse refused to start because the workspace rules file exceeds its startup context limit.")
-    when stdin_race_failed?
-      result("stdin_race_failed", 0.90, true, "The agent process started before its stdin prompt was delivered; retrying should rerun the invocation with the same prompt.")
-    when mcp_invocation_ended?
-      result("run_invocation_ended", 0.95, false, "The agent's MCP calls were rejected because its Run had already ended; that earlier outcome, not credentials, is what stopped the run.")
     when provider_auth_expired?
       result("provider_auth_expired", 0.95, false, "The provider authentication token expired and needs operator reauthorization.")
     when provider_content_refused?
@@ -295,17 +291,6 @@ class RunFailureClassifier
 
   def provider_policy_refusal?
     ProviderPolicyRefusal.outcome?(run.agent_outcome)
-  end
-
-  def stdin_race_failed?
-    text_match?(/no stdin data received|Input must be provided either through stdin|No deferred tool marker found in the resumed session/i)
-  end
-
-  # Syrus's own MCP server refusing a call because the Run it was issued for
-  # has ended. It reads "Unauthorized", but it means the agent outlived its
-  # Run, not that any provider credential is wrong.
-  def mcp_invocation_ended?
-    text_match?(/invocation token run \d+ ended at/i)
   end
 
   def provider_auth_expired?
