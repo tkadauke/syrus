@@ -1433,11 +1433,10 @@ class ProcessRunner
     return "timed_out" if result.timed_out?
     return "stopped" if result.stopped?
     return "succeeded" if result.success?
-    # The child closed stdin before taking the whole payload and then failed
-    # without ever producing output: it never started work, which is the
-    # stdin-delivery race. A child that spoke before failing, or that read all
-    # it needed, failed for its own reason and stays "failed".
-    return "stdin_not_consumed" if @stdin_unconsumed && @stdin_data && !@output_seen
+    # Delivery fact observed here: the child failed after closing stdin before
+    # taking the whole payload (EPIPE on our write). The consumer decides
+    # whether that fact outranks a more specific declared outcome.
+    return "stdin_not_consumed" if @stdin_unconsumed && @stdin_data
 
     "failed"
   end

@@ -1849,15 +1849,15 @@ RSpec.describe ProcessRunner, :ci_only do
     expect(SpawnedProcess.find(result.spawned_process_id).outcome).to eq("stdin_not_consumed")
   end
 
-  it "keeps a child that spoke before failing as failed even if it closed stdin early" do
+  it "records stdin_not_consumed even when the child printed its own stdin complaint" do
     payload = "x" * (3 * 1024 * 1024)
     result = described_class.new(
-      env: {}, command: [ ruby, "-e", "STDIN.close; puts 'bad credentials'; $stdout.flush; sleep 0.3; exit 1" ],
+      env: {}, command: [ ruby, "-e", "STDIN.close; puts 'Warning: no stdin data received'; $stdout.flush; sleep 0.3; exit 1" ],
       mounts: described_class.mounts(@dir), network: "grader", timeout: 5,
       stdin_data: payload, kind: "grader"
     ).run
 
-    expect(SpawnedProcess.find(result.spawned_process_id).outcome).to eq("failed")
+    expect(SpawnedProcess.find(result.spawned_process_id).outcome).to eq("stdin_not_consumed")
   end
 
   it "keeps a plain failure as failed when stdin was fully delivered" do
