@@ -53,14 +53,10 @@ RSpec.describe "text-matched outcomes" do
   )
 
   TEXT_ALLOWLIST = {
-    "app/jobs/classify_issue_job.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/admin/overview_payload.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/models/auto_retry_attempt.rb" => { count: 2, reason: TEXT_PARSING },
     "app/models/user.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/agentic_waiting_no_diff_detector.rb" => { count: 3, reason: TEXT_OUTCOME },
-    "app/services/app/repository_feature_recommendations.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/app/dashboard_payload.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/services/auto_rebase.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/auto_retry_failure_classifier.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/bot_identity.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/chat_sessions/creator.rb" => { count: 1, reason: TEXT_OUTCOME },
@@ -72,53 +68,30 @@ RSpec.describe "text-matched outcomes" do
     "app/services/claude_transcript.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/cognitive_engagement_events/human_author_classifier.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/cognitive_engagement_events/human_commit_source.rb" => { count: 2, reason: TEXT_PARSING },
-    "app/services/git_transport_errors.rb" => { count: 2, reason: TEXT_OUTCOME },
-    "app/services/github_authenticated_git.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/github_client.rb" => { count: 3, reason: TEXT_OUTCOME },
     "app/services/github_push_protection.rb" => { count: 2, reason: TEXT_OUTCOME },
-    "app/services/immutable_source_checkout.rb" => { count: 2, reason: TEXT_OUTCOME },
     "app/services/immutable_source_checkout_overlay.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/job_coding_mode/takeover.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/services/ingestion_classifier.rb" => { count: 2, reason: TEXT_OUTCOME },
-    "app/services/landing_queue_reentry.rb" => { count: 1, reason: TEXT_OUTCOME },
+    "app/services/landing_queue_reentry.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/manual_agentic_run/github_access.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/mcp/tools/search_repository_code_tool.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/mcp_tool_usage_recorder.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/planned_execution_overrides/operation.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/process_runner.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/process_runner/stall_diagnostic.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/services/provider_auth_failure.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/provider_content_refusal.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/provider_model_unsupported.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/provider_quota_reset.rb" => { count: 2, reason: TEXT_OUTCOME },
     "app/services/provider_rate_limit_evidence.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/provider_routing/availability_selector.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/provider_usage_limit.rb" => { count: 4, reason: TEXT_OUTCOME },
-    "app/services/pull_request_opener.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/repository_execution_probe_runner.rb" => { count: 1, reason: TEXT_OUTCOME },
+    "app/services/provider_usage_limit.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/repository_readiness.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/retry_failed_step_enqueuer.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/run_checkpoint_publisher.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/run_completion_reconciler.rb" => { count: 5, reason: TEXT_OUTCOME },
-    "app/services/run_failure_classifier.rb" => { count: 21, reason: TEXT_OUTCOME },
+    "app/services/run_failure_classifier.rb" => { count: 18, reason: TEXT_OUTCOME },
     "app/services/runtime_images/builds/log_capture.rb" => { count: 3, reason: TEXT_PARSING },
     "app/services/runtime_images/builds/runner.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/runtime_images/oci_registry/diagnostics.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/skills/add_ci_workflow.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/services/steps/base.rb" => { count: 2, reason: TEXT_OUTCOME },
-    "app/services/steps/hotfix_sync_assemble.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/steps/merge_train_land.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/steps/pr_open.rb" => { count: 4, reason: TEXT_OUTCOME },
-    "app/services/steps/promotion_assemble.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/steps/test_plan.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/syrus_mcp/submit_visual_artifact_tool.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/services/work_engine/reconciler.rb" => { count: 3, reason: TEXT_OUTCOME },
+    "app/services/work_engine/reconciler.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/work_engine/repair_executor.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/worker_capabilities.rb" => { count: 2, reason: TEXT_PARSING },
-    "app/services/workflow_admission_capacity_wakeup.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/workflow_workspace.rb" => { count: 3, reason: TEXT_OUTCOME },
     "app/services/workflows/cancellation_attribution.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/services/workspace_git_transport_preference.rb" => { count: 2, reason: TEXT_OUTCOME },
     "lib/deploy/duration.rb" => { count: 1, reason: TEXT_PARSING },
     "lib/failure_corpus/replay.rb" => { count: 1, reason: TEXT_PARSING },
     "lib/syrus/formal_mirrors.rb" => { count: 4, reason: TEXT_PARSING },
@@ -151,17 +124,34 @@ RSpec.describe "text-matched outcomes" do
   # rule. They are decided from a Problem where one exists; the list only shrinks.
   CONSUMER_ALLOWLIST = {
     "app/jobs/poll_pull_request_job.rb" => 1,
-    "app/models/chat_pending_action.rb" => 1,
     "app/services/admin/stuck_job_explainer.rb" => 1,
     "app/services/landing_queue_processor.rb" => 1,
-    "app/services/landing_queue_reentry.rb" => 1,
     "app/services/work_engine/reconciler.rb" => 1,
     "app/services/work_engine/repair_executor.rb" => 1,
-    "app/services/workflow_admission_capacity_wakeup.rb" => 1,
-    "app/services/workflow_workspace.rb" => 1,
     "app/services/workflows/cancellation_attribution.rb" => 1,
     "lib/failure_corpus/replay.rb" => 1
   }.freeze
+
+  # Problem evidence may cross a storage/serialization boundary or be rendered
+  # for diagnostics, but it must not become an input to an outcome decision.
+  # Source parsers are discovered from their registry and exempted separately.
+  PROBLEM_EVIDENCE_READ = /(?:\b(?:problem|declared|failure_problem)&?\.evidence\b|\b\w+&?\.problem&?\.evidence\b)/
+  PROBLEM_EVIDENCE_CARRIERS = {
+    "app/models/step/failure_carrier.rb" => { count: 1, reason: "persists the typed Problem on a Step without inspecting its evidence" },
+    "app/models/workflow/failure_carrier.rb" => { count: 1, reason: "persists the typed Problem on a Workflow without inspecting its evidence" },
+    "app/services/immutable_source_checkout.rb" => { count: 1, reason: "copies a parsed Problem into the raised failure carrier" },
+    "app/services/run_failure_classifier.rb" => { count: 1, reason: "copies declared evidence into the classifier result and persisted Problem" },
+    "app/services/steps/prepare.rb" => { count: 1, reason: "copies a parsed Problem into the Step failure carrier" },
+    "app/services/steps/prepare_target_execution.rb" => { count: 1, reason: "copies a parsed Problem into the Step failure carrier" }
+  }.freeze
+  PROBLEM_EVIDENCE_DIAGNOSTICS = {
+    "app/services/capture_run_diagnostic.rb" => { count: 1, reason: "serializes evidence into a Run diagnostic and never chooses an outcome from it" },
+    "app/services/judgment.rb" => { count: 1, reason: "renders the Problem reason for callers that decide failure from Result#failed?" }
+  }.freeze
+  # Temporary exceptions belong here only when they are neither parsers,
+  # carriers nor diagnostics. This ratchet is intentionally empty: a decision
+  # reader must instead use code, retryability and provenance.
+  PROBLEM_EVIDENCE_ALLOWLIST = {}.freeze
 
   def self.text_match?(line)
     !line.match?(/\A\s*#/) && line.match?(TEXT_MATCH)
@@ -169,6 +159,10 @@ RSpec.describe "text-matched outcomes" do
 
   def self.consumer_match?(line)
     !line.match?(/\A\s*#/) && line.match?(CONSUMER_MATCH)
+  end
+
+  def self.problem_evidence_read?(line)
+    !line.match?(/\A\s*#/) && line.match?(PROBLEM_EVIDENCE_READ)
   end
 
   # Every module under failure_problems/ is a source parser and registers.
@@ -212,6 +206,15 @@ RSpec.describe "text-matched outcomes" do
     count_sites(repository_sources, registered_parser_files).first
   end
 
+  def problem_evidence_counts(sources = repository_sources, parser_files = registered_parser_files)
+    sources.each_with_object({}) do |(path, source), counts|
+      next if parser_files.include?(path)
+
+      count = source.lines.count { |line| self.class.problem_evidence_read?(line) }
+      counts[path] = count if count.positive?
+    end
+  end
+
   describe "detector" do
     it "flags regex and substring matches on error, output and agent text" do
       [
@@ -236,6 +239,18 @@ RSpec.describe "text-matched outcomes" do
         '# error.message.match?(/rate limit/i)'
       ].each { |line| expect(self.class.text_match?(line)).to be(false), line }
     end
+
+    it "finds direct and chained reads of Problem evidence" do
+      [
+        "problem.evidence.to_h",
+        "problem&.evidence&.dig(:reason)",
+        "declared.evidence",
+        "run.failure_problem.evidence"
+      ].each { |line| expect(self.class.problem_evidence_read?(line)).to be(true), line }
+
+      expect(self.class.problem_evidence_read?("# problem.evidence")).to be(false)
+      expect(self.class.problem_evidence_read?("diagnostic.problem_evidence")).to be(false)
+    end
   end
 
   describe "source parsers" do
@@ -246,13 +261,13 @@ RSpec.describe "text-matched outcomes" do
       expect(files).to match_array(expected)
     end
 
-    it "marks a parse of git's text text_fallback and a vendor error number structured" do
-      git = GitRunner::GitError.new([ "git", "push" ], 1, "CONFLICT (content): Merge conflict in a.rb")
+    it "marks a diagnosed git failure and a vendor error number structured" do
+      git = GitRunner::GitError.new([ "git", "push" ], 1, "opaque", kind: :conflict)
       driver = Class.new(StandardError) { def error_number = 1146 }.new("no such table")
       statement = ActiveRecord::StatementInvalid.new("boom")
       allow(statement).to receive(:cause).and_return(driver)
 
-      expect(FailureProblems::Git.for(git).provenance).to eq("text_fallback")
+      expect(FailureProblems::Git.for(git).provenance).to eq("structured")
       expect(FailureProblems::Database.for(statement).provenance).to eq("structured")
     end
   end
@@ -304,6 +319,33 @@ RSpec.describe "text-matched outcomes" do
       expect(entry[:reason]).to be_present, path
       expect(entry[:reason]).not_to include("\n"), path
     end
+  end
+
+  it "restricts Problem evidence reads to parsers, carriers and diagnostics" do
+    classified = PROBLEM_EVIDENCE_CARRIERS.merge(PROBLEM_EVIDENCE_DIAGNOSTICS).merge(PROBLEM_EVIDENCE_ALLOWLIST)
+    actual = problem_evidence_counts
+    added = actual.keys - classified.keys
+    stale = classified.keys - actual.keys
+
+    classified.each do |path, entry|
+      expect(entry[:count]).to be_a(Integer).and(be_positive), path
+      expect(entry[:reason]).to be_present, path
+      expect(entry[:reason]).not_to include("\n"), path
+    end
+    changed = classified.filter_map do |path, entry|
+      count = actual.fetch(path, 0)
+      "#{path}: #{count} site(s), #{entry[:count]} classified" unless count == entry[:count]
+    end
+    expect(added).to be_empty, <<~MESSAGE
+      These files read Problem#evidence outside a registered source parser.
+      Classify non-decision reads as carriers or diagnostics. A decision reader
+      must decide from Problem#code, #retryable? and #provenance instead. Do not
+      add decision readers to PROBLEM_EVIDENCE_ALLOWLIST.
+
+      #{added.join("\n")}
+    MESSAGE
+    expect(stale).to be_empty, "Delete these stale Problem evidence classifications:\n#{stale.join("\n")}"
+    expect(changed).to be_empty, "Update these Problem evidence read counts only after classifying the changed sites:\n#{changed.join("\n")}"
   end
 
   it "has no new consumer of a stored reason or execution error, and no stale entry" do
