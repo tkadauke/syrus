@@ -90,7 +90,9 @@ module Steps
       )
     rescue CodingHandoffRevisionGuard::MissingLatestFix => e
       log("force_push: #{e.message}", kind: "system")
-      raise StepFailed, "force_push refused to publish a rebased branch missing the latest coding_handoff_fix: #{e.message}"
+      fail_with!(:handoff_fix_missing,
+                 "force_push refused to publish a rebased branch missing the latest coding_handoff_fix: #{e.message}",
+                 evidence: e.evidence)
     end
 
     def persist_rebase_diff_review_version!

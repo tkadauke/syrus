@@ -64,7 +64,11 @@ RSpec.describe Steps::AgentRebase do
     expect { handler.call }.to raise_error(
       Steps::Base::StepFailed,
       "agent_rebase: agent didn't move HEAD (rebase aborted or no-op)"
-    )
+    ) { |error|
+      expect(error.problem.code).to eq("rebase_no_progress")
+      expect(error.problem.provenance).to eq("structured")
+      expect(error.problem.evidence).to eq(head_sha: "abc1234567890")
+    }
 
     expect(run.reload.head_sha).to be_nil
   end

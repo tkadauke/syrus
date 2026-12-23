@@ -141,5 +141,24 @@ theorem every_fail_transition_typed (appError : Nat) (declared : Option Problem)
     (declared = none → (failTransition appError declared).provenance = .inferred) := by
   cases declared <;> simp [failTransition]
 
+/-- A raise site that knows why it failed (`fail_with!`, or an exception's
+`declared_problem`) builds its carrier from the value it holds, so the carrier
+is structured and keeps exactly the evidence the site passed. This is what
+`Steps::Base#fail_with!`, `Steps::MergeTrainStep#rebuild_required!`,
+`FailureProblems::Provider.for_code` and the `declared_problem` of
+`WorkflowWorkspace::RequiredBranchUnavailable` do. PREMISE: each site passes a
+code it chose, which `declared_problems_are_known_spec` checks is in the
+vocabulary; the model does not see the sites. -/
+theorem raise_site_declaration_is_structured (code : Nat) (r : Bool) (ev) :
+    (declareStructured code r ev).provenance = .structured ∧
+    (declareStructured code r ev).evidence = ev := ⟨rfl, rfl⟩
+
+/-- A raise-site declaration and the same code read back from text differ only
+in provenance, so moving a site from text to a declared code changes no
+decision except through the provenance the handler can see. -/
+theorem raise_site_replaces_text_fallback (code : Nat) (r : Bool) (ev) :
+    (declareStructured code r ev).code = (declareFromText code r ev).code ∧
+    (declareStructured code r ev).retryable = (declareFromText code r ev).retryable := ⟨rfl, rfl⟩
+
 end FailureEvidence
 end SyrusModel

@@ -16,7 +16,7 @@ models:
   - path: app/services/steps/merge_train_step.rb
     owner: MergeTrainStep
     method: integration_push_lease_args
-    sha: da6365feaa9a66e3
+    sha: 39ed9a51317fbb49
   - path: app/services/steps/pr_open.rb
     owner: PrOpen
     method: publication_push_args

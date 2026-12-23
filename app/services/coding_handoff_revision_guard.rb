@@ -2,7 +2,16 @@ class CodingHandoffRevisionGuard
   LATEST_FIX_ARTIFACT = "latest_coding_handoff_fix".freeze
   PUBLICATION_PROVENANCE_ARTIFACT = "coding_handoff_publication_provenance".freeze
 
-  class MissingLatestFix < StandardError; end
+  # Carries the facts the refusal was decided from, so the step that fails on
+  # it declares them instead of leaving them in the message.
+  class MissingLatestFix < StandardError
+    attr_reader :evidence
+
+    def initialize(message = nil, evidence: {})
+      super(message)
+      @evidence = evidence.to_h
+    end
+  end
 
   def self.record_fix!(...) = new(...).record_fix!
   def self.verify_latest_fix!(...) = new(...).verify_latest_fix!
@@ -53,8 +62,10 @@ class CodingHandoffRevisionGuard
 
     return if present
 
-    raise MissingLatestFix,
-      "latest coding_handoff_fix Run ##{fix['run_id']} (#{fix['head_sha']}) is not present in final branch HEAD #{current_head}"
+    raise MissingLatestFix.new(
+      "latest coding_handoff_fix Run ##{fix['run_id']} (#{fix['head_sha']}) is not present in final branch HEAD #{current_head}",
+      evidence: { fix_run_id: fix["run_id"], fix_head_sha: fix["head_sha"], fix_patch_id: fix["patch_id"], branch_head_sha: current_head }.compact
+    )
   end
 
   private

@@ -110,7 +110,7 @@ RSpec.describe "text-matched outcomes" do
     "app/services/work_engine/repair_executor.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/worker_capabilities.rb" => { count: 2, reason: TEXT_PARSING },
     "app/services/workflow_admission_capacity_wakeup.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/workflow_source_snapshots/ref_publisher.rb" => { count: 1, reason: TEXT_OUTCOME },
+    "app/services/workflow_workspace.rb" => { count: 3, reason: TEXT_OUTCOME },
     "app/services/workflows/cancellation_attribution.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/workspace_git_transport_preference.rb" => { count: 2, reason: TEXT_OUTCOME },
     "lib/deploy/duration.rb" => { count: 1, reason: TEXT_PARSING },

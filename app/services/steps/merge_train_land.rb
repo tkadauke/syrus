@@ -105,8 +105,7 @@ module Steps
       # did, force-pushing the rebased branch would update it automatically.
       record_stale_base!(train, built_base_sha, current_base_sha)
       mark_failure_code!(BaseMoved::FAILURE_CODE)
-      raise BaseMoved,
-            "#{STALE_BASE_FAILURE_PREFIX} from #{built_base_sha.first(12)} to #{current_base_sha.first(12)}; attempting incremental rebase"
+      raise_base_moved!(train, built_base_sha, current_base_sha)
     end
 
     def fetch_current_base_sha(train, client)
@@ -117,6 +116,15 @@ module Steps
         git.run("fetch", url, "refs/heads/#{train.base_branch}", chdir: chdir)
       end
       git.run("rev-parse", "FETCH_HEAD", chdir: chdir).strip
+    end
+
+    # The typed reason is the old and new base commits, not the message.
+    def raise_base_moved!(train, built_base_sha, current_base_sha)
+      raise BaseMoved.new(
+        "#{STALE_BASE_FAILURE_PREFIX} from #{built_base_sha.first(12)} to #{current_base_sha.first(12)}; attempting incremental rebase",
+        evidence: { rebuild_reason: "base_moved", base_branch: train.base_branch,
+                    built_base_sha: built_base_sha, current_base_sha: current_base_sha }
+      )
     end
 
     def record_stale_base!(train, built_base_sha, current_base_sha)
@@ -141,7 +149,8 @@ module Steps
           "reason" => "missing_built_base_sha"
         }
       )
-      fail_with!(:merge_train_rebuild_required, "#{MISSING_BASE_FAILURE_PREFIX}; rebuild required")
+      rebuild_required!(:built_base_unknown, "#{MISSING_BASE_FAILURE_PREFIX}; rebuild required",
+                        evidence: { base_branch: train.base_branch, current_base_sha: current_base_sha })
     end
 
     # An integration branch with nothing ahead of base means every commit the
@@ -347,8 +356,7 @@ module Steps
         )
         record_stale_base!(train, built_base_sha, current_base_sha)
         mark_failure_code!(BaseMoved::FAILURE_CODE)
-        raise BaseMoved,
-              "#{STALE_BASE_FAILURE_PREFIX} from #{built_base_sha.first(12)} to #{current_base_sha.first(12)}; attempting incremental rebase"
+        raise_base_moved!(train, built_base_sha, current_base_sha)
       end
 
       close_integration_pr!(

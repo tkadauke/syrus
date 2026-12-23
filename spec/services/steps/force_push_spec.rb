@@ -249,7 +249,13 @@ RSpec.describe Steps::ForcePush do
     allow(git).to receive(:run).with("merge-base", "--is-ancestor", "fix347", "abc123", chdir: "/tmp/workspace")
       .and_raise(GitRunner::GitError.new([ "merge-base" ], 1, "not an ancestor"))
 
-    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /missing the latest coding_handoff_fix/)
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /missing the latest coding_handoff_fix/) { |error|
+      problem = error.problem
+      expect(problem.code).to eq("handoff_fix_missing")
+      expect(problem.provenance).to eq("structured")
+      expect(problem.evidence).to include(branch_head_sha: "rebased-head")
+      expect(problem.evidence).to include(:fix_run_id, :fix_head_sha)
+    }
     expect(git).not_to have_received(:run).with(
       "push",
       anything,
