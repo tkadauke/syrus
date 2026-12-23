@@ -46,6 +46,7 @@ RSpec.describe "Problems declared at their raise sites" do
       problem = FailureProblems.for_exception(error)
 
       expect(error).to be_a(GitRunner::GitError)
+      expect(error.kind).to eq(:missing_ref)
       expect(problem.code).to eq("base_branch_missing")
       expect(problem.provenance).to eq("structured")
       expect(problem.evidence).to eq(branch: "main", repository: "acme/widgets")
