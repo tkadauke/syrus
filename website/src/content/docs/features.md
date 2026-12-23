@@ -376,9 +376,25 @@ selector. Operators can inspect the live working tree at HEAD or choose a recent
 commit on the checkout branch to view file contents and that commit's diff.
 Markdown files open as raw source and can be switched to a sanitized rendered
 view. Images and SVG open as sandboxed image resources, and PDF uses the
-browser's isolated native viewer. HTML and ordinary source files remain
-raw-only. Choosing another file or commit resets
-Markdown to Raw, and Find in file is available only for raw text.
+browser's isolated native viewer. Ordinary source files remain raw-only.
+`.html` and `.htm` files open as raw source too, with an opt-in **Preview**
+button (see below). Choosing another file or commit resets Markdown and HTML
+to Raw, and Find in file is available only for raw text.
+
+**HTML previews.** Choosing **Preview** on a checked-in `.html`/`.htm` file
+renders it in an isolated frame, never on the Syrus application origin. The
+preview is bound to the commit you selected (or the live checkout) and can load
+relative assets from the page's own directory only: symlinks, hidden files,
+ignored files, dependency folders and credential-looking files are never
+served, and a preview is limited to 200 files and 8 MB. Each preview shows an
+always-visible **Static** or **Interactive** badge. Static previews run no
+scripts and never ask for anything. Interactive previews run scripts but start
+with network, forms, navigation, downloads, clipboard and device access
+denied, and ask you before allowing any of it. Your default is a personal
+setting per repository (**Static**, **Interactive**, or **Ask each time**,
+under **HTML previews** in the repository's settings); nothing in the
+repository, including `.syrus.yml`, can change it. A switch on the preview
+overrides the default for that preview only.
 
 A planning-mode chat with an attached repository gets a read-only version of
 the same **Files** tab — just the file tree and file content, with no Diff

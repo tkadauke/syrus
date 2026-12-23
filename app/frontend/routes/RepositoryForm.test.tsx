@@ -87,6 +87,8 @@ function membershipsPayload(overrides: Record<string, unknown> = {}) {
   }
 }
 
+let previewMode = "ask"
+
 function mockFetch(repositoryOverrides: Record<string, unknown> = {}, finalApprovers: unknown[] = [], membershipsOverrides: Record<string, unknown> = {}) {
   return vi.spyOn(window, "fetch").mockImplementation((input, init) => {
     const url = String(input)
@@ -159,6 +161,13 @@ function mockFetch(repositoryOverrides: Record<string, unknown> = {}, finalAppro
           message: "Linear settings saved."
         })
       )
+    }
+    if (url === "/api/v1/app/repositories/1/preview_preference" && method === "GET") {
+      return Promise.resolve(jsonResponse({ repository_id: 1, mode: previewMode, modes: ["static", "interactive", "ask"] }))
+    }
+    if (url === "/api/v1/app/repositories/1/preview_preference" && method === "PATCH") {
+      previewMode = JSON.parse(String(init?.body)).mode
+      return Promise.resolve(jsonResponse({ repository_id: 1, mode: previewMode, modes: ["static", "interactive", "ask"] }))
     }
     if (url === "/api/v1/app/repositories/1/final_approvers" && method === "GET") {
       return Promise.resolve(jsonResponse({ final_approvers: finalApprovers }))
@@ -592,6 +601,29 @@ describe("RepositoryForm plugin input-source decoupling", () => {
     await screen.findByRole("heading", { name: "Linear" })
 
     expect(screen.queryByRole("heading", { name: "Final approvers" })).not.toBeInTheDocument()
+  })
+
+  it("shows the user's own HTML preview default and saves a change to it separately from the repository form", async () => {
+    previewMode = "ask"
+    const fetchSpy = mockFetch()
+    renderRoute()
+
+    const heading = await screen.findByRole("heading", { name: "HTML previews" })
+    const section = within(heading.closest("section")!)
+    const select = await section.findByLabelText("HTML preview default")
+    await waitFor(() => expect(select).toHaveValue("ask"))
+    expect(section.getByText(/choose static or interactive every time/i)).toBeInTheDocument()
+
+    fireEvent.change(select, { target: { value: "interactive" } })
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1/app/repositories/1/preview_preference",
+        expect.objectContaining({ method: "PATCH", body: JSON.stringify({ mode: "interactive" }) })
+      )
+    })
+    await waitFor(() => expect(select).toHaveValue("interactive"))
+    expect(fetchSpy).not.toHaveBeenCalledWith("/api/v1/app/repositories/1", expect.objectContaining({ method: "PATCH" }))
   })
 
   it("shows the final approvers section and lists existing approvers when review policy is final_say", async () => {
