@@ -102,6 +102,20 @@ RSpec.describe "App API job metadata commands", type: :request do
     expect(parse_body["dependency_target_options"]).to contain_exactly(include("value" => "issue:#{repo.id}:#{matching.issue_number}"))
   end
 
+  it "finds dependency job options by Job slug and ranks an exact slug first" do
+    target = Factories.job_record(repository: repo, issue_number: 41, issue_title: "Prepare marble")
+    newer = Factories.job_record(repository: repo, issue_number: 42, issue_title: "Newer work")
+
+    [ target.slug, target.slug.downcase ].each do |query|
+      get app_job_path("/dependency_options"), params: { q: query }, as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(parse_body["dependency_target_options"].first).to include("value" => "issue:#{repo.id}:#{target.issue_number}")
+    end
+
+    expect(newer.slug).not_to eq(target.slug)
+  end
+
   it "does not allow repository write collaborators to add dependencies to another owner's job" do
     writer = Factories.user
     repo.repository_memberships.create!(user: writer, role: "write")
