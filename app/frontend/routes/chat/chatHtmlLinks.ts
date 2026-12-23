@@ -39,7 +39,8 @@ const CHAT_PANEL_FILE = /^\/api\/v1\/app\/chats\/(\d+)\/preview_panels\/(\d+)\/f
 const PANEL_FILE = /^\/api\/v1\/app\/preview_panels\/(\d+)\/files\/(.+)$/
 
 // An explicitly attached preview-panel version: a same-origin link to one of
-// this chat's own panels' HTML files, optionally pinned with ?version_id=.
+// this chat's own panels' HTML files, optionally pinned with ?v= (the
+// same spelling the panel file endpoints use; ?version_id= is accepted too).
 export function panelHtmlLink(
   href: string,
   chatId: number,
@@ -80,7 +81,7 @@ export function panelHtmlLink(
   }
   if (!isSafeRelativeHtmlPath(path)) return null
 
-  const rawVersion = url.searchParams.get("version_id")
+  const rawVersion = url.searchParams.get("v") ?? url.searchParams.get("version_id")
   const versionId = rawVersion && /^\d+$/.test(rawVersion) ? Number(rawVersion) : null
   return { kind: "panel", panelId, versionId, path }
 }
