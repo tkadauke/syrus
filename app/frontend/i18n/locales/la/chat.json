@@ -3495,6 +3495,5 @@
   "preview_blocked_resource": "Haec praevisio contenta ex {{origin}} onerare conata est, quod prohibetur.",
   "preview_blocked_allow_session": "Pro hac sessione permitte et recarca",
   "preview_blocked_allow_always": "Semper permitte et recarca",
-  "preview_blocked_dismiss": "Dimitte",
-  "html_link_read_only": "Tabulae praevisionis in colloquio communi tantum legibili aperiri non possunt."
+  "preview_blocked_dismiss": "Dimitte"
 }
