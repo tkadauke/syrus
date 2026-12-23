@@ -475,6 +475,10 @@ en:
       updated: "Account security settings updated."
     runtime_sessions:
       control_busy: "A provider operation is in progress. Retry taking control in a moment."
+      stream_unavailable: "This runtime session has no live media stream."
+      stream_no_frames: "The live media stream has not produced a frame yet. Retry shortly."
+      stream_unsupported_codec: "The live stream codec %{codec} is not supported by this server."
+      stream_viewer_limit: "Too many viewers are watching this live stream."
     runtime_terminal:
       input_lease_required: "The agent must hold an active input lease before sending input events."
     workflow_outcome_overrides:
