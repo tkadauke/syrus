@@ -45,6 +45,7 @@ spec:
       - name: syrus-worker
         image: {{ $.Values.image.workerRepository }}:{{ include "syrus.image" $ }}
         command: [bin/jobs]
+        {{- include "syrus.railsEnvFrom" $ | nindent 8 }}
         env:
         {{- include "syrus.railsEnv" $ | nindent 8 }}
         {{- include "syrus.workerEnv" (dict "ctx" $ "role" "worker") | nindent 8 }}
