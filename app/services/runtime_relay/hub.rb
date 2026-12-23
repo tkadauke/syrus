@@ -128,11 +128,11 @@ module RuntimeRelay
         in [ "ctl", "bye" ] then disconnected!
         in [ "rpc", "response" ] then complete_call(frame)
         in [ "media", "frame" ]
-          MediaBus.publish(frame["session"], frame) if session_owned?(frame["session"])
+          MediaBus.publish(worker_key, frame["session"], frame) if session_owned?(frame["session"])
         in [ "bytes", "chunk" ]
           return unless session_owned?(frame["session"])
 
-          ByteChannel.append(frame["session"], frame["data"], stream: frame.fetch("stream", "log"), encoding: frame.fetch("encoding", "text"))
+          ByteChannel.append(worker_key, frame["session"], frame["data"], stream: frame.fetch("stream", "log"), encoding: frame.fetch("encoding", "text"))
         else
           fail_link("protocol_error", "unexpected #{frame['ch']}/#{frame['t']} from daemon")
         end

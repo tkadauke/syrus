@@ -86,7 +86,7 @@ RSpec.describe RuntimeRelay::Hub::Link do
         data: Base64.strict_encode64("x")))
       link.receive(RuntimeRelay::Protocol.encode(:bytes, :chunk, session: "victim", data: "forged\n"))
       expect(subscription.next_frame(timeout: 0.2)).to be_nil
-      expect(RuntimeRelayChunk.where(session_ref: "victim")).to be_empty
+      expect(RuntimeRelayChunk.where(session_ref: "#{key}/victim")).to be_empty
     ensure
       subscription&.close
     end
@@ -94,13 +94,21 @@ RSpec.describe RuntimeRelay::Hub::Link do
     it "drops frames for a RuntimeSession assigned to another worker" do
       session = runtime_session_on("someone-else")
       link.receive(RuntimeRelay::Protocol.encode(:bytes, :chunk, session: session.id.to_s, data: "forged\n"))
-      expect(RuntimeRelayChunk.where(session_ref: session.id.to_s)).to be_empty
+      expect(RuntimeRelayChunk.where(session_ref: "#{key}/#{session.id}")).to be_empty
     end
 
     it "accepts frames for a RuntimeSession assigned to this worker" do
       session = runtime_session_on(key)
       link.receive(RuntimeRelay::Protocol.encode(:bytes, :chunk, session: session.id.to_s, data: "ok\n"))
-      expect(RuntimeRelayChunk.where(session_ref: session.id.to_s).count).to eq(1)
+      expect(RuntimeRelayChunk.where(session_ref: "#{key}/#{session.id}").count).to eq(1)
+    end
+
+    it "never exposes one worker's frames under another worker's identical opaque session ref" do
+      RuntimeRelayCall.create!(call_id: "other-s1", worker_key: "someone-else", session_ref: "s1", handler_key: "h",
+        method_name: "m", state: "completed", deadline_at: 1.minute.from_now)
+      link.receive(RuntimeRelay::Protocol.encode(:bytes, :chunk, session: "s1", data: "mine\n"))
+      expect(RuntimeRelay.for_worker(key).read_bytes("s1")[:chunks].size).to eq(1)
+      expect(RuntimeRelay.for_worker("someone-else").read_bytes("s1")[:chunks]).to be_empty
     end
 
     it "stores byte chunks readable by cursor" do

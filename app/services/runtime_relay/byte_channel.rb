@@ -6,7 +6,12 @@ module RuntimeRelay
   module ByteChannel
     module_function
 
-    def append(session_ref, data, stream: "log", encoding: "text")
+    # Rows are keyed by "<worker_key>/<session_ref>" so a worker can only ever
+    # write to, or have read, its own namespace of a session reference.
+    def scoped(worker_key, session_ref) = "#{worker_key}/#{session_ref}"
+
+    def append(worker_key, session_ref, data, stream: "log", encoding: "text")
+      session_ref = scoped(worker_key, session_ref)
       attempts = 0
       begin
         RuntimeRelayChunk.transaction do
@@ -25,7 +30,8 @@ module RuntimeRelay
     end
 
     # Returns { chunks:, cursor:, truncated: }. Pass `cursor` back to resume.
-    def read(session_ref, cursor: 0, limit: 200)
+    def read(worker_key, session_ref, cursor: 0, limit: 200)
+      session_ref = scoped(worker_key, session_ref)
       cursor = [ cursor.to_i, 0 ].max
       limit = limit.to_i.clamp(1, BYTES_RETAINED_CHUNKS)
       scope = RuntimeRelayChunk.where(session_ref: session_ref)
@@ -39,6 +45,6 @@ module RuntimeRelay
       }
     end
 
-    def clear(session_ref) = RuntimeRelayChunk.where(session_ref: session_ref).delete_all
+    def clear(worker_key, session_ref) = RuntimeRelayChunk.where(session_ref: scoped(worker_key, session_ref)).delete_all
   end
 end
