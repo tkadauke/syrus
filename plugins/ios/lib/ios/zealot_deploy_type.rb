@@ -18,7 +18,14 @@ module Ios
     RELEASE_URL_FILE = "#{OUTPUT_DIR}/zealot_release_url.txt".freeze
     CHANNEL_KEY_FILE = "#{OUTPUT_DIR}/zealot_channel_key.txt".freeze
     ALLOWED_KEYS = %w[type mode run allow_unapproved min_interval_minutes project workspace scheme
-      bundle_id_suffix display_name_suffix channel_key].freeze
+      bundle_id_suffix display_name_suffix channel_key configuration build_settings build_number
+      expected_bundle_id before].freeze
+    BUILD_NUMBER_SOURCES = %w[commit_count project].freeze
+    CONFIGURATION_PATTERN = /\A[A-Za-z0-9._\- ]+\z/
+    SETTING_NAME_PATTERN = /\A[A-Za-z_][A-Za-z0-9_]*\z/
+    BUNDLE_ID_PATTERN = /\A[A-Za-z0-9.\-]+\z/
+    # Settings the plugin owns; a `build_settings` entry for one is a parse error.
+    OWNED_SETTINGS = %w[DEVELOPMENT_TEAM CODE_SIGN_STYLE].freeze
     BUNDLE_ID_SUFFIX_PATTERN = /\A[A-Za-z0-9.\-]*\z/
     # Settings key => environment variable carrying the credential.
     CREDENTIAL_SETTINGS = {
@@ -61,6 +68,51 @@ module Ios
         raise ArgumentError, "bundle_id_suffix may only contain letters, digits, '.' and '-'"
       end
       raise ArgumentError, "display_name_suffix must be a single line" if display_name_suffix.match?(/[\r\n]/)
+      validate_build_options!
+    end
+
+    def validate_build_options!
+      unless configuration.match?(CONFIGURATION_PATTERN)
+        raise ArgumentError, "configuration may only contain letters, digits, '.', '_', '-' and spaces"
+      end
+      unless BUILD_NUMBER_SOURCES.include?(build_number_source)
+        raise ArgumentError, "build_number must be one of #{BUILD_NUMBER_SOURCES.join(', ')}"
+      end
+      unless expected_bundle_id.empty? || expected_bundle_id.match?(BUNDLE_ID_PATTERN)
+        raise ArgumentError, "expected_bundle_id may only contain letters, digits, '.' and '-'"
+      end
+      validate_build_settings!
+      validate_before!
+    end
+
+    def validate_build_settings!
+      raw = @config["build_settings"]
+      raise ArgumentError, "build_settings must be a mapping of NAME to value" unless raw.nil? || raw.is_a?(Hash)
+
+      build_settings.each do |name, value|
+        raise ArgumentError, "build_settings name #{name.inspect} is not a valid build setting name" unless name.match?(SETTING_NAME_PATTERN)
+        raise ArgumentError, "build_settings #{name} must be a single line" if value.match?(/[\r\n]/)
+        next unless reserved_settings.include?(name)
+
+        raise ArgumentError, "build_settings may not set #{name}: the plugin owns it"
+      end
+    end
+
+    def validate_before!
+      raw = @config["before"]
+      raise ArgumentError, "before must be a list of commands" unless raw.nil? || raw.is_a?(Array)
+
+      before.each do |cmd|
+        raise ArgumentError, "before commands must be non-empty single-line strings" if cmd.empty? || cmd.match?(/[\r\n]/)
+      end
+    end
+
+    def reserved_settings
+      owned = OWNED_SETTINGS.dup
+      owned << "CURRENT_PROJECT_VERSION" if build_number_source == "commit_count"
+      owned << "BUNDLE_ID_SUFFIX" unless bundle_id_suffix.empty?
+      owned << "DISPLAY_NAME_SUFFIX" unless display_name_suffix.strip.empty?
+      owned
     end
 
     def scheme = @config["scheme"].to_s.strip
@@ -70,6 +122,14 @@ module Ios
     # Not stripped: a leading space is the whole point of `" α"`.
     def display_name_suffix = @config["display_name_suffix"].to_s
     def channel_key = @config["channel_key"].to_s.strip
+    def configuration = @config["configuration"].to_s.strip.then { |c| c.empty? ? "Release" : c }
+    def build_number_source = @config["build_number"].to_s.strip.then { |b| b.empty? ? "commit_count" : b }
+    def expected_bundle_id = @config["expected_bundle_id"].to_s.strip
+    def build_settings
+      (@config["build_settings"] || {}).to_h { |name, value| [ name.to_s.strip, value.to_s ] }
+    end
+
+    def before = Array(@config["before"]).map { |cmd| cmd.to_s.strip }
     def xcodegen? = project.match?(/\.ya?ml\z/i)
     def setting(key) = @settings.call(key).to_s.strip
 
@@ -95,8 +155,9 @@ module Ios
     end
 
     def commands
-      [ [ "preflight", preflight ], *xcodegen_command, [ "build number", build_number ], [ "archive", archive ],
-        [ "export", export_archive ], [ "upload to Zealot", upload ] ].map do |name, run|
+      [ [ "preflight", preflight ], *xcodegen_command, *before_command, [ "build number", build_number ],
+        *bundle_id_command, [ "archive", archive ], [ "export", export_archive ],
+        [ "upload to Zealot", upload ] ].map do |name, run|
         Syrus::Host::EcosystemDeployCommand.new(name: name, run: run)
       end
     end
@@ -111,6 +172,30 @@ module Ios
       SH
     end
 
+    # Repository checks run in the workspace under the same `set -e` shell, so a
+    # non-zero exit stops the deploy before anything is archived or uploaded.
+    def before_command
+      return [] if before.empty?
+
+      [ [ "before", before.join("\n") + "\n" ] ]
+    end
+
+    # Resolves the bundle ID the chosen scheme, configuration and SDK build to,
+    # and fails before archiving when it is not the one the store record expects.
+    def bundle_id_command
+      return [] if expected_bundle_id.empty?
+
+      [ [ "verify bundle ID", <<~SH ] ]
+        RESOLVED_BUNDLE_ID="$(xcodebuild -showBuildSettings #{build_target} -scheme #{scheme.shellescape} \\
+          -configuration #{configuration.shellescape} -sdk iphoneos 2>/dev/null \\
+          | sed -n 's/^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER = //p' | head -n 1)"
+        if [ "$RESOLVED_BUNDLE_ID" != #{expected_bundle_id.shellescape} ]; then
+          echo "expected bundle ID #{expected_bundle_id} but #{scheme.shellescape} (#{configuration.shellescape}) resolves to '${RESOLVED_BUNDLE_ID}'" >&2
+          exit 1
+        fi
+      SH
+    end
+
     def preflight
       required = %w[ZEALOT_URL ZEALOT_TOKEN APPLE_TEAM_ID ASC_KEY_PATH ASC_KEY_ID ASC_ISSUER_ID]
       checks = required.map do |name|
@@ -122,11 +207,27 @@ module Ios
     # Commit count of the landed sha: monotonic on the default branch, the same
     # scheme as ios/scripts/version.sh. It needs full history.
     def build_number
+      return project_build_number if build_number_source == "project"
+
       <<~'SH'
         if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --unshallow --quiet; fi
         GIT_SHA="$(git rev-parse HEAD)"
         BUILD_NUMBER="$(git rev-list --count "$GIT_SHA")"
         echo "building $GIT_SHA as build $BUILD_NUMBER"
+      SH
+    end
+
+    # The project file owns the number (`CURRENT_PROJECT_VERSION`); nothing is
+    # passed to xcodebuild, so the archive and the upload agree with the repo.
+    def project_build_number
+      <<~SH
+        if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --unshallow --quiet; fi
+        GIT_SHA="$(git rev-parse HEAD)"
+        BUILD_NUMBER="$(xcodebuild -showBuildSettings #{build_target} -scheme #{scheme.shellescape} \\
+          -configuration #{configuration.shellescape} 2>/dev/null \\
+          | sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION = //p' | head -n 1)"
+        [ -n "$BUILD_NUMBER" ] || { echo "could not resolve CURRENT_PROJECT_VERSION from the project" >&2; exit 1; }
+        echo "building $GIT_SHA as project build $BUILD_NUMBER"
       SH
     end
 
@@ -151,15 +252,18 @@ module Ios
       settings
     end
 
+    def extra_settings = build_settings.map { |name, value| "#{name}=#{value.shellescape}" }
+
     def archive
-      build_settings = [ 'DEVELOPMENT_TEAM="$APPLE_TEAM_ID"', 'CURRENT_PROJECT_VERSION="$BUILD_NUMBER"',
-        "CODE_SIGN_STYLE=Automatic", *suffix_settings ]
+      settings = [ 'DEVELOPMENT_TEAM="$APPLE_TEAM_ID"', "CODE_SIGN_STYLE=Automatic", *suffix_settings,
+        *extra_settings ]
+      settings.insert(1, 'CURRENT_PROJECT_VERSION="$BUILD_NUMBER"') if build_number_source == "commit_count"
       <<~SH
-        xcodebuild archive #{build_target} -scheme #{scheme.shellescape} -configuration Release \\
+        xcodebuild archive #{build_target} -scheme #{scheme.shellescape} -configuration #{configuration.shellescape} \\
           -destination 'generic/platform=iOS' -derivedDataPath #{DERIVED_DATA} \\
           -archivePath #{OUTPUT_DIR}/#{archive_name}.xcarchive \\
           #{auth_flags} \\
-          #{build_settings.join(" \\\n  ")}
+          #{settings.join(" \\\n  ")}
       SH
     end
 
