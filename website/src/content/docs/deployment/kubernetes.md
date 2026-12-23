@@ -244,14 +244,6 @@ Back up three things:
   files needed by active or recently completed Workflows.
 - **`syrus-search` PVC**: the dedicated SQLite FTS5 chat search database.
 
-## External plugins
-
-Set `plugins.sync.enabled=true` and `plugins.sync.manifestPublicKey` in Helm
-values to load external plugins installed through Admin → Plugins on every web,
-worker, and preview container. Use `plugins.sync.strict` to fail boot when sync
-fails and `plugins.envFromSecrets` to inject plugin configuration from existing
-Secrets. See [Plugins](/docs/plugins) for details.
-
 The Local Backups plugin creates portable recovery bundles from MySQL with a
 transactionally consistent, compressed logical dump and exports referenced
 Active Storage objects through the configured service, including
@@ -299,6 +291,14 @@ The database matters most for long-term recovery. The data-root PVC
 matters most for active runs and operational smoothness. Restoring the
 database without the PVC should still leave historical Jobs visible, but
 running Workflows and cached clone state may need cleanup or retry.
+
+## External plugins
+
+Set `plugins.sync.enabled=true` and `plugins.sync.manifestPublicKey` in Helm
+values to load external plugins installed through Admin → Plugins on every web,
+worker, and preview container. Use `plugins.sync.strict` to fail boot when sync
+fails and `plugins.envFromSecrets` to inject plugin configuration from existing
+Secrets. See [Plugins](/docs/plugins) for details.
 
 ## Monitoring
 
