@@ -1,9 +1,9 @@
 class CreatePreviewCapabilityGrants < ActiveRecord::Migration[8.1]
   def up
     create_table :preview_capability_grants, if_not_exists: true do |t|
-      t.references :user, null: false
-      t.references :chat_session, null: false
-      t.references :repository, null: true
+      t.references :user, null: false, foreign_key: false
+      t.references :chat_session, null: false, foreign_key: false
+      t.references :repository, null: true, foreign_key: false
       t.integer :preview_panel_id, null: false
       t.string :viewer_id, limit: 32
       t.string :capability, null: false, limit: 32
