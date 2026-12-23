@@ -19,6 +19,9 @@ module Steps
     recovers :grader_timeout_repeated, with: :repair_with, automatic: false, session: :fresh,
              target: :loop_start, guidance: :required
 
+    recovers :grader_fanout_empty, with: :restart_grade_loop, automatic: true, session: :fresh,
+             target: :loop_start, guidance: :none
+
     def self.recovery_loop_role = :collector
     # Set on this Step's `details` when every failing required grader this
     # iteration was classified transient/infrastructure (worker_died, a full

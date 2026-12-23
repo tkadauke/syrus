@@ -20,6 +20,9 @@ RSpec.describe Problem::Kind do
       classifier_source.scan(/result\(\s*"([a-z_]+)"/).flatten + classifier_constants +
         repair_executor_source.scan(/classification:\s*"([a-z_]+)"/).flatten +
         step_sources.flat_map { |path| File.read(path).scan(/(?:fail_with!\(|problem_code )[:\s]*:([a-z0-9_]+)/).flatten } +
+        # Returned as literals by Steps::Base#agent_result_problem_code, and a
+        # code no longer emitted that persisted classifications still carry.
+        %w[stdin_race_failed run_invocation_ended pr_open_validated_head_lost] +
         Dir[Rails.root.join("app/services/failure_problems/**/*.rb")].flat_map { |path| File.read(path).scan(/declare\(:([a-z0-9_]+)/).flatten } +
         described_class.entries.select { |entry| entry.origin == :workflow }.map(&:code) +
         # Agent outcomes each map to the problem code the step reports.

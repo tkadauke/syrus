@@ -193,12 +193,13 @@ Lists the agent-provider options offered to users; catalog contents are not prom
 
 Since: `0.1.16`
 
-Raised by a provider when it is not configured for the requesting user; callers treat it as unavailable rather than failed. Only the listed members are supported.
+Raised by a provider when it is not configured for the requesting user; callers treat it as unavailable rather than failed. A provider may pass problem_code: to declare why, from a closed set the host lists. Only the listed members are supported.
 
 Supported members:
 
 - `message`
 - `new`
+- `problem_code`
 
 ### `Syrus::Host::AgentProviderRegistry`
 
