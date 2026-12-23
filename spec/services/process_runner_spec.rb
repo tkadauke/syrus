@@ -1838,6 +1838,27 @@ RSpec.describe ProcessRunner, :ci_only do
     expect(lines.join).to eq(prompt.bytesize.to_s)
   end
 
+  it "records stdin_not_consumed when a failing child closes stdin before taking the payload" do
+    payload = "x" * (3 * 1024 * 1024)
+    result = described_class.new(
+      env: {}, command: [ ruby, "-e", "STDIN.close; sleep 0.3; exit 1" ],
+      mounts: described_class.mounts(@dir), network: "grader", timeout: 5,
+      stdin_data: payload, kind: "grader"
+    ).run
+
+    expect(SpawnedProcess.find(result.spawned_process_id).outcome).to eq("stdin_not_consumed")
+  end
+
+  it "keeps a plain failure as failed when stdin was fully delivered" do
+    result = described_class.new(
+      env: {}, command: [ ruby, "-e", "STDIN.read; exit 1" ],
+      mounts: described_class.mounts(@dir), network: "grader", timeout: 5,
+      stdin_data: "hello", kind: "grader"
+    ).run
+
+    expect(SpawnedProcess.find(result.spawned_process_id).outcome).to eq("failed")
+  end
+
   it "does not deadlock when a large stdin payload is written while the child streams output" do
     # The payload (2 MiB) far exceeds the ~64 KiB stdin pipe buffer, and the
     # child echoes every line back — so a synchronous stdin write would wedge

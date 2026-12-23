@@ -332,8 +332,6 @@ module Steps
       /no stored rollout JSONL|no rollout found|thread\/resume failed|No conversation found|does not have a canonical rollout filename|resume.+(?:not found|missing|unavailable|expired|stale)/i
     DISK_FULL_PATTERN =
       /\bENOSPC\b|No space left on device|Disk quota exceeded|database or disk is full|insufficient (?:disk|storage|space)|not enough (?:disk|storage|space)/i
-    STDIN_RACE_PATTERN =
-      /no stdin data received|Input must be provided either through stdin|No deferred tool marker found in the resumed session/i
     DEFAULT_AGENT_RESUME = Object.new.freeze
     DISABLE_AGENT_RESUME = "__syrus_disable_agent_resume__".freeze
 
@@ -806,9 +804,9 @@ module Steps
       text = [ result.outcome, result.final_text ].compact.join("\n")
       return "agent_resume_unavailable" if text.match?(AGENT_RESUME_UNAVAILABLE_PATTERN)
       return "provider_model_unsupported" if ProviderModelUnsupported.detect?(text)
-      # The agent's own terminal error, read where Syrus received it.
-      return "run_invocation_ended" if McpInvocationContext.ended_run_rejection?(text)
-      return "stdin_race_failed" if text.match?(STDIN_RACE_PATTERN)
+      # Structured facts recorded where Syrus observed them, never prose.
+      return "run_invocation_ended" if McpInvocationContext.rejected_after_end?(run)
+      return "stdin_race_failed" if run.spawned_processes.where(outcome: "stdin_not_consumed").exists?
 
       AGENT_RESULT_PROBLEM_CODES[result.outcome.to_s]
     end
