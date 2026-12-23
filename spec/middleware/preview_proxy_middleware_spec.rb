@@ -967,4 +967,97 @@ RSpec.describe PreviewProxyMiddleware do
       expect(status).to eq(401)
     end
   end
+
+  describe "capability broker bootstrap and grants" do
+    let(:user) { Factories.user }
+    let(:repository) { Factories.repository(user: user) }
+    let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
+    let(:viewer_id) { SecureRandom.hex(8) }
+    let(:html) { "<!doctype html><html><head><title>t</title></head><body><script>boot()</script></body></html>" }
+    let(:panel) do
+      PreviewPanel.create!(chat_session: chat_session, title: "Widget", visibility: "private").tap do |created|
+        created.create_version!("index.html" => html, "app.js" => "x()")
+      end
+    end
+
+    before { allow(User).to receive(:chat_providers).and_return(%w[claude]) }
+
+    def serve(token, path: "/")
+      middleware.call(env_for(host: session_host(panel, token), path: path, query: "token=#{token}"))
+    end
+
+    it "injects the bootstrap ahead of preview code in interactive chrome-owned sessions" do
+      status, _, body = serve(PreviewPanel::AccessToken.issue(panel, mode: "interactive", viewer_id: viewer_id))
+      document = body.join
+
+      expect(status).to eq(200)
+      expect(document.index("data-syrus-preview-bootstrap")).to be < document.index("boot()")
+      expect(document).to include("<head><script data-syrus-preview-bootstrap>")
+    end
+
+    it "stays silent in static mode: no bootstrap, no scripts, no way to ask" do
+      _, headers, body = serve(PreviewPanel::AccessToken.issue(panel, mode: "static", viewer_id: viewer_id))
+
+      expect(body.join).to eq(html)
+      expect(headers["Content-Security-Policy"]).to include("script-src 'none'")
+    end
+
+    it "does not inject into pages opened without trusted chrome (no viewer in the token)" do
+      _, _, body = serve(PreviewPanel::AccessToken.issue(panel, mode: "interactive"))
+
+      expect(body.join).to eq(html)
+    end
+
+    it "does not touch non-HTML assets" do
+      _, _, body = serve(PreviewPanel::AccessToken.issue(panel, mode: "interactive", viewer_id: viewer_id), path: "/app.js")
+
+      expect(body.join).to eq("x()")
+    end
+
+    it "keeps every capability denied by default, with connections still closed below the shim" do
+      _, headers, = serve(PreviewPanel::AccessToken.issue(panel, mode: "interactive", viewer_id: viewer_id))
+
+      expect(headers["Content-Security-Policy"]).to include("connect-src 'none'", "form-action 'none'", "frame-src 'none'")
+      expect(headers["Content-Security-Policy"]).to include("sandbox allow-scripts")
+      expect(headers["Content-Security-Policy"]).not_to match(/allow-(top-navigation|popups|forms|downloads|same-origin|modals)/)
+      expect(headers["Permissions-Policy"]).to include("camera=()", "microphone=()", "geolocation=()", "clipboard-read=()", "clipboard-write=()")
+    end
+
+    it "widens the Permissions-Policy by exactly the granted device feature" do
+      token = PreviewPanel::AccessToken.issue(panel, mode: "interactive", viewer_id: viewer_id, devices: [ "camera" ])
+
+      _, headers, = serve(token)
+
+      expect(headers["Permissions-Policy"]).to include("camera=*", "microphone=()", "geolocation=()")
+    end
+
+    it "widens image, style, font and media sources by exactly the granted origin, and nothing else" do
+      token = PreviewPanel::AccessToken.issue(panel, mode: "interactive", viewer_id: viewer_id, asset_origins: [ "https://cdn.example.com" ])
+
+      _, headers, = serve(token)
+      csp = headers["Content-Security-Policy"]
+
+      expect(csp).to include("img-src 'self' data: blob: https://cdn.example.com", "style-src 'self' 'unsafe-inline' https://cdn.example.com")
+      expect(csp).to include("connect-src 'none'", "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:")
+    end
+
+    it "ignores device and asset claims on a static token" do
+      claims = { "panel_id" => panel.id, "exp" => 1.hour.from_now.to_i, "sid" => SecureRandom.hex(8), "ver" => panel.current_version.id, "mode" => "static", "vid" => viewer_id, "dev" => [ "camera" ], "ast" => [ "https://cdn.example.com" ] }
+      token = PreviewPanel::AccessToken.verifier.generate(claims, expires_in: 1.hour, purpose: PreviewPanel::AccessToken::PURPOSE)
+
+      _, headers, body = serve(token)
+
+      expect(headers["Permissions-Policy"]).to include("camera=()")
+      expect(headers["Content-Security-Policy"]).not_to include("cdn.example.com")
+      expect(body.join).to eq(html)
+    end
+
+    it "cannot be talked into a different mode or device set through the query string" do
+      token = PreviewPanel::AccessToken.issue(panel, mode: "interactive", viewer_id: viewer_id)
+
+      status, = middleware.call(env_for(host: session_host(panel, token), query: "token=#{token}&mode=static&devices=camera"))
+
+      expect(status).to eq(403)
+    end
+  end
 end

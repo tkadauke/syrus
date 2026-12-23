@@ -25,10 +25,41 @@ class PreviewPanel::AccessToken
   # preview content cannot escalate by navigating its own frame to ?mode=;
   # only the trusted toolbar control can mint a token (and so a fresh
   # disposable origin) for another mode.
-  def self.issue(panel, version: nil, session_id: SecureRandom.hex(8), mode: nil)
+  #
+  # Interactive tokens also carry the trusted chrome's viewer id (the identity
+  # session-scoped grants hang off, which survives the origin change of a
+  # reload) and the exact device features and external asset origins the user
+  # granted, so the response headers can be widened by nothing but a signed
+  # claim the chrome asked the server to mint. Static tokens carry none.
+  def self.issue(panel, version: nil, session_id: SecureRandom.hex(8), mode: nil, viewer_id: nil, devices: [], asset_origins: [])
     version ||= panel.current_version
     mode = PreviewSession::Policy.normalize_mode(mode)
-    verifier.generate({ "panel_id" => panel.id, "exp" => TTL.from_now.to_i, "sid" => session_id, "ver" => version&.id, "mode" => mode }, expires_in: TTL, purpose: PURPOSE)
+    claims = { "panel_id" => panel.id, "exp" => TTL.from_now.to_i, "sid" => session_id, "ver" => version&.id, "mode" => mode }
+    if mode == "interactive"
+      claims["vid"] = viewer_id.to_s if viewer_id.to_s.match?(VIEWER_ID_FORMAT)
+      claims["dev"] = Array(devices).map(&:to_s) & PreviewSession::Capability::DEVICE_FEATURES
+      claims["ast"] = Array(asset_origins).map(&:to_s)
+    end
+    verifier.generate(claims, expires_in: TTL, purpose: PURPOSE)
+  end
+
+  VIEWER_ID_FORMAT = /\A[0-9a-f]{16,32}\z/
+
+  # The trusted chrome's viewer id this token was minted for, if any.
+  def self.viewer_id_for(token) = claim_for(token, "vid")
+
+  # Permissions-Policy features this token was minted with grants for.
+  def self.devices_for(token) = Array(claim_for(token, "dev")).map(&:to_s) & PreviewSession::Capability::DEVICE_FEATURES
+
+  # External origins this token was minted with asset grants for.
+  def self.asset_origins_for(token) = Array(claim_for(token, "ast")).map(&:to_s)
+
+  def self.claim_for(token, name)
+    return nil if token.blank?
+
+    verifier.verify(token.to_s, purpose: PURPOSE)[name]
+  rescue ActiveSupport::MessageVerifier::InvalidSignature, TypeError
+    nil
   end
 
   # The execution mode this token is bound to (defaults to the policy default
