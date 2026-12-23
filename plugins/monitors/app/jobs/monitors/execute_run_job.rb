@@ -15,7 +15,7 @@ module Monitors
 
       Interruption.sweep!
       return unless run.reload.queued?
-      return offer_again(run) unless can_take?(run, hostname)
+      return offer_again(run) unless can_take?(run, hostname) && claim_slot(run, hostname)
 
       RunChannel.new(run, worker_hostname: hostname).call
     end
@@ -24,12 +24,20 @@ module Monitors
 
     def can_take?(run, hostname)
       worker = Syrus::Host::InstanceWorkers.fresh.find_by(hostname: hostname)
-      RunCapabilities.satisfied?(run.required_capabilities, worker&.capabilities) && slot_free?(hostname)
+      RunCapabilities.satisfied?(run.required_capabilities, worker&.capabilities)
     end
 
-    # Each running run is one Node process on this worker.
-    def slot_free?(hostname)
-      Run.where(state: "running", worker_hostname: hostname).count < RunSettings.pool_size
+    # Reserves one of this worker's runner slots before any process is spawned.
+    # Every claimed run (queued with this worker set, or running) holds a slot.
+    # The count and the claim happen under one lock, so concurrent jobs cannot
+    # all see the same free slot.
+    def claim_slot(run, hostname)
+      Syrus::Host::PluginRecords.ensure!("monitors").with_lock do
+        held = Run.where(state: %w[queued running], worker_hostname: hostname).where.not(id: run.id).count
+        next false unless held < RunSettings.pool_size
+
+        Run.where(id: run.id, state: "queued", worker_hostname: [ nil, hostname ]).update_all(worker_hostname: hostname) == 1
+      end
     end
 
     def offer_again(run)
