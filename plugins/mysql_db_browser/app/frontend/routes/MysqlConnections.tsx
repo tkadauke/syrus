@@ -670,17 +670,33 @@ function ConnectionActions({
     }
   })
 
+  const test = useMutation({ mutationFn: () => testMysqlConnection(connection.id) })
+  const deleteLabel = destroy.isPending ? t("deleting") : t("delete_button")
+  const testLabel = test.isPending ? t("testing") : t("test_button")
+
   return (
     <div>
-      <div className={align === "end" ? "grid grid-cols-2 gap-1.5" : "flex flex-wrap items-start gap-2"}>
-        <Button onClick={onBrowse} type="button" variant="primary">
-          {t("browse_button")}
+      <div className={`flex items-center gap-1.5 ${align === "end" ? "justify-end" : ""}`}>
+        <Button aria-label={t("browse_button")} onClick={onBrowse} size="icon" title={t("browse_button")} type="button" variant="primary">
+          <ActionIcon>
+            <path d="M5 12h14" />
+            <path d="m13 6 6 6-6 6" />
+          </ActionIcon>
         </Button>
-        <TestButton onTest={() => testMysqlConnection(connection.id)} />
-        <Button onClick={onEdit} type="button" variant="secondary">
-          {t("edit_button")}
+        <Button aria-label={testLabel} disabled={test.isPending} onClick={() => test.mutate()} size="icon" title={testLabel} type="button" variant="secondary">
+          <ActionIcon>
+            <path d="M9 3h6" />
+            <path d="M10 3v6.5L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5-9.5V3" />
+          </ActionIcon>
+        </Button>
+        <Button aria-label={t("edit_button")} onClick={onEdit} size="icon" title={t("edit_button")} type="button" variant="secondary">
+          <ActionIcon>
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          </ActionIcon>
         </Button>
         <Button
+          aria-label={deleteLabel}
           disabled={destroy.isPending}
           onClick={async () => {
             if (await confirm({ message: t("confirm_delete", { label: connection.label }), destructive: true })) {
@@ -688,12 +704,20 @@ function ConnectionActions({
               destroy.mutate()
             }
           }}
+          size="icon"
+          title={deleteLabel}
           type="button"
           variant="danger"
         >
-          {destroy.isPending ? t("deleting") : t("delete_button")}
+          <ActionIcon>
+            <path d="M3 6h18" />
+            <path d="M8 6V4h8v2" />
+            <path d="M19 6l-1 14H6L5 6" />
+            <path d="M10 11v5M14 11v5" />
+          </ActionIcon>
         </Button>
       </div>
+      <TestResult align={align} test={test} />
       {destroy.isError ? (
         <p className={`mt-2 text-xs text-danger-text ${align === "end" ? "text-right" : ""}`} role="alert">
           {errorMessage(destroy.error, t("delete_error_fallback"))}
@@ -832,6 +856,31 @@ function ConnectionFieldsGrid({
         <Form.HelpText>{t("field_allow_writes_hint")}</Form.HelpText>
       </Form.Field>
     </div>
+  )
+}
+
+function ActionIcon({ children }: { children: ReactNode }) {
+  return (
+    <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+      {children}
+    </svg>
+  )
+}
+
+function TestResult({ align, test }: { align: "start" | "end"; test: { isSuccess: boolean; isError: boolean; data?: MysqlConnectionTestResult; error: unknown } }) {
+  const { t } = useT("mysql_db_browser")
+  const alignment = align === "end" ? "text-right" : ""
+  return (
+    <>
+      {test.isSuccess && test.data ? (
+        test.data.success ? (
+          <p className={`mt-2 text-xs text-emerald-700 dark:text-emerald-300 ${alignment}`}>{t("test_success")}</p>
+        ) : (
+          <p className={`mt-2 text-xs text-danger-text ${alignment}`}>{t("test_failure", { error: test.data.error || "" })}</p>
+        )
+      ) : null}
+      {test.isError ? <p className={`mt-2 text-xs text-danger-text ${alignment}`}>{errorMessage(test.error, t("test_error_fallback"))}</p> : null}
+    </>
   )
 }
 
