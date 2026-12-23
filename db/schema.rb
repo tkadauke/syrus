@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_22_090000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_180000) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -3040,6 +3040,73 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_090000) do
     t.index ["preview_panel_id"], name: "index_mockups_on_preview_panel_id", unique: true
     t.index ["user_id", "updated_at"], name: "index_mockups_on_user_recent"
     t.index ["user_id"], name: "index_mockups_on_user_id"
+  end
+
+  create_table "monitors_monitor_versions", force: :cascade do |t|
+    t.integer "monitor_id", null: false
+    t.integer "number", null: false
+    t.bigint "base_version_id"
+    t.json "definition", null: false
+    t.string "approval_state", default: "not_required", null: false
+    t.boolean "loosening", default: false, null: false
+    t.json "changes_summary", null: false
+    t.bigint "created_by_user_id"
+    t.bigint "decided_by_user_id"
+    t.datetime "decided_at"
+    t.string "decision_reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["monitor_id", "approval_state"], name: "idx_monitors_versions_approval"
+    t.index ["monitor_id", "number"], name: "idx_monitors_versions_number", unique: true
+  end
+
+  create_table "monitors_monitors", force: :cascade do |t|
+    t.string "name", null: false
+    t.integer "target_id", null: false
+    t.bigint "current_version_id"
+    t.boolean "enabled", default: true, null: false
+    t.string "disabled_reason"
+    t.datetime "disabled_until"
+    t.integer "interval_minutes", default: 5, null: false
+    t.boolean "after_deploy", default: false, null: false
+    t.string "alert_policy", default: "investigate", null: false
+    t.json "notification_channels", null: false
+    t.string "product_regression_handling", default: "offer_fix", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enabled", "disabled_until"], name: "idx_monitors_monitors_disable_expiry"
+    t.index ["name"], name: "index_monitors_monitors_on_name", unique: true
+    t.index ["target_id"], name: "index_monitors_monitors_on_target_id"
+  end
+
+  create_table "monitors_shared_module_versions", force: :cascade do |t|
+    t.integer "shared_module_id", null: false
+    t.integer "number", null: false
+    t.text "source", null: false
+    t.bigint "created_by_user_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["shared_module_id", "number"], name: "idx_monitors_module_versions_number", unique: true
+  end
+
+  create_table "monitors_shared_modules", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "description"
+    t.bigint "current_version_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_monitors_shared_modules_on_name", unique: true
+  end
+
+  create_table "monitors_targets", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "base_url", null: false
+    t.json "allowed_hosts", null: false
+    t.json "credential_refs", null: false
+    t.json "revision_source"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_monitors_targets_on_name", unique: true
   end
 
   create_table "mysql_connections", force: :cascade do |t|

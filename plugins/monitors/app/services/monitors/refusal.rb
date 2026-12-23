@@ -1,0 +1,103 @@
+module Monitors
+  # A typed reason the rule service declined something. The code and its
+  # fields are the contract: callers branch on `code` and read `fields`, and
+  # the message is only a translation of them, never parsed.
+  class Refusal
+    # code => the fields the code always carries, besides `path`.
+    CODES = {
+      definition_not_object: [],
+      definition_key_unknown: %i[key],
+      definition_required: [],
+      steps_not_list: [],
+      steps_empty: [],
+      teardown_not_list: [],
+      step_not_object: [],
+      step_key_unknown: %i[key],
+      step_id_invalid: %i[id],
+      step_id_duplicate: %i[id],
+      step_type_unknown: %i[type],
+      step_enabled_not_boolean: [],
+      config_not_object: [],
+      config_key_unknown: %i[key],
+      config_field_missing: %i[field],
+      config_field_invalid: %i[field expected],
+      config_field_out_of_range: %i[field min max],
+      config_field_not_allowed: %i[field allowed],
+      config_field_exclusive: %i[fields],
+      poll_step_not_pollable: %i[type],
+      url_invalid: %i[value],
+      host_not_allowed: %i[host],
+      assertions_not_list: [],
+      assertion_not_object: [],
+      assertion_key_unknown: %i[key],
+      assertion_type_unknown: %i[type],
+      assertion_not_applicable: %i[type step_type],
+      assertion_id_invalid: %i[id],
+      assertion_id_duplicate: %i[id],
+      assertion_field_missing: %i[field],
+      assertion_field_invalid: %i[field],
+      comparison_operator_unknown: %i[operator],
+      regex_operator_not_supported: %i[operator],
+      comparison_value_invalid: %i[operator],
+      extracts_not_list: [],
+      extract_not_object: [],
+      extract_key_unknown: %i[key],
+      extract_name_invalid: %i[name],
+      extract_name_duplicate: %i[name],
+      extract_source_unknown: %i[source step_type],
+      extract_field_missing: %i[field],
+      variables_not_object: [],
+      variable_name_invalid: %i[name],
+      variable_value_invalid: %i[name],
+      variable_unresolved: %i[name],
+      credential_not_on_target: %i[name],
+      credential_unresolved: %i[name credential],
+      credential_ambiguous: %i[name credential],
+      disable_reason_required: [],
+      disable_expiry_invalid: %i[value],
+      modules_not_list: [],
+      module_not_object: [],
+      module_key_unknown: %i[key],
+      module_unknown: %i[name],
+      module_version_unknown: %i[name version],
+      module_duplicate: %i[name],
+      module_not_declared: %i[name],
+      interval_out_of_range: %i[min max],
+      alert_policy_invalid: %i[allowed],
+      product_regression_handling_invalid: %i[allowed],
+      notification_channel_invalid: [],
+      no_change: [],
+      version_not_pending: %i[state],
+      version_not_based_on_current: [],
+      version_of_other_record: [],
+      module_source_blank: [],
+      module_source_too_large: %i[max_bytes],
+      record_invalid: %i[record attribute reason]
+    }.freeze
+
+    attr_reader :code, :path, :fields
+
+    def initialize(code, path: [], **fields)
+      code = code.to_sym
+      expected = CODES.fetch(code) { raise ArgumentError, "unknown refusal code #{code.inspect}" }
+      missing = expected - fields.keys
+      raise ArgumentError, "refusal #{code} needs #{missing.join(', ')}" if missing.any?
+
+      @code = code
+      @path = Array(path).map(&:to_s).freeze
+      @fields = fields.freeze
+    end
+
+    def message(locale: I18n.locale)
+      values = fields.transform_values { |value| value.is_a?(Array) ? value.join(", ") : value }
+      values[:reason] = I18n.t("monitors.record_errors.#{values[:reason]}", locale: locale, default: values[:reason].to_s) if code == :record_invalid
+      I18n.t("monitors.refusals.#{code}", locale: locale, path: path.join("."), **values)
+    end
+
+    def to_h = { code: code, path: path, fields: fields }
+
+    def ==(other) = other.is_a?(Refusal) && other.to_h == to_h
+    alias_method :eql?, :==
+    def hash = to_h.hash
+  end
+end

@@ -15,7 +15,7 @@ RSpec.describe "fresh-install plugin defaults" do
     Syrus::PluginRegistry.clear_plugin_record_cache!
 
     plugins = Syrus::PluginRegistry.all_plugins.index_by(&:name)
-    opt_in_plugins = %w[build_cache design_docs spending_insights team_directory credential_store git_history]
+    opt_in_plugins = %w[build_cache design_docs spending_insights team_directory credential_store git_history monitors]
 
     expect(plugins.values.select(&:experimental?)).to all(satisfy { |plugin| !plugin.enabled? })
     expect(plugins.values_at(*opt_in_plugins)).to all(satisfy { |plugin| !plugin.enabled? })
