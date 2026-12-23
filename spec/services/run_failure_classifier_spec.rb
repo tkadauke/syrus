@@ -8,8 +8,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
     described_class.persist!(run.reload)
   end
 
-  def diagnostic(error_class, message)
-    run.create_run_diagnostic!(error_class: error_class, error_message: message)
+  def diagnostic(error_class, message, problem_code: nil)
+    run.create_run_diagnostic!(error_class: error_class, error_message: message, problem_code: problem_code)
   end
 
   def process(outcome, kind: "agent", command: "agent")
@@ -1555,7 +1555,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
     run.update!(state: "failed")
     diagnostic(
       "Steps::Base::StepFailed",
-      "merge_train_reconcile: built integration branch syrus/merge-train-epic-1-2 at abc123 is unavailable; rebuild required"
+      "merge_train_reconcile: built integration branch syrus/merge-train-epic-1-2 at abc123 is unavailable; rebuild required",
+      problem_code: "merge_train_rebuild_required"
     )
 
     expect(classification.classification).to eq("merge_train_rebuild_required")
@@ -1566,7 +1567,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
     run.update!(state: "failed")
     diagnostic(
       "Steps::Base::StepFailed",
-      "merge_train_agent_rebase: checkout is on syrus/issue-1, not integration branch syrus/job-bundle-4705; rebuild required"
+      "merge_train_agent_rebase: checkout is on syrus/issue-1, not integration branch syrus/job-bundle-4705; rebuild required",
+      problem_code: "merge_train_rebuild_required"
     )
 
     expect(classification.classification).to eq("merge_train_rebuild_required")
@@ -1589,7 +1591,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
 
   it "classifies unresolved merge-train rebase conflicts separately from generic git corruption" do
     run.update!(state: "failed")
-    diagnostic("Steps::Base::StepFailed", "merge_train: rebase for syrus/issue-3 was not completed")
+    diagnostic("Steps::Base::StepFailed", "merge_train: rebase for syrus/issue-3 was not completed", problem_code: "merge_train_rebase_conflict")
 
     expect(classification.classification).to eq("merge_train_rebase_conflict")
     expect(classification.retryable).to eq(false)
@@ -1601,7 +1603,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
     run.update!(state: "failed")
     diagnostic(
       "Steps::Base::StepFailed",
-      "speculative_merge_train: could not integrate JOB-9505 cleanly: git rebase __syrus_speculative_merge_train_65905 exited 1"
+      "speculative_merge_train: could not integrate JOB-9505 cleanly: git rebase __syrus_speculative_merge_train_65905 exited 1",
+      problem_code: "merge_train_rebase_conflict"
     )
 
     expect(classification.classification).to eq("merge_train_rebase_conflict")
@@ -1612,7 +1615,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
     run.update!(state: "failed")
     diagnostic(
       "Steps::Base::StepFailed",
-      "merge_train_agent_rebase: rebase is still in progress; run git rebase --continue until it completes"
+      "merge_train_agent_rebase: rebase is still in progress; run git rebase --continue until it completes",
+      problem_code: "merge_train_rebase_conflict"
     )
 
     expect(classification.classification).to eq("merge_train_rebase_conflict")
