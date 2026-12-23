@@ -55,7 +55,10 @@ RSpec.describe Steps::PrepareTargetExecution do
       runner
     end
     allow(runner).to receive(:run).and_return(
-      instance_double(ProcessRunner::Result, success?: false, timed_out: false, exit_status: 127)
+      instance_double(
+        ProcessRunner::Result, success?: false, timed_out: false, timed_out?: false, silent_timed_out?: false,
+        stopped: false, operator_killed: false, exit_status: 127
+      )
     )
 
     expect {
