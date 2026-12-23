@@ -80,7 +80,13 @@ export function RepositoryHtmlPreview({ openPath, filePath, gitRef }: { openPath
           <Button onClick={() => setChosenMode("static")} size="sm" type="button" variant="secondary">
             {t("html_preview_ask_static")}
           </Button>
-          <Button disabled={!interactiveAvailable} onClick={() => setChosenMode("interactive")} size="sm" title={interactiveAvailable ? undefined : t("preview_mode_unsupported")} type="button">
+          <Button
+            disabled={!interactiveAvailable}
+            onClick={() => setChosenMode("interactive")}
+            size="sm"
+            title={interactiveAvailable ? undefined : t("preview_mode_unsupported")}
+            type="button"
+          >
             {t("html_preview_ask_interactive")}
           </Button>
         </div>
@@ -132,12 +138,20 @@ export function RepositoryHtmlPreview({ openPath, filePath, gitRef }: { openPath
         </span>
       </div>
       {data.truncated || data.skipped.length > 0 ? (
-        <p className="border-b border-border bg-surface-raised px-3 py-1 text-xs text-text-secondary" data-testid="repository-html-preview-skipped" role="status">
+        <p
+          className="border-b border-border bg-surface-raised px-3 py-1 text-xs text-text-secondary"
+          data-testid="repository-html-preview-skipped"
+          role="status"
+        >
           {t("html_preview_skipped", { count: data.skipped.length })}
         </p>
       ) : null}
-      {broker.broker && broker.state.prompt ? <PreviewCapabilityPrompt broker={broker.broker} prompt={broker.state.prompt} queued={broker.state.queued} /> : null}
-      {broker.broker ? broker.state.notices.map((notice) => <PreviewBlockedResourceNotice broker={broker.broker!} key={notice.origin} notice={notice} />) : null}
+      {broker.broker && broker.state.prompt ? (
+        <PreviewCapabilityPrompt broker={broker.broker} prompt={broker.state.prompt} queued={broker.state.queued} />
+      ) : null}
+      {broker.broker
+        ? broker.state.notices.map((notice) => <PreviewBlockedResourceNotice broker={broker.broker!} key={notice.origin} notice={notice} />)
+        : null}
       {frameUrl ? (
         // Never add allow-same-origin: with allow-scripts it would let framed
         // content reach this application's origin.
