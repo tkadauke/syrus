@@ -2286,6 +2286,9 @@ RSpec.describe RunJob, :ci_only do
     end
 
     it "fails the Run with worker_died on re-entrancy (already running)" do
+      # No replacement is queued (the retry budget is spent), so RunJob itself
+      # fails the Step and must carry the reason.
+      allow_any_instance_of(Runs::LifecyclePropagation).to receive(:scheduled_in_place_step_retry?).and_return(true)
       job
       run = job.workflows.last.first_step.runs.first
       run.update!(state: "running", started_at: 1.hour.ago)
@@ -2293,6 +2296,8 @@ RSpec.describe RunJob, :ci_only do
       run.reload
       expect(run.state).to eq("failed")
       expect(run.agent_outcome).to eq("worker_died")
+      expect(run.step.reload.failure_problem).to have_attributes(code: "worker_died", provenance: "structured")
+      expect(run.step.failure_problem.evidence).to include(run_id: run.id)
     end
 
     it "cancelling a Run cascades to its Step + Workflow (operator Stop)" do
