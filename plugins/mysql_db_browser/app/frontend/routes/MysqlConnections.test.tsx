@@ -543,7 +543,7 @@ describe("MysqlConnections", () => {
     expect(within(tablePanel).getByRole("button", { name: "Move Database down" })).toBeInTheDocument()
   })
 
-  it("groups connection metadata and keeps desktop actions in a compact grid", async () => {
+  it("groups connection metadata and shows icon-only actions with tooltips", async () => {
     setupFetchMock()
     renderConnections()
 
@@ -553,8 +553,14 @@ describe("MysqlConnections", () => {
     expect(within(row).getByText("staging")).toBeInTheDocument()
 
     const actions = within(row).getByRole("button", { name: "Connect" }).parentElement
-    expect(actions).toHaveClass("grid", "grid-cols-2")
-    expect(within(actions as HTMLElement).getAllByRole("button")).toHaveLength(4)
+    expect(actions).toHaveClass("flex")
+    const buttons = within(actions as HTMLElement).getAllByRole("button")
+    expect(buttons).toHaveLength(4)
+    // Icon-only buttons: no visible text, tooltip via title.
+    for (const [index, name] of ["Connect", "Test", "Edit", "Delete"].entries()) {
+      expect(buttons[index]).toHaveAttribute("title", name)
+      expect(buttons[index]).toHaveTextContent("")
+    }
   })
 
   it("filters connections through structured FilterBar fields", async () => {
