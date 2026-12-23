@@ -455,6 +455,47 @@ module Steps
       log("[#{step.kind}] command-completed event failed: #{e.class}: #{e.message}", kind: "system")
     end
 
+    # Tools a metadata-only agent turn (summarize, summarize_amend) never needs:
+    # it describes a change through MCP tools and must not make one. Providers
+    # that cannot restrict tools ignore the list; the workspace guard below
+    # still holds them to it.
+    METADATA_ONLY_DISALLOWED_TOOLS = %w[Bash Edit MultiEdit NotebookEdit Write].freeze
+
+    METADATA_ONLY_RETRY_WARNING = <<~TEXT.strip
+      IMPORTANT: your previous attempt at this step changed files or git history
+      in the workspace. That is not allowed here, and the workspace has been
+      restored. This step only describes the change: do not edit, create, delete,
+      stage or commit anything, and do not run commands that write to the
+      workspace. Call the required MCP tool and stop.
+    TEXT
+
+    # Runs a metadata-only agent turn and holds it to leaving the workspace as
+    # it found it. The block runs the agent and is given text to append to its
+    # prompt (empty on the first attempt). When the turn changed the workspace,
+    # it is restored to the state captured before the turn and the turn runs
+    # once more with METADATA_ONLY_RETRY_WARNING; a second change fails the
+    # step. A workspace that was already dirty before the turn cannot be
+    # restored without losing what was there, so a change then fails at once.
+    def with_metadata_only_workspace_guard(context:)
+      before = capture_workspace_git_state
+      warning = ""
+      2.times do |attempt|
+        yield warning
+        changed = workspace_git_state_change(before)
+        return unless changed
+
+        log("#{context}: metadata-only agent turn changed workspace git state (#{changed}); refusing to continue")
+        if attempt.zero? && restorable_workspace_git_state?(before)
+          restore_workspace_git_state!(before, context: context)
+          warning = METADATA_ONLY_RETRY_WARNING
+          next
+        end
+
+        raise StepFailed,
+              "#{context} changed workspace contents or git history; metadata-only steps must only call MCP tools"
+      end
+    end
+
     def capture_workspace_git_state
       git = GitRunner.new
       {
@@ -464,13 +505,29 @@ module Steps
       }
     end
 
-    def assert_workspace_git_state_unchanged!(before, context:)
+    # nil when the workspace is as `before` found it; otherwise what changed,
+    # for the log.
+    def workspace_git_state_change(before)
       after = capture_workspace_git_state
-      return if after["head"] == before["head"] && after["tree"] == before["tree"] && after["status"].strip.empty?
+      return "HEAD #{before["head"]} -> #{after["head"]}" if after["head"] != before["head"]
+      return "tree changed" if after["tree"] != before["tree"]
+      return nil if after["status"].strip == before["status"].strip
 
-      log("#{context}: metadata-only agent turn changed workspace git state; refusing to continue")
-      raise StepFailed,
-            "#{context} changed workspace contents or git history; metadata-only steps must only call MCP tools"
+      "status: #{after["status"].lines.map(&:strip).reject(&:empty?).first(10).join(", ")}"
+    end
+
+    def restorable_workspace_git_state?(before)
+      before["status"].strip.empty? && before["head"].present?
+    end
+
+    # Back to the commit the turn started from, without what it added. Ignored
+    # files (build products, dependencies) are left alone: they are invisible
+    # to the guard, and `clean` without -x keeps them.
+    def restore_workspace_git_state!(before, context:)
+      log("#{context}: restoring the workspace to #{before["head"]} before retrying", kind: "system")
+      git = GitRunner.new
+      git.run("reset", "--hard", before["head"], chdir: workspace.path.to_s)
+      git.run("clean", "-fd", chdir: workspace.path.to_s)
     end
 
     # Shared transcript-append + heartbeat-bump for this Run, used

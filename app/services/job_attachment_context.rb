@@ -4,6 +4,11 @@ class JobAttachmentContext
   end
 
   ATTACHMENTS_DIR = Pathname("tmp/attachments").freeze
+  # Attachments are context for the agent, never part of the change: git must
+  # not see them, or the end-of-step commit sweeps them into the PR. Listed in
+  # .git/info/exclude (which only hides untracked files) rather than moved,
+  # because prompts name files under ATTACHMENTS_DIR.
+  EXCLUDE_ENTRY = "/#{ATTACHMENTS_DIR}/".freeze
   PREVIEW_PANEL_MOCKUP_REF_PREFIX = "preview_panel_version:"
 
   PREVIEW_PANEL_MOCKUP_NOTE = <<~TEXT.strip
@@ -47,10 +52,13 @@ class JobAttachmentContext
   def materialize_file(attachment)
     dir = workspace_path.join(ATTACHMENTS_DIR)
     FileUtils.mkdir_p(dir)
+    exclude_from_git!
 
-    filename = unique_filename(dir, attachment.file.filename.sanitized)
+    content = attachment.file.download
+    filename = existing_copy(dir, attachment.file.filename.sanitized, content) ||
+      unique_filename(dir, attachment.file.filename.sanitized)
     path = dir.join(filename)
-    File.binwrite(path, attachment.file.download)
+    File.binwrite(path, content) unless File.exist?(path)
 
     Entry.new(
       name: attachment.file.filename.to_s,
@@ -86,6 +94,26 @@ class JobAttachmentContext
 
   def preview_panel_mockup?(attachment)
     attachment.source_url.to_s.start_with?(PREVIEW_PANEL_MOCKUP_REF_PREFIX)
+  end
+
+  def exclude_from_git!
+    return unless workspace_path.join(".git").directory?
+
+    FileUtils.mkdir_p(workspace_path.join(".git", "info"))
+    GitInfoExclude.ensure_entry!(workspace_path, EXCLUDE_ENTRY)
+  end
+
+  # Every agent turn materializes the Job's attachments again. A file already
+  # there with the same bytes is this attachment from an earlier turn: reuse
+  # it, so a later turn does not leave a "-2" copy behind in the workspace.
+  def existing_copy(dir, filename, content)
+    basename = File.basename(filename, ".*")
+    extension = File.extname(filename)
+    candidates = [ filename ] + Dir.children(dir).select { |name| name.match?(/\A#{Regexp.escape(basename)}-\d+#{Regexp.escape(extension)}\z/) }.sort
+    candidates.find do |name|
+      path = dir.join(name)
+      path.file? && path.size == content.bytesize && path.binread == content
+    end
   end
 
   def unique_filename(dir, filename)

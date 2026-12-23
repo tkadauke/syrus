@@ -998,6 +998,10 @@ Agentic. Asks the agent to call the available `submit_summary` MCP tool name wit
 
 Agentic. Same as `summarize` but used after `respond` or `analyze_and_fix` to produce the follow-up commit message for this revision. It does not refresh the canonical Job title, PR body, or test plan.
 
+Both are metadata-only: they describe the change and must not make one. The agent runs without file-editing or shell tools where its provider supports restricting them. If a turn still changes the workspace (files, the index, or commits), Syrus restores the workspace to the commit the turn started from, discarding untracked files except ignored ones. It then runs the turn once more with an explicit warning, and fails the step only if the retry changes the workspace again.
+
+Job attachments are downloaded into `tmp/attachments/` before every agent turn. That folder is listed in the workspace's `.git/info/exclude`, so attachments are never committed, and a later turn reuses an identical file already there rather than writing a numbered copy.
+
 ### refresh_job_metadata
 
 Agentic. Runs after successful `pr_comment` and `chat_feedback` workflows. Asks the agent to call `submit_job_metadata` with either `changed=false` for narrow fixes or canonical Job/PR metadata when feedback changed the Job's effective intent. The subsequent `push` step applies changed metadata to direct Job titles, managed PR title/body, Job detail summary/test plan, and search indexing.

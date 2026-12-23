@@ -27,28 +27,29 @@ module Steps
 
       restore_run_checkpoint_if_needed!(upstream_agentic_run, context: "summarize_amend")
       run.update!(prompt: Prompts::SummarizeAmend.new.to_s) if run.prompt.blank?
-      git_state_before_agent = capture_workspace_git_state
 
-      log("invoking agent for summarize_amend step (#{workflow.slug}, --resume)")
-      begin
-        run_agent(
-          prompt: run.prompt,
-          max_turns: SUMMARIZE_TURN_BUDGET,
-          required_mcp_tools: %w[submit_summary]
-        )
-      rescue StepFailed
-        raise unless codex_resume_unavailable_failure?
+      with_metadata_only_workspace_guard(context: "summarize_amend") do |warning|
+        log("invoking agent for summarize_amend step (#{workflow.slug}, --resume)")
+        begin
+          run_agent(
+            prompt: [ run.prompt, warning.presence ].compact.join("\n\n"),
+            max_turns: SUMMARIZE_TURN_BUDGET,
+            required_mcp_tools: %w[submit_summary],
+            disallowed_tools: METADATA_ONLY_DISALLOWED_TOOLS
+          )
+        rescue StepFailed
+          raise unless codex_resume_unavailable_failure?
 
-        log("summarize_amend Codex resume state was unavailable; retrying without --resume")
-        run_agent(
-          prompt: fallback_prompt,
-          max_turns: SUMMARIZE_TURN_BUDGET,
-          resume_session_id: nil,
-          required_mcp_tools: %w[submit_summary]
-        )
+          log("summarize_amend Codex resume state was unavailable; retrying without --resume")
+          run_agent(
+            prompt: [ fallback_prompt, warning.presence ].compact.join("\n\n"),
+            max_turns: SUMMARIZE_TURN_BUDGET,
+            resume_session_id: nil,
+            required_mcp_tools: %w[submit_summary],
+            disallowed_tools: METADATA_ONLY_DISALLOWED_TOOLS
+          )
+        end
       end
-
-      assert_workspace_git_state_unchanged!(git_state_before_agent, context: "summarize_amend")
       assert_workspace_matches_upstream_head!
       promote_artifacts!
       rewrite_amend_commit_message!

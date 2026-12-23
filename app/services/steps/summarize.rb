@@ -65,17 +65,17 @@ module Steps
       restore_run_checkpoint_if_needed!(successful_implement_run, context: "summarize")
       assert_workspace_contains_successful_implement_head!
       run.update!(prompt: fallback_prompt)
-      git_state_before_agent = capture_workspace_git_state
 
-      log("invoking agent for summarize step (#{workflow.slug}, fresh metadata-only context)")
-      run_agent(
-        prompt: run.prompt,
-        max_turns: SUMMARIZE_TURN_BUDGET,
-        resume_session_id: nil,
-        required_mcp_tools: %w[submit_summary]
-      )
-
-      assert_workspace_git_state_unchanged!(git_state_before_agent, context: "summarize")
+      with_metadata_only_workspace_guard(context: "summarize") do |warning|
+        log("invoking agent for summarize step (#{workflow.slug}, fresh metadata-only context)")
+        run_agent(
+          prompt: [ run.prompt, warning.presence ].compact.join("\n\n"),
+          max_turns: SUMMARIZE_TURN_BUDGET,
+          resume_session_id: nil,
+          required_mcp_tools: %w[submit_summary],
+          disallowed_tools: METADATA_ONLY_DISALLOWED_TOOLS
+        )
+      end
       assert_workspace_contains_successful_implement_head!
       promote_artifacts!
       rewrite_implement_commit_message!
