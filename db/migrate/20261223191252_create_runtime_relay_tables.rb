@@ -37,7 +37,8 @@ class CreateRuntimeRelayTables < ActiveRecord::Migration[8.1]
     add_index :runtime_relay_calls, :deadline_at, if_not_exists: true
 
     create_table :runtime_relay_chunks, if_not_exists: true do |t|
-      t.string :session_ref, null: false
+      # "<worker_key>/<session_ref>": up to 128 + 1 + 255 bytes.
+      t.string :session_ref, limit: 512, null: false
       t.string :stream, limit: 32, null: false, default: "log"
       t.bigint :seq, null: false
       t.string :encoding, limit: 8, null: false, default: "text"
