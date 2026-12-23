@@ -75,6 +75,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/chats/:id/coding_file_preview` | `api/v1/app/chats#coding_file_preview` |
 | core | GET | `/api/v1/app/chats/:id/coding_files` | `api/v1/app/chats#coding_files` |
 | core | POST | `/api/v1/app/chats/:id/coding_handoff` | `api/v1/app/chats#create_coding_handoff` |
+| core | POST | `/api/v1/app/chats/:id/coding_html_preview` | `api/v1/app/chats#coding_html_preview` |
 | core | POST | `/api/v1/app/chats/:id/coding_relay_refresh` | `api/v1/app/chats#coding_relay_refresh` |
 | core | POST | `/api/v1/app/chats/:id/daemon_connection` | `api/v1/app/chats#daemon_connection` |
 | core | GET | `/api/v1/app/chats/:id/goal` | `api/v1/app/chats#show_goal` |
@@ -382,6 +383,13 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | POST | `/api/v1/app/platform_identities/linking_token` | `api/v1/app/platform_identities#linking_token` |
 | core | GET | `/api/v1/app/plugin_frontends/:plugin_name/:kind` | `api/v1/app/plugin_frontends#show` |
 | core | GET | `/api/v1/app/plugin_frontends/:plugin_name/locales/:locale/:namespace` | `api/v1/app/plugin_frontends#locale` |
+| core | POST | `/api/v1/app/preview_capabilities/check` | `api/v1/app/preview_capabilities#check` |
+| core | POST | `/api/v1/app/preview_capabilities/fetch` | `api/v1/app/preview_capabilities#fetch` |
+| core | GET | `/api/v1/app/preview_capabilities/grants` | `api/v1/app/preview_capabilities#index` |
+| core | POST | `/api/v1/app/preview_capabilities/grants` | `api/v1/app/preview_capabilities#create` |
+| core | DELETE | `/api/v1/app/preview_capabilities/grants/:id` | `api/v1/app/preview_capabilities#destroy` |
+| core | DELETE | `/api/v1/app/preview_capabilities/sessions/:viewer_id` | `api/v1/app/preview_capabilities#end_session` |
+| core | POST | `/api/v1/app/preview_capabilities/use` | `api/v1/app/preview_capabilities#use` |
 | core | GET | `/api/v1/app/preview_panels/:id` | `api/v1/app/preview_panels#show` |
 | core | PATCH | `/api/v1/app/preview_panels/:id` | `api/v1/app/preview_panels#update` |
 | core | GET | `/api/v1/app/preview_panels/:id/export` | `api/v1/app/preview_panels#export` |
@@ -432,6 +440,8 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/repositories/:repository_id/preview` | `api/v1/app/repository_preview#show` |
 | core | POST | `/api/v1/app/repositories/:repository_id/preview` | `api/v1/app/repository_preview#create` |
 | core | GET | `/api/v1/app/repositories/:repository_id/preview/logs` | `api/v1/app/repository_preview#logs` |
+| core | GET | `/api/v1/app/repositories/:repository_id/preview_preference` | `api/v1/app/repository_preview_preferences#show` |
+| core | PATCH | `/api/v1/app/repositories/:repository_id/preview_preference` | `api/v1/app/repository_preview_preferences#update` |
 | core | GET | `/api/v1/app/repositories/:repository_id/provider_routing_rules` | `api/v1/app/provider_routing_rules#index` |
 | core | POST | `/api/v1/app/repositories/:repository_id/provider_routing_rules` | `api/v1/app/provider_routing_rules#create` |
 | core | DELETE | `/api/v1/app/repositories/:repository_id/provider_routing_rules/:id` | `api/v1/app/provider_routing_rules#destroy` |

@@ -69,11 +69,173 @@ attached files by their stored `relative_path` blob metadata (ActiveStorage
 sanitizes `/` out of plain filenames, so lookup can't use `blob.filename`),
 defaulting a blank or root path to the version's stored `entry_file`, and
 streams the matching blob with an inferred content type. Versions that do not
-have an explicit entry still use `index.html`. It reuses the same `PREVIEW_CSP` header
-the process-proxy branch sets. Origin isolation (a distinct subdomain per
+have an explicit entry still use `index.html`. It builds a `PreviewSession`
+(see "Preview sessions and execution policy" below) and serves every header
+from its policy; only the process-proxy branch still uses the permissive
+`PREVIEW_CSP`, because a running app has to reach its own backend. Origin isolation (a distinct subdomain per
 panel, not same-origin-with-sandbox) is required because a sandboxed
 iframe's restrictions only protect framed content, not a browser tab
 navigated directly to a copied preview URL.
+
+## Repository HTML previews
+
+Checked-in HTML opened from the Files workspace reuses the same engine rather
+than a second serving path. `ChatHtmlPreview.publish!` stores the relay's jailed
+bundle (see [coding workspace relay](coding_workspace_relay.md#html-previews))
+as a `PreviewPanelVersion` on a `PreviewPanel` with `source_kind:
+"repository_file"` (one panel per chat + file path, `source_revision` on each
+version, newest three kept). That makes the existing origin isolation, token
+binding, execution policies, grant authority and broker apply unchanged, and
+"replace the session when the ref moves" is just a new version and a new token.
+
+Differences from mockup panels: they are excluded from the chat's mockup tab
+list (`PreviewPanel.mockups`), can never be made public (model validation plus
+controller guard), are not reachable through the chat's mockup endpoints, and
+`explicit_mode_required?` makes the token endpoints refuse a request without
+`mode` instead of defaulting to interactive. The mode itself comes from
+`RepositoryPreviewPreference` (per user and repository, written only through
+`/api/v1/app/repositories/:id/preview_preference` for the signed-in user).
+
+## HTML links in chat
+
+`MessageCards.resolveChatHtmlLink` classifies a clicked chat link (message
+markdown, autolinks and tool-card markdown share one handler) before the source
+preview. `chatHtmlLinks.ts` accepts only (a) a link
+`resolveWorkspaceFileLink` already ties to this chat's attached repository whose
+path is plainly relative and ends in `.html`/`.htm` (query/fragment stripped,
+`..`, `.`, empty segments, backslashes and NULs rejected, external and
+protocol-relative origins never match), or (b) a same-origin
+`/api/v1/app/[chats/<this chat>/]preview_panels/<id>/files/*.html` link for a
+panel in the chat payload. `ChatHtmlLinkModal` is the trusted shell (`Modal`
+focus trap, Escape, full screen below `sm`) around `RepositoryHtmlPreview`
+(repository links, jailed relay snapshot, user's mode default) or
+`HtmlPreviewFrame` directly (panel links; server `execution_mode`, default
+interactive). Authorization is entirely server-side: the existing
+`coding_html_preview`/panel endpoints return 403/404 for revoked access, missing
+files or missing versions and the popup renders those as messages.
+
+Both popups mount with `endSessionOnUnmount`: closing unmounts the frame, the
+`PreviewBroker` is destroyed (pending requests cancelled, late answers dropped)
+and `DELETE /api/v1/app/preview_capabilities/sessions/:viewer_id` revokes this
+user's live `session` and unused `once` grants for that viewer. Each popup mount
+generates a new viewer id, so session authority cannot be inherited by a reopened
+link; `always` grants are bound to user + repository and are untouched.
+
+## Preview sessions and execution policy
+
+`PreviewSession` (`app/services/preview_session.rb`) is the shared,
+origin-isolated HTML preview engine. A session is a frozen value binding an
+entry file, a jailed `ContentSource`, the source revision (for panels, the
+`PreviewPanelVersion` id), an access scope (`public` or `token`, from panel
+visibility), an owner (the chat session), an execution mode, an expiry and the
+disposable origin it is served from. `PreviewSession::ForPanel.build` creates
+one per request; later work can add sources such as repository snapshots
+without touching the middleware.
+
+- Content sources: `ContentSource::AttachmentBundle` (one version's attached
+  files, matched exactly by stored `relative_path`) and `ContentSource::Directory`
+  (real-path jailed; symlinks that resolve outside the root raise `Forbidden`).
+- `PreviewSession::PathJail` rejects `..`, percent-encoded traversal, NUL and
+  backslashes with `Forbidden`, which the middleware turns into a 403. A missing
+  file is a 404.
+- `PreviewSession::Policy` (`Static`, `Interactive`) is the single source of the
+  CSP, `sandbox` token list, `Permissions-Policy`, `Referrer-Policy: no-referrer`,
+  `X-Content-Type-Options: nosniff` and `Cache-Control`. Static is
+  `script-src 'none'` with an empty `sandbox`; interactive adds
+  `allow-scripts` only. Both set `connect-src`, `frame-src`, `form-action`,
+  `worker-src` to `'none'` and a CSP `sandbox`, so a directly navigated preview
+  URL is as confined as the framed one. Never add `allow-same-origin`.
+- The mode comes from the `?mode=static|interactive` query param; unknown values
+  fall back to `interactive`, the mockup default. The payload exposes
+  `execution_mode` and `execution_modes` (mode to iframe `sandbox` string) so
+  the frame uses the server's policy, and `PreviewModeControl` in
+  `WorkspacePanels.tsx` renders the toggle outside the iframe.
+- Credentials: the only cookie a panel origin receives is the host-only
+  `_syrus_preview_panel_access` token cookie (HttpOnly, no `Domain`); the panel
+  branch never proxies to or forwards request headers to the Syrus app.
+- No schema change: version history, visibility, exports and access tokens are
+  untouched.
+
+## Capability broker (interactive previews)
+
+Interactive previews start with every capability denied and may *ask* trusted
+Syrus chrome for narrow authority. The page never holds authority: the CSP,
+`sandbox` and `Permissions-Policy` stay the deny-by-default enforcement, and
+the server performs what is allowed.
+
+```
+page (opaque origin) --postMessage--> PreviewBroker (chrome) --API+token--> server
+        ^                                   |  prompt UI (outside iframe)    |
+        +------------ reply -----------------+<------ brokered response ------+
+```
+
+- **Capabilities** (`PreviewSession::Capability`, one class per kind, no
+  switches): `network` and `form_submit` (scoped to HTTP method + destination
+  origin), `navigate` (origin), `download`, `clipboard_read`,
+  `clipboard_write`, `camera`, `microphone`, `geolocation`, and `external_asset`
+  (an origin whose images/styles/fonts/media may load; chrome-initiated only).
+  A grant's scope key is exactly that method+origin (or `*`), so a grant never
+  stretches to another method, origin or capability.
+- **Bootstrap** (`PreviewSession::Bootstrap`, `bootstrap.js`) is injected as the
+  first script of interactive HTML, and only when the signed token carries a
+  viewer id (i.e. trusted chrome is embedding the frame). Static sessions and
+  pages opened without chrome are served byte-for-byte. It shims `fetch`, XHR,
+  `sendBeacon`, `window.open`, external link clicks, form submits,
+  `a[download]` of blob/data URLs, the clipboard and device APIs into
+  `postMessage` requests, and relays `securitypolicyviolation` for blocked
+  external assets. It is a convenience layer, not enforcement: a page that
+  removes it only loses the ability to ask.
+- **Chrome** (`previewBroker.ts`, `usePreviewBroker.ts`,
+  `PreviewCapabilityPrompt.tsx`): accepts a message only if
+  `event.source === iframe.contentWindow` **and** `event.origin === "null"`
+  (a sandboxed frame without `allow-same-origin` always posts from the opaque
+  origin), validates the envelope and params, drops replayed request ids, caps
+  outstanding requests, and renders the prompt outside the iframe. Denials are
+  remembered for the frame's life. Every request is bound to the broker
+  instance of one token; tearing down the frame (unmount, mode switch, reload)
+  destroys the broker so queued prompts disappear and late answers are never
+  posted to a new document.
+- **Server** (`Api::V1::App::PreviewCapabilitiesController`): `check`,
+  `grants`, `use`, `fetch`. Each derives authority from the signed token plus
+  the signed-in user (`PreviewSession::GrantAuthority.for_token`: valid, not
+  expired, interactive, panel visible to the user, viewer id present), never
+  from page input. `PreviewCapabilityGrant` stores `once` (viewer-bound,
+  consumed atomically, 2 minute window), `session` (viewer-bound, expires with
+  the token) and `always` (user + repository, or chat when none) grants; a
+  denial is not stored.
+- **Brokered requests** (`PreviewSession::Broker::Fetch`) are built from
+  scratch: no Syrus cookie, Authorization or browser credential exists in the
+  request, and `Cookie`/`Authorization`/`Origin`/`Referer`/CSRF/forwarding
+  headers the page sets are dropped. `NetworkGuard` rejects non-HTTP schemes,
+  URL credentials, the Syrus app host and every preview origin, localhost, and
+  loopback/private/link-local/metadata addresses (via `SsrfGuard`). The
+  connection is pinned to the addresses vetted at connect time (no second DNS
+  lookup), each redirect hop is re-vetted and a redirect to a different origin
+  needs its own grant, responses are capped at 5 MB and reduced to
+  `content-type`, `content-language`, `content-length`, `etag`,
+  `last-modified`, `cache-control`, `expires`.
+- **Devices and assets** change what the frame itself may do, which only a new
+  document can express. `PreviewSession::TokenMinter` includes a device feature
+  or asset origin in the signed token (`dev`, `ast` claims) only when a standing
+  grant exists; `Policy` turns them into `Permissions-Policy: camera=*` plus the
+  iframe `allow` attribute (`*`, because the sandboxed document is
+  opaque-origin) and extra CSP image/style/font/media sources. The chrome
+  recreates the iframe with a new token (new disposable origin). Policy sanitizes
+  origins before they reach the CSP. Device and asset grants are never one-shot.
+- **Permanently unavailable:** top-level Syrus navigation (no
+  `allow-top-navigation`), reading local files or the checkout (content is
+  jailed to the bundle), unrestricted popups (no `allow-popups`), and service
+  workers (`worker-src 'none'`).
+
+Known limits: WebSocket/EventSource/WebRTC stay blocked by `connect-src`;
+the shims cannot intercept a page navigating its *own* frame to an external URL
+(`location.href = …`), which lands on a sandboxed page with no Syrus
+credentials; multipart/file form uploads are not brokered; external assets
+load directly in the browser after a grant, so their DNS cannot be pinned.
+Syrus's approval system (`Permissions::*`) is not used for grants: its
+invariants are about durable, audited agent authority, whereas these are
+interactive, frame-scoped user decisions; only its presentation vocabulary
+(allow once / for a session / always / deny) is shared.
 
 ## Sharing: private vs public visibility
 
@@ -139,8 +301,9 @@ one tab strip entry per open panel and, for the active panel, a small toolbar
 strip above the viewer, left to right: a version selector dropdown (hidden
 when the panel only has one version), a share control (`PreviewShareControl`)
 toggling private/public visibility, an export-as-zip button, and an "open in
-new tab" button. HTML and HTM entries keep the existing sandboxed iframe
-(`allow-scripts`, deliberately no `allow-same-origin`) pointed at the panel's
+new tab" button. HTML and HTM entries use a sandboxed iframe whose `sandbox` value comes from
+the session policy (`allow-scripts` interactive, empty static; deliberately no
+`allow-same-origin`) pointed at the panel's
 per-instance subdomain. App-native viewers use same-origin authenticated file
 URLs under `GET /api/v1/app/chats/:id/preview_panels/:panel_id/files/*path`
 so Markdown text, PDFs, SVGs, and images do not need cross-origin fetches or
@@ -311,3 +474,5 @@ Core's built-in kinds (html, markdown, pdf, image) are checked first, so a
 plugin extends the set rather than reinterpreting a file core already knows how
 to show. A provider that raises is skipped and the entry falls back to source
 text, so a misbehaving plugin cannot take the panel down.
+
+`SharedChatsController#show` includes the chat's mockup panels with `app_token_path` carrying `?share_token=`; `preview_panel_token` and `preview_panel_file` authorize through `preview_panel_access_chat_session`, so `SharedChatRoute` can open panel links without the chat-independent history endpoint.

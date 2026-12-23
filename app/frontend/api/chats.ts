@@ -982,6 +982,7 @@ export type ChatPreviewPanelVersion = {
   entry_viewer_kind: ChatPreviewPanelViewerKind
 }
 
+export type PreviewExecutionMode = "static" | "interactive"
 export type ChatPreviewPanelVisibility = "private" | "public"
 export type ChatPreviewPanelViewerKind = "html" | "markdown" | "pdf" | "image" | "unsupported"
 
@@ -999,6 +1000,11 @@ export type PreviewPanelPayload = {
   entry_path: string
   entry_content_type: string
   entry_viewer_kind: ChatPreviewPanelViewerKind
+  // Server-owned execution policy: the default mode and, per mode, the iframe
+  // `sandbox` attribute the frame must use. Optional so older cached payloads
+  // fall back to the strictest interactive sandbox.
+  execution_mode?: PreviewExecutionMode
+  execution_modes?: Record<PreviewExecutionMode, string>
   versions: ChatPreviewPanelVersion[]
 }
 
@@ -1015,7 +1021,12 @@ export type ChatPreviewPanelFileContent = {
 
 export type ChatPreviewPanelAccessToken = {
   token: string
+  // The disposable origin this token is valid on.
+  url: string
   expires_in: number
+  // Value for the iframe `allow` attribute: the device features granted when
+  // this token was minted (empty unless the user granted one).
+  allow?: string
 }
 
 export type ChatWorkspaceTab = {
@@ -1049,7 +1060,35 @@ export type CodingFileContentPayload = {
   binary: boolean
   too_large: boolean
   size?: number
-  preview_kind?: "markdown" | "image" | "pdf"
+  preview_kind?: "markdown" | "image" | "pdf" | "html"
+}
+
+export type RepositoryHtmlPreviewPayload = {
+  panel: PreviewPanelPayload
+  execution_mode: PreviewExecutionMode
+  mode_source: "default" | "override"
+  revision: string
+  version_id: number
+  root: string
+  entry: string
+  skipped: { path: string; reason: string }[]
+  truncated: boolean
+}
+
+// Snapshots a checked-in HTML file (at `ref`, or the live checkout) behind the
+// shared preview engine. Without `mode` the server applies the user's stored
+// repository default and answers 409 `preview_mode_required` for "ask".
+export function openCodingHtmlPreview(path: string, filePath: string, ref?: string | null, mode?: PreviewExecutionMode | null) {
+  const params = new URLSearchParams({ path: filePath })
+  if (ref) params.set("ref", ref)
+  if (mode) params.set("mode", mode)
+  return postJson<RepositoryHtmlPreviewPayload>(`${path}?${params}`)
+}
+
+// Ends one mounted preview frame's session: its session-only and unused
+// once-grants stop being honored. Standing ("always") grants are untouched.
+export function endPreviewViewerSession(viewerId: string) {
+  return deleteJson<void>(`/api/v1/app/preview_capabilities/sessions/${encodeURIComponent(viewerId)}`)
 }
 
 export function codingFilePreviewUrl(basePath: string, filePath: string, ref?: string | null) {
@@ -1135,6 +1174,7 @@ export type ChatPayload = {
     app_coding_commits_path?: string
     app_coding_file_path?: string
     app_coding_file_preview_path?: string
+    app_coding_html_preview_path?: string
     app_coding_diff_path?: string
     app_source_file_path?: string
     app_source_file_raw_path?: string
@@ -1185,6 +1225,8 @@ export type SharedChatPayload = {
     title: string | null
   }
   messages: ChatMessageItem[]
+  // Mockup panels with chat-scoped, share-token-bearing token/file paths.
+  preview_panels?: ChatPreviewPanel[]
   has_more_older: boolean
   before_id: number | null
 }
@@ -1339,6 +1381,7 @@ export function chatPaths(chatId: string | number): ChatPayload["paths"] {
     app_coding_commits_path: `${base}/coding_commits`,
     app_coding_file_path: `${base}/coding_file`,
     app_coding_file_preview_path: `${base}/coding_file_preview`,
+    app_coding_html_preview_path: `${base}/coding_html_preview`,
     app_coding_diff_path: `${base}/coding_diff`,
     app_source_file_path: `${base}/source_file`,
     app_source_file_raw_path: `${base}/source_file/raw`
@@ -1844,8 +1887,14 @@ export function updateChatPreviewPanelVisibility(path: string, visibility: ChatP
   return patchJson<ChatPayload>(path, { visibility })
 }
 
-export function fetchChatPreviewPanelAccessToken(path: string) {
-  return postJson<ChatPreviewPanelAccessToken>(path)
+export function fetchChatPreviewPanelAccessToken(path: string, versionId?: number | null, mode?: string | null, viewerId?: string | null) {
+  const params = new URLSearchParams()
+  if (versionId) params.set("version_id", String(versionId))
+  if (mode) params.set("mode", mode)
+  if (viewerId) params.set("viewer_id", viewerId)
+  const query = params.toString()
+  const separator = path.includes("?") ? "&" : "?"
+  return postJson<ChatPreviewPanelAccessToken>(query ? `${path}${separator}${query}` : path)
 }
 
 export function fetchPreviewPanelHistory(panelId: number) {

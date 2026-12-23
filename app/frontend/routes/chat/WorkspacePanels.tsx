@@ -37,6 +37,7 @@ import {
   type ChatPreviewPanelVersion,
   type ChatPreviewPanelVisibility,
   type ChatWhiteboardScene,
+  type PreviewExecutionMode,
   type PreviewPanelPayload,
   type WhiteboardSnapshot
 } from "../../api/chats"
@@ -50,6 +51,9 @@ import { TypedArtifactPanel } from "../../components/artifacts/TypedArtifactPane
 import { getAppConsumer } from "../../lib/actionCable"
 import type { Subscription } from "@rails/actioncable"
 import { useT } from "../../hooks/useT"
+import { PreviewBlockedResourceNotice, PreviewCapabilityPrompt } from "./PreviewCapabilityPrompt"
+import { supportsBrokeredNavigation, usePreviewBroker } from "./usePreviewBroker"
+import { RepositoryHtmlPreview } from "./RepositoryHtmlPreview"
 import { ChatJobStatusPanel } from "../ChatJobStatusPanel"
 import { RuntimePanel } from "../RuntimePanel"
 import { errorMessage } from "../../lib/errorMessage"
@@ -320,10 +324,18 @@ function GlobeIcon({ className = "" }: { className?: string }) {
   )
 }
 
-function previewVersionUrl(panel: PreviewPanelPayload, versionId: number | null, accessToken: string | null) {
-  if (!versionId && !accessToken) return panel.url
+function previewVersionUrl(
+  panel: PreviewPanelPayload,
+  versionId: number | null,
+  accessToken: string | null,
+  mode: PreviewExecutionMode = "interactive",
+  sessionUrl: string | null = null
+) {
+  const baseUrl = sessionUrl ?? panel.url
+  if (!versionId && !accessToken && mode === "interactive") return baseUrl
 
-  const url = new URL(panel.url)
+  const url = new URL(baseUrl)
+  if (mode !== "interactive") url.searchParams.set("mode", mode)
   if (versionId) url.searchParams.set("v", String(versionId))
   if (accessToken) url.searchParams.set("token", accessToken)
   return url.toString()
@@ -594,15 +606,29 @@ function PreviewShareControl({
 // "I can already open this chat" across that origin boundary. Fetched once
 // per mount/panel id; no silent background refresh (see preview_panels.md) —
 // on expiry the panel just stops resolving until the chat is reloaded.
-function usePreviewPanelAccessToken(panel: PreviewPanelPayload, enabled = true) {
-  const isPrivate = panel.visibility !== "public"
+function usePreviewPanelAccessToken(
+  panel: PreviewPanelPayload,
+  versionId: number | null,
+  mode: PreviewExecutionMode,
+  enabled = true,
+  viewerId: string | null = null,
+  reloadNonce = 0
+) {
   return useQuery({
-    queryKey: ["preview_panel_access_token", panel.id],
-    queryFn: () => fetchChatPreviewPanelAccessToken(panel.app_token_path),
-    enabled: isPrivate && enabled,
+    // reloadNonce: a granted device or asset origin changes what the frame may
+    // do, which only a freshly minted token (and so a new origin) can express.
+    queryKey: ["preview_panel_access_token", panel.id, versionId, mode, viewerId, reloadNonce],
+    queryFn: () => fetchChatPreviewPanelAccessToken(panel.app_token_path, versionId, mode, viewerId),
+    enabled,
     staleTime: Infinity,
     retry: false
   })
+}
+
+function newViewerId() {
+  const bytes = new Uint8Array(8)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 
 // Origin isolation (the panel's own preview-panel-<id> subdomain, enforced by
@@ -644,12 +670,24 @@ export function PreviewPanelFrame({
   const viewerKind = selectedVersion?.entry_viewer_kind ?? panel.entry_viewer_kind
   const rawEntryUrl = chatPreviewPanelFileUrl(panel.app_file_base_path, entryPath, selectedVersionId, true)
   const htmlViewer = viewerKind === "html"
-  const isPrivate = panel.visibility !== "public"
-  const accessToken = usePreviewPanelAccessToken(panel, htmlViewer)
-  const token = isPrivate ? (accessToken.data?.token ?? null) : null
-  const canRenderPreview = !htmlViewer || !isPrivate || !!token
+  const [executionMode, setExecutionMode] = useState<PreviewExecutionMode>(supportsBrokeredNavigation() ? (panel.execution_mode ?? "interactive") : "static")
+  // Identifies this mounted frame to the server so a "for this preview session"
+  // grant outlives the reloads (and fresh origins) it causes.
+  const [viewerId] = useState(newViewerId)
+  const [reloadNonce, setReloadNonce] = useState(0)
+  const frameRef = useRef<HTMLIFrameElement | null>(null)
+  const accessToken = usePreviewPanelAccessToken(panel, selectedVersionId, executionMode, htmlViewer, viewerId, reloadNonce)
+  const token = accessToken.data?.token ?? null
+  const broker = usePreviewBroker({
+    enabled: htmlViewer && executionMode === "interactive",
+    token,
+    frameRef,
+    reloadFrame: () => setReloadNonce((nonce) => nonce + 1)
+  })
+  const canRenderPreview = !htmlViewer || !!token
 
-  const versionedUrl = previewVersionUrl(panel, selectedVersionId, token)
+  const iframeSandbox = panel.execution_modes?.[executionMode] ?? (executionMode === "static" ? "" : "allow-scripts")
+  const versionedUrl = previewVersionUrl(panel, selectedVersionId, token, executionMode, accessToken.data?.url ?? null)
   const exportUrl = previewExportUrl(panel, selectedVersionId)
   const openUrl = htmlViewer ? versionedUrl : rawEntryUrl
 
@@ -664,6 +702,7 @@ export function PreviewPanelFrame({
           panel={panel}
           queryKey={queryKey}
         />
+        {htmlViewer ? <PreviewModeControl interactiveAvailable={supportsBrokeredNavigation()} mode={executionMode} onChange={setExecutionMode} /> : null}
         <div className="ml-auto flex items-center gap-1">
           <a
             aria-label={t("preview_export_aria", { title: panel.title })}
@@ -696,12 +735,21 @@ export function PreviewPanelFrame({
           )}
         </div>
       </div>
+      {broker.broker && broker.state.prompt ? (
+        <PreviewCapabilityPrompt broker={broker.broker} prompt={broker.state.prompt} queued={broker.state.queued} />
+      ) : null}
+      {broker.broker
+        ? broker.state.notices.map((notice) => <PreviewBlockedResourceNotice broker={broker.broker!} key={notice.origin} notice={notice} />)
+        : null}
       {canRenderPreview ? (
         htmlViewer ? (
           <iframe
+            allow={accessToken.data?.allow || undefined}
             className="h-full w-full min-h-0 flex-1 border-0"
+            key={versionedUrl}
+            ref={frameRef}
             referrerPolicy="no-referrer"
-            sandbox="allow-scripts"
+            sandbox={iframeSandbox}
             src={versionedUrl}
             title={panel.title}
           />
@@ -720,6 +768,38 @@ export function PreviewPanelFrame({
         <PanelMessage>{t("preview_access_pending")}</PanelMessage>
       )}
     </div>
+  )
+}
+
+// Trusted control, rendered by the app outside the framed document: the
+// previewed page can neither see nor click it, so it cannot escalate its own
+// execution mode. Switching reloads the frame with the matching server policy.
+function PreviewModeControl({
+  mode,
+  onChange,
+  interactiveAvailable
+}: {
+  mode: PreviewExecutionMode
+  onChange: (mode: PreviewExecutionMode) => void
+  interactiveAvailable: boolean
+}) {
+  const { t } = useT("chat")
+  const next: PreviewExecutionMode = mode === "interactive" ? "static" : "interactive"
+  return (
+    <Button
+      aria-label={t("preview_mode_label")}
+      disabled={!interactiveAvailable && next === "interactive"}
+      onClick={() => onChange(next)}
+      size="sm"
+      title={
+        !interactiveAvailable && next === "interactive"
+          ? t("preview_mode_unsupported")
+          : t(mode === "interactive" ? "preview_mode_hint_interactive" : "preview_mode_hint_static")
+      }
+      variant="secondary"
+    >
+      {t(mode === "interactive" ? "preview_mode_interactive" : "preview_mode_static")}
+    </Button>
   )
 }
 
@@ -1641,6 +1721,37 @@ function SplitterHandle({
   )
 }
 
+function FileViewModeToggle({
+  mode,
+  onChange,
+  rightLabelKey,
+  sticky = ""
+}: {
+  mode: "raw" | "rendered"
+  onChange: (mode: "raw" | "rendered") => void
+  rightLabelKey: "file_view_rendered" | "file_view_preview"
+  sticky?: string
+}) {
+  const { t } = useT("chat")
+  return (
+    <div className={`sticky top-0 z-10 flex ${sticky} justify-end border-b border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-900`}>
+      <div aria-label={t("file_view_mode")} className="flex max-w-full rounded border border-gray-300 dark:border-gray-700" role="group">
+        {(["raw", "rendered"] as const).map((option) => (
+          <button
+            aria-pressed={mode === option}
+            className={`min-w-0 px-3 py-1 text-xs first:rounded-l last:rounded-r focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${mode === option ? "bg-brand font-medium text-on-brand" : "text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-800"}`}
+            key={option}
+            onClick={() => onChange(option)}
+            type="button"
+          >
+            {t(option === "raw" ? "file_view_raw" : rightLabelKey)}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function CodingFilesPanel({
   contextFindOpenerRef,
   payload,
@@ -1692,6 +1803,7 @@ function CodingFilesPanel({
   const commitsPath = payload.paths.app_coding_commits_path
   const fileContentBasePath = payload.paths.app_coding_file_path
   const filePreviewBasePath = payload.paths.app_coding_file_preview_path
+  const htmlPreviewPath = payload.paths.app_coding_html_preview_path
   const diffPath = payload.paths.app_coding_diff_path
   const agentBusy = Boolean(payload.chat.agent_busy ?? (payload as ChatPayload & { agent_busy?: boolean }).agent_busy)
   const [relayBackoffUntil, setRelayBackoffUntil] = useState(0)
@@ -1800,6 +1912,12 @@ function CodingFilesPanel({
   const defaultFileViewMode = fileRenderKind === "image" || fileRenderKind === "pdf" ? "rendered" : "raw"
   const fileViewMode = fileViewSelection?.key === fileViewKey ? fileViewSelection.mode : defaultFileViewMode
   const setFileViewMode = (mode: "raw" | "rendered") => setFileViewSelection({ key: fileViewKey, mode })
+  // HTML is never rendered until the user chooses Preview, and a selected
+  // preview is only ever a frame on the isolated preview origin.
+  const htmlPreviewActive = fileRenderKind === "html" && fileViewMode === "rendered" && !!htmlPreviewPath
+  // Below lg there is no room for a tree beside the frame, so the tree steps
+  // aside while a preview is open; switching back to Raw brings it back.
+  const narrowHtmlPreview = htmlPreviewActive && !isDesktopSplit
   const fileText = fileContent.data?.content ?? ""
   const findMatches = useMemo(() => fileFindMatches(fileText, findQuery), [fileText, findQuery])
   const activeFindMatch = findMatches[activeFindIndex] ?? null
@@ -1965,7 +2083,7 @@ function CodingFilesPanel({
 
       {readOnly || view === "files" ? (
         <div className="flex min-h-0 flex-1">
-          {treeSplitter.collapsed ? null : (
+          {treeSplitter.collapsed || narrowHtmlPreview ? null : (
             <div className="shrink-0 overflow-y-auto py-1" style={{ width: `${treeSplitter.width}px` }}>
               {fileTree.isPending || fileTreeNotReady ? (
                 fileTreeNotReady ? (
@@ -1992,15 +2110,17 @@ function CodingFilesPanel({
               )}
             </div>
           )}
-          <SplitterHandle
-            label={t("files_tree_resize")}
-            maxWidth={CHAT_FILES_TREE_MAX_WIDTH}
-            valueNow={treeSplitter.collapsed ? 0 : Math.round(treeSplitter.width)}
-            onClick={treeSplitter.toggleCollapsed}
-            onKeyDown={treeSplitter.resizeWithKeyboard}
-            onMouseDown={treeSplitter.beginResize}
-          />
-          <div className="min-w-0 flex-1 overflow-y-auto" ref={sourceScrollRef}>
+          {narrowHtmlPreview ? null : (
+            <SplitterHandle
+              label={t("files_tree_resize")}
+              maxWidth={CHAT_FILES_TREE_MAX_WIDTH}
+              valueNow={treeSplitter.collapsed ? 0 : Math.round(treeSplitter.width)}
+              onClick={treeSplitter.toggleCollapsed}
+              onKeyDown={treeSplitter.resizeWithKeyboard}
+              onMouseDown={treeSplitter.beginResize}
+            />
+          )}
+          <div className={`min-w-0 flex-1 ${htmlPreviewActive ? "overflow-hidden" : "overflow-y-auto"}`} ref={sourceScrollRef}>
             {!selectedFile ? (
               <p className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">{t("file_content_empty")}</p>
             ) : fileContent.isPending || fileContentNotReady ? (
@@ -2013,24 +2133,31 @@ function CodingFilesPanel({
               <p className="px-4 py-3 text-xs text-red-600 dark:text-red-400">{t("file_content_error")}</p>
             ) : fileContent.data?.too_large ? (
               <p className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">{t("file_content_too_large")}</p>
+            ) : fileRenderKind === "html" ? (
+              <div className="flex h-full min-h-0 min-w-0 flex-col">
+                {htmlPreviewPath ? (
+                  <FileViewModeToggle mode={fileViewMode} onChange={setFileViewMode} rightLabelKey="file_view_preview" sticky="shrink-0" />
+                ) : null}
+                {htmlPreviewActive && selectedFile ? (
+                  <div className="min-h-0 flex-1" data-testid="coding-html-preview">
+                    <RepositoryHtmlPreview filePath={selectedFile} gitRef={selectedRef || null} key={fileViewKey} openPath={htmlPreviewPath!} />
+                  </div>
+                ) : (
+                  <div className="min-h-0 flex-1 overflow-y-auto">
+                    <SourceCodeTable
+                      content={fileContent.data?.content ?? ""}
+                      matches={findTableMatches}
+                      path={selectedFile}
+                      targetLine={null}
+                      testId="coding-source-viewer"
+                    />
+                  </div>
+                )}
+              </div>
             ) : fileRenderKind ? (
               <div className="min-w-0">
                 {fileRenderKind === "markdown" ? (
-                  <div className="sticky top-0 z-10 flex justify-end border-b border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-900">
-                    <div aria-label={t("file_view_mode")} className="flex max-w-full rounded border border-gray-300 dark:border-gray-700" role="group">
-                      {(["raw", "rendered"] as const).map((mode) => (
-                        <button
-                          aria-pressed={fileViewMode === mode}
-                          className={`min-w-0 px-3 py-1 text-xs first:rounded-l last:rounded-r focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${fileViewMode === mode ? "bg-brand font-medium text-on-brand" : "text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-800"}`}
-                          key={mode}
-                          onClick={() => setFileViewMode(mode)}
-                          type="button"
-                        >
-                          {t(mode === "raw" ? "file_view_raw" : "file_view_rendered")}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <FileViewModeToggle mode={fileViewMode} onChange={setFileViewMode} rightLabelKey="file_view_rendered" />
                 ) : null}
                 {fileViewMode === "raw" && fileRenderKind === "markdown" ? (
                   <SourceCodeTable
@@ -2128,9 +2255,9 @@ function CodingFilesPanel({
   )
 }
 
-type FileRenderKind = "markdown" | "image" | "pdf"
+type FileRenderKind = "markdown" | "image" | "pdf" | "html"
 
-function BinaryFilePreview({ kind, path, src }: { kind: Exclude<FileRenderKind, "markdown">; path: string; src: string }) {
+function BinaryFilePreview({ kind, path, src }: { kind: Exclude<FileRenderKind, "markdown" | "html">; path: string; src: string }) {
   if (kind === "pdf") {
     return <iframe className="h-[70vh] min-h-80 w-full border-0" src={src} title={path} />
   }

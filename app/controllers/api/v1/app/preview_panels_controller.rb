@@ -23,6 +23,10 @@ module Api
 
           visibility = (params.dig(:preview_panel, :visibility).presence || params[:visibility]).to_s
 
+          if panel.repository_file? && visibility != "private"
+            return render_error("validation_failed", "Repository file previews cannot be made public.", status: :unprocessable_content)
+          end
+
           unless PreviewPanel::VISIBILITIES.include?(visibility)
             return render_error("validation_failed", "Invalid visibility. Must be one of: #{PreviewPanel::VISIBILITIES.join(", ")}.", status: :unprocessable_content)
           end
@@ -73,11 +77,24 @@ module Api
           panel = find_manageable_panel
           return if performed?
 
-          if panel.public?
-            return render_error("validation_failed", "Public panels don't require an access token.", status: :unprocessable_content)
+          version = params[:version_id].present? ? panel.preview_panel_versions.find_by(id: params[:version_id]) : panel.current_version
+          if params[:version_id].present? && version.nil?
+            render_error("not_found", t("api.chats.errors.preview_version_not_found"), status: :not_found)
+            return
           end
 
-          render json: { token: PreviewPanel::AccessToken.issue(panel), expires_in: PreviewPanel::AccessToken::TTL.to_i }
+          if panel.explicit_mode_required? && !PreviewSession::Policy::MODES.include?(params[:mode].to_s)
+            render_error("preview_mode_required", t("api.chats.errors.preview_mode_required"), status: :unprocessable_content)
+            return
+          end
+
+          token = PreviewSession::TokenMinter.issue(user: Current.user, panel: panel, version: version, mode: params[:mode], viewer_id: params[:viewer_id])
+          render json: {
+            token: token,
+            url: panel.preview_session_url(ENV.fetch("SYRUS_PREVIEW_BASE_DOMAIN", "lvh.me"), PreviewPanel::AccessToken.session_id_for(token), scheme: request.scheme),
+            expires_in: PreviewPanel::AccessToken::TTL.to_i,
+            allow: PreviewSession::Policy.for(PreviewPanel::AccessToken.mode_for(token), devices: PreviewPanel::AccessToken.devices_for(token)).iframe_allow
+          }
         end
 
         private
@@ -96,7 +113,7 @@ module Api
 
         def resolve_version(panel)
           version = params[:v].present? ? panel.preview_panel_versions.find_by(id: params[:v]) : panel.current_version
-          render_error("not_found", "Preview panel version not found.", status: :not_found) if version.nil?
+          render_error("not_found", t("api.chats.errors.preview_version_not_found"), status: :not_found) if version.nil?
           version
         end
 

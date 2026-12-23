@@ -387,6 +387,22 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       expect(body).not_to have_key("agent_questions")
     end
 
+    it "serializes shared preview panels without per-panel version queries" do
+      chat_session.update!(share_token: SecureRandom.uuid)
+      3.times { |i| PreviewPanel::Service.open!(chat_session: chat_session, title: "Mock #{i}", files: { "index.html" => "<p>#{i}</p>" }) }
+      sign_in_as(Factories.user)
+
+      version_queries = []
+      callback = ->(*, payload) { version_queries << payload[:sql] if payload[:sql].match?(/FROM .preview_panel_versions./) && payload[:name] != "SCHEMA" }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        get "/api/v1/app/shared_chats/#{chat_session.share_token}"
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(parse_body["preview_panels"].size).to eq(3)
+      expect(version_queries.size).to be <= 2
+    end
+
     it "paginates shared history, omits tool results, and supports conditional caching" do
       chat_session.update!(share_token: SecureRandom.uuid)
       3.times { |index| chat_session.messages.create!(role: "user", content: { "text" => "Message #{index}" }) }
@@ -6300,9 +6316,11 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(response).to have_http_status(:ok)
     expect(parse_body["expires_in"]).to eq(PreviewPanel::AccessToken::TTL.to_i)
     expect(PreviewPanel::AccessToken.panel_id_for(parse_body["token"])).to eq(panel.id)
+    sid = PreviewPanel::AccessToken.session_id_for(parse_body["token"])
+    expect(parse_body["url"]).to eq("http://preview-panel-#{panel.id}-#{sid}.lvh.me")
   end
 
-  it "does not mint an access token for a public panel" do
+  it "mints a session token for a public panel" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, last_message_at: Time.current)
     panel = PreviewPanel::Service.open!(chat_session: chat, title: "Layout mockup", files: { "index.html" => "<p>hi</p>" })
@@ -6310,7 +6328,8 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
     post "/api/v1/app/chats/#{chat.id}/preview_panels/#{panel.id}/token"
 
-    expect(response).to have_http_status(:unprocessable_content)
+    expect(response).to have_http_status(:ok)
+    expect(parse_body["token"]).to be_present
   end
 
   it "404s minting a preview panel access token for a chat the user cannot access" do
@@ -6324,6 +6343,22 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it "lets a user-level read-only chat share viewer mint a preview token while other chat mutations stay forbidden" do
+    owner = Factories.user
+    shared_chat = ChatSession.create!(user: owner, last_message_at: Time.current)
+    panel = PreviewPanel::Service.open!(chat_session: shared_chat, title: "Layout mockup", files: { "index.html" => "<p>hi</p>" })
+    shared_chat.chat_shares.create!(target: user, shared_by_user: owner)
+    sign_in_as(user)
+
+    post "/api/v1/app/chats/#{shared_chat.id}/preview_panels/#{panel.id}/token"
+
+    expect(response).to have_http_status(:ok)
+    expect(PreviewPanel::AccessToken.panel_id_for(parse_body["token"])).to eq(panel.id)
+
+    patch "/api/v1/app/chats/#{shared_chat.id}/preview_panels/#{panel.id}", params: { visibility: "public" }
+    expect(response).to have_http_status(:forbidden)
+  end
+
   it "mints an access token via a valid shared-chat token for a chat the user does not otherwise have access to" do
     other_user = Factories.user
     other_chat = ChatSession.create!(user: other_user, share_token: SecureRandom.uuid, last_message_at: Time.current)
@@ -6334,6 +6369,27 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(PreviewPanel::AccessToken.panel_id_for(parse_body["token"])).to eq(panel.id)
+  end
+
+  it "serves a shared chat's mockup panels with share-token paths a viewer can use to open them" do
+    other_chat = ChatSession.create!(user: Factories.user, share_token: SecureRandom.uuid, last_message_at: Time.current)
+    panel = PreviewPanel::Service.open!(chat_session: other_chat, title: "Layout mockup", files: { "index.html" => "<p>hi</p>" })
+    sign_in_as(user)
+
+    get "/api/v1/app/shared_chats/#{other_chat.share_token}"
+
+    shared_panel = parse_body.fetch("preview_panels").fetch(0)
+    expect(shared_panel["id"]).to eq(panel.id)
+    expect(shared_panel["app_token_path"]).to eq("/api/v1/app/chats/#{other_chat.id}/preview_panels/#{panel.id}/token?share_token=#{other_chat.share_token}")
+
+    post shared_panel["app_token_path"]
+    expect(response).to have_http_status(:ok)
+
+    get "#{shared_panel["app_file_base_path"]}/index.html", params: { share_token: other_chat.share_token, raw: 1 }
+    expect(response).to have_http_status(:ok)
+
+    get "#{shared_panel["app_file_base_path"]}/index.html", params: { share_token: "wrong-token", raw: 1 }
+    expect(response).to have_http_status(:not_found)
   end
 
   it "404s minting an access token with an incorrect shared-chat token" do

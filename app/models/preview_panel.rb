@@ -1,6 +1,11 @@
 class PreviewPanel < ApplicationRecord
   STATES = %w[ open closed ].freeze
   VISIBILITIES = %w[ private public ].freeze
+  # "mockup" panels are authored in chat; "repository_file" panels are
+  # read-only snapshots of a checked-in HTML file opened from the Files
+  # workspace. They share the serving engine but not the mockup panel list, and
+  # they are never publishable (see #validate_repository_file_private).
+  SOURCE_KINDS = %w[ mockup repository_file ].freeze
   DEFAULT_ENTRY_FILENAME = "index.html"
 
   belongs_to :chat_session
@@ -10,6 +15,10 @@ class PreviewPanel < ApplicationRecord
   validates :title, presence: true
   validates :state, presence: true, inclusion: { in: STATES }
   validates :visibility, presence: true, inclusion: { in: VISIBILITIES }
+  validates :source_kind, inclusion: { in: SOURCE_KINDS }
+  validate :validate_repository_file_private
+
+  scope :mockups, -> { where(source_kind: "mockup") }
 
   # Panels are reachable outside the chat they were opened in -- a plugin can
   # list them on its own page -- so the access rule lives here rather than
@@ -30,6 +39,12 @@ class PreviewPanel < ApplicationRecord
     where(chat_session_id: user.chat_participants.select(:chat_session_id))
   }
 
+  def repository_file? = source_kind == "repository_file"
+
+  # Mockups default to interactive; a repository file's mode is the user's
+  # decision, so a token for one is never minted from a silent default.
+  def explicit_mode_required? = repository_file?
+
   def open? = state == "open"
   def closed? = state == "closed"
 
@@ -47,6 +62,9 @@ class PreviewPanel < ApplicationRecord
   # URL) or browsers block the iframe load as mixed active content.
   def preview_url(base_domain, scheme: "http") = "#{scheme}://preview-panel-#{id}.#{base_domain}"
 
+  # The disposable origin one access token is served from.
+  def preview_session_url(base_domain, session_id, scheme: "http") = "#{scheme}://preview-panel-#{id}-#{session_id}.#{base_domain}"
+
   # preview_panel_versions is newest-first (PreviewPanelVersion's default
   # scope), so the first row is always the latest published snapshot.
   def current_version
@@ -63,12 +81,13 @@ class PreviewPanel < ApplicationRecord
   # Creates a new PreviewPanelVersion snapshot from the given files and
   # leaves prior versions intact, so old versions stay servable after a
   # later show_preview call republishes the panel.
-  def create_version!(files_by_path = nil, entry_file: DEFAULT_ENTRY_FILENAME, **keyword_files_by_path)
+  def create_version!(files_by_path = nil, entry_file: DEFAULT_ENTRY_FILENAME, source_revision: nil, **keyword_files_by_path)
     files_by_path = (files_by_path || {}).merge(keyword_files_by_path)
     resolved_entry_file = entry_file.to_s.presence || DEFAULT_ENTRY_FILENAME
     version = preview_panel_versions.build(
       entry_file: resolved_entry_file,
       file_count: files_by_path.size,
+      source_revision: source_revision,
       entry_viewer_kind: PreviewPanel::EntryMetadata.viewer_kind(resolved_entry_file)
     )
     files_by_path.each do |relative_path, content|
@@ -96,6 +115,12 @@ class PreviewPanel < ApplicationRecord
   end
 
   private
+
+  # Repository content is only ever shown to someone who can already open the
+  # chat; a public panel would serve it to anyone holding the bare URL.
+  def validate_repository_file_private
+    errors.add(:visibility, I18n.t("server.errors.preview_panels.repository_file_must_be_private")) if repository_file? && public?
+  end
 
   def broadcast_payload
     {

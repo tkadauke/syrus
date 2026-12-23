@@ -1,6 +1,9 @@
 require "net/http"
 
 class PreviewProxyMiddleware
+  # Policy for PreviewEnvironment processes only: a real running app needs to
+  # reach its own backend. Preview *panels* get their policy from
+  # PreviewSession::Policy instead.
   PREVIEW_CSP = [
     "default-src 'self' http: https: data: blob:",
     "script-src 'self' 'unsafe-inline' 'unsafe-eval' http: https: data: blob:",
@@ -35,14 +38,14 @@ class PreviewProxyMiddleware
     @app = app
     @base_domain = ENV.fetch("SYRUS_PREVIEW_BASE_DOMAIN", "lvh.me")
     @host_pattern = /\Apreview-(\d+)\.#{Regexp.escape(@base_domain)}(?::\d+)?\z/
-    @panel_host_pattern = /\Apreview-panel-(\d+)\.#{Regexp.escape(@base_domain)}(?::\d+)?\z/
+    @panel_host_pattern = /\Apreview-panel-(\d+)(?:-([0-9a-f]{16}))?\.#{Regexp.escape(@base_domain)}(?::\d+)?\z/
   end
 
   def call(env)
     host = env["HTTP_HOST"].to_s
 
     panel_match = @panel_host_pattern.match(host)
-    return rescuing_proxy_errors { serve_panel(env, panel_match[1].to_i) } if panel_match
+    return rescuing_proxy_errors { serve_panel(env, panel_match[1].to_i, panel_match[2]) } if panel_match
 
     match = @host_pattern.match(host)
     # Not a preview host, so hand the request to the rest of the stack
@@ -246,25 +249,61 @@ class PreviewProxyMiddleware
   # to the iframe src, or as the follow-up access cookie set below — this is
   # the only authorization check this middleware performs, since the panel
   # subdomain never reaches the main app's session-based auth.
-  def serve_panel(env, panel_id)
+  def serve_panel(env, panel_id, host_session_id = nil)
     panel = PreviewPanel.find_by(id: panel_id)
     panel = nil unless panel && (panel.open? || retained_preview_panel?(panel))
     return panel_not_found_response unless panel
 
     request = Rack::Request.new(env)
-    access_token = panel.public? ? nil : panel_access_token(request, panel)
-    return panel_unauthorized_response unless panel.public? || access_token
+    # A token is the signed session identity (version, mode, expiry). For
+    # private panels it is also the access credential; for public panels it
+    # only pins the session. A session host without a valid token is never
+    # served, and a public bare host serves nothing but the defaults.
+    access_token = panel_access_token(request, panel, host_session_id)
+    return panel_unauthorized_response if host_session_id.present? && !access_token
+    return panel_unauthorized_response if !panel.public? && !access_token
 
-    version = resolve_panel_version(panel, request.params["v"])
+    if access_token
+      # The token fixes the version for this origin; a different ?v= cannot
+      # re-point an immutable session at other content.
+      bound = PreviewPanel::AccessToken.version_id_for(access_token)
+      requested = request.params["v"]
+      return panel_forbidden_response if requested.present? && requested.to_s != bound.to_s
+
+      # Likewise the token fixes the execution mode: framed content cannot
+      # escalate static -> interactive by reloading itself with ?mode=.
+      mode = PreviewPanel::AccessToken.mode_for(access_token)
+      requested_mode = request.params["mode"]
+      return panel_forbidden_response if requested_mode.present? && requested_mode.to_s != mode.to_s
+
+      version = bound && panel.preview_panel_versions.find_by(id: bound)
+    else
+      # Public bare host: no signed session, so content may not choose its
+      # own version or mode (it could self-navigate to ?mode=interactive).
+      return panel_forbidden_response if request.params["mode"].present? || request.params["v"].present?
+
+      mode = nil
+      version = panel.current_version
+    end
     return panel_not_found_response unless version
 
-    attachment = panel.file_for(request.path, version: version)
-    return panel_not_found_response unless attachment
+    session = PreviewSession::ForPanel.build(panel, version: version, mode: mode, request: request,
+                                          expires_at: PreviewPanel::AccessToken.expires_at_for(access_token),
+                                          session_id: host_session_id,
+                                          devices: PreviewPanel::AccessToken.devices_for(access_token),
+                                          asset_origins: PreviewPanel::AccessToken.asset_origins_for(access_token))
+    return panel_unauthorized_response if session.expired? || !session.serves_host?(request.host)
 
-    content_type = Marcel::MimeType.for(name: attachment.blob.metadata["relative_path"].to_s)
-    headers = { "Content-Type" => content_type, "Content-Security-Policy" => PREVIEW_CSP }
+    file = begin
+      session.resolve(request.path)
+    rescue PreviewSession::Forbidden
+      return panel_forbidden_response
+    end
+    return panel_not_found_response unless file
+
+    headers = session.response_headers(content_type: file.content_type)
     set_panel_access_cookie!(headers, request, access_token) if access_token
-    [200, headers, [attachment.download]]
+    [200, headers, [session.body_for(file, brokered: access_token.present? && PreviewPanel::AccessToken.viewer_id_for(access_token).present?)]]
   end
 
   def retained_preview_panel?(panel)
@@ -284,9 +323,16 @@ class PreviewProxyMiddleware
   # requests for CSS/JS/images — which never carry the original query-string
   # token — stay authorized without it being rewritten into every internal
   # link. Falls back to the query param for the first request.
-  def panel_access_token(request, panel)
+  #
+  # A token is only honored on the disposable origin it was issued for: its
+  # session id must equal the one in the request host.
+  def panel_access_token(request, panel, host_session_id)
+    return nil if host_session_id.blank?
+
     [ request.cookies[PANEL_ACCESS_COOKIE], request.params["token"] ].find do |candidate|
-      candidate.present? && PreviewPanel::AccessToken.panel_id_for(candidate) == panel.id
+      candidate.present? &&
+        PreviewPanel::AccessToken.panel_id_for(candidate) == panel.id &&
+        PreviewPanel::AccessToken.session_id_for(candidate) == host_session_id
     end
   end
 
@@ -312,6 +358,10 @@ class PreviewProxyMiddleware
       </html>
     HTML
     [404, { "Content-Type" => "text/html; charset=utf-8" }, [body]]
+  end
+
+  def panel_forbidden_response
+    [403, { "Content-Type" => "text/plain; charset=utf-8", "X-Content-Type-Options" => "nosniff" }, [ "Forbidden" ]]
   end
 
   def panel_unauthorized_response

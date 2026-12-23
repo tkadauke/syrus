@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_22_090000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_061154) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -3673,6 +3673,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_090000) do
     t.index ["job_id"], name: "index_pr_review_comments_on_job_id"
   end
 
+  create_table "preview_capability_grants", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "chat_session_id", null: false
+    t.integer "repository_id"
+    t.integer "preview_panel_id", null: false
+    t.string "viewer_id", limit: 32
+    t.string "capability", limit: 32, null: false
+    t.string "scope_key", limit: 512, null: false
+    t.string "duration", limit: 16, null: false
+    t.datetime "expires_at"
+    t.datetime "consumed_at"
+    t.datetime "revoked_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["chat_session_id"], name: "index_preview_capability_grants_on_chat_session_id"
+    t.index ["preview_panel_id", "viewer_id"], name: "idx_preview_capability_grants_viewer"
+    t.index ["repository_id"], name: "index_preview_capability_grants_on_repository_id"
+    t.index ["user_id", "capability", "duration", "revoked_at"], name: "idx_preview_capability_grants_lookup"
+    t.index ["user_id"], name: "index_preview_capability_grants_on_user_id"
+  end
+
   create_table "preview_environments", force: :cascade do |t|
     t.integer "job_id"
     t.string "state", default: "starting", null: false
@@ -3708,6 +3729,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_090000) do
     t.string "entry_file", default: "index.html", null: false
     t.integer "file_count", null: false
     t.string "entry_viewer_kind", null: false
+    t.string "source_revision", limit: 128
     t.index ["preview_panel_id"], name: "index_preview_panel_versions_on_preview_panel_id"
   end
 
@@ -3718,6 +3740,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_090000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "visibility", default: "private", null: false
+    t.string "source_kind", limit: 32, default: "mockup", null: false
+    t.string "source_path", limit: 1024
     t.index ["chat_session_id"], name: "index_preview_panels_on_chat_session_id"
     t.index ["state"], name: "index_preview_panels_on_state"
   end
@@ -4006,6 +4030,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_090000) do
     t.index ["repository_id", "user_id"], name: "index_repository_memberships_on_repository_id_and_user_id", unique: true
     t.index ["repository_id"], name: "index_repository_memberships_on_repository_id"
     t.index ["user_id"], name: "index_repository_memberships_on_user_id"
+  end
+
+  create_table "repository_preview_preferences", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "repository_id", null: false
+    t.string "mode", limit: 16, default: "ask", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["repository_id"], name: "index_repository_preview_preferences_on_repository_id"
+    t.index ["user_id", "repository_id"], name: "idx_repository_preview_preferences_owner", unique: true
+    t.index ["user_id"], name: "index_repository_preview_preferences_on_user_id"
   end
 
   create_table "retention_archives", force: :cascade do |t|
