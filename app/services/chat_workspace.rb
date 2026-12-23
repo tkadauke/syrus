@@ -1619,7 +1619,7 @@ class ChatWorkspace
   def drop_ignored_at_ref(checkout_dir, sha, candidates)
     return candidates if candidates.empty?
 
-    names = checked_git_capture("preview ignore files", "ls-tree", "-r", "-z", "--full-tree", "--name-only", sha,
+    names = checked_git_capture("preview ignore files", "ls-tree", "-r", "-z", "--full-tree", sha,
       chdir: checkout_dir.to_s, env: @env, limit: self.class::MAX_GIT_FILE_LIST_BYTES)
     return [] unless names.success?
 
@@ -1629,8 +1629,13 @@ class ChatWorkspace
       parts = File.dirname(c[:path]).split("/").reject { |part| part == "." }
       parts.each_index { |i| dirs << parts[0..i].join("/") }
     end
-    ignore_files = names.stdout.split("\0").select do |n|
-      File.basename(n) == ".gitignore" && relevant_dirs.include?(File.dirname(n).sub(/\A\.\z/, ""))
+    # Only regular blobs count: Git never follows a symlinked .gitignore.
+    ignore_files = names.stdout.split("\0").filter_map do |entry|
+      meta, n = entry.split("\t", 2)
+      mode, type = meta.to_s.split(" ")
+      next unless n && type == "blob" && %w[100644 100755].include?(mode)
+
+      n if File.basename(n) == ".gitignore" && relevant_dirs.include?(File.dirname(n).sub(/\A\.\z/, ""))
     end
     return candidates if ignore_files.empty?
     # Fail closed (serve nothing) beyond the aggregate bounds.
