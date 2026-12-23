@@ -725,7 +725,9 @@ module Steps
 
       raise AgentTimedOut, "agent timed out"                         if result.timed_out
       raise agent_result_failure(result)                              if result.is_error
-      raise StepFailed, "agent exited #{result.exit_status}"          unless result.success?
+      unless result.success?
+        fail_with!(:provider_transient, "agent exited #{result.exit_status}", evidence: { exit_status: result.exit_status })
+      end
       raise CannotProceed, cannot_proceed_reason if cannot_proceed_reported?
       if enforce_required_mcp_tools && missing_required_tools.present?
         fail_for_missing_required_tools!(

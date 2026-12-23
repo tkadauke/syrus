@@ -1059,6 +1059,7 @@ module WorkEngine
           RunDiagnostic.create_or_find_by!(run_id: run.id) do |diagnostic|
             diagnostic.error_class = "Steps::Base::StepFailed"
             diagnostic.error_message = "required graders failed: cached grader conclusion failed"
+            diagnostic.problem_code = "grader_failure"
           end
 
           with_transition_reason do
