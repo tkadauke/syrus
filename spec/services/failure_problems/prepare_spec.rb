@@ -134,9 +134,10 @@ RSpec.describe FailureProblems::Prepare do
   end
 
   it "names a missing tool from the probe, structured, even when the output names a different one" do
-    allow(ToolProbe).to receive(:first_missing).with("xcodegen generate && bundle install").and_return("xcodegen")
-
-    problem = described_class.for(failure("sh: 1: oddly worded failure", exit_status: 127).merge("command" => "xcodegen generate && bundle install"))
+    problem = described_class.for(
+      failure("sh: 1: oddly worded failure", exit_status: 127).merge("command" => "xcodegen generate && bundle install"),
+      missing_tool: "xcodegen"
+    )
 
     expect(problem.code).to eq("worker_environment_missing")
     expect(problem.provenance).to eq("structured")
