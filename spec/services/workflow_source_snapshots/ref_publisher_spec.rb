@@ -39,6 +39,27 @@ RSpec.describe WorkflowSourceSnapshots::RefPublisher, :ci_only do
     expect(sleeper).to have_received(:sleep).with(0.275).once
   end
 
+  it "retries on the error's declared kind, not on its output" do
+    allow(git).to receive(:run).with("ls-remote", anything, remote_ref, any_args).and_return("")
+    attempts = 0
+    expect(git).to receive(:run).with("push", anything, "#{source_sha}:#{remote_ref}", any_args).twice do
+      attempts += 1
+      raise GitRunner::GitError.new([ "push" ], 128, "opaque", kind: :transport_transient) if attempts == 1
+
+      ""
+    end
+
+    expect(publish!).to eq(remote_ref)
+  end
+
+  it "does not retry a failure declared with another kind even if its text looks transient" do
+    allow(git).to receive(:run).with("ls-remote", anything, remote_ref, any_args).and_return("")
+    expect(git).to receive(:run).with("push", anything, "#{source_sha}:#{remote_ref}", any_args).once
+      .and_raise(GitRunner::GitError.new([ "push" ], 128, "fatal: early EOF", kind: :auth_denied))
+
+    expect { publish! }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError)
+  end
+
   it "records the original error and complete retry history when transient retries are exhausted" do
     allow(git).to receive(:run).with("ls-remote", anything, remote_ref, any_args).and_return("")
     allow(git).to receive(:run).with("push", anything, "#{source_sha}:#{remote_ref}", any_args)
