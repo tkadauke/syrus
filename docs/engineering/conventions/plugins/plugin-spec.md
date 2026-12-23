@@ -594,7 +594,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::SyrusYmlDefaultGradeFailurePolicy` (since 0.1.16) — Core constant used by the main-branch health plugin; the value itself is the supported contract. Only the listed members are supported.
 - `Syrus::Host::SyrusYmlGradeFailurePolicies` (since 0.1.16) — Core constant used by the main-branch health plugin; the value itself is the supported contract. Only the listed members are supported.
 - `Syrus::Host::SyrusYmlParseError` (since 0.1.16) — Raised by a plugin's repository-configuration parser when its .syrus.yml contribution is invalid. Only the listed members are supported. Supported members: `message`, `new`.
-- `Syrus::Host::SystemAlert` (since 0.1.16) — Builds a host-compatible system alert value; aggregation, persistence, and delivery are not promised. Supported members: `build`.
+- `Syrus::Host::SystemAlert` (since 0.1.16) — Builds a host-compatible system alert value; aggregation, persistence, and delivery are not promised; relative_time renders a past/future instant as a relative phrase inside a <time> element. Supported members: `build`, `relative_time`.
 - `Syrus::Host::SystemAlertProvider` (since 0.1.16) — Defines the system-alert contribution plugins may provide; alert aggregation and delivery are not promised. Only the listed members are supported. Supported members: `system_alerts`.
 - `Syrus::Host::SystemAlerts` (since 0.1.16) — Main-branch health plugin access to a core workflow/landing internal; only the listed members are supported and everything else on it is internal. Only the listed members are supported. Supported members: `send`.
 - `Syrus::Host::TargetGraphCompiler` (since 0.1.16) — Compiles repository target configuration. Only the listed members are supported. Supported members: `compile`.
@@ -682,4 +682,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 157299 bytes (UTF-8, including this line).
+Size: 157406 bytes (UTF-8, including this line).
