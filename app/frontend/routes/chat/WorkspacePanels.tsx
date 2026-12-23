@@ -51,6 +51,8 @@ import { TypedArtifactPanel } from "../../components/artifacts/TypedArtifactPane
 import { getAppConsumer } from "../../lib/actionCable"
 import type { Subscription } from "@rails/actioncable"
 import { useT } from "../../hooks/useT"
+import { PreviewBlockedResourceNotice, PreviewCapabilityPrompt } from "./PreviewCapabilityPrompt"
+import { usePreviewBroker } from "./usePreviewBroker"
 import { ChatJobStatusPanel } from "../ChatJobStatusPanel"
 import { RuntimePanel } from "../RuntimePanel"
 import { errorMessage } from "../../lib/errorMessage"
@@ -603,14 +605,29 @@ function PreviewShareControl({
 // "I can already open this chat" across that origin boundary. Fetched once
 // per mount/panel id; no silent background refresh (see preview_panels.md) —
 // on expiry the panel just stops resolving until the chat is reloaded.
-function usePreviewPanelAccessToken(panel: PreviewPanelPayload, versionId: number | null, mode: PreviewExecutionMode, enabled = true) {
+function usePreviewPanelAccessToken(
+  panel: PreviewPanelPayload,
+  versionId: number | null,
+  mode: PreviewExecutionMode,
+  enabled = true,
+  viewerId: string | null = null,
+  reloadNonce = 0
+) {
   return useQuery({
-    queryKey: ["preview_panel_access_token", panel.id, versionId, mode],
-    queryFn: () => fetchChatPreviewPanelAccessToken(panel.app_token_path, versionId, mode),
+    // reloadNonce: a granted device or asset origin changes what the frame may
+    // do, which only a freshly minted token (and so a new origin) can express.
+    queryKey: ["preview_panel_access_token", panel.id, versionId, mode, viewerId, reloadNonce],
+    queryFn: () => fetchChatPreviewPanelAccessToken(panel.app_token_path, versionId, mode, viewerId),
     enabled,
     staleTime: Infinity,
     retry: false
   })
+}
+
+function newViewerId() {
+  const bytes = new Uint8Array(8)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 
 // Origin isolation (the panel's own preview-panel-<id> subdomain, enforced by
@@ -653,8 +670,19 @@ export function PreviewPanelFrame({
   const rawEntryUrl = chatPreviewPanelFileUrl(panel.app_file_base_path, entryPath, selectedVersionId, true)
   const htmlViewer = viewerKind === "html"
   const [executionMode, setExecutionMode] = useState<PreviewExecutionMode>(panel.execution_mode ?? "interactive")
-  const accessToken = usePreviewPanelAccessToken(panel, selectedVersionId, executionMode, htmlViewer)
+  // Identifies this mounted frame to the server so a "for this preview session"
+  // grant outlives the reloads (and fresh origins) it causes.
+  const [viewerId] = useState(newViewerId)
+  const [reloadNonce, setReloadNonce] = useState(0)
+  const frameRef = useRef<HTMLIFrameElement | null>(null)
+  const accessToken = usePreviewPanelAccessToken(panel, selectedVersionId, executionMode, htmlViewer, viewerId, reloadNonce)
   const token = accessToken.data?.token ?? null
+  const broker = usePreviewBroker({
+    enabled: htmlViewer && executionMode === "interactive",
+    token,
+    frameRef,
+    reloadFrame: () => setReloadNonce((nonce) => nonce + 1)
+  })
   const canRenderPreview = !htmlViewer || !!token
 
   const iframeSandbox = panel.execution_modes?.[executionMode] ?? (executionMode === "static" ? "" : "allow-scripts")
@@ -706,10 +734,19 @@ export function PreviewPanelFrame({
           )}
         </div>
       </div>
+      {broker.broker && broker.state.prompt ? (
+        <PreviewCapabilityPrompt broker={broker.broker} prompt={broker.state.prompt} queued={broker.state.queued} />
+      ) : null}
+      {broker.broker
+        ? broker.state.notices.map((notice) => <PreviewBlockedResourceNotice broker={broker.broker!} key={notice.origin} notice={notice} />)
+        : null}
       {canRenderPreview ? (
         htmlViewer ? (
           <iframe
+            allow={accessToken.data?.allow || undefined}
             className="h-full w-full min-h-0 flex-1 border-0"
+            key={versionedUrl}
+            ref={frameRef}
             referrerPolicy="no-referrer"
             sandbox={iframeSandbox}
             src={versionedUrl}

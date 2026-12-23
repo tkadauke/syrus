@@ -4,14 +4,16 @@ class PreviewSession
   module ForPanel
     module_function
 
-    def build(panel, version:, mode: nil, request: nil, expires_at: nil, session_id: nil)
+    def build(panel, version:, mode: nil, request: nil, expires_at: nil, session_id: nil, devices: [], asset_origins: [])
       new_session(
         panel: panel,
         version: version,
         mode: Policy.normalize_mode(mode),
         expires_at: expires_at,
         session_id: session_id,
-        origin: origin_for(panel, session_id, request)
+        origin: origin_for(panel, session_id, request),
+        devices: devices,
+        asset_origins: asset_origins
       )
     end
 
@@ -25,7 +27,7 @@ class PreviewSession
       panel.preview_session_url(base_domain, session_id, scheme: scheme)
     end
 
-    def new_session(panel:, version:, mode:, origin:, session_id: nil, expires_at: nil)
+    def new_session(panel:, version:, mode:, origin:, session_id: nil, expires_at: nil, devices: [], asset_origins: [])
       PreviewSession.new(
         source: ContentSource::AttachmentBundle.new(version),
         entry_file: version.entry_file,
@@ -33,6 +35,8 @@ class PreviewSession
         access_scope: panel.public? ? "public" : "token",
         owner: panel.chat_session,
         execution_mode: mode,
+        devices: devices,
+        asset_origins: asset_origins,
         origin: origin,
         session_id: session_id,
         expires_at: panel.public? ? nil : (expires_at || PreviewPanel::AccessToken::TTL.from_now)
