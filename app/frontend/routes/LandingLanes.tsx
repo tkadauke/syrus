@@ -285,13 +285,13 @@ function LandingQueueStatusHelp({ status, prefix }: { status: DashboardLandingQu
     <span className="group relative inline-flex">
       <button
         aria-label={t("landing_lanes.status_details")}
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-current text-[10px] font-semibold text-muted hover:text-default focus:text-default"
+        className={classes("inline-flex h-4 w-4 items-center justify-center rounded-full border border-current", "text-[10px] font-semibold text-muted hover:text-default focus:text-default")}
         type="button"
       >
         ?
       </button>
-      <span
-        className="invisible absolute left-0 top-full z-20 mt-1 w-72 max-w-[80vw] rounded border border-gray-200 bg-white p-3 text-xs font-normal text-default shadow-lg group-focus-within:visible group-hover:visible dark:border-gray-700 dark:bg-gray-900"
+      <Surface
+        className={classes("invisible absolute left-0 top-full z-20 mt-1 w-72 max-w-[80vw] p-3", "text-xs font-normal text-default shadow-lg group-focus-within:visible group-hover:visible")}
         role="tooltip"
       >
         <span className="block font-semibold">{status.title}</span>
@@ -305,7 +305,7 @@ function LandingQueueStatusHelp({ status, prefix }: { status: DashboardLandingQu
             ))}
           </span>
         ) : null}
-      </span>
+      </Surface>
     </span>
   )
 }
