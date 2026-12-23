@@ -2022,6 +2022,24 @@ describe("JobDetailView", () => {
     expect(screen.getByText("EPIC-11 — API overhaul")).toBeInTheDocument()
   })
 
+  it("ranks an exact epic slug first when searching epic dependencies", () => {
+    renderJobDetail(
+      jobPayload({
+        epic_dependency_target_options: [
+          { label: "EPIC-10 — Newer epic", value: 10 },
+          { label: "EPIC-1 — Exact epic", value: 1 }
+        ]
+      })
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Add epic dependency" }))
+    fireEvent.change(screen.getByPlaceholderText("Type to search..."), { target: { value: "epic-1" } })
+
+    const items = screen.getAllByText(/^EPIC-1/)
+    expect(items[0]).toHaveTextContent("EPIC-1 — Exact epic")
+    expect(items[1]).toHaveTextContent("EPIC-10 — Newer epic")
+  })
+
   it("expands the feedback panel and disables Submit when the body is empty", () => {
     renderJobDetail(
       jobPayload({
