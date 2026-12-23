@@ -18,7 +18,8 @@ module Monitors
     # past the deadline (no capable worker, or none picked them up).
     def self.sweep!(now: Time.current)
       live = Syrus::Host::InstanceWorkers.fresh.pluck(:hostname)
-      lost = Run.where(state: "running").reject { |run| live.include?(run.worker_hostname) }
+      running = Run.where(state: "running")
+      lost = live.empty? ? running : running.where(worker_hostname: nil).or(running.where.not(worker_hostname: live))
       stalled = Run.where(state: "running").where(last_heartbeat_at: ...(now - (RunSettings::STALL_SECONDS * 2)))
       waited = Run.where(state: "queued").where(queued_at: ...(now - RunSettings::QUEUE_DEADLINE))
 
