@@ -35,14 +35,19 @@ class GitRunner
   end
 
   class GitError < StandardError
-    attr_reader :command, :exit_status, :output
+    attr_reader :command, :exit_status, :output, :kind, :kind_source
 
     OUTPUT_TAIL_LIMIT = 1500 # chars; enough to surface git's "fatal: ..." line(s)
 
-    def initialize(command, exit_status, output)
+    # `kind` is what failed (see FailureProblems::Git::KINDS). A site that
+    # knows passes it; otherwise the git source adapter parses it once from
+    # the command's output, so no consumer ever reads the output again.
+    def initialize(command, exit_status, output, kind: nil)
       @command = command.map { |a| GitRunner.redact(a) }
       @exit_status = exit_status
       @output = GitRunner.redact(output)
+      @kind_source = kind ? :declared : :parsed
+      @kind = (kind || FailureProblems::Git.kind_for(@output)).to_sym
       super(build_message)
     end
 

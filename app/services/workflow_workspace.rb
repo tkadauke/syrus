@@ -94,7 +94,7 @@ class WorkflowWorkspace
     def initialize(command, exit_status, output, branch:, repository_slug:)
       @branch = branch
       @repository_slug = repository_slug
-      super(command, exit_status, output)
+      super(command, exit_status, output, kind: :missing_ref)
     end
 
     def declared_problem

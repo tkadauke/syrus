@@ -113,4 +113,25 @@ RSpec.describe FailureProblems::Git do
       expect(problem.provenance).to eq("text_fallback"), code
     end
   end
+
+  describe "GitError#kind" do
+    it "is decided once from the failed command's output" do
+      expect(git_error(%w[fetch], 128, "fatal: early EOF").kind).to eq(:transport_transient)
+      expect(git_error(%w[push], 1, "fatal: Authentication failed for 'x'").kind).to eq(:auth_denied)
+      expect(git_error(%w[show], 128, "fatal: bad revision 'nope'").kind).to eq(:missing_ref)
+      expect(git_error(%w[show], 1, "weird").kind).to eq(:unknown)
+    end
+
+    it "declares from the carried kind, structured when the raising site declared it" do
+      error = GitRunner::GitError.new(%w[ls-remote], 2, "no head", kind: :missing_ref)
+      problem = described_class.for(error)
+
+      expect(problem.code).to eq("git_ref_missing")
+      expect(problem.provenance).to eq("structured")
+    end
+
+    it "declares nothing for an unknown kind" do
+      expect(classify(%w[show], 1, "weird")).to be_nil
+    end
+  end
 end
