@@ -990,7 +990,7 @@ module Syrus
         Jobs: [ "Queries Jobs by visibility, state, closure metadata, and ranking and creates them; every method returns a relation or plain value, and Job transitions, persistence, and callbacks are not promised.", %w[all none where find find_by create! transaction visible_to open_threads priority_rank user_facing_kinds terminal_states closure_reasons successful_closure_reasons] ],
         Repositories: [ "Queries repositories by access and archival state and creates them; credentials, synchronization, and persistence are not promised.", %w[where find find_by find_by! active accessible_to writable_by accessible_repository_ids_for arel_table create! build] ],
         Users: [ "Queries users and reports the supported chat providers; credentials, preferences, and persistence are not promised.", %w[where find find_by order limit count chat_providers user?] ],
-        Runs: [ "Queries runs; dispatch, lifecycle transitions, and persistence are not promised.", %w[where joins find] ],
+        Runs: [ "Queries runs; dispatch, lifecycle transitions, and persistence are not promised.", %w[where joins find stale_heartbeat_threshold] ],
         Steps: [ "Queries steps; dispatch, lifecycle transitions, and persistence are not promised.", %w[where joins] ],
         Epics: [ "Queries epics and names the archived state; Epic transitions and persistence are not promised.", %w[where archived_state] ],
         Workflows: [ "Queries workflows and names the queue a worker resumes them on; scheduling, transitions, and persistence are not promised.", %w[all where joins find resume_queue_name] ],
