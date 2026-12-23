@@ -318,6 +318,14 @@ Rails.application.routes.draw do
         get "preview_panels/:id/export", to: "preview_panels#export", constraints: { id: /\d+/ }
         get "preview_panels/:id/files/*path", to: "preview_panels#file", constraints: { id: /\d+/ }, format: false
         post "preview_panels/:id/token", to: "preview_panels#token", constraints: { id: /\d+/ }
+        # Capability broker for interactive previews. Called only by trusted
+        # Syrus chrome with a signed preview token; see preview_panels.md.
+        post "preview_capabilities/check", to: "preview_capabilities#check"
+        post "preview_capabilities/grants", to: "preview_capabilities#create"
+        post "preview_capabilities/use", to: "preview_capabilities#use"
+        post "preview_capabilities/fetch", to: "preview_capabilities#fetch"
+        get "preview_capabilities/grants", to: "preview_capabilities#index"
+        delete "preview_capabilities/grants/:id", to: "preview_capabilities#destroy", constraints: { id: /\d+/ }
         post "chats/onboarding", to: "chats#onboarding"
         get "chats/:id", to: "chats#show", constraints: { id: /\d+/ }
         get "chats/:id/mentionables", to: "chats#mentionables", constraints: { id: /\d+/ }

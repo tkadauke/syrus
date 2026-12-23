@@ -294,7 +294,11 @@
   "end_of_results": "End of results",
   "no_matching_messages": "No matching messages found.",
   "chat_transcript": "Chat transcript",
-  "cache_groups": { "unread": "Unread", "active": "Active", "general": "General" },
+  "cache_groups": {
+    "unread": "Unread",
+    "active": "Active",
+    "general": "General"
+  },
   "include_chat_transcript": "Include chat transcript",
   "transcript_role_user": "User",
   "transcript_role_assistant": "Assistant",
@@ -3443,5 +3447,26 @@
     "no_update_needed": "No update needed",
     "dismissal_reason": "Reason:",
     "no_reason": "No reason recorded."
-  }
+  },
+  "preview_capability_title": "This preview is asking for permission",
+  "preview_capability_network": "It wants to send a {{method}} request to {{origin}}. Syrus would make the request for it, without your Syrus login or cookies.",
+  "preview_capability_form_submit": "It wants to submit a form ({{method}}) to {{origin}}. Syrus would send it for the page, without your Syrus login or cookies.",
+  "preview_capability_navigate": "It wants to open {{origin}} in a new tab.",
+  "preview_capability_download": "It wants to download a file to your device.",
+  "preview_capability_clipboard_read": "It wants to read your clipboard.",
+  "preview_capability_clipboard_write": "It wants to copy text to your clipboard.",
+  "preview_capability_camera": "It wants to use your camera. The preview reloads to apply this.",
+  "preview_capability_microphone": "It wants to use your microphone. The preview reloads to apply this.",
+  "preview_capability_geolocation": "It wants to know your location. The preview reloads to apply this.",
+  "preview_capability_chrome_note": "This question is shown by Syrus, outside the previewed page. The page cannot see or answer it.",
+  "preview_capability_allow_once": "Allow once",
+  "preview_capability_allow_session": "Allow for this preview session",
+  "preview_capability_allow_always": "Always allow for this repository",
+  "preview_capability_deny": "Deny",
+  "preview_capability_queued_one": "{{count}} more request waiting",
+  "preview_capability_queued_other": "{{count}} more requests waiting",
+  "preview_blocked_resource": "This preview tried to load content from {{origin}}, which is blocked.",
+  "preview_blocked_allow_session": "Allow for this session and reload",
+  "preview_blocked_allow_always": "Always allow and reload",
+  "preview_blocked_dismiss": "Dismiss"
 }

@@ -3195,6 +3195,16 @@ an agent iterates. Closing the preview tab only dismisses it from chat; the
 published mockup remains viewable from the Mockups page. Mockups are visible to
 whoever can see the chat they came from.
 
+Mockups run as interactive previews on their own isolated origin, never on
+Syrus itself and never with your Syrus login. Network access, form submission,
+external links, downloads, clipboard, camera, microphone and location all start
+denied. When a mockup needs one, Syrus asks you in its own prompt above the
+preview, which the mockup cannot see or answer: allow once, for this preview
+session, always for the repository, or deny. Network requests are made by the
+Syrus server without your credentials, and requests to Syrus, localhost,
+private networks and metadata addresses are always refused. A static mode turns
+scripts off entirely and never asks for anything.
+
 Chat agents can also inspect earlier versions of a preview read-only: they can
 list a preview's preserved versions and read a text file from any of them (binary
 files are reported as metadata), for open or closed previews in the same chat.

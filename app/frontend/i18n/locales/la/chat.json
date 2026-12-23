@@ -1725,7 +1725,11 @@
   "end_of_results": "Finis eventuum",
   "no_matching_messages": "Nulli nuntii congruentes inventi.",
   "chat_transcript": "Transcriptum colloquii",
-  "cache_groups": { "unread": "Non lecta", "active": "Activa", "general": "Generale" },
+  "cache_groups": {
+    "unread": "Non lecta",
+    "active": "Activa",
+    "general": "Generale"
+  },
   "include_chat_transcript": "Transcriptum colloquii includere",
   "transcript_role_user": "Usor",
   "transcript_role_assistant": "Adiutor",
@@ -3443,5 +3447,26 @@
     "no_update_needed": "Nulla renovatio necessaria",
     "dismissal_reason": "Causa:",
     "no_reason": "Causa non relata."
-  }
+  },
+  "preview_capability_title": "Haec praevisio licentiam petit",
+  "preview_capability_network": "Rogationem {{method}} ad {{origin}} mittere vult. Syrus eam sine tuo introitu Syrus et sine crustulis faceret.",
+  "preview_capability_form_submit": "Formam ({{method}}) ad {{origin}} mittere vult. Syrus eam sine tuo introitu Syrus et sine crustulis pro pagina mitteret.",
+  "preview_capability_navigate": "{{origin}} in nova tabula aperire vult.",
+  "preview_capability_download": "Tabellam in machinam tuam deponere vult.",
+  "preview_capability_clipboard_read": "Schedam tuam clipboard legere vult.",
+  "preview_capability_clipboard_write": "Textum in clipboard tuum transcribere vult.",
+  "preview_capability_camera": "Camera tua uti vult. Praevisio ad hoc recarcatur.",
+  "preview_capability_microphone": "Microphono tuo uti vult. Praevisio ad hoc recarcatur.",
+  "preview_capability_geolocation": "Locum tuum scire vult. Praevisio ad hoc recarcatur.",
+  "preview_capability_chrome_note": "Hanc quaestionem Syrus extra paginam praevisam ostendit. Pagina eam nec videre nec respondere potest.",
+  "preview_capability_allow_once": "Semel permitte",
+  "preview_capability_allow_session": "Pro hac sessione praevisionis permitte",
+  "preview_capability_allow_always": "Pro hoc repositorio semper permitte",
+  "preview_capability_deny": "Nega",
+  "preview_capability_queued_one": "{{count}} rogatio alia exspectat",
+  "preview_capability_queued_other": "{{count}} rogationes aliae exspectant",
+  "preview_blocked_resource": "Haec praevisio contenta ex {{origin}} onerare conata est, quod prohibetur.",
+  "preview_blocked_allow_session": "Pro hac sessione permitte et recarca",
+  "preview_blocked_allow_always": "Semper permitte et recarca",
+  "preview_blocked_dismiss": "Dimitte"
 }

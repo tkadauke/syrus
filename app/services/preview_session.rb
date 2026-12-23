@@ -14,7 +14,7 @@ class PreviewSession
 
   attr_reader :source, :entry_file, :revision, :access_scope, :owner, :policy, :origin, :session_id, :expires_at
 
-  def initialize(source:, entry_file:, revision:, access_scope:, owner:, execution_mode:, origin:, session_id: nil, expires_at: nil)
+  def initialize(source:, entry_file:, revision:, access_scope:, owner:, execution_mode:, origin:, session_id: nil, expires_at: nil, devices: [], asset_origins: [])
     raise ArgumentError, "unknown access scope #{access_scope.inspect}" unless ACCESS_SCOPES.include?(access_scope)
 
     @source = source
@@ -22,7 +22,7 @@ class PreviewSession
     @revision = revision
     @access_scope = access_scope
     @owner = owner
-    @policy = Policy.for(execution_mode)
+    @policy = Policy.for(execution_mode, devices: devices, asset_origins: asset_origins)
     @origin = origin.to_s.freeze
     @session_id = session_id
     @expires_at = expires_at
@@ -52,5 +52,15 @@ class PreviewSession
   # Headers governing the previewed document, from the policy alone.
   def response_headers(content_type:)
     policy.response_headers.merge("Content-Type" => content_type)
+  end
+
+  # The body to serve for a file. Interactive HTML shown by trusted chrome
+  # (brokered: the token names that chrome's viewer id) gets the capability
+  # bootstrap ahead of its own code; everything else -- every static session,
+  # and pages opened without chrome around them -- is served untouched.
+  def body_for(file, brokered: false)
+    return file.body unless brokered && policy.brokers_capabilities? && file.content_type.to_s.start_with?("text/html")
+
+    Bootstrap.inject(file.body.to_s.dup.force_encoding(Encoding::UTF_8).scrub)
   end
 end

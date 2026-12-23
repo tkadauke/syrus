@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_22_090000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_014604) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -3671,6 +3671,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_090000) do
     t.index ["job_id", "actionable", "attributed_to", "handling_state", "comment_created_at", "id"], name: "idx_pr_review_comments_pending_feedback"
     t.index ["job_id", "pr_type", "comment_kind", "github_comment_id"], name: "index_pr_review_comments_uniqueness", unique: true
     t.index ["job_id"], name: "index_pr_review_comments_on_job_id"
+  end
+
+  create_table "preview_capability_grants", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "chat_session_id", null: false
+    t.integer "repository_id"
+    t.integer "preview_panel_id", null: false
+    t.string "viewer_id", limit: 32
+    t.string "capability", limit: 32, null: false
+    t.string "scope_key", limit: 512, null: false
+    t.string "duration", limit: 16, null: false
+    t.datetime "expires_at"
+    t.datetime "consumed_at"
+    t.datetime "revoked_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["chat_session_id"], name: "index_preview_capability_grants_on_chat_session_id"
+    t.index ["preview_panel_id", "viewer_id"], name: "idx_preview_capability_grants_viewer"
+    t.index ["repository_id"], name: "index_preview_capability_grants_on_repository_id"
+    t.index ["user_id", "capability", "duration", "revoked_at"], name: "idx_preview_capability_grants_lookup"
+    t.index ["user_id"], name: "index_preview_capability_grants_on_user_id"
   end
 
   create_table "preview_environments", force: :cascade do |t|
