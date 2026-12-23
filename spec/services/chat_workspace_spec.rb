@@ -1020,6 +1020,17 @@ RSpec.describe ChatWorkspace, :ci_only do
       expect(bundle(ref: sha2).files).to be_empty
     end
 
+    it "does not trust a symlinked .gitignore to negate an ancestor ignore rule" do
+      write("site/index.html", "<p>hi</p>")
+      write("site/sub/secret.js", "s")
+      write(".gitignore", "secret.js\n")
+      write("negate.txt", "!secret.js\n")
+      FileUtils.ln_s("../../negate.txt", checkout_path.join("site/sub/.gitignore"))
+      sha = commit_all
+
+      expect(bundle(ref: sha).files.keys).to eq(%w[index.html])
+    end
+
     it "rejects traversal, non-HTML entries, missing entries and denied entries" do
       write("site/index.html", "ok")
       write("site/notes.txt", "text")
