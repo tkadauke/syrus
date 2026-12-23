@@ -4789,6 +4789,54 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_200000) do
     t.index ["source_kind", "source_ref"], name: "idx_runtime_images_source"
   end
 
+  create_table "runtime_relay_calls", force: :cascade do |t|
+    t.string "call_id", limit: 64, null: false
+    t.string "worker_key", limit: 128, null: false
+    t.string "session_ref"
+    t.string "handler_key", limit: 128, null: false
+    t.string "method_name", limit: 128, null: false
+    t.string "state", limit: 16, default: "pending", null: false
+    t.json "params"
+    t.json "result"
+    t.json "error"
+    t.datetime "deadline_at", null: false
+    t.datetime "dispatched_at"
+    t.datetime "completed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["call_id"], name: "index_runtime_relay_calls_on_call_id", unique: true
+    t.index ["deadline_at"], name: "index_runtime_relay_calls_on_deadline_at"
+    t.index ["worker_key", "state"], name: "index_runtime_relay_calls_on_worker_key_and_state"
+  end
+
+  create_table "runtime_relay_chunks", force: :cascade do |t|
+    t.string "session_ref", null: false
+    t.string "stream", limit: 32, default: "log", null: false
+    t.bigint "seq", null: false
+    t.string "encoding", limit: 8, default: "text", null: false
+    t.text "data"
+    t.datetime "created_at", null: false
+    t.index ["session_ref", "seq"], name: "index_runtime_relay_chunks_on_session_ref_and_seq", unique: true
+  end
+
+  create_table "runtime_relay_daemons", force: :cascade do |t|
+    t.string "worker_key", limit: 128, null: false
+    t.string "hostname"
+    t.string "connection_id", limit: 64
+    t.string "hub_host"
+    t.integer "protocol_version"
+    t.json "capabilities"
+    t.json "handlers"
+    t.json "sessions"
+    t.datetime "connected_at"
+    t.datetime "last_seen_at"
+    t.datetime "disconnected_at"
+    t.datetime "revoked_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["worker_key"], name: "index_runtime_relay_daemons_on_worker_key", unique: true
+  end
+
   create_table "runtime_sessions", force: :cascade do |t|
     t.integer "repository_id", null: false
     t.integer "chat_session_id"
