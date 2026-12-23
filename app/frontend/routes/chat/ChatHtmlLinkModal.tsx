@@ -33,11 +33,13 @@ export function ChatHtmlLinkModal({ link, payload, onClose }: { link: ChatHtmlLi
   const panelQuery = useQuery({
     queryKey: ["chat_html_link_panel", link.kind === "panel" ? link.panelId : null],
     queryFn: () => fetchPreviewPanelHistory((link as Extract<ChatHtmlLink, { kind: "panel" }>).panelId),
-    enabled: link.kind === "panel" && !payload.chat.read_only,
+    enabled: link.kind === "panel",
     staleTime: 0,
     gcTime: 0,
     retry: false
   })
+
+  const attachedPanel = link.kind === "panel" ? payload.preview_panels?.find((candidate) => candidate.id === link.panelId) : undefined
 
   let rawHref: string | null = null
   let body
@@ -51,18 +53,19 @@ export function ChatHtmlLinkModal({ link, payload, onClose }: { link: ChatHtmlLi
     ) : (
       <PanelMessage>{t("html_link_unavailable")}</PanelMessage>
     )
-  } else if (payload.chat.read_only) {
-    // Opening a panel mints a bearer token, which only chat participants may do.
-    body = <PanelMessage>{t("html_link_read_only")}</PanelMessage>
+  } else if (!attachedPanel) {
+    body = <PanelMessage tone="error">{t("html_link_version_missing")}</PanelMessage>
   } else if (panelQuery.isPending) {
     body = <PanelMessage>{t("html_preview_loading")}</PanelMessage>
-  } else if (panelQuery.isError || !panelQuery.data) {
-    body = <PanelMessage tone="error">{errorText(panelQuery.error, t)}</PanelMessage>
   } else {
-    const panel = panelQuery.data
+    // The attached panel carries this chat's own token/file paths, which also
+    // authorize read-only shared viewers; the chat-independent history payload
+    // (unavailable to those viewers) only resolves older pinned versions.
+    const history = panelQuery.data
+    const panel = { ...(history ?? attachedPanel), app_token_path: attachedPanel.app_token_path, app_file_base_path: attachedPanel.app_file_base_path }
     const versionId = link.versionId ?? panel.current_version_id
     const version = panel.versions?.find((candidate) => candidate.id === versionId)
-    if (!versionId || (panel.versions && !version)) {
+    if (!versionId || (history && !version)) {
       body = <PanelMessage tone="error">{t("html_link_version_missing")}</PanelMessage>
     } else {
       rawHref = chatPreviewPanelFileUrl(panel.app_file_base_path, link.path, versionId, true)
