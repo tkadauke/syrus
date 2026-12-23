@@ -48,7 +48,7 @@ module Api
         # proof of chat access. Versions are the current one only; older pinned
         # versions are resolved through the same chat-scoped paths.
         def shared_preview_panels_json(chat_session)
-          chat_session.preview_panels.mockups.order(:id).map do |panel|
+          chat_session.preview_panels.mockups.includes(:latest_version).order(:id).map do |panel|
             base_path = "/api/v1/app/chats/#{chat_session.id}/preview_panels/#{panel.id}"
             PreviewPanel::Payload.new(panel, base_path: base_path, scheme: request.scheme).as_json.merge(
               app_token_path: "#{base_path}/token?#{ { share_token: chat_session.share_token }.to_query }",
