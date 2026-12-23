@@ -2779,7 +2779,10 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
   const trimmedEpicQuery = epicQuery.trim()
   const filteredEpicOptions =
     trimmedEpicQuery.length > 0
-      ? epicDependencyOptions.filter((option) => option.label.toLowerCase().includes(trimmedEpicQuery.toLowerCase()))
+      ? rankExactEpicSlugFirst(
+          epicDependencyOptions.filter((option) => option.label.toLowerCase().includes(trimmedEpicQuery.toLowerCase())),
+          trimmedEpicQuery
+        )
       : epicDependencyOptions
 
   useEffect(() => {
@@ -3082,4 +3085,12 @@ function AttachmentsTab({
       {remove.isError ? <PanelMessage tone="error">{errorMessage(remove.error, t("attachment_remove_error"))}</PanelMessage> : null}
     </section>
   )
+}
+
+// Epic option labels read "EPIC-<n> — <title>". An exact slug query (case-insensitive)
+// must outrank substring matches such as "EPIC-10" for the query "EPIC-1".
+export function rankExactEpicSlugFirst<T extends { label: string }>(options: T[], query: string): T[] {
+  const needle = query.trim().toLowerCase()
+  const isExact = (option: T) => option.label.split(" — ")[0].trim().toLowerCase() === needle
+  return [...options.filter(isExact), ...options.filter((option) => !isExact(option))]
 }
