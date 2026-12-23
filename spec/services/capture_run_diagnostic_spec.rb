@@ -24,6 +24,19 @@ RSpec.describe CaptureRunDiagnostic, :ci_only do
     expect(diag.git_snapshot).to include("note" => /no workspace/)
   end
 
+  it "records how the Problem was identified: a declared code is structured, a parsed git output text_fallback" do
+    declared = Steps::Base::StepFailed.new("nope", problem_code: :timeout)
+    parsed = GitRunner::GitError.new([ "git", "push" ], 1, "CONFLICT (content): Merge conflict in a.rb")
+
+    expect(described_class.capture(run, declared, workspace: nil).problem_provenance).to eq("structured")
+    run.run_diagnostic.destroy!
+    expect(described_class.capture(run.reload, parsed, workspace: nil).problem_provenance).to eq("text_fallback")
+  end
+
+  it "records no provenance when the exception names no Problem" do
+    expect(described_class.capture(run, exception, workspace: nil).problem_provenance).to be_nil
+  end
+
   it "records the vendor error number from the cause chain in the problem evidence" do
     lost = begin
       begin

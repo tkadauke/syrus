@@ -18,6 +18,11 @@
 #   FailureProblems::Workspace  -- an ENOENT on the workflow workspace root
 #   FailureProblems::Database   -- a StatementInvalid's driver error number
 #
+# Each submodule extends FailureProblems::SourceParser: it is the only place
+# text may be matched, and a Problem decided from text carries provenance
+# :text_fallback (structured when an exit status, class or vendor field decided
+# it).
+#
 # Every function returns a Problem, or nil when the evidence is not specific
 # enough to commit to an answer; nil means "fall back to inference", never
 # "this is fine".
@@ -56,7 +61,9 @@ module FailureProblems
     nil
   end
 
-  def declare(code, evidence = {})
-    Problem.resolve(code, evidence: evidence.compact)
+  # `provenance` says how the code was found: :structured unless the adapter
+  # had only text to read, in which case it must say :text_fallback.
+  def declare(code, evidence = {}, provenance: :structured)
+    Problem.resolve(code, evidence: evidence.compact, provenance: provenance)
   end
 end

@@ -11,6 +11,7 @@ class RunDiagnostic < ApplicationRecord
   serialize :repo_snapshot,        coder: JSON
 
   validates :error_class, presence: true
+  validates :problem_provenance, inclusion: { in: Problem::PROVENANCES }, allow_nil: true
 
   after_commit :refresh_failure_classification!, on: [ :create, :update ]
 

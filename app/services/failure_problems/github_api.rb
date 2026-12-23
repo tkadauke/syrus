@@ -6,6 +6,7 @@ module FailureProblems
   # provider circuit breaker, and a GitHub outage says nothing about whether
   # Claude or Codex is healthy.
   module GithubApi
+    extend FailureProblems::SourceParser
     module_function
 
     # Raised for 5xx by Octokit::Error.from_response. 504 (and any other 5xx
@@ -16,7 +17,7 @@ module FailureProblems
 
       return FailureProblems.declare(:github_api_rate_limited, base) if rate_limited?(error, status)
       return FailureProblems.declare(:github_api_transient, base) if server_error?(error, status)
-      return FailureProblems.declare(:pr_open_no_commits_between, base) if no_commits_between?(error)
+      return FailureProblems.declare(:pr_open_no_commits_between, base, provenance: :text_fallback) if no_commits_between?(error)
       return FailureProblems.declare(:github_api_rejected, base) if client_error?(error, status)
 
       nil
@@ -32,7 +33,7 @@ module FailureProblems
     def for_connection(error)
       return nil unless github_host?(error.message)
 
-      FailureProblems.declare(:github_api_transient, error_class: error.class.name, connection_error: error.message.to_s.truncate(200))
+      FailureProblems.declare(:github_api_transient, { error_class: error.class.name, connection_error: error.message.to_s.truncate(200) }, provenance: :text_fallback)
     end
 
     def github_host?(message)

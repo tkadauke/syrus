@@ -5,6 +5,7 @@ module FailureProblems
   # whereas a Mysql2 1146/1054 raised in Syrus's own process is a Run still on
   # the previous release seeing a freshly migrated schema.
   module Database
+    extend FailureProblems::SourceParser
     module_function
 
     SCHEMA_SKEW_ERRORS = [ 1146, 1054 ].freeze # ER_NO_SUCH_TABLE, ER_BAD_FIELD_ERROR
@@ -15,9 +16,9 @@ module FailureProblems
       return nil if number.nil?
 
       if SCHEMA_SKEW_ERRORS.include?(number)
-        FailureProblems.declare(:schema_version_skew, error_number: number)
+        FailureProblems.declare(:schema_version_skew, { error_number: number })
       elsif CAPACITY_ERRORS.include?(number)
-        FailureProblems.declare(:database_capacity, error_number: number)
+        FailureProblems.declare(:database_capacity, { error_number: number })
       end
     end
 
