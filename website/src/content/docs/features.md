@@ -523,6 +523,11 @@ to recover it with `runtime_start`. Probe timeouts and transport errors are
 retried within a bounded window and remain retryable instead of falsely
 terminating the session. Historical stopped and failed sessions are not
 probed, and list views use bounded concurrency and brief caching.
+Runtime Sessions backed by a worker relay with a live video source show true
+live video in the Runtime panel: Syrus serves the worker's JPEG frames as an
+MJPEG stream, and the panel falls back to the latest captured frame whenever no
+live source is attached or the stream ends. Streams are viewer-capped per
+session and globally, and end when the session stops or fails.
 One-off coworker background tasks use the originating chat's attached
 repositories and keep their Runtime Sessions explicitly visible and
 controllable in that chat. Execution ownership, implicit lookup, reuse, and
