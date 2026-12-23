@@ -25,7 +25,10 @@ module Steps
       run_agent(prompt: run.prompt)
 
       post_sha = head_sha
-      raise StepFailed, "agent_rebase: agent didn't move HEAD (rebase aborted or no-op)" if pre_sha == post_sha
+      if pre_sha == post_sha
+        fail_with!(:rebase_no_progress, "agent_rebase: agent didn't move HEAD (rebase aborted or no-op)",
+                   evidence: { head_sha: post_sha })
+      end
 
       log("agent_rebase: rebased #{pre_sha[0, 7]} → #{post_sha[0, 7]}")
       run.update!(head_sha: post_sha)

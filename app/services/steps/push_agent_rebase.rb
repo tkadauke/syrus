@@ -27,7 +27,10 @@ module Steps
 
       verify_rebase_complete!(git, remote_ref)
       post_sha = head_sha
-      raise StepFailed, "push_agent_rebase: HEAD did not move after rebasing onto #{remote_ref}" if pre_sha == post_sha
+      if pre_sha == post_sha
+        fail_with!(:rebase_no_progress, "push_agent_rebase: HEAD did not move after rebasing onto #{remote_ref}",
+                   evidence: { onto: remote_ref, head_sha: post_sha })
+      end
 
       workflow.set_artifact!("push_rebase_resolved_head_sha", post_sha)
       run.update!(head_sha: post_sha)

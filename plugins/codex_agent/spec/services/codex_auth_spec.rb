@@ -65,6 +65,24 @@ RSpec.describe CodexAuth do
       expect(name).to eq(described_class.refresh_lock_name(user, account))
       expect(name.length).to be <= 64
     end
+
+    it "declares codex_login_refresh_busy, from the lock result, when another refresh holds the lock" do
+      user.update!(codex_auth_mode: "chatgpt_login")
+      allow(described_class).to receive(:mysql?).and_return(true)
+      allow(ActiveRecord::Base.connection).to receive(:select_value).and_wrap_original do |original, sql, *rest|
+        next(0) if sql.include?("GET_LOCK")
+
+        original.call(sql, *rest)
+      end
+
+      expect { described_class.with_refresh_lock(user: user, timeout: 5) { :never } }
+        .to raise_error(CodexAuth::Error) { |error|
+          problem = FailureProblems.for_exception(error)
+          expect(problem.code).to eq("codex_login_refresh_busy")
+          expect(problem.provenance).to eq("structured")
+          expect(problem.evidence).to eq(lock_wait_seconds: 5)
+        }
+    end
   end
 
   describe "#prepare!" do
