@@ -605,6 +605,7 @@ class RunJob < ApplicationJob
       log("execution owner mismatch; refusing to run")
       fail_run_without_validation!("execution_owner_mismatch")
       if @step.may_fail?
+        @step.declare_failure_problem_from_runs(evidence: { reason: "execution_owner_mismatch" })
         @step.fail!
         @step.save!
       end
@@ -798,7 +799,10 @@ class RunJob < ApplicationJob
     if @step.runs.where.not(id: @run.id).active.exists? || AutoRetryAttempt.pending.where(run: @run).exists?
       log("run abandoned — worker died mid-execution; retrying automatically")
     else
-      @step.fail! if @step.may_fail?
+      if @step.may_fail?
+        @step.declare_failure_problem(Problem[:worker_died, evidence: { run_id: @run.id }])
+        @step.fail!
+      end
       @step.save!
       @workflow.record_run_failure!
       log("run abandoned — worker died mid-execution; use Retry to try again")

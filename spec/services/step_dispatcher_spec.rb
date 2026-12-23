@@ -2005,6 +2005,7 @@ RSpec.describe StepDispatcher, :ci_only do
       expect(workflow.reload).to be_failed
       expect(workflow.failure_reason).to eq("uncleared_retry_until_barrier_after_success")
       expect(workflow.artifact("failure_reason")).to eq("uncleared_retry_until_barrier_after_success")
+      expect(workflow.problem).to have_attributes(code: "uncleared_retry_until_barrier_after_success", provenance: "structured")
     end
 
     it "allows workflow success when the skipped retry barrier is marked retry_until_barrier_superseded" do
