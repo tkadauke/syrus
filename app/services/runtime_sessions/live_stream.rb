@@ -42,17 +42,36 @@ module RuntimeSessions
       # Test/plugin seam: ->(runtime_session) { source or nil }.
       attr_writer :source_resolver
 
-      def source_for(session)
+      # `connected_workers` (optional) is a precomputed {worker_key => bool}
+      # from #connected_workers_for, so a list of sessions needs one query.
+      def source_for(session, connected_workers: nil)
         return nil unless session.active?
 
         resolver = @source_resolver || method(:relay_source_for)
         source = resolver.call(session)
-        source if source&.live?
+        return nil unless source
+
+        live = if connected_workers && source.respond_to?(:worker_key)
+          connected_workers.fetch(source.worker_key, false)
+        else
+          source.live?
+        end
+        source if live
+      end
+
+      # One query for the relay connectedness of every stream-capable session.
+      def connected_workers_for(sessions)
+        keys = sessions.select { |s| s.relay_worker_key && Codecs.stream_kind?(s.capabilities["stream"]) }
+                       .map(&:relay_worker_key).uniq
+        return {} if keys.empty?
+
+        daemons = RuntimeRelayDaemon.where(worker_key: keys).index_by(&:worker_key)
+        keys.index_with { |key| !!daemons[key]&.connected? }
       end
 
       # Present only while a live media source is attached.
-      def url_for(session)
-        return nil unless session.chat_session_id && source_for(session)
+      def url_for(session, connected_workers: nil)
+        return nil unless session.chat_session_id && source_for(session, connected_workers: connected_workers)
 
         "/api/v1/app/chats/#{session.chat_session_id}/runtime_sessions/#{session.id}/stream"
       end
@@ -75,7 +94,7 @@ module RuntimeSessions
 
     # Frames of one session from the relay's media channel.
     class RelaySource
-      attr_reader :key
+      attr_reader :key, :worker_key
 
       def initialize(worker_key, session_ref)
         @worker_key = worker_key
