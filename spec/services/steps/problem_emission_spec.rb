@@ -72,6 +72,13 @@ RSpec.describe "Step problem emission" do
       expect(RunFailureClassifier.classify(run.reload).retryable).to be(true)
     end
 
+    it "lets a specific declared outcome outrank an unconsumed stdin" do
+      SpawnedProcess.create!(run: run, kind: "agent", command: "claude", hostname: "h", started_at: Time.current, outcome: "stdin_not_consumed")
+      error = failure_for("unauthorized", outcome: ProviderAuthFailure::OUTCOME)
+
+      expect(error.problem.code).to eq("provider_auth_expired")
+    end
+
     it "ignores stdin prose when no process recorded the outcome" do
       error = failure_for("Error: Input must be provided either through stdin or as a prompt argument when using --print")
 
