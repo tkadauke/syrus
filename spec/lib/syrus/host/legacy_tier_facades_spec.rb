@@ -171,6 +171,7 @@ RSpec.describe "Syrus::Host facades replacing legacy plugin constants" do
       expect(Syrus::Host::Users.user?(user)).to be(true)
       expect(Syrus::Host::Users.user?(Object.new)).to be(false)
       expect(Syrus::Host::Runs.where(id: 0)).to be_empty
+      expect(Syrus::Host::Runs.stale_heartbeat_threshold).to eq(Run::STALE_HEARTBEAT_THRESHOLD)
       expect(Syrus::Host::Workflows.where(id: 0)).to be_empty
       expect(Syrus::Host::Workflows.resume_queue_name("host-a")).to eq(Workflow.resume_queue_name("host-a"))
       expect(Syrus::Host::Epics.where(id: 0)).to be_empty
