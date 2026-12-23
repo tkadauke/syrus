@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_180000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_190000) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -3042,6 +3042,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_180000) do
     t.index ["user_id"], name: "index_mockups_on_user_id"
   end
 
+  create_table "monitors_artifacts", force: :cascade do |t|
+    t.integer "step_result_id", null: false
+    t.string "kind", null: false
+    t.string "content_type"
+    t.text "content", limit: 16777216
+    t.binary "payload_blob", limit: 16777216
+    t.integer "byte_size", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["step_result_id"], name: "index_monitors_artifacts_on_step_result_id"
+  end
+
   create_table "monitors_monitor_versions", force: :cascade do |t|
     t.integer "monitor_id", null: false
     t.integer "number", null: false
@@ -3074,9 +3086,35 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_180000) do
     t.string "product_regression_handling", default: "offer_fix", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "skipped_runs_count", default: 0, null: false
+    t.datetime "last_skipped_at"
     t.index ["enabled", "disabled_until"], name: "idx_monitors_monitors_disable_expiry"
     t.index ["name"], name: "index_monitors_monitors_on_name", unique: true
     t.index ["target_id"], name: "index_monitors_monitors_on_target_id"
+  end
+
+  create_table "monitors_runs", force: :cascade do |t|
+    t.integer "monitor_id", null: false
+    t.bigint "monitor_version_id", null: false
+    t.string "trigger", null: false
+    t.string "state", default: "queued", null: false
+    t.string "target_revision"
+    t.bigint "repeat_of_run_id"
+    t.bigint "in_flight_monitor_id"
+    t.json "required_capabilities", null: false
+    t.string "worker_hostname"
+    t.string "interruption_reason"
+    t.string "cancellation_reason"
+    t.datetime "queued_at", null: false
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.datetime "last_heartbeat_at"
+    t.datetime "cancel_requested_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["in_flight_monitor_id"], name: "idx_monitors_runs_one_in_flight", unique: true
+    t.index ["monitor_id", "created_at"], name: "idx_monitors_runs_by_monitor"
+    t.index ["state", "worker_hostname"], name: "idx_monitors_runs_state_worker"
   end
 
   create_table "monitors_shared_module_versions", force: :cascade do |t|
@@ -3096,6 +3134,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_180000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["name"], name: "index_monitors_shared_modules_on_name", unique: true
+  end
+
+  create_table "monitors_step_results", force: :cascade do |t|
+    t.integer "run_id", null: false
+    t.string "step_id", null: false
+    t.string "phase", default: "steps", null: false
+    t.integer "position", null: false
+    t.string "outcome", null: false
+    t.json "fields", null: false
+    t.integer "duration_ms", default: 0, null: false
+    t.datetime "started_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["run_id", "phase", "step_id"], name: "idx_monitors_step_results_step", unique: true
+    t.index ["run_id", "position"], name: "idx_monitors_step_results_order"
   end
 
   create_table "monitors_targets", force: :cascade do |t|
