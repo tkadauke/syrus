@@ -1,11 +1,9 @@
 class CreatePreviewCapabilityGrants < ActiveRecord::Migration[8.1]
   def up
-    return if table_exists?(:preview_capability_grants)
-
-    create_table :preview_capability_grants do |t|
-      t.references :user, null: false, foreign_key: true
-      t.references :chat_session, null: false, foreign_key: true
-      t.references :repository, null: true, foreign_key: true
+    create_table :preview_capability_grants, if_not_exists: true do |t|
+      t.references :user, null: false
+      t.references :chat_session, null: false
+      t.references :repository, null: true
       t.integer :preview_panel_id, null: false
       t.string :viewer_id, limit: 32
       t.string :capability, null: false, limit: 32
@@ -17,8 +15,8 @@ class CreatePreviewCapabilityGrants < ActiveRecord::Migration[8.1]
       t.timestamps
     end
 
-    add_index :preview_capability_grants, [ :user_id, :capability, :duration, :revoked_at ], name: "idx_preview_capability_grants_lookup"
-    add_index :preview_capability_grants, [ :preview_panel_id, :viewer_id ], name: "idx_preview_capability_grants_viewer"
+    add_index :preview_capability_grants, [ :user_id, :capability, :duration, :revoked_at ], name: "idx_preview_capability_grants_lookup", if_not_exists: true
+    add_index :preview_capability_grants, [ :preview_panel_id, :viewer_id ], name: "idx_preview_capability_grants_viewer", if_not_exists: true
   end
 
   def down
