@@ -1335,6 +1335,21 @@ RSpec.describe "Mcp::Tools admin tools" do
       expect(group.chat_pending_actions.map { |a| a.payload["evidence_id"] }).to contain_exactly(classification_one.id, classification_two.id)
     end
 
+    it "carries reclassify_as into the repair_provider_circuit_evidence pending action and refuses unknown codes" do
+      job = Factories.job(user: admin, repository: repository, agent_provider: "codex")
+      classification = job.initial_run.create_run_failure_classification!(
+        classification: "provider_usage_limit", confidence: 0.9, retryable: false, reason: "bad", classified_at: Time.current
+      )
+      args = { evidence_type: "run_failure_classification", evidence_id: classification.id, repair_status: "false_positive", reason: "False usage limit." }
+
+      response = call_tool(admin_session, "repair_provider_circuit_evidence", args.merge(reclassify_as: "provider_transient"))
+      expect(response.dig(:result, :isError)).to be_falsey
+      expect(ChatPendingAction.where(action: "repair_provider_circuit_evidence").last.payload["reclassify_as"]).to eq("provider_transient")
+
+      bad = call_tool(admin_session, "repair_provider_circuit_evidence", args.merge(reclassify_as: "no_such_code"))
+      expect(error_text(bad)).to include("not a known failure code")
+    end
+
     it "rejects repair_provider_circuit_evidence evidence_ids with a blank reason" do
       job = Factories.job(user: admin, repository: repository, agent_provider: "codex")
       classification = job.initial_run.create_run_failure_classification!(
