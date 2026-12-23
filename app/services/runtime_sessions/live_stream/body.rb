@@ -39,8 +39,12 @@ module RuntimeSessions
       private
 
       def session_active?
-        state = RuntimeSession.where(id: @id).pick(:state)
-        state.present? && !%w[failed stopped].include?(state)
+        # Scoped checkout: the stream outlives the request, so a plain query
+        # would pin a pooled connection to this thread for the whole stream.
+        ActiveRecord::Base.connection_pool.with_connection do
+          state = RuntimeSession.where(id: @id).pick(:state)
+          state.present? && !%w[failed stopped].include?(state)
+        end
       end
     end
   end
