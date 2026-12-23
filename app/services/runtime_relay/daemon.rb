@@ -246,15 +246,18 @@ module RuntimeRelay
       return respond_error(id, "unknown_handler", "no handler registered for #{frame['handler']}") unless handler
 
       outcome = call_with_deadline(handler, frame, context)
+      return if outcome == :cancelled
       return if outcome == :deadline && respond_deadline(id, context)
 
       respond_ok(id, outcome) unless context.cancelled?
     rescue RuntimeRelay::RemoteError => e
-      respond_error(id, e.code, e.message, retryable: e.retryable)
+      respond_error(id, e.code, e.message, retryable: e.retryable) unless context.cancelled?
     rescue StandardError => e
-      respond_error(id, "handler_error", "#{e.class}: #{e.message}".truncate(1000))
+      respond_error(id, "handler_error", "#{e.class}: #{e.message}".truncate(1000)) unless context.cancelled?
     ensure
-      @inflight_lock.synchronize { @inflight.delete(id) }
+      # Only release our own entry: a reconnected daemon may have admitted a
+      # new request under the same id.
+      @inflight_lock.synchronize { @inflight.delete(id) if @inflight[id].equal?(context) }
     end
 
     # Deadlines are cooperative: the handler runs on its own thread and is
@@ -269,7 +272,13 @@ module RuntimeRelay
       end
       @inflight_lock.synchronize { @workers << worker }
       begin
-        return worker.value if worker.join(context.remaining)
+        # Poll in slices so connection cancellation releases this thread (and
+        # its in-flight slot) even when the handler ignores context.cancelled?.
+        until context.remaining <= 0
+          return :cancelled if context.cancelled?
+          return worker.value if worker.join([ context.remaining, DEADLINE_POLL ].min)
+        end
+        return worker.value unless worker.alive?
 
         context.cancel!
         :deadline
@@ -307,6 +316,7 @@ module RuntimeRelay
     end
 
     HANDLER_GRACE = 2.0
+    DEADLINE_POLL = 0.02
 
     # Cancels in-flight work and waits (bounded) for handler threads so none
     # survives into the next connection. A handler that ignores cancellation
@@ -315,10 +325,12 @@ module RuntimeRelay
     def cancel_inflight
       workers = @inflight_lock.synchronize do
         @inflight.each_value(&:cancel!)
+        @inflight.clear # release the slots; stale handlers can no longer write
         @workers.dup
       end
       deadline = now + HANDLER_GRACE
       workers.each { |worker| worker.join([ deadline - now, 0 ].max) }
+      @inflight_lock.synchronize { @workers.reject! { |w| !w.alive? } }
     end
   end
 end
