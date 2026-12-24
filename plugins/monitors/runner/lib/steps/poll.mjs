@@ -17,9 +17,15 @@ export function pollStep(stepTypes) {
       let observation;
 
       for (;;) {
-        observation = await inner.observe(innerStep, context);
+        // An attempt may not outlive the poll: the inner step caps its own
+        // timeout at the time the poll has left.
+        const budgetMs = Math.max(1, Math.ceil(deadline - (performance.now() - startedAt)));
+        observation = await inner.observe(innerStep, { ...context, budgetMs });
         if (observation.failure) {
-          lastState = { state: observation.failure.outcome, ...observation.failure.fields };
+          // An attempt cut short by the poll's own deadline says nothing new
+          // about the target: keep the last full observation when there is one.
+          const cutShort = observation.failure.outcome === "timeout" && performance.now() - startedAt >= deadline;
+          if (!cutShort || lastState.state === "no_attempt") lastState = { state: observation.failure.outcome, ...observation.failure.fields };
         } else {
           const failed = firstFailure(step.assertions, observation.result);
           if (!failed) return { ...observation, inner };

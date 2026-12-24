@@ -48,7 +48,7 @@ function buildRequest(config, context) {
     }
   }
   Object.assign(headers, credentialHeaders(resolved, context));
-  return { url, method, headers, body, timeoutMs: resolved.timeout_ms ?? 30_000 };
+  return { url, method, headers, body, timeoutMs: Math.min(resolved.timeout_ms ?? 30_000, context.budgetMs ?? Infinity) };
 }
 
 async function readBody(response) {

@@ -372,6 +372,17 @@ RSpec.describe "Monitors built-in steps", :monitors do
       expect(result_of(run, "never").fields["last_state"]).to eq("state" => "timeout", "deadline" => 100, "last_state" => { "state" => "no_response" })
     end
 
+    it "bounds an attempt by the poll deadline when the inner timeout is longer" do
+      step = poll("never", interval: 100, deadline: 500, path: "/slow", assertions: [ { "id" => "s", "type" => "status", "op" => "equals", "value" => 200 } ])
+      step["config"]["step"]["config"]["timeout_ms"] = 30_000
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      run = run_steps(step)
+
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 5
+      expect(result_of(run, "never")).to have_attributes(outcome: "timeout")
+      expect(result_of(run, "never").fields["deadline"]).to eq(500)
+    end
+
     it "stops at once on a setup failure" do
       run = run_steps(poll("bad", interval: 100, deadline: 5_000, path: "/x/{{nope}}", assertions: done))
 
