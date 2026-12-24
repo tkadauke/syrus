@@ -353,6 +353,20 @@ inserted at a random position.
 Reordering uses the same mouse-driven HTML5 drag-and-drop pattern as the
 recent chats list; there is currently no keyboard-only way to reorder items.
 
+Each user also has a saved list of *hidden* top-level items. Items in that list
+are left out of the sidebar (expanded, collapsed, and the mobile drawer), while
+their pages stay reachable by URL. Because the list stores hidden items rather
+than enabled ones, newly added plugin pages show up by default. Dashboard can
+never be hidden. The sidebar-order API accepts `order` and `hidden`
+independently; omitting either leaves the saved value unchanged.
+
+To hide or restore items, click the pencil "Customize sidebar" button, which is
+always visible and can't be hidden. Edit mode shows an enabled list and a
+"Hidden" list; each item except Dashboard has a hide or show button that moves
+it between them, and enabled items can still be dragged to reorder. Click
+"Done" to exit. Items wiggle in edit mode unless your system prefers reduced
+motion. A collapsed sidebar has no pencil control; hover it to open the expanded peek and customize from there.
+
 ## Terminal
 
 When the `terminal` feature flag is enabled, the V2 sidebar shows a

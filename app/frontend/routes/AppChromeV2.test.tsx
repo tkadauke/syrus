@@ -2153,6 +2153,87 @@ describe("AppChromeV2 primary nav reordering", () => {
     expect(labels).toEqual(["Dashboard", "Repositories"])
   })
 
+  it("hides items listed in sidebar_nav_hidden but never dashboard", () => {
+    const bootstrap = bootstrapPayload({ team_user_count: 2 })
+    bootstrap.current_user = { ...bootstrap.current_user!, sidebar_nav_hidden: ["repositories", "dashboard"] }
+
+    renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"], bootstrap })
+
+    const primaryNav = screen.getByRole("navigation", { name: "Primary" })
+    expect(within(primaryNav).getByRole("link", { name: "Dashboard" })).toBeTruthy()
+    expect(within(primaryNav).queryByRole("link", { name: "Repositories" })).toBeNull()
+  })
+
+  describe("sidebar edit mode", () => {
+    function mockNavPatch() {
+      return vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+        if (String(input) === "/api/v1/app/sidebar_nav_order") {
+          const body = JSON.parse(String((init as RequestInit).body))
+          return Promise.resolve(jsonResponse({ sidebar_nav_order: body.order ?? [], sidebar_nav_hidden: body.hidden ?? [] }))
+        }
+        return Promise.reject(new Error(`Unexpected fetch: ${String(input)}`))
+      })
+    }
+
+    it("enters and exits edit mode", () => {
+      renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"], bootstrap: bootstrapPayload({ team_user_count: 2 }) })
+
+      expect(screen.queryByTestId("sidebar-hidden-list")).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Customize sidebar" }))
+      expect(screen.getByTestId("sidebar-hidden-list")).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: "Done" }))
+      expect(screen.queryByTestId("sidebar-hidden-list")).toBeNull()
+      expect(screen.getByRole("button", { name: "Customize sidebar" })).toBeTruthy()
+    })
+
+    it("gives Dashboard no hide button but every other item one", () => {
+      renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"], bootstrap: bootstrapPayload({ team_user_count: 2 }) })
+
+      fireEvent.click(screen.getByRole("button", { name: "Customize sidebar" }))
+      expect(screen.queryByRole("button", { name: "Hide Dashboard" })).toBeNull()
+      expect(screen.getByRole("button", { name: "Hide Repositories" })).toBeTruthy()
+    })
+
+    it("hides an item optimistically, persists it, and restores it from the hidden list", async () => {
+      const fetchSpy = mockNavPatch()
+      const bootstrap = bootstrapPayload({ team_user_count: 2 })
+      bootstrap.current_user = { ...bootstrap.current_user!, sidebar_nav_order: ["repositories", "dashboard"] }
+      renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"], bootstrap })
+
+      fireEvent.click(screen.getByRole("button", { name: "Customize sidebar" }))
+      fireEvent.click(screen.getByRole("button", { name: "Hide Repositories" }))
+
+      const hiddenList = await screen.findByTestId("sidebar-hidden-list")
+      await waitFor(() => expect(within(hiddenList).getByText("Repositories")).toBeTruthy())
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1/app/sidebar_nav_order",
+        expect.objectContaining({ method: "PATCH", body: JSON.stringify({ hidden: ["repositories"] }) })
+      )
+      const primaryNav = screen.getByRole("navigation", { name: "Primary" })
+      expect(within(primaryNav).queryByRole("link", { name: "Repositories" })).toBeNull()
+
+      fireEvent.click(screen.getByRole("button", { name: "Show Repositories" }))
+      await waitFor(() => expect(within(primaryNav).getByRole("link", { name: "Repositories" })).toBeTruthy())
+      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/sidebar_nav_order", expect.objectContaining({ body: JSON.stringify({ hidden: [] }) }))
+      expect(
+        within(primaryNav)
+          .getAllByRole("link")
+          .map((link) => link.textContent)
+      ).toEqual(["Repositories", "Dashboard"])
+    })
+
+    it("keeps the edit control available after everything else is hidden", () => {
+      const bootstrap = bootstrapPayload({ team_user_count: 2 })
+      bootstrap.current_user = { ...bootstrap.current_user!, sidebar_nav_hidden: ["repositories"] }
+      renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/dashboard"], bootstrap })
+
+      const primaryNav = screen.getByRole("navigation", { name: "Primary" })
+      expect(within(primaryNav).queryByRole("link", { name: "Repositories" })).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Customize sidebar" }))
+      expect(screen.getByRole("button", { name: "Show Repositories" })).toBeTruthy()
+    })
+  })
+
   it("persists and caches a new order without refetching bootstrap", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input) => {
       const path = String(input)

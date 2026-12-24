@@ -1,6 +1,21 @@
 import type { ReactNode } from "react"
 import type { SidebarPluginPage } from "../../api/sidebarPages"
-import { ActivityIcon, DashboardIcon, DatabaseIcon, DocumentIcon, LockIcon, MockupIcon, PluginIcon, RepositoryIcon, ScheduleIcon, ServerIcon, SpendingIcon, TeamIcon, TerminalIcon, TimelineIcon } from "./icons"
+import {
+  ActivityIcon,
+  DashboardIcon,
+  DatabaseIcon,
+  DocumentIcon,
+  LockIcon,
+  MockupIcon,
+  PluginIcon,
+  RepositoryIcon,
+  ScheduleIcon,
+  ServerIcon,
+  SpendingIcon,
+  TeamIcon,
+  TerminalIcon,
+  TimelineIcon
+} from "./icons"
 
 export type SidebarNavContext = {
   featureFlags: Record<string, boolean>
@@ -49,8 +64,8 @@ export const CORE_NAV_ITEMS: readonly CoreNavItem[] = [
     // smart folder (i18n_key "repositories_all"), so the sidebar's generic
     // "All repositories" catch-all link would just duplicate it -- same
     // reasoning as AgentActivity::SidebarPages.
-    smartFolderAllLink: false,
-  },
+    smartFolderAllLink: false
+  }
 ]
 
 // Known icon references a sidebar_page plugin may declare. Anything else
@@ -68,7 +83,7 @@ const PLUGIN_ICONS: Record<string, ReactNode> = {
   spending: <SpendingIcon />,
   terminal: <TerminalIcon />,
   team: <TeamIcon />,
-  timeline: <TimelineIcon />,
+  timeline: <TimelineIcon />
 }
 
 function resolvePluginIcon(icon: string | null | undefined): ReactNode {
@@ -84,18 +99,16 @@ export function buildSidebarNavItems(
   pluginPages: SidebarPluginPage[],
   translate: (key: string, options?: { defaultValue?: string }) => string
 ): MergedNavItem[] {
-  const coreItems: MergedNavItem[] = CORE_NAV_ITEMS
-    .filter((item) => !item.visible || item.visible(context))
-    .map((item) => ({
-      id: item.id,
-      label: translate(item.labelKey),
-      to: item.to(context),
-      icon: item.icon,
-      order: item.order,
-      smartFolderApiPath: item.smartFolderApiPath,
-      smartFolderSubject: item.smartFolderSubject,
-      smartFolderAllLink: item.smartFolderAllLink,
-    }))
+  const coreItems: MergedNavItem[] = CORE_NAV_ITEMS.filter((item) => !item.visible || item.visible(context)).map((item) => ({
+    id: item.id,
+    label: translate(item.labelKey),
+    to: item.to(context),
+    icon: item.icon,
+    order: item.order,
+    smartFolderApiPath: item.smartFolderApiPath,
+    smartFolderSubject: item.smartFolderSubject,
+    smartFolderAllLink: item.smartFolderAllLink
+  }))
 
   // Pages that declare section "settings" belong to the settings side nav,
   // not the primary sidebar.
@@ -110,7 +123,7 @@ export function buildSidebarNavItems(
       smartFolderApiPath: page.smart_folder_api_path,
       smartFolderSubject: page.smart_folder_subject,
       smartFolderAllLink: page.smart_folder_all_link ?? true,
-      badgeApiPath: page.badge_api_path,
+      badgeApiPath: page.badge_api_path
     }))
 
   return [...coreItems, ...pluginItems]
@@ -122,7 +135,7 @@ export function buildSidebarNavItems(
 // visible — are appended at the end, preserving their original relative
 // order, instead of being dropped or randomly placed.
 export function applySidebarNavOrder<T extends { id: string }>(items: T[], order: string[]): T[] {
-  const remaining = new Map(items.map((item) => [ item.id, item ]))
+  const remaining = new Map(items.map((item) => [item.id, item]))
   const ordered: T[] = []
 
   for (const id of order) {
@@ -138,6 +151,14 @@ export function applySidebarNavOrder<T extends { id: string }>(items: T[], order
   }
 
   return ordered
+}
+
+// Removes hidden items (IDs from User#sidebar_nav_hidden). Unknown IDs are
+// ignored and "dashboard" is never hideable.
+export function applySidebarNavHidden<T extends { id: string }>(items: T[], hidden: string[]): T[] {
+  const hiddenIds = new Set(hidden.filter((id) => id !== "dashboard"))
+  if (hiddenIds.size === 0) return items
+  return items.filter((item) => !hiddenIds.has(item.id))
 }
 
 export function sidebarNavItemActive(item: { id: string; to: string }, normalizedPath: string): boolean {
