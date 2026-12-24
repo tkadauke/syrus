@@ -65,6 +65,20 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
       expect(tree.join("b.swift").read).to eq("TWO")
     end
 
+    it "installs a rename or copy of content the worker already holds without re-sending it" do
+      deliver("a.swift" => "one", "b.swift" => "two")
+      entries = [ entry("renamed/a.swift", "one"), entry("copy.swift", "one"), entry("b.swift", "two") ]
+      fingerprint = RuntimeRelay::SourceTree.fingerprint_for(head: "h2", entries: entries)
+      store.put_manifest_part(session, transfer: "tr2", seq: 0, entries: entries)
+
+      result = store.commit(session, transfer: "tr2", parts: 1, head: "h2", fingerprint: fingerprint)
+
+      expect(result).to include("linked" => 3, "written" => 0)
+      expect(tree.join("renamed/a.swift").read).to eq("one")
+      expect(tree.join("copy.swift").read).to eq("one")
+      expect(tree.join("a.swift")).not_to exist
+    end
+
     it "propagates deletions" do
       deliver("a.swift" => "one", "gone.swift" => "bye")
 
