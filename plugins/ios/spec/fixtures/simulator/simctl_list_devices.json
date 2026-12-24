@@ -1,0 +1,32 @@
+{
+  "devices" : {
+    "com.apple.CoreSimulator.SimRuntime.iOS-17-5" : [
+      {
+        "dataPath" : "/Users/ci/Library/Developer/CoreSimulator/Devices/6B1E0C1A-0000-4000-8000-000000000001/data",
+        "logPath" : "/Users/ci/Library/Logs/CoreSimulator/6B1E0C1A-0000-4000-8000-000000000001",
+        "udid" : "6B1E0C1A-0000-4000-8000-000000000001",
+        "isAvailable" : true,
+        "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-15",
+        "state" : "Booted",
+        "name" : "iPhone 15"
+      },
+      {
+        "udid" : "6B1E0C1A-0000-4000-8000-000000000002",
+        "isAvailable" : false,
+        "availabilityError" : "runtime profile not found",
+        "state" : "Shutdown",
+        "name" : "iPhone 15 Pro"
+      }
+    ],
+    "com.apple.CoreSimulator.SimRuntime.iOS-16-4" : [
+      {
+        "udid" : "6B1E0C1A-0000-4000-8000-000000000003",
+        "availability" : "(available)",
+        "state" : "Shutdown",
+        "name" : "iPhone 14"
+      },
+      { "name" : "entry without udid" }
+    ],
+    "com.apple.CoreSimulator.SimRuntime.tvOS-17-5" : "not-an-array"
+  }
+}
