@@ -1,5 +1,5 @@
-require "open3"
-require "timeout"
+require "fileutils"
+require "tmpdir"
 require_relative "errors"
 
 module Ios
@@ -17,111 +17,69 @@ module Ios
       DEFAULT_TIMEOUT = 30
       DEFAULT_MAX_OUTPUT = 8 * 1024 * 1024
       STDERR_LIMIT = 64 * 1024
-      CHUNK = 64 * 1024
+      STREAM_CEILING = 24 * 60 * 60
+      ENV_KEYS = %w[PATH HOME USER TMPDIR DEVELOPER_DIR LANG IDB_COMPANION_PATH].freeze
 
       # overflow: :raise raises OutputTooLarge; :truncate keeps the first
-      # `max_output` bytes, kills the process and flags the result.
+      # `max_output` bytes and flags the result. The host ProcessRunner owns the
+      # launch, so the deadline is enforced through process exit and the child
+      # is attributed to a SpawnedProcess record.
       def call(argv, timeout: DEFAULT_TIMEOUT, max_output: DEFAULT_MAX_OUTPUT, overflow: :raise, stdin_data: nil)
         argv = normalize(argv)
-        out = "".b
-        err = "".b
-        overflowed = false
-
-        begin
-          Open3.popen3(*argv) do |stdin, stdout, stderr, waiter|
-            begin
-              stdin.write(stdin_data) if stdin_data
-            rescue Errno::EPIPE
-              nil
-            ensure
-              stdin.close unless stdin.closed?
-            end
-
-            readers = [ [ stdout, out ], [ stderr, err ] ].map do |io, buffer|
-              Thread.new do
-                loop do
-                  buffer << io.readpartial(CHUNK)
-                  if buffer.bytesize > max_output
-                    overflowed = true
-                    buffer.slice!(max_output..)
-                    break
-                  end
-                end
-              rescue EOFError, IOError
-                nil
-              end
-            end
-
-            deadline = monotonic + timeout
-            timed_out = false
-            until (readers.none?(&:alive?) && !waiter.alive?) || overflowed
-              if monotonic >= deadline
-                timed_out = true
-                break
-              end
-              # Keep enforcing the deadline through process exit: a child can
-              # close stdout/stderr and keep running.
-              (readers.find(&:alive?) || waiter).join(0.02)
-            end
-            terminate(waiter) if timed_out || overflowed
-            readers.each { |reader| reader.join(1) }
-            raise CommandTimeout.new("#{argv.first} timed out after #{timeout}s", argv: argv, timeout: timeout) if timed_out
-            raise OutputTooLarge.new("#{argv.first} produced more than #{max_output} bytes", argv: argv, limit: max_output) if overflowed && overflow == :raise
-
-            status = waiter.value
-            return Result.new(argv: argv, stdout: out, stderr: err, exit_status: status.exitstatus || 128 + status.termsig.to_i, truncated: overflowed)
-          end
+        capture = begin
+          runner_for(argv, timeout: timeout, stdin_data: stdin_data).capture(limit: max_output)
         rescue Errno::ENOENT, Errno::EACCES => e
-          raise ToolMissing.new("#{argv.first} is not installed or not executable (#{e.class})", argv: argv, tool: argv.first)
+          raise missing(argv, e)
         end
+        result = capture.result
+        raise missing(argv, capture.stderr) if launch_failure?(result.exit_status, capture.stderr)
+        raise CommandTimeout.new("#{argv.first} timed out after #{timeout}s", argv: argv, timeout: timeout) if result.timed_out?
+
+        if capture.stdout_truncated && overflow == :raise
+          raise OutputTooLarge.new("#{argv.first} produced more than #{max_output} bytes", argv: argv, limit: max_output)
+        end
+
+        Result.new(argv: argv, stdout: capture.stdout.to_s.b, stderr: capture.stderr.to_s.b,
+                   exit_status: result.exit_status || 1, truncated: capture.stdout_truncated)
       end
 
       # Yields stdout chunks as they arrive. Raises CommandTimeout when no
       # output arrives for `idle_timeout` seconds, or when `timeout` (overall,
-      # optional) elapses. The process is always killed when the consumer stops.
+      # optional) elapses. The process is always stopped when the consumer stops.
       def stream(argv, idle_timeout: DEFAULT_TIMEOUT, timeout: nil)
         argv = normalize(argv)
         return enum_for(:stream, argv, idle_timeout: idle_timeout, timeout: timeout) unless block_given?
 
+        queue = Queue.new
+        stop = false
+        errdir = Dir.mktmpdir("ios-stream", Syrus::Host::ProcessRunner.probe_mounts.workdir.to_s)
+        errfile = File.join(errdir, "stderr")
+        # The wrapper is deliberately not exec'd: it keeps the runner's output
+        # descriptors open, so a child that closes stdout/stderr and keeps
+        # running still hits the deadline instead of blocking the wait.
+        wrapped = [ "/bin/sh", "-c", '"$@" 2>"$IOS_STREAM_STDERR"', "ios-stream", *argv ]
+        runner = runner_for(wrapped, timeout: timeout || STREAM_CEILING, silent_timeout: idle_timeout,
+                                  env: { "IOS_STREAM_STDERR" => errfile },
+                                  on_output_chunk: ->(chunk) { queue << chunk.dup.b },
+                                  stop_requested: -> { stop })
+        worker = Thread.new do
+          queue << [ :done, runner.run ]
+        rescue StandardError => e
+          queue << [ :error, e ]
+        end
         begin
-          Open3.popen3(*argv) do |stdin, stdout, stderr, waiter|
-            stdin.close
-            err = "".b
-            err_reader = Thread.new do
-              loop do
-                data = stderr.readpartial(CHUNK)
-                err << data if err.bytesize < STDERR_LIMIT
-              end
-            rescue EOFError, IOError
-              nil
+          loop do
+            item = queue.pop
+            if item.is_a?(Array)
+              finish_stream(argv, item, errfile)
+              break
             end
-            deadline = timeout && monotonic + timeout
-            begin
-              loop do
-                wait = [ idle_timeout, (deadline ? deadline - monotonic : idle_timeout) ].min
-                raise CommandTimeout.new("#{argv.first} stream timed out", argv: argv) if wait <= 0 || !IO.select([ stdout ], nil, nil, wait)
-
-                begin
-                  yield stdout.readpartial(CHUNK)
-                rescue EOFError
-                  break
-                end
-              end
-              err_reader.join(1)
-              exit_wait = deadline ? [ deadline - monotonic, 0 ].max : idle_timeout
-              raise CommandTimeout.new("#{argv.first} did not exit after closing its output", argv: argv) unless waiter.join(exit_wait)
-
-              status = waiter.value
-              unless status.success?
-                raise CommandFailed.new("#{argv.first} exited with #{status.exitstatus}", argv: argv, exit_status: status.exitstatus, stderr: err.to_s.dup.force_encoding("UTF-8").scrub)
-              end
-            ensure
-              terminate(waiter) if waiter.alive?
-              err_reader.kill
-            end
+            yield item
           end
-        rescue Errno::ENOENT, Errno::EACCES => e
-          raise ToolMissing.new("#{argv.first} is not installed or not executable (#{e.class})", argv: argv, tool: argv.first)
+        ensure
+          stop = true
+          worker.join(5) || worker.kill
+          FileUtils.rm_rf(errdir)
         end
         nil
       end
@@ -135,17 +93,34 @@ module Ios
         list
       end
 
-      def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      def runner_for(argv, timeout:, stdin_data: nil, env: {}, **options)
+        Syrus::Host::ProcessRunner.new(
+          env: Syrus::Host::ProcessRunner.forwarded_env(ENV_KEYS, extra: env), command: argv,
+          mounts: Syrus::Host::ProcessRunner.probe_mounts, network: "grader", timeout: timeout,
+          stdin_data: stdin_data, kind: "runtime_session", run: Thread.current[:syrus_current_run], **options
+        )
+      end
 
-      def terminate(waiter)
-        pid = waiter.pid
-        Process.kill("TERM", pid)
-        return if waiter.join(2)
+      # The wrapping shell reports a launch failure as 126/127 plus a message.
+      def launch_failure?(exit_status, stderr)
+        [ 126, 127 ].include?(exit_status) && stderr.to_s.match?(/No such file|not found|Permission denied/i)
+      end
 
-        Process.kill("KILL", pid)
-        waiter.join(2)
-      rescue Errno::ESRCH
-        nil
+      def finish_stream(argv, item, errfile)
+        kind, value = item
+        raise value if kind == :error
+
+        return if value.success? || value.stopped?
+
+        stderr = File.exist?(errfile) ? File.binread(errfile, STDERR_LIMIT).to_s.dup.force_encoding("UTF-8").scrub : ""
+        raise missing(argv, stderr) if launch_failure?(value.exit_status, stderr)
+        raise CommandTimeout.new("#{argv.first} stream timed out", argv: argv) if value.timed_out? || value.silent_timed_out?
+
+        raise CommandFailed.new("#{argv.first} exited with #{value.exit_status}", argv: argv, exit_status: value.exit_status, stderr: stderr)
+      end
+
+      def missing(argv, error)
+        ToolMissing.new("#{argv.first} is not installed or not executable (#{error.to_s.strip.slice(0, 200)})", argv: argv, tool: argv.first)
       end
     end
   end
