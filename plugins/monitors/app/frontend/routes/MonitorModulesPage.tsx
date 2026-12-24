@@ -39,15 +39,25 @@ export function MonitorModulesPage() {
               {t("modules_new")}
             </Button>
           </div>
-          {editing !== null ? <ModuleForm key={editing === "new" ? "new" : editing.id} module={editing === "new" ? null : editing} onDone={() => setEditing(null)} /> : null}
+          {editing !== null ? (
+            <ModuleForm key={editing === "new" ? "new" : editing.id} module={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
+          ) : null}
           {query.data.modules.length === 0 ? <p className="text-sm text-text-muted">{t("modules_empty")}</p> : null}
           <ul aria-label={t("modules_list_aria")} className="divide-y divide-border rounded-[var(--radius-panel)] border border-border bg-surface">
             {query.data.modules.map((shared) => (
               <li className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm" data-module={shared.name} key={shared.id}>
                 <span className="font-mono text-text-primary">{shared.name}</span>
-                {shared.version_number != null ? <span className="text-xs text-text-muted">{t("version_number", { number: shared.version_number })}</span> : null}
+                {shared.version_number != null ? (
+                  <span className="text-xs text-text-muted">{t("version_number", { number: shared.version_number })}</span>
+                ) : null}
                 {shared.description ? <span className="text-xs text-text-muted">{shared.description}</span> : null}
-                <Button aria-label={t("module_edit_aria", { name: shared.name })} className="ml-auto" onClick={() => setEditing(shared)} size="sm" variant="secondary">
+                <Button
+                  aria-label={t("module_edit_aria", { name: shared.name })}
+                  className="ml-auto"
+                  onClick={() => setEditing(shared)}
+                  size="sm"
+                  variant="secondary"
+                >
                   {t("edit")}
                 </Button>
               </li>
