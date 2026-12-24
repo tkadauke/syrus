@@ -59,6 +59,8 @@ export type ChunkWarmupStartOptions = {
 
 /** How long the page must have been quiet before a background load may start. */
 export const FOREGROUND_QUIET_MS = 2000
+/** How long an on-demand chunk load may be pending before the blocking progress overlay appears. */
+export const SLOW_CHUNK_DEMAND_THRESHOLD_MS = 1500
 /** How often a busy page is checked again; bounds how late its quiet period is noticed. */
 export const FOREGROUND_BUSY_POLL_MS = 250
 
@@ -94,6 +96,8 @@ export type ChunkWarmupSnapshot = {
   pauseReasons: string[]
   stoppedAfterFailure: boolean
 }
+
+export type ChunkDemandSnapshot = { id: string; manifestKey: string | null; startedAt: number }
 
 type ObservedLoad = { source: ChunkLoadSource; startedAt: number; durationMs: number | null; failed: boolean }
 
@@ -136,6 +140,9 @@ export class ChunkWarmupQueue {
   private stoppedReason: "data_saver" | "slow_connection" | "failure" | null = null
   private skipGroups = new Set<string>()
   private demandsInFlight = 0
+  private demandStarts = new Map<string, { startedAt: number; count: number }>()
+  private demandListeners = new Set<() => void>()
+  private demandSnapshot: ChunkDemandSnapshot[] = []
   private backgroundInFlight: Entry | null = null
   private pumpScheduled = false
   private retryScheduled = false
@@ -188,6 +195,41 @@ export class ChunkWarmupQueue {
         this.observedLoads = null
       }
     }
+  }
+
+  /**
+   * Lightweight subscription to the outstanding on-demand loads only. Unlike
+   * `subscribe()` it does not activate diagnostics tracking, and background
+   * loads never notify it. Start times come from the injectable `now()`.
+   */
+  subscribeDemands(listener: () => void) {
+    this.demandListeners.add(listener)
+    return () => {
+      this.demandListeners.delete(listener)
+    }
+  }
+
+  /** Outstanding on-demand loads, oldest first. Referentially stable between changes. */
+  demandsSnapshot(): ChunkDemandSnapshot[] {
+    return this.demandSnapshot
+  }
+
+  /** Schedules a callback through the queue's injectable environment. */
+  scheduleAfter(callback: () => void, delayMs: number) {
+    this.environment().scheduleAfter(callback, delayMs)
+  }
+
+  now() {
+    return this.environment().now()
+  }
+
+  private publishDemands() {
+    this.demandSnapshot = Array.from(this.demandStarts, ([id, value]) => ({
+      id,
+      manifestKey: this.entries.get(id)?.manifestKey ?? null,
+      startedAt: value.startedAt
+    })).sort((left, right) => left.startedAt - right.startedAt)
+    this.demandListeners.forEach((listener) => listener())
   }
 
   snapshot(): ChunkWarmupSnapshot {
@@ -340,10 +382,17 @@ export class ChunkWarmupQueue {
   private demand(entry: Entry) {
     if (entry.loaded && entry.promise) return entry.promise
     this.demandsInFlight += 1
+    const tracked = this.demandStarts.get(entry.id)
+    if (tracked) tracked.count += 1
+    else this.demandStarts.set(entry.id, { startedAt: this.environment().now(), count: 1 })
+    this.publishDemands()
     this.notify()
     const promise = this.fetch(entry)
     const settle = () => {
       this.demandsInFlight -= 1
+      const current = this.demandStarts.get(entry.id)
+      if (current && --current.count <= 0) this.demandStarts.delete(entry.id)
+      this.publishDemands()
       if (this.started) this.lastForegroundActivityAt = this.environment().now()
       this.schedulePump()
       this.notify()

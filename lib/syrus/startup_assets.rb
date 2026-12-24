@@ -126,13 +126,25 @@ module Syrus
         next unless chunk["isDynamicEntry"] && chunk["file"]
 
         file = builds_root.join(chunk.fetch("file"))
-        [ source, { "file" => chunk.fetch("file"), "size" => file.file? ? file.size : 0 } ]
+        [ source, { "file" => chunk.fetch("file"), "size" => file.file? ? file.size : 0, "files" => dependency_files(manifest, source) } ]
       end.to_h
       Result.new(sizes: sizes, variants: sizes.keys.to_h { |path| [ path, variants_for(path) ] }, lazy_chunks: lazy_chunks)
     end
 
     private
       attr_reader :manifest_path, :builds_root, :compressed_root, :stylesheets, :prefix
+
+      # The chunk's own file plus every file it statically imports, i.e. the
+      # downloads one dynamic import() of it waits for. The SPA's slow-load
+      # progress bar counts these as they finish.
+      def dependency_files(manifest, source, seen = Set.new)
+        return [] unless seen.add?(source)
+
+        chunk = manifest[source]
+        return [] unless chunk
+
+        ([ chunk["file"] ] + Array(chunk["imports"]).flat_map { |key| dependency_files(manifest, key, seen) }).compact.uniq
+      end
 
       def variants_for(path)
         return {} unless compressed_root
