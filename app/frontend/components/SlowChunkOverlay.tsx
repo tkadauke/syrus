@@ -30,7 +30,11 @@ export function SlowChunkOverlay() {
     >
       <div aria-describedby={descriptionId} data-testid="slow-chunk-overlay" role="alert">
         <div className="flex items-center gap-3">
-          <span aria-hidden="true" className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" data-testid="slow-chunk-spinner" />
+          <span
+            aria-hidden="true"
+            className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent"
+            data-testid="slow-chunk-spinner"
+          />
           <h2 className="text-base font-semibold" id={titleId}>
             {t("slow_chunk.title")}
           </h2>
