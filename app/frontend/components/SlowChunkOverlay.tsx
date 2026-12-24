@@ -24,6 +24,10 @@ export function SlowChunkOverlay() {
       backdropClassName="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4"
       closeOnBackdropClick={false}
       closeOnEscape={false}
+      // The html2canvas chunk can itself be the slow demand. Excluding this
+      // transient app chrome keeps a capture from preserving (or racing) the
+      // progress UI that exists only while the capture code downloads.
+      ignoreForScreenshotCapture
       labelledBy={titleId}
       onClose={noop}
       open

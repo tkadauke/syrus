@@ -13,6 +13,7 @@ export interface ModalProps {
   labelledBy?: string
   closeOnBackdropClick?: boolean
   closeOnEscape?: boolean
+  ignoreForScreenshotCapture?: boolean
   initialFocusRef?: RefObject<HTMLElement | null>
 }
 
@@ -38,6 +39,7 @@ export function Modal({
   labelledBy,
   closeOnBackdropClick = true,
   closeOnEscape = true,
+  ignoreForScreenshotCapture = false,
   initialFocusRef
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)
@@ -110,7 +112,12 @@ export function Modal({
   }
 
   return createPortal(
-    <div className={backdropClassName || DEFAULT_BACKDROP_CLASSES} onClick={onBackdropClick} role="presentation">
+    <div
+      className={backdropClassName || DEFAULT_BACKDROP_CLASSES}
+      data-html2canvas-ignore={ignoreForScreenshotCapture || undefined}
+      onClick={onBackdropClick}
+      role="presentation"
+    >
       <div
         aria-label={labelledBy ? undefined : label}
         aria-labelledby={labelledBy}
