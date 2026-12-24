@@ -100,6 +100,18 @@ RSpec.describe Ios::Simulator::RelayHandler do
     end
   end
 
+  describe "log redaction" do
+    it "redacts secrets in simulator log lines before they reach the byte channel" do
+      runner.on_stream(/log stream/) { [ "app env GITHUB=ghp_logsecret999\n", "pass=hunter2 PASSWORD=abc\n" ] }
+      handler.call("start_session", { "device_name" => "iPhone 16" }, context)
+      handler.call("flush_logs", {}, context)
+
+      data = context.emitted.map { |c| c[:data] }.join
+      expect(data).not_to include("ghp_logsecret999")
+      expect(data).to include("[REDACTED]")
+    end
+  end
+
   describe "build" do
     let(:derived) { File.join(workspace, ".syrus/DerivedData/ios-runtime-77") }
 
@@ -126,6 +138,31 @@ RSpec.describe Ios::Simulator::RelayHandler do
       expect(driver.calls).to include([ :install, udid, result["app_path"] ])
       expect(context.emitted.map { |c| c[:stream] }.uniq).to eq([ "build" ])
       expect(context.emitted.map { |c| c[:data] }.join).to include("BUILD SUCCEEDED")
+    end
+
+    it "redacts secrets in build output, including ones split across runner chunks" do
+      runner.on_stream("xcodebuild") do |_argv|
+        FileUtils.mkdir_p(File.join(derived, "Build/Products/Debug-iphonesimulator/App.app"))
+        [ "clone https://x-access-token:sekr", "et123@github.com/o/r.git\n", "token ghp_abcdefSECRET0123\n" ]
+      end
+      handler.call("build", { "workspace_path" => workspace, "simulator_udid" => udid }, context)
+
+      emitted = context.emitted.map { |c| c[:data] }.join
+      expect(emitted).not_to include("sekret123", "ghp_abcdefSECRET0123")
+      expect(emitted).to include("[REDACTED]")
+    end
+
+    it "redacts the output tail carried by a build failure" do
+      runner.define_singleton_method(:stream) do |argv, **opts, &block|
+        @streams << [ argv, opts ]
+        block.call("error: token ghp_leakedtoken123 rejected\n")
+        raise Ios::Simulator::CommandFailed.new("exited with 65", exit_status: 65)
+      end
+      error = remote_error { handler.call("build", { "workspace_path" => workspace, "simulator_udid" => udid }, context) }
+
+      expect(error.code).to eq("build_failed")
+      expect(error.message).not_to include("ghp_leakedtoken123")
+      expect(error.message).to include("[REDACTED]")
     end
 
     it "lets call options override the grader declaration" do
