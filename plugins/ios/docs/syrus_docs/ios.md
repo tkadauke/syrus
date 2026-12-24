@@ -135,3 +135,22 @@ own Linux target requirements.
 ## Typed deploy: `ios_beta`
 
 The plugin also contributes the `ios_beta` deploy type (`zealot_ios` remains as an alias), which builds signed archives on a macOS worker and ships them either to a Zealot instance as an ad-hoc iOS `.ipa` (`destination: zealot`, the default) or to TestFlight for iOS and macOS (`destination: testflight`, with `platforms: [ios, macos]` and optional `testflight_groups`). See "Typed deploys" in the Deploy documentation for the `.syrus.yml` keys, the `$(BUNDLE_ID_SUFFIX)` / `$(DISPLAY_NAME_SUFFIX)` contract apps must follow, and the plugin settings (Apple team ID, credential-store handles for the App Store Connect key, plus the Zealot base URL and token handle for Zealot).
+
+## Simulator driver and worker setup
+
+The iOS plugin controls simulators on macOS workers through
+`simctl` (lifecycle, install, launch, logs) and `idb` (touch/text/button
+input, accessibility tree, screenshots, video). No change to the app under test
+is needed.
+
+Set up a Mac worker:
+
+1. Install Xcode and a simulator runtime; check `xcrun simctl list runtimes`.
+2. Install `idb_companion` (`brew tap facebook/fb && brew install idb-companion`)
+   and the client (`pipx install fb-idb`).
+3. Put both on the worker's `PATH` and verify `idb --version` and
+   `idb_companion --version`.
+
+A worker with both tools advertises `toolchain: idb` and
+`toolchain: idb_companion`, and records their versions in its capability
+diagnostics. Work that needs them can require those toolchains.
