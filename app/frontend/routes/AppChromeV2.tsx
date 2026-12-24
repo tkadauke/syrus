@@ -2,6 +2,7 @@ import { PUBLILIUS_SYRUS_QUOTES } from "./appChromeV2/quotes"
 import {
   ChevronDownIcon,
   GripIcon,
+  PencilIcon,
   MenuIcon,
   MoonIcon,
   PlusIcon,
@@ -411,8 +412,37 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
       ),
     [sidebarNavContext, sidebarPluginPages.data, sidebarNavOrder, sidebarNavHidden, t]
   )
+  const hiddenSidebarNavItems = useMemo(() => {
+    const hiddenIds = new Set(sidebarNavHidden.filter((id) => id !== "dashboard"))
+    return applySidebarNavOrder(buildSidebarNavItems(sidebarNavContext, sidebarPluginPages.data?.pages ?? [], t), sidebarNavOrder).filter((item) =>
+      hiddenIds.has(item.id)
+    )
+  }, [sidebarNavContext, sidebarPluginPages.data, sidebarNavOrder, sidebarNavHidden, t])
   const reorderSidebarNav = useMutation({
     mutationFn: updateSidebarNavOrder,
+    // Optimistic: apply the requested order/hidden immediately, roll back on
+    // error, and reconcile with the server's answer on success.
+    onMutate: async (update) => {
+      await queryClient.cancelQueries({ queryKey: ["bootstrap"] })
+      const previous = queryClient.getQueryData<BootstrapPayload>(["bootstrap"])
+      const next = Array.isArray(update) ? { order: update } : update
+      queryClient.setQueryData<BootstrapPayload>(["bootstrap"], (current) => {
+        if (!current?.current_user) return current
+
+        return {
+          ...current,
+          current_user: {
+            ...current.current_user,
+            sidebar_nav_order: next.order ?? current.current_user.sidebar_nav_order,
+            sidebar_nav_hidden: next.hidden ?? current.current_user.sidebar_nav_hidden
+          }
+        }
+      })
+      return { previous }
+    },
+    onError: (_error, _update, context) => {
+      if (context?.previous) queryClient.setQueryData(["bootstrap"], context.previous)
+    },
     onSuccess: (payload) => {
       queryClient.setQueryData<BootstrapPayload>(["bootstrap"], (current) => {
         if (!current?.current_user) return current
@@ -428,9 +458,7 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
       })
     }
   })
-  const primaryNavItems = useMemo(
-    () =>
-      mergedSidebarNavItems.map((item) => ({
+  const toSidebarNavItem = (item: (typeof mergedSidebarNavItems)[number]) => ({
         id: item.id,
         label: item.label,
         to: `${prefix}${item.to}`,
@@ -441,8 +469,16 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
         smartFolderSubject: item.smartFolderSubject,
         smartFolderAllLink: item.smartFolderAllLink,
         ...(navBadges[item.id] === undefined ? {} : { badge: navBadges[item.id] })
-      })),
+  })
+  const primaryNavItems = useMemo(
+    () => mergedSidebarNavItems.map(toSidebarNavItem),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [mergedSidebarNavItems, navBadges, normalizedPath, prefix]
+  )
+  const hiddenPrimaryNavItems = useMemo(
+    () => hiddenSidebarNavItems.map(toSidebarNavItem),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hiddenSidebarNavItems, navBadges, normalizedPath, prefix]
   )
   const mobileChatHeaderAutoHideActive = Boolean(user?.mobile_chat_auto_hide_header && isMobileLayeredChromePage && !drawerOpen && !inOnboarding)
   const mobileChatHeaderHideDistance = Math.max(MOBILE_CHAT_APP_HEADER_FALLBACK_HEIGHT, mobileChatAppHeaderHeight + mobileChatContentHeaderHeight)
@@ -738,7 +774,10 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                   onCloseDrawer={() => setDrawerOpen(false)}
                   onNotice={setNotice}
                   onOpenBugReport={openBugReport}
-                  onReorderNavItems={reorderSidebarNav.mutate}
+                  hiddenNavIds={sidebarNavHidden}
+ hiddenNavItems={hiddenPrimaryNavItems}
+ onReorderNavItems={reorderSidebarNav.mutate}
+ onSetNavHidden={(hidden) => reorderSidebarNav.mutate({ hidden })}
                   onStartChat={startChat}
                   onStartGroupChat={startGroupChat}
                   prefix={prefix}
@@ -767,7 +806,10 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                       onCloseDrawer={() => setDrawerOpen(false)}
                       onNotice={setNotice}
                       onOpenBugReport={openBugReport}
-                      onReorderNavItems={reorderSidebarNav.mutate}
+                      hiddenNavIds={sidebarNavHidden}
+ hiddenNavItems={hiddenPrimaryNavItems}
+ onReorderNavItems={reorderSidebarNav.mutate}
+ onSetNavHidden={(hidden) => reorderSidebarNav.mutate({ hidden })}
                       onStartChat={startChat}
                       onStartGroupChat={startGroupChat}
                       prefix={prefix}
@@ -804,7 +846,10 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                     onCloseDrawer={() => setDrawerOpen(false)}
                     onNotice={setNotice}
                     onOpenBugReport={openBugReport}
-                    onReorderNavItems={reorderSidebarNav.mutate}
+                    hiddenNavIds={sidebarNavHidden}
+ hiddenNavItems={hiddenPrimaryNavItems}
+ onReorderNavItems={reorderSidebarNav.mutate}
+ onSetNavHidden={(hidden) => reorderSidebarNav.mutate({ hidden })}
                     onStartChat={startChat}
                     onStartGroupChat={startGroupChat}
                     prefix={prefix}
@@ -1580,11 +1625,14 @@ function SidebarContent({
   collapsed,
   dashboardSubnavEnabled,
   featureFlags,
+  hiddenNavIds,
+  hiddenNavItems,
   navItems,
   onCloseDrawer,
   onNotice,
   onOpenBugReport,
   onReorderNavItems,
+  onSetNavHidden,
   onStartChat,
   onStartGroupChat,
   prefix,
@@ -1600,11 +1648,14 @@ function SidebarContent({
   collapsed: boolean
   dashboardSubnavEnabled: boolean
   featureFlags: Record<string, boolean>
+  hiddenNavIds: string[]
+  hiddenNavItems: SidebarNavItem[]
   navItems: SidebarNavItem[]
   onCloseDrawer: () => void
   onNotice: (message: string | null) => void
   onOpenBugReport: () => void
   onReorderNavItems: (order: string[]) => void
+  onSetNavHidden: (hidden: string[]) => void
   onStartChat: (repositoryId?: number | null) => void
   onStartGroupChat: () => void
   prefix: string
@@ -1629,6 +1680,10 @@ function SidebarContent({
   const orderedNavItemsRef = useRef(reorderableNavItems)
   const navDragIndexRef = useRef<number | null>(null)
   const [draggingNavItemId, setDraggingNavItemId] = useState<string | null>(null)
+  const [editingNav, setEditingNav] = useState(false)
+  // Edit mode needs the full-width layout; it's unavailable on the collapsed rail
+  // (the hover-peek overlay and mobile drawer render expanded and can edit).
+  const editMode = editingNav && !collapsed
 
   useEffect(() => {
     if (activeSubnavItem) setOpenSubnavItemId(activeSubnavItem.id)
@@ -1704,6 +1759,14 @@ function SidebarContent({
 
     orderedNavItemsRef.current = reorderableNavItems
     setOrderedNavItems(reorderableNavItems)
+  }
+
+  function hideNavItem(id: string) {
+    onSetNavHidden([...hiddenNavIds.filter((hiddenId) => hiddenId !== id), id])
+  }
+
+  function showNavItem(id: string) {
+    onSetNavHidden(hiddenNavIds.filter((hiddenId) => hiddenId !== id))
   }
 
   const secondaryActions = (
@@ -1784,8 +1847,11 @@ function SidebarContent({
               <div key={item.id}>
                 <div
                   className={
-                    collapsed ? "" : `group relative -ml-4 cursor-grab rounded pl-4 active:cursor-grabbing ${draggingNavItemId === item.id ? "opacity-50" : ""}`
+                    collapsed
+                      ? ""
+                      : `group relative -ml-4 cursor-grab rounded pl-4 active:cursor-grabbing ${draggingNavItemId === item.id ? "opacity-50" : ""} ${editMode ? "syrus-nav-wiggle flex items-center" : ""}`
                   }
+                  data-testid={editMode ? `sidebar-edit-item-${item.id}` : undefined}
                   draggable={!collapsed}
                   onDragEnd={collapsed ? undefined : () => endNavItemDrag()}
                   onDragOver={collapsed ? undefined : (event) => dragOverNavItem(index, event)}
@@ -1793,7 +1859,7 @@ function SidebarContent({
                   onDrop={collapsed ? undefined : dropNavItem}
                 >
                   <Link
-                    className={sidebarLinkClass(item.active, collapsed)}
+                    className={`${sidebarLinkClass(item.active, collapsed)} ${editMode ? "min-w-0 flex-1" : ""}`}
                     onClick={(event) => handlePrimaryNavClick(item, event)}
                     title={collapsed ? item.label : undefined}
                     to={item.to}
@@ -1805,15 +1871,80 @@ function SidebarContent({
                     ) : null}
                   </Link>
                   {collapsed ? null : <GripIcon />}
+                  {editMode && item.id !== "dashboard" ? (
+                    <button
+                      aria-label={t("nav:sidebar_hide_item", { item: item.label })}
+                      className="ml-1 shrink-0 rounded px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 hover:text-brand dark:text-gray-300 dark:hover:bg-gray-800"
+                      onClick={() => hideNavItem(item.id)}
+                      type="button"
+                    >
+                      {t("nav:sidebar_hide")}
+                    </button>
+                  ) : null}
                 </div>
-                {item.id === "dashboard" && subnavEnabled ? (
+                {item.id === "dashboard" && subnavEnabled && !editMode ? (
                   <SidebarDashboardNav expanded={openSubnavItemId === item.id} onCloseDrawer={onCloseDrawer} prefix={prefix} />
-                ) : subnavEnabled && item.smartFolderApiPath && item.smartFolderSubject ? (
+                ) : subnavEnabled && !editMode && item.smartFolderApiPath && item.smartFolderSubject ? (
                   <SidebarPluginSmartFolderNav expanded={openSubnavItemId === item.id} item={item} prefix={prefix} />
                 ) : null}
               </div>
             ))}
+            {editMode ? (
+              <section aria-labelledby="sidebar-hidden-heading" className="mt-3" data-testid="sidebar-hidden-list">
+                <h3 className="px-1 pb-1 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400" id="sidebar-hidden-heading">
+                  {t("nav:sidebar_hidden_heading")}
+                </h3>
+                {hiddenNavItems.length === 0 ? (
+                  <p className="px-1 text-xs text-gray-500 dark:text-gray-400">{t("nav:sidebar_hidden_empty")}</p>
+                ) : (
+                  <ul className="flex flex-col gap-1">
+                    {hiddenNavItems.map((item) => (
+                      <li className="syrus-nav-wiggle flex items-center opacity-70" key={item.id}>
+                        <span className={`${sidebarLinkClass(false, false)} min-w-0 flex-1`}>
+                          {item.icon}
+                          <span>{item.label}</span>
+                        </span>
+                        <button
+                          aria-label={t("nav:sidebar_show_item", { item: item.label })}
+                          className="ml-1 shrink-0 rounded px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 hover:text-brand dark:text-gray-300 dark:hover:bg-gray-800"
+                          onClick={() => showNavItem(item.id)}
+                          type="button"
+                        >
+                          {t("nav:sidebar_show")}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ) : null}
           </nav>
+          {user && !collapsed ? (
+            <div className="mt-2 flex justify-end">
+              {editMode ? (
+                <button
+                  className="rounded px-2 py-1 text-xs font-medium text-brand hover:bg-gray-100 dark:hover:bg-gray-800"
+                  onClick={() => setEditingNav(false)}
+                  type="button"
+                >
+                  {t("nav:sidebar_edit_done")}
+                </button>
+              ) : (
+                <button
+                  aria-label={t("nav:sidebar_edit_enter")}
+                  className="rounded p-1.5 text-gray-500 hover:bg-gray-100 hover:text-brand dark:text-gray-400 dark:hover:bg-gray-800"
+                  onClick={() => setEditingNav(true)}
+                  title={t("nav:sidebar_edit_enter")}
+                  type="button"
+                >
+                  <PencilIcon />
+                </button>
+              )}
+            </div>
+          ) : null}
+          {editMode ? (
+            <style>{`@keyframes syrus-nav-wiggle{0%,100%{transform:rotate(-0.6deg)}50%{transform:rotate(0.6deg)}}.syrus-nav-wiggle{animation:syrus-nav-wiggle .35s ease-in-out infinite}@media (prefers-reduced-motion: reduce){.syrus-nav-wiggle{animation:none}}`}</style>
+          ) : null}
         </div>
         {collapsed ? null : (
           <RecentChatsSidebar

@@ -226,3 +226,11 @@ export function PluginIcon() {
     </svg>
   )
 }
+
+export function PencilIcon() {
+  return (
+    <svg aria-hidden="true" className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24">
+      <path d="M4.75 19.25l1-4 9.5-9.5a1.8 1.8 0 0 1 2.5 0l1 1a1.8 1.8 0 0 1 0 2.5l-9.5 9.5-4.5 0.5Z" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.6" />
+    </svg>
+  )
+}
