@@ -51,9 +51,23 @@ function buildRequest(config, context) {
   return { url, method, headers, body, timeoutMs: Math.min(resolved.timeout_ms ?? 30_000, context.budgetMs ?? Infinity) };
 }
 
+// Reads the body incrementally and cancels the stream once the cap is
+// reached, so an oversized or endless response is never buffered whole.
 async function readBody(response) {
-  const bytes = Buffer.from(await response.arrayBuffer());
-  return bytes.subarray(0, BODY_LIMIT_BYTES).toString("utf8");
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (total < BODY_LIMIT_BYTES) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const remaining = BODY_LIMIT_BYTES - total;
+    const chunk = value.length > remaining ? value.subarray(0, remaining) : value;
+    chunks.push(chunk);
+    total += chunk.length;
+  }
+  if (total >= BODY_LIMIT_BYTES) await reader.cancel().catch(() => {});
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 function parseJson(body) {
