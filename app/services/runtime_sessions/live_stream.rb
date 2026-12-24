@@ -33,10 +33,13 @@ module RuntimeSessions
     VIEWER_QUEUE_CAPACITY = 8
     BUFFER_FRAMES = 8
     BUFFER_BYTES = 8 * 1024 * 1024
-    FIRST_FRAME_TIMEOUT = 5 # seconds a new viewer waits for the first frame
+    FIRST_FRAME_TIMEOUT = 12 # seconds a new viewer waits for the first frame (a lazy producer must start)
     IDLE_TIMEOUT = 30 # seconds without a frame before the stream ends
     MAX_DURATION = 30 * 60 # seconds; the panel's <img> reconnects if it wants more
     TICK = 1 # seconds between session-state checks while waiting for frames
+    # While a session has viewers its provider is told so (Provider#stream_keepalive)
+    # at this cadence; a lazily started media producer lapses without it.
+    KEEPALIVE_INTERVAL = 8
 
     class << self
       # Test/plugin seam: ->(runtime_session) { source or nil }.
@@ -74,6 +77,23 @@ module RuntimeSessions
         return nil unless session.chat_session_id && source_for(session, connected_workers: connected_workers)
 
         "/api/v1/app/chats/#{session.chat_session_id}/runtime_sessions/#{session.id}/stream"
+      end
+
+      # ->() asking the session's provider to start/renew its media producer, or
+      # nil when the provider has no such hook. Runs on the channel's pump
+      # thread, so it checks out its own database connection.
+      def keepalive_for(session_id)
+        session = RuntimeSession.find_by(id: session_id)
+        provider_class = session && RuntimeSessionProviders.for(session.provider_key)
+        return nil unless provider_class&.method_defined?(:stream_keepalive) &&
+          provider_class.instance_method(:stream_keepalive).owner != Syrus::Plugin::RuntimeSessionProvider
+
+        lambda do
+          ActiveRecord::Base.connection_pool.with_connection { provider_class.new.stream_keepalive(session_id) }
+        end
+      rescue StandardError => e
+        Rails.logger.warn("[RuntimeSessions::LiveStream] keepalive lookup failed: #{e.class}: #{e.message}")
+        nil
       end
 
       def registry = (@registry ||= Registry.new)
