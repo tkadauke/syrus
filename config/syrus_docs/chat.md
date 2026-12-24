@@ -225,9 +225,11 @@ turns invalid before confirmation leaves nothing half-repaired. On
 confirmation the verdict is rewritten as a repair-owned classification that the
 classifier never re-derives (it also survives diagnostic pruning), and the
 consequences of the old verdict are re-evaluated: the reconciler re-decides
-retry, the Job's landing failure code is recomputed, and a landing pause or
-deferral the old code caused is released unless another of the owner's Jobs
-still holds it. This is the repair for a failure wrongly recorded as, say, a
+retry, the Job's landing failure code is recomputed, and a landing pause the old
+code caused is released unless another of the owner's Jobs still holds it, and a
+deferred landing (an approved Job waiting to retry) whose new verdict is no
+longer retryable fails back to implemented with its approval cleared, as a
+non-retryable landing failure would have. This is the repair for a failure wrongly recorded as, say, a
 usage limit.
 
 `cancel_stale_work` uses a `targets` array rather than a flat `job_ids` array
