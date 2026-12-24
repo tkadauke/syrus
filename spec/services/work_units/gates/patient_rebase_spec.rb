@@ -91,6 +91,56 @@ RSpec.describe WorkUnits::Gates::PatientRebase do
     expect(described_class.call(rebase.work_unit)).to be_pass
   end
 
+  # Regression: a production Epic deadlocked when one member's feedback run
+  # held the Epic feedback lock while waiting on the epic-wide stack rebase,
+  # and a sibling's feedback run waited for that lock. The rebase waited
+  # patiently on the sibling, which never named the rebase.
+  it "does not wait on a member workflow held back transitively behind this rebase" do
+    sibling = Factories.job_record(
+      user: job.user, repository: job.repository, state: "running",
+      issue_number: 44, pr_number: 44, branch_name: "syrus/issue-44"
+    )
+    feedback, feedback_unit = attach_active_feedback
+    feedback.update_columns(state: "queued", started_at: nil)
+    feedback_unit.update_columns(state: "queued")
+    holder, holder_unit = attach_active_feedback(sibling)
+    holder.update_columns(state: "queued", started_at: nil)
+    holder_unit.update_columns(state: "queued")
+    rebase = RebaseWorkflowSelector.instantiate(job: job, artifacts: { "repair_reason" => "base recovered" })
+
+    StepDispatcher.record_start_blocked!(
+      holder.reload,
+      StepDispatcher::EPIC_WIDE_BLOCK_REASON,
+      backoff: StepDispatcher::START_BLOCKED_BACKOFF,
+      details: { "blocking_workflow_id" => rebase.id, "blocking_trigger_kind" => rebase.trigger_kind }
+    )
+    feedback_unit.update_columns(
+      state: "blocked", blocked_reason: WorkUnits::Gates::ActiveWorkLock::REASON, blocked_at: Time.current,
+      blocked_details: { "lock_key" => "epic_feedback:1", "work_unit_id" => holder_unit.id, "workflow_id" => holder.id }
+    )
+
+    expect(described_class.call(rebase.work_unit)).to be_pass
+  end
+
+  it "still waits on a member workflow behind a lock whose holder can run" do
+    sibling = Factories.job_record(
+      user: job.user, repository: job.repository, state: "running",
+      issue_number: 44, pr_number: 44, branch_name: "syrus/issue-44"
+    )
+    feedback, feedback_unit = attach_active_feedback
+    feedback.update_columns(state: "queued", started_at: nil)
+    holder, holder_unit = attach_active_feedback(sibling)
+    rebase = RebaseWorkflowSelector.instantiate(job: job, artifacts: { "repair_reason" => "base recovered" })
+    feedback_unit.update_columns(
+      state: "blocked", blocked_reason: WorkUnits::Gates::ActiveWorkLock::REASON, blocked_at: Time.current,
+      blocked_details: { "lock_key" => "epic_feedback:1", "work_unit_id" => holder_unit.id, "workflow_id" => holder.id }
+    )
+
+    result = described_class.call(rebase.work_unit)
+    expect(result).not_to be_pass
+    expect(result.reason).to eq(described_class::REASON)
+  end
+
   it "still waits on a member workflow held back behind a different workflow" do
     feedback, feedback_unit = attach_active_feedback
     feedback.update_columns(state: "queued", started_at: nil)
