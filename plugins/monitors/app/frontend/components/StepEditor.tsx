@@ -63,11 +63,7 @@ export function StepEditor({ step, phase, stepTypes, assertionTypes, onChange, o
         </div>
       </div>
 
-      <Checkbox
-        checked={step.enabled}
-        label={t("editor_step_enabled")}
-        onChange={(event) => patch({ enabled: event.target.checked })}
-      />
+      <Checkbox checked={step.enabled} label={t("editor_step_enabled")} onChange={(event) => patch({ enabled: event.target.checked })} />
       {!step.enabled ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm">
@@ -88,13 +84,27 @@ export function StepEditor({ step, phase, stepTypes, assertionTypes, onChange, o
 
       <label className="block space-y-1 text-sm">
         <span className="text-text-muted">{t("editor_step_config")}</span>
-        <Textarea aria-label={label(t("editor_step_config"))} className={mono} onChange={(event) => patch({ configText: event.target.value })} rows={5} spellCheck={false} value={step.configText} />
+        <Textarea
+          aria-label={label(t("editor_step_config"))}
+          className={mono}
+          onChange={(event) => patch({ configText: event.target.value })}
+          rows={5}
+          spellCheck={false}
+          value={step.configText}
+        />
       </label>
 
       {step.type === "script" ? (
         <label className="block space-y-1 text-sm">
           <span className="text-text-muted">{t("editor_step_source")}</span>
-          <Textarea aria-label={label(t("editor_step_source"))} className={mono} onChange={(event) => patch({ source: event.target.value })} rows={10} spellCheck={false} value={step.source} />
+          <Textarea
+            aria-label={label(t("editor_step_source"))}
+            className={mono}
+            onChange={(event) => patch({ source: event.target.value })}
+            rows={10}
+            spellCheck={false}
+            value={step.source}
+          />
         </label>
       ) : null}
 
@@ -106,7 +116,11 @@ export function StepEditor({ step, phase, stepTypes, assertionTypes, onChange, o
             <Textarea
               aria-label={t("editor_assertion_aria", { number: index + 1, step: step.id })}
               className={mono}
-              onChange={(event) => patch({ assertions: step.assertions.map((candidate) => (candidate.key === assertion.key ? { ...candidate, text: event.target.value } : candidate)) })}
+              onChange={(event) =>
+                patch({
+                  assertions: step.assertions.map((candidate) => (candidate.key === assertion.key ? { ...candidate, text: event.target.value } : candidate))
+                })
+              }
               rows={4}
               spellCheck={false}
               value={assertion.text}
@@ -141,7 +155,14 @@ export function StepEditor({ step, phase, stepTypes, assertionTypes, onChange, o
 
       <label className="block space-y-1 text-sm">
         <span className="text-text-muted">{t("editor_step_extracts")}</span>
-        <Textarea aria-label={label(t("editor_step_extracts"))} className={mono} onChange={(event) => patch({ extractsText: event.target.value })} rows={3} spellCheck={false} value={step.extractsText} />
+        <Textarea
+          aria-label={label(t("editor_step_extracts"))}
+          className={mono}
+          onChange={(event) => patch({ extractsText: event.target.value })}
+          rows={3}
+          spellCheck={false}
+          value={step.extractsText}
+        />
       </label>
     </li>
   )
