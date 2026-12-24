@@ -122,6 +122,16 @@ RSpec.describe RepairLadderCursor do
       expect(lock_cursor("worker_died").rung_index).to eq(2)
     end
 
+    it "folds rungs charged through an already-aliased destination before a second merge" do
+      attempt!
+      described_class.alias_scope!(job: job, agent_provider: "claude", from: "timeout", to: "worker_died")
+      attempt!(failure_classification: "worker_died", attempt_number: 2)
+      attempt!(failure_classification: "rate_limited", attempt_number: 1)
+      described_class.alias_scope!(job: job, agent_provider: "claude", from: "rate_limited", to: "worker_died")
+
+      expect(%w[timeout worker_died rate_limited].map { |c| lock_cursor(c).rung_index }).to all(eq(3))
+    end
+
     it "uses the ladder of the reclassified code" do
       described_class.alias_scope!(job: job, agent_provider: "claude", from: "timeout", to: "worker_died")
 

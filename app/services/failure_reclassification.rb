@@ -26,8 +26,13 @@ class FailureReclassification
     raise Invalid, "reason is required" if reason.blank?
 
     previous_code = classification.classification
-    write_verdict!(previous_code)
-    continue_ladder_scope!(previous_code)
+    # The verdict and its ladder scope change together: a failure alias that
+    # cannot be written leaves the old verdict, so a retry of the repair sees
+    # the same previous code. The redrive runs after the commit.
+    ActiveRecord::Base.transaction do
+      write_verdict!(previous_code)
+      continue_ladder_scope!(previous_code)
+    end
     redrive!
     classification
   end
