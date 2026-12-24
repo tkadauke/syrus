@@ -97,8 +97,8 @@ RSpec.describe "Problems declared at their raise sites" do
     it "decides transience from the git adapter's Problem, not from the message" do
       publisher = WorkflowSourceSnapshots::RefPublisher.allocate
 
-      transient = GitRunner::GitError.new([ "push" ], 128, "remote: fatal error in commit_refs_rules")
-      permanent = GitRunner::GitError.new([ "push" ], 1, "remote: Permission denied (publickey)")
+      transient = GitRunner::GitError.new([ "push" ], 128, "opaque", kind: :transport_transient)
+      permanent = GitRunner::GitError.new([ "push" ], 1, "opaque", kind: :auth_denied)
       unrelated = StandardError.new("connection reset by peer")
 
       expect(publisher.send(:transient?, transient)).to be(true)
