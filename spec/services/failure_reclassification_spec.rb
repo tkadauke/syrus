@@ -37,6 +37,17 @@ RSpec.describe FailureReclassification do
     expect(RunFailureClassifier.persist!(run.reload).classification).to eq("provider_transient")
   end
 
+  it "continues the ladder scope of the previous code, so the reclassified failure does not restart the ladder" do
+    provider = run.agent_provider.presence || job.agent_provider
+    RepairLadderCursor.lock_for(job: job, agent_provider: provider, problem_code: "provider_usage_limit").advance!
+
+    reclassify
+
+    cursor = RepairLadderCursor.lock_for(job: job, agent_provider: provider, problem_code: "provider_transient")
+    expect(cursor.rung_index).to eq(1)
+    expect(cursor.problem_code).to eq("provider_usage_limit")
+  end
+
   it "asks the reconciler to re-evaluate the retry" do
     reclassify
 
