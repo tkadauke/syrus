@@ -39,6 +39,20 @@ RSpec.describe RuntimeRelay::SourceDelivery, :runtime_source do
     expect(tree.join("App.swift").read).to eq("let a = 2")
   end
 
+  it "never sends external bytes when a listed file is swapped for a symlink during delivery" do
+    secret = Tempfile.new("outside-secret").tap { |f| f.write("TOP SECRET"); f.flush }
+    tree_scan = RuntimeRelay::SourceTree.build(repo)
+    File.delete(File.join(repo, "App.swift"))
+    File.symlink(secret.path, File.join(repo, "App.swift"))
+
+    expect { described_class.ensure!(worker_key: "mac-1", session: 7, workspace_path: repo, relay: relay, tree: tree_scan) }
+      .to raise_error(described_class::SourceChanged)
+    sent = relay.calls.map { |c| c[:params].to_s }.join
+    expect(sent).not_to include(Base64.strict_encode64("TOP SECRET"))
+  ensure
+    secret&.close!
+  end
+
   it "propagates deletions" do
     deliver
     File.delete(File.join(repo, "Lib/Lib.swift"))
