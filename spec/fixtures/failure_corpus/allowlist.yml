@@ -133,6 +133,17 @@
 - status: intentional
   to: application_error/final
   reason: >-
+    A connection failure recorded before GitHub requests carried a typed
+    boundary marker is no longer classified from a hostname in exception
+    prose. New failures declare github_api_transient at the source; this
+    already-recorded row has no structured evidence that GitHub was the
+    failing service.
+  cases:
+    - 24416060af4c-51d5e09f5d5862c5
+
+- status: intentional
+  to: application_error/final
+  reason: >-
     The classifier no longer re-parses exception text for database capacity,
     connection and lock failures (SolidQueue enqueue errors, "table is full").
     These recorded failures carry no declared Problem, so they replay as an
