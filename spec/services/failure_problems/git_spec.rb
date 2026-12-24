@@ -67,8 +67,8 @@ RSpec.describe FailureProblems::Git do
     expect(classify(%w[commit -m x], 1, "fatal: unable to write new index file")).to be_nil
   end
 
-  it "declares empty_commit from git's own refusal to record an empty commit" do
-    expect(classify(%w[commit -m x], 1, "nothing to commit, working tree clean").code).to eq("empty_commit")
-    expect(classify(%w[commit --amend], 1, "The previous cherry-pick is now empty... would make it empty").code).to eq("empty_commit")
+  it "does not read git's wording to declare an empty commit" do
+    expect(classify(%w[commit -m x], 1, "nothing to commit, working tree clean")).to be_nil
+    expect(classify(%w[commit --amend], 1, "The previous cherry-pick is now empty... would make it empty")).to be_nil
   end
 end

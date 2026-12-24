@@ -151,7 +151,7 @@
     - fe9bfa95fd37-26fad93c2fec9f09
 
 - status: intentional
-  to: git_state_corrupt/final
+  to: git_failure/final
   reason: >-
     These rows were recorded before git failures carried structured signals
     (exit code, probes) on the diagnostic. A bare GitRunner::GitError row with
