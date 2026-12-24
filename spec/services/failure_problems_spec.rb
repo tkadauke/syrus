@@ -2,11 +2,11 @@ require "rails_helper"
 
 RSpec.describe FailureProblems do
   def transient_git_error
-    GitRunner::GitError.new(%w[fetch origin main], 128, "fatal: early EOF\nfatal: fetch-pack: invalid index-pack output")
+    GitRunner::GitError.new(%w[fetch origin main], 128, "fatal: early EOF\nfatal: fetch-pack: invalid index-pack output", kind: :transport_transient)
   end
 
   def missing_ref_git_error
-    GitRunner::GitError.new(%w[fetch origin feature], 128, "fatal: couldn't find remote ref refs/heads/feature")
+    GitRunner::GitError.new(%w[fetch origin feature], 128, "fatal: couldn't find remote ref refs/heads/feature", kind: :ref_missing, missing_ref: "refs/heads/feature")
   end
 
   def github_504

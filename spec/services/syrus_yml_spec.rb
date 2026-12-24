@@ -1834,6 +1834,51 @@ RSpec.describe SyrusYml do
       expect(config.deploy.min_interval_minutes).to be_nil
     end
 
+    it "parses deploy.credentials with env and file_env targets" do
+      config = parse(<<~YAML)
+        deploy:
+          run: bin/deploy
+          credentials:
+            - name: token
+              credential: asc-token
+              type: credential_store.generic
+              env: ASC_TOKEN
+              purpose: deploy
+            - credential: asc-key
+              type: credential_store.generic
+              file_env: ASC_KEY_FILE
+              target:
+                host: appstoreconnect.apple.com
+      YAML
+
+      env_req, file_req = config.deploy.credentials
+      expect(env_req).to have_attributes(name: "token", credential: "asc-token", env: "ASC_TOKEN", file_env: nil, purpose: "deploy")
+      expect(file_req).to have_attributes(credential: "asc-key", env: nil, file_env: "ASC_KEY_FILE", target: { "host" => "appstoreconnect.apple.com" })
+    end
+
+    it "defaults deploy.credentials to an empty list" do
+      expect(parse("deploy:\n  run: bin/deploy\n").deploy.credentials).to eq([])
+    end
+
+    it "rejects malformed deploy.credentials" do
+      base = { "credential" => "c", "type" => "credential_store.generic" }
+      bad = {
+        "must be an array" => "nope",
+        "exactly one of env or file_env" => [ base ],
+        "exactly one of env or file_env " => [ base.merge("env" => "A_B", "file_env" => "C_D") ],
+        "ENV variable name" => [ base.merge("env" => "lower") ],
+        "duplicate ENV variable" => [ base.merge("env" => "A_B"), base.merge("env" => "A_B") ],
+        "wrapper: is not supported" => [ base.merge("env" => "A_B", "wrapper" => "exec") ],
+        "deploy.credentials[1].credential: is required" => [ base.merge("env" => "A_B"), { "type" => "credential_store.generic", "env" => "C_D" } ],
+        "must be a credential handle, not secret material" => [ base.merge("credential" => "a" * 45, "env" => "A_B") ]
+      }
+
+      bad.each do |message, credentials|
+        yaml = { "deploy" => { "run" => "bin/deploy", "credentials" => credentials } }.to_yaml
+        expect { parse(yaml) }.to raise_error(SyrusYml::ParseError, /#{Regexp.escape(message.strip)}/)
+      end
+    end
+
     it "rejects a non-mapping deploy value" do
       expect {
         parse("deploy: true\n")

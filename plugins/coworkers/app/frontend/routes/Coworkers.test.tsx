@@ -1129,6 +1129,38 @@ it("navigates the accessible workspace tree, scopes paths, and renders breadcrum
   await waitFor(() => expect(requests.at(-1)).not.toContain("path_prefix=memory"))
 })
 
+it("does not list result files beside the tree when no file is selected and no filter is active", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/workspace"))
+        return jsonResponse({
+          remote: "https://github.com/acme/workspace.git",
+          branch: "coworkers/maya",
+          files: [{ path: "memory/today.md", type: "file", size: 5, extension: "md", area: "memory" }],
+          results: [{ path: "memory/today.md", snippet: null, highlights: [] }],
+          total: 1,
+          page_start: 1,
+          page_end: 1,
+          previous_cursor: null,
+          next_cursor: null,
+          incomplete_reasons: [],
+          partial: false,
+          selected_file: null,
+          commits: [],
+          conflicts: [],
+          branch_counts: { home: 1, chat: 0, run: 0 }
+        })
+      return jsonResponse(detailPayload)
+    })
+  )
+  renderRoute("/coworkers/7?tab=workspace")
+
+  expect(await screen.findByText("Choose a file to preview.")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /memory\/today\.md/ })).not.toBeInTheDocument()
+  expect(screen.queryByText(/Showing/)).not.toBeInTheDocument()
+})
+
 it("highlights workspace matches, paginates, and warns about bounded results", async () => {
   const requests: string[] = []
   vi.stubGlobal(

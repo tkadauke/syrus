@@ -37,6 +37,8 @@ module SyrusBrowser
           # (@playwright/mcp's CLI answers --version and exits; the check is
           # bounded by a timeout should a future release not).
           worker_checks: [ { name: "browser", command: %w[playwright-mcp --version] } ],
+          # A review that will skip for want of a runtime target needs no browser.
+          worker_checks_resolver: "SyrusBrowser::VisualReviewWorkerChecks",
           review_gate: {
             artifact_key: "visual_review_iterations",
             exit_verdicts: %w[approved skipped],

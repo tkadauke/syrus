@@ -51,7 +51,7 @@ module Syrus
         resource_profile_step_kinds resource_profile_grader_name_key resource_profile_fallback_step_kinds
         resource_profile_default_overrides waits_for_terminal_step_kind review_gate panel_capable
         reviewer_target_required runtime_inserted outcome_override_collector_kind placement_policy
-        worker_checks
+        worker_checks worker_checks_resolver
       ].freeze
       STEP_REQUIRED = %i[kind handler label style agentic].freeze
       JOB_KEYS = %i[kind infrastructure issueless investigable classifiable].freeze
@@ -217,17 +217,18 @@ module Syrus
       end
 
       def normalize_step_environment(plugin, attrs)
-        reject_unknown!(plugin, :step_environment, attrs, %i[forwarded_env_keys extra_env])
+        reject_unknown!(plugin, :step_environment, attrs, %i[forwarded_env_keys extra_env credential_leases])
         keys = Array(attrs[:forwarded_env_keys])
         bad = keys.reject { |name| name.is_a?(String) && name.match?(ENV_NAME) }
         unless bad.empty?
           raise InvalidDeclaration, "#{plugin}: step_environment forwarded_env_keys must be ENV names like \"SCCACHE_BUCKET\", got #{bad.inspect}"
         end
         extra = optional_constant!(plugin, :step_environment, :extra_env, attrs[:extra_env])
-        if keys.empty? && extra.nil?
-          raise InvalidDeclaration, "#{plugin}: step_environment must declare forwarded_env_keys or an extra_env class"
+        leases = optional_constant!(plugin, :step_environment, :credential_leases, attrs[:credential_leases])
+        if keys.empty? && extra.nil? && leases.nil?
+          raise InvalidDeclaration, "#{plugin}: step_environment must declare forwarded_env_keys, an extra_env class or a credential_leases class"
         end
-        { forwarded_env_keys: keys.uniq, extra_env: extra }
+        { forwarded_env_keys: keys.uniq, extra_env: extra, credential_leases: leases }
       end
 
       def normalize_worker_capability_probe(plugin, attrs)

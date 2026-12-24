@@ -672,7 +672,8 @@ RSpec.describe Run, :ci_only do
       r = step.runs.create!(job: job, trigger_kind: "initial", state: state, finished_at: state == "failed" ? Time.current : nil)
       r.create_run_diagnostic!(
         error_class: "WorkflowSourceSnapshots::InfrastructureStateError",
-        error_message: "immutable source checkout failed: Failed to connect to github.com port 443"
+        error_message: "immutable source checkout failed: Failed to connect to github.com port 443",
+        problem_code: "git_transport_transient"
       )
       r
     end

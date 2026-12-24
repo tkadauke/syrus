@@ -1414,6 +1414,7 @@ Omitting `deploy` entirely disables the feature for the repository — the same 
 | `min_interval_minutes` | no | — | Positive integer; throttles auto-triggered deploys in `continuous` mode only |
 | `timeout_minutes` | no | `15` | Positive integer; the deploy command is killed (recorded as `timed_out`) after this many minutes |
 | `capabilities` | no | — | `os` only, same shape as `project.capabilities` (e.g. `capabilities: { os: macos }`). Places the deploy Workflow on a matching worker, overriding the Job's own placement for that Workflow only; implementation and graders keep the Job's placement. Omit to keep the Job's placement. |
+| `credentials` | no | `[]` | Credential-store handles leased for the deploy command (`env:` / `file_env:` targets); see [`deploy.md`](deploy.md#deploy-credentials) |
 
 `mode: manual` deploys only run when explicitly launched. `mode: continuous` additionally auto-triggers a deploy after a landing Workflow succeeds, throttled by `min_interval_minutes` when set. `min_interval_minutes` is a plain integer count of minutes — not a duration string — matching `timeout_minutes` and `hitmap_ttl_days` elsewhere in this file.
 

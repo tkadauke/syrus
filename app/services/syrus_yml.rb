@@ -111,11 +111,17 @@ class SyrusYml
   # type's expansion and `plan` is that expansion's data (placement,
   # timeout, credential handles, outputs) for the layers that apply it.
   # Untyped deploys have `type` and `plan` nil.
-  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes, :timeout_minutes, :capabilities, :type, :plan) do
-    def initialize(capabilities: nil, type: nil, plan: nil, **rest)
-      super(capabilities: capabilities, type: type, plan: plan, **rest)
+  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes, :timeout_minutes, :capabilities, :type, :plan, :credentials) do
+    def initialize(capabilities: nil, type: nil, plan: nil, credentials: [], **rest)
+      super(capabilities: capabilities, type: type, plan: plan, credentials: credentials, **rest)
     end
   end
+  # One credential-store handle leased for the deploy command. Same
+  # declaration shape as a script's credential, with exactly one
+  # materialization target: `env` (value as an ENV var) or `file_env` (path to
+  # a temporary 0600 file, exported as an ENV var).
+  DeployCredentialRequirement = Data.define(:name, :credential, :type, :env, :file_env, :purpose, :tool, :target)
+  DEPLOY_ENV_NAME_PATTERN = /\A[A-Z_][A-Z0-9_]*\z/
   # Modeled on docs/plans/complete/delivery-tracks-and-promotion.md. `delivery:` is
   # optional the same way `deploy:`/`formatters:`/`generated:` are: absence
   # means "current behavior," never a parse error.
@@ -1372,7 +1378,8 @@ class SyrusYml
       timeout_minutes: parse_deploy_timeout_minutes(raw["timeout_minutes"]),
       capabilities: parse_capabilities(raw["capabilities"], "deploy.capabilities"),
       type: type,
-      plan: plan
+      plan: plan,
+      credentials: parse_deploy_credentials(raw["credentials"])
     )
   end
 
@@ -1401,6 +1408,41 @@ class SyrusYml
     minutes
   rescue ArgumentError, TypeError
     raise ParseError, "deploy.timeout_minutes: must be a positive integer"
+  end
+
+  def parse_deploy_credentials(raw)
+    return [] if raw.nil?
+    raise ParseError, "deploy.credentials: must be an array" unless raw.is_a?(Array)
+
+    seen_env = Set.new
+    raw.each_with_index.map do |item, index|
+      label = "deploy.credentials[#{index}]"
+      raise ParseError, "#{label}: must be a mapping" unless item.is_a?(Hash)
+      raise ParseError, "#{label}.wrapper: is not supported" if item.key?("wrapper")
+
+      shared = begin
+        parse_script_credentials([ item.except("env", "file_env") ], "deploy.credentials").first
+      rescue ParseError => e
+        raise ParseError, e.message.sub("deploy.credentials[0]", label)
+      end
+      if item["tool"].present?
+        raise ParseError, "#{label}.tool: not supported; deploy credentials always lease as the raw credential.exec consumer"
+      end
+      env = item["env"].to_s.strip.presence
+      file_env = item["file_env"].to_s.strip.presence
+      raise ParseError, "#{label}: exactly one of env or file_env is required" if env.nil? == file_env.nil?
+
+      target_name = env || file_env
+      unless target_name.match?(DEPLOY_ENV_NAME_PATTERN)
+        raise ParseError, "#{label}.#{env ? 'env' : 'file_env'}: must be an ENV variable name like DEPLOY_TOKEN"
+      end
+      raise ParseError, "#{label}: duplicate ENV variable #{target_name}" unless seen_env.add?(target_name)
+
+      DeployCredentialRequirement.new(
+        name: shared.name, credential: shared.credential, type: shared.type,
+        env: env, file_env: file_env, purpose: shared.purpose, tool: nil, target: shared.target
+      )
+    end
   end
 
   def parse_deploy_min_interval_minutes(raw)

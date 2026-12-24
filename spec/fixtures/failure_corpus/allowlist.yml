@@ -143,3 +143,28 @@
     - 6767f368de41-2cbc53d691d045aa
     - 9e883ec7da8b-9c9b49e0037d7fa7
     - a5d26c5edab8-b910469fefed936e
+- status: intentional
+  to: git_failure/final
+  reason: >-
+    These rows were recorded before git failures carried structured signals
+    (exit code, probes) on the diagnostic. A bare GitRunner::GitError row with
+    only clone stderr ("early EOF", "RPC failed") is no longer read as a
+    transient transport failure, because the classifier does not match git's
+    wording any more. New failures declare git_transport_transient at the
+    source, so only these already-recorded rows change.
+  cases:
+    - 9bb750e95486-6d3c8749e6ff3f26
+    - 9bb750e95486-f369dab60360b595
+    - ba6d708d8545-293b5e95858a4141
+    - ba6d708d8545-6ee0918088ae8cc0
+
+- status: intentional
+  to: recheck:skip
+  reason: >-
+    Same already-recorded clone failures as above: with no structured
+    transport signal on the old diagnostic, the retryability recheck no
+    longer treats them as transient and skips the retry. New failures carry
+    the signal and are retried.
+  cases:
+    - ba6d708d8545-293b5e95858a4141
+    - ba6d708d8545-6ee0918088ae8cc0

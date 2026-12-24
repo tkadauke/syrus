@@ -1,10 +1,10 @@
 require "rails_helper"
 RSpec.describe Coworkers::PushFailure do
-  def failure(output, command: [ "push", "--porcelain" ]) = GitRunner::GitError.new(command, 1, output)
+  def failure(output, command: [ "push", "--porcelain" ], kind: nil) = GitRunner::GitError.new(command, 1, output, kind:)
   def ref_line(flag, summary) = "#{flag}\trefs/heads/x:refs/heads/x\t#{summary}"
 
   it "classifies a push that evaluated no ref (transport) as transient" do
-    expect(described_class.for(failure("fatal: unable to access 'https://example.test/': connection reset"))).to be_transient
+    expect(described_class.for(failure("fatal: unable to access 'https://example.test/': connection reset", kind: :transport_transient))).to be_transient
     expect(described_class.for(failure(ref_line("!", "[remote failure] (internal error)")))).to be_transient
   end
   it "keeps authentication failures permanent even when progress output has 5xx-looking numbers" do

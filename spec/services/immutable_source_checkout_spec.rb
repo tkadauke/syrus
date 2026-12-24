@@ -147,13 +147,16 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
       FileUtils.rm_rf(branch_mirror)
     end
 
+    # Each failure is [output, kind]; a bare String is a failure with no
+    # structured kind (nothing established that it was transient).
     def hosting_fetches(failures: [])
       remaining = failures.dup
       calls = []
       allow(GithubAuthenticatedGit).to receive(:run) do |repository:, user:, git:, operation_type:, log:, &block|
         calls << operation_type
         if operation_type == "git_immutable_source_fetch" && (failure = remaining.shift)
-          raise GitRunner::GitError.new([ "fetch" ], 128, failure)
+          output, kind = failure
+          raise GitRunner::GitError.new([ "fetch" ], 128, output, kind: kind)
         end
 
         block.call("file://#{bare_remote_dir}")
@@ -176,8 +179,8 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     # streams reset, and each reset failed the grader -- and the workflow.
     it "retries a reset hosting fetch in place instead of failing the grader" do
       calls = hosting_fetches(failures: [
-        "error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)",
-        "error: RPC failed; curl 56 Recv failure: Connection reset by peer"
+        [ "error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)", :transport_transient ],
+        [ "error: RPC failed; curl 56 Recv failure: Connection reset by peer", :transport_transient ]
       ])
       checkout = described_class.new(step, log: ->(line, **) { logs << line })
 
@@ -190,14 +193,25 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     end
 
     it "gives up after the bounded number of attempts" do
-      hosting_fetches(failures: Array.new(described_class::HOSTING_FETCH_ATTEMPTS, "error: RPC failed; curl 92 HTTP/2 stream 1 was not closed cleanly"))
+      hosting_fetches(failures: Array.new(described_class::HOSTING_FETCH_ATTEMPTS, [ "error: RPC failed; curl 92 HTTP/2 stream 1 was not closed cleanly", :transport_transient ]))
 
       expect { described_class.new(step).setup }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /curl 92/)
       expect(sleeps.size).to eq(described_class::HOSTING_FETCH_ATTEMPTS - 1)
     end
 
+    # Regression: the retry used to be decided by matching the output, so a
+    # failure whose text merely said "RPC failed" was retried. Only the kind
+    # established from exit codes and probes decides.
+    it "does not retry a failure whose output merely sounds transient" do
+      calls = hosting_fetches(failures: [ [ "remote: hook said RPC failed; early EOF", nil ] ])
+
+      expect { described_class.new(step).setup }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError)
+      expect(calls.count("git_immutable_source_fetch")).to eq(1)
+      expect(sleeps).to be_empty
+    end
+
     it "never retries a permanent failure" do
-      calls = hosting_fetches(failures: [ "fatal: couldn't find remote ref refs/syrus/source-snapshots/runs/123" ])
+      calls = hosting_fetches(failures: [ [ "fatal: couldn't find remote ref refs/syrus/source-snapshots/runs/123", :ref_missing ] ])
 
       expect { described_class.new(step).setup }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /couldn't find remote ref/)
       expect(calls.count("git_immutable_source_fetch")).to eq(1)

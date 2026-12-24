@@ -24,8 +24,6 @@ class ImmutableSourceCheckout
   # in place, a few times, with jitter so the retries do not stampede again.
   HOSTING_FETCH_ATTEMPTS = 4
   HOSTING_FETCH_BACKOFF = [ 2, 5, 10 ].freeze
-  TRANSIENT_FETCH_FAILURE = %r{RPC failed|curl \d+ |early EOF|unexpected disconnect|remote end hung up|Recv failure|connection (?:reset|refused|timed out)|operation timed out|could not resolve host|SSL_ERROR_SYSCALL|TLS connection was non-properly terminated|HTTP/2 stream|returned error: 5\d\d|HTTP 50[0234]}i
-  PERMANENT_FETCH_FAILURE = /authentication failed|could not read username|permission denied|repository not found|couldn't find remote ref|returned error: 4\d\d|invalid refspec/i
   MIRROR_SEED_REF_PREFIX = "refs/syrus/mirror-seed/".freeze
 
   attr_reader :path
@@ -219,7 +217,7 @@ class ImmutableSourceCheckout
       attempt += 1
       yield
     rescue GitRunner::GitError => e
-      raise unless attempt < HOSTING_FETCH_ATTEMPTS && transient_fetch_failure?(e)
+      raise unless attempt < HOSTING_FETCH_ATTEMPTS && e.transient?
 
       delay = HOSTING_FETCH_BACKOFF.fetch(attempt - 1, HOSTING_FETCH_BACKOFF.last)
       delay += rand * delay
@@ -227,11 +225,6 @@ class ImmutableSourceCheckout
       self.class.retry_sleeper.call(delay)
       retry
     end
-  end
-
-  def transient_fetch_failure?(error)
-    message = error.message.to_s
-    !message.match?(PERMANENT_FETCH_FAILURE) && message.match?(TRANSIENT_FETCH_FAILURE)
   end
 
   def source_refspec(snapshot)
@@ -440,7 +433,7 @@ class ImmutableSourceCheckout
   end
 
   def missing_remote_ref?(error)
-    error.output.to_s.match?(/couldn't find remote ref|remote ref does not exist|not our ref/i)
+    error.respond_to?(:kind) && error.kind == :ref_missing
   end
 
   def raise_base_ref_unavailable!

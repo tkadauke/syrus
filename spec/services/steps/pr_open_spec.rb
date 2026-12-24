@@ -292,7 +292,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     rejection = GitRunner::GitError.new(
       [ "push", push_url, "HEAD:refs/heads/#{branch}" ],
       1,
-      "! [rejected] HEAD -> #{branch} (non-fast-forward)"
+      "! [rejected] HEAD -> #{branch} (non-fast-forward)", kind: :push_rejected
     )
 
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -376,7 +376,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     rejection = GitRunner::GitError.new(
       [ "push", push_url, "HEAD:refs/heads/#{branch}" ],
       1,
-      "! [rejected] HEAD -> #{branch} (non-fast-forward)"
+      "! [rejected] HEAD -> #{branch} (non-fast-forward)", kind: :push_rejected
     )
     opener = instance_double(PullRequestOpener, open: 321)
 
@@ -512,7 +512,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     rejection = GitRunner::GitError.new(
       [ "push", push_url, "HEAD:refs/heads/#{branch}" ],
       1,
-      "! [rejected] HEAD -> #{branch} (non-fast-forward)"
+      "! [rejected] HEAD -> #{branch} (non-fast-forward)", kind: :push_rejected
     )
 
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -844,7 +844,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     missing_branch = GitRunner::GitError.new(
       [ "fetch" ],
       128,
-      "fatal: couldn't find remote ref refs/heads/syrus/parent-branch"
+      "fatal: couldn't find remote ref refs/heads/syrus/parent-branch", kind: :ref_missing
     )
 
     allow(handler).to receive(:workspace).and_return(workspace)
@@ -881,7 +881,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
     missing_branch = GitRunner::GitError.new(
       [ "fetch" ],
       128,
-      "fatal: couldn't find remote ref refs/heads/release/missing"
+      "fatal: couldn't find remote ref refs/heads/release/missing", kind: :ref_missing
     )
 
     allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, path: path))
@@ -892,6 +892,17 @@ RSpec.describe Steps::PrOpen, :ci_only do
       handler.send(:fetch_pr_base_ref!, git, "release/missing")
     }.to raise_error(GitRunner::GitError, /couldn't find remote ref/)
     expect(workflow.reload.artifact(RebaseTarget::BASE_BRANCH_ARTIFACT)).to be_nil
+  end
+
+  # Regression: "remote ref" wording alone no longer means the ref is missing.
+  # Only the structured :ref_missing diagnosis (ls-remote --exit-code) does.
+  it "does not treat a fetch failure that merely mentions a missing remote ref as a missing branch" do
+    pr_open_run = Run.create!(job: job, step: pr_open_step, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider)
+    handler = described_class.new(pr_open_run)
+    error = GitRunner::GitError.new([ "fetch" ], 128, "remote: hook: fatal: couldn't find remote ref refs/heads/x")
+
+    expect(handler.send(:missing_remote_ref?, error)).to be(false)
+    expect(handler.send(:missing_remote_ref?, GitRunner::GitError.new([ "fetch" ], 128, "boom", kind: :ref_missing))).to be(true)
   end
 
   context "when the Job is a fork contributing directly to its in-instance upstream" do
@@ -1991,7 +2002,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
         it "does not roll back a concurrent fast-forward: the leased push is rejected instead of accepted" do
           handler.instance_variable_set(:@pre_push_remote_sha, "a" * 40)
           allow(handler).to receive(:ancestor?).with(git, "a" * 40, "HEAD").and_return(true)
-          allow(git).to receive(:run).and_raise(GitRunner::GitError.new([ "push" ], 1, "! [rejected] (stale info)"))
+          allow(git).to receive(:run).and_raise(GitRunner::GitError.new([ "push" ], 1, "! [rejected] (stale info)", kind: :push_rejected))
           allow(handler).to receive(:fetch_remote_branch!).and_return("b" * 40)
           allow(handler).to receive(:record_branch_divergence!)
           allow(handler).to receive(:branch_divergence_message).and_return("diverged")
@@ -2058,7 +2069,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
         it "adopts the remote when the lease is rejected because a parallel writer published the same work" do
           classify_as(:local_contains_remote, :publish)
           allow(git).to receive(:run).with("push", any_args)
-            .and_raise(GitRunner::GitError.new([ "push" ], 1, "! [rejected] (stale info)"))
+            .and_raise(GitRunner::GitError.new([ "push" ], 1, "! [rejected] (stale info)", kind: :push_rejected))
           allow(git).to receive(:run).with("reset", "--hard", remote_sha, chdir: "/tmp/ws")
           allow(BranchTruth).to receive(:classify).and_return(
             branch_truth_result(:local_contains_remote, :publish, remote_sha: remote_sha),
@@ -2078,7 +2089,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
           observed_sha = "a" * 40
           allow(handler).to receive(:fetch_remote_branch!).and_return(observed_sha, remote_sha)
           allow(git).to receive(:run).with("push", any_args)
-            .and_raise(GitRunner::GitError.new([ "push" ], 1, "! [rejected] (stale info)"))
+            .and_raise(GitRunner::GitError.new([ "push" ], 1, "! [rejected] (stale info)", kind: :push_rejected))
           allow(git).to receive(:run).with("reset", "--hard", remote_sha, chdir: "/tmp/ws")
           allow(BranchTruth).to receive(:classify).and_return(
             branch_truth_result(:local_contains_remote, :publish, remote_sha: observed_sha),
@@ -2104,7 +2115,7 @@ RSpec.describe Steps::PrOpen, :ci_only do
           classify_as(:local_contains_remote, :publish)
           allow(handler).to receive(:record_branch_divergence!)
           allow(handler).to receive(:branch_divergence_message).and_return("diverged")
-          allow(git).to receive(:run).and_raise(GitRunner::GitError.new([ "push" ], 1, "! [rejected] (stale info)"))
+          allow(git).to receive(:run).and_raise(GitRunner::GitError.new([ "push" ], 1, "! [rejected] (stale info)", kind: :push_rejected))
           allow(BranchTruth).to receive(:classify).and_return(
             branch_truth_result(:local_contains_remote, :publish, remote_sha: remote_sha),
             branch_truth_result(:diverged, :ambiguous, remote_sha: remote_sha)
