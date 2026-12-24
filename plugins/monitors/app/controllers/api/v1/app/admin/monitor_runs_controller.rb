@@ -38,7 +38,7 @@ module Api
           private
 
           def find_run
-            @run = ::Monitors::Run.includes(:monitor, :monitor_version).find_by(id: params[:run_id] || params[:id])
+            @run = ::Monitors::Run.includes(:monitor_version, monitor: :target).find_by(id: params[:run_id] || params[:id])
             render_error("not_found", ::Monitors::Refusal.new(:run_not_found).message, status: :not_found) unless @run
           end
 
