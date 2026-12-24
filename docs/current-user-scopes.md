@@ -204,6 +204,7 @@ per-user/private:
   - app/controllers/api/v1/app/platform_identities_controller.rb
   - app/controllers/api/v1/app/review_diff_settings_controller.rb
   - app/controllers/api/v1/app/repositories_controller.rb
+  - app/controllers/api/v1/app/repository_deploys_controller.rb
   - app/controllers/api/v1/app/repository_documents_controller.rb
   - app/controllers/api/v1/app/repository_ref_movement_actions_controller.rb
   - app/controllers/api/v1/app/repository_recommendations_controller.rb
