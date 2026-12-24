@@ -26,7 +26,7 @@ module Api
           private
 
           def in_flight_runs
-            @in_flight_runs ||= ::Monitors::Run.history.in_flight.includes(:monitor, :monitor_version, :step_results).order(:queued_at, :id).to_a
+            @in_flight_runs ||= ::Monitors::Run.history.in_flight.includes(:monitor_version, :step_results, monitor: :target).order(:queued_at, :id).to_a
           end
 
           def require_monitors_enabled
