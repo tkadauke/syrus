@@ -57,6 +57,11 @@ RSpec.describe RunJob, :ci_only do
       status: 201, headers: { "Content-Type" => "application/json" },
       body: { number: 123, html_url: "https://github.com/acme/widgets/pull/123" }.to_json
     )
+    # pr_open asks GitHub whether the branch is ahead of base before creating the PR.
+    stub_request(:get, %r{\Ahttps://api\.github\.com/repos/acme/widgets/compare/}).to_return(
+      status: 200, headers: { "Content-Type" => "application/json" },
+      body: { ahead_by: 1, behind_by: 0 }.to_json
+    )
     stub_request(:get, %r{\Ahttps://api\.github\.com/repos/acme/widgets/pulls(\?.*)?\z}).to_return(
       status: 200, headers: { "Content-Type" => "application/json" },
       body: [].to_json
@@ -608,6 +613,15 @@ RSpec.describe RunJob, :ci_only do
       installation = Factories.installation(user: user, account_login: "acme")
       repository.update!(installation: installation)
       allow_any_instance_of(Installation).to receive(:fresh_token).and_return("ghs_installation")
+
+      # With an App credential available, pr_open reads the creator's
+      # permission before opening the PR as them.
+      stub_request(:get, "https://api.github.com/user").to_return(
+        status: 200, headers: { "Content-Type" => "application/json" }, body: { login: "ada" }.to_json
+      )
+      stub_request(:get, "https://api.github.com/repos/acme/widgets/collaborators/ada/permission").to_return(
+        status: 200, headers: { "Content-Type" => "application/json" }, body: { permission: "write" }.to_json
+      )
 
       job; drain_workflow!(job)
 
