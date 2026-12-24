@@ -13,7 +13,10 @@ models:
       The declared table is not compared against Lean: its shape (a break-glass last
       rung, automatic rungs before operator rungs, no repeated operation variant) is
       checked by RepairLadder.new and spec/models/repair_ladder_spec.rb, and the model
-      proves those properties for any ladder of that shape. Actor and consent
+      proves those properties for any ladder of that shape. The reclassification alias merge (`alias_scope!`) is the model''s `merge`
+      (alias_merge_never_gives_back, alias_merge_conserves, alias_merge_frame,
+      merge_canonical) and is checked against it by
+      spec/models/repair_ladder_cursor_spec.rb. Actor and consent
       (`mayRun`) and the composition with the in-place budget are proved in the model
       and checked by spec/models/repair_ladder_spec.rb and spec/models/run_spec.rb; the
       wait clamp (`wait_time_bound`) is a constant (RepairLadder::WAIT_CAP) the
@@ -47,6 +50,10 @@ models:
     owner: RepairLadder
     method: self.merge_train_rung_name
     sha: ed621de8feb49223
+  - path: app/models/repair_ladder_cursor.rb
+    owner: RepairLadderCursor
+    method: alias_scope!
+    sha: 767b242c229123b8
   - path: app/models/repair_ladder_cursor.rb
     owner: RepairLadderCursor
     method: advance!
