@@ -83,4 +83,56 @@ RSpec.describe RepairLadderCursor do
     expect(lock_cursor.rung_index).to eq(1)
     expect(lock_cursor.waits_used).to eq(1)
   end
+
+  describe "reclassification" do
+    it "continues the scope of the code it was reclassified from" do
+      attempt!
+      attempt!(attempt_number: 2)
+      described_class.alias_scope!(job: job, agent_provider: "claude", from: "timeout", to: "worker_died")
+
+      cursor = lock_cursor("worker_died")
+
+      expect(cursor.rung_index).to eq(2)
+      expect(cursor.id).to eq(lock_cursor("timeout").id)
+      expect(described_class.next_attempt_number(job: job, agent_provider: "claude", problem_code: "worker_died")).to eq(3)
+    end
+
+    it "advances the shared cursor for attempts of either code" do
+      attempt!
+      described_class.alias_scope!(job: job, agent_provider: "claude", from: "timeout", to: "worker_died")
+      attempt!(failure_classification: "worker_died", attempt_number: 2)
+
+      expect(lock_cursor("timeout").rung_index).to eq(2)
+    end
+
+    it "does not restart through a chain or a loop of reclassifications" do
+      attempt!
+      described_class.alias_scope!(job: job, agent_provider: "claude", from: "timeout", to: "worker_died")
+      described_class.alias_scope!(job: job, agent_provider: "claude", from: "worker_died", to: "rate_limited")
+      described_class.alias_scope!(job: job, agent_provider: "claude", from: "rate_limited", to: "timeout")
+
+      expect(%w[timeout worker_died rate_limited].map { |c| lock_cursor(c).rung_index }).to all(eq(1))
+    end
+
+    it "folds the rungs a scope already used so none is given back" do
+      attempt!
+      attempt!(failure_classification: "worker_died", attempt_number: 1)
+      described_class.alias_scope!(job: job, agent_provider: "claude", from: "timeout", to: "worker_died")
+
+      expect(lock_cursor("worker_died").rung_index).to eq(2)
+    end
+
+    it "uses the ladder of the reclassified code" do
+      described_class.alias_scope!(job: job, agent_provider: "claude", from: "timeout", to: "worker_died")
+
+      expect(lock_cursor("worker_died").ladder).to eq(RepairLadder.for("worker_died"))
+    end
+
+    it "is per provider" do
+      attempt!
+      described_class.alias_scope!(job: job, agent_provider: "claude", from: "timeout", to: "worker_died")
+
+      expect(lock_cursor("worker_died", "codex").rung_index).to eq(0)
+    end
+  end
 end
