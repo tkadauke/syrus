@@ -63,5 +63,43 @@ def alternating : Nat → List Nat
 
 theorem before_never_exhausts : runBefore (alternating (3 * budget)) none 0 = false := by native_decide
 
+/-! ## Probe waits between deferrals
+
+A parked landing or a wait on a typed probe (`ProbeWait.lean`) is not a Run
+deferral: it must not count toward a Run's budget and must not delay reaching
+it either. Events are `some r` (Run `r` was deferred) or `none` (a wait).
+-/
+
+/-- After, with waits interleaved: a wait changes nothing. -/
+def runAfterW : List (Option Nat) → List (Nat × Nat) → Bool
+  | [], _ => false
+  | none :: rest, counts => runAfterW rest counts
+  | some r :: rest, counts =>
+    let c := ((counts.find? (·.1 == r)).map (·.2)).getD 0 + 1
+    if c ≥ budget then true
+    else runAfterW rest ((r, c) :: counts.filter (·.1 != r))
+
+theorem waits_do_not_count (evs : List (Option Nat)) (counts : List (Nat × Nat)) :
+    runAfterW evs counts = runAfter (evs.filterMap id) counts := by
+  induction evs generalizing counts with
+  | nil => simp [runAfterW, runAfter]
+  | cons e rest ih =>
+    cases e with
+    | none => simpa [runAfterW] using ih counts
+    | some r => simp only [runAfterW, List.filterMap_cons, id, runAfter]; split <;> simp [ih]
+
+def events : List (Option Nat) := [none, some 0, some 1, some 2]
+
+def sequencesW : Nat → List (List (Option Nat))
+  | 0 => [[]]
+  | k + 1 => [] :: (sequencesW k).flatMap (fun rest => events.map (· :: rest))
+
+def checkW : Bool :=
+  (sequencesW 9).all (fun evs => !someRunReachesBudget (evs.filterMap id) || runAfterW evs [])
+
+/-- With waits interleaved anywhere, some Run reaching its budget still drops
+    affinity: waits delay nothing. -/
+theorem each_run_exhausts_with_waits : checkW = true := by native_decide
+
 end PinnedDeferralBudget
 end SyrusModel

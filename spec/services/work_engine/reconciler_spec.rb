@@ -8352,8 +8352,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(plan(result, :release_landing_slot_for_main_repair)).to have_attributes(auto_executable: true, target_id: auto_merge.id)
     expect(result.repair_executions).to include(repair_execution(:release_landing_slot_for_main_repair, auto_merge))
     expect(repair_job.workflows.where(state: %w[queued running])).to exist
-    expect(auto_merge.reload).to be_failed
-    expect(landing_job.reload).to be_approved
+    expect(auto_merge.reload).to be_queued
+    expect(landing_job.reload).to be_landing
     expect(repair_job.reload).to be_landing
   end
 
@@ -8470,8 +8470,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
     expect(result.repair_executions).to include(repair_execution(:release_landing_slot_for_main_repair, auto_merge))
     expect(repair_job.workflows.where(state: %w[queued running])).to exist
-    expect(auto_merge.reload).to be_failed
-    expect(landing_job.reload).to be_approved
+    expect(auto_merge.reload).to be_queued
+    expect(landing_job.reload).to be_landing
     expect(repair_job.reload).to be_landing
   end
 

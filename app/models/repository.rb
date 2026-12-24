@@ -101,6 +101,7 @@ class Repository < ApplicationRecord
   belongs_to :user, optional: true
   belongs_to :installation, optional: true
   belongs_to :upstream_repository, class_name: "Repository", optional: true, inverse_of: :fork_repositories
+  has_many :config_issues, class_name: "RepositoryConfigIssue", dependent: :delete_all
   has_many :fork_repositories, class_name: "Repository", foreign_key: :upstream_repository_id, dependent: :nullify, inverse_of: :upstream_repository
   has_many :repository_memberships, dependent: :destroy
   has_many :members, through: :repository_memberships, source: :user
