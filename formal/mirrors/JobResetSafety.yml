@@ -32,4 +32,4 @@ models:
   - path: app/services/landing_queue_processor.rb
     owner: LandingQueueProcessor
     method: land
-    sha: e662205cf94bf8ed
+    sha: 1ee8f0cd1910407d
