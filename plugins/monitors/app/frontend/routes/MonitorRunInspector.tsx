@@ -44,7 +44,9 @@ function BackLink() {
   )
 }
 
-function Inspection({ inspection }: { inspection: RunInspection }) {
+// `embedded` is the dry-run result inside the editor: the same layout, without
+// the run-again control, which a dry run does not have.
+export function Inspection({ inspection, embedded = false }: { inspection: RunInspection; embedded?: boolean }) {
   const { t } = useT("monitors")
   const { run, progress } = inspection
   const running = isInFlight(run.state)
@@ -57,9 +59,11 @@ function Inspection({ inspection }: { inspection: RunInspection }) {
           <span className="text-lg font-medium text-text-primary">{run.monitor?.name ?? t("dry_run")}</span>
           <span className="text-sm text-text-muted">{t(`trigger_${run.trigger}`)}</span>
           {run.version_number != null ? <span className="text-sm text-text-muted">{t("version_number", { number: run.version_number })}</span> : null}
-          <div className="ml-auto">
-            <RunAgain inspection={inspection} />
-          </div>
+          {embedded ? null : (
+            <div className="ml-auto">
+              <RunAgain inspection={inspection} />
+            </div>
+          )}
         </div>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
           <Fact label={t("fact_started")}>

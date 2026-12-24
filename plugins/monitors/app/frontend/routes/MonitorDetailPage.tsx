@@ -13,6 +13,7 @@ import { fetchMonitor, fetchMonitorHistory, type HistoryRun, type MonitorDetail,
 import { MONITORS_QUERY_KEY, useMonitorRunEvents } from "../api/monitorsLive"
 import { IncidentsPanel } from "../components/IncidentsPanel"
 import { formatPercent } from "../components/format"
+import { MonitorControls } from "../components/MonitorControls"
 import { MonitorSteps } from "../components/MonitorSteps"
 import { MonitorStatePill } from "../components/RunStatePill"
 import { RunTimeline } from "../components/RunTimeline"
@@ -84,6 +85,7 @@ function MonitorBody({ detail, monitorId }: { detail: MonitorDetail; monitorId: 
             ) : null}
           </Notice>
         ) : null}
+        <MonitorControls monitor={monitor} />
         <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
           <Fact label={t("fact_target")}>{monitor.target.name}</Fact>
           <Fact label={t("fact_schedule")}>
@@ -100,7 +102,7 @@ function MonitorBody({ detail, monitorId }: { detail: MonitorDetail; monitorId: 
       </section>
 
       <Section title={t("section_steps")}>
-        <MonitorSteps steps={detail.steps} teardown={detail.teardown} />
+        <MonitorSteps monitorId={monitorId} steps={detail.steps} teardown={detail.teardown} />
       </Section>
 
       <HistorySections monitorId={monitorId} />
