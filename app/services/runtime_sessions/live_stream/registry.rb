@@ -15,9 +15,9 @@ module RuntimeSessions
       end
 
       # Raises CapacityExceeded. The caller must #close the returned Viewer.
-      def attach(session_id, source)
+      def attach(session_id, source, keepalive: nil)
         key = "#{session_id}/#{source.key}"
-        channel = reserve(key, source)
+        channel = reserve(key, source, keepalive)
         viewer = Viewer.new(channel) { release(key, channel) }
         begin
           channel.add(viewer)
@@ -30,11 +30,11 @@ module RuntimeSessions
 
       private
 
-      def reserve(key, source)
+      def reserve(key, source, keepalive)
         @mutex.synchronize do
           raise CapacityExceeded, :global if @total >= MAX_VIEWERS_TOTAL
 
-          channel = (@channels[key] ||= Channel.new(source))
+          channel = (@channels[key] ||= Channel.new(source, keepalive: keepalive))
           raise CapacityExceeded, :session if channel.viewer_count >= MAX_VIEWERS_PER_SESSION
 
           @total += 1
@@ -78,8 +78,9 @@ module RuntimeSessions
     end
 
     class Channel
-      def initialize(source)
+      def initialize(source, keepalive: nil)
         @source = source
+        @keepalive = keepalive
         @monitor = Monitor.new
         @viewers = []
         @reserved = 0
@@ -110,6 +111,7 @@ module RuntimeSessions
         @monitor.synchronize { @stopped = true }
         @subscription&.close
         @thread&.join(2)
+        @keepalive_thread&.join(2)
       end
 
       private
@@ -125,14 +127,37 @@ module RuntimeSessions
       MEDIA_QUEUE = RuntimeRelay::MEDIA_SUBSCRIBER_CAPACITY
 
       def pump
+        next_keepalive = 0
         loop do
           break if @monitor.synchronize { @stopped }
 
+          next_keepalive = renew(next_keepalive)
           frame = @subscription.next_frame(timeout: TICK)
           publish(frame) if frame
         end
       rescue StandardError => e
         Rails.logger.warn("[RuntimeSessions::LiveStream] pump failed: #{e.class}: #{e.message}")
+      end
+
+      # One producer keepalive per interval; a failing provider hook must never
+      # take the viewers' pump down with it.
+      def renew(due)
+        return due unless @keepalive
+
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        return due if now < due
+
+        # Off the pump thread: the hook is an RPC and must not delay frames. At
+        # most one runs at a time.
+        unless @keepalive_thread&.alive?
+          @keepalive_thread = Thread.new do
+            @keepalive.call
+          rescue StandardError => e
+            Rails.logger.warn("[RuntimeSessions::LiveStream] keepalive failed: #{e.class}: #{e.message}")
+          end
+          @keepalive_thread.report_on_exception = false
+        end
+        now + KEEPALIVE_INTERVAL
       end
 
       def publish(frame)
