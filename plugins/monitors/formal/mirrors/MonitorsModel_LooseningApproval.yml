@@ -1,0 +1,64 @@
+models:
+- model: MonitorsModel/LooseningApproval.lean
+  conformance:
+    mode: fixture
+    oracle: loosening_approval
+    spec: spec/formal/loosening_approval_conformance_spec.rb
+    domain: 'The model takes the six loosening kinds as given and Ruby derives them
+      from two definitions in Diff. The fixture covers every combination of the six
+      kinds, each produced by one concrete edit (a removed assertion, a removed step,
+      a longer timeout, a larger latency budget, a lower minimum length, a step disabled
+      without an expiry) and, for each kind a case does not carry, the opposite edit.
+      Other edits that Diff also classifies as loosening (a changed expected value,
+      a different path, an opaque script or schema assertion changed, a step replaced
+      by another type, a longer poll deadline) are covered by spec/services/monitors/diff_spec.rb
+      and fold into the same six kinds. The decisions are RuleService#approve and
+      #reject on the saved version in order; a decision on a version that is not
+      pending is refused by Ruby and leaves the state as the model leaves it. Not
+      modelled: an approval refused because the monitor''s current version changed
+      since the version was proposed (version_not_based_on_current), or because the
+      stored definition no longer validates; both refuse the approval, so they can
+      only keep a version from becoming current, never make one current without approval.
+
+      '
+  mirrors:
+  - path: app/services/monitors/diff.rb
+    owner: Diff
+    constant: LOOSENING_KINDS
+    sha: d43245fd0155ca1d
+  - path: app/services/monitors/diff.rb
+    owner: Change
+    method: loosening?
+    sha: 6c127ab26ea5058b
+  - path: app/services/monitors/diff.rb
+    owner: Result
+    method: loosening_changes
+    sha: 2eb369c96333b5c4
+  - path: app/services/monitors/diff.rb
+    owner: Result
+    method: loosening?
+    sha: 2ddb4d83b858656c
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: update_monitor
+    sha: 945c089e5a1897ca
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: build_version
+    sha: 0e03b2eaa479891e
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: approval_state_for
+    sha: 3fcd8f7c169be946
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: decide
+    sha: 4997e4cbe454917a
+  - path: app/models/monitors/monitor_version.rb
+    owner: MonitorVersion
+    method: usable_as_current?
+    sha: 03b48bbc1a4a20b6
+  - path: app/models/monitors/monitor.rb
+    owner: Monitor
+    method: current_version_is_approved
+    sha: 9e20ec70816250af

@@ -14,7 +14,8 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_061154) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_200000) do
+
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -3040,6 +3041,131 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_061154) do
     t.index ["preview_panel_id"], name: "index_mockups_on_preview_panel_id", unique: true
     t.index ["user_id", "updated_at"], name: "index_mockups_on_user_recent"
     t.index ["user_id"], name: "index_mockups_on_user_id"
+  end
+
+  create_table "monitors_artifacts", force: :cascade do |t|
+    t.integer "step_result_id", null: false
+    t.string "kind", null: false
+    t.string "content_type"
+    t.text "content", limit: 16777216
+    t.binary "payload_blob", limit: 16777216
+    t.integer "byte_size", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["step_result_id"], name: "index_monitors_artifacts_on_step_result_id"
+  end
+
+  create_table "monitors_monitor_versions", force: :cascade do |t|
+    t.integer "monitor_id", null: false
+    t.integer "number", null: false
+    t.bigint "base_version_id"
+    t.json "definition", null: false
+    t.string "approval_state", default: "not_required", null: false
+    t.boolean "loosening", default: false, null: false
+    t.json "changes_summary", null: false
+    t.bigint "created_by_user_id"
+    t.bigint "decided_by_user_id"
+    t.datetime "decided_at"
+    t.string "decision_reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["monitor_id", "approval_state"], name: "idx_monitors_versions_approval"
+    t.index ["monitor_id", "number"], name: "idx_monitors_versions_number", unique: true
+  end
+
+  create_table "monitors_monitors", force: :cascade do |t|
+    t.string "name", null: false
+    t.integer "target_id", null: false
+    t.bigint "current_version_id"
+    t.boolean "enabled", default: true, null: false
+    t.string "disabled_reason"
+    t.datetime "disabled_until"
+    t.integer "interval_minutes", default: 5, null: false
+    t.boolean "after_deploy", default: false, null: false
+    t.string "alert_policy", default: "investigate", null: false
+    t.json "notification_channels", null: false
+    t.string "product_regression_handling", default: "offer_fix", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.integer "skipped_runs_count", default: 0, null: false
+    t.datetime "last_skipped_at"
+    t.index ["enabled", "disabled_until"], name: "idx_monitors_monitors_disable_expiry"
+    t.index ["name"], name: "index_monitors_monitors_on_name", unique: true
+    t.index ["target_id"], name: "index_monitors_monitors_on_target_id"
+  end
+
+  create_table "monitors_runs", force: :cascade do |t|
+    t.integer "monitor_id"
+    t.bigint "monitor_version_id"
+    t.string "trigger", null: false
+    t.string "state", default: "queued", null: false
+    t.string "target_revision"
+    t.bigint "repeat_of_run_id"
+    t.bigint "in_flight_monitor_id"
+    t.json "required_capabilities", null: false
+    t.string "worker_hostname"
+    t.string "interruption_reason"
+    t.string "cancellation_reason"
+    t.datetime "queued_at", null: false
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.datetime "last_heartbeat_at"
+    t.datetime "cancel_requested_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.bigint "target_id"
+    t.json "dry_run_definition"
+    t.string "definition_digest"
+    t.index ["in_flight_monitor_id"], name: "idx_monitors_runs_one_in_flight", unique: true
+    t.index ["monitor_id", "created_at"], name: "idx_monitors_runs_by_monitor"
+    t.index ["state", "worker_hostname"], name: "idx_monitors_runs_state_worker"
+    t.index ["target_id", "definition_digest", "state"], name: "idx_monitors_runs_dry_run_proof"
+    t.index ["trigger", "created_at"], name: "idx_monitors_runs_trigger_created"
+  end
+
+  create_table "monitors_shared_module_versions", force: :cascade do |t|
+    t.integer "shared_module_id", null: false
+    t.integer "number", null: false
+    t.text "source", null: false
+    t.bigint "created_by_user_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["shared_module_id", "number"], name: "idx_monitors_module_versions_number", unique: true
+  end
+
+  create_table "monitors_shared_modules", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "description"
+    t.bigint "current_version_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_monitors_shared_modules_on_name", unique: true
+  end
+
+  create_table "monitors_step_results", force: :cascade do |t|
+    t.integer "run_id", null: false
+    t.string "step_id", null: false
+    t.string "phase", default: "steps", null: false
+    t.integer "position", null: false
+    t.string "outcome", null: false
+    t.json "fields", null: false
+    t.integer "duration_ms", default: 0, null: false
+    t.datetime "started_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["run_id", "phase", "step_id"], name: "idx_monitors_step_results_step", unique: true
+    t.index ["run_id", "position"], name: "idx_monitors_step_results_order"
+  end
+
+  create_table "monitors_targets", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "base_url", null: false
+    t.json "allowed_hosts", null: false
+    t.json "credential_refs", null: false
+    t.json "revision_source"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_monitors_targets_on_name", unique: true
   end
 
   create_table "mysql_connections", force: :cascade do |t|

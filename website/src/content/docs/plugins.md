@@ -487,7 +487,7 @@ the provider invalidated the stored token, the credential state explicitly
 requires an operator to paste a replacement kubeconfig. These states never
 expose secret material.
 | Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Team Directory, Theming Tools, Whiteboard |
-| Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Syrus Dev, Whisper speech-to-text |
+| Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Monitors, Syrus Dev, Whisper speech-to-text |
 
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`
@@ -919,3 +919,94 @@ Ordinary failures retry five times with polynomial backoff. After the final
 attempt, Syrus discards the job and records the error in plugin health. Queue
 depth, failed executions, and discarded-job counts are visible on the admin
 Queue and Plugins pages.
+
+## Monitors
+
+The experimental Monitors plugin checks deployed apps with deterministic
+steps and typed assertions, and starts an agent only when a confirmed failure
+needs investigating. It is disabled by default and depends on Credential Store.
+
+This part provides the records, the rule service, the runner, the scheduler and retention. A **target** names a
+base URL, the hosts steps may reach, credential references that point at
+Credential Store credentials by name, and an optional revision source. A
+**monitor** has a schedule of 1 to 60 minutes, an optional run after each
+deploy, an alert policy (investigate automatically or alert only) and a
+`product_regression` handling (offer a fix Job, or file it automatically).
+Every saved definition is an immutable, numbered version that holds ordered
+steps with their assertions, extracts and enabled state, teardown steps and
+references to shared script modules. Comparisons are equals, not equals,
+exists, missing, contains, and length and numeric comparisons; there is no
+regular-expression operator.
+
+All changes go through one rule service, so the UI and agents are held to the
+same checks. A change that loosens a check (removes an assertion or a step,
+widens a deadline or a latency budget, relaxes a comparison, or disables a step
+without an expiry) is saved as a pending version and only becomes current when
+an operator approves it. A disable with an expiry turns itself back on once it
+has passed. Refusals carry a typed reason code and a translated message.
+
+Each execution of a monitor is a **run**: `queued`, then `running`, then
+exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
+counts as a failure; a run interrupted by a lost worker or runner never does.
+A monitor has at most one run in flight, so a scheduled run that is due
+meanwhile is skipped and counted on the monitor. Every run keeps a typed
+result per step (passed, assertion failed, timeout, unreachable, auth failed,
+script error, setup failed or skipped) with redacted evidence such as bodies
+and logs, and never creates a Job, Workflow, Step or Run. A pool of Node
+processes on workers executes runs, up to the **runner pool size** setting per
+worker, and a run only goes to a worker that has what it needs.
+
+The runner executes three step types itself. `http` sends a request with a
+method, headers, a body and a named credential, and keeps the request and the
+response as evidence. `poll` repeats another step at an interval until its
+assertions pass or its deadline runs out. `wait` pauses for a fixed time. The
+assertions `status`, `header`, `json`, `json_schema`, `body_contains` and
+`latency` check what a step saw, and an `extract` saves a value into a
+variable for the steps after it. Every request is checked against the target's
+host allow-list first, and a disallowed host fails the step as setup failed
+before anything is sent. Redirects are not followed. A credential is attached
+by its name and its value never appears in a stored result or artifact.
+
+A scheduler tick, about once a minute, starts the run of every enabled monitor
+whose interval has passed since its last scheduled run, and switches expired
+disables back on. A due monitor with nothing in flight gets exactly one run; one
+that is still running is skipped and counted. **Run now** starts a manual run
+outside the schedule and is refused, naming the run in the way, when one is
+already in flight.
+
+A **dry run** executes a definition that has not been saved against its target
+without creating a version. It is kept as its own record and stays out of run
+history, pass rates and incidents. Saving a monitor or a changed definition
+requires a passing dry run of exactly that definition against the same target
+within the last hour, otherwise it is refused as `dry_run_required`.
+
+A recurring purge enforces two instance settings, both under the plugin's
+settings: step results are kept for 90 days and artifacts (screenshots, bodies
+and logs) for 14 days by default. The runs themselves are kept, so history and
+pass rates survive.
+
+A **script** covers whatever the built-in steps and assertions do not. A
+`script` step, or a `script` assertion on any step, is a TypeScript module that
+exports one async function. It receives a context with `ctx.http` (requests to
+hosts on the target's allow-list, with the target credentials the step lists
+attached by name), `ctx.vars` (variables of the run, readable and writable, and
+kept for later steps and teardown), `ctx.expect` (an expectation that records
+the expected and the actual value), `ctx.log` (lines kept as evidence) and
+`ctx.page` (null until browser steps arrive). A script step passes when the
+function returns. A failed expectation is `assertion_failed`, an overrun of its
+deadline is `timeout`, a refused or failed request keeps its own typed outcome,
+and any other throw is `script_error` with the error class and stack. A script
+assertion is given the step's result and ends the step the same way. TypeScript
+is type-checked when a version is saved, and a type error refuses the save with
+its position. Each script runs in its own Node process with a deadline, a
+memory cap, no file system, no environment and no network beyond the target's
+allow-list.
+
+A **shared module** is versioned TypeScript that monitors list under `modules`
+and scripts import as `monitor:<name>`; a script step can also run one of its
+exports directly. A definition runs the module version it was saved with.
+
+**Teardown** steps always run after the main steps, on every path out of a run:
+a pass, a failure, a timeout, a crashed script or a cancellation. Their results
+are kept apart from the steps' and show the variables the steps had set. A
+teardown failure is recorded but never changes the outcome of the run.

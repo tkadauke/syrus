@@ -1,0 +1,336 @@
+module Monitors
+  # The single entry point for creating and changing monitors, targets and
+  # shared modules. The UI and the MCP tools both call it, so a change one
+  # accepts is a change the other accepts. It validates a definition, resolves
+  # credentials, variables and modules, creates immutable versions, diffs them,
+  # and holds any change that loosens a check as a pending version until an
+  # operator approves it. It refuses with typed Refusals, never free text.
+  class RuleService
+    SETTING_KEYS = %i[interval_minutes after_deploy alert_policy notification_channels product_regression_handling].freeze
+    TARGET_KEYS = %i[name base_url allowed_hosts credential_refs revision_source].freeze
+
+    # Record errors that have a code of their own; any other becomes
+    # record_invalid with the attribute and the error type.
+    ATTRIBUTE_CODES = {
+      "monitor.interval_minutes" => ->(_error) { Refusal.new(:interval_out_of_range, path: [ "interval_minutes" ], min: Monitor::INTERVAL_RANGE.min, max: Monitor::INTERVAL_RANGE.max) },
+      "monitor.alert_policy" => ->(_error) { Refusal.new(:alert_policy_invalid, path: [ "alert_policy" ], allowed: Monitor::ALERT_POLICIES) },
+      "monitor.product_regression_handling" => ->(_error) { Refusal.new(:product_regression_handling_invalid, path: [ "product_regression_handling" ], allowed: Monitor::PRODUCT_REGRESSION_HANDLING) },
+      "monitor.notification_channels" => ->(_error) { Refusal.new(:notification_channel_invalid, path: [ "notification_channels" ]) }
+    }.freeze
+
+    UpdateOutcome = Data.define(:monitor, :version, :diff) do
+      # True when the change loosens a check and waits for approval.
+      def held_for_approval? = !version.nil? && version.pending?
+    end
+
+    # `dry_run_proof` is the rule that a saved definition passed a dry run
+    # (DryRunProof); it is a seam only for specs that are about something else.
+    # `script_checker` type-checks the scripts of a definition and the source of
+    # a shared module (ScriptTypeCheck); a type error refuses the save.
+    def initialize(credential_lookup: CredentialLookup, dry_run_proof: DryRunProof, run_launcher: RunLauncher.new, script_checker: ScriptTypeCheck)
+      @script_checker = script_checker
+      @credential_lookup = credential_lookup
+      @dry_run_proof = dry_run_proof
+      @run_launcher = run_launcher
+    end
+
+    # --- definitions -------------------------------------------------------
+
+    # Validates a definition against a target and resolves what it depends on.
+    # The value is the DefinitionValidator::Outcome.
+    def validate_definition(definition, target:)
+      outcome = DefinitionValidator.new(target: target, credential_lookup: @credential_lookup).call(definition)
+      return Result.refused(outcome.refusals) unless outcome.ok?
+
+      type_errors = @script_checker.definition(outcome.definition)
+      type_errors.empty? ? Result.ok(outcome) : Result.refused(type_errors)
+    end
+
+    # Runs an unsaved definition against its target without creating a version.
+    # The result is a queued dry-run record, kept apart from history and
+    # incidents; a passing one is what lets the same definition be saved.
+    def dry_run(definition, target:)
+      validated = validate_definition(definition, target: target)
+      return Result.refused(validated.refusals) unless validated.ok?
+
+      @run_launcher.dry_run(target: target, definition: validated.value.definition)
+    end
+
+    # The structural diff of two saved versions, or of two definitions.
+    def diff(before, after)
+      Diff.call(definition_of(before), definition_of(after))
+    end
+
+    # Whether a change loosens a check. This is the one classifier; versions
+    # created through #update_monitor use it.
+    def classify(before, after) = diff(before, after)
+
+    # --- targets -----------------------------------------------------------
+
+    def create_target(attributes)
+      save_target(Target.new, attributes)
+    end
+
+    def update_target(target, attributes)
+      save_target(target, attributes)
+    end
+
+    # --- monitors ----------------------------------------------------------
+
+    def create_monitor(name:, target:, definition:, settings: {}, actor: nil)
+      monitor = Monitor.new({ name: name, target: target }.merge(setting_attributes(settings)))
+      refusals = record_refusals(monitor, "monitor")
+      validated = validate_definition(definition, target: target)
+      refusals += validated.refusals
+      return Result.refused(refusals) if refusals.any?
+
+      missing_proof = @dry_run_proof.call(target: target, definition: validated.value.definition)
+      return Result.refused([ missing_proof ]) if missing_proof
+
+      Monitor.transaction do
+        monitor.save!
+        version = build_version(monitor, validated.value.definition, nil, actor)
+        version.save!
+        monitor.update!(current_version: version)
+        Result.ok(UpdateOutcome.new(monitor: monitor, version: version, diff: classification_for(version)))
+      end
+    end
+
+    # Applies settings immediately and, when a definition is given, saves it
+    # as a new version: current at once, or pending when it loosens a check.
+    # A new version needs a passing dry run of exactly that definition.
+    def update_monitor(monitor, definition: nil, settings: {}, actor: nil)
+      apply_update(monitor, definition: definition, settings: settings, actor: actor, proof_required: true)
+    end
+
+    # Starts a run outside the schedule. Refused with run_in_flight, naming the
+    # run in the way, when the monitor already has one.
+    def run_now(monitor)
+      launched = @run_launcher.call(monitor, trigger: "manual")
+      launched.ok? ? Result.ok(launched.value.run) : Result.refused(launched.refusals)
+    end
+
+    # An operator approves a held version; it becomes current only now.
+    def approve(version, actor:)
+      decide(version, actor: actor, state: "approved", reason: nil)
+    end
+
+    def reject(version, actor:, reason: nil)
+      decide(version, actor: actor, state: "rejected", reason: reason)
+    end
+
+    # Disables or enables one step of the current definition. Disabling a step
+    # without an expiry loosens the check, so it is held for approval.
+    def set_step_enabled(monitor, step_id:, enabled:, reason: nil, until_time: nil, actor: nil)
+      current = monitor.current_version
+      return Result.refused([ Refusal.new(:definition_required) ]) if current.nil?
+
+      definition = current.definition.deep_dup
+      step = (definition["steps"] + definition["teardown"]).find { |candidate| candidate["id"] == step_id }
+      return Result.refused([ Refusal.new(:step_id_invalid, path: [ "step_id" ], id: step_id.to_s) ]) if step.nil?
+
+      step["enabled"] = enabled
+      step["disabled_reason"] = enabled ? nil : reason
+      step["disabled_until"] = enabled ? nil : until_time&.utc&.iso8601
+      apply_update(monitor, definition: definition, settings: {}, actor: actor, proof_required: false)
+    end
+
+    # Disables or enables a whole monitor. This is a state of the monitor, not
+    # of a definition, so it creates no version.
+    def set_monitor_enabled(monitor, enabled:, reason: nil, until_time: nil)
+      monitor.assign_attributes(
+        enabled: enabled,
+        disabled_reason: enabled ? nil : reason,
+        disabled_until: enabled ? nil : until_time
+      )
+      refusals = record_refusals(monitor, "monitor")
+      return Result.refused(refusals) if refusals.any?
+
+      monitor.save!
+      Result.ok(monitor)
+    end
+
+    # --- shared modules ----------------------------------------------------
+
+    def create_shared_module(name:, source:, description: nil, actor: nil)
+      shared_module = SharedModule.new(name: name, description: description)
+      refusals = record_refusals(shared_module, "shared_module") + source_refusals(source)
+      refusals += @script_checker.shared_module(name: name.to_s, source: source) if refusals.empty?
+      return Result.refused(refusals) if refusals.any?
+
+      SharedModule.transaction do
+        shared_module.save!
+        version = shared_module.versions.create!(number: 1, source: source, created_by_user_id: actor_id(actor))
+        shared_module.update!(current_version: version)
+        Result.ok(version)
+      end
+    end
+
+    def update_shared_module(shared_module, source:, actor: nil)
+      refusals = source_refusals(source)
+      return Result.refused(refusals) if refusals.any?
+
+      shared_module.with_lock do
+        next Result.refused([ Refusal.new(:no_change) ]) if shared_module.source == source
+
+        type_errors = @script_checker.shared_module(name: shared_module.name, source: source)
+        next Result.refused(type_errors) if type_errors.any?
+
+        number = (shared_module.versions.maximum(:number) || 0) + 1
+        version = shared_module.versions.create!(number: number, source: source, created_by_user_id: actor_id(actor))
+        shared_module.update!(current_version: version)
+        Result.ok(version)
+      end
+    end
+
+    # --- runs --------------------------------------------------------------
+
+    # Cancels a run. A queued run ends at once; a running run is asked to stop
+    # and ends when its runner finishes it as cancelled (or is interrupted if the
+    # runner is gone). A run that has ended cannot be cancelled.
+    def cancel_run(run, reason: "operator_request")
+      run.with_lock do
+        next Result.refused(Refusal.new(:run_not_cancellable, state: run.state)) unless run.in_flight?
+
+        run.cancellation_reason = reason.to_s
+        if run.queued?
+          run.record_cancellation!
+        else
+          run.cancel_requested_at ||= Time.current
+          run.save!
+        end
+        Result.ok(run)
+      end
+    rescue ActiveRecord::RecordInvalid => error
+      Result.refused(record_refusals(error.record, "run"))
+    end
+
+    # Asks every in-flight run of a monitor to stop, for example because it was
+    # disabled. Returns the runs that were asked.
+    def cancel_runs_of(monitor, reason:)
+      Run.in_flight.where(monitor_id: monitor.id).filter_map do |run|
+        cancel_run(run, reason: reason).then { |outcome| outcome.value if outcome.ok? }
+      end
+    end
+
+    private
+
+    # Saving the definition of a step's enabled state needs no dry run: it adds
+    # nothing a run has not already tried, so `proof_required` is false there.
+    def apply_update(monitor, definition:, settings:, actor:, proof_required:)
+      monitor.with_lock do
+        monitor.assign_attributes(setting_attributes(settings))
+        refusals = record_refusals(monitor, "monitor")
+        validated = definition.nil? ? nil : validate_definition(definition, target: monitor.target)
+        refusals += validated.refusals if validated
+        next Result.refused(refusals) if refusals.any?
+
+        version = nil
+        diff = nil
+        if validated
+          current = monitor.current_version
+          if current && current.definition == validated.value.definition
+            next Result.refused([ Refusal.new(:no_change) ]) unless monitor.changed?
+          else
+            missing_proof = proof_required && @dry_run_proof.call(target: monitor.target, definition: validated.value.definition)
+            next Result.refused([ missing_proof ]) if missing_proof
+
+            version = build_version(monitor, validated.value.definition, current, actor)
+            version.save!
+            diff = classification_for(version)
+          end
+        end
+        monitor.current_version = version if version&.usable_as_current?
+        monitor.save!
+        Result.ok(UpdateOutcome.new(monitor: monitor, version: version, diff: diff))
+      end
+    end
+
+    def definition_of(value) = value.respond_to?(:definition) ? value.definition : value
+
+    def actor_id(actor) = actor.respond_to?(:id) ? actor.id : actor
+
+    def setting_attributes(settings)
+      settings.to_h.symbolize_keys.slice(*SETTING_KEYS)
+    end
+
+    def classification_for(version)
+      Diff.call(version.base_version&.definition, version.definition)
+    end
+
+    # A version waits for approval exactly when it loosens a check against the
+    # version it was based on. The first version of a monitor loosens nothing.
+    def build_version(monitor, definition, base, actor)
+      diff = Diff.call(base&.definition, definition)
+      number = (monitor.versions.maximum(:number) || 0) + 1
+      monitor.versions.build(
+        number: number,
+        base_version: base,
+        definition: definition,
+        loosening: diff.loosening?,
+        approval_state: approval_state_for(diff.loosening?),
+        changes_summary: diff.to_summary,
+        created_by_user_id: actor_id(actor)
+      )
+    end
+
+    def approval_state_for(loosening) = loosening ? "pending" : "not_required"
+
+    def decide(version, actor:, state:, reason:)
+      monitor = version.monitor
+      monitor.with_lock do
+        version.reload(lock: true)
+        next Result.refused([ Refusal.new(:version_not_pending, state: version.approval_state) ]) unless version.pending?
+
+        if state == "approved"
+          next Result.refused([ Refusal.new(:version_not_based_on_current) ]) unless version.base_version_id == monitor.current_version_id
+
+          revalidated = validate_definition(version.definition, target: monitor.target)
+          next Result.refused(revalidated.refusals) unless revalidated.ok?
+        end
+        version.update!(approval_state: state, decided_by_user_id: actor_id(actor), decided_at: Time.current, decision_reason: reason)
+        monitor.update!(current_version: version) if state == "approved"
+        Result.ok(version)
+      end
+    end
+
+    def save_target(target, attributes)
+      target.assign_attributes(attributes.to_h.symbolize_keys.slice(*TARGET_KEYS))
+      refusals = record_refusals(target, "target") + target_credential_refusals(target)
+      return Result.refused(refusals) if refusals.any?
+
+      target.save!
+      Result.ok(target)
+    end
+
+    # Every credential a target names must exist in the credential store.
+    def target_credential_refusals(target)
+      Array(target.credential_refs).each_with_index.filter_map do |ref, index|
+        next unless ref.is_a?(Hash) && ref["credential"].present?
+
+        path = [ "credential_refs", index, "credential" ]
+        case @credential_lookup.call(ref["credential"])
+        when :missing then Refusal.new(:credential_unresolved, path: path, name: ref["name"].to_s, credential: ref["credential"])
+        when :ambiguous then Refusal.new(:credential_ambiguous, path: path, name: ref["name"].to_s, credential: ref["credential"])
+        end
+      end
+    end
+
+    def source_refusals(source)
+      return [ Refusal.new(:module_source_blank, path: [ "source" ]) ] if source.to_s.strip.empty?
+      return [ Refusal.new(:module_source_too_large, path: [ "source" ], max_bytes: SharedModuleVersion::SOURCE_MAX_BYTES) ] if source.to_s.bytesize > SharedModuleVersion::SOURCE_MAX_BYTES
+
+      []
+    end
+
+    # Runs a record's validations and turns each error into a Refusal.
+    def record_refusals(record, kind)
+      return [] if record.valid?
+
+      record.errors.map do |error|
+        builder = ATTRIBUTE_CODES["#{kind}.#{error.attribute}"]
+        builder ? builder.call(error) : Refusal.new(:record_invalid, path: [ error.attribute ], record: kind, attribute: error.attribute.to_s, reason: error.type.to_s)
+      end.uniq
+    end
+  end
+end
