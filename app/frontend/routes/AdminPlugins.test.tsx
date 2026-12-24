@@ -1760,12 +1760,11 @@ describe("AdminPluginDetail config form", () => {
 
     expect(screen.queryByLabelText("Auth key")).not.toBeInTheDocument()
     const dropdown = screen.getByLabelText("Zealot token") as HTMLSelectElement
-    expect(within(dropdown).getAllByRole("option").map((option) => option.textContent)).toEqual([
-      "No credential",
-      "gone-token (missing)",
-      "zealot-token (token)",
-      "other-token (token)"
-    ])
+    expect(
+      within(dropdown)
+        .getAllByRole("option")
+        .map((option) => option.textContent)
+    ).toEqual(["No credential", "gone-token (missing)", "zealot-token (token)", "other-token (token)"])
     expect(dropdown.value).toBe("gone-token")
     expect(screen.getByLabelText("Workers")).toHaveAttribute("type", "number")
 
@@ -1788,7 +1787,13 @@ describe("AdminPluginDetail config form", () => {
   it("shows server validation errors per field and stays in edit mode", async () => {
     mockFetch(
       jsonResponse(
-        { error: { code: "validation_failed", message: "not saved", issues: { workers: "must be a whole number", zealot_token_credential: "is not an active credential you can use" } } },
+        {
+          error: {
+            code: "validation_failed",
+            message: "not saved",
+            issues: { workers: "must be a whole number", zealot_token_credential: "is not an active credential you can use" }
+          }
+        },
         422
       )
     )
