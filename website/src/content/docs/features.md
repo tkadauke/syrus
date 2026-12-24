@@ -365,7 +365,7 @@ always visible and can't be hidden. Edit mode shows an enabled list and a
 "Hidden" list; each item except Dashboard has a hide or show button that moves
 it between them, and enabled items can still be dragged to reorder. Click
 "Done" to exit. Items wiggle in edit mode unless your system prefers reduced
-motion. If the sidebar is collapsed, entering edit mode expands it.
+motion. A collapsed sidebar has no pencil control; hover it to open the expanded peek and customize from there.
 
 ## Terminal
 

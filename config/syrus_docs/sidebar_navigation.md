@@ -24,7 +24,7 @@ rather than an enabled list, so newly added plugin pages appear by default.
 
 ## Edit mode
 
-The pencil "Customize sidebar" control is always visible and never hideable.
+Clicking it enters edit mode (in a collapsed sidebar, hover to open the expanded peek, where the control is available), which shows the
 Clicking it enters edit mode (expanding a collapsed sidebar), which shows the
 enabled items and a "Hidden" list below them. Every item except Dashboard has a
 keyboard-accessible hide/show button that moves it between the lists; enabled
