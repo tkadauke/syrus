@@ -666,5 +666,10 @@
   "absolute_time": {
     "user": "Tempus tuum: {{value}}",
     "server": "Tempus ministri: {{value}}"
+  },
+  "slow_chunk": {
+    "title": "Pars applicationis oneratur",
+    "description": "Syrus partem sui deponit, quae ad id quod modo petivisti necessaria est. Verisimiliter nexus tardus causa est. Haec fenestra abibit simulac depositio perfecta erit.",
+    "progress_label": "Progressus depositionis"
   }
 }

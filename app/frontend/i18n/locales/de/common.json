@@ -666,5 +666,10 @@
   "absolute_time": {
     "user": "Deine Zeit: {{value}}",
     "server": "Serverzeit: {{value}}"
+  },
+  "slow_chunk": {
+    "title": "Ein Teil der App wird geladen",
+    "description": "Syrus lädt einen Teil von sich selbst herunter, der für deine letzte Aktion benötigt wird. Meist ist eine langsame Verbindung die Ursache. Das Fenster verschwindet, sobald der Download fertig ist.",
+    "progress_label": "Download-Fortschritt"
   }
 }
