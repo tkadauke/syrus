@@ -68,6 +68,7 @@ describe("SlowChunkOverlay", () => {
     const dialog = screen.getByRole("dialog")
     expect(dialog).toHaveAttribute("aria-modal", "true")
     expect(dialog).toHaveAttribute("aria-labelledby")
+    expect(dialog.parentElement).toHaveAttribute("data-html2canvas-ignore")
     expect(screen.getByTestId("slow-chunk-overlay")).toHaveAttribute("aria-describedby")
     // Focus moves into the dialog; Tab and Escape cannot escape or dismiss it.
     expect(dialog.contains(document.activeElement)).toBe(true)
