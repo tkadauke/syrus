@@ -11,6 +11,10 @@ module Monitors
 
     TRIGGERS = %w[schedule deploy manual dry_run confirmation_repeat].freeze
     TERMINAL_STATES = %w[passed failed cancelled interrupted].freeze
+    # The states that say something about a monitor: only these reach
+    # confirmation and incidents (Confirmation).
+    DECIDED_STATES = %w[passed failed].freeze
+    CONFIRMATION_STATES = %w[pending flake confirmed].freeze
     CANCELLATION_REASONS = %w[operator_request monitor_disabled monitor_changed superseded].freeze
     INTERRUPTION_REASONS = %w[worker_lost runner_exited runner_stalled no_capable_worker not_dispatched].freeze
 
@@ -33,6 +37,7 @@ module Monitors
     validates :trigger, inclusion: { in: TRIGGERS }
     validates :cancellation_reason, inclusion: { in: CANCELLATION_REASONS }, allow_nil: true
     validates :interruption_reason, inclusion: { in: INTERRUPTION_REASONS }, allow_nil: true
+    validates :confirmation_state, inclusion: { in: CONFIRMATION_STATES }, allow_nil: true
     validates :repeat_of_run_id, presence: true, if: -> { trigger == "confirmation_repeat" }
     validates :monitor, :monitor_version, presence: true, unless: :dry_run?
     validates :target, :dry_run_definition, :definition_digest, presence: true, if: :dry_run?
@@ -42,6 +47,8 @@ module Monitors
     before_validation :track_in_flight
     # A new run is queued by column default, so it shows no state change.
     after_commit :broadcast_progress, if: -> { previously_new_record? || saved_change_to_state? }
+    # A run that passed or failed is handed to confirmation, once it is committed.
+    after_commit :record_confirmation, if: -> { saved_change_to_state? && DECIDED_STATES.include?(state) && !dry_run? }
 
     scope :in_flight, -> { where(state: %w[queued running]) }
     scope :terminal, -> { where(state: TERMINAL_STATES) }
@@ -101,6 +108,13 @@ module Monitors
     private
 
     def broadcast_progress = RunBroadcaster.broadcast(self)
+
+    # A failure here must not undo or fail the run that has already ended.
+    def record_confirmation
+      Confirmation.call(self)
+    rescue StandardError => error
+      Rails.logger.error("[Monitors::Confirmation] run #{id}: #{error.class}: #{error.message}")
+    end
 
     def stamp_started
       self.started_at = Time.current

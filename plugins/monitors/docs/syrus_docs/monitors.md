@@ -275,6 +275,37 @@ reporting for five minutes, its in-flight runs become `interrupted`. A run that
 no worker takes within ten minutes is also `interrupted`, with the reason
 `no_capable_worker` when no live worker has what it needs.
 
+## Confirmation, flakes and incidents
+
+A single failed run is not trusted. When a run of a monitor fails, it is
+repeated after 30 seconds and, if that repeat fails too, again after 2 minutes.
+Each repeat runs the same version as the run it repeats and has the trigger
+`confirmation_repeat`.
+
+- **A repeat that passes records a flake** and nothing else: the monitor's flake
+  count goes up by one, no incident is opened and nobody is alerted. A monitor
+  with a flake in the last 24 hours reads as `flaky` in the list.
+- **Repeats that fail confirm the failure.** A confirmed failure opens one
+  **incident** per **fingerprint**: the monitor, the failing step and the
+  outcome code of its first failing step. A later confirmed failure with the
+  same fingerprint is added to that incident (its failure count goes up) instead
+  of opening another; a different step or outcome code opens a second incident.
+  The fingerprint is built from the typed step result, never from a message.
+- **An incident closes itself after two passing runs in a row.** Every passing
+  run that is not a repeat counts as one pass for each open incident of the
+  monitor; a failed run starts the count again. A repeat that passes is a flake
+  and counts as no pass.
+- **Acknowledging an incident** records who saw it and why. A reason is
+  required, an incident is acknowledged once, and only an open incident can be
+  acknowledged. An acknowledged incident stays open until it closes by passing.
+
+Only a run that passed or failed takes part. An `interrupted` or `cancelled`
+run, and a dry run, never count towards confirmation or incidents, never break
+a streak of passes and never close an incident. If a repeat is interrupted or
+cancelled the confirmation stops there, with no flake and no incident; the next
+failed run starts a new confirmation. A repeat that finds another run of the
+monitor in flight is offered again a few times and then dropped.
+
 ## The scheduler
 
 One recurring tick, about once a minute, starts the runs that are due and
@@ -321,9 +352,11 @@ the plugin to be enabled. It has two tabs and a run inspector.
 
 - its **state**: `passing` (the newest finished run passed and none of the
   last 10 failed), `failing` (the newest finished run failed), `flaky` (the
-  newest passed but one of the last 10 failed), `disabled` (switched off, and
+  newest passed but one of the last 10 failed, or a flake was recorded in the
+  last 24 hours), `disabled` (switched off, and
   an expired disable reads as enabled) or no runs yet. Only runs that passed or
   failed count; a cancelled or interrupted run never changes a state;
+- its **flake count**, shown under the state once the monitor has flaked;
 - its **last run**, linking to the run inspector;
 - its **30-day pass rate**: passed runs over passed and failed runs that
   finished in the last 30 days (dry runs are never counted);
@@ -378,10 +411,11 @@ return a typed error `code` and a translated `message`:
 | --- | --- |
 | `GET /api/v1/app/monitors` | The list rows, the filter and its schema. Accepts the filter bar's `q`. |
 | `GET /api/v1/app/monitors/in_flight` | The runs queued or running, with progress. |
-| `GET /api/v1/app/monitors/:id` | One monitor: settings, current steps, teardown, pending version count and incidents. |
-| `GET /api/v1/app/monitors/:id/history` | Run history and per-step durations. Accepts `limit` and `before_id`. |
-| `GET /api/v1/app/monitors/:id/versions` | Saved versions, newest first, with approval state and change counts. |
-| `GET /api/v1/app/monitors/:id/diff?from=<n>&to=<m>` | A structured diff between two versions. |
+| `GET /api/v1/app/monitors/:id` | One monitor: settings, current steps with assertions, teardown, pending version count and the incidents panel. `404` for an unknown monitor. |
+| `GET /api/v1/app/monitors/:id/history` | The timeline (`runs`, each with `kind` of `passed`, `flaked`, `failed`, `cancelled`, `interrupted`, `queued` or `running`) and `step_durations` per step. Accepts `limit` (up to 200) and `before_id`; `next_before_id` is the cursor for older runs. |
+| `POST /api/v1/app/monitors/:id/incidents/:incident_id/acknowledge` | Acknowledges an open incident of the monitor with a `reason`. |
+| `GET /api/v1/app/monitors/:id/versions` | The versions, newest first, with approval state and change counts. |
+| `GET /api/v1/app/monitors/:id/diff?from=<n>&to=<m>` | The structured diff between two version numbers, each change marked `loosening` or not. `404 version_not_found` when either version does not exist. |
 | `GET /api/v1/app/monitors/runs/:id` | One run with every step and teardown result. |
 | `POST /api/v1/app/monitors/runs/:id/run_again` | Queues a manual run (`201`), or `409 run_in_flight` / `422 run_again_unavailable`. |
 | `GET /api/v1/app/monitors/runs/:run_id/artifacts/:id` | One artifact: a screenshot inline, any text as a plain-text download. |

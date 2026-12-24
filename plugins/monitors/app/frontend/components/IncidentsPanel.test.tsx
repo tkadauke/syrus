@@ -1,0 +1,89 @@
+import { jsonResponse } from "@app/testSupport"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { incidentEntry } from "../monitorsFixtures"
+import { IncidentsPanel } from "./IncidentsPanel"
+
+function renderPanel(incidents: Parameters<typeof IncidentsPanel>[0]["incidents"]) {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <IncidentsPanel incidents={incidents} monitorId={1} />
+    </QueryClientProvider>
+  )
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+describe("IncidentsPanel", () => {
+  it("shows an empty state without incidents", () => {
+    renderPanel({ available: true, open: [], past: [] })
+
+    expect(within(screen.getByRole("group", { name: "Incidents" })).getByText(/No incidents/)).toBeInTheDocument()
+  })
+
+  it("lists open incidents with their fingerprint, failures and the passes still needed", () => {
+    renderPanel({ available: true, open: [incidentEntry({ failure_count: 3, consecutive_passes: 1 })], past: [] })
+
+    const open = screen.getByRole("list", { name: "Open incidents" })
+    expect(within(open).getByText("health: Assertion failed")).toBeInTheDocument()
+    expect(within(open).getByText("3 confirmed failures")).toBeInTheDocument()
+    expect(within(open).getByText("1 of 2 passing runs in a row needed to close")).toBeInTheDocument()
+  })
+
+  it("lists closed incidents without a way to acknowledge them", () => {
+    renderPanel({ available: true, open: [], past: [incidentEntry({ state: "closed", closed_at: "2026-12-23T12:00:00Z" })] })
+
+    const past = screen.getByRole("list", { name: "Past incidents" })
+    expect(within(past).getByText("health: Assertion failed")).toBeInTheDocument()
+    expect(within(past).getAllByText("Closed").length).toBeGreaterThan(0)
+    expect(within(past).queryByRole("button", { name: "Acknowledge" })).toBeNull()
+  })
+
+  it("acknowledges an open incident with a reason", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse({ incident: incidentEntry({ acknowledged: true }) })))
+    renderPanel({ available: true, open: [incidentEntry()], past: [] })
+
+    fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }))
+    const form = screen.getByRole("form", { name: "Acknowledge incident" })
+    const submit = within(form).getByRole("button", { name: "Acknowledge incident" })
+    expect(submit).toBeDisabled()
+    fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "known upstream outage" } })
+    fireEvent.click(submit)
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+    const [url, init] = fetchSpy.mock.calls[0]
+    expect(String(url)).toContain("/monitors/1/incidents/7/acknowledge")
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ reason: "known upstream outage" })
+  })
+
+  it("shows the reason of an acknowledged incident instead of the acknowledge button", () => {
+    renderPanel({
+      available: true,
+      open: [incidentEntry({ acknowledged: true, acknowledgement_reason: "known upstream outage" })],
+      past: []
+    })
+
+    expect(screen.getByText("known upstream outage")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull()
+  })
+
+  it("shows why an acknowledgement was refused", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(() =>
+      Promise.resolve(
+        jsonResponse(
+          { error: { code: "incident_not_open", message: "An incident that is closed cannot be acknowledged.", issues: [{ code: "incident_not_open", path: [], fields: { state: "closed" }, message: "An incident that is closed cannot be acknowledged." }] } },
+          422
+        )
+      )
+    )
+    renderPanel({ available: true, open: [incidentEntry()], past: [] })
+
+    fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }))
+    const form = screen.getByRole("form", { name: "Acknowledge incident" })
+    fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "x" } })
+    fireEvent.click(within(form).getByRole("button", { name: "Acknowledge incident" }))
+
+    expect(await screen.findByText("An incident that is closed cannot be acknowledged.")).toBeInTheDocument()
+  })
+})
