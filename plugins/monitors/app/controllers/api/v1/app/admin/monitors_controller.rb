@@ -6,6 +6,7 @@ module Api
         # configuration, so every endpoint is for administrators.
         class MonitorsController < Syrus::Host::AppAdminController
           before_action :require_monitors_enabled
+          rescue_from(ActiveRecord::RecordNotFound) { render_error("not_found", I18n.t("monitors.api.monitor_not_found"), status: :not_found) }
 
           def index
             filter = ::Monitors::Filter.from_params(params, user: Syrus::Host::Current.user)
@@ -23,7 +24,30 @@ module Api
             render json: { runs: in_flight_runs.map { |run| ::Monitors::RunSummary.call(run) }, server_time: Time.current.iso8601 }
           end
 
+          def show
+            render json: ::Monitors::MonitorDetail.new(monitor).call
+          end
+
+          def history
+            render json: ::Monitors::RunHistory.new(monitor, limit: params[:limit] || ::Monitors::RunHistory::DEFAULT_LIMIT, before_id: params[:before_id]).call
+          end
+
+          def versions
+            render json: ::Monitors::VersionList.new(monitor).call
+          end
+
+          def diff
+            result = ::Monitors::VersionList.new(monitor).diff(params[:from], params[:to])
+            return render_error("version_not_found", I18n.t("monitors.api.version_not_found"), status: :not_found) unless result
+
+            render json: result
+          end
+
           private
+
+          def monitor
+            @monitor ||= ::Monitors::Monitor.includes(:target, :current_version).find(params[:id])
+          end
 
           def in_flight_runs
             @in_flight_runs ||= ::Monitors::Run.history.in_flight.includes(:monitor_version, :step_results, monitor: :target).order(:queued_at, :id).to_a

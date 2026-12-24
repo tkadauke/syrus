@@ -130,3 +130,5 @@ la:
     api:
       plugin_disabled: "Additamentum Monitorum non activatum est."
       artifact_not_found: "Artefactum non exstat."
+      monitor_not_found: "Monitor non exstat."
+      version_not_found: "Versio non exstat."

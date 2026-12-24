@@ -31,6 +31,10 @@ module Monitors
 
     route :get, "/api/v1/app/admin/monitors", to: "api/v1/app/admin/monitors#index"
     route :get, "/api/v1/app/admin/monitors/in_flight", to: "api/v1/app/admin/monitors#in_flight"
+    route :get, "/api/v1/app/admin/monitors/:id", to: "api/v1/app/admin/monitors#show"
+    route :get, "/api/v1/app/admin/monitors/:id/history", to: "api/v1/app/admin/monitors#history"
+    route :get, "/api/v1/app/admin/monitors/:id/versions", to: "api/v1/app/admin/monitors#versions"
+    route :get, "/api/v1/app/admin/monitors/:id/diff", to: "api/v1/app/admin/monitors#diff"
     route :get, "/api/v1/app/admin/monitors/runs/:id", to: "api/v1/app/admin/monitor_runs#show"
     route :post, "/api/v1/app/admin/monitors/runs/:id/run_again", to: "api/v1/app/admin/monitor_runs#run_again"
     route :get, "/api/v1/app/admin/monitors/runs/:run_id/artifacts/:id", to: "api/v1/app/admin/monitor_runs#artifact"
@@ -38,6 +42,7 @@ module Monitors
     # lets the plugin route resolver serve them.
     route :get, "/admin/monitors", to: "spa#show"
     route :get, "/admin/monitors/runs/:id", to: "spa#show"
+    route :get, "/admin/monitors/:id", to: "spa#show"
 
     frontend routes: { "monitors/MonitorsPage" => "app/frontend/routes/MonitorsPage.tsx" },
              i18n: [ "app/frontend/i18n/locales/*/monitors.json" ]

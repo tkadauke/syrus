@@ -75,7 +75,9 @@ function MonitorRowView({ monitor }: { monitor: MonitorRow }) {
   return (
     <DataTable.Row>
       <DataTable.Cell>
-        <div className="font-medium text-text-primary">{monitor.name}</div>
+        <Link className="font-medium text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/${monitor.id}`, prefix)}>
+          {monitor.name}
+        </Link>
         <div className="text-xs text-text-muted">{t("target_and_interval", { target: monitor.target.name, minutes: monitor.interval_minutes })}</div>
       </DataTable.Cell>
       <DataTable.Cell>
