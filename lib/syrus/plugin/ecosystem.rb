@@ -76,7 +76,9 @@ module Syrus
       # variable name to a credential-store handle (name or id, never a secret
       # value) the deploy needs injected: `{ "handle" => ..., "delivery" => "env" }`
       # puts the value in the variable, `"delivery" => "file"` puts a path to a
-      # materialized file there, `env` is non-secret environment, and
+      # materialized file there, and an optional `"url"` names the http(s)
+      # endpoint the deploy sends the secret to, so a credential restricted to
+      # URLs can be checked against it. `env` is non-secret environment, and
       # `outputs` maps an output name to a workspace-relative file the commands
       # write for core to collect after the deploy.
       DeployPlan = Data.define(:commands, :capabilities, :timeout_minutes, :credentials, :env, :outputs, :label) do
@@ -101,7 +103,10 @@ module Syrus
             raise ArgumentError, "credential #{name} has no handle" if handle.empty?
             raise ArgumentError, "credential #{name} delivery must be one of #{CREDENTIAL_DELIVERIES.join(', ')}" unless CREDENTIAL_DELIVERIES.include?(delivery)
 
-            [ name.to_s, { "handle" => handle, "delivery" => delivery }.freeze ]
+            url = entry["url"].to_s.strip
+            raise ArgumentError, "credential #{name} url must be an http(s) URL" if url.present? && !url.match?(%r{\Ahttps?://[^/\s]+}i)
+
+            [ name.to_s, { "handle" => handle, "delivery" => delivery, "url" => url.presence }.compact.freeze ]
           end.freeze
         end
 

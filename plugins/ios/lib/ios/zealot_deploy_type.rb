@@ -78,11 +78,20 @@ module Ios
         "ZEALOT_CHANNEL_KEY" => channel_key }
     end
 
+    # The Zealot token goes to the upload endpoint and nowhere else; naming it
+    # lets a credential restricted to the Zealot host be leased for the deploy.
     def credentials
       CREDENTIAL_SETTINGS.each_with_object({}) do |(key, (variable, delivery)), result|
         handle = setting(key)
-        result[variable] = { "handle" => handle, "delivery" => delivery } unless handle.empty?
+        next if handle.empty?
+
+        result[variable] = { "handle" => handle, "delivery" => delivery, "url" => credential_url(variable) }.compact
       end
+    end
+
+    def credential_url(variable)
+      base = env["ZEALOT_URL"]
+      "#{base}/api/apps/upload" if variable == "ZEALOT_TOKEN" && base.present?
     end
 
     def commands

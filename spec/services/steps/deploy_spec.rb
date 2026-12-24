@@ -255,6 +255,19 @@ RSpec.describe Steps::Deploy do
         end
       end
 
+      context "when the plan names the URL a secret is sent to" do
+        let(:credentials) { { "MY_TOKEN" => { "handle" => "tok", "delivery" => "env", "url" => "https://apps.example.com/api/apps/upload" } } }
+
+        it "passes that URL to the credential provider" do
+          handler.call
+
+          expect(Syrus::Plugin::Dispatch).to have_received(:call).with(
+            :ecosystem, :deploy_credential,
+            having_attributes(handle: "tok", url: "https://apps.example.com/api/apps/upload")
+          )
+        end
+      end
+
       it "fails the step, naming the variable, when no provider resolves a handle" do
         secrets.delete("tok")
 

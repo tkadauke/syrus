@@ -92,7 +92,7 @@ module Steps
       @secrets = []
       files = []
       (plan&.credentials || {}).each do |variable, entry|
-        secret = resolve_credential!(variable, entry.fetch("handle"))
+        secret = resolve_credential!(variable, entry.fetch("handle"), url: entry["url"])
         @secrets << secret
         if entry["delivery"] == "file"
           path = write_credential_file(variable, secret)
@@ -108,11 +108,11 @@ module Steps
       @secrets = []
     end
 
-    def resolve_credential!(variable, handle)
+    def resolve_credential!(variable, handle, url: nil)
       secret = Syrus::Plugin::Dispatch.call(
         :ecosystem, :deploy_credential,
         Syrus::Plugin::Context::DeployCredentialContext.new(run: run, handle: handle,
-          purpose: "typed deploy #{config_type}: #{variable}")
+          purpose: "typed deploy #{config_type}: #{variable}", url: url)
       )
       return secret.to_s if secret.present?
 

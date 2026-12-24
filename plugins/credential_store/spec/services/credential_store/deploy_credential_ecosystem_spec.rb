@@ -8,14 +8,15 @@ RSpec.describe CredentialStore::DeployCredentialEcosystem do
   let(:run) { workflow.steps.find_by!(kind: "deploy").runs.first || workflow.steps.find_by!(kind: "deploy").runs.create!(job: job, trigger_kind: "deploy") }
   let(:allowed_tools) { [ "credential.exec" ] }
   let(:allowed_surfaces) { [ "workflow" ] }
+  let(:target_constraints) { {} }
 
-  def context(handle) = Syrus::Plugin::Context::DeployCredentialContext.new(run: run, handle: handle)
+  def context(handle, url: nil) = Syrus::Plugin::Context::DeployCredentialContext.new(run: run, handle: handle, url: url)
 
   before do
     CredentialStore::Credential.create!(
       name: "zealot-token", credential_type: "token", scope_type: "user", scope_id: user.id,
       created_by: user, owner_user: user, payload: "tok-secret-value", safe_metadata: {},
-      target_constraints: {}, allowed_surfaces: allowed_surfaces, allowed_tools: allowed_tools
+      target_constraints: target_constraints, allowed_surfaces: allowed_surfaces, allowed_tools: allowed_tools
     )
   end
 
@@ -49,6 +50,27 @@ RSpec.describe CredentialStore::DeployCredentialEcosystem do
     it "is denied" do
       expect { described_class.deploy_credential(context("zealot-token")) }
         .to raise_error(Syrus::Host::CapabilityValidationError, /surface not allowed/)
+    end
+  end
+
+  # Regression: a Zealot token restricted to the Zealot host was denied as
+  # "url not allowed" on every deploy, because the lease carried no target.
+  context "when the credential is restricted to URL prefixes" do
+    let(:target_constraints) { { "allowed_url_prefixes" => [ "https://apps.example.com/" ] } }
+
+    it "leases it for a deploy that sends it to an allowed URL" do
+      expect(described_class.deploy_credential(context("zealot-token", url: "https://apps.example.com/api/apps/upload")))
+        .to eq("tok-secret-value")
+    end
+
+    it "denies it for a deploy that sends it elsewhere" do
+      expect { described_class.deploy_credential(context("zealot-token", url: "https://evil.example.com/api/apps/upload")) }
+        .to raise_error(Syrus::Host::CapabilityValidationError, /url not allowed/)
+    end
+
+    it "denies it for a deploy that names no URL" do
+      expect { described_class.deploy_credential(context("zealot-token")) }
+        .to raise_error(Syrus::Host::CapabilityValidationError, /url not allowed/)
     end
   end
 end

@@ -25,7 +25,11 @@ module CredentialStore
           credential: credential.id,
           type: credential.credential_type,
           purpose: context.purpose.presence || PURPOSE,
-          tool_name: TOOL_NAME
+          tool_name: TOOL_NAME,
+          # Where the deploy sends the secret, so a credential restricted to
+          # URLs is checked against it. Without one, a URL-restricted token
+          # could never be leased for a deploy.
+          target: context.url.present? ? { url: context.url } : {}
         ) { |payload, _metadata| secret = payload.to_s.dup }
         secret
       rescue Broker::NotFound
