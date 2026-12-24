@@ -176,5 +176,44 @@ theorem run_pause_origin (s : State) (schedule : List Action) (hp : s.paused = f
         · exact Or.inl (List.mem_cons_of_mem _ h2)
         · exact Or.inr (List.mem_cons_of_mem _ h2)
 
+
+/-! ### The deferred landing a reclassification withdraws
+
+A deferred landing is an `approved` Job that kept its approval so the landing
+queue launches it again. `withdraw_deferral!` (inside the same locked section as
+the code rewrite, so on the same Job state the code guards read) fails it back
+to `implemented` with its approval cleared -- what `LandingFailureHandler`
+does for a non-deferring verdict -- when the old code deferred and the new one
+does not. -/
+
+inductive JobState where
+  | approved | implemented | landing
+  deriving DecidableEq, Repr
+
+/-- `FailureReclassification#withdraw_deferral!`. -/
+def withdrawDeferral (st : JobState) (oldDefers newDefers : Bool) : JobState :=
+  if st = JobState.approved ∧ oldDefers = true ∧ newDefers = false then JobState.implemented else st
+
+/-- A Job the queue can launch from (`eligible_for_landing_dispatch?`). -/
+def dispatchable (st : JobState) : Bool := decide (st = JobState.approved)
+
+theorem withdraw_makes_undispatchable (oldDefers : Bool) (h : oldDefers = true) :
+    dispatchable (withdrawDeferral JobState.approved oldDefers false) = false := by
+  simp [withdrawDeferral, dispatchable, h]
+
+theorem withdraw_keeps_retryable (st : JobState) (old : Bool) :
+    withdrawDeferral st old true = st := by
+  simp [withdrawDeferral]
+
+theorem withdraw_landing_untouched (old new : Bool) :
+    withdrawDeferral JobState.landing old new = JobState.landing := by
+  simp [withdrawDeferral]
+
+/-- A reclassification never approves a Job. -/
+theorem withdraw_never_approves (st : JobState) (old new : Bool)
+    (h : withdrawDeferral st old new = JobState.approved) : st = JobState.approved := by
+  unfold withdrawDeferral at h
+  split at h <;> simp_all
+
 end LandingReclassification
 end SyrusModel

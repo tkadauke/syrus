@@ -16,8 +16,12 @@ models:
   - path: app/services/failure_reclassification.rb
     owner: FailureReclassification
     method: rewrite_landing_code!
-    sha: 10115d059a129236
+    sha: 9d6497f5bb445063
   - path: app/services/failure_reclassification.rb
     owner: FailureReclassification
     method: releases_pause?
     sha: a3cdc4165b926c30
+  - path: app/services/failure_reclassification.rb
+    owner: FailureReclassification
+    method: withdraw_deferral!
+    sha: c2f481a53878020f

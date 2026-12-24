@@ -67,6 +67,28 @@ RSpec.describe FailureReclassification do
     expect(job.reload.landing_failure_code).to eq(LandingFailureCode::ATTRIBUTABLE_FAILURE)
   end
 
+  it "fails a deferred landing back to implemented when the new verdict is not retryable" do
+    defer_with(LandingFailureCode::TRANSIENT_BLOCKER)
+    expect(job.reload).to be_approved
+
+    reclassify("branch_diverged")
+
+    job.reload
+    expect(job).to be_implemented
+    expect(job.approved_at).to be_nil
+    expect(job).not_to be_eligible_for_landing_dispatch
+  end
+
+  it "keeps the approval of a deferred landing when the new verdict still defers" do
+    defer_with(LandingFailureCode::INFRASTRUCTURE_BLOCKER)
+
+    reclassify("provider_transient")
+
+    job.reload
+    expect(job).to be_approved
+    expect(job.landing_failure_code).to eq(LandingFailureCode::TRANSIENT_BLOCKER)
+  end
+
   it "leaves a Job still landing alone" do
     job.update!(landing_failure_code: LandingFailureCode::TRANSIENT_BLOCKER, landing_failure_reason: "landing blocked")
 
