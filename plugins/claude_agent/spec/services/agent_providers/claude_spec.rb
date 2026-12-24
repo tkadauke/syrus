@@ -522,7 +522,7 @@ RSpec.describe AgentProviders::Claude do
                                            is_error: false, outcome: "success",
                                            final_text: nil, session_id: "../outside")
 
-      expect(File).not_to receive(:read)
+      expect(Syrus::Host::ProviderSession).not_to receive(:canonical_path_for)
 
       capture = adapter.session_capture(result)
 

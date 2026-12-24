@@ -51,7 +51,3 @@ expect:
       - closed
   events:
     - "repaired worker environment on simulation-worker"
-  # One blocked landing, then one after the repair -- never a relaunch while
-  # the worker is still broken.
-  absent_events:
-    - "dispatched WF-3"

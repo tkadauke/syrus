@@ -63,6 +63,7 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
     happy_path_single_job_lands
     happy_path_two_epic_dependency_lands
     job_dependency_success
+    landing_capability_hold_waits_for_environment_repair
     manual_grade_loop_restart_ignores_superseded_failures
     merge_train_unverified_member_reconciles_after_land
     non_agentic_claim_without_process_retries
@@ -169,6 +170,15 @@ RSpec.describe WorkEngine::Simulation::ScenarioRunner, :work_engine_simulation_a
       aliases: false
     ).to_h
     Array(data.fetch("expected_status", nil).presence || %w[success waiting]).map(&:to_s)
+  end
+
+  it "does not relaunch a capability-blocked landing before its worker environment is repaired" do
+    result = run_scenario("landing_capability_hold_waits_for_environment_repair")
+    dispatches = result.events.grep(/landing_queue dispatched/)
+
+    expect(result).to be_success
+    expect(dispatches.size).to eq(2)
+    expect(dispatches.last).to start_with("tick 30:")
   end
 
   it "drives a queued initial workflow to an implemented job" do
