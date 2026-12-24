@@ -628,6 +628,12 @@ class LandingQueueProcessor
 
     WorkUnits::Launcher.start!(workflow)
     workflow
+  rescue WorkUnits::Launcher::LockConflict
+    # Another WorkUnit took the Job's lock between the queue snapshot and the
+    # launch (the transaction above rolled back, including start_landing!).
+    # That owner is already advancing the Job; retry on the next tick instead
+    # of failing the whole queue pass.
+    nil
   end
 
   def mergeability_admits_landing?(job)
