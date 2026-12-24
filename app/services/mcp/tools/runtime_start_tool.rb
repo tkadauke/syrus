@@ -131,8 +131,7 @@ module Mcp::Tools
         result = operation.call(on_superseded: ->(_value) { provider_class.new.stop_session(runtime_session.id) }) do
           ensure_runtime_job_active!(owner)
           source = refresh_runtime_source(chat_session, repository, owner)
-          previous_revision = runtime_session.metadata["source_revision"]
-          source_changed = previous_revision.present? && previous_revision != source.fetch(:source_revision)
+          source_changed = runtime_source_changed?(runtime_session.metadata, source)
           provider = provider_class.new
           if abandoned_operation
             stop_stale_provider_resource(provider, runtime_session)
@@ -279,6 +278,18 @@ module Mcp::Tools
         return ChatWorkspace.runtime_workspace_path_for(chat_session, repository) unless owner.is_a?(Job)
 
         ChatWorkspace.runtime_workspace_path_for(chat_session, repository, ownership_scope: owner)
+      end
+
+      # The fingerprint covers uncommitted and untracked edits that leave
+      # `source_revision` (HEAD) unchanged; sessions started before it existed,
+      # or trees too large to fingerprint, fall back to the revision.
+      def runtime_source_changed?(metadata, source)
+        previous_fingerprint = metadata["source_fingerprint"]
+        current_fingerprint = source[:source_fingerprint]
+        return previous_fingerprint != current_fingerprint if previous_fingerprint.present? && current_fingerprint.present?
+
+        previous_revision = metadata["source_revision"]
+        previous_revision.present? && previous_revision != source.fetch(:source_revision)
       end
 
       def refresh_runtime_source(chat_session, repository, owner)
