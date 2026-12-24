@@ -86,7 +86,6 @@ RSpec.describe "text-matched outcomes" do
     "app/services/provider_auth_failure.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/provider_content_refusal.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/provider_model_unsupported.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/provider_quota_reset.rb" => { count: 2, reason: TEXT_OUTCOME },
     "app/services/provider_rate_limit_evidence.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/provider_routing/availability_selector.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/provider_usage_limit.rb" => { count: 4, reason: TEXT_OUTCOME },
