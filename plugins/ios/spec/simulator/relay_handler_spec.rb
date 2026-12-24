@@ -267,10 +267,9 @@ RSpec.describe Ios::Simulator::RelayHandler do
   end
 
   describe "inspect and input" do
-    it "answer with a structured unsupported error" do
+    it "need a started session's UDID (behaviour is covered in ui_input_spec)" do
       %w[inspect input].each do |method|
-        error = remote_error { handler.call(method, {}, context) }
-        expect(error.code).to eq("unsupported")
+        expect(remote_error { handler.call(method, {}, context) }.code).to eq("invalid_configuration")
       end
     end
   end
