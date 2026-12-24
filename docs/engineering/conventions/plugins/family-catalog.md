@@ -299,6 +299,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | Plugin | Provider | Key | Stable capabilities | Provisional capabilities |
 |---|---|---|---|---|
 | `browser` | `SyrusBrowser::RuntimeSessionServices` | - | `runtime_session_provider` | - |
+| `ios` | `Ios::RuntimeSessionServices` | - | `runtime_session_provider` | - |
 | `runtime_terminal` | `RuntimeTerminal::RuntimeSessionServices` | - | `runtime_session_provider` | - |
 
 ## `source_host`
