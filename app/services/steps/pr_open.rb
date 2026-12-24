@@ -552,7 +552,8 @@ module Steps
         title: title,
         body: body,
         job: job,
-        base: pr_base_branch
+        base: pr_base_branch,
+        require_commits: true
       )
       log("pr_open: opened upstream PR #{upstream.slug}##{pr_number} from #{repository.slug} (#{title.inspect})")
       job.update!(
@@ -563,8 +564,8 @@ module Steps
       record_local_pr_link!(pr_number: pr_number, target_repository: upstream)
       transition_job_to_implemented!
       refresh_stack_footer
-    rescue Octokit::UnprocessableEntity => e
-      raise_pr_open_unprocessable!(e)
+    rescue PullRequestOpener::NoCommitsBetween => e
+      raise_pr_open_no_commits!(e)
     end
 
     # Opens a staging review PR on the fork (feature branch → fork default branch).
@@ -586,7 +587,8 @@ module Steps
         title: fork_review_pr_title(title),
         body: fork_review_pr_body(body),
         job: job,
-        base: pr_base_branch
+        base: pr_base_branch,
+        require_commits: true
       )
       log("pr_open: opened fork review PR ##{pr_number} on #{repository.slug} (#{fork_review_pr_title(title).inspect})")
       job.update!(
@@ -594,8 +596,8 @@ module Steps
         branch_name: workspace.branch_name
       )
       transition_job_to_implemented!
-    rescue Octokit::UnprocessableEntity => e
-      raise_pr_open_unprocessable!(e)
+    rescue PullRequestOpener::NoCommitsBetween => e
+      raise_pr_open_no_commits!(e)
     end
 
     # Opens a PR on the job's effective target repository (non-fork path).
@@ -612,8 +614,8 @@ module Steps
       record_local_pr_link!(pr_number: pr_number, target_repository: target_repo)
       transition_job_to_implemented!
       refresh_stack_footer
-    rescue Octokit::UnprocessableEntity => e
-      raise_pr_open_unprocessable!(e)
+    rescue PullRequestOpener::NoCommitsBetween => e
+      raise_pr_open_no_commits!(e)
     end
 
     # A PR is authored by the Job's creator where they have a token. GitHub
@@ -629,22 +631,33 @@ module Steps
           title: title,
           body: body,
           job: job,
-          base: pr_base_branch
+          base: pr_base_branch,
+          require_commits: true
         )
       end
 
-      begin
-        open_with.call(GithubClient.for_authorship(repository: target_repo, job: job))
-      rescue Octokit::UnprocessableEntity => e
-        raise unless author_not_collaborator?(e) && !job.bot_authored_pull_request? && target_repo.app_credential_active?
-
-        log("pr_open: GitHub refused the PR from the Job creator's account (not a collaborator on #{target_repo.slug}); opening it as the GitHub App")
-        open_with.call(GithubClient.for(repository: target_repo, user: job.user))
+      author_client = GithubClient.for_authorship(repository: target_repo, job: job)
+      if author_lacks_push_access?(target_repo, author_client)
+        log("pr_open: the Job creator is not a collaborator on #{target_repo.slug}; opening the PR as the GitHub App")
+        return open_with.call(GithubClient.for(repository: target_repo, user: job.user))
       end
+
+      open_with.call(author_client)
     end
 
-    def author_not_collaborator?(error)
-      error.message.to_s.match?(/must be a collaborator/i)
+    # Reads the creator's permission on the target repository before opening
+    # the PR, rather than waiting for GitHub to refuse it and reading its
+    # message. Only relevant when there is an App credential to fall back to.
+    # A failed read makes no claim: the PR is then opened as the creator and
+    # any refusal surfaces as itself.
+    def author_lacks_push_access?(target_repo, author_client)
+      return false if job.credential_mode == "app" || job.bot_authored_pull_request?
+      return false unless target_repo.app_credential_active?
+
+      login = author_client.authenticated_login
+      !%w[admin write].include?(author_client.collaborator_permission_level(target_repo.slug, login))
+    rescue Octokit::Error
+      false
     end
 
     # Additive write alongside the legacy pr_number/pr_repository_id columns
@@ -666,16 +679,14 @@ module Steps
       )
     end
 
-    def raise_pr_open_unprocessable!(error)
-      raise error unless error.message.to_s.match?(/No commits between/i)
-
+    def raise_pr_open_no_commits!(error)
       fail_with!(
         :pr_open_no_commits_between,
-        "pr_open: GitHub rejected PR creation because the publication branch has no commits against base",
+        "pr_open: the publication branch has no commits against base",
         evidence: {
           branch: workspace.branch_name,
           base: pr_base_branch,
-          github_error: error.message.to_s.truncate(500)
+          detail: error.message.to_s.truncate(500)
         }
       )
     end
