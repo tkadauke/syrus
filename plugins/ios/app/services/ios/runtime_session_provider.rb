@@ -130,12 +130,12 @@ module Ios
     def inspect(session_id = nil, _options = nil)
       raise NotImplementedError, "#{self.class}#inspect requires a session_id" if session_id.nil?
 
-      UNSUPPORTED.merge(message: "ios_simulator inspect is not implemented yet")
+      UNSUPPORTED.merge(message: I18n.t("runtime_sessions.ios_inspect_unsupported"))
     end
 
     # Not implemented yet: answers with a structured `unsupported` error.
     def input(_session_id, _event)
-      UNSUPPORTED.merge(message: "ios_simulator input is not implemented yet", delivered: false)
+      UNSUPPORTED.merge(message: I18n.t("runtime_sessions.ios_input_unsupported"), delivered: false)
     end
 
     # Build output (pushed live) and `log stream` output (pushed when the
