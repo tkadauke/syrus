@@ -129,4 +129,36 @@ RSpec.describe App::RepositoryFeatureRecommendations do
     expect(action.fetch(:title)).to eq("Add GitHub Actions CI")
     expect(action.fetch(:prompt)).to include("CI")
   end
+
+  describe "seed-ish preview failures" do
+    let(:yml) { "preview:\n  start: npm run dev\nvisual_review:\n  seed_notes: log in as demo\n" }
+
+    def preview_failure(phase:, message:)
+      env = PreviewEnvironment.create!(repository: repository, state: "starting")
+      env.update_columns(state: "failed", error_message: message, failed_phase: phase)
+    end
+
+    before do
+      allow(App::PreviewAvailability).to receive(:configured?).and_return(true)
+      stub_syrus_yml(yml)
+    end
+
+    it "recommends better seed data when the latest preview failed in a seed-ish phase" do
+      preview_failure(phase: "seed", message: "preview seed command exited non-zero")
+
+      expect(recommendations.map { |entry| entry.fetch(:id) }).to include("preview_seed_data")
+    end
+
+    it "does not decide from the error message: seed wording in a boot failure changes nothing" do
+      preview_failure(phase: "boot", message: "no free preview port available (seed, setup, health, connect, login)")
+
+      expect(recommendations.map { |entry| entry.fetch(:id) }).not_to include("preview_seed_data")
+    end
+
+    it "does not guess from the message of a failure recorded without a phase" do
+      preview_failure(phase: nil, message: "seed command timed out")
+
+      expect(recommendations.map { |entry| entry.fetch(:id) }).not_to include("preview_seed_data")
+    end
+  end
 end
