@@ -126,10 +126,6 @@ class RunFailureClassifier
       result("workspace_clone_timeout", 0.95, true, "The workflow workspace clone timed out before producing a usable checkout.")
     when source_snapshot_base_ref_unavailable?
       result("source_snapshot_base_ref_unavailable", 1.0, false, "The recorded source snapshot base ref was deleted and neither its parent merge commit nor the default branch resolves.")
-    # A dependency install (`npm ci`, `bundle install`) that lost its registry
-    # connection: network noise, not the job's code and not provider auth.
-    when prepare_network_transient?
-      result("prepare_network_transient", 0.90, true, "A dependency install lost its connection to the package registry; retry once the network recovers.")
     when workspace_lost?
       result("workspace_lost", 0.95, true, "The workflow's workspace directory disappeared while the step ran; a fresh workflow recreates it.")
     when source_snapshot_metadata_invalid?
@@ -495,19 +491,6 @@ class RunFailureClassifier
 
   def git_error_diagnostic?
     diagnostic&.error_class.to_s.match?(/GitRunner::GitError/)
-  end
-
-  # Remote transport failures can happen during any operation that contacts
-  # the server, including prepare's ls-remote, clone and fetch. This must be
-  # checked before git_state_corrupt?, which matches GitRunner::GitError by
-  # class alone. Explicitly exclude permanent remote and semantic failures so
-  # coincidental transport wording cannot spend the bounded retry budget.
-  PREPARE_NETWORK_ERROR_PATTERN = /\b(?:ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|ENETUNREACH|EHOSTUNREACH)\b|socket hang up|npm error network|Gem::RemoteFetcher::(?:FetchError|UnknownHostError)|Net::OpenTimeout|Could not fetch specs from|could not resolve host|connection reset by peer/i
-
-  def prepare_network_transient?
-    diagnostic&.error_class.to_s.match?(/Steps::Base::StepFailed/) &&
-      text_match?(/prepare command failed/i) &&
-      text_match?(PREPARE_NETWORK_ERROR_PATTERN)
   end
 
   # Legacy fallback for rows recorded before FailureProblems::Workspace
