@@ -7,6 +7,7 @@ import SyrusModel.Oracle.BackfillD
 import SyrusModel.Oracle.BackfillG
 import SyrusModel.Oracle.BackfillF
 import SyrusModel.Oracle.BackfillI
+import SyrusModel.Oracle.RepairLadder
 import SyrusModel.Oracle.BackfillE
 import SyrusModel.Oracle.BackfillJ
 import SyrusModel.Oracle.BackfillL
@@ -40,7 +41,7 @@ namespace SyrusModel
 namespace Oracle
 
 /-- The core models this oracle serves. -/
-def coreModels : List Model := kernelModel :: decisionModels ++ gateModels ++ sampledModels ++ simulatedModels ++ backfillDModels ++ backfillGModels ++ backfillFModels ++ backfillEModels ++ backfillIModels ++ backfillJModels ++ backfillLModels ++ backfillHModels ++ backfillMModels ++ backfillNModels ++ backfillPModels ++ backfillOModels ++ backfillQModels ++ backfillRModels ++ backfillSModels ++ backfillTModels ++ jobStateReapprovalModels ++ githubCredentialIdentityModels ++ imagePullabilityModels ++ appApiInvocationScopeModels ++ workflowSuccessModels ++ [SyrusModel.SmartDecision.Oracle.model]
+def coreModels : List Model := kernelModel :: decisionModels ++ gateModels ++ sampledModels ++ simulatedModels ++ backfillDModels ++ backfillGModels ++ backfillFModels ++ backfillEModels ++ backfillIModels ++ repairLadderModels ++ backfillJModels ++ backfillLModels ++ backfillHModels ++ backfillMModels ++ backfillNModels ++ backfillPModels ++ backfillOModels ++ backfillQModels ++ backfillRModels ++ backfillSModels ++ backfillTModels ++ jobStateReapprovalModels ++ githubCredentialIdentityModels ++ imagePullabilityModels ++ appApiInvocationScopeModels ++ workflowSuccessModels ++ [SyrusModel.SmartDecision.Oracle.model]
 
 end Oracle
 end SyrusModel

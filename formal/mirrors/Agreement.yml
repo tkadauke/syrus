@@ -18,4 +18,4 @@ models:
   - path: app/models/auto_retry_attempt.rb
     owner: AutoRetryAttempt
     method: enqueue_retry_job!
-    sha: 9f22312d7f797218
+    sha: 2972712e7607207c

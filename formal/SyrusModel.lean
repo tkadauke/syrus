@@ -133,6 +133,7 @@ import SyrusModel.Oracle.ImagePullability
 import SyrusModel.Oracle.JobStateReapproval
 import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Protocol
+import SyrusModel.Oracle.RepairLadder
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Simulated
 import SyrusModel.Oracle.WorkflowSuccess
@@ -161,6 +162,7 @@ import SyrusModel.RebasedMembers
 import SyrusModel.Reconciler
 import SyrusModel.RecoveryEffectSafety
 import SyrusModel.ReopenedStepLiveness
+import SyrusModel.RepairLadder
 import SyrusModel.RepairReuse
 import SyrusModel.RepositoryAccess
 import SyrusModel.RepositoryContentChain

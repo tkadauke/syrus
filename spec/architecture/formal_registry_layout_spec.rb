@@ -10,7 +10,7 @@ RSpec.describe "Formal registry layout" do
 
     expect(Rails.root.join("formal/mirrors.yml")).not_to exist
     expect(Rails.root.join("formal/coverage/coverage.json")).not_to exist
-    expect(mirror_files.size).to eq(176)
+    expect(mirror_files.size).to eq(177)
     expect(item_files.size).to eq(227)
     expect(mirror_files).to all(satisfy { |path| YAML.safe_load_file(path).fetch("models").one? })
     expect(item_files).to all(satisfy { |path| JSON.parse(File.read(path)).fetch("id") == File.basename(path, ".json") })

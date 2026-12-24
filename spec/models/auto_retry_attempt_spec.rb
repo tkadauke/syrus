@@ -93,132 +93,121 @@ RSpec.describe AutoRetryAttempt, type: :model do
     expect(described_class.new(valid_attrs(run: nil))).to be_valid
   end
 
-  describe ".budget_scope_for" do
+  describe ".charged_for" do
+    def charged
+      described_class.charged_for(job: job, agent_provider: "claude", failure_classification: "worker_died")
+    end
+
     it "returns attempts matching job, provider, and failure classification" do
       attempt = described_class.create!(valid_attrs)
       described_class.create!(valid_attrs(agent_provider: "codex"))
       other_job = Factories.job
       described_class.create!(valid_attrs(job: other_job, workflow: other_job.latest_workflow, run: nil))
 
-      scope = described_class.budget_scope_for(
-        job: job,
-        agent_provider: "claude",
-        failure_classification: "worker_died"
-      )
-
-      expect(scope).to include(attempt)
-      expect(scope.count).to eq(1)
+      expect(charged).to contain_exactly(attempt)
     end
 
-    # Regression: a superseded grader timeout was re-planned and skipped three
-    # times, which spent the Job's whole `timeout` budget, and a later
-    # transient failure of a different Run was never retried at all.
-    describe "for a specific Run" do
-      let(:superseded_run) do
-        Run.create!(job: job, step: run.step, trigger_kind: run.trigger_kind, agent_provider: "claude", state: "skipped")
-      end
+    it "leaves out an attempt skipped as a wait" do
+      attempt = described_class.create!(valid_attrs)
+      attempt.skip!("job is terminal", disposition: described_class::WAIT_DISPOSITION)
 
-      before do
-        AutoRetryAttempt::SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.each_with_index do |reason, index|
-          described_class.create!(valid_attrs(run: superseded_run, failure_classification: "timeout",
-                                              attempt_number: index + 1, skipped_reason: reason))
-        end
-      end
-
-      def budget(for_run)
-        described_class.budget_scope_for(job: job, agent_provider: "claude", failure_classification: "timeout", run: for_run)
-      end
-
-      it "does not charge a different Run for attempts whose own source Run stopped mattering" do
-        expect(budget(run)).to be_empty
-      end
-
-      it "still charges those attempts to their own source Run, so its re-planning stops" do
-        expect(budget(superseded_run).count).to eq(AutoRetryAttempt::SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.size)
-      end
-
-      it "still charges every other Run for performed and other skipped attempts" do
-        performed = described_class.create!(valid_attrs(run: superseded_run, failure_classification: "timeout",
-                                                        attempt_number: 3, performed_at: Time.current))
-        not_retryable = described_class.create!(valid_attrs(run: superseded_run, failure_classification: "timeout",
-                                                            attempt_number: 4,
-                                                            skipped_reason: "#{described_class::NOT_RETRYABLE_SKIP_PREFIX}: timeout"))
-
-        expect(budget(run)).to contain_exactly(performed, not_retryable)
-      end
-
-      it "counts every non-exempt attempt Job-wide when no Run is given" do
-        expect(described_class.budget_scope_for(job: job, agent_provider: "claude", failure_classification: "timeout").count)
-          .to eq(AutoRetryAttempt::SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.size)
-      end
+      expect(attempt.reload.skip_disposition).to eq("wait")
+      expect(charged).to be_empty
     end
 
-    it "excludes skipped attempts from retry budget accounting" do
-      described_class.create!(valid_attrs(skipped_reason: "That agent is not available for retry."))
+    # The disposition is written where the skip happens. A reason that merely
+    # reads like a transient one is charged: nothing parses the text.
+    it "charges a skip that states no disposition, whatever its reason says" do
+      attempt = described_class.create!(valid_attrs(skipped_reason: "That agent is not available for retry."))
 
-      scope = described_class.budget_scope_for(
-        job: job,
-        agent_provider: "claude",
-        failure_classification: "worker_died"
-      )
-
-      expect(scope).to be_empty
+      expect(attempt.skip_disposition).to eq("charged")
+      expect(charged).to include(attempt)
     end
 
-    # An exempt reason that is permanent rather than transient is unbounded
-    # recursion: the skip does not advance the budget, the planner still sees
-    # room, and it plans another. Runs 121870/121914 reached ~460,000 attempts
-    # that way, at two per second, because "failure classification changed" was
-    # written for a verdict that had not changed and never would.
-    it "counts a not-retryable skip against the budget so the loop terminates" do
+    # An unbounded exemption is unbounded recursion: the skip does not advance
+    # the budget, the planner still sees room, and it plans another. About
+    # 460,000 attempts at two per second came from one permanent reason that was
+    # treated as transient. A not-retryable verdict is charged.
+    it "counts a not-retryable skip so the loop terminates" do
       attempt = described_class.create!(
         valid_attrs(skipped_reason: "#{described_class::NOT_RETRYABLE_SKIP_PREFIX}: worker_died_under_resource_pressure")
       )
 
-      scope = described_class.budget_scope_for(
-        job: job,
-        agent_provider: "claude",
-        failure_classification: "worker_died"
-      )
-
-      expect(scope).to include(attempt)
+      expect(charged).to include(attempt)
     end
 
-    it "keeps the not-retryable prefix out of the budget exemptions" do
-      expect(described_class::BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES).not_to include(
-        a_string_starting_with(described_class::NOT_RETRYABLE_SKIP_PREFIX)
-      )
-    end
-
-    it "counts retry launch rejections against retry budget accounting" do
+    it "counts retry launch rejections" do
       attempt = described_class.create!(
         valid_attrs(skipped_reason: "The initial workflow has not run yet - start or wait for it before retrying.")
       )
 
-      scope = described_class.budget_scope_for(
-        job: job,
-        agent_provider: "claude",
-        failure_classification: "worker_died"
-      )
-
-      expect(scope).to include(attempt)
+      expect(charged).to include(attempt)
     end
 
-    it "excludes skipped stale non-retryable reclassifications from retry budget accounting" do
-      described_class.create!(
-        valid_attrs(
-          failure_classification: "turn_failed",
-          skipped_reason: "failure classification changed from turn_failed to provider_auth_expired; provider_auth_expired is not retryable"
-        )
-      )
+    it "rejects a disposition outside the declared set" do
+      expect(described_class.new(valid_attrs(skip_disposition: "exempt"))).not_to be_valid
+    end
+  end
 
-      scope = described_class.budget_scope_for(
-        job: job,
-        agent_provider: "claude",
-        failure_classification: "turn_failed"
-      )
+  describe "the ladder cursor" do
+    def cursor
+      RepairLadderCursor.find_by!(job: job, agent_provider: "claude", problem_code: "worker_died")
+    end
 
-      expect(scope).to be_empty
+    it "advances with every attempt created, whichever path creates it" do
+      described_class.create!(valid_attrs)
+      described_class.create!(valid_attrs(attempt_number: 2))
+
+      expect(cursor.rung_index).to eq(2)
+      expect(RepairLadderCursor.next_attempt_number(job: job, agent_provider: "claude", problem_code: "worker_died")).to eq(3)
+    end
+
+    it "starts a cursor seeded from the attempts that predate it, without counting a new attempt twice" do
+      described_class.create!(valid_attrs)
+      RepairLadderCursor.delete_all
+      described_class.create!(valid_attrs(attempt_number: 2))
+
+      expect(cursor.rung_index).to eq(2)
+    end
+
+    it "gives the rung back for a wait" do
+      attempt = described_class.create!(valid_attrs)
+
+      attempt.skip!("job is terminal", disposition: described_class::WAIT_DISPOSITION)
+
+      expect(cursor.rung_index).to eq(0)
+      expect(cursor.waits_used).to eq(1)
+    end
+
+    it "keeps a charged skip's rung" do
+      attempt = described_class.create!(valid_attrs)
+
+      attempt.skip!("auto-retry execution failed")
+
+      expect(cursor.rung_index).to eq(1)
+      expect(cursor.waits_used).to eq(0)
+    end
+
+    # Bounded waits (RepairLadder.lean `ladder_terminates`): after MAX_WAITS a
+    # wait charges like any skip, so a permanent reason cannot spin forever.
+    it "charges a wait once the scope's waits are spent" do
+      (RepairLadder::MAX_WAITS + 2).times do |i|
+        described_class.create!(valid_attrs(attempt_number: i + 1))
+          .skip!("job is terminal", disposition: described_class::WAIT_DISPOSITION)
+      end
+
+      expect(cursor.waits_used).to eq(RepairLadder::MAX_WAITS)
+      expect(cursor.rung_index).to eq(2)
+      expect(described_class.where(skip_disposition: "charged").count).to eq(2)
+    end
+
+    it "does not restart when the failure is classified differently on a later Run" do
+      described_class.create!(valid_attrs)
+      described_class.create!(valid_attrs(failure_classification: "timeout"))
+      described_class.create!(valid_attrs(attempt_number: 2))
+
+      expect(cursor.rung_index).to eq(2)
+      expect(RepairLadderCursor.find_by!(job: job, agent_provider: "claude", problem_code: "timeout").rung_index).to eq(1)
     end
   end
 
@@ -228,13 +217,13 @@ RSpec.describe AutoRetryAttempt, type: :model do
       expect(described_class.skip_reason_category("")).to eq("none")
     end
 
-    it "categorizes a not-retryable skip separately from the budget-exempt categories" do
+    it "categorizes a not-retryable skip separately from the wait categories" do
       reason = "#{described_class::NOT_RETRYABLE_SKIP_PREFIX}: worker_died_under_resource_pressure"
 
       expect(described_class.skip_reason_category(reason)).to eq("not_retryable")
     end
 
-    it "categorizes every budget-exempt prefix into its own bounded slug" do
+    it "categorizes every wait reason prefix into its own bounded slug" do
       expect(described_class.skip_reason_category("That agent is not available for retry.")).to eq("that_agent_is_not_available")
       expect(described_class.skip_reason_category("job is terminal")).to eq("job_is_terminal")
     end
@@ -251,11 +240,10 @@ RSpec.describe AutoRetryAttempt, type: :model do
     # attempts at two per second before anyone noticed (see
     # CLAUDE.md "Failure resilience"). A rate spike on this exact category is
     # the direct instrument for that regression recurring.
-    it "categorizes the historically-buggy 'failure classification changed' skip into its own budget-exempt category" do
+    it "categorizes the historically-buggy 'failure classification changed' skip into its own category" do
       reason = "failure classification changed from turn_failed to worker_died before retry"
 
       expect(described_class.skip_reason_category(reason)).to eq("failure_classification_changed")
-      expect(AutoRetryAttempt::BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES).to include(a_string_starting_with("failure classification changed"))
     end
   end
 
@@ -401,7 +389,8 @@ RSpec.describe AutoRetryAttempt, type: :model do
 
         expect(attempt.reload.skipped_reason).to eq(described_class::BRANCH_REWRITTEN_SKIP_REASON)
         expect(WorkEngine::Reconciler).to have_received(:request).with(hash_including(job: job))
-        expect(described_class.budget_scope_for(job: job, agent_provider: "claude", failure_classification: "worker_died")).not_to include(attempt)
+        expect(attempt.skip_disposition).to eq(described_class::WAIT_DISPOSITION)
+        expect(described_class.charged_for(job: job, agent_provider: "claude", failure_classification: "worker_died")).not_to include(attempt)
       end
 
       it "leaves the attempt pending when the head is unchanged" do

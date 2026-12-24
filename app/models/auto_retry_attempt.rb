@@ -19,8 +19,8 @@ class AutoRetryAttempt < ApplicationRecord
   IN_PLACE_STEP_CLASSIFICATIONS = [
     WORKER_DIED_CLASSIFICATION, "git_transport_transient", WORKER_ENVIRONMENT_MISSING_CLASSIFICATION
   ].freeze
-  MAX_ATTEMPTS = 3
-  MAX_WORKER_DIED_ATTEMPTS = 20
+  MAX_ATTEMPTS = RepairLadder::DEFAULT_RETRIES
+  MAX_WORKER_DIED_ATTEMPTS = RepairLadder::WORKER_DIED_RETRIES
   BACKOFFS = [ 5.minutes, 20.minutes, 1.hour ].freeze
   # Failures that are an external service being down: GitHub's API, the
   # agent provider, a package registry. Repeating identically is what an
@@ -29,34 +29,28 @@ class AutoRetryAttempt < ApplicationRecord
   # backoff while the outage is younger than OUTAGE_RETRY_HORIZON, the
   # horizon the old three-step ladder covered (5m + 20m + 1h). The attempt
   # cap only backstops the horizon: the backoffs reach it first.
-  OUTAGE_CLASSIFICATIONS = %w[github_api_transient provider_transient prepare_network_transient].freeze
+  OUTAGE_CLASSIFICATIONS = RepairLadder::OUTAGE_CODES
   OUTAGE_RETRY_HORIZON = 90.minutes
   OUTAGE_BACKOFFS = [ 5.minutes, 10.minutes, 20.minutes ].freeze
-  MAX_OUTAGE_ATTEMPTS = 8
-  # Reasons a skipped attempt should NOT consume the retry budget: each names a
-  # condition outside the Job's control that is expected to clear, so charging
-  # the Job for it would spend its retries on the weather.
+  MAX_OUTAGE_ATTEMPTS = RepairLadder::OUTAGE_RETRIES
+  # How a skipped attempt settles with its ladder scope (RepairLadderCursor):
   #
-  # Every entry must therefore describe something *transient*. A permanent
-  # reason listed here is unbounded recursion: the attempt is skipped, the
-  # budget does not advance, the planner sees budget available and plans
-  # another. "failure classification changed" used to be here, and
-  # `AutoRetryJob#skip_if_failure_no_longer_retryable` wrote a message with that
-  # prefix whenever the fresh classification was non-retryable -- whether or not
-  # anything had changed. Runs 121870/121914 produced ~460,000 attempts at two
-  # per second before anyone noticed. That skip now writes
-  # NOT_RETRYABLE_SKIP_PREFIX, which is deliberately absent from this list.
-  BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES = [
-    "That agent is not available",
-    "Claude appears degraded",
-    "Codex appears degraded",
-    "job is terminal",
-    "source workflow was already superseded",
-    "failure classification changed",
-    "default provider changed",
-    "branch divergence recovered",
-    "job branch was rewritten"
-  ].freeze
+  # * WAIT -- a condition outside the Job's control that is expected to clear
+  #   (the Job went terminal, the attempt was superseded, the default provider
+  #   changed, the branch was rewritten, the source step recovered). The rung is
+  #   given back, but only RepairLadder::MAX_WAITS times per cursor: a permanent
+  #   reason mistaken for a transient one used to be unbounded recursion (the
+  #   attempt skipped, the budget not advanced, the planner planning another),
+  #   ~460,000 attempts at two per second in one incident. After the bound a
+  #   wait charges like any other skip.
+  # * CHARGED -- everything else. A skip with no stated disposition is charged,
+  #   so the safe answer is the default.
+  #
+  # The disposition is a column written where the skip happens, never read back
+  # from the reason's text.
+  CHARGED_DISPOSITION = "charged".freeze
+  WAIT_DISPOSITION = "wait".freeze
+  SKIP_DISPOSITIONS = [ CHARGED_DISPOSITION, WAIT_DISPOSITION ].freeze
 
   # The job's branch head moved after the source run recorded its workspace
   # head (e.g. a stack rebase force-pushed it). The workspace is stale, but the
@@ -72,12 +66,20 @@ class AutoRetryAttempt < ApplicationRecord
   # Syrus::Metrics::TagAllowlist) -- the raw string routinely carries
   # per-attempt interpolation (a classification name, a provider, another
   # attempt's schedule time) that would make it an unbounded label if used
-  # directly. Built from the exact same prefixes that decide budget
-  # exemption, so `syrus_auto_retry_attempts_total{skip_reason}` is a direct
-  # instrument for BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES staying correct: a
-  # permanent condition wrongly added to that list shows up here as a
-  # specific, spiking category instead of disappearing into "other".
-  SKIP_REASON_CATEGORIES = BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES.index_with { |prefix|
+  # directly. Labels only: no outcome is decided from this table, the skip's
+  # `skip_disposition` is.
+  SKIP_REASON_CATEGORY_PREFIXES = [
+    "That agent is not available",
+    "Claude appears degraded",
+    "Codex appears degraded",
+    "job is terminal",
+    "source workflow was already superseded",
+    "failure classification changed",
+    "default provider changed",
+    "branch divergence recovered",
+    "job branch was rewritten"
+  ].freeze
+  SKIP_REASON_CATEGORIES = SKIP_REASON_CATEGORY_PREFIXES.index_with { |prefix|
     prefix.parameterize(separator: "_")
   }.freeze
 
@@ -97,50 +99,23 @@ class AutoRetryAttempt < ApplicationRecord
   belongs_to :run, optional: true
 
   before_validation :assign_retry_workflow_uniqueness_key
+  before_validation :default_skip_disposition
+  after_create :advance_ladder_cursor!
 
   validates_agent_provider
   validates :failure_classification, presence: true
   validates :retry_kind, presence: true, inclusion: { in: RETRY_KINDS }
   validates :attempt_number, presence: true, numericality: { only_integer: true, greater_than: 0 }
   validates :scheduled_at, presence: true
+  validates :skip_disposition, inclusion: { in: SKIP_DISPOSITIONS }, allow_nil: true
 
-  # Skips that say the source Run's failure stopped mattering: its Step
-  # recovered, or a later loop iteration replaced it. They never ran, and
-  # nothing about them says the *next* failure is a repeat. They still count
-  # toward retrying their own source Run -- that is what stops the planner
-  # re-planning a retry for a superseded Run forever -- but not toward a
-  # different Run's.
-  #
-  # Counting them Job-wide let a stale failure spend a new one's budget: a
-  # superseded grader timeout was re-planned and skipped three times within
-  # half an hour, which exhausted the Job's `timeout` budget, and a later
-  # transient failure in the operator's retry was left for operator review
-  # with no attempt ever made.
-  SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES = [
-    "source step superseded by a later loop iteration",
-    "source step already recovered"
-  ].freeze
-
-  # `run:` is the Run the budget is being spent for; omitted, every
-  # non-exempt attempt counts, as before.
-  scope :budget_scope_for, ->(job:, agent_provider:, failure_classification:, run: nil) {
-    scope = where(
-      job: job,
-      agent_provider: agent_provider,
-      failure_classification: failure_classification
-    )
-    exempt_clauses = BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES.map { "skipped_reason NOT LIKE ?" }.join(" AND ")
-    exempt_values = BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES.map { |prefix| "#{sanitize_sql_like(prefix)}%" }
-
-    scope = scope.where(skipped_reason: nil).or(scope.where(exempt_clauses, *exempt_values))
-    next scope unless run
-
-    moot_clauses = SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.map { "skipped_reason LIKE ?" }.join(" OR ")
-    moot_values = SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.map { |prefix| "#{sanitize_sql_like(prefix)}%" }
-    scope.where(
-      "skipped_reason IS NULL OR run_id = ? OR NOT (#{moot_clauses})",
-      run.id, *moot_values
-    )
+  # Attempts that spent a rung of their ladder scope: pending, performed, or
+  # skipped with a charged disposition. WAITs gave their rung back. This is the
+  # history a RepairLadderCursor is seeded from; the cursor is what the retry
+  # paths read.
+  scope :charged_for, ->(job:, agent_provider:, failure_classification:) {
+    where(job: job, agent_provider: agent_provider, failure_classification: failure_classification)
+      .where(skip_disposition: [ nil, CHARGED_DISPOSITION ])
   }
 
   # Not yet performed and not skipped — a retry that is still going to happen.
@@ -181,13 +156,6 @@ class AutoRetryAttempt < ApplicationRecord
     ).exists?
   end
 
-  def self.retry_budget_limit_for(classification)
-    return MAX_WORKER_DIED_ATTEMPTS if classification == WORKER_DIED_CLASSIFICATION
-    return MAX_OUTAGE_ATTEMPTS if outage_classification?(classification)
-
-    MAX_ATTEMPTS
-  end
-
   def self.outage_classification?(classification)
     classification.to_s.in?(OUTAGE_CLASSIFICATIONS)
   end
@@ -223,31 +191,39 @@ class AutoRetryAttempt < ApplicationRecord
       .includes(:job, :workflow)
       .limit(limit)
       .each do |attempt|
-        reason = attempt.stale_pending_reason
-        next unless reason
+        skip = attempt.stale_pending_skip
+        next unless skip
 
-        attempt.skip_stale_pending!(reason)
+        attempt.skip_stale_pending!(skip.reason, disposition: skip.disposition)
         count += 1
       end
 
     count
   end
 
-  def stale_pending_reason
-    return "job is terminal" if job&.state.in?(Job::TERMINAL_STATES)
-    return "source workflow was already superseded by a successful workflow" if superseded_by_successful_workflow?
+  Skip = Data.define(:reason, :disposition)
+
+  # Why a pending attempt is no longer worth running, with how the skip settles.
+  # Every reason here is a WAIT: the Job, its Workflow or its branch moved on,
+  # which is not a failure of the retry.
+  def stale_pending_skip
+    wait = ->(reason) { Skip.new(reason: reason, disposition: WAIT_DISPOSITION) }
+    return wait.call("job is terminal") if job&.state.in?(Job::TERMINAL_STATES)
+    return wait.call("source workflow was already superseded by a successful workflow") if superseded_by_successful_workflow?
     if (newer = Workflows::AutoRetrySupersession.later_job_attempt_for(workflow))
-      return "source workflow was already superseded by newer attempt Workflow ##{newer.id} (#{newer.state})"
+      return wait.call("source workflow was already superseded by newer attempt Workflow ##{newer.id} (#{newer.state})")
     end
-    return "source step already recovered" if run&.step&.state.in?(%w[succeeded skipped])
-    return "source step superseded by a later loop iteration" if run&.step&.superseded_by_later_loop_iteration?
+    return wait.call("source step already recovered") if run&.step&.state.in?(%w[succeeded skipped])
+    return wait.call("source step superseded by a later loop iteration") if run&.step&.superseded_by_later_loop_iteration?
     # Only a same-attempt retry reuses the source Run's workspace; a fresh
     # Workflow starts from the current PR branch, so a moved branch is what
     # it recovers from, not a reason to skip it.
-    return BRANCH_REWRITTEN_SKIP_REASON if same_attempt_retry? && branch_head_moved?
+    return wait.call(BRANCH_REWRITTEN_SKIP_REASON) if same_attempt_retry? && branch_head_moved?
 
     nil
   end
+
+  def stale_pending_reason = stale_pending_skip&.reason
 
   ENQUEUE_FAILED_SKIP_REASON = "auto-retry job could not be enqueued".freeze
 
@@ -261,19 +237,48 @@ class AutoRetryAttempt < ApplicationRecord
     enqueued = AutoRetryJob.set(wait_until: wait_until, priority: job&.solid_queue_priority).perform_later(id)
     return true if enqueued
 
-    update!(skipped_reason: ENQUEUE_FAILED_SKIP_REASON)
+    skip!(ENQUEUE_FAILED_SKIP_REASON)
     WorkUnits::AutoRetryBackoff.clear!(self)
     Rails.logger.warn("[AutoRetryAttempt] ##{id}: AutoRetryJob was not enqueued; skipped the attempt")
     false
   end
 
-  def skip_stale_pending!(reason)
-    update!(skipped_reason: reason)
+  # Skips the attempt and settles its rung. A WAIT gives the rung back while
+  # the scope's waits last; a wait past the bound, and every other skip,
+  # stays charged.
+  def skip!(reason, disposition: CHARGED_DISPOSITION)
+    with_lock do
+      disposition = settle_disposition(disposition)
+      update!(skipped_reason: reason, skip_disposition: disposition)
+    end
+  end
+
+  def skip_stale_pending!(reason, disposition: CHARGED_DISPOSITION)
+    skip!(reason, disposition: disposition)
     WorkUnits::AutoRetryBackoff.clear!(self)
     request_reconciliation if reason == BRANCH_REWRITTEN_SKIP_REASON
   end
 
   private
+
+  def settle_disposition(requested)
+    return CHARGED_DISPOSITION unless requested.to_s == WAIT_DISPOSITION
+
+    cursor = RepairLadderCursor.lock_for(job: job, agent_provider: agent_provider, problem_code: failure_classification)
+    cursor.settle_wait!
+  end
+
+  def default_skip_disposition
+    self.skip_disposition = CHARGED_DISPOSITION if skipped_reason.present? && skip_disposition.blank?
+  end
+
+  # Creating an attempt spends the next rung of its ladder scope, whichever
+  # retry path created it.
+  def advance_ladder_cursor!
+    RepairLadderCursor.lock_for(
+      job: job, agent_provider: agent_provider, problem_code: failure_classification, except_attempt_id: id
+    ).advance!
+  end
 
   # Compares the head the source run recorded for its workspace against the PR
   # head GitHub reported at the latest mergeability check. Only trusted when

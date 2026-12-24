@@ -1,0 +1,93 @@
+# The persisted rung cursor of one ladder scope: how many rungs of its
+# RepairLadder a Job has used for one Problem on one provider, and how many
+# WAITs it has been granted.
+#
+# The scope is (job, provider, Problem code). A changed classification text, a
+# retry from another Run or a reconciler restart finds the same row, so the
+# ladder cannot restart (formal/SyrusModel/RepairLadder.lean
+# `per_problem_scope_bounded`, `before_ladder_unbounded`).
+#
+# A failed attempt uses a rung: creating an AutoRetryAttempt advances the
+# cursor. A WAIT -- a skip for a condition outside the Job's control that is
+# expected to clear -- gives the rung back, but only MAX_WAITS times per
+# cursor; after that a wait charges like any skip, so a permanent condition
+# that was mistaken for a transient one is bounded (`ladder_terminates`).
+class RepairLadderCursor < ApplicationRecord
+  belongs_to :job
+
+  validates :agent_provider, :problem_code, presence: true
+  validates :rung_index, :waits_used, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+
+  class << self
+    # The cursor row for a scope, locked for update. A scope with no row yet is
+    # seeded from the attempts already recorded for it (leaving out the attempt
+    # being created, which advances the cursor itself), so a cursor created
+    # after attempts existed starts where the attempts say it is.
+    def lock_for(job:, agent_provider:, problem_code:, except_attempt_id: nil)
+      key = { job_id: job.id, agent_provider: agent_provider.to_s, problem_code: problem_code.to_s }
+      cursor = where(key).lock.first
+      return cursor if cursor
+
+      create_seeded!(key, except_attempt_id)
+      where(key).lock.first!
+    rescue ActiveRecord::RecordNotUnique
+      where(key).lock.first!
+    end
+
+    # The attempt number the next failure of this scope would get, without
+    # taking a lock.
+    def next_attempt_number(job:, agent_provider:, problem_code:)
+      cursor = find_by(job_id: job.id, agent_provider: agent_provider.to_s, problem_code: problem_code.to_s)
+      (cursor ? cursor.rung_index : charged_attempts(job_id: job.id, agent_provider: agent_provider, problem_code: problem_code).count) + 1
+    end
+
+    def charged_attempts(job_id:, agent_provider:, problem_code:)
+      AutoRetryAttempt.charged_for(
+        job: job_id, agent_provider: agent_provider.to_s, failure_classification: problem_code.to_s
+      )
+    end
+
+    private
+
+    def create_seeded!(key, except_attempt_id)
+      scope = charged_attempts(job_id: key[:job_id], agent_provider: key[:agent_provider], problem_code: key[:problem_code])
+      scope = scope.where.not(id: except_attempt_id) if except_attempt_id
+      waits = AutoRetryAttempt.where(
+        job_id: key[:job_id], agent_provider: key[:agent_provider], failure_classification: key[:problem_code],
+        skip_disposition: AutoRetryAttempt::WAIT_DISPOSITION
+      ).count
+      create!(key.merge(rung_index: scope.count, waits_used: [ waits, RepairLadder::MAX_WAITS ].min))
+    end
+  end
+
+  def ladder = RepairLadder.for(problem_code)
+
+  # The rung the next attempt takes, or nil when the reconciler has none left
+  # to run (the automatic rungs are used up, or an operator rung is next).
+  def next_rung
+    rung = ladder.rung_at(rung_index)
+    rung if rung&.reconciler_may_run?
+  end
+
+  # Attempt number of the next automatic attempt.
+  def next_attempt_number = rung_index + 1
+
+  # The reconciler may schedule another automatic attempt.
+  def automatic_attempt_available? = !next_rung.nil?
+
+  def held? = ladder.held?(rung_index)
+
+  # An attempt for this scope was created: its rung is used.
+  def advance!
+    update!(rung_index: rung_index + 1)
+  end
+
+  # An attempt was skipped as a WAIT. Returns the disposition it ends with:
+  # the rung is given back while waits remain, otherwise the wait charges.
+  def settle_wait!
+    return AutoRetryAttempt::CHARGED_DISPOSITION if waits_used >= RepairLadder::MAX_WAITS
+
+    update!(rung_index: [ rung_index - 1, 0 ].max, waits_used: waits_used + 1)
+    AutoRetryAttempt::WAIT_DISPOSITION
+  end
+end
