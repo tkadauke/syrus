@@ -168,7 +168,28 @@ Placement: the session runs on a connected runtime relay daemon whose worker
 advertises `os: macos`, `runtime: ios_simulator` and `toolchain: idb`
 (see the Runtime relay documentation for starting the daemon on the Mac). With
 no such worker connected, `runtime_start` fails with a message naming the
-requirement. The relay worker must be able to read the session's workspace path.
+requirement.
+
+Source delivery: the Mac does not need to share a filesystem with Syrus. When
+the session starts, and again before every `runtime_build`, Syrus sends the
+session's working tree to the worker over the relay and the build runs in that
+worker-local copy (the build tool result reports `source` with the delivered
+fingerprint and how many bytes had to be sent). The shipped tree is the current
+working tree, not just `HEAD`: tracked files at their current content (uncommitted
+edits included, deleted files omitted) plus untracked files that git does not
+ignore. After the first delivery only changed files travel, unchanged files keep
+their identity on the worker, and the worker-local `DerivedData` is kept, so
+rebuilds stay incremental. Limits: at most 256 MB in total, 64 MB per file and
+20,000 files, within a 5 minute delivery deadline; a larger tree fails the
+start or build with a `source_too_large` error (add large generated or vendored
+directories to `.gitignore`). Never shipped: `.git`, `.syrus/` (including
+`DerivedData`), `.claude/`, `.codex/`, `.muse/`, build products (`DerivedData`,
+a top-level `.build/`), symlinks, and credential-shaped files (`.env` and
+`.env.*`, `*.pem`, `*.key`, `*.p8`, `*.p12`, `id_rsa*`, `id_ed25519*`, `.netrc`,
+`credentials.json`); `.syrus.yml` is shipped. Stopping the session removes its
+worker-local source and `DerivedData`; leftovers from sessions that vanished
+(daemon restart, crash) are swept when another session starts on that worker
+and after a day of inactivity. Changes made on the Mac are never synced back.
 
 What each tool does:
 
