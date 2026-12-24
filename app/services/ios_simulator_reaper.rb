@@ -17,6 +17,12 @@ require "socket"
 # then shuts down every booted device. It re-checks just before each shutdown,
 # so a Run that starts meanwhile keeps its simulator.
 #
+# A simulator owned by an active `ios_simulator` runtime session is never shut
+# down, however idle the host looks: the session records the device's UDID,
+# and a Runtime may sit unused between agent turns for longer than IDLE_AFTER.
+# While a session on this worker is still choosing its device (active, no UDID
+# yet) nothing is reaped, since the device it is about to claim is unknowable.
+#
 # Only process kinds that can drive a simulator count as work. The worker also
 # spawns housekeeping processes on its own schedule -- a disk-usage `df` every
 # minute among them -- and counting those kept every Mac host permanently
@@ -39,13 +45,16 @@ class IosSimulatorReaper
     git chat_prepare chat_stt runtime_probe media archive filesystem diagnostic
   ].freeze
   COMMAND_TIMEOUT = 60
+  RUNTIME_PROVIDER_KEY = "ios_simulator".freeze
+  UDID_METADATA_KEY = "simulator_udid".freeze
 
   Result = Data.define(:status, :shut_down)
 
   def self.call(...) = new(...).call
 
-  def initialize(hostname: Socket.gethostname, now: Time.current, shell: nil)
+  def initialize(hostname: Socket.gethostname, now: Time.current, shell: nil, worker_key: nil)
     @hostname = hostname
+    @worker_key = worker_key
     @now = now
     @shell = shell || method(:run_simctl)
   end
@@ -53,11 +62,19 @@ class IosSimulatorReaper
   def call
     return Result.new(status: "busy", shut_down: []) if busy?
 
-    booted = booted_devices
+    owned = runtime_session_devices
+    return Result.new(status: "busy", shut_down: []) if owned == :unknown
+
+    booted = booted_devices - owned
     return Result.new(status: "idle", shut_down: []) if booted.empty?
 
     shut_down = booted.each_with_object([]) do |udid, done|
       break done if busy?
+
+      # A runtime session may have claimed a device since the list was taken.
+      claimed = runtime_session_devices
+      break done if claimed == :unknown
+      next if claimed.include?(udid)
 
       ok, _output = @shell.call([ "xcrun", "simctl", "shutdown", udid ])
       done << udid if ok
@@ -73,6 +90,18 @@ class IosSimulatorReaper
       .where("finished_at IS NULL OR finished_at > ?", @now - IDLE_AFTER)
       .exists?
   end
+
+  # UDIDs of simulators held by active runtime sessions on this worker, or
+  # :unknown when a session is active but has not yet recorded its device.
+  def runtime_session_devices
+    sessions = RuntimeSession.active.for_provider(RUNTIME_PROVIDER_KEY).to_a
+    sessions = sessions.select { |session| session.relay_worker_key.nil? || session.relay_worker_key == worker_key }
+    return :unknown if sessions.any? { |session| session.metadata[UDID_METADATA_KEY].blank? }
+
+    sessions.map { |session| session.metadata[UDID_METADATA_KEY] }
+  end
+
+  def worker_key = @worker_key ||= WorkerStorageIdentity.key
 
   def booted_devices
     ok, output = @shell.call([ "xcrun", "simctl", "list", "devices", "booted", "-j" ])
