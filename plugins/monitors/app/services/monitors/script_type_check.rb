@@ -1,5 +1,4 @@
 require "json"
-require "open3"
 require "timeout"
 
 module Monitors
@@ -112,11 +111,13 @@ module Monitors
 
     # The checker's JSON answer, or nil when it could not run or crashed.
     def self.invoke(node, input)
-      Timeout.timeout(TIMEOUT) do
-        stdout, _stderr, status = Open3.capture3(node, CHECKER_PATH, stdin_data: input)
-        status.success? ? JSON.parse(stdout) : nil
-      end
-    rescue Timeout::Error, SystemCallError, JSON::ParserError
+      result = Syrus::Host::ProcessRunner.new(
+        env: { "PATH" => ENV.fetch("PATH", "") }, command: [ node, CHECKER_PATH ],
+        mounts: Syrus::Host::ProcessRunner.mounts(File.dirname(CHECKER_PATH), read_write: []),
+        network: "grader", timeout: TIMEOUT, stdin_data: input, kind: "runtime_probe"
+      ).capture
+      result.success? ? JSON.parse(result.stdout) : nil
+    rescue SystemCallError, JSON::ParserError
       nil
     end
   end
