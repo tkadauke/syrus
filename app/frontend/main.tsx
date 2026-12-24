@@ -5,6 +5,7 @@ import { BrowserRouter } from "react-router-dom"
 import { I18nextProvider } from "react-i18next"
 import { App, preloadRouteChunkForPath } from "./routes/App"
 import { ChunkWarmupStarter } from "./routes/ChunkWarmupStarter"
+import { SlowChunkOverlay } from "./components/SlowChunkOverlay"
 import { AppErrorBoundary } from "./components/AppErrorBoundary"
 import i18n from "./i18n"
 import { I18nStartupGate } from "./i18n/I18nStartupGate"
@@ -57,6 +58,7 @@ async function renderApplication() {
                 <AppErrorBoundary>
                   <StartupRenderMarker />
                   <ChunkWarmupStarter />
+                  <SlowChunkOverlay />
                   <App />
                 </AppErrorBoundary>
               </BrowserRouter>
