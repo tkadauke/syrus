@@ -26,7 +26,7 @@ rather than an enabled list, so newly added plugin pages appear by default.
 
 `PATCH /api/v1/app/sidebar_nav_order` accepts optional `order` and `hidden`
 arrays of strings (sanitized to unique strings) and returns both
-`order` and `hidden`.
+as `sidebar_nav_order` and `sidebar_nav_hidden`.
 
 - Omitting `hidden` leaves the hidden list unchanged.
 - Omitting `order` leaves the order unchanged.
