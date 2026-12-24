@@ -98,10 +98,10 @@ module Steps
         # `xcodegen: command not found`) is the worker's gap, not the change's
         # failure, and must route to a provisioned worker rather than be
         # classified an unretryable application error.
-        problem = FailureProblems::Prepare.for(PrepareNetworkProbe.attach(
+        problem = FailureProblems::Prepare.for(PrepareNetworkProbe.attach({
           "command" => command, "exit_status" => result.exit_status,
           "timed_out" => result.timed_out, "output_tail" => tail
-        ))
+        }))
         raise Steps::Base::StepFailed, message unless problem
 
         # Tagged with the target, so the gap it records holds only work that
