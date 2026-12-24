@@ -5,6 +5,8 @@ require "ios/beta_deploy_type"
 require "ios/beta_destination/zealot"
 require "ios/beta_destination/testflight"
 require "ios/ecosystem"
+require "ios/idb_capability_probe"
+require "ios/simulator/idb_simctl_driver"
 
 module Ios
   extend Syrus::Host::PluginApi
@@ -33,6 +35,9 @@ module Ios
     provides ecosystem: "Ios::SwiftpmEcosystem", key: :swiftpm, implements: %i[grader_types]
     provides ecosystem: "Ios::IosBetaEcosystem", key: :ios_beta, provisional: %i[deploy_types]
     provides ecosystem: "Ios::ZealotEcosystem", key: :zealot_ios, provisional: %i[deploy_types]
+
+    worker_capability_probe dimension: "toolchain", token: "idb", probe: "Ios::IdbCapabilityProbe"
+    worker_capability_probe dimension: "toolchain", token: "idb_companion", probe: "Ios::IdbCompanionCapabilityProbe"
 
     config_schema [
       { key: "zealot_base_url", label: "Zealot base URL", type: :string, required: false,
