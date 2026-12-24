@@ -8773,11 +8773,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
     step.update_columns(state: "failed", finished_at: now)
     workflow.update_columns(state: "failed", finished_at: now)
-    RunDiagnostic.create!(
-      run: run,
-      error_class: "AgentInvocation::ProviderRateLimit",
-      error_message: "You've hit your session limit - resets 6:40am (UTC)"
-    )
+    run.update_columns(artifacts: run.artifacts.to_h.merge(ProviderQuotaReset::ARTIFACT_KEY => "2026-09-18T06:40:00Z"))
     replace_failure_classification!(
       run,
       classification: "rate_limited",
@@ -9202,11 +9198,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
     step.update_columns(state: "failed", finished_at: run.finished_at)
     workflow.update_columns(state: "failed", finished_at: run.finished_at)
-    RunDiagnostic.create!(
-      run: run,
-      error_class: "Steps::Base::StepFailed",
-      error_message: "You're out of extra usage · resets 7am (America/New_York)"
-    )
+    run.update_columns(artifacts: run.artifacts.to_h.merge(ProviderQuotaReset::ARTIFACT_KEY => Time.find_zone("America/New_York").parse("2026-08-01 07:00:00").iso8601))
     replace_failure_classification!(
       run,
       classification: "provider_usage_limit",
@@ -9751,11 +9743,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
     step.update_columns(state: "failed", finished_at: run.finished_at)
     workflow.update_columns(state: "failed", finished_at: run.finished_at)
-    RunDiagnostic.create!(
-      run: run,
-      error_class: "Steps::Base::StepFailed",
-      error_message: "You're out of extra usage · resets 7am (America/New_York)"
-    )
+    run.update_columns(artifacts: run.artifacts.to_h.merge(ProviderQuotaReset::ARTIFACT_KEY => Time.find_zone("America/New_York").parse("2026-08-01 07:00:00").iso8601))
     replace_failure_classification!(
       run,
       classification: "provider_usage_limit",
