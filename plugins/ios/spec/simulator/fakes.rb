@@ -187,8 +187,13 @@ module IosSimulatorFakes
     attr_reader :calls, :chunks
     attr_accessor :connected
 
-    def initialize(handler)
+    # `source_handler` stands in for the core `runtime_source` handler on the
+    # worker (a RuntimeRelay::SourceHandler over a worker-local temp store).
+    attr_reader :source_handler
+
+    def initialize(handler, source_handler: nil)
       @handler = handler
+      @source_handler = source_handler
       @connected = true
       @calls = []
       @chunks = []
@@ -200,7 +205,10 @@ module IosSimulatorFakes
       @calls << { handler: handler_key, method: method, params: params, session: session, deadline: deadline }
       raise Syrus::Host::RuntimeRelay::Disconnected, "worker is not connected" unless @connected
 
-      result = @handler.call(method, JSON.parse(JSON.generate(params)), FakeContext.new(session.to_s, emitted: @chunks))
+      target = handler_key == "runtime_source" ? @source_handler : @handler
+      raise ArgumentError, "no #{handler_key} handler in this fake relay" unless target
+
+      result = target.call(method, JSON.parse(JSON.generate(params)), FakeContext.new(session.to_s, emitted: @chunks))
       JSON.parse(JSON.generate(result))
     end
 
