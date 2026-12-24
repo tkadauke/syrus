@@ -74,7 +74,11 @@ module Ios
 
       # The Mac cannot read the web host's path: ship the working tree first and
       # point the worker at its own copy.
-      delivery = deliver_source(worker_key, runtime_session, workspace_ref)
+      delivery = begin
+        deliver_source(worker_key, runtime_session, workspace_ref)
+      rescue *SOURCE_ERRORS => e
+        raise Syrus::Host::RuntimeSessionRegistry::ConfigurationError, "source delivery failed: #{e.message}"
+      end
       params = config.slice(:device_name, :os_version, :udid, :scheme, :workspace, :project, :destination).compact_blank
         .merge(workspace_path: delivery.local_path)
       sweep_orphaned_sources(worker_key)
