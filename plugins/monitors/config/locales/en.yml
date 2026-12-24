@@ -71,6 +71,7 @@ en:
       monitor_has_no_version: "The monitor has no current version to run."
       run_trigger_invalid: "\"%{trigger}\" is not a way to start a run."
       run_in_flight: "Another run of this monitor is already in flight (run %{run_id})."
+      dry_run_required: "A definition must pass a dry run against this target before it is saved (latest dry run: %{latest})."
       run_not_found: "The run does not exist."
       run_state_invalid: "The run is %{state}, but this needs a %{expected} run."
       run_not_cancellable: "A run that is %{state} cannot be cancelled."

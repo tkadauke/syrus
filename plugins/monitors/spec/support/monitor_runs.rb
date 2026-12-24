@@ -17,6 +17,11 @@ module MonitorRuns
     run.reload
   end
 
+  def set_plugin_setting(key, value)
+    record = Syrus::Host::PluginRecords.ensure!("monitors")
+    record.update!(config: record.config.to_h.merge("settings" => record.config.to_h.fetch("settings", {}).merge(key => value)))
+  end
+
   def register_worker(hostname, capabilities: {})
     InstanceVersion.create!(hostname: hostname, role: "worker", version: "test", started_at: Time.current, last_heartbeat_at: Time.current, capabilities: capabilities)
   end

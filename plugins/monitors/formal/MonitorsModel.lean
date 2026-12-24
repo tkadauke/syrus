@@ -1,4 +1,5 @@
 import MonitorsModel.LooseningApproval
 import MonitorsModel.MonitorRuns
 import MonitorsModel.MonitorLaunch
+import MonitorsModel.MonitorScheduler
 import MonitorsModel.Conformance

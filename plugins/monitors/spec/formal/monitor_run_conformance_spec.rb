@@ -12,11 +12,15 @@ require_relative "../support/monitor_runs"
 # `may_<event>?`, the state after and Run#counts_as_failure?. Launch: each case
 # gives a real monitor the runs the case names and launches a scheduled run
 # through RunLauncher, comparing what was queued, the skip count and how many
-# runs are in flight afterwards.
+# runs are in flight afterwards. Scheduler tick (monitor_scheduler_tick): each
+# case gives a real monitor to Scheduler#call, enabled or disabled, due or not,
+# with nothing, a queued run or a running run in flight, and compares how many
+# runs the tick queued, the skip count and the runs in flight afterwards.
 RSpec.describe "MonitorRuns model conformance", :monitors do
   failing_fields = { "assertion" => "a", "expected" => 1, "actual" => 2, "observed_at" => "body" }
   transitions = FormalConformance.cases("monitor_run_transitions")
   launches = FormalConformance.cases("monitor_run_launch")
+  ticks = FormalConformance.cases("monitor_scheduler_tick")
 
   include ActiveJob::TestHelper
 
@@ -25,6 +29,7 @@ RSpec.describe "MonitorRuns model conformance", :monitors do
     expect(transitions.map { |example| example["state"] }.uniq.sort).to eq(%w[cancelled failed interrupted passed queued running])
     expect(transitions.map { |example| example["event"] }.uniq).to match_array(%w[begin_execution record_pass record_failure record_cancellation record_interruption])
     expect(launches.size).to eq(3 * 2)
+    expect(ticks.size).to eq(2 * 2 * 3)
   end
 
   transitions.each do |example|
@@ -56,6 +61,28 @@ RSpec.describe "MonitorRuns model conformance", :monitors do
       expect(Monitors::Run.where(monitor_id: monitor.id).count > before).to eq(example["queued"])
       expect(monitor.reload.skipped_runs_count).to eq(example["skipped_added"])
       expect(Monitors::Run.in_flight.where(monitor_id: monitor.id).count).to eq(example["in_flight_after"])
+    end
+  end
+
+  ticks.each do |example|
+    it "a tick for a monitor that is #{example['enabled'] ? 'enabled' : 'disabled'} and #{example['due'] ? 'due' : 'not due'} with #{example['in_flight']} in flight" do
+      now = Time.zone.local(2027, 1, 4, 12, 0, 0)
+      travel_to(now) do
+        monitor = create_monitor_with_version
+        monitor.update!(interval_minutes: 5)
+        monitor.update!(enabled: false, disabled_reason: "maintenance") unless example["enabled"]
+        anchor = example["due"] ? now - 6.minutes : now - 1.minute
+        # The last scheduled run, ended or still in flight, was queued at `anchor`.
+        create_run(monitor, state: "passed", trigger: "schedule", queued_at: anchor - 30.minutes)
+        create_run(monitor, state: (example["in_flight"] == "none" ? "passed" : example["in_flight"]), trigger: "schedule", queued_at: anchor)
+        before = Monitors::Run.where(monitor_id: monitor.id).count
+
+        Monitors::Scheduler.new.call(now: now)
+
+        expect(Monitors::Run.where(monitor_id: monitor.id).count - before).to eq(example["runs_started"])
+        expect(monitor.reload.skipped_runs_count).to eq(example["skipped_added"])
+        expect(Monitors::Run.in_flight.where(monitor_id: monitor.id).count).to eq(example["in_flight_after"])
+      end
     end
   end
 end

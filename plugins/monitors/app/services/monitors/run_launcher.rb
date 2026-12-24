@@ -7,10 +7,12 @@ module Monitors
     Launch = Data.define(:run, :skipped)
 
     COUNTED_TRIGGERS = %w[schedule deploy].freeze
+    # A dry run is not a run of a monitor: see #dry_run.
+    LAUNCH_TRIGGERS = (Run::TRIGGERS - %w[dry_run]).freeze
 
     def call(monitor, trigger:, version: nil, repeat_of: nil, target_revision: nil, now: Time.current)
       trigger = trigger.to_s
-      return Result.refused(Refusal.new(:run_trigger_invalid, trigger: trigger)) unless Run::TRIGGERS.include?(trigger)
+      return Result.refused(Refusal.new(:run_trigger_invalid, trigger: trigger)) unless LAUNCH_TRIGGERS.include?(trigger)
 
       version ||= monitor.current_version
       return Result.refused(Refusal.new(:monitor_has_no_version)) if version.nil?
@@ -23,6 +25,18 @@ module Monitors
 
       ExecuteRunJob.perform_later(run.id)
       Result.ok(Launch.new(run: run, skipped: false))
+    end
+
+    # Queues a dry run: an unsaved definition executed against a target. It
+    # belongs to no monitor and no version, takes no monitor's in-flight slot,
+    # and stays out of history and incidents.
+    def dry_run(target:, definition:, now: Time.current)
+      run = Run.create!(
+        trigger: "dry_run", target: target, dry_run_definition: definition, definition_digest: DefinitionDigest.of(definition),
+        required_capabilities: RunCapabilities.required_for(MonitorVersion.new(definition: definition), now: now), queued_at: now
+      )
+      ExecuteRunJob.perform_later(run.id)
+      Result.ok(run)
     end
 
     private

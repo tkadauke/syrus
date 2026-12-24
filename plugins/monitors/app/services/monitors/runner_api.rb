@@ -96,17 +96,17 @@ module Monitors
     # request headers, with the secrets they contain. From then on every value
     # this API stores is redacted against those secrets as well.
     def start_payload(run)
-      version = run.monitor_version
-      target = run.monitor.target
+      version = run.execution_version
+      target = run.execution_target
       credentials = resolve_credentials(version, target)
       secrets = credentials.values.flat_map(&:secrets)
       @redactor = @redactor.with_secrets(secrets)
       {
         run_id: run.id,
-        monitor: run.monitor.name,
+        monitor: run.monitor&.name,
         trigger: run.trigger,
         target_revision: run.target_revision,
-        version_number: version.number,
+        version_number: run.monitor_version&.number,
         target: { name: target.name, base_url: target.base_url, allowed_hosts: target.allowed_hosts },
         credentials: credentials.transform_values { |resolved| { headers: resolved.headers } },
         secrets: secrets,
@@ -134,7 +134,8 @@ module Monitors
       return Refusal.new(:outcome_invalid, outcome: outcome) unless Outcomes.fetch(outcome)
       return Refusal.new(:outcome_fields_invalid, outcome: outcome) unless Outcomes.fields_valid?(outcome, fields.to_h.stringify_keys)
 
-      known = phase == "teardown" ? run.monitor_version.teardown_steps : run.monitor_version.steps
+      version = run.execution_version
+      known = phase == "teardown" ? version.teardown_steps : version.steps
       return Refusal.new(:step_unknown, step_id: step_id, phase: phase) unless known.any? { |step| step["id"] == step_id }
       return Refusal.new(:step_result_duplicate, step_id: step_id) if run.step_results.exists?(step_id: step_id, phase: phase)
 
@@ -171,7 +172,7 @@ module Monitors
 
     def missing_step_ids(run)
       recorded = run.step_results.where(phase: "steps").pluck(:step_id)
-      run.monitor_version.steps.map { |step| step["id"] } - recorded
+      run.execution_version.steps.map { |step| step["id"] } - recorded
     end
 
     def invalid(record)

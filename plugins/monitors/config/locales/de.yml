@@ -71,6 +71,7 @@ de:
       monitor_has_no_version: "Der Monitor hat keine aktuelle Version, die laufen könnte."
       run_trigger_invalid: "„%{trigger}“ ist kein Weg, einen Lauf zu starten."
       run_in_flight: "Ein anderer Lauf dieses Monitors ist bereits unterwegs (Lauf %{run_id})."
+      dry_run_required: "Eine Definition muss vor dem Speichern einen Probelauf gegen dieses Ziel bestehen (letzter Probelauf: %{latest})."
       run_not_found: "Der Lauf existiert nicht."
       run_state_invalid: "Der Lauf ist %{state}, hierfür muss er %{expected} sein."
       run_not_cancellable: "Ein Lauf im Zustand %{state} kann nicht abgebrochen werden."

@@ -7,7 +7,7 @@ models:
     spec: spec/formal/monitor_run_conformance_spec.rb
     domain: 'A due scheduled run against a monitor with nothing, a queued run or a
       running run in flight, with and without an ended run, through RunLauncher#call.
-      A deploy run takes the same path (RunLauncher::COUNTED_TRIGGERS). A manual,
+      A deploy run takes the same path (RunLauncher::COUNTED_TRIGGERS), and so does a scheduler tick (MonitorScheduler). A manual,
       dry-run or confirmation-repeat launch that collides with a run in flight is
       refused with run_in_flight and counts no skip rather than being skipped; that
       policy is covered by run_launcher_spec.rb. The model leaves out the unique-index
@@ -17,7 +17,7 @@ models:
   - path: app/services/monitors/run_launcher.rb
     owner: RunLauncher
     method: call
-    sha: 9d9f62d59e056c5f
+    sha: 54774e0c1d0cc155
   - path: app/services/monitors/run_launcher.rb
     owner: RunLauncher
     method: create_run

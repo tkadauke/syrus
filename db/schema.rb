@@ -3098,8 +3098,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_030000) do
   end
 
   create_table "monitors_runs", force: :cascade do |t|
-    t.integer "monitor_id", null: false
-    t.bigint "monitor_version_id", null: false
+    t.integer "monitor_id"
+    t.bigint "monitor_version_id"
     t.string "trigger", null: false
     t.string "state", default: "queued", null: false
     t.string "target_revision"
@@ -3116,9 +3116,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_030000) do
     t.datetime "cancel_requested_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "target_id"
+    t.json "dry_run_definition"
+    t.string "definition_digest"
     t.index ["in_flight_monitor_id"], name: "idx_monitors_runs_one_in_flight", unique: true
     t.index ["monitor_id", "created_at"], name: "idx_monitors_runs_by_monitor"
     t.index ["state", "worker_hostname"], name: "idx_monitors_runs_state_worker"
+    t.index ["target_id", "definition_digest", "state"], name: "idx_monitors_runs_dry_run_proof"
+    t.index ["trigger", "created_at"], name: "idx_monitors_runs_trigger_created"
   end
 
   create_table "monitors_shared_module_versions", force: :cascade do |t|

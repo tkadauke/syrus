@@ -23,8 +23,12 @@ module Monitors
       def held_for_approval? = !version.nil? && version.pending?
     end
 
-    def initialize(credential_lookup: CredentialLookup)
+    # `dry_run_proof` is the rule that a saved definition passed a dry run
+    # (DryRunProof); it is a seam only for specs that are about something else.
+    def initialize(credential_lookup: CredentialLookup, dry_run_proof: DryRunProof, run_launcher: RunLauncher.new)
       @credential_lookup = credential_lookup
+      @dry_run_proof = dry_run_proof
+      @run_launcher = run_launcher
     end
 
     # --- definitions -------------------------------------------------------
@@ -34,6 +38,16 @@ module Monitors
     def validate_definition(definition, target:)
       outcome = DefinitionValidator.new(target: target, credential_lookup: @credential_lookup).call(definition)
       outcome.ok? ? Result.ok(outcome) : Result.refused(outcome.refusals)
+    end
+
+    # Runs an unsaved definition against its target without creating a version.
+    # The result is a queued dry-run record, kept apart from history and
+    # incidents; a passing one is what lets the same definition be saved.
+    def dry_run(definition, target:)
+      validated = validate_definition(definition, target: target)
+      return Result.refused(validated.refusals) unless validated.ok?
+
+      @run_launcher.dry_run(target: target, definition: validated.value.definition)
     end
 
     # The structural diff of two saved versions, or of two definitions.
@@ -64,6 +78,9 @@ module Monitors
       refusals += validated.refusals
       return Result.refused(refusals) if refusals.any?
 
+      missing_proof = @dry_run_proof.call(target: target, definition: validated.value.definition)
+      return Result.refused([ missing_proof ]) if missing_proof
+
       Monitor.transaction do
         monitor.save!
         version = build_version(monitor, validated.value.definition, nil, actor)
@@ -75,30 +92,16 @@ module Monitors
 
     # Applies settings immediately and, when a definition is given, saves it
     # as a new version: current at once, or pending when it loosens a check.
+    # A new version needs a passing dry run of exactly that definition.
     def update_monitor(monitor, definition: nil, settings: {}, actor: nil)
-      monitor.with_lock do
-        monitor.assign_attributes(setting_attributes(settings))
-        refusals = record_refusals(monitor, "monitor")
-        validated = definition.nil? ? nil : validate_definition(definition, target: monitor.target)
-        refusals += validated.refusals if validated
-        next Result.refused(refusals) if refusals.any?
+      apply_update(monitor, definition: definition, settings: settings, actor: actor, proof_required: true)
+    end
 
-        version = nil
-        diff = nil
-        if validated
-          current = monitor.current_version
-          if current && current.definition == validated.value.definition
-            next Result.refused([ Refusal.new(:no_change) ]) unless monitor.changed?
-          else
-            version = build_version(monitor, validated.value.definition, current, actor)
-            version.save!
-            diff = classification_for(version)
-          end
-        end
-        monitor.current_version = version if version&.usable_as_current?
-        monitor.save!
-        Result.ok(UpdateOutcome.new(monitor: monitor, version: version, diff: diff))
-      end
+    # Starts a run outside the schedule. Refused with run_in_flight, naming the
+    # run in the way, when the monitor already has one.
+    def run_now(monitor)
+      launched = @run_launcher.call(monitor, trigger: "manual")
+      launched.ok? ? Result.ok(launched.value.run) : Result.refused(launched.refusals)
     end
 
     # An operator approves a held version; it becomes current only now.
@@ -123,7 +126,7 @@ module Monitors
       step["enabled"] = enabled
       step["disabled_reason"] = enabled ? nil : reason
       step["disabled_until"] = enabled ? nil : until_time&.utc&.iso8601
-      update_monitor(monitor, definition: definition, actor: actor)
+      apply_update(monitor, definition: definition, settings: {}, actor: actor, proof_required: false)
     end
 
     # Disables or enables a whole monitor. This is a state of the monitor, not
@@ -201,6 +204,37 @@ module Monitors
     end
 
     private
+
+    # Saving the definition of a step's enabled state needs no dry run: it adds
+    # nothing a run has not already tried, so `proof_required` is false there.
+    def apply_update(monitor, definition:, settings:, actor:, proof_required:)
+      monitor.with_lock do
+        monitor.assign_attributes(setting_attributes(settings))
+        refusals = record_refusals(monitor, "monitor")
+        validated = definition.nil? ? nil : validate_definition(definition, target: monitor.target)
+        refusals += validated.refusals if validated
+        next Result.refused(refusals) if refusals.any?
+
+        version = nil
+        diff = nil
+        if validated
+          current = monitor.current_version
+          if current && current.definition == validated.value.definition
+            next Result.refused([ Refusal.new(:no_change) ]) unless monitor.changed?
+          else
+            missing_proof = proof_required && @dry_run_proof.call(target: monitor.target, definition: validated.value.definition)
+            next Result.refused([ missing_proof ]) if missing_proof
+
+            version = build_version(monitor, validated.value.definition, current, actor)
+            version.save!
+            diff = classification_for(version)
+          end
+        end
+        monitor.current_version = version if version&.usable_as_current?
+        monitor.save!
+        Result.ok(UpdateOutcome.new(monitor: monitor, version: version, diff: diff))
+      end
+    end
 
     def definition_of(value) = value.respond_to?(:definition) ? value.definition : value
 

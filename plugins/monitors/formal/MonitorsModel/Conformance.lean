@@ -1,6 +1,7 @@
 import MonitorsModel.LooseningApproval
 import MonitorsModel.MonitorRuns
 import MonitorsModel.MonitorLaunch
+import MonitorsModel.MonitorScheduler
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -167,7 +168,42 @@ def runLaunchCases : List RunLaunchInput :=
 def monitorRunLaunch : Model :=
   Model.ofPartial "monitor_run_launch" .fixture runLaunchAnswer runLaunchCases
 
-def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch]
+/-! ## `monitor_scheduler_tick`: `Scheduler#start_if_due` for one monitor -/
+
+/-- One monitor at a tick: enabled or not, due or not, and what it has in flight. -/
+structure SchedulerTickInput where
+  enabled : Bool
+  due : Bool
+  in_flight : String
+  deriving ToJson, FromJson, BEq
+
+structure SchedulerTickOutput where
+  /-- How many runs the tick queued for the monitor. -/
+  runs_started : Nat
+  /-- How much the monitor's skipped count grew. -/
+  skipped_added : Nat
+  /-- How many of the monitor's runs are in flight afterwards. -/
+  in_flight_after : Nat
+  deriving ToJson, FromJson
+
+def schedulerTickAnswer (i : SchedulerTickInput) : Except String SchedulerTickOutput := do
+  let existing ← enumFromJson "in_flight" launchStateTable (toJson i.in_flight)
+  let world : List MonitorRuns.RunState := existing.toList
+  let (after, skipped) := MonitorScheduler.tickMonitor i.enabled i.due world 0
+  pure {
+    runs_started := after.length - world.length
+    skipped_added := skipped
+    in_flight_after := MonitorLaunch.inFlight after
+  }
+
+def schedulerTickCases : List SchedulerTickInput :=
+  [false, true].flatMap fun e => [false, true].flatMap fun d =>
+    launchStateTable.map fun s => ⟨e, d, s.2⟩
+
+def monitorSchedulerTick : Model :=
+  Model.ofPartial "monitor_scheduler_tick" .fixture schedulerTickAnswer schedulerTickCases
+
+def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick]
 
 end Conformance
 end MonitorsModel

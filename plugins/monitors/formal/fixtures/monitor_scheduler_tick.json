@@ -1,0 +1,14 @@
+{"model": "monitor_scheduler_tick", "mode": "fixture", "cases": [
+  {"input":{"due":false,"enabled":false,"in_flight":"none"},"output":{"in_flight_after":0,"runs_started":0,"skipped_added":0}},
+  {"input":{"due":false,"enabled":false,"in_flight":"queued"},"output":{"in_flight_after":1,"runs_started":0,"skipped_added":0}},
+  {"input":{"due":false,"enabled":false,"in_flight":"running"},"output":{"in_flight_after":1,"runs_started":0,"skipped_added":0}},
+  {"input":{"due":true,"enabled":false,"in_flight":"none"},"output":{"in_flight_after":0,"runs_started":0,"skipped_added":0}},
+  {"input":{"due":true,"enabled":false,"in_flight":"queued"},"output":{"in_flight_after":1,"runs_started":0,"skipped_added":0}},
+  {"input":{"due":true,"enabled":false,"in_flight":"running"},"output":{"in_flight_after":1,"runs_started":0,"skipped_added":0}},
+  {"input":{"due":false,"enabled":true,"in_flight":"none"},"output":{"in_flight_after":0,"runs_started":0,"skipped_added":0}},
+  {"input":{"due":false,"enabled":true,"in_flight":"queued"},"output":{"in_flight_after":1,"runs_started":0,"skipped_added":0}},
+  {"input":{"due":false,"enabled":true,"in_flight":"running"},"output":{"in_flight_after":1,"runs_started":0,"skipped_added":0}},
+  {"input":{"due":true,"enabled":true,"in_flight":"none"},"output":{"in_flight_after":1,"runs_started":1,"skipped_added":0}},
+  {"input":{"due":true,"enabled":true,"in_flight":"queued"},"output":{"in_flight_after":1,"runs_started":0,"skipped_added":1}},
+  {"input":{"due":true,"enabled":true,"in_flight":"running"},"output":{"in_flight_after":1,"runs_started":0,"skipped_added":1}}
+]}

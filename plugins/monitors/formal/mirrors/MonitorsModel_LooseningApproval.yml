@@ -41,7 +41,7 @@ models:
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: update_monitor
-    sha: 5bb070905a707dcc
+    sha: 945c089e5a1897ca
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: build_version
