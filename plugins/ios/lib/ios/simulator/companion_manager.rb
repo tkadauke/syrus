@@ -13,6 +13,7 @@ module Ios
       Entry = Data.define(:udid, :pid, :port)
 
       DEFAULT_START_TIMEOUT = 20
+      COMPANION_CEILING = 7 * 24 * 60 * 60
 
       def initialize(companion_path: "idb_companion", spawner: nil, killer: nil, liveness: nil,
                      health_check: nil, port_allocator: nil, sleeper: nil, start_timeout: DEFAULT_START_TIMEOUT)
@@ -25,6 +26,7 @@ module Ios
         @sleeper = sleeper || ->(seconds) { sleep(seconds) }
         @start_timeout = start_timeout
         @entries = {}
+        @handles = {}
         @mutex = Mutex.new
       end
 
@@ -97,28 +99,24 @@ module Ios
       def address(entry) = "localhost:#{entry.port}"
 
       def spawn_process(argv)
-        pid = Process.spawn(*argv, in: File::NULL, out: File::NULL, err: File::NULL, pgroup: true)
-        Process.detach(pid)
-        pid
+        handle = Syrus::Host::ProcessRunner.new(
+          env: Syrus::Host::ProcessRunner.forwarded_env(%w[PATH HOME USER TMPDIR DEVELOPER_DIR]), command: argv,
+          mounts: Syrus::Host::ProcessRunner.probe_mounts, network: "grader", timeout: COMPANION_CEILING,
+          kind: "runtime_session", run: Thread.current[:syrus_current_run]
+        ).start
+        @handles[handle.pid] = handle
+        handle.pid
       end
 
       def kill_process(pid)
-        Process.kill("TERM", pid)
-        20.times do
-          return unless process_alive?(pid)
-
-          sleep(0.1)
-        end
-        Process.kill("KILL", pid)
-      rescue Errno::ESRCH
+        @handles.delete(pid)&.cancel!
+      rescue StandardError
         nil
       end
 
       def process_alive?(pid)
-        Process.kill(0, pid)
-        true
-      rescue Errno::ESRCH, Errno::EPERM
-        false
+        handle = @handles[pid]
+        !handle.nil? && handle.alive?
       end
 
       def port_open?(host, port)
