@@ -31,6 +31,7 @@ export type MonitorRow = {
   last_run: MonitorLastRun | null
   pass_rate: number | null
   decided_runs: number
+  flake_count: number
   durations_ms: number[]
 }
 
@@ -151,10 +152,30 @@ export type MonitorSettings = {
   version_number: number | null
   pass_rate: number | null
   decided_runs: number
+  flake_count: number
   last_run: MonitorLastRun | null
 }
 
-export type IncidentsPanel = { available: boolean; open: Array<Record<string, unknown>>; past: Array<Record<string, unknown>> }
+export type IncidentEntry = {
+  id: number
+  state: "open" | "closed"
+  step_id: string
+  outcome_code: StepOutcome
+  failure_count: number
+  consecutive_passes: number
+  close_after_passes: number
+  first_run_id: number
+  last_run_id: number
+  opened_at: string | null
+  last_failure_at: string | null
+  closed_at: string | null
+  acknowledged: boolean
+  acknowledged_at: string | null
+  acknowledged_by_id: number | null
+  acknowledgement_reason: string | null
+}
+
+export type IncidentsPanel = { available: boolean; open: IncidentEntry[]; past: IncidentEntry[] }
 
 export type MonitorDetail = {
   monitor: MonitorSettings
@@ -369,6 +390,10 @@ export function disableStep(monitorId: number | string, stepId: string, body: Di
 
 export function enableStep(monitorId: number | string, stepId: string) {
   return postJson<SaveOutcome>(`${BASE}/${monitorId}/steps/${stepId}/enable`)
+}
+
+export function acknowledgeIncident(monitorId: number | string, incidentId: number, reason: string) {
+  return postJson<{ incident: IncidentEntry }>(`${BASE}/${monitorId}/incidents/${incidentId}/acknowledge`, { reason })
 }
 
 export function approveVersion(monitorId: number | string, number: number) {

@@ -95,6 +95,7 @@ function MonitorRowView({ monitor }: { monitor: MonitorRow }) {
       <ResponsiveCell label={t("column_state")}>
         <div>
           <MonitorStatePill state={monitor.state} />
+          {monitor.flake_count > 0 ? <div className="mt-1 text-xs text-text-muted">{t("monitor_flakes", { count: monitor.flake_count })}</div> : null}
           {!monitor.enabled && monitor.disabled_reason ? <div className="mt-1 text-xs text-text-muted">{monitor.disabled_reason}</div> : null}
         </div>
       </ResponsiveCell>
