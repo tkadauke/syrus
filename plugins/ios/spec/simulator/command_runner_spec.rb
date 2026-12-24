@@ -55,6 +55,14 @@ RSpec.describe Ios::Simulator::CommandRunner do
     end
   end
 
+  it "runs a stream from the requested workdir" do
+    Dir.mktmpdir do |dir|
+      chunks = []
+      runner.stream([ script(dir, "pwd") ], workdir: File.realpath(dir)) { |c| chunks << c }
+      expect(chunks.join.strip).to eq(File.realpath(dir))
+    end
+  end
+
   it "stops a stream when the consumer breaks out, and times out an idle one" do
     Dir.mktmpdir do |dir|
       endless = script(dir, "while true; do echo x; sleep 0.05; done")
