@@ -1,0 +1,108 @@
+import { useQuery } from "@tanstack/react-query"
+import { Link, useLocation } from "react-router-dom"
+import { AdminFiltersLayout } from "@app/components/AdminFiltersLayout"
+import { FilterBar } from "@app/components/FilterBar"
+import { DataTable, Notice } from "@app/components/ui"
+import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
+import { useT } from "@app/hooks/useT"
+import { routePrefix, withRoutePrefix } from "@app/lib/routing"
+import { fetchMonitors, type MonitorRow } from "../api/monitors"
+import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
+import { formatDuration, formatPercent } from "./format"
+import { MonitorStatePill, RunStatePill } from "./RunStatePill"
+import { Sparkline } from "./Sparkline"
+
+// The search of the monitors list is the filter bar's query alone: the page's
+// own `tab` parameter never reaches the API.
+export function listSearch(search: string) {
+  const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search)
+  params.delete("tab")
+  const query = params.toString()
+  return query ? `?${query}` : ""
+}
+
+export function MonitorsList() {
+  const { t } = useT("monitors")
+  const location = useLocation()
+  const search = listSearch(location.search)
+  const query = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "list", search], queryFn: () => fetchMonitors(search), staleTime: 30_000 })
+
+  if (query.isPending) return <Notice>{t("loading")}</Notice>
+  if (query.isError) return <Notice tone="danger">{t("error_loading")}</Notice>
+
+  return (
+    <AdminFiltersLayout
+      filterBar={<FilterBar filter={query.data.filter} filterSchema={query.data.filter_schema} pathname={location.pathname} search={location.search} />}
+    >
+      {query.data.monitors.length === 0 ? (
+        <Notice>{query.data.total === 0 ? t("empty") : t("empty_filtered")}</Notice>
+      ) : (
+        <MonitorsTable monitors={query.data.monitors} />
+      )}
+    </AdminFiltersLayout>
+  )
+}
+
+function MonitorsTable({ monitors }: { monitors: MonitorRow[] }) {
+  const { t } = useT("monitors")
+
+  return (
+    <DataTable.Root aria-label={t("list_aria")}>
+      <DataTable.Header>
+        <DataTable.Row>
+          <DataTable.HeadCell>{t("column_monitor")}</DataTable.HeadCell>
+          <DataTable.HeadCell>{t("column_state")}</DataTable.HeadCell>
+          <DataTable.HeadCell>{t("column_last_run")}</DataTable.HeadCell>
+          <DataTable.HeadCell align="right">{t("column_pass_rate")}</DataTable.HeadCell>
+          <DataTable.HeadCell>{t("column_duration")}</DataTable.HeadCell>
+        </DataTable.Row>
+      </DataTable.Header>
+      <DataTable.Body>
+        {monitors.map((monitor) => (
+          <MonitorRowView key={monitor.id} monitor={monitor} />
+        ))}
+      </DataTable.Body>
+    </DataTable.Root>
+  )
+}
+
+function MonitorRowView({ monitor }: { monitor: MonitorRow }) {
+  const { t } = useT("monitors")
+  const location = useLocation()
+  const prefix = routePrefix(location.pathname)
+  const lastRun = monitor.last_run
+
+  return (
+    <DataTable.Row>
+      <DataTable.Cell>
+        <div className="font-medium text-text-primary">{monitor.name}</div>
+        <div className="text-xs text-text-muted">{t("target_and_interval", { target: monitor.target.name, minutes: monitor.interval_minutes })}</div>
+      </DataTable.Cell>
+      <DataTable.Cell>
+        <MonitorStatePill state={monitor.state} />
+        {!monitor.enabled && monitor.disabled_reason ? <div className="mt-1 text-xs text-text-muted">{monitor.disabled_reason}</div> : null}
+      </DataTable.Cell>
+      <DataTable.Cell>
+        {lastRun ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <RunStatePill state={lastRun.state} />
+            <Link className="text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/runs/${lastRun.id}`, prefix)}>
+              <RelativeTimestamp value={lastRun.finished_at ?? lastRun.started_at} fallback={t("not_started")} />
+            </Link>
+          </div>
+        ) : (
+          <span className="text-text-muted">{t("never_run")}</span>
+        )}
+      </DataTable.Cell>
+      <DataTable.Cell align="right">
+        <span title={t("pass_rate_runs", { count: monitor.decided_runs })}>{formatPercent(monitor.pass_rate)}</span>
+      </DataTable.Cell>
+      <DataTable.Cell>
+        <div className="flex items-center gap-3">
+          <Sparkline label={t("sparkline_label", { monitor: monitor.name, count: monitor.durations_ms.length })} values={monitor.durations_ms} />
+          <span className="text-xs text-text-muted">{formatDuration(lastRun?.duration_ms)}</span>
+        </div>
+      </DataTable.Cell>
+    </DataTable.Row>
+  )
+}

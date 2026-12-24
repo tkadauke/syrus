@@ -6,8 +6,9 @@ experimental and disabled by default, depends on Credential Store, and an admin
 enables instance beta mode before opting into it from **Admin → Plugins**.
 
 This part of the plugin holds the records, the rule service, the runner that
-executes monitor runs, the scheduler, manual and dry runs, and retention. The
-UI arrives in a later part.
+executes monitor runs, the scheduler, manual and dry runs, retention, and the
+first part of the UI: the monitors list, the runs in flight and the run
+inspector (see [The Monitors page](#the-monitors-page)).
 
 ## Settings
 
@@ -309,6 +310,73 @@ hour. The refusal says what the latest dry run of that definition did
 (`none`, `queued`, `running`, `failed`, `cancelled`, `interrupted`, or
 `passed` when it is too old). A change to settings alone, and disabling or
 enabling a step, need no dry run.
+
+## The Monitors page
+
+Administrators open **Admin → Monitors**. The page needs the plugin to be
+enabled and is for administrators only, because monitors are configuration of
+the whole instance. It has two tabs and a run inspector.
+
+**Monitors** lists every monitor with:
+
+- its **state**: `passing` (the newest finished run passed and none of the
+  last 10 failed), `failing` (the newest finished run failed), `flaky` (the
+  newest passed but one of the last 10 failed), `disabled` (switched off, and
+  an expired disable reads as enabled) or no runs yet. Only runs that passed or
+  failed count; a cancelled or interrupted run never changes a state;
+- its **last run**, linking to the run inspector;
+- its **30-day pass rate**: passed runs over passed and failed runs that
+  finished in the last 30 days (dry runs are never counted);
+- a **sparkline** of the duration of its last 30 finished runs.
+
+The shared filter bar filters by `name`, `state` and `alert policy`. The filter
+lives in the page's `q` URL parameter, so a filtered list can be shared by
+link. The list has no saved views (smart folders): monitors are a small,
+instance-wide set that administrators manage, so there is no long list to
+carve views from.
+
+**In flight** shows the runs queued or running now, the step each is on
+("step 2 of 3" and its id), the elapsed time of the run and of that step
+against their deadlines, and when the run started. A run's deadline is the sum
+of the deadlines of the steps that will run (a step's `timeout_ms` or
+`deadline_ms`, or how long a `wait` step waits); a bar turns red once elapsed
+time passes it. The view updates live as runs start, record each step result
+and end, so it needs no refresh. Dry runs belong to no monitor and are not
+listed.
+
+The **run inspector** (`/admin/monitors/runs/<id>`) shows one run:
+
+- the summary: state, trigger, version, target, target revision, worker,
+  start time and duration. An interrupted run says why and that this is not a
+  failure of the monitor;
+- every **step** with its typed outcome and the fields the outcome carries: for
+  a failed assertion the assertion, the expected and the actual value and
+  where it was observed; for a timeout the deadline and the last state seen,
+  and so on. Each step also shows its timing, its assertions and its request
+  (the step's configuration and the request body, if one was kept), the
+  response body, **script log** lines (numbered), browser console and network
+  logs, and screenshots, once steps that produce them are available. Text
+  evidence is shown redacted, and cut after 64 KB with a link to download the
+  rest. Failed and pending steps open by default;
+- the **teardown** results, kept apart from the steps; a failed teardown is
+  flagged and never changes the outcome;
+- a **Run again** button, which queues a `manual` run of the same version. It
+  is unavailable while another run of the monitor is in flight (it links to
+  that run) and for a dry run.
+
+The page and the live updates use these admin endpoints, which are for
+administrators and return a typed error `code` and a translated `message`:
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/v1/app/admin/monitors` | The list rows, the filter and its schema. Accepts the filter bar's `q`. |
+| `GET /api/v1/app/admin/monitors/in_flight` | The runs queued or running, with progress. |
+| `GET /api/v1/app/admin/monitors/runs/:id` | One run with every step and teardown result. |
+| `POST /api/v1/app/admin/monitors/runs/:id/run_again` | Queues a manual run (`201`), or `409 run_in_flight` / `422 run_again_unavailable`. |
+| `GET /api/v1/app/admin/monitors/runs/:run_id/artifacts/:id` | One artifact: a screenshot inline, any text as a plain-text download. |
+
+Live updates arrive on the `MonitorsChannel` Action Cable channel, which only
+administrators can subscribe to.
 
 ## Retention
 

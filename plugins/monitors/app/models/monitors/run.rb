@@ -40,6 +40,8 @@ module Monitors
     validate :version_belongs_to_monitor
 
     before_validation :track_in_flight
+    # A new run is queued by column default, so it shows no state change.
+    after_commit :broadcast_progress, if: -> { previously_new_record? || saved_change_to_state? }
 
     scope :in_flight, -> { where(state: %w[queued running]) }
     scope :terminal, -> { where(state: TERMINAL_STATES) }
@@ -97,6 +99,8 @@ module Monitors
     def teardown_failed? = failing_teardown_results.any?
 
     private
+
+    def broadcast_progress = RunBroadcaster.broadcast(self)
 
     def stamp_started
       self.started_at = Time.current

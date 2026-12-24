@@ -76,6 +76,7 @@ en:
       run_in_flight: "Another run of this monitor is already in flight (run %{run_id})."
       dry_run_required: "A definition must pass a dry run against this target before it is saved (latest dry run: %{latest})."
       run_not_found: "The run does not exist."
+      run_again_unavailable: "A dry run belongs to no monitor, so it cannot be run again."
       run_state_invalid: "The run is %{state}, but this needs a %{expected} run."
       run_not_cancellable: "A run that is %{state} cannot be cancelled."
       operation_unknown: "\"%{operation}\" is not a runner operation."
@@ -126,3 +127,6 @@ en:
       immutable: "cannot be changed after it is saved"
       decision_not_allowed: "can only be decided once, from pending"
       too_long_bytes: "is too large"
+    api:
+      plugin_disabled: "The Monitors plugin is not enabled."
+      artifact_not_found: "The artifact does not exist."

@@ -76,6 +76,7 @@ de:
       run_in_flight: "Ein anderer Lauf dieses Monitors ist bereits unterwegs (Lauf %{run_id})."
       dry_run_required: "Eine Definition muss vor dem Speichern einen Probelauf gegen dieses Ziel bestehen (letzter Probelauf: %{latest})."
       run_not_found: "Der Lauf existiert nicht."
+      run_again_unavailable: "Ein Probelauf gehört zu keinem Monitor und kann deshalb nicht erneut ausgeführt werden."
       run_state_invalid: "Der Lauf ist %{state}, hierfür muss er %{expected} sein."
       run_not_cancellable: "Ein Lauf im Zustand %{state} kann nicht abgebrochen werden."
       operation_unknown: "„%{operation}“ ist keine Runner-Operation."
@@ -126,3 +127,6 @@ de:
       immutable: "kann nach dem Speichern nicht mehr geändert werden"
       decision_not_allowed: "kann nur einmal aus dem Zustand „ausstehend“ entschieden werden"
       too_long_bytes: "ist zu groß"
+    api:
+      plugin_disabled: "Das Monitors-Plugin ist nicht aktiviert."
+      artifact_not_found: "Das Artefakt existiert nicht."
