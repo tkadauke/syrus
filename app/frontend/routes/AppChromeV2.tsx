@@ -459,25 +459,19 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
     }
   })
   const toSidebarNavItem = (item: (typeof mergedSidebarNavItems)[number]) => ({
-        id: item.id,
-        label: item.label,
-        to: `${prefix}${item.to}`,
-        rawTo: item.to,
-        active: sidebarNavItemActive(item, normalizedPath),
-        icon: item.icon,
-        smartFolderApiPath: item.smartFolderApiPath,
-        smartFolderSubject: item.smartFolderSubject,
-        smartFolderAllLink: item.smartFolderAllLink,
-        ...(navBadges[item.id] === undefined ? {} : { badge: navBadges[item.id] })
+    id: item.id,
+    label: item.label,
+    to: `${prefix}${item.to}`,
+    rawTo: item.to,
+    active: sidebarNavItemActive(item, normalizedPath),
+    icon: item.icon,
+    smartFolderApiPath: item.smartFolderApiPath,
+    smartFolderSubject: item.smartFolderSubject,
+    smartFolderAllLink: item.smartFolderAllLink,
+    ...(navBadges[item.id] === undefined ? {} : { badge: navBadges[item.id] })
   })
-  const primaryNavItems = useMemo(
-    () => mergedSidebarNavItems.map(toSidebarNavItem),
-    [mergedSidebarNavItems, navBadges, normalizedPath, prefix]
-  )
-  const hiddenPrimaryNavItems = useMemo(
-    () => hiddenSidebarNavItems.map(toSidebarNavItem),
-    [hiddenSidebarNavItems, navBadges, normalizedPath, prefix]
-  )
+  const primaryNavItems = useMemo(() => mergedSidebarNavItems.map(toSidebarNavItem), [mergedSidebarNavItems, navBadges, normalizedPath, prefix])
+  const hiddenPrimaryNavItems = useMemo(() => hiddenSidebarNavItems.map(toSidebarNavItem), [hiddenSidebarNavItems, navBadges, normalizedPath, prefix])
   const mobileChatHeaderAutoHideActive = Boolean(user?.mobile_chat_auto_hide_header && isMobileLayeredChromePage && !drawerOpen && !inOnboarding)
   const mobileChatHeaderHideDistance = Math.max(MOBILE_CHAT_APP_HEADER_FALLBACK_HEIGHT, mobileChatAppHeaderHeight + mobileChatContentHeaderHeight)
   const mobileChatHeaderHidden = mobileChatHeaderOffset >= mobileChatHeaderHideDistance - 1
@@ -773,9 +767,9 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                   onNotice={setNotice}
                   onOpenBugReport={openBugReport}
                   hiddenNavIds={sidebarNavHidden}
- hiddenNavItems={hiddenPrimaryNavItems}
- onReorderNavItems={reorderSidebarNav.mutate}
- onSetNavHidden={(hidden) => reorderSidebarNav.mutate({ hidden })}
+                  hiddenNavItems={hiddenPrimaryNavItems}
+                  onReorderNavItems={reorderSidebarNav.mutate}
+                  onSetNavHidden={(hidden) => reorderSidebarNav.mutate({ hidden })}
                   onStartChat={startChat}
                   onStartGroupChat={startGroupChat}
                   prefix={prefix}
@@ -805,9 +799,9 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                       onNotice={setNotice}
                       onOpenBugReport={openBugReport}
                       hiddenNavIds={sidebarNavHidden}
- hiddenNavItems={hiddenPrimaryNavItems}
- onReorderNavItems={reorderSidebarNav.mutate}
- onSetNavHidden={(hidden) => reorderSidebarNav.mutate({ hidden })}
+                      hiddenNavItems={hiddenPrimaryNavItems}
+                      onReorderNavItems={reorderSidebarNav.mutate}
+                      onSetNavHidden={(hidden) => reorderSidebarNav.mutate({ hidden })}
                       onStartChat={startChat}
                       onStartGroupChat={startGroupChat}
                       prefix={prefix}
@@ -845,9 +839,9 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
                     onNotice={setNotice}
                     onOpenBugReport={openBugReport}
                     hiddenNavIds={sidebarNavHidden}
- hiddenNavItems={hiddenPrimaryNavItems}
- onReorderNavItems={reorderSidebarNav.mutate}
- onSetNavHidden={(hidden) => reorderSidebarNav.mutate({ hidden })}
+                    hiddenNavItems={hiddenPrimaryNavItems}
+                    onReorderNavItems={reorderSidebarNav.mutate}
+                    onSetNavHidden={(hidden) => reorderSidebarNav.mutate({ hidden })}
                     onStartChat={startChat}
                     onStartGroupChat={startGroupChat}
                     prefix={prefix}
