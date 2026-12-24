@@ -472,12 +472,10 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
   })
   const primaryNavItems = useMemo(
     () => mergedSidebarNavItems.map(toSidebarNavItem),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [mergedSidebarNavItems, navBadges, normalizedPath, prefix]
   )
   const hiddenPrimaryNavItems = useMemo(
     () => hiddenSidebarNavItems.map(toSidebarNavItem),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [hiddenSidebarNavItems, navBadges, normalizedPath, prefix]
   )
   const mobileChatHeaderAutoHideActive = Boolean(user?.mobile_chat_auto_hide_header && isMobileLayeredChromePage && !drawerOpen && !inOnboarding)
