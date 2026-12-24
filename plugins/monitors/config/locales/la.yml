@@ -76,6 +76,7 @@ la:
       run_in_flight: "Alius cursus huius monitoris iam in itinere est (cursus %{run_id})."
       dry_run_required: "Definitio, antequam servetur, probationem contra hunc scopum superare debet (ultima probatio: %{latest})."
       run_not_found: "Cursus non exstat."
+      run_again_unavailable: "Cursus probationis ad nullum monitorem pertinet, itaque iterari non potest."
       run_state_invalid: "Cursus est %{state}, sed hic %{expected} requiritur."
       run_not_cancellable: "Cursus in statu %{state} cancellari non potest."
       operation_unknown: "\"%{operation}\" non est operatio cursoris."
@@ -126,3 +127,6 @@ la:
       immutable: "post servationem mutari non potest"
       decision_not_allowed: "semel tantum ex statu «pendens» decerni potest"
       too_long_bytes: "nimis magnum est"
+    api:
+      plugin_disabled: "Additamentum Monitorum non activatum est."
+      artifact_not_found: "Artefactum non exstat."
