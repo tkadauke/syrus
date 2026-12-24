@@ -8,6 +8,17 @@ module Ios
       "xcodebuild"
     end
 
+    # The pieces of a grader declaration a simulator runtime session reuses to
+    # build the same project: container flags, scheme, and destination, with
+    # the same validation (exactly one of workspace/project, scheme required)
+    # the grader applies.
+    SimulatorBuild = Data.define(:container_flags, :scheme, :destination, :extra_arguments)
+
+    def simulator_build
+      SimulatorBuild.new(container_flags: container_flags, scheme: scheme, destination: destination,
+                         extra_arguments: extra_arguments)
+    end
+
     private
 
     def framework

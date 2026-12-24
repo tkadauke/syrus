@@ -1,0 +1,244 @@
+require "rails_helper"
+require "tmpdir"
+require_relative "fakes"
+
+# Covered only against fake drivers and runners: no simulator, simctl, idb or
+# xcodebuild is available to the suite.
+RSpec.describe Ios::Simulator::RelayHandler do
+  include IosSimulatorFakes
+
+  let(:udid) { "AAAA-1111" }
+  let(:other_udid) { "BBBB-2222" }
+  let(:driver) do
+    IosSimulatorFakes::FakeDriver.new(devices: [
+      IosSimulatorFakes.device(udid, name: "iPhone 16", runtime: "iOS 18.2"),
+      IosSimulatorFakes.device(other_udid, name: "iPhone 16", runtime: "iOS 17.5"),
+      IosSimulatorFakes.device("CCCC-3333", name: "Apple Watch", runtime: "watchOS 11.0")
+    ])
+  end
+  let(:runner) { IosSimulatorFakes::FakeRunner.new }
+  let(:handler) { described_class.new(driver: driver, runner: runner, thread_factory: IosSimulatorFakes::INLINE_THREADS) }
+  let(:context) { IosSimulatorFakes::FakeContext.new("77") }
+  let(:workspace) { Dir.mktmpdir("ios-runtime-ws") }
+
+  after { FileUtils.rm_rf(workspace) }
+
+  def write_project(scheme_destination: nil)
+    FileUtils.mkdir_p(File.join(workspace, "App.xcodeproj"))
+    return unless scheme_destination
+
+    File.write(File.join(workspace, ".syrus.yml"), YAML.dump(
+      "grade" => [ { "type" => "xcodebuild", "project" => "App.xcodeproj", "scheme" => "App", "destination" => scheme_destination } ]
+    ))
+  end
+
+  def remote_error
+    yield
+    nil
+  rescue Syrus::Host::RuntimeRelay::RemoteError => e
+    e
+  end
+
+  describe "start_session" do
+    it "boots the newest matching iOS device and records that this session booted it" do
+      result = handler.call("start_session", { "device_name" => "iPhone 16" }, context)
+
+      expect(result).to include("simulator_udid" => udid, "booted_by_session" => true, "device_name" => "iPhone 16", "os" => "iOS 18.2")
+      expect(driver.calls).to include([ :boot, udid ], [ :wait_booted, udid ])
+      expect(driver.companions.running).to eq([ udid ])
+    end
+
+    it "honours the OS version and defaults to the xcodebuild grader's destination" do
+      write_project(scheme_destination: "platform=iOS Simulator,name=iPhone 16,OS=17.5")
+
+      result = handler.call("start_session", { "workspace_path" => workspace }, context)
+
+      expect(result["simulator_udid"]).to eq(other_udid)
+      expect(handler.call("start_session", { "os_version" => "18.2", "device_name" => "iPhone 16" }, context)["simulator_udid"]).to eq(udid)
+    end
+
+    it "reuses an already booted device without claiming ownership of it" do
+      driver.boot(other_udid)
+      driver.calls.clear
+
+      result = handler.call("start_session", { "device_name" => "iPhone 16" }, context)
+
+      expect(result).to include("simulator_udid" => other_udid, "booted_by_session" => false)
+      expect(driver.calls).not_to include([ :boot, other_udid ])
+    end
+
+    it "reports a structured device_not_found error" do
+      error = remote_error { handler.call("start_session", { "device_name" => "iPhone 99" }, context) }
+
+      expect(error.code).to eq("device_not_found")
+    end
+
+    it "starts a log stream whose lines are buffered for flush_logs" do
+      runner.on_stream(/log stream/) { [ "line one\nline ", "two\n" ] }
+      handler.call("start_session", { "device_name" => "iPhone 16" }, context)
+
+      expect(runner.streams.first.first).to eq([ "xcrun", "simctl", "spawn", udid, "log", "stream", "--style", "compact" ])
+      expect(handler.call("flush_logs", {}, context)).to eq("flushed_lines" => 2)
+      expect(context.emitted.map { |c| [ c[:stream], c[:data] ] }).to eq([ [ "log", "line one\nline two\n" ] ])
+      expect(handler.call("flush_logs", {}, context)).to eq("flushed_lines" => 0)
+    end
+  end
+
+  describe "session_live" do
+    it "is live when the device is booted and the companion answers" do
+      driver.boot(udid)
+
+      expect(handler.call("session_live", { "simulator_udid" => udid }, context)).to eq("booted" => true, "companion" => true, "live" => true)
+    end
+
+    it "is not live when the device is shut down or the companion cannot start" do
+      expect(handler.call("session_live", { "simulator_udid" => udid }, context)["live"]).to be false
+
+      driver.boot(udid)
+      driver.companions.fail_with = Ios::Simulator::CompanionNotRunning.new("down")
+      expect(handler.call("session_live", { "simulator_udid" => udid }, context)).to include("booted" => true, "live" => false)
+    end
+  end
+
+  describe "build" do
+    let(:derived) { File.join(workspace, ".syrus/DerivedData/ios-runtime-77") }
+
+    before do
+      write_project(scheme_destination: "platform=iOS Simulator,name=iPhone 16,OS=18.2")
+      runner.on_stream("xcodebuild") do |_argv|
+        app = File.join(derived, "Build/Products/Debug-iphonesimulator/App.app")
+        FileUtils.mkdir_p(app)
+        FileUtils.mkdir_p(File.join(derived, "Build/Products/Debug-iphonesimulator/AppUITests-Runner.app"))
+        [ "Compiling A.swift\n", "** BUILD SUCCEEDED **\n" ]
+      end
+      runner.on_call("plutil", stdout: "com.example.App\n")
+    end
+
+    it "builds for the session's device into an isolated DerivedData path, installs, and streams output" do
+      result = handler.call("build", { "workspace_path" => workspace, "simulator_udid" => udid }, context)
+
+      argv = runner.streams.first.first
+      expect(argv.first(2)).to eq(%w[xcodebuild build])
+      expect(argv).to include("-project", File.join(workspace, "App.xcodeproj"), "-scheme", "App",
+        "-destination", "platform=iOS Simulator,id=#{udid}", "-derivedDataPath", derived, "CODE_SIGNING_ALLOWED=NO")
+      expect(result).to include("bundle_id" => "com.example.App", "installed" => true,
+        "app_path" => File.join(derived, "Build/Products/Debug-iphonesimulator/App.app"))
+      expect(driver.calls).to include([ :install, udid, result["app_path"] ])
+      expect(context.emitted.map { |c| c[:stream] }.uniq).to eq([ "build" ])
+      expect(context.emitted.map { |c| c[:data] }.join).to include("BUILD SUCCEEDED")
+    end
+
+    it "lets call options override the grader declaration" do
+      handler.call("build", { "workspace_path" => workspace, "simulator_udid" => udid, "scheme" => "Other" }, context)
+
+      expect(runner.streams.first.first).to include("Other")
+    end
+
+    it "surfaces a build failure as a structured error carrying the output tail, without installing" do
+      runner.on_stream("xcodebuild") { |_argv| raise Ios::Simulator::CommandFailed.new("exited with 65", exit_status: 65) }
+      error = remote_error { handler.call("build", { "workspace_path" => workspace, "simulator_udid" => udid }, context) }
+
+      expect(error.code).to eq("build_failed")
+      expect(error.message).to include("exit 65")
+      expect(driver.calls.map(&:first)).not_to include(:install)
+    end
+
+    it "fails clearly when no scheme can be determined" do
+      FileUtils.rm_f(File.join(workspace, ".syrus.yml"))
+      error = remote_error { handler.call("build", { "workspace_path" => workspace, "simulator_udid" => udid }, context) }
+
+      expect(error.code).to eq("invalid_configuration")
+      expect(error.message).to include("scheme")
+    end
+
+    it "fails when the build produced no app" do
+      runner.on_stream("xcodebuild") { |_argv| [ "ok\n" ] }
+      FileUtils.rm_rf(derived)
+
+      expect(remote_error { handler.call("build", { "workspace_path" => workspace, "simulator_udid" => udid }, context) }.code).to eq("build_failed")
+    end
+  end
+
+  describe "launch" do
+    it "terminates a running copy, then launches with args and env" do
+      result = handler.call("launch", { "simulator_udid" => udid, "bundle_id" => "com.example.App", "args" => [ "-x", 1 ], "env" => { "MODE" => "ui" } }, context)
+
+      expect(result).to include("bundle_id" => "com.example.App", "pid" => 4242, "launched" => true)
+      expect(driver.calls).to eq([ [ :terminate, udid, "com.example.App" ], [ :launch, udid, "com.example.App", [ "-x", "1" ], { "MODE" => "ui" } ] ])
+    end
+
+    it "launches even when nothing was running" do
+      driver.terminate_error = Ios::Simulator::CommandFailed.new("not running")
+
+      expect(handler.call("launch", { "simulator_udid" => udid, "bundle_id" => "a.b" }, context)["launched"]).to be true
+    end
+
+    it "discovers the bundle id from the built app" do
+      runner.on_call("plutil", stdout: "com.example.Found\n")
+
+      result = handler.call("launch", { "simulator_udid" => udid, "app_path" => "/x/App.app" }, context)
+
+      expect(result["bundle_id"]).to eq("com.example.Found")
+    end
+
+    it "rejects invalid environment names and missing bundle ids" do
+      bad_env = remote_error { handler.call("launch", { "simulator_udid" => udid, "bundle_id" => "a.b", "env" => { "BAD NAME" => "x" } }, context) }
+      no_bundle = remote_error { handler.call("launch", { "simulator_udid" => udid }, context) }
+
+      expect(bad_env.code).to eq("invalid_configuration")
+      expect(no_bundle.code).to eq("invalid_configuration")
+    end
+  end
+
+  describe "snapshot" do
+    it "returns the PNG base64 encoded" do
+      result = handler.call("snapshot", { "simulator_udid" => udid }, context)
+
+      expect(Base64.strict_decode64(result["png_base64"])).to eq(driver.screenshot_bytes)
+      expect(result).to include("content_type" => "image/png", "byte_size" => driver.screenshot_bytes.bytesize)
+    end
+
+    it "refuses a screenshot too large for the relay" do
+      driver.screenshot_bytes = "x".b * (described_class::MAX_SCREENSHOT_BYTES + 1)
+
+      expect(remote_error { handler.call("snapshot", { "simulator_udid" => udid }, context) }.code).to eq("output_too_large")
+    end
+  end
+
+  describe "stop_session" do
+    it "shuts the device down only when the session booted it" do
+      result = handler.call("stop_session", { "simulator_udid" => udid, "booted_by_session" => true }, context)
+
+      expect(result).to eq("stopped" => true, "shutdown" => true)
+      expect(driver.calls).to include([ :shutdown, udid ])
+    end
+
+    it "leaves a device the session did not boot running and only releases the companion" do
+      result = handler.call("stop_session", { "simulator_udid" => udid, "booted_by_session" => false }, context)
+
+      expect(result).to eq("stopped" => true, "shutdown" => false)
+      expect(driver.calls).to be_empty
+      expect(driver.companions.stopped).to eq([ udid ])
+    end
+
+    it "stops the log stream and is idempotent" do
+      runner.on_stream(/log stream/) { [] }
+      handler.call("start_session", { "device_name" => "iPhone 16" }, context)
+
+      2.times { expect(handler.call("stop_session", { "simulator_udid" => udid, "booted_by_session" => true }, context)["stopped"]).to be true }
+    end
+  end
+
+  describe "inspect and input" do
+    it "answer with a structured unsupported error" do
+      %w[inspect input].each do |method|
+        error = remote_error { handler.call(method, {}, context) }
+        expect(error.code).to eq("unsupported")
+      end
+    end
+  end
+
+  it "rejects unknown methods" do
+    expect(remote_error { handler.call("rm_rf", {}, context) }.code).to eq("unknown_method")
+  end
+end

@@ -33,7 +33,7 @@ module Ios
       def wait_booted(udid, timeout: 120) = unsupported(__method__)
       def shutdown(udid) = unsupported(__method__)
       def install(udid, app_path) = unsupported(__method__)
-      def launch(udid, bundle_id, args: []) = unsupported(__method__)
+      def launch(udid, bundle_id, args: [], env: {}) = unsupported(__method__)
       def terminate(udid, bundle_id) = unsupported(__method__)
       # => PNG bytes (binary String)
       def screenshot(udid) = unsupported(__method__)

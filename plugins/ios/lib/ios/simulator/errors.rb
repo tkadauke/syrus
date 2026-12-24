@@ -44,5 +44,17 @@ module Ios
     class InvalidOutput < Error
       CODE = "invalid_output".freeze
     end
+
+    class InvalidConfiguration < Error
+      CODE = "invalid_configuration".freeze
+    end
+
+    class DeviceNotFound < Error
+      CODE = "device_not_found".freeze
+    end
+
+    class BuildFailed < Error
+      CODE = "build_failed".freeze
+    end
   end
 end

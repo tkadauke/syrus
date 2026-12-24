@@ -154,3 +154,53 @@ Set up a Mac worker:
 A worker with both tools advertises `toolchain: idb` and
 `toolchain: idb_companion`, and records their versions in its capability
 diagnostics. Work that needs them can require those toolchains.
+
+## iOS Simulator runtime sessions
+
+The plugin registers the `ios_simulator` runtime session provider ("iOS
+Simulator"), so the Runtime panel and the `runtime_*` tools can drive a
+simulator on a Mac worker. `runtime_start` selects it automatically for a
+repository with an `.xcodeproj` or `.xcworkspace` (at the root or one level
+down) or a `Package.swift` that targets iOS; pass `provider: ios_simulator` to
+choose it explicitly.
+
+Placement: the session runs on a connected runtime relay daemon whose worker
+advertises `os: macos`, `runtime: ios_simulator` and `toolchain: idb`
+(see the Runtime relay documentation for starting the daemon on the Mac). With
+no such worker connected, `runtime_start` fails with a message naming the
+requirement. The relay worker must be able to read the session's workspace path.
+
+What each tool does:
+
+- `runtime_start`: picks and boots a device (options `device_name`, `os_version`,
+  `udid`; by default the destination of the repository's `type: xcodebuild`
+  grader, else the newest iOS device), starts its `idb_companion`, and records
+  the UDID on the session. A device that was already booted is reused and is
+  left running when the session stops.
+- `runtime_build_or_reload`: runs `xcodebuild build` for that device into a
+  per-session DerivedData directory (`.syrus/DerivedData/ios-runtime-<id>`) and
+  installs the app. Workspace/project, scheme and extra arguments come from the
+  `type: xcodebuild` grader in `.syrus.yml`; the options `scheme`, `workspace`,
+  `project`, `destination` and `args` override them. A failed build returns
+  `error: build_failed` with the end of the build output.
+- `runtime_launch`: finds the bundle id from the built `.app`, then launches it
+  with `args` and `env`, terminating a running copy first.
+- `runtime_snapshot`: takes a simulator screenshot, files it as a chat media
+  document and updates the panel's latest frame. Live video is not wired up
+  yet, so the stream capability is `screenshot`.
+- `runtime_logs`: cursor-based reads over build output and the device's `log
+  stream`, through the relay's byte channel. Log-stream lines are pushed to the
+  channel when the logs are read, so a very recent line may appear on the next
+  read.
+- `runtime_stop`: releases the companion and shuts the device down only if this
+  session booted it.
+- `runtime_inspect` and `runtime_input` are not implemented yet and answer with
+  `error: unsupported`.
+
+The idle simulator reaper never shuts down a simulator owned by an active
+runtime session, however idle the host looks, and holds off entirely while a
+session is still choosing its device.
+
+Coverage note: this provider has been exercised only against fakes (a fake relay,
+driver and command runner). It has not run against a real simulator, idb or
+`xcodebuild`.

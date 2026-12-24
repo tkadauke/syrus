@@ -73,8 +73,11 @@ module Ios
       end
 
       # => pid (Integer) or nil when simctl's output has no pid.
-      def launch(udid, bundle_id, args: [])
-        Parsers.launch_pid(simctl("launch", udid, bundle_id, *Array(args).map(&:to_s)).stdout)
+      # `env` reaches the launched app: simctl forwards SIMCTL_CHILD_-prefixed
+      # variables of its own environment to the app.
+      def launch(udid, bundle_id, args: [], env: {})
+        child_env = env.to_h.to_h { |key, value| [ "SIMCTL_CHILD_#{key}", value.to_s ] }
+        Parsers.launch_pid(simctl("launch", udid, bundle_id, *Array(args).map(&:to_s), env: child_env).stdout)
       end
 
       def terminate(udid, bundle_id)
@@ -153,8 +156,8 @@ module Ios
 
       private
 
-      def simctl(*args, timeout: @command_timeout)
-        result = @runner.call([ @xcrun, "simctl", *args ], timeout: timeout)
+      def simctl(*args, timeout: @command_timeout, env: {})
+        result = @runner.call([ @xcrun, "simctl", *args ], timeout: timeout, **(env.empty? ? {} : { env: env }))
         raise failure(result, "simctl #{args.first}") unless result.success?
 
         result
