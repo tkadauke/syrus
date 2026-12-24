@@ -44,10 +44,10 @@ RSpec.describe FailureProblems::GithubApi do
     expect(unprocessable).not_to be_retryable
   end
 
-  it "keeps the no-commits-between PR refusal on its retryable checkpoint path" do
+  it "does not read a 422's message to decide it was a no-commits refusal" do
     error = octokit_error(422, body: { message: "Validation Failed", errors: [ { message: "No commits between main and feature" } ] }.to_json)
 
-    expect(described_class.for(error).code).to eq("pr_open_no_commits_between")
+    expect(described_class.for(error).code).to eq("github_api_rejected")
   end
 
   it "never declares a GitHub failure as the agent provider's" do

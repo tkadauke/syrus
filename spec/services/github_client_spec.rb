@@ -1016,6 +1016,8 @@ RSpec.describe GithubClient do
 
       it "raises for an unknown ref, which is not the same as a missing file" do
         stub_contents("a.txt", "nope", status: 404, body: { message: "No commit found for the ref nope" })
+        stub_request(:get, "https://api.github.com/repos/acme/widgets/commits/nope")
+          .to_return(status: 404, headers: json, body: { message: "No commit found for SHA: nope" }.to_json)
 
         expect { client.file_bytes_at("acme/widgets", "a.txt", "nope") }.to raise_error(Octokit::NotFound)
       end
@@ -1920,16 +1922,30 @@ RSpec.describe GithubClient do
         headers: { "Content-Type" => "application/json" },
         body: { message: "Reference cannot be deleted" }.to_json
       )
+      stub_request(:get, delete_url).to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { ref: "refs/heads/x", object: { sha: "abc" } }.to_json)
       expect(Rails.logger).to receive(:warn).with(/could not delete/)
       expect(client.delete_branch("acme/widgets", "syrus/issue-42-1")).to be(false)
     end
 
-    it "treats a missing-reference 422 as already deleted" do
+    it "does not treat a 422 whose message says the reference is missing as deleted while the ref still exists" do
       stub_request(:delete, delete_url).to_return(
         status: 422,
         headers: { "Content-Type" => "application/json" },
         body: { message: "Reference does not exist" }.to_json
       )
+      stub_request(:get, delete_url).to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { ref: "refs/heads/x", object: { sha: "abc" } }.to_json)
+      allow(Rails.logger).to receive(:warn)
+
+      expect(client.delete_branch("acme/widgets", "syrus/issue-42-1")).to be(false)
+    end
+
+    it "treats a 422 as already deleted when reading the ref confirms it is absent" do
+      stub_request(:delete, delete_url).to_return(
+        status: 422,
+        headers: { "Content-Type" => "application/json" },
+        body: { message: "Validation Failed" }.to_json
+      )
+      stub_request(:get, delete_url).to_return(status: 404, headers: { "Content-Type" => "application/json" }, body: { message: "Not Found" }.to_json)
       allow(Rails.logger).to receive(:info)
       expect(client.delete_branch("acme/widgets", "syrus/issue-42-1")).to be(true)
       expect(Rails.logger).to have_received(:info).with(/already deleted/)
@@ -1980,6 +1996,68 @@ RSpec.describe GithubClient do
       )
       expect(Rails.logger).to receive(:warn).with(/rate-limited deleting/)
       expect(client.delete_branch("acme/widgets", "syrus/issue-42-1")).to be(false)
+    end
+  end
+
+  describe "#head_ahead_of_base?" do
+    let(:client) { GithubClient.for_user(user) }
+
+    it "reports whether GitHub sees the head ahead of the base" do
+      stub_request(:get, "https://api.github.com/repos/acme/widgets/compare/main...acme:topic")
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { ahead_by: 0, behind_by: 1 }.to_json)
+
+      expect(client.head_ahead_of_base?("acme/widgets", "main", "acme:topic")).to be(false)
+    end
+  end
+
+  describe "#collaborator_permission_level" do
+    let(:client) { GithubClient.for_user(user) }
+    let(:url) { "https://api.github.com/repos/acme/widgets/collaborators/octocat/permission" }
+
+    it "returns the permission GitHub reports" do
+      stub_request(:get, url).to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { permission: "write", user: { login: "octocat" } }.to_json)
+
+      expect(client.collaborator_permission_level("acme/widgets", "octocat")).to eq("write")
+    end
+
+    it "returns none for a login GitHub does not know as a collaborator" do
+      stub_request(:get, url).to_return(status: 404, headers: { "Content-Type" => "application/json" }, body: { message: "Not Found" }.to_json)
+
+      expect(client.collaborator_permission_level("acme/widgets", "octocat")).to eq("none")
+    end
+  end
+
+  describe "connection failures" do
+    let(:client) { GithubClient.for_user(user) }
+
+    it "marks a Faraday connection error raised by a GitHub call, keeping its class" do
+      stub_request(:get, "https://api.github.com/repos/acme/widgets/issues/42").to_raise(Faraday::ConnectionFailed.new("Connection refused"))
+
+      expect { client.fetch_issue("acme/widgets", 42) }.to raise_error(Faraday::ConnectionFailed) { |e|
+        expect(e).to be_a(GithubClient::GithubConnectionFailure)
+      }
+    end
+  end
+
+  describe "secondary rate limit detection" do
+    let(:client) { GithubClient.for_user(user) }
+
+    it "treats a 403 with Retry-After as rate limited even when its message says nothing about limits" do
+      stub_request(:get, "https://api.github.com/repos/acme/widgets/issues/42").to_return(
+        status: 403, headers: { "Content-Type" => "application/json", "Retry-After" => "60" }, body: { message: "Slow down" }.to_json
+      )
+      expect(client).to receive(:mark_api_rate_limited!)
+
+      expect { client.fetch_issue("acme/widgets", 42) }.to raise_error(Octokit::Forbidden)
+    end
+
+    it "does not treat a plain permission 403 as rate limited" do
+      stub_request(:get, "https://api.github.com/repos/acme/widgets/issues/42").to_return(
+        status: 403, headers: { "Content-Type" => "application/json" }, body: { message: "Resource not accessible by personal access token" }.to_json
+      )
+      expect(client).not_to receive(:mark_api_rate_limited!)
+
+      expect { client.fetch_issue("acme/widgets", 42) }.to raise_error(Octokit::Forbidden)
     end
   end
 
