@@ -29,7 +29,11 @@ module Admin
       coerced = {}
       writable_entries.each do |entry|
         key = entry[:key].to_s
-        next unless @params.key?(key)
+        unless @params.key?(key)
+          # Omitted keys keep their stored value; a required one must already be set.
+          errors[key] = "is required" if entry[:required] && effective_value(entry).nil?
+          next
+        end
 
         value, error = coerce(entry, @params[key])
         error ||= required_error(entry, value)
