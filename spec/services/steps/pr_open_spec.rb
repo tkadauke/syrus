@@ -812,7 +812,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
       title: "T",
       body: "B",
       job: job,
-      base: "main"
+      base: "main",
+      require_commits: true
     ).and_return(99)
 
     handler.call
@@ -973,7 +974,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
       title: "T",
       body: "B",
       job: job,
-      base: "release/4.2"
+      base: "release/4.2",
+      require_commits: true
     ).and_return(99)
 
     handler.call
@@ -1015,7 +1017,8 @@ RSpec.describe Steps::PrOpen, :ci_only do
         title: "[Review] Add greeting — approve to send to upstream-org/#{upstream.name}",
         body: a_string_including("Staging review", "upstream-org/#{upstream.name}", "Body text"),
         job: fork_job,
-        base: repository.default_branch
+        base: repository.default_branch,
+        require_commits: true
       ).and_return(201)
 
       handler.call
@@ -2159,14 +2162,6 @@ RSpec.describe Steps::PrOpen, :ci_only do
     let(:app_client) { instance_double(GithubClient) }
     let(:author_opener) { instance_double(PullRequestOpener) }
     let(:app_opener) { instance_double(PullRequestOpener) }
-    let(:not_collaborator) do
-      Octokit::UnprocessableEntity.new(
-        method: :post, url: "https://api.github.com/repos/#{repository.slug}/pulls", status: 422,
-        body: { message: "Validation Failed", errors: [ { resource: "Issue", code: "custom", message: "must be a collaborator" } ] }.to_json,
-        response_headers: { "content-type" => "application/json" }
-      )
-    end
-
     before do
       allow(handler).to receive(:workspace).and_return(workspace)
       allow(handler).to receive(:pr_base_branch).and_return("main")
@@ -2174,31 +2169,45 @@ RSpec.describe Steps::PrOpen, :ci_only do
       allow(GithubClient).to receive(:for).with(repository: repository, user: job.user).and_return(app_client)
       allow(PullRequestOpener).to receive(:new).with(repository, client: author_client).and_return(author_opener)
       allow(PullRequestOpener).to receive(:new).with(repository, client: app_client).and_return(app_opener)
-      allow(author_opener).to receive(:open).and_raise(not_collaborator)
+      allow(author_opener).to receive(:open).and_return(66)
       allow(app_opener).to receive(:open).and_return(77)
+      allow(author_client).to receive(:authenticated_login).and_return("octocat")
+      allow(author_client).to receive(:collaborator_permission_level).with(repository.slug, "octocat").and_return("read")
       allow(job).to receive(:bot_authored_pull_request?).and_return(false)
-    end
-
-    it "opens the PR as the GitHub App when the creator is not a collaborator" do
+      allow(job).to receive(:credential_mode).and_return("pat")
       allow(repository).to receive(:app_credential_active?).and_return(true)
-
-      expect(handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")).to eq(77)
     end
 
-    it "keeps the refusal when there is no App credential to fall back to" do
-      allow(repository).to receive(:app_credential_active?).and_return(false)
+    it "opens the PR as the GitHub App when the creator has no push permission" do
+      expect(handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")).to eq(77)
+      expect(author_opener).not_to have_received(:open)
+    end
 
-      expect {
-        handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")
-      }.to raise_error(Octokit::UnprocessableEntity, /must be a collaborator/)
+    it "opens the PR as the creator when they can push" do
+      allow(author_client).to receive(:collaborator_permission_level).and_return("write")
+
+      expect(handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")).to eq(66)
       expect(app_opener).not_to have_received(:open)
     end
 
-    it "does not retry other validation failures as the App" do
-      allow(repository).to receive(:app_credential_active?).and_return(true)
+    it "opens as the creator when there is no App credential to fall back to" do
+      allow(repository).to receive(:app_credential_active?).and_return(false)
+
+      expect(handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")).to eq(66)
+      expect(author_client).not_to have_received(:collaborator_permission_level)
+    end
+
+    it "opens as the creator when the permission read fails" do
+      allow(author_client).to receive(:collaborator_permission_level).and_raise(Octokit::ServerError.new(status: 500))
+
+      expect(handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")).to eq(66)
+    end
+
+    it "does not retry as the App because a 422 message says 'must be a collaborator'" do
+      allow(author_client).to receive(:collaborator_permission_level).and_return("write")
       allow(author_opener).to receive(:open).and_raise(Octokit::UnprocessableEntity.new(
         method: :post, url: "https://api.github.com/repos/#{repository.slug}/pulls", status: 422,
-        body: { message: "No commits between main and syrus/direct-1" }.to_json,
+        body: { message: "Validation Failed", errors: [ { code: "custom", message: "must be a collaborator" } ] }.to_json,
         response_headers: { "content-type" => "application/json" }
       ))
 
@@ -2206,6 +2215,12 @@ RSpec.describe Steps::PrOpen, :ci_only do
         handler.send(:open_pull_request_as_author, repository, title: "T", body: "B")
       }.to raise_error(Octokit::UnprocessableEntity)
       expect(app_opener).not_to have_received(:open)
+    end
+
+    it "declares pr_open_no_commits_between from the opener's compare-based signal" do
+      expect {
+        handler.send(:raise_pr_open_no_commits!, PullRequestOpener::NoCommitsBetween.new("no commits ahead"))
+      }.to raise_error(Steps::Base::StepFailed) { |e| expect(e.problem.code).to eq("pr_open_no_commits_between") }
     end
   end
 end
