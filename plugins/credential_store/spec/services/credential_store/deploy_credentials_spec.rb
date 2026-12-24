@@ -156,7 +156,7 @@ RSpec.describe "deploy credentials through the credential store" do
 
   it "does not leak a secret split across a size-triggered log flush" do
     secret = "SPLIT-SECRET-VALUE-123"
-    redactor = ->(text) { handler.send(:redact, text, [ secret ]) }
+    redactor = ->(text) { text.gsub(secret, Steps::Deploy::REDACTION) }
     hold = secret.length - 1
     buffer = handler.send(:new_log_buffer)
     filler = "x" * (Steps::Deploy::LOG_FLUSH_MAX_BUF - 5)
