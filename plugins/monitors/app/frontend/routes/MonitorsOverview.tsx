@@ -34,7 +34,12 @@ export function MonitorsOverview() {
 
   const items = [
     { key: "monitors" as const, label: t("tab_monitors"), to: tabLink(location.pathname, location.search, "monitors") },
-    { key: "in_flight" as const, label: t("tab_in_flight"), badge: count > 0 ? <span data-testid="in-flight-count">{count}</span> : undefined, to: tabLink(location.pathname, location.search, "in_flight") }
+    {
+      key: "in_flight" as const,
+      label: t("tab_in_flight"),
+      badge: count > 0 ? <span data-testid="in-flight-count">{count}</span> : undefined,
+      to: tabLink(location.pathname, location.search, "in_flight")
+    }
   ]
 
   return (

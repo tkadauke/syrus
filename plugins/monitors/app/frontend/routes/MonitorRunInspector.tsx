@@ -71,7 +71,9 @@ function Inspection({ inspection }: { inspection: RunInspection }) {
           {run.target_revision ? <Fact label={t("fact_revision")}>{run.target_revision}</Fact> : null}
           {run.repeat_of_run_id ? <Fact label={t("fact_repeat_of")}>#{run.repeat_of_run_id}</Fact> : null}
         </dl>
-        {run.interruption_reason ? <Notice tone="warning">{t(`interruption_${run.interruption_reason}`, { defaultValue: run.interruption_reason })}</Notice> : null}
+        {run.interruption_reason ? (
+          <Notice tone="warning">{t(`interruption_${run.interruption_reason}`, { defaultValue: run.interruption_reason })}</Notice>
+        ) : null}
         {run.cancellation_reason ? <Notice>{t(`cancellation_${run.cancellation_reason}`, { defaultValue: run.cancellation_reason })}</Notice> : null}
         {running ? (
           <div className="space-y-1">
@@ -79,7 +81,12 @@ function Inspection({ inspection }: { inspection: RunInspection }) {
               {t("step_progress", { current: Math.min(progress.completed_steps + 1, progress.total_steps), total: progress.total_steps })}
               {progress.current_step ? ` · ${progress.current_step.step_id}` : ""}
             </p>
-            <ElapsedBar active={run.state === "running"} deadlineMs={progress.deadline_ms} elapsedMs={progress.elapsed_ms} label={t("run_deadline_aria", { monitor: run.monitor?.name ?? t("dry_run") })} />
+            <ElapsedBar
+              active={run.state === "running"}
+              deadlineMs={progress.deadline_ms}
+              elapsedMs={progress.elapsed_ms}
+              label={t("run_deadline_aria", { monitor: run.monitor?.name ?? t("dry_run") })}
+            />
           </div>
         ) : null}
       </section>

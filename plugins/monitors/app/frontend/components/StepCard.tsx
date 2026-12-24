@@ -79,7 +79,11 @@ export function StepCard({ runId, step }: { runId: number; step: StepEntry }) {
               <div className="flex flex-wrap gap-3">
                 {byKind("screenshot").map((artifact) => (
                   <a href={monitorArtifactPath(runId, artifact.id)} key={artifact.id} rel="noreferrer" target="_blank">
-                    <img alt={t("screenshot_alt", { step: step.id })} className="max-h-48 rounded border border-border" src={monitorArtifactPath(runId, artifact.id)} />
+                    <img
+                      alt={t("screenshot_alt", { step: step.id })}
+                      className="max-h-48 rounded border border-border"
+                      src={monitorArtifactPath(runId, artifact.id)}
+                    />
                   </a>
                 ))}
               </div>
@@ -128,7 +132,9 @@ function TextArtifact({ artifact, lines = false, runId }: { artifact: ArtifactJs
           ))}
         </ol>
       ) : (
-        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-subtle p-2 font-mono text-xs text-text-primary">{content}</pre>
+        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-subtle p-2 font-mono text-xs text-text-primary">
+          {content}
+        </pre>
       )}
       {artifact.truncated ? (
         <p className="mt-1 text-xs text-text-muted">

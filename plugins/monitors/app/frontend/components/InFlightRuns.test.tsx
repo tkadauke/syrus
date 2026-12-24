@@ -153,7 +153,18 @@ describe("In flight", () => {
       const table = await screen.findByRole("table", { name: "Runs in flight" })
       expect(within(table).getAllByRole("row")).toHaveLength(2)
 
-      push({ type: "run", run: runSummary({ id: 22, monitor: { id: 2, name: "login" }, state: "queued", started_at: null, elapsed_ms: null, current_step: null, completed_steps: 0 }) })
+      push({
+        type: "run",
+        run: runSummary({
+          id: 22,
+          monitor: { id: 2, name: "login" },
+          state: "queued",
+          started_at: null,
+          elapsed_ms: null,
+          current_step: null,
+          completed_steps: 0
+        })
+      })
       expect(await within(table).findByRole("link", { name: "login" })).toBeInTheDocument()
 
       push({ type: "run", run: runSummary({ state: "passed", current_step: null, completed_steps: 3, finished_at: "2026-12-23T10:00:30Z" }) })
