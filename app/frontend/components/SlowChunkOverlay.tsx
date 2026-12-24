@@ -1,5 +1,5 @@
 import { useId } from "react"
-import { createPortal } from "react-dom"
+import { Modal } from "./Modal"
 import { useT } from "../hooks/useT"
 import { useSlowChunkDemand } from "../lib/useSlowChunkDemand"
 
@@ -10,6 +10,8 @@ import { useSlowChunkDemand } from "../lib/useSlowChunkDemand"
  * Follows the Modal primitive's portal/backdrop conventions but renders an
  * `alertdialog` with no close affordances.
  */
+function noop() {}
+
 export function SlowChunkOverlay() {
   const { t } = useT()
   const { slow, progress } = useSlowChunkDemand()
@@ -17,15 +19,16 @@ export function SlowChunkOverlay() {
   const descriptionId = useId()
   if (!slow) return null
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" data-testid="slow-chunk-overlay">
-      <div
-        aria-describedby={descriptionId}
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className="w-full max-w-sm rounded-[var(--radius-panel)] bg-surface p-5 shadow-[var(--shadow-panel)]"
-        role="alertdialog"
-      >
+  return (
+    <Modal
+      backdropClassName="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4"
+      closeOnBackdropClick={false}
+      closeOnEscape={false}
+      labelledBy={titleId}
+      onClose={noop}
+      open
+    >
+      <div aria-describedby={descriptionId} data-testid="slow-chunk-overlay" role="alert">
         <div className="flex items-center gap-3">
           <span aria-hidden="true" className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" data-testid="slow-chunk-spinner" />
           <h2 className="text-base font-semibold" id={titleId}>
@@ -50,7 +53,6 @@ export function SlowChunkOverlay() {
           />
         </div>
       </div>
-    </div>,
-    document.body
+    </Modal>
   )
 }
