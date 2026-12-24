@@ -1382,11 +1382,14 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
       File.write(File.join(seed, "README.md"), "hello\n")
       File.write(File.join(seed, "CLAUDE.md"), "agent guide\n")
       File.symlink("CLAUDE.md", File.join(seed, "AGENTS.md"))
+      # A recognized dependency lockfile keys the prepared layer by dependencies
+      # rather than by source tree, so it is shared across revisions.
+      File.write(File.join(seed, "Gemfile.lock"), "GEM\n")
       File.write(File.join(seed, ".syrus.yml"), <<~YAML)
         prepare:
           - mkdir -p "$BUNDLE_PATH" && printf 'ready\\n' > "$BUNDLE_PATH/prepared.txt"
       YAML
-      sh("git -C #{seed} add README.md CLAUDE.md AGENTS.md .syrus.yml")
+      sh("git -C #{seed} add README.md CLAUDE.md AGENTS.md Gemfile.lock .syrus.yml")
       sh("git -C #{seed} commit -q -m 'initial' --author='Seed <s@e>'")
       sh("git -C #{seed} checkout -q -b feature")
       File.write(File.join(seed, "feature.txt"), "feature\n")
