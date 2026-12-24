@@ -34,13 +34,13 @@ module Ios
     config_schema [
       { key: "zealot_base_url", label: "Zealot base URL", type: :string, required: false,
         description: "Base URL of the Zealot instance that receives `type: zealot_ios` deploys, e.g. https://apps.example.com." },
-      { key: "zealot_token_credential", label: "Zealot API token credential", type: :string, required: false,
+      { key: "zealot_token_credential", label: "Zealot API token credential", type: :credential, required: false,
         description: "Name or id of the credential-store credential holding the Zealot API token." },
-      { key: "asc_api_key_credential", label: "App Store Connect API key (.p8) credential", type: :string, required: false,
+      { key: "asc_api_key_credential", label: "App Store Connect API key (.p8) credential", type: :credential, required: false,
         description: "Name or id of the credential-store file credential holding the App Store Connect API key (.p8)." },
-      { key: "asc_key_id_credential", label: "App Store Connect key ID credential", type: :string, required: false,
+      { key: "asc_key_id_credential", label: "App Store Connect key ID credential", type: :credential, required: false,
         description: "Name or id of the credential-store credential holding the API key ID." },
-      { key: "asc_issuer_id_credential", label: "App Store Connect issuer ID credential", type: :string, required: false,
+      { key: "asc_issuer_id_credential", label: "App Store Connect issuer ID credential", type: :credential, required: false,
         description: "Name or id of the credential-store credential holding the issuer ID." },
       { key: "apple_team_id", label: "Apple team ID", type: :string, required: false,
         description: "Development team ID used for signing (DEVELOPMENT_TEAM)." }
