@@ -105,7 +105,10 @@ class RepositoryExecutionProbeRunner
       env: probe_env, command: [ "bash", "-c", 'command -v -- "$1" >/dev/null', "preflight", word ],
       mounts: ProcessRunner.mounts(path), network: "prepare", timeout: 30, kind: "diagnostic"
     ).run
-    word unless resolved.success?
+    # Only `command -v`'s own not-found answer (exit 1, no exceptional flags)
+    # names the word; a timeout, kill or backend failure proves nothing.
+    word if resolved.exit_status == 1 && !resolved.timed_out? && !resolved.stopped? &&
+            !resolved.silent_timed_out? && !resolved.operator_killed? && !resolved.aliveness_failed?
   end
 
   def probe_env

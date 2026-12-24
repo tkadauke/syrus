@@ -64,6 +64,23 @@ RSpec.describe RepositoryExecutionProbeRunner do
         expect(entry_for("definitely-missing-tool --x")).to include("could_not_start" => true, "missing_executable" => "definitely-missing-tool")
       end
 
+      it "does not name an executable when the preflight itself was inconclusive" do
+        inconclusive = [
+          { timed_out: true, exit_status: nil }, { stopped: true, exit_status: 143 },
+          { operator_killed: true, exit_status: 137 }, { aliveness_failed: true, exit_status: 1 },
+          { exit_status: nil }, { exit_status: 2 }
+        ].map do |attrs|
+          ProcessRunner::Result.new(**{ timed_out: false, stopped: false, silent_timed_out: false, operator_killed: false,
+                                        aliveness_failed: false, duration_s: 0.1, spawned_process_id: nil }.merge(attrs))
+        end
+        inconclusive.each do |result|
+          allow(ProcessRunner).to receive(:new).and_wrap_original do |orig, **kw|
+            kw[:command]&.include?("preflight") ? instance_double(ProcessRunner, run: result) : orig.call(**kw)
+          end
+          expect(runner.send(:unresolvable_executable, "definitely-missing-tool --x")).to be_nil, result.inspect
+        end
+      end
+
       it "does not name an executable for compound, multiline, wrapper, assignment or script-propagated 127s" do
         FileUtils.mkdir_p(runner.send(:path).join("bin"))
         File.write(runner.send(:path).join("bin/setup"), "#!/bin/sh\nghost-tool\n")
