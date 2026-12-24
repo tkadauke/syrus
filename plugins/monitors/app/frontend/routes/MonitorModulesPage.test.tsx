@@ -10,9 +10,11 @@ vi.mock("@app/lib/actionCable", () => ({ getAppConsumer: () => ({ subscriptions:
 const MODULE = { id: 4, name: "helpers", description: "Create a Job", version_number: 2, source: "export const a = 1\n", updated_at: "2026-12-23T10:00:00Z" }
 
 function mockApi() {
-  return vi.spyOn(window, "fetch").mockImplementation((_input, init) =>
-    Promise.resolve(init?.method && init.method !== "GET" ? jsonResponse({ module: MODULE }) : jsonResponse({ modules: [MODULE] }))
-  )
+  return vi
+    .spyOn(window, "fetch")
+    .mockImplementation((_input, init) =>
+      Promise.resolve(init?.method && init.method !== "GET" ? jsonResponse({ module: MODULE }) : jsonResponse({ modules: [MODULE] }))
+    )
 }
 
 afterEach(() => vi.restoreAllMocks())
