@@ -1,0 +1,17 @@
+{
+  "area": "retries",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "AutoRetryAttempt ladder cursor (schedule_auto_retry!, advance_ladder_cursor!)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "id": "ladder-per-problem-scope",
+  "title": "A changed failure classification cannot restart the repair ladder",
+  "done_by": "RepairLadder.per_problem_scope_bounded, before_ladder_unbounded, scopes_total_bound",
+  "notes": "The rung cursor is persisted per ladder scope keyed by Problem code, so reclassifying a failure continues the existing cursor instead of starting a fresh budget. before_ladder_unbounded shows the unscoped alternative is unbounded; scopes_total_bound bounds the sum over the finite scope set. Real-code premise: AutoRetryAttempt.charged_for / advance_ladder_cursor! key the cursor by Problem code, not by classification."
+}
