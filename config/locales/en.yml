@@ -76,6 +76,7 @@ en:
 
   server:
     runtime_relay:
+      lease_required: "the %{owner} must hold an active input lease before sending input events"
       liveness:
         never_connected: "no runtime relay daemon has ever connected for worker %{worker}"
         revoked: "the runtime relay credential for worker %{worker} was revoked"
