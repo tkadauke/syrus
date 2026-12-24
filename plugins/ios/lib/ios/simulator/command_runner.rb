@@ -24,10 +24,10 @@ module Ios
       # `max_output` bytes and flags the result. The host ProcessRunner owns the
       # launch, so the deadline is enforced through process exit and the child
       # is attributed to a SpawnedProcess record.
-      def call(argv, timeout: DEFAULT_TIMEOUT, max_output: DEFAULT_MAX_OUTPUT, overflow: :raise, stdin_data: nil)
+      def call(argv, timeout: DEFAULT_TIMEOUT, max_output: DEFAULT_MAX_OUTPUT, overflow: :raise, stdin_data: nil, env: {})
         argv = normalize(argv)
         capture = begin
-          runner_for(argv, timeout: timeout, stdin_data: stdin_data).capture(limit: max_output)
+          runner_for(argv, timeout: timeout, stdin_data: stdin_data, env: env).capture(limit: max_output)
         rescue Errno::ENOENT, Errno::EACCES => e
           raise missing(argv, e)
         end

@@ -1,0 +1,260 @@
+require "rails_helper"
+require "tmpdir"
+require_relative "../../simulator/fakes"
+
+# Provider -> relay -> handler -> driver, end to end, with a fake relay (the real
+# RelayHandler runs in process) and a fake driver/runner. No relay daemon,
+# simulator, simctl, idb or xcodebuild is involved.
+RSpec.describe Ios::RuntimeSessionProvider do
+  include IosSimulatorFakes
+
+  let(:user) { Factories.user }
+  let(:repository) { Factories.repository(user: user) }
+  let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
+  let(:workspace) { Dir.mktmpdir("ios-provider-ws") }
+  let(:udid) { "AAAA-1111" }
+  let(:driver) do
+    IosSimulatorFakes::FakeDriver.new(devices: [ IosSimulatorFakes.device(udid, name: "iPhone 16", runtime: "iOS 18.2") ])
+  end
+  let(:runner) { IosSimulatorFakes::FakeRunner.new }
+  let(:handler) { Ios::Simulator::RelayHandler.new(driver: driver, runner: runner, thread_factory: IosSimulatorFakes::INLINE_THREADS) }
+  let(:relay) { IosSimulatorFakes::FakeRelay.new(handler) }
+  let(:runtime_session) do
+    RuntimeSession.create!(
+      repository: repository, chat_session: chat_session, workspace_ref: workspace, provider_key: "ios_simulator",
+      display_name: "iOS Simulator", state: "starting", capabilities: described_class.capabilities(repository, {}),
+      metadata: { "relay_worker_key" => "mac-1" }
+    )
+  end
+  let(:provider) { described_class.new }
+
+  before { allow(Syrus::Host::RuntimeRelay).to receive(:for_worker).with("mac-1").and_return(relay) }
+  after { FileUtils.rm_rf(workspace) }
+
+  def start!
+    provider.start_session(workspace, relay_worker_key: "mac-1", runtime_session: runtime_session, device_name: "iPhone 16")
+  end
+
+  describe "identity" do
+    it "is the iOS Simulator provider and is registered by the ios plugin" do
+      expect(described_class.provider_key).to eq("ios_simulator")
+      expect(described_class.display_name).to eq("iOS Simulator")
+      expect(RuntimeSessionProviders.for("ios_simulator")).to eq(described_class)
+    end
+
+    it "requires a macOS worker with the simulator runtime and idb" do
+      expect(described_class.worker_requirements(repository, {})).to eq("os" => "macos", "runtime" => "ios_simulator", "toolchain" => "idb")
+    end
+
+    it "advertises the canonical capability shape, with screenshot streaming until video lands" do
+      expect(described_class.capabilities(repository, {})).to eq(
+        stream: "screenshot", input: %w[tap swipe type button],
+        inspect: %w[accessibility_tree stable_refs screenshot], build: %w[xcodebuild install], artifacts: %w[screenshots logs]
+      )
+    end
+  end
+
+  describe ".detect" do
+    def detect(files) = Dir.mktmpdir { |dir| files.each { |f, c| FileUtils.mkdir_p(File.dirname(File.join(dir, f))); File.write(File.join(dir, f), c) }; described_class.detect(repository, workspace_path: dir) }
+
+    it "is true for Xcode projects and workspaces, at the root or one level down" do
+      expect(detect("App.xcodeproj/project.pbxproj" => "")).to be true
+      expect(detect("App.xcworkspace/contents.xcworkspacedata" => "")).to be true
+      expect(detect("ios/App.xcodeproj/project.pbxproj" => "")).to be true
+    end
+
+    it "is true for a Swift package that targets iOS and false for one that does not" do
+      expect(detect("Package.swift" => "let package = Package(name: \"A\", platforms: [.iOS(.v17)])")).to be true
+      expect(detect("Package.swift" => "let package = Package(name: \"A\", platforms: [.macOS(.v14)])")).to be false
+    end
+
+    it "is false for other repositories and without a workspace" do
+      expect(detect("package.json" => "{}")).to be false
+      expect(described_class.detect(repository, {})).to be false
+    end
+
+    it "lets runtime_start auto-select it for a pure iOS repository" do
+      FileUtils.mkdir_p(File.join(workspace, "App.xcodeproj"))
+
+      expect(RuntimeSessionProviders.all.select { |p| p.detect(repository, workspace_path: workspace) }.map(&:provider_key)).to eq([ "ios_simulator" ])
+    end
+  end
+
+  describe "#start_session" do
+    it "boots the device through the relay and records the simulator on the session" do
+      result = start!
+
+      expect(relay.calls.first).to include(handler: "ios_simulator", method: "start_session", session: runtime_session.id)
+      expect(relay.calls.first[:params]).to include(device_name: "iPhone 16", workspace_path: workspace)
+      expect(result).to include(simulator_udid: udid, relay_worker_key: "mac-1")
+      expect(runtime_session.reload.metadata).to include(
+        "relay_worker_key" => "mac-1", "simulator_udid" => udid, "booted_by_session" => true, "simulator_name" => "iPhone 16"
+      )
+    end
+
+    it "fails clearly without a relay worker" do
+      session = RuntimeSession.create!(repository: repository, workspace_ref: workspace, provider_key: "ios_simulator", display_name: "x", state: "starting")
+
+      expect { provider.start_session(workspace, runtime_session: session) }
+        .to raise_error(Syrus::Host::RuntimeSessionRegistry::ConfigurationError, /relay worker/)
+    end
+
+    it "propagates a structured device error" do
+      expect { provider.start_session(workspace, relay_worker_key: "mac-1", runtime_session: runtime_session, device_name: "iPhone 99") }
+        .to raise_error(Syrus::Host::RuntimeRelay::RemoteError) { |e| expect(e.code).to eq("device_not_found") }
+    end
+  end
+
+  describe "#session_live?" do
+    it "is false before the session has a device" do
+      expect(provider.session_live?(runtime_session.id)).to be false
+    end
+
+    it "is true while the device is booted and the companion is up" do
+      start!
+
+      expect(provider.session_live?(runtime_session.id)).to be true
+    end
+
+    it "is false when the device was shut down behind the session's back" do
+      start!
+      driver.shutdown(udid)
+
+      expect(provider.session_live?(runtime_session.id)).to be false
+    end
+
+    it "is false when the relay daemon is gone" do
+      start!
+      relay.connected = false
+
+      expect(provider.session_live?(runtime_session.id)).to be false
+    end
+  end
+
+  describe "#build_or_reload and #launch" do
+    let(:derived) { File.join(workspace, ".syrus/DerivedData/ios-runtime-#{runtime_session.id}") }
+
+    before do
+      File.write(File.join(workspace, ".syrus.yml"), YAML.dump("grade" => [ { "type" => "xcodebuild", "project" => "App.xcodeproj", "scheme" => "App" } ]))
+      FileUtils.mkdir_p(File.join(workspace, "App.xcodeproj"))
+      runner.on_stream("xcodebuild") do
+        FileUtils.mkdir_p(File.join(derived, "Build/Products/Debug-iphonesimulator/App.app"))
+        [ "BUILD SUCCEEDED\n" ]
+      end
+      runner.on_call("plutil", stdout: "com.example.App\n")
+      start!
+    end
+
+    it "builds, installs, and stores the built app on the session" do
+      result = provider.build_or_reload(runtime_session.id, {})
+
+      expect(result).to include(built: true, bundle_id: "com.example.App", installed: true)
+      expect(runtime_session.reload.metadata).to include("bundle_id" => "com.example.App", "scheme" => "App")
+      expect(relay.calls.last[:deadline]).to eq(described_class::BUILD_DEADLINE)
+    end
+
+    it "returns a build failure as a structured error" do
+      runner.on_stream("xcodebuild") { raise Ios::Simulator::CommandFailed.new("exit", exit_status: 65) }
+
+      expect(provider.build_or_reload(runtime_session.id, {})).to include(error: "build_failed", retryable: false)
+    end
+
+    it "launches the built bundle with args and env, relaunching when running" do
+      provider.build_or_reload(runtime_session.id, {})
+
+      result = provider.launch(runtime_session.id, args: [ "-ui" ], env: { "MODE" => "test" })
+
+      expect(result).to include(launched: true, bundle_id: "com.example.App", pid: 4242)
+      expect(driver.calls.last(2)).to eq([ [ :terminate, udid, "com.example.App" ], [ :launch, udid, "com.example.App", [ "-ui" ], { "MODE" => "test" } ] ])
+    end
+
+    it "returns launch problems as structured errors" do
+      result = provider.launch(runtime_session.id, {})
+
+      expect(result).to include(error: "invalid_configuration")
+    end
+  end
+
+  describe "#snapshot" do
+    before { start! }
+
+    it "files the screenshot as a chat document and stamps latest_frame_url" do
+      allow(Syrus::Host::ChatMediaLibrary).to receive(:materialize_captured_image!)
+        .with(chat_session, hash_including(bytes: driver.screenshot_bytes, content_type: "image/png"))
+        .and_return(instance_double(Document, id: 321))
+
+      result = provider.snapshot(runtime_session.id, {})
+
+      frame_url = "/api/v1/app/chats/#{chat_session.id}/runtime_sessions/#{runtime_session.id}/frame"
+      expect(result).to include(captured: true, document_id: 321, latest_frame_url: frame_url)
+      expect(runtime_session.reload).to have_attributes(latest_frame_url: frame_url)
+      expect(runtime_session.latest_frame_at).to be_present
+      expect(runtime_session.metadata["latest_frame_document_id"]).to eq(321)
+    end
+  end
+
+  describe "#logs" do
+    before { start! }
+
+    it "reads build output and flushed log-stream lines through one byte-channel cursor" do
+      relay.chunks << { seq: 1, stream: "build", encoding: "text", data: "Compiling\n" }
+
+      first = provider.logs(runtime_session.id, 0, {})
+      expect(first).to include(entries: [ "Compiling" ], cursor: 1, truncated: false)
+
+      relay.chunks << { seq: 2, stream: "log", encoding: "text", data: "app: hello\napp: world\n" }
+      second = provider.logs(runtime_session.id, first[:cursor], {})
+
+      expect(second[:entries]).to eq([ "app: hello", "app: world" ])
+      expect(second[:cursor]).to eq(2)
+      expect(provider.logs(runtime_session.id, 2, {})).to include(entries: [], cursor: 2)
+    end
+
+    it "still returns channelled output when the worker cannot flush" do
+      relay.chunks << { seq: 1, stream: "build", encoding: "text", data: "x\n" }
+      relay.connected = false
+
+      expect(provider.logs(runtime_session.id, 0, {})[:entries]).to eq([ "x" ])
+    end
+  end
+
+  describe "#inspect and #input" do
+    it "return a structured unsupported error and never reach the worker" do
+      expect(provider.inspect(runtime_session.id, {})).to include(error: "unsupported", code: "unsupported")
+      expect(provider.input(runtime_session.id, { "type" => "tap" })).to include(error: "unsupported", delivered: false)
+      expect(relay.calls).to be_empty
+    end
+
+    it "raises NotImplementedError for a bare #inspect" do
+      expect { provider.inspect }.to raise_error(NotImplementedError)
+    end
+  end
+
+  describe "#stop_session" do
+    it "shuts down a device the session booted and tears down the companion" do
+      start!
+
+      expect(provider.stop_session(runtime_session.id)).to be true
+      expect(driver.calls).to include([ :shutdown, udid ])
+      expect(driver.companions.stopped).to include(udid)
+    end
+
+    it "leaves a pre-booted device running" do
+      driver.boot(udid)
+      driver.calls.clear
+      start!
+
+      provider.stop_session(runtime_session.id)
+
+      expect(driver.calls).not_to include([ :shutdown, udid ])
+      expect(driver.companions.stopped).to eq([ udid ])
+    end
+
+    it "releases the session even when the worker is unreachable" do
+      start!
+      relay.connected = false
+
+      expect(provider.stop_session(runtime_session.id)).to be false
+    end
+  end
+end
