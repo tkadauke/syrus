@@ -120,6 +120,17 @@ Syrus prefers the smallest safe retry:
   reported it cannot proceed: the blocked attempt is retired first, so the Job
   does not have to be cancelled.
 
+A retry whose failure came from something outside the Job -- the package
+network, the GitHub API or the database -- waits for a health check of that
+dependency before it runs. Waiting is not an attempt: it does not use a retry
+and does not move the Job along its retry ladder, and it is bounded to one
+hour, after which the retry runs anyway.
+
+When a repository's base branch no longer exists on the remote, or its
+`.syrus.yml` does not parse, the repository page shows the issue and pauses the
+main-branch grading schedule. Syrus re-checks automatically and resumes grading
+once the branch exists or the file parses again.
+
 Cannot-proceed is reserved for permanent environmental or workflow-capability
 gaps. Timeout, network/proxy, worker-capacity, dependency-preparation, and
 inconclusive-grader reports are treated as retryable failures instead. A Job

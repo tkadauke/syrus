@@ -728,11 +728,6 @@ class LandingQueueProcessor
       repository_id: repair_job.repository_id,
       except_job_id: repair_job.id,
       start_blocked_reason: StepDispatcher::MAIN_HEALTH_BLOCK_REASON,
-      failure_reason: "landing start blocked: #{StepDispatcher::MAIN_HEALTH_BLOCK_REASON}",
-      details: {
-        "preempted_by_job_id" => repair_job.id,
-        "preempted_by_job_slug" => repair_job.slug
-      },
       audit_reason: "so #{repair_job.slug} can repair broken main"
     )
   end
@@ -769,7 +764,7 @@ class LandingQueueProcessor
     end
   end
 
-  def release_blocked_landing_slots!(repository_id:, except_job_id:, start_blocked_reason:, failure_reason:, details:, audit_reason:)
+  def release_blocked_landing_slots!(repository_id:, except_job_id:, start_blocked_reason:, audit_reason:)
     released = []
     active_blocked_landing_workflows(repository_id, except_job_id: except_job_id, start_blocked_reason: start_blocked_reason).each do |workflow|
       Job.transaction do
@@ -784,20 +779,16 @@ class LandingQueueProcessor
         next unless workflow_blocked_for_start_reason?(workflow, start_blocked_reason)
         next if workflow.first_step&.runs&.exists?
         next unless blocked_job.landing?
-        next unless blocked_job.may_defer_landing?
 
-        StateTransition.with_source("system") do
-          StepDispatcher.fail_unstartable_landing_workflow!(
-            workflow,
-            failure_reason,
-            details: details
-          )
-          blocked_job.defer_landing!
-          blocked_job.save!
-        end
+        # Parked, never failed: the Workflow stays queued with its start block
+        # and only gives the repository slot back, as the urgent release does.
+        unit = workflow.work_unit
+        next unless unit&.work_unit_locks&.active&.where("lock_key LIKE ?", "#{WorkUnit::LANDING_LOCK_KEY_PREFIX}%")&.exists?
+
+        unit.release_landing_locks!
         audit(
           blocked_job,
-          "landing_queue: deferred #{workflow.trigger_kind} #{workflow.slug} #{audit_reason}"
+          "landing_queue: released #{workflow.trigger_kind} #{workflow.slug}'s repository landing slot #{audit_reason}"
         )
         released << workflow
       end

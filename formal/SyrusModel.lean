@@ -132,6 +132,7 @@ import SyrusModel.Oracle.GithubCredentialIdentity
 import SyrusModel.Oracle.ImagePullability
 import SyrusModel.Oracle.JobStateReapproval
 import SyrusModel.Oracle.Kernel
+import SyrusModel.Oracle.ProbeWait
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.RepairLadder
 import SyrusModel.Oracle.Sampled
@@ -150,6 +151,7 @@ import SyrusModel.PluginRemoval
 import SyrusModel.PrCommentExactlyOnce
 import SyrusModel.PrestartSlot
 import SyrusModel.PrivilegedWindows
+import SyrusModel.ProbeWait
 import SyrusModel.Proofs
 import SyrusModel.ProviderRoutingHolds
 import SyrusModel.PushOwnership

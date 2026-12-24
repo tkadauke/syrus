@@ -884,6 +884,8 @@
     "insight_starting": "Starting...",
     "run_insight": "Run insight analysis",
     "view_insights": "View insights",
+    "config_issue_base_branch_missing": "Main-branch grading is paused: the base branch '{{branch}}' no longer exists on the remote. Restore it or choose another base branch; grading resumes when the check passes.",
+    "config_issue_invalid_configuration": "Main-branch grading is paused: the repository configuration is invalid ({{note}}). Fix .syrus.yml on the default branch; grading resumes when the check passes.",
     "retries_paused": "{{provider}} retries are paused: {{reason}}.",
     "provider_degraded": "provider appears degraded",
     "poll_failed": "Repository poll failed.",

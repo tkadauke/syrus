@@ -12,6 +12,6 @@
   "status": "partial",
   "id": "ladder-bounded-waits",
   "title": "Ladder waits (former budget-exempt skips) are bounded in count; total-time bound is model-only",
-  "done_by": "RepairLadder.wait_time_bound, composed_failure_bound, composed_failure_bound_le",
-  "notes": "Proved in the model: a rung may wait at most maxWaits times, and total waiting is bounded when every delay is clamped through waitSeconds. Real code: skip! converts exempt reasons to WAIT and the cursor counts them (count bound holds in production). OPEN: WAIT_CAP is not applied by the reconciler yet (see formal/mirrors/RepairLadder.yml), so the total-time bound is an assumption until the reconciler-execution child clamps delays."
+  "done_by": "RepairLadder.wait_time_bound, composed_failure_bound, composed_failure_bound_le; ProbeWait.wait_never_advances_ladder, wait_ends_on_probe_change, wait_ends_within_cap",
+  "notes": "Proved in the model: a rung may wait at most maxWaits times, total waiting is bounded when every delay is clamped through waitSeconds, a probe wait never moves the rung cursor, ends when its probe passes, and ends within the cap against a probe that never passes. Real code: skip! converts exempt reasons to WAIT and the cursor counts them (count bound holds in production); ProbeWait.decide applies WAIT_CAP to each typed-probe wait in AutoRetryJob#reschedule_if_probe_failing. OPEN: the other timed reschedules in AutoRetryJob (provider circuit, active work lock, manual pause) do not go through ProbeWait yet, so their total-time bound is still an assumption until the reconciler-execution child routes them through typed probes."
 }

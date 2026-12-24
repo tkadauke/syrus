@@ -58,6 +58,14 @@ def cannotPlace (i : Fin n) : World n :=
 def finish (i : Fin n) : World n :=
   if s.st i = .running then { s with st := upd s.st i .idle, slot := none } else s
 
+/-- A landing whose start is refused (a dependency failed, its stack or the Job
+    is not ready, no worker can place it, main is broken) is parked as a WAIT:
+    it is held, not failed, and holds nothing. Only an idle landing is refused;
+    one already running keeps the slot and goes through `cannotPlace`.
+    `capable` is the start probe (`Probes::Result#passed?`) here. -/
+def refuseStart (i : Fin n) : World n :=
+  if s.st i = .idle then { s with st := upd s.st i .held } else s
+
 /-- The old behavior: park in flight and surrender the slot. -/
 def parkSurrendering (i : Fin n) : World n :=
   if s.st i = .running then { s with slot := none } else s
@@ -122,6 +130,35 @@ theorem cannotPlace_frees_slot {s : World n} (i : Fin n) (hr : s.st i = .running
 theorem held_not_relaunched {s : World n} (i : Fin n) (hh : s.st i = .held) (hc : s.capable i = false) :
     (s.launch i).st i = .held := by
   simp [launch, hh, hc]
+
+theorem refuseStart_exact {s : World n} (i : Fin n) (h : s.SlotExact) : (s.refuseStart i).SlotExact := by
+  unfold refuseStart
+  split
+  · rename_i hi
+    intro j
+    simp only [upd]
+    by_cases hj : j = i
+    · subst hj
+      simp only [ite_true]
+      constructor
+      · intro hr; cases hr
+      · intro hs
+        have := (h j).2 hs
+        rw [hi] at this
+        cases this
+    · simp only [hj, ite_false]; exact h j
+  · exact h
+
+/-- A refused start never takes or gives the slot. -/
+theorem refuseStart_keeps_slot {s : World n} (i : Fin n) : (s.refuseStart i).slot = s.slot := by
+  unfold refuseStart
+  split <;> rfl
+
+/-- A refused landing is held, so it is not re-launched while its start probe
+    fails (the same hold as a landing that could not place a step). -/
+theorem refused_not_relaunched {s : World n} (i : Fin n) (hi : s.st i = .idle) (hc : s.capable i = false) :
+    ((s.refuseStart i).launch i).st i = .held := by
+  simp [refuseStart, launch, upd, hi, hc]
 
 /-- The old behavior breaks the slot contract: a landing still in flight no longer
     holds the slot, so a second one can launch alongside it. -/

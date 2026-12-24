@@ -51,7 +51,7 @@ module Workflows
     end
 
     # Structured landing failure code recorded when a landing is failed before
-    # any Run exists (StepDispatcher.fail_unstartable_landing_workflow!).
+    # any Run exists (StepDispatcher.fail_in_flight_landing_workflow!).
     LANDING_FAILURE_CODE_ARTIFACT = "landing_failure_code".freeze
 
     def self.after_success(workflow)
