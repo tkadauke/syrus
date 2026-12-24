@@ -11,6 +11,20 @@ RSpec.describe MainGraderWorkflowJob do
     allow(StepDispatcher).to receive(:start_workflow)
   end
 
+  it "holds the schedule while a repository configuration issue is open" do
+    RepositoryConfigIssue.open!(repository, kind: "base_branch_missing", evidence: { branch: repository.default_branch })
+    allow(Probes::BaseBranchExists).to receive(:call).and_return(Probes::Result.new(probe: :base_branch_exists, status: :failed, code: :base_branch_missing))
+
+    expect { described_class.perform_now(repository.id, sha) }.not_to change(Job, :count)
+  end
+
+  it "resumes the schedule once the issue's probe passes" do
+    RepositoryConfigIssue.open!(repository, kind: "base_branch_missing", evidence: { branch: repository.default_branch })
+    allow(Probes::BaseBranchExists).to receive(:call).and_return(Probes::Result.new(probe: :base_branch_exists, status: :passed))
+
+    expect { described_class.perform_now(repository.id, sha) }.to change(Job, :count).by(1)
+  end
+
   it "creates a main_grader Job with the correct attributes" do
     expect {
       described_class.perform_now(repository.id, sha)

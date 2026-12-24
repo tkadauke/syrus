@@ -19,9 +19,8 @@ models:
       spec/models/repair_ladder_cursor_spec.rb. Actor and consent
       (`mayRun`) and the composition with the in-place budget are proved in the model
       and checked by spec/models/repair_ladder_spec.rb and spec/models/run_spec.rb; the
-      wait clamp (`wait_time_bound`) is a constant (RepairLadder::WAIT_CAP) the
-      reconciler does not yet apply, because probes and timed waits arrive with the
-      typed-probe work. The planner and the executor read the same cursor under the
+      wait clamp (`wait_time_bound`) is RepairLadder::WAIT_CAP, applied to each
+      probe wait by ProbeWait.decide (formal/SyrusModel/ProbeWait.lean). The planner and the executor read the same cursor under the
       Workflow''s ancestry lock; the fixture drives the cursor directly, one thread.
 
       '
