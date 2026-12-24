@@ -198,6 +198,7 @@
   "change_step_enabled": "Gradus activatus",
   "change_extracts_changed": "Valores extracti mutati",
   "change_modules_changed": "Moduli communes mutati",
+<<<<<<< HEAD
   "change_variables_changed": "Variabiles mutatae",
   "approval_explainer": "Probationem laxat, itaque monitor versionem priorem agit donec operator approbet.",
   "approvals_aria": "Versiones approbationem exspectantes",
@@ -404,4 +405,7 @@
   "tool_row_run": "Cursus",
   "tool_row_changes": "Mutationes",
   "tool_held_for_approval": "Haec mutatio probationem laxat et approbationem operatoris requirit antequam valeat."
+=======
+  "change_variables_changed": "Variabiles mutatae"
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 }
