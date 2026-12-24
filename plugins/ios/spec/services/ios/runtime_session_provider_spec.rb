@@ -63,8 +63,9 @@ RSpec.describe Ios::RuntimeSessionProvider do
       expect(detect("ios/App.xcodeproj/project.pbxproj" => "")).to be true
     end
 
-    it "is true for a Swift package that targets iOS and false for one that does not" do
-      expect(detect("Package.swift" => "let package = Package(name: \"A\", platforms: [.iOS(.v17)])")).to be true
+    it "is true for a Swift package with an iOS app product and false for platform-only or other packages" do
+      expect(detect("Package.swift" => "let package = Package(name: \"A\", products: [.iOSApplication(name: \"A\", targets: [\"A\"])])")).to be true
+      expect(detect("Package.swift" => "let package = Package(name: \"A\", platforms: [.iOS(.v17)])")).to be false
       expect(detect("Package.swift" => "let package = Package(name: \"A\", platforms: [.macOS(.v14)])")).to be false
     end
 
