@@ -57,6 +57,7 @@ export async function executeRun(api, executors, runtime = {}) {
     run: { id: run.run_id, trigger: run.trigger, targetRevision: run.target_revision },
     vars: { ...(definition.variables ?? {}) },
     credentials: run.credentials ?? {},
+    modules: run.modules ?? {},
     redact: makeRedactor(run.secrets ?? []),
     fetch: runtime.fetch ?? globalThis.fetch,
     sleep: runtime.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
@@ -64,6 +65,27 @@ export async function executeRun(api, executors, runtime = {}) {
   let position = 0;
   let failed = false;
   let cancelRequested = false;
+
+  const runMainSteps = async () => {
+    for (const step of definition.steps) {
+      const startedAt = performance.now();
+      let execution;
+      if (cancelRequested || failed) execution = skipped("earlier_step_failed");
+      else if (!stepEnabled(step)) execution = skipped("step_disabled");
+      else execution = await executeStep(step, executors, context);
+
+      const outcome = await report(step, "steps", execution, startedAt);
+      if (outcome !== "passed" && outcome !== "skipped") failed = true;
+    }
+  };
+
+  const runTeardown = async () => {
+    for (const step of definition.teardown ?? []) {
+      const startedAt = performance.now();
+      const execution = stepEnabled(step) ? await executeStep(step, executors, context) : skipped("step_disabled");
+      await report(step, "teardown", execution, startedAt);
+    }
+  };
 
   const report = async (step, phase, execution, startedAt) => {
     const reply = await api.recordStepResult({
@@ -81,21 +103,14 @@ export async function executeRun(api, executors, runtime = {}) {
     return execution.outcome;
   };
 
-  for (const step of definition.steps) {
-    const startedAt = performance.now();
-    let execution;
-    if (cancelRequested || failed) execution = skipped("earlier_step_failed");
-    else if (!stepEnabled(step)) execution = skipped("step_disabled");
-    else execution = await executeStep(step, executors, context);
-
-    const outcome = await report(step, "steps", execution, startedAt);
-    if (outcome !== "passed" && outcome !== "skipped") failed = true;
-  }
-
-  for (const step of definition.teardown ?? []) {
-    const startedAt = performance.now();
-    const execution = stepEnabled(step) ? await executeStep(step, executors, context) : skipped("step_disabled");
-    await report(step, "teardown", execution, startedAt);
+  // Teardown runs on every path out of the main steps: they passed, one
+  // failed or timed out, the run was asked to stop, or something unexpected
+  // was thrown. Its results are recorded in their own phase and never decide
+  // the run (DOC-49 section 4, Teardown; formal/MonitorsModel/Teardown.lean).
+  try {
+    await runMainSteps();
+  } finally {
+    await runTeardown();
   }
 
   return api.finish({ outcome: cancelRequested ? "cancelled" : "completed" });

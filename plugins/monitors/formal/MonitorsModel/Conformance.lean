@@ -2,6 +2,8 @@ import MonitorsModel.LooseningApproval
 import MonitorsModel.MonitorRuns
 import MonitorsModel.MonitorLaunch
 import MonitorsModel.MonitorScheduler
+import MonitorsModel.ScriptOutcome
+import MonitorsModel.Teardown
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -203,7 +205,92 @@ def schedulerTickCases : List SchedulerTickInput :=
 def monitorSchedulerTick : Model :=
   Model.ofPartial "monitor_scheduler_tick" .fixture schedulerTickAnswer schedulerTickCases
 
-def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick]
+/-! ## `script_outcome`: `scriptOutcome` over what the runner observed of a script -/
+
+def stepOutcomeTable : List (ScriptOutcome.Outcome × String) :=
+  [(.passed, "passed"), (.assertionFailed, "assertion_failed"), (.timeout, "timeout"),
+   (.unreachable, "unreachable"), (.authFailed, "auth_failed"), (.scriptError, "script_error"),
+   (.setupFailed, "setup_failed"), (.skipped, "skipped")]
+
+def stepOutcomeName (o : ScriptOutcome.Outcome) : String :=
+  (stepOutcomeTable.find? (·.1 == o)).map (·.2) |>.getD ""
+
+/-- The typed failures `ctx.http` raises, or none. -/
+def hostFailureTable : List (Option ScriptOutcome.Outcome × String) :=
+  [(none, "none"), (some .unreachable, "unreachable"), (some .authFailed, "auth_failed"),
+   (some .setupFailed, "setup_failed"), (some .timeout, "timeout")]
+
+structure ScriptOutcomeInput where
+  deadline_exceeded : Bool
+  expectation_failed : Bool
+  thrown : Bool
+  host_failure : String
+  exited : Bool
+  deriving ToJson, FromJson, BEq
+
+structure ScriptOutcomeOutput where
+  /-- The typed outcome of the script step or assertion. -/
+  outcome : String
+  deriving ToJson, FromJson
+
+def scriptOutcomeAnswer (i : ScriptOutcomeInput) : Except String ScriptOutcomeOutput := do
+  let host ← enumFromJson "host_failure" hostFailureTable (toJson i.host_failure)
+  pure { outcome := stepOutcomeName (ScriptOutcome.scriptOutcome
+    ⟨i.deadline_exceeded, i.expectation_failed, i.thrown, host, i.exited⟩) }
+
+def scriptOutcomeCases : List ScriptOutcomeInput :=
+  let bs := [false, true]
+  bs.flatMap fun d => bs.flatMap fun e => bs.flatMap fun t => bs.flatMap fun x =>
+    hostFailureTable.map fun h => ⟨d, e, t, h.2, x⟩
+
+def scriptOutcomeModel : Model :=
+  Model.ofPartial "script_outcome" .fixture scriptOutcomeAnswer scriptOutcomeCases
+
+/-! ## `teardown_guarantee`: `executeRun` and `RunnerApi#finish` -/
+
+def decisionName : Teardown.Decision → String
+  | .passed => "passed"
+  | .failed => "failed"
+  | .cancelled => "cancelled"
+
+/-- The outcome each main step would produce, the outcome of each teardown step
+and the step whose recording carries the request to stop, if any. -/
+structure TeardownInput where
+  main : List String
+  teardown : List String
+  cancel_at : Option Nat
+  deriving ToJson, FromJson, BEq
+
+structure TeardownOutput where
+  main_recorded : List String
+  teardown_recorded : List String
+  /-- `completed`, or `cancelled` when the run was asked to stop. -/
+  finish : String
+  /-- What the run is decided as from its main results: passed, failed or cancelled. -/
+  decided : String
+  deriving ToJson, FromJson
+
+def teardownAnswer (i : TeardownInput) : Except String TeardownOutput := do
+  let mains ← i.main.mapM fun n => enumFromJson "outcome" stepOutcomeTable (toJson n)
+  let tds ← i.teardown.mapM fun n => enumFromJson "outcome" stepOutcomeTable (toJson n)
+  let r := Teardown.execute mains tds i.cancel_at
+  pure {
+    main_recorded := r.main.map stepOutcomeName
+    teardown_recorded := r.teardown.map stepOutcomeName
+    finish := if r.cancelled then "cancelled" else "completed"
+    decided := decisionName (Teardown.decide r)
+  }
+
+def teardownCases : List TeardownInput :=
+  let steps := ["passed", "assertion_failed", "timeout", "script_error"]
+  let mains := steps.flatMap fun a => steps.map fun b => [a, b]
+  let tds := [[], ["passed"], ["script_error"], ["passed", "script_error"]]
+  mains.flatMap fun m => tds.flatMap fun t => [none, some 0, some 1].map fun c => ⟨m, t, c⟩
+
+def teardownGuarantee : Model :=
+  Model.ofPartial "teardown_guarantee" .fixture teardownAnswer teardownCases
+
+def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee]
 
 end Conformance
 end MonitorsModel
