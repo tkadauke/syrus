@@ -2153,6 +2153,17 @@ describe("AppChromeV2 primary nav reordering", () => {
     expect(labels).toEqual(["Dashboard", "Repositories"])
   })
 
+  it("hides items listed in sidebar_nav_hidden but never dashboard", () => {
+    const bootstrap = bootstrapPayload({ team_user_count: 2 })
+    bootstrap.current_user = { ...bootstrap.current_user!, sidebar_nav_hidden: ["repositories", "dashboard"] }
+
+    renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"], bootstrap })
+
+    const primaryNav = screen.getByRole("navigation", { name: "Primary" })
+    expect(within(primaryNav).getByRole("link", { name: "Dashboard" })).toBeTruthy()
+    expect(within(primaryNav).queryByRole("link", { name: "Repositories" })).toBeNull()
+  })
+
   it("persists and caches a new order without refetching bootstrap", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockImplementation((input) => {
       const path = String(input)

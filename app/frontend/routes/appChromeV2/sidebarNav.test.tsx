@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { SidebarPluginPage } from "../../api/sidebarPages"
-import { CORE_NAV_ITEMS, applySidebarNavOrder, buildSidebarNavItems, sidebarNavItemActive } from "./sidebarNav"
+import { CORE_NAV_ITEMS, applySidebarNavHidden, applySidebarNavOrder, buildSidebarNavItems, sidebarNavItemActive } from "./sidebarNav"
 
 const translate = (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key
 
@@ -134,5 +134,21 @@ describe("sidebarNavItemActive", () => {
   it("treats any other item as active when the path starts with its target", () => {
     expect(sidebarNavItemActive({ id: "repositories", to: "/repositories" }, "/repositories/42")).toBe(true)
     expect(sidebarNavItemActive({ id: "repositories", to: "/repositories" }, "/schedules")).toBe(false)
+  })
+})
+
+describe("applySidebarNavHidden", () => {
+  const items = [{ id: "dashboard" }, { id: "repositories" }, { id: "terminal" }]
+
+  it("removes hidden ids and ignores unknown ids", () => {
+    expect(applySidebarNavHidden(items, ["terminal", "nope"]).map((i) => i.id)).toEqual(["dashboard", "repositories"])
+  })
+
+  it("never filters dashboard", () => {
+    expect(applySidebarNavHidden(items, ["dashboard", "repositories"]).map((i) => i.id)).toEqual(["dashboard", "terminal"])
+  })
+
+  it("returns items unchanged when nothing is hidden", () => {
+    expect(applySidebarNavHidden(items, [])).toEqual(items)
   })
 })
