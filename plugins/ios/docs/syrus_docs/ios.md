@@ -186,12 +186,38 @@ What each tool does:
 - `runtime_launch`: finds the bundle id from the built `.app`, then launches it
   with `args` and `env`, terminating a running copy first.
 - `runtime_snapshot`: takes a simulator screenshot, files it as a chat media
-  document and updates the panel's latest frame. Live video is not wired up
-  yet, so the stream capability is `screenshot`.
+  document and updates the panel's latest frame.
 - `runtime_logs`: cursor-based reads over build output and the device's `log
   stream`, through the relay's byte channel. Log-stream lines are pushed to the
   channel when the logs are read, so a very recent line may appear on the next
   read.
+- Live video: the session advertises `stream: mjpeg`, so while the session is
+  active and its worker's relay daemon is connected the Runtime panel shows
+  the simulator as live MJPEG video (`stream_url`; it is absent once the
+  session stops). Video is started lazily: the worker runs `idb video-stream`
+  only while a viewer has the stream open, and stops it about 25 seconds after
+  the last viewer leaves, when the session stops, or when the relay
+  connection drops. If idb video keeps failing, the session's `video` metadata
+  turns `degraded` and the panel is fed a screenshot every ~10 seconds
+  (`latest_frame_url`) while the stream restarts with backoff.
+  Performance knobs (worker environment, read when a stream starts):
+
+  | Variable | Default | Range | Effect |
+  | --- | --- | --- | --- |
+  | `SYRUS_IOS_VIDEO_FPS` | 10 | 1–30 | frame-rate cap (frames above it are discarded) |
+  | `SYRUS_IOS_VIDEO_MAX_DIMENSION` | 960 | 240–2048 | longest edge in pixels (idb `--scale-factor`) |
+  | `SYRUS_IOS_VIDEO_QUALITY` | 0.6 | 0.1–1.0 | JPEG quality (idb `--compression-quality`) |
+
+  Limits: one idb stream per session no matter how many viewers (the worker
+  encodes once; each viewer then costs only web-process bandwidth and a Puma
+  thread, capped at 4 per session). Frames are dropped, never queued, while the
+  relay is backed up, and a run of drops steps the stream down (lower rate,
+  smaller, lower quality) for up to three levels; a new stream starts at full
+  quality again. MJPEG sends every frame whole, so it costs more bandwidth than
+  a video codec; H.264 can be added later through the relay's codec metadata
+  (`idb video-stream --format h264`) without a protocol change, but needs a
+  WebCodecs/MSE panel renderer. Verified only against a fake driver and fake
+  relay; real idb video has not been exercised.
 - `runtime_stop`: releases the companion and shuts the device down only if this
   session booted it.
 - `runtime_inspect`: returns the accessibility tree (from idb `describe-all`)
