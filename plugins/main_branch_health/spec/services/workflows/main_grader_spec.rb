@@ -215,13 +215,13 @@ RSpec.describe Workflows::MainGrader do
       expect(repository.reload.grader_health).to eq("inconclusive")
     end
 
-    it "does not mark main broken for database lock contention" do
+    it "decides from runner-observed facts, so lock-contention text in test output still marks main broken" do
       repository.update!(grader_health: "healthy", ci_health: "healthy")
       create_failed_required_grader!(workflow, details: { "output" => "SQLite3::BusyException: database is locked" })
 
       described_class.after_fail(workflow)
 
-      expect(repository.reload.grader_health).to eq("inconclusive")
+      expect(repository.reload.grader_health).to eq("broken")
     end
 
     it "records last_graded_sha when the workflow settles broken" do
@@ -359,7 +359,7 @@ RSpec.describe Workflows::MainGrader do
       expect(MainBranchHealth::HealthCheck.last.grader_health).to eq("inconclusive")
     end
 
-    it "marks test-runner timeout output inconclusive instead of broken" do
+    it "does not infer a timeout from test-runner output when the runner observed a real exit" do
       repository.update!(grader_health: "unknown", ci_health: "not_configured")
       create_failed_required_grader!(
         workflow,
@@ -375,10 +375,10 @@ RSpec.describe Workflows::MainGrader do
 
       described_class.after_fail(workflow)
 
-      expect(repository.reload.grader_health).to eq("inconclusive")
+      expect(repository.reload.grader_health).to eq("broken")
 
       check = MainBranchHealth::HealthCheck.last
-      expect(check.grader_health).to eq("inconclusive")
+      expect(check.grader_health).to eq("broken")
       expect(check.grader_failed_names).to eq([ "react-tests" ])
     end
 
