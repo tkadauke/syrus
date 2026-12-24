@@ -260,6 +260,11 @@ class GithubClient
   # observed, so a concurrent push is never silently overwritten.
   class RefLeaseFailed < StandardError; end
 
+  # Marker mixed into a Faraday connection error (failed, timed out, SSL) that
+  # was raised by a call GithubClient made to GitHub. The error keeps its class
+  # so existing rescues still match.
+  module GithubConnectionFailure; end
+
   def update_branch_ref(repo_slug, branch_name, sha, expected_sha:, source_ref:)
     raise ArgumentError, "repository is required for a leased ref update" unless @repository
 
@@ -303,7 +308,9 @@ class GithubClient
 
       true
     rescue Octokit::UnprocessableEntity => e
-      if e.message.match?(/reference does not exist/i)
+      # A 422 is ambiguous (GitHub words it as prose); read the ref to learn
+      # whether it is gone.
+      if branch_absent?(repo_slug, branch_name)
         Rails.logger.info("[GithubClient] #{@user&.email_address} found #{repo_slug}@#{branch_name} already deleted")
         return true
       end
@@ -325,6 +332,28 @@ class GithubClient
       Rails.logger.warn("[GithubClient] #{@user&.email_address} could not delete #{repo_slug}@#{branch_name} after transient GitHub failures (suppressed): #{e.message}")
       false
     end
+  end
+
+  # True only when GitHub confirms the branch ref does not exist (404). Any
+  # other outcome -- the ref exists, or the read itself failed -- is "not known
+  # to be absent".
+  def branch_absent?(repo_slug, branch_name)
+    track_rate_limits { @client.ref(repo_slug, "heads/#{branch_name}") }
+    false
+  rescue Octokit::NotFound
+    true
+  rescue Octokit::Error
+    false
+  end
+
+  # The authoring user's permission on a repository ("admin", "write", "read"
+  # or "none") from GET /repos/:o/:r/collaborators/:user/permission. A 404
+  # means the login is not a collaborator the credential can see.
+  def collaborator_permission_level(repo_slug, login)
+    response = track_rate_limits { @client.permission_level(repo_slug, login) }
+    response.permission.to_s.presence || "none"
+  rescue Octokit::NotFound
+    "none"
   end
 
   def delete_ref(repo_slug, ref)
@@ -957,6 +986,13 @@ class GithubClient
     raise
   end
 
+  # Whether GitHub itself sees `head` ahead of `base`, i.e. whether a pull
+  # request between them could be created. Asked of GitHub deliberately: it is
+  # the system that accepts or refuses the PR, so a mirror's answer would not do.
+  def head_ahead_of_base?(repo_slug, base, head)
+    compare_divergence(repo_slug, base, head)[:ahead].positive?
+  end
+
   # Returns { commits: [...], merge_base_sha: "abc", truncated: bool } for
   # commits that are on `head` but not yet in `base`. Each commit entry has
   # :sha, :short_sha, :message (first line), and :date. Commits are returned
@@ -1084,11 +1120,9 @@ class GithubClient
   def file_bytes_at(repo_slug, path, ref)
     result = begin
       track_rate_limits { @client.contents(repo_slug, path: path, ref: ref) }
-    rescue Octokit::NotFound => e
-      raise if e.message.include?("No commit found")
-
-      # GitHub says a plain "Not Found" for a missing file and for a
-      # repository these credentials cannot see. Only the first is a missing
+    rescue Octokit::NotFound
+      # GitHub says a plain "Not Found" for a missing file, an unknown ref and
+      # a repository these credentials cannot see. Only the first is a missing
       # file: confirm the commit is reachable (raises Octokit::NotFound if not).
       commit_tree_sha(repo_slug, ref)
       return nil
@@ -1338,11 +1372,8 @@ class GithubClient
   def actions_infrastructure_failure?(check_run:, job:, failed_step_names:)
     return false unless check_run.conclusion.to_s == "failure"
     return false if failed_step_names.empty?
-    return false unless (failed_step_names - ACTIONS_INFRA_SETUP_STEP_NAMES).empty?
 
-    Array(job.steps).none? do |step|
-      step.conclusion.to_s == "failure" && step.name.to_s.match?(/\b(run|test|rspec|vitest|typecheck|rubocop|lint|build)\b/i)
-    end
+    (failed_step_names - ACTIONS_INFRA_SETUP_STEP_NAMES).empty?
   end
 
   # Wraps an Octokit call. On success, persists the rate-limit headers the
@@ -1386,6 +1417,12 @@ class GithubClient
     persist_rate_limit_headers!(e.response_headers)
     record_api_usage!(headers: e.response_headers, status: github_error_status(e), rate_limited: github_rate_limit_error?(e), operation: operation, repo_slug: repo_slug)
     mark_api_rate_limited!(e, e.response_headers) if github_rate_limit_error?(e)
+    raise
+  rescue *FailureProblems::GithubApi::CONNECTION_ERRORS => e
+    # The request never got a response, and the exception carries no URL.
+    # This is the boundary that knows the call was to GitHub; say so on the
+    # error itself so failure classification needn't read its message.
+    e.extend(GithubConnectionFailure) unless e.is_a?(GithubConnectionFailure)
     raise
   end
 
@@ -1666,8 +1703,10 @@ class GithubClient
   end
 
   def github_rate_limit_error?(error)
-    remaining = error.response_headers&.[]("x-ratelimit-remaining")
-    error.message.to_s.match?(/rate limit exceeded|secondary rate limit|abuse detection/i) ||
+    headers = error.response_headers
+    remaining = headers&.[]("x-ratelimit-remaining")
+    error.is_a?(Octokit::TooManyRequests) || error.is_a?(Octokit::AbuseDetected) ||
+      headers&.[]("retry-after").present? ||
       (remaining.present? && remaining.to_i.zero?)
   end
 

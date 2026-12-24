@@ -34,6 +34,46 @@ RSpec.describe PullRequestOpener do
     expect(fake_client).not_to have_received(:create_pull_request)
   end
 
+  it "recovers from any 422 when the head lookup finds the PR, whatever the message says" do
+    error = Octokit::UnprocessableEntity.new(
+      method: :post, url: "https://api.github.com/repos/acme/widgets/pulls", status: 422,
+      body: { message: "Validation Failed" }.to_json
+    )
+    fake_client = instance_double(GithubClient)
+    allow(fake_client).to receive(:open_pull_request_for_head).and_return(nil, double(number: 91))
+    allow(fake_client).to receive(:create_pull_request).and_raise(error)
+
+    expect(described_class.new(repository, client: fake_client).open(branch: "b", title: "T", body: "B")).to eq(91)
+  end
+
+  it "re-raises a 422 when no PR exists for the head, even if the message says one does" do
+    error = Octokit::UnprocessableEntity.new(
+      method: :post, url: "https://api.github.com/repos/acme/widgets/pulls", status: 422,
+      body: "Validation Failed: A pull request already exists for acme:b."
+    )
+    fake_client = instance_double(GithubClient, open_pull_request_for_head: nil)
+    allow(fake_client).to receive(:create_pull_request).and_raise(error)
+
+    expect { described_class.new(repository, client: fake_client).open(branch: "b", title: "T", body: "B") }
+      .to raise_error(Octokit::UnprocessableEntity)
+  end
+
+  it "refuses to create a PR whose head is not ahead of base when asked to require commits" do
+    fake_client = instance_double(GithubClient, open_pull_request_for_head: nil, head_ahead_of_base?: false)
+    allow(fake_client).to receive(:create_pull_request)
+
+    expect { described_class.new(repository, client: fake_client).open(branch: "b", title: "T", body: "B", require_commits: true) }
+      .to raise_error(PullRequestOpener::NoCommitsBetween)
+    expect(fake_client).not_to have_received(:create_pull_request)
+  end
+
+  it "creates the PR when the head is ahead of base and commits are required" do
+    fake_client = instance_double(GithubClient, open_pull_request_for_head: nil, head_ahead_of_base?: true)
+    allow(fake_client).to receive(:create_pull_request).and_return(double(number: 5))
+
+    expect(described_class.new(repository, client: fake_client).open(branch: "b", title: "T", body: "B", require_commits: true)).to eq(5)
+  end
+
   it "recovers from GitHub's already-exists validation by attaching the existing PR" do
     error = Octokit::UnprocessableEntity.new(
       method: :post,
