@@ -26,11 +26,14 @@ module Ios
     BUILD_DEADLINE = 600
     CALL_DEADLINE = 60
     LIVENESS_DEADLINE = 30
+    SOURCE_DELIVERY_DEADLINE = 300
+    WORKER_SOURCE_PATH_KEY = "worker_source_path".freeze
     BUILD_METADATA_KEYS = %w[app_path bundle_id derived_data_path scheme].freeze
     RELAY_ERRORS = [
       Syrus::Host::RuntimeRelay::Disconnected, Syrus::Host::RuntimeRelay::DeadlineExceeded,
       Syrus::Host::RuntimeRelay::Overloaded
     ].freeze
+    SOURCE_ERRORS = [ Syrus::Host::RuntimeSourceDelivery::TooLarge, Syrus::Host::RuntimeSourceDelivery::Unreadable ].freeze
     UNREACHABLE = [ *RELAY_ERRORS, Syrus::Host::RuntimeSessionRegistry::ConfigurationError ].freeze
     INPUT_DEADLINE = 30
     # While live video is degraded the panel is kept fed with a screenshot at
@@ -69,14 +72,19 @@ module Ios
       worker_key = config[:relay_worker_key].presence || runtime_session.relay_worker_key or
         raise Syrus::Host::RuntimeSessionRegistry::ConfigurationError, "ios_simulator needs a relay worker; none was assigned"
 
+      # The Mac cannot read the web host's path: ship the working tree first and
+      # point the worker at its own copy.
+      delivery = deliver_source(worker_key, runtime_session, workspace_ref)
       params = config.slice(:device_name, :os_version, :udid, :scheme, :workspace, :project, :destination).compact_blank
-        .merge(workspace_path: workspace_ref.to_s)
+        .merge(workspace_path: delivery.local_path)
+      sweep_orphaned_sources(worker_key)
       result = relay(worker_key).call(HANDLER_KEY, "start_session", params, session: runtime_session.id, deadline: START_DEADLINE)
       device = result.to_h
       facts = {
         "simulator_udid" => device["simulator_udid"], "simulator_name" => device["device_name"],
         "simulator_os" => device["os"], "booted_by_session" => device["booted_by_session"]
       }.compact
+      facts.merge!(source_metadata(delivery))
       record_metadata!(runtime_session, facts)
 
       { workspace_ref: workspace_ref, relay_worker_key: worker_key }.merge(facts.symbolize_keys)
@@ -95,10 +103,16 @@ module Ios
     def build_or_reload(session_id, options)
       runtime_session = find_runtime_session(session_id)
       params = options.to_h.symbolize_keys.slice(:scheme, :workspace, :project, :destination, :args).compact_blank
+      # Edits made since the session started (or the last build) are shipped
+      # here, so the build always sees the current working tree.
+      worker_key = runtime_session.relay_worker_key or
+        raise Syrus::Host::RuntimeSessionRegistry::ConfigurationError, "runtime session #{runtime_session.id} has no relay worker"
+      delivery = deliver_source(worker_key, runtime_session, runtime_session.workspace_ref)
+      record_metadata!(runtime_session, source_metadata(delivery))
       result = call_handler(runtime_session, "build", params, deadline: BUILD_DEADLINE)
       record_metadata!(runtime_session, result.to_h.slice(*BUILD_METADATA_KEYS).merge("built_at" => Time.current.iso8601))
-      result.to_h.symbolize_keys.merge(built: true)
-    rescue Syrus::Host::RuntimeRelay::RemoteError => e
+      result.to_h.symbolize_keys.merge(built: true, source: delivery.to_h.slice("fingerprint", "files", "bytes", "sent_bytes", "unchanged").symbolize_keys)
+    rescue Syrus::Host::RuntimeRelay::RemoteError, *SOURCE_ERRORS => e
       structured_error(e)
     end
 
@@ -226,7 +240,12 @@ module Ios
 
       params = { simulator_udid: runtime_session.metadata["simulator_udid"],
                  booted_by_session: runtime_session.metadata["booted_by_session"] == true }.compact
-      call_handler(runtime_session, "stop_session", params, deadline: CALL_DEADLINE)
+      begin
+        call_handler(runtime_session, "stop_session", params, deadline: CALL_DEADLINE)
+      ensure
+        # The worker-local source and DerivedData go with the session.
+        Syrus::Host::RuntimeSourceDelivery.release!(worker_key: runtime_session.relay_worker_key, session: runtime_session.id)
+      end
       true
     rescue ActiveRecord::RecordNotFound
       true
@@ -279,10 +298,29 @@ module Ios
       relay(worker_key)
     end
 
-    # RPC carrying the facts the worker needs: workspace and device.
+    def deliver_source(worker_key, runtime_session, workspace_path)
+      Syrus::Host::RuntimeSourceDelivery.ensure!(
+        worker_key: worker_key, session: runtime_session.id, workspace_path: workspace_path.to_s, deadline: SOURCE_DELIVERY_DEADLINE
+      )
+    end
+
+    def source_metadata(delivery)
+      { WORKER_SOURCE_PATH_KEY => delivery.local_path, "delivered_source_fingerprint" => delivery.fingerprint }
+    end
+
+    # Best effort: dropping source left behind by sessions that vanished must
+    # never fail a start.
+    def sweep_orphaned_sources(worker_key)
+      Syrus::Host::RuntimeSourceDelivery.sweep!(worker_key: worker_key)
+    rescue StandardError => e
+      Rails.logger.warn("[Ios::RuntimeSessionProvider] source sweep on #{worker_key}: #{e.class}: #{e.message}")
+    end
+
+    # RPC carrying the facts the worker needs: the WORKER-LOCAL source path
+    # (never the web host's workspace_ref) and device.
     def call_handler(runtime_session, method, params, deadline:)
       metadata = runtime_session.metadata
-      base = { workspace_path: runtime_session.workspace_ref, simulator_udid: metadata["simulator_udid"] }.compact
+      base = { workspace_path: metadata[WORKER_SOURCE_PATH_KEY], simulator_udid: metadata["simulator_udid"] }.compact
       relay_for(runtime_session).call(HANDLER_KEY, method, base.merge(params), session: runtime_session.id, deadline: deadline)
     end
 
@@ -294,7 +332,7 @@ module Ios
     end
 
     def structured_error(error)
-      { error: error.code, message: error.message, retryable: error.retryable }
+      { error: error.code, message: error.message, retryable: error.respond_to?(:retryable) ? error.retryable : false }
     end
   end
 end

@@ -147,6 +147,28 @@ RSpec.describe ChatWorkspace, :ci_only do
     end
   end
 
+  describe ".refresh_runtime_source! fingerprint" do
+    it "changes with an uncommitted edit even though source_revision (HEAD) does not" do
+      described_class.attach_repository!(chat_session, repository)
+      path = described_class.path_for(chat_session).join("repositories", "acme", "widgets")
+      first = described_class.refresh_runtime_source!(chat_session, repository)
+      File.write(path.join("README.md"), "#{path.join('README.md').read}\nlocal edit")
+
+      second = described_class.refresh_runtime_source!(chat_session, repository)
+
+      expect(second[:source_revision]).to eq(first[:source_revision])
+      expect(first[:source_fingerprint]).to match(/\A\h{64}\z/)
+      expect(second[:source_fingerprint]).not_to eq(first[:source_fingerprint])
+    end
+
+    it "is nil, not an error, when the tree exceeds the delivery limits" do
+      described_class.attach_repository!(chat_session, repository)
+      stub_const("RuntimeRelay::SourceTree::MAX_FILES", 0)
+
+      expect(described_class.refresh_runtime_source!(chat_session, repository)).to include(source_fingerprint: nil)
+    end
+  end
+
   describe ".attach_repository!" do
     it "shallow-clones the repository on first use" do
       path = described_class.attach_repository!(chat_session, repository)

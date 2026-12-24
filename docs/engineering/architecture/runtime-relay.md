@@ -156,6 +156,40 @@ The panel would pick the renderer from `capabilities["stream"]`.
   `read_bytes(cursor:)` (the cursor gives late-join replay and resume) would feed
   xterm.js; `LiveStream` fan-out and caps are reusable for it.
 
+## Source delivery
+
+Core (`app/services/runtime_relay/source_*.rb`), generic, exposed as
+`Syrus::Host::RuntimeSourceDelivery`. `PreparedWorkspaceArchive` and the grader
+source snapshots were considered and not reused: they package a committed,
+prepared workflow workspace through ActiveStorage, while this ships a live
+working tree (dirty and untracked files) to a worker over the relay.
+
+- `SourceTree` lists `git ls-files --cached --others --exclude-standard`, drops
+  deleted files, symlinks and the denylist (`.git`, agent homes, `.syrus/`,
+  build products, credential-shaped names), hashes each file and derives the
+  fingerprint: SHA-256 over HEAD plus sorted `path NUL sha256 NUL exec`. The worker
+  recomputes it with the same function, so the two ends cannot disagree.
+  `ChatWorkspace#refresh_runtime_source!` adds it as `source_fingerprint`;
+  `RuntimeStartTool` compares it (falling back to `source_revision` when absent).
+- Transfer is RPC to the daemon handler `runtime_source` (`SourceHandler` over
+  `SourceStore`), so it inherits worker-dialed auth, TLS and deadlines and needs no
+  new route or port: `status` (fingerprint and blob digests held), `put_part`
+  (content-addressed blob in <=128 KiB parts, digest-checked on completion),
+  `put_manifest_part`, `commit`, `reset`, `cleanup`, `sweep`. Every call stays
+  below `MAX_RPC_PARAMS_BYTES`; the cost is one RPC round trip per part, so a
+  maximal first delivery is about 2,000 RPCs. No tar/zip is extracted: only regular
+  files named by a validated manifest are created (no absolute paths, `..`, empty
+  segments, `.git`, symlinks, file/directory conflicts), each re-verified.
+- `SourceStore#commit` assembles `staging-*`, hard-links unchanged files from the
+  previous tree (identity and mtime survive, keeping Xcode incremental), moves
+  `.syrus/DerivedData` across, then swaps by rename; any failure removes staging and
+  restores the old tree. The swap holds a per-session mutex but not against a
+  concurrently running build of the same session (providers serialize builds).
+- Cleanup reuses provider lifecycle: `stop_session` calls `release!`; `sweep!`
+  (called on session start) passes the server's active session ids; `status` also
+  expires session directories idle for a day. A crash between swap and manifest
+  write is repaired by re-sending: unchanged files are re-verified by digest.
+
 ## Test coverage and its limits
 
 Specs run the real `Protocol`, `Hub::Link` and `Daemon` against in-process
@@ -167,3 +201,6 @@ covered by the specs; verify them against a deployment. The stream endpoint is
 covered with a fake media source (`spec/support/runtime_live_stream_fake.rb`), not a
 real Puma socket: client disconnect is simulated by a raising write. The iOS plugin's
 video path is covered only with a fake driver (no real idb) and a fake relay.
+Source delivery is covered against a real git working tree and a temp-directory
+worker filesystem through an in-process relay peer; transfer to a real Mac worker over
+the WebSocket relay and a real `xcodebuild` on delivered source were NOT exercised.

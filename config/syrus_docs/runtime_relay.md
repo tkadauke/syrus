@@ -57,6 +57,41 @@ Daemon side, a plugin registers `handler_key => handler` through
 The wire protocol and internals are described in
 `docs/engineering/architecture/runtime-relay.md`.
 
+## Source delivery
+
+A provider that builds or runs the session's source on a worker that cannot read
+the Syrus host's filesystem calls
+`Syrus::Host::RuntimeSourceDelivery.ensure!(worker_key:, session:, workspace_path:)`
+and gets back a result whose `local_path` is a directory on the worker holding
+the current working tree: tracked files at their current content (uncommitted
+edits and deletions included) plus untracked files git does not ignore. It is
+sent over the same worker-dialed relay (no inbound port on the worker), so a
+daemon started with `bin/rails runtime_relay:daemon` is all a worker needs.
+
+- Result fields: `local_path`, `fingerprint`, `files`, `bytes`, `sent_blobs`,
+  `sent_bytes`, `unchanged`. The fingerprint (HEAD plus a digest of every shipped
+  file's path, content and exec bit) is stored as `source_fingerprint` in the
+  RuntimeSession metadata, and `runtime_start` restarts a live session when it
+  changes, so an edit to an uncommitted file is noticed even though HEAD is the
+  same. `source_revision` is still recorded.
+- Incremental: files travel content-addressed, so a later delivery only sends
+  what the worker lacks; the manifest is always re-sent. An unchanged fingerprint
+  sends nothing. The first delivery sends the whole tree.
+- Limits: 256 MB total, 64 MB per file, 20,000 files, 5 minutes per delivery
+  (`TooLarge`, `Unreadable` and the relay errors describe failures).
+- Never shipped: `.git`, `.syrus/`, `.claude/`, `.codex/`, `.muse/`, `DerivedData`,
+  a top-level `.build/`, symlinks, anything git ignores, and credential-shaped files
+  (`.env` and `.env.*`, `*.pem`, `*.key`, `*.p8`, `*.p12`, `id_rsa*`, `id_ed25519*`,
+  `.netrc`, `credentials.json`). `.syrus.yml` is shipped.
+- The worker verifies every blob digest and the fingerprint before swapping the
+  new tree in atomically; a failed or tampered transfer leaves the previous tree.
+  `.syrus/DerivedData` inside the worker-local tree survives updates.
+- `release!(worker_key:, session:)` removes the worker-local source and build
+  state (providers call it when a session stops); `sweep!(worker_key:)` removes
+  directories of sessions the server no longer has active on that worker.
+  Worker-side storage is under `SYRUS_RELAY_SOURCE_ROOT` (default
+  `~/.syrus/runtime-source`).
+
 ## Session ownership of media and bytes
 
 The hub accepts media frames and byte chunks only for sessions the server bound

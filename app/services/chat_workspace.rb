@@ -618,9 +618,21 @@ class ChatWorkspace
     {
       workspace_path: path.to_s,
       source_revision: revision,
+      source_fingerprint: runtime_source_fingerprint(path),
       source_target_ref: product_checkout ? repository.default_branch : (branch || "HEAD"),
       source_target_revision: revision
     }
+  end
+
+  # Digest of HEAD plus the working tree's dirty and untracked content, so an
+  # uncommitted edit changes it even though `source_revision` does not. Nil
+  # (callers fall back to the revision) when the tree cannot be fingerprinted,
+  # e.g. it exceeds the source delivery limits.
+  def runtime_source_fingerprint(path)
+    RuntimeRelay::SourceTree.build(path).fingerprint
+  rescue RuntimeRelay::Error => e
+    Rails.logger.info("[ChatWorkspace] runtime source fingerprint unavailable: #{e.message}")
+    nil
   end
 
   # Coworker product checkouts share an OS user with the native agent process,
