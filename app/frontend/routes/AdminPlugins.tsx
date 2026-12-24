@@ -69,11 +69,13 @@ export function AdminPlugins() {
       <UnderlineTabs
         activeKey={activeTab}
         ariaLabel={t("plugins.tabs_aria")}
-        items={([
-          { key: "bundled", label: t("plugins.tabs.bundled") },
-          { key: "external", label: t("plugins.tabs.external") },
-          { key: "convergence", label: t("plugins.tabs.convergence") }
-        ] satisfies { key: PluginsTab; label: string }[])}
+        items={
+          [
+            { key: "bundled", label: t("plugins.tabs.bundled") },
+            { key: "external", label: t("plugins.tabs.external") },
+            { key: "convergence", label: t("plugins.tabs.convergence") }
+          ] satisfies { key: PluginsTab; label: string }[]
+        }
         onSelect={setActiveTab}
       />
 
