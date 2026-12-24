@@ -115,6 +115,46 @@ definition lists the modules it uses; an unpinned reference is pinned to the
 module's current version when saved. Running module code arrives with script
 steps.
 
+## Built-in steps and assertions
+
+The runner executes `http`, `poll` and `wait` itself.
+
+- **`http`** sends `method`, `headers` and `body` (a string, or JSON that is
+  sent with `content-type: application/json`) to `path` on the target's base
+  URL, or to an absolute `url`. `credential` names one of the target's
+  credential references. The credential's payload is a bare string (a bearer
+  token), JSON with `token`, JSON with `username` and `password` (basic
+  authentication) or JSON with `header` and `value`. The request and the
+  response are kept as `request_body` and `response_body` artifacts. A
+  `401` or `403` on a request that carried a credential is `auth_failed`, naming
+  the reference. Redirects are not followed; a `3xx` is a response the
+  assertions judge.
+- **`poll`** runs `config.step` every `interval_ms` until the poll step's own
+  assertions pass, or ends with `timeout` (`deadline_ms`, and the last state
+  seen) when the deadline runs out. A setup failure ends it at once. Only the
+  last attempt's evidence is kept.
+- **`wait`** pauses for `duration_ms`.
+
+Assertions are checked in order and the first failure decides: `status`
+(`equals`, `in_range`), `header` (`equals`, `contains`, `exists`, `missing`),
+`json` (every operator above, by `$.path`), `json_schema` (a subset of JSON
+Schema: `type`, `enum`, `const`, `properties`, `required`,
+`additionalProperties`, `items`, `minItems`, `maxItems`, `minLength`,
+`maxLength`, `minimum`, `maximum`, the exclusive bounds, `allOf`, `anyOf`,
+`oneOf` and `not`; another keyword makes the step `setup_failed` rather than
+being ignored), `body_contains` and `latency`. A failing assertion records its
+id, what it expected, what was actual and where it was observed (`status`,
+`header:<name>`, `body:<path>`, `body` or `latency`).
+
+An `extract` (`source` `json`, `header`, `status` or `body`) is kept only when
+the step passed, and fills `{{name}}` in later steps. A value that is not
+there, or a `{{name}}` with no value, is `setup_failed` naming the variable.
+
+Every request is checked against the target's `allowed_hosts` first. A host
+that is not allowed is `setup_failed` (`host:<host>`) before any request is
+sent. Secrets, including every resolved credential value, are redacted from
+every stored result and artifact.
+
 ## Runs
 
 A **run** is one execution of one monitor version. It is `queued`, then
