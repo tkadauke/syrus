@@ -31,7 +31,7 @@ module FailureProblems
     # and the next attempt takes it. WorkflowWorkspace raises this after its
     # own short retries are spent.
     def lock_refused(lock_path:, errno:)
-      FailureProblems.declare(:workspace_lock_unavailable, lock_path: lock_path, errno: errno)
+      FailureProblems.declare(:workspace_lock_unavailable, { lock_path: lock_path, errno: errno })
     end
 
     # The workspace was asked for a branch the remote does not have. Declared
