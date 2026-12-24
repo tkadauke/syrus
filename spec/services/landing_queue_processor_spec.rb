@@ -947,6 +947,16 @@ RSpec.describe LandingQueueProcessor, :ci_only do
     expect { processor.send(:land, first) }.not_to change { first.reload.state }
   end
 
+  it "treats a WorkUnit lock conflict while landing as a skipped attempt, not a job failure" do
+    job = queue_job(issue_number: 1, approved_at: 1.minute.ago)
+    allow(WorkUnits::Launcher).to receive(:instantiate).and_raise(
+      WorkUnits::Launcher::LockConflict.new(lock_key: "job:#{job.id}", work_unit: nil)
+    )
+
+    expect(described_class.new.send(:land, job)).to be_nil
+    expect(job.reload).to be_approved
+  end
+
   it "starts queued epic siblings once their same-epic dependencies are approved" do
     epic = Factories.epic(user: user, repository: repository, state: "in_progress")
     first = queue_job(issue_number: 1, approved_at: 3.minutes.ago, epic: epic)
