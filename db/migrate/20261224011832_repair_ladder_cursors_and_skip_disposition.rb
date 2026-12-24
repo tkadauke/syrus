@@ -18,7 +18,7 @@ class RepairLadderCursorsAndSkipDisposition < ActiveRecord::Migration[8.1]
 
   def up
     unless table_exists?(:repair_ladder_cursors)
-      create_table :repair_ladder_cursors do |t|
+      create_table :repair_ladder_cursors, if_not_exists: true do |t|
         t.references :job, null: false, foreign_key: false, index: false
         t.string :agent_provider, null: false
         t.string :problem_code, null: false
