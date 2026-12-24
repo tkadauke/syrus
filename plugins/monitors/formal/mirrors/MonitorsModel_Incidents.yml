@@ -31,7 +31,7 @@ models:
   - path: app/services/monitors/confirmation.rb
     owner: Confirmation
     method: failed
-    sha: 12945c398b3af9b5
+    sha: 6ead0f41445c0bc0
   - path: app/services/monitors/confirmation.rb
     owner: Confirmation
     method: record_failed_run
@@ -39,7 +39,7 @@ models:
   - path: app/services/monitors/confirmation.rb
     owner: Confirmation
     method: repeat_failed
-    sha: b2eac0c0842d1a3f
+    sha: bf4a2c6cccc55e48
   - path: app/services/monitors/confirmation.rb
     owner: Confirmation
     method: confirm
