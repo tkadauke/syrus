@@ -12,7 +12,7 @@ models:
   - path: app/services/landing_queue_processor.rb
     owner: LandingQueueProcessor
     method: land
-    sha: e662205cf94bf8ed
+    sha: 1ee8f0cd1910407d
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: skip_if_failure_no_longer_retryable
