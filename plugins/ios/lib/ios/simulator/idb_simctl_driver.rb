@@ -134,11 +134,14 @@ module Ios
         true
       end
 
-      def video_stream(udid, codec: :mjpeg, fps: 15, &block)
+      def video_stream(udid, codec: :mjpeg, fps: 15, scale: nil, quality: nil, &block)
         format = CODECS[codec.to_s.to_sym] or raise ArgumentError, "unsupported codec #{codec.inspect}; expected #{CODECS.keys.join(', ')}"
-        return enum_for(:video_stream, udid, codec: codec, fps: fps) unless block
+        return enum_for(:video_stream, udid, codec: codec, fps: fps, scale: scale, quality: quality) unless block
 
-        argv = idb_argv(udid, "video-stream", "--fps", fps.to_i.to_s, "--format", format)
+        options = []
+        options.push("--scale-factor", number(scale)) if scale
+        options.push("--compression-quality", number(quality)) if quality
+        argv = idb_argv(udid, "video-stream", "--fps", fps.to_i.to_s, "--format", format, *options)
         splitter = format == "mjpeg" ? MjpegSplitter.new : nil
         sequence = 0
         emit = lambda do |data|
