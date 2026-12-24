@@ -64,9 +64,7 @@ export function MonitorEditorPage({ monitorId }: { monitorId?: number }) {
       </Page.Header>
       {loading && !failed ? <Notice>{t("loading")}</Notice> : null}
       {failed ? <Notice tone="danger">{t("editor_error_loading")}</Notice> : null}
-      {options.isSuccess && (monitorId === undefined || state.isSuccess) ? (
-        <Editor monitorId={monitorId} options={options.data} state={state.data} />
-      ) : null}
+      {options.isSuccess && (monitorId === undefined || state.isSuccess) ? <Editor monitorId={monitorId} options={options.data} state={state.data} /> : null}
     </Page.Root>
   )
 }
@@ -181,14 +179,14 @@ function Editor({ monitorId, options, state }: { monitorId?: number; options: Ed
           </label>
           <label className="space-y-1 text-sm">
             <span className="text-text-muted">{t("editor_interval", { min: options.interval_range.min, max: options.interval_range.max })}</span>
-            <Input
-              inputMode="numeric"
-              onChange={(event) => setSettings({ interval_minutes: event.target.value })}
-              value={draft.settings.interval_minutes}
-            />
+            <Input inputMode="numeric" onChange={(event) => setSettings({ interval_minutes: event.target.value })} value={draft.settings.interval_minutes} />
           </label>
           <div className="flex items-end">
-            <Checkbox checked={draft.settings.after_deploy} label={t("schedule_after_deploy")} onChange={(event) => setSettings({ after_deploy: event.target.checked })} />
+            <Checkbox
+              checked={draft.settings.after_deploy}
+              label={t("schedule_after_deploy")}
+              onChange={(event) => setSettings({ after_deploy: event.target.checked })}
+            />
           </div>
           <label className="space-y-1 text-sm">
             <span className="text-text-muted">{t("fact_alert_policy")}</span>
@@ -245,11 +243,23 @@ function Editor({ monitorId, options, state }: { monitorId?: number; options: Ed
         <p className="text-xs text-text-muted">{t("editor_modules_hint", { modules: options.modules.map((entry) => entry.name).join(", ") || "—" })}</p>
         <label className="block space-y-1 text-sm">
           <span className="text-text-muted">{t("editor_modules")}</span>
-          <Textarea className="font-mono text-xs" onChange={(event) => setDraft({ ...draft, modulesText: event.target.value })} rows={3} spellCheck={false} value={draft.modulesText} />
+          <Textarea
+            className="font-mono text-xs"
+            onChange={(event) => setDraft({ ...draft, modulesText: event.target.value })}
+            rows={3}
+            spellCheck={false}
+            value={draft.modulesText}
+          />
         </label>
         <label className="block space-y-1 text-sm">
           <span className="text-text-muted">{t("editor_variables")}</span>
-          <Textarea className="font-mono text-xs" onChange={(event) => setDraft({ ...draft, variablesText: event.target.value })} rows={3} spellCheck={false} value={draft.variablesText} />
+          <Textarea
+            className="font-mono text-xs"
+            onChange={(event) => setDraft({ ...draft, variablesText: event.target.value })}
+            rows={3}
+            spellCheck={false}
+            value={draft.variablesText}
+          />
         </label>
       </section>
 
