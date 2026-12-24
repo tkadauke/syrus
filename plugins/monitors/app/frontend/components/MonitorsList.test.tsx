@@ -82,8 +82,13 @@ describe("MonitorsList", () => {
     expect(within(passing).getByText("Passing")).toBeInTheDocument()
     expect(within(passing).getByText("97.5%")).toHaveAttribute("title", "40 runs in 30 days")
     expect(within(passing).getByRole("img", { name: "Duration of the last 4 runs of checkout" })).toBeInTheDocument()
+<<<<<<< HEAD
     expect(within(passing).getByRole("link", { name: "checkout" })).toHaveAttribute("href", "/monitors/1")
     expect(within(passing).getAllByRole("link")[1]).toHaveAttribute("href", "/monitors/runs/11")
+=======
+    expect(within(passing).getByRole("link", { name: "checkout" })).toHaveAttribute("href", "/admin/monitors/1")
+    expect(within(passing).getAllByRole("link")[1]).toHaveAttribute("href", "/admin/monitors/runs/11")
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 
     expect(within(failing).getByText("Failing")).toBeInTheDocument()
     expect(within(failing).getByText("50%")).toBeInTheDocument()

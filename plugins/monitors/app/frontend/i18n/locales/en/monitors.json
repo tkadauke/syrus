@@ -198,6 +198,7 @@
   "change_step_enabled": "Step enabled",
   "change_extracts_changed": "Extracted values changed",
   "change_modules_changed": "Shared modules changed",
+<<<<<<< HEAD
   "change_variables_changed": "Variables changed",
   "approval_explainer": "It loosens a check, so the monitor keeps running its previous version until an operator approves it.",
   "approvals_aria": "Versions awaiting approval",
@@ -404,4 +405,7 @@
   "tool_row_run": "Run",
   "tool_row_changes": "Changes",
   "tool_held_for_approval": "This change loosens a check and needs operator approval before it takes effect."
+=======
+  "change_variables_changed": "Variables changed"
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 }

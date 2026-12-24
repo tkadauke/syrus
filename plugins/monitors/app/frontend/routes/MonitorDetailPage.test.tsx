@@ -35,7 +35,11 @@ describe("MonitorDetailPage", () => {
   it("shows the steps with their assertions, the schedule, alert policy and enabled state", async () => {
     mockApi()
 
+<<<<<<< HEAD
     renderAt("/monitors/1")
+=======
+    renderAt("/admin/monitors/1")
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 
     expect(await screen.findByRole("heading", { name: "checkout" })).toBeInTheDocument()
     expect(screen.getByText("Enabled")).toBeInTheDocument()
@@ -48,11 +52,15 @@ describe("MonitorDetailPage", () => {
     const steps = screen.getByRole("list", { name: "Steps" })
     const health = within(steps).getByText("health").closest("li") as HTMLElement
     const assertions = within(health).getByRole("list", { name: "Assertions of step health" })
+<<<<<<< HEAD
     expect(
       within(assertions)
         .getAllByRole("listitem")
         .map((item) => item.getAttribute("data-assertion-id"))
     ).toEqual(["status_ok", "fast"])
+=======
+    expect(within(assertions).getAllByRole("listitem").map((item) => item.getAttribute("data-assertion-id"))).toEqual(["status_ok", "fast"])
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
     const login = within(steps).getByText("login").closest("li") as HTMLElement
     expect(within(login).getByText("disabled: upstream outage")).toBeInTheDocument()
     expect(within(login).getByText("No assertions.")).toBeInTheDocument()
@@ -62,7 +70,11 @@ describe("MonitorDetailPage", () => {
     const detail = monitorDetail()
     mockApi(historyPayload(), { ...detail, monitor: { ...detail.monitor, state: "disabled", enabled: false, disabled_reason: "maintenance window" } })
 
+<<<<<<< HEAD
     renderAt("/monitors/1")
+=======
+    renderAt("/admin/monitors/1")
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 
     expect(await screen.findByText("Disabled: maintenance window")).toBeInTheDocument()
   })
@@ -70,7 +82,11 @@ describe("MonitorDetailPage", () => {
   it("shows the run history timeline and the duration chart of each step", async () => {
     mockApi()
 
+<<<<<<< HEAD
     renderAt("/monitors/1")
+=======
+    renderAt("/admin/monitors/1")
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 
     expect(await screen.findByTestId("run-timeline")).toBeInTheDocument()
     expect(within(screen.getByTestId("run-timeline")).getAllByRole("link")).toHaveLength(4)
@@ -85,7 +101,11 @@ describe("MonitorDetailPage", () => {
     })
     const fetchSpy = mockApi((url) => (url.includes("before_id=50") ? older : historyPayload({ next_before_id: 50 })))
 
+<<<<<<< HEAD
     renderAt("/monitors/1")
+=======
+    renderAt("/admin/monitors/1")
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 
     fireEvent.click(await screen.findByRole("button", { name: "Load older runs" }))
     await waitFor(() => expect(within(screen.getByTestId("run-timeline")).getAllByRole("link")).toHaveLength(5))
@@ -99,7 +119,11 @@ describe("MonitorDetailPage", () => {
   it("shows an empty incidents panel until incidents exist", async () => {
     mockApi()
 
+<<<<<<< HEAD
     renderAt("/monitors/1")
+=======
+    renderAt("/admin/monitors/1")
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 
     const panel = await screen.findByRole("group", { name: "Incidents" })
     expect(within(panel).getByText(/No incidents/)).toBeInTheDocument()
@@ -108,18 +132,29 @@ describe("MonitorDetailPage", () => {
   it("lists the versions and the diff between the newest two", async () => {
     mockApi()
 
+<<<<<<< HEAD
     renderAt("/monitors/1")
 
     expect(await screen.findByRole("list", { name: "Versions" })).toBeInTheDocument()
     expect(
       await within(await screen.findByRole("group", { name: "Compare versions" })).findByRole("region", { name: "Changes from version 2 to version 3" })
     ).toBeInTheDocument()
+=======
+    renderAt("/admin/monitors/1")
+
+    expect(await screen.findByRole("list", { name: "Versions" })).toBeInTheDocument()
+    expect(await screen.findByRole("region", { name: "Changes from version 2 to version 3" })).toBeInTheDocument()
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
   })
 
   it("reports a monitor that cannot be loaded", async () => {
     vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse({ error: "missing" }, 404)))
 
+<<<<<<< HEAD
     renderAt("/app-shell/monitors/9")
+=======
+    renderAt("/app-shell/admin/monitors/9")
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 
     expect(await screen.findByText("Unable to load this monitor.")).toBeInTheDocument()
   })
