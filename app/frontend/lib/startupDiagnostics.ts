@@ -22,7 +22,7 @@ export type StartupDiagnosticsSnapshot = {
   progress_samples: Array<{ at: number; bytes: number }>
   progress: { loaded: number; total: number; speed: number | null; secondsLeft: number | null } | null
   budget: { kind: string; bytes: number } | null
-  lazy_chunks?: Record<string, { file: string; size: number }>
+  lazy_chunks?: Record<string, { file: string; size: number; files?: string[] }>
   events: Array<{ kind: string; at_ms: number; attempt?: number; outcome?: string; revision?: string }>
   revision: { page: string; previous: string | null; changed: boolean }
   current_state: string | null

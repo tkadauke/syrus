@@ -441,3 +441,59 @@ describe("ChunkWarmupQueue", () => {
     await pending.promise
   })
 })
+
+describe("ChunkWarmupQueue demand reporting", () => {
+  it("reports on-demand loads with start times and clears them on resolve and on reject", async () => {
+    const env = fakeEnvironment()
+    const queue = new ChunkWarmupQueue(env.environment)
+    const listener = vi.fn()
+    queue.subscribeDemands(listener)
+    const ok = deferred()
+    const bad = deferred()
+    const loadOk = queue.register("a", () => ok.promise, { priority: 1, manifestKey: "k/a.tsx" })
+    const loadBad = queue.register("b", () => bad.promise, { priority: 1 })
+
+    env.state.now = 10
+    loadOk()
+    env.state.now = 20
+    const failing = loadBad()
+    failing.catch(() => undefined)
+    expect(queue.demandsSnapshot()).toEqual([
+      { id: "a", manifestKey: "k/a.tsx", startedAt: 10 },
+      { id: "b", manifestKey: null, startedAt: 20 }
+    ])
+
+    ok.resolve({})
+    bad.reject(new Error("boom"))
+    await env.runIdle()
+    expect(queue.demandsSnapshot()).toEqual([])
+    expect(listener).toHaveBeenCalled()
+  })
+
+  it("does not report background loads", async () => {
+    const env = fakeEnvironment()
+    const queue = new ChunkWarmupQueue(env.environment)
+    const gate = deferred()
+    queue.register("bg", () => gate.promise, { priority: 1 })
+    queue.start()
+    await env.flush()
+    expect(queue.demandsSnapshot()).toEqual([])
+    gate.resolve({})
+  })
+
+  it("reports a demand attached to an in-flight background load, keeping the demand's own start time", async () => {
+    const env = fakeEnvironment()
+    const queue = new ChunkWarmupQueue(env.environment)
+    const gate = deferred()
+    const load = queue.register("bg", () => gate.promise, { priority: 1 })
+    queue.start()
+    await env.flush()
+    env.state.now += 5
+    const startedAt = env.state.now
+    load()
+    expect(queue.demandsSnapshot()).toEqual([{ id: "bg", manifestKey: null, startedAt }])
+    gate.resolve({})
+    await env.runIdle()
+    expect(queue.demandsSnapshot()).toEqual([])
+  })
+})
