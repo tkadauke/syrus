@@ -13,9 +13,7 @@ function deferred(): Deferred {
   return { promise, resolve, reject }
 }
 
-function fakeEnvironment(
-  overrides: Partial<{ hidden: boolean; automated: boolean; connection: { saveData?: boolean; effectiveType?: string } }> = {}
-) {
+function fakeEnvironment(overrides: Partial<{ hidden: boolean; automated: boolean; connection: { saveData?: boolean; effectiveType?: string } }> = {}) {
   const idle: Array<() => void> = []
   const timers: Array<{ at: number; callback: () => void }> = []
   const visibleListeners: Array<() => void> = []
