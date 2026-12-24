@@ -138,6 +138,7 @@ import SyrusModel.Oracle.ImagePullability
 import SyrusModel.Oracle.JobStateReapproval
 import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.LandingReclassification
+import SyrusModel.Oracle.ProbeWait
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.RepairLadder
 import SyrusModel.Oracle.Sampled
@@ -160,6 +161,7 @@ import SyrusModel.PrestartSlot
 import SyrusModel.PreviewBrokerSafety
 import SyrusModel.PreviewCapabilityGrants
 import SyrusModel.PrivilegedWindows
+import SyrusModel.ProbeWait
 import SyrusModel.Proofs
 import SyrusModel.ProviderProbeResult
 import SyrusModel.ProviderRoutingHolds

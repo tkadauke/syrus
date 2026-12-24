@@ -5616,3 +5616,92 @@ RSpec.describe StepDispatcher, "job_not_ready_for_execution block reason", :ci_o
     end
   end
 end
+
+RSpec.describe StepDispatcher, "landing start refusal", :ci_only do
+  before { AppSetting.current.update!(workflow_admission_control_enabled: true) }
+  include ActiveJob::TestHelper
+  include StepDispatcherSpecAttachWorkUnit
+
+  let(:job) { Factories.job }
+
+  def clear_live_worker_queues!
+    ensure_solid_queue_test_tables!
+    clear_solid_queue_test_tables!
+  end
+
+  # A landing start refusal is a WAIT: the landing stays queued with its start
+  # block and looks again later. It is never failed, so it cannot spend a retry
+  # budget or surrender its place (formal/SyrusModel/LandingSlot.lean
+  # refuseStart, refused_not_relaunched).
+  let(:landing_job) do
+    Factories.job_record(
+      user: job.user, repository: job.repository, state: "landing", issue_number: 301, pr_number: 301,
+      branch_name: "syrus/issue-301", approved_at: 1.minute.ago, approved_via: "operator"
+    )
+  end
+  let!(:auto_merge) { Workflows::AutoMerge.instantiate(job: landing_job).tap { |workflow| attach_work_unit(workflow) } }
+
+  def expect_parked(reason)
+    expect(auto_merge.reload).to be_queued
+    expect(auto_merge.failure_reason).to be_nil
+    expect(auto_merge.problem_code).to be_nil
+    expect(auto_merge.artifact("start_blocked_reason")).to eq(reason)
+    expect(auto_merge.artifact("failure_reason")).to be_nil
+    expect(auto_merge.first_step.runs).to be_empty
+    expect(landing_job.reload).to be_landing
+  end
+
+  it "parks the landing when a dependency failed" do
+    allow_any_instance_of(Job).to receive(:dependencies_failed_for_execution?).and_return(true)
+
+    expect { described_class.start_workflow(auto_merge) }.not_to change { Workflow.where(state: "failed").count }
+
+    expect_parked(described_class::DEPENDENCY_FAILED_BLOCK_REASON)
+  end
+
+  it "parks the landing when its stack is not ready" do
+    resolution = instance_double(JobStackResolver::Result, ready?: false, reason: described_class::STACK_BLOCK_REASON, blocker: { "job" => 1 })
+    allow_any_instance_of(JobStackResolver).to receive(:resolve!).and_return(resolution)
+
+    described_class.start_workflow(auto_merge)
+
+    expect_parked(described_class::STACK_BLOCK_REASON)
+    expect(auto_merge.artifact("start_blocked_details")).to eq("job" => 1)
+  end
+
+  it "parks the landing when the Job is not ready for execution" do
+    allow_any_instance_of(Job).to receive(:ready_for_execution?).and_return(false)
+
+    described_class.start_workflow(auto_merge)
+
+    expect_parked(described_class::JOB_BLOCK_REASON)
+  end
+
+  it "parks the landing when no live worker can place it, without recording a capability hold" do
+    clear_live_worker_queues!
+    auto_merge.update!(planned_execution_capabilities: { "os" => [ "macos" ] }, planned_execution_source: "explicit")
+
+    described_class.start_workflow(auto_merge)
+
+    expect_parked(RunQueueResolver::BLOCKED_OUTCOME)
+    expect(auto_merge.artifact(LandingCapabilityHold::ARTIFACT)).to be_nil
+  end
+
+  it "gives the repository landing slot back while parked" do
+    allow_any_instance_of(Job).to receive(:dependencies_failed_for_execution?).and_return(true)
+
+    described_class.start_workflow(auto_merge)
+
+    expect(auto_merge.reload.work_unit.work_unit_locks.active.where("lock_key LIKE ?", "#{WorkUnit::LANDING_LOCK_KEY_PREFIX}%")).to be_empty
+  end
+
+  it "does not re-record the block while its backoff is active" do
+    allow_any_instance_of(Job).to receive(:dependencies_failed_for_execution?).and_return(true)
+    described_class.start_workflow(auto_merge)
+    count = auto_merge.reload.artifact("start_blocked_count")
+
+    described_class.start_workflow(auto_merge)
+
+    expect(auto_merge.reload.artifact("start_blocked_count")).to eq(count)
+  end
+end
