@@ -91,7 +91,9 @@ describe("MonitorEditorPage", () => {
   })
 
   it("does not hold up a settings-only change for a dry run and sends no definition", async () => {
-    const spy = mockApi((url, init) => (init?.method === "PATCH" ? jsonResponse({ monitor_id: 1, version: null, held_for_approval: false, changes: [] }) : undefined))
+    const spy = mockApi((url, init) =>
+      init?.method === "PATCH" ? jsonResponse({ monitor_id: 1, version: null, held_for_approval: false, changes: [] }) : undefined
+    )
     renderAt("/admin/monitors/1/edit")
     await screen.findByLabelText("Name")
 
@@ -142,7 +144,9 @@ describe("MonitorEditorPage", () => {
           monitor_id: 1,
           version: { number: 4, approval_state: "pending", pending: true, loosening: true, current: false },
           held_for_approval: true,
-          changes: [{ kind: "assertion_removed", section: "steps", step_id: "health", assertion_id: "fast", loosening: true, before: { id: "fast" }, after: null }]
+          changes: [
+            { kind: "assertion_removed", section: "steps", step_id: "health", assertion_id: "fast", loosening: true, before: { id: "fast" }, after: null }
+          ]
         })
       }
       return undefined
@@ -179,7 +183,15 @@ describe("MonitorEditorPage", () => {
     const spy = mockApi((url, init) => {
       if (url.endsWith("/dry_run") && init?.method === "POST") return jsonResponse({ run: runSummary({ id: 9 }) }, 201)
       if (url.endsWith("/api/v1/app/admin/monitors") && init?.method === "POST") {
-        return jsonResponse({ monitor_id: 12, version: { number: 1, approval_state: "not_required", pending: false, loosening: false, current: true }, held_for_approval: false, changes: [] }, 201)
+        return jsonResponse(
+          {
+            monitor_id: 12,
+            version: { number: 1, approval_state: "not_required", pending: false, loosening: false, current: true },
+            held_for_approval: false,
+            changes: []
+          },
+          201
+        )
       }
       return undefined
     })
@@ -200,6 +212,11 @@ describe("MonitorEditorPage", () => {
     await waitFor(() => expect(posted(spy, "/api/v1/app/admin/monitors")).toHaveLength(1))
     const sent = body(posted(spy, "/api/v1/app/admin/monitors")[0])
     expect(sent).toMatchObject({ name: "orders", target_id: 1 })
-    expect(sent.definition.steps[0]).toMatchObject({ id: "step_1", type: "script", config: { source: expect.stringContaining("ctx.log") }, assertions: [{ id: "check_1", type: "latency" }] })
+    expect(sent.definition.steps[0]).toMatchObject({
+      id: "step_1",
+      type: "script",
+      config: { source: expect.stringContaining("ctx.log") },
+      assertions: [{ id: "check_1", type: "latency" }]
+    })
   })
 })
