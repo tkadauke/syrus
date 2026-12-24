@@ -4546,6 +4546,20 @@ Supported members:
 - `ConfigurationError`
 - `for`
 
+### `Syrus::Host::RuntimeSourceDelivery`
+
+Since: `0.1.16`
+
+Delivers a runtime session's working tree to a relay worker so a provider can build or run it there: ensure!(worker_key:, session:, workspace_path:) ships tracked files at their current content (uncommitted edits and deletions included) plus untracked files git does not ignore, over the worker-dialed relay with size limits and fingerprint verification, and returns a Result (local_path, fingerprint, files, bytes, sent_blobs, sent_bytes, unchanged) whose local_path is a directory on the worker; release!(worker_key:, session:) removes the worker-local source and build state and sweep!(worker_key:) drops orphans. .git, agent homes, Syrus private state, build products, credential-shaped files and symlinks are never shipped. TooLarge and Unreadable describe failures; the wire protocol and worker storage layout are not promised. Only the listed members are supported.
+
+Supported members:
+
+- `TooLarge`
+- `Unreadable`
+- `ensure!`
+- `release!`
+- `sweep!`
+
 ### `Syrus::Host::SearchDatabaseTasks`
 
 Since: `0.1.16`
