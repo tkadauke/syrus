@@ -1,4 +1,5 @@
 require "rails_helper"
+require "open3"
 require_relative "../../support/monitor_definitions"
 require_relative "../../support/monitor_runs"
 require_relative "../../support/http_stub"
@@ -340,6 +341,25 @@ RSpec.describe "Monitors built-in steps", :monitors do
 
       expect(result_of(run, "one")).to have_attributes(outcome: "setup_failed", fields: { "subject" => "variable:nobody" })
       expect(stub.requests).to be_empty
+    end
+  end
+
+  describe "response body limit" do
+    it "stops reading and cancels the stream at the cap instead of buffering an endless body" do
+      script = <<~JS
+        import { http } from "#{Rails.root.join('plugins/monitors/runner/lib/steps/http.mjs')}";
+        let pulled = 0, cancelled = false;
+        const body = new ReadableStream({
+          pull(controller) { pulled += 1; controller.enqueue(new Uint8Array(1024 * 1024).fill(97)); },
+          cancel() { cancelled = true; },
+        }, { highWaterMark: 0 });
+        const context = { vars: {}, target: { base_url: "http://h.test", allowed_hosts: ["h.test"] }, fetch: async () => new Response(body, { status: 200 }) };
+        const out = await http.observe({ config: { path: "/x" }, assertions: [] }, context);
+        console.log(JSON.stringify({ pulled, cancelled, length: out.result.body.length }));
+      JS
+      output, status = Open3.capture2("node", "--input-type=module", "-e", script)
+      expect(status).to be_success
+      expect(JSON.parse(output)).to eq("pulled" => 4, "cancelled" => true, "length" => 4 * 1024 * 1024)
     end
   end
 
