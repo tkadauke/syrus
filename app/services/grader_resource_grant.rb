@@ -67,10 +67,16 @@ class GraderResourceGrant
     end
   end
 
-  def initialize(run:, request: nil, hostname: SyrusVersion.hostname)
+  # `host_capacity:` and `count_inflight: false` let another host judge this
+  # one: DistributedRunAdmissionRouter asks whether a reroute candidate's
+  # cores are booked, from the candidate's published CPU count. The inflight
+  # registry is this process's, so it says nothing about a remote host.
+  def initialize(run:, request: nil, hostname: SyrusVersion.hostname, host_capacity: nil, count_inflight: true)
     @run = run
     @request = request || GraderResourceRequest.from_details(run&.step&.details&.dig("resources")) || GraderResourceRequest.new
     @hostname = hostname
+    @host_capacity = host_capacity
+    @count_inflight = count_inflight
   end
 
   def call
@@ -236,6 +242,8 @@ class GraderResourceGrant
   # is dropped here: it is already counted through concurrent_claims, and
   # charging it on both sides would shrink every later grant for no reason.
   def inflight_cores
+    return 0 unless @count_inflight
+
     @inflight_cores ||= self.class
       .inflight_claims(excluding_run_id: run&.id)
       .except(*spawned_run_ids)
