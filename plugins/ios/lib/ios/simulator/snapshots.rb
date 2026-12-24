@@ -43,37 +43,35 @@ module Ios
       # Builds a fresh snapshot of +elements+, replacing the previous one.
       # => [state, tree] where tree is the nested, ref-carrying element list.
       def record(key, elements, screen, now:)
-        refs = {}
-        counter = 0
-        # Refs embed the snapshot revision ("s2e5") so a bare ref from an older
-        # snapshot can never alias an element of the current one.
-        revision = @lock.synchronize { (@states[key]&.revision || 0) + 1 }
-        truncated = false
-        render = lambda do |list|
-          Array(list).filter_map do |e|
-            if counter >= MAX_ELEMENTS
-              truncated = true
-              next
-            end
-            ref = "s#{revision}e#{counter += 1}"
-            refs[ref] = { "frame" => e.frame, "label" => e.label, "type" => e.type }
-            node = element_hash(e, screen).merge("ref" => ref)
-            children = render.call(e.children)
-            node["children"] = children unless children.empty?
-            node
-          end
-        end
-        tree = render.call(elements)
-
-        state = @lock.synchronize do
+        # The whole snapshot (revision, refs, token) is built under one lock hold
+        # so concurrent records for a session can never share a revision, and a
+        # ref ("s2e5") from an older snapshot can never alias the current one.
+        @lock.synchronize do
           state = track_locked(key, elements, now)
-          state.revision += 1
-          state.token = "snapshot-#{state.revision}-#{SecureRandom.hex(6)}"
+          revision = (state.revision += 1)
+          refs = {}
+          counter = 0
+          truncated = false
+          render = lambda do |list|
+            Array(list).filter_map do |e|
+              if counter >= MAX_ELEMENTS
+                truncated = true
+                next
+              end
+              ref = "s#{revision}e#{counter += 1}"
+              refs[ref] = { "frame" => e.frame, "label" => e.label, "type" => e.type }
+              node = element_hash(e, screen).merge("ref" => ref)
+              children = render.call(e.children)
+              node["children"] = children unless children.empty?
+              node
+            end
+          end
+          tree = render.call(elements)
+          state.token = "snapshot-#{revision}-#{SecureRandom.hex(6)}"
           state.refs = refs
           state.scale = screen.scale
-          state
+          [ state, tree, { count: refs.size, truncated: truncated } ]
         end
-        [ state, tree, { count: refs.size, truncated: truncated } ]
       end
 
       # Notes a freshly read tree without issuing refs: a structural change
