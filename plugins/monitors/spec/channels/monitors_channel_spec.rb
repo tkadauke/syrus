@@ -38,7 +38,6 @@ RSpec.describe MonitorsChannel, :monitors, type: :channel do
   end
 
   describe "live step progress" do
-
     it "broadcasts when a run is queued, starts, records a step result and ends" do
       expect { create_run(monitor) }
         .to have_broadcasted_to(Monitors::RunBroadcaster::STREAM).with(hash_including(type: "run", run: hash_including(state: "queued")))
