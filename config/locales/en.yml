@@ -478,6 +478,8 @@ en:
       invalid_passkey: "The passkey could not be verified."
       updated: "Account security settings updated."
     runtime_sessions:
+      ios_inspect_unsupported: "The iOS simulator inspect action is not implemented yet."
+      ios_input_unsupported: "The iOS simulator input action is not implemented yet."
       control_busy: "A provider operation is in progress. Retry taking control in a moment."
       stream_unavailable: "This runtime session has no live media stream."
       stream_no_frames: "The live media stream has not produced a frame yet. Retry shortly."
