@@ -498,6 +498,17 @@ class User < ApplicationRecord
     update!(ui_preferences: ui_preferences.merge("sidebar_nav_order" => Array(order).map(&:to_s).uniq))
   end
 
+  # Item IDs hidden from the primary sidebar. A hidden list (not an enabled
+  # list) so newly added plugin pages appear by default. "dashboard" is never
+  # hideable.
+  def sidebar_nav_hidden
+    Array(ui_preferences["sidebar_nav_hidden"]).map(&:to_s).uniq - [ "dashboard" ]
+  end
+
+  def update_sidebar_nav_hidden!(hidden)
+    update!(ui_preferences: ui_preferences.merge("sidebar_nav_hidden" => Array(hidden).map(&:to_s).uniq - [ "dashboard" ]))
+  end
+
   def mobile_chat_auto_hide_header?
     ActiveModel::Type::Boolean.new.cast(ui_preferences["mobile_chat_auto_hide_header"])
   end
