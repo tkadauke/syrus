@@ -100,3 +100,9 @@ health check but could not be reached through the internal proxy host, normally
 because it bound only to localhost. Application-level HTTP failures do not get
 that tag. The Job detail UI uses `not_reachable` to offer the user-facing
 "Fix preview" action described in the searchable preview guide.
+
+`PreviewEnvironment#failed_phase` records which launch phase a failed preview
+stopped in (`prepare`, `seed`, `boot`, `health_check` or `runtime`). Code that
+needs to know where a preview failed, such as readiness recommendations, must
+branch on it and never on `error_message` text. Rows recorded before the column
+existed have no phase and are treated as unknown.
