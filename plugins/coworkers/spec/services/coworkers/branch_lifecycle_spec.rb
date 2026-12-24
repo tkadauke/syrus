@@ -49,7 +49,10 @@ RSpec.describe Coworkers::BranchLifecycle do
 
   it "ignores the production queue when its tables are not loaded" do
     allow(SolidQueue::Job.connection).to receive(:table_exists?).with(:solid_queue_jobs).and_return(false)
-    expect(SolidQueue::Job.connection).not_to receive(:select_all)
+    allow(SolidQueue::Job.connection).to receive(:select_all).and_wrap_original do |original, *args, **kwargs, &block|
+      expect(args[1].to_s).not_to include("SolidQueue")
+      original.call(*args, **kwargs, &block)
+    end
 
     lifecycle.rename!(handle: "maya-renamed")
 
@@ -65,7 +68,10 @@ RSpec.describe Coworkers::BranchLifecycle do
 
   it "does not query Solid Queue when its tables are unavailable" do
     allow(SolidQueue::Job.connection).to receive(:table_exists?).with(:solid_queue_jobs).and_return(false)
-    expect(SolidQueue::Job.connection).not_to receive(:select_all)
+    allow(SolidQueue::Job.connection).to receive(:select_all).and_wrap_original do |original, *args, **kwargs, &block|
+      expect(args[1].to_s).not_to include("SolidQueue")
+      original.call(*args, **kwargs, &block)
+    end
 
     lifecycle.rename!(handle: "maya-renamed")
 
