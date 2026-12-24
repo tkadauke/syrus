@@ -72,11 +72,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
 
       sign_in_as(member)
       get "/api/v1/app/monitors/#{monitor.id}"
-<<<<<<<< HEAD:plugins/monitors/spec/requests/api/v1/app/monitor_page_spec.rb
-      expect(response).to have_http_status(:forbidden)
-========
       expect(response).to have_http_status(:ok)
->>>>>>>> 9643038886 (Serve Monitors from top-level routes and main nav):plugins/monitors/spec/requests/api/v1/app/monitors/monitor_page_spec.rb
     end
 
     it "is not found while the plugin is disabled" do

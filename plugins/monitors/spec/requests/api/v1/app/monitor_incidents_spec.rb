@@ -94,19 +94,19 @@ RSpec.describe "API: incidents of a monitor", :monitors, type: :request do
       other = create_monitor_with_version(name: "other")
       sign_in_as(admin)
 
-      post "/api/v1/app/admin/monitors/#{other.id}/incidents/#{incident.id}/acknowledge", params: { reason: "x" }.to_json, headers: { "CONTENT_TYPE" => "application/json" }
+      post "/api/v1/app/monitors/#{other.id}/incidents/#{incident.id}/acknowledge", params: { reason: "x" }.to_json, headers: { "CONTENT_TYPE" => "application/json" }
 
       expect(response).to have_http_status(:not_found)
       expect(parse_body.dig("error", "code")).to eq("incident_unknown")
     end
 
-    it "is for admins only" do
+    it "allows signed-in members" do
       sign_in_as(member)
 
       acknowledge(incident, "x")
 
-      expect(response).to have_http_status(:forbidden)
-      expect(incident.reload).not_to be_acknowledged
+      expect(response).to have_http_status(:ok)
+      expect(incident.reload).to be_acknowledged
     end
   end
 end

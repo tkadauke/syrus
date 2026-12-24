@@ -28,7 +28,9 @@ describe("MonitorsList", () => {
 
     renderList()
 
-    const rows = within(await screen.findByRole("table", { name: "Monitors" })).getAllByRole("row").slice(1)
+    const rows = within(await screen.findByRole("table", { name: "Monitors" }))
+      .getAllByRole("row")
+      .slice(1)
     expect(within(rows[0]).getByText("Flaky")).toBeInTheDocument()
     expect(within(rows[0]).getByText("3 flakes")).toBeInTheDocument()
     expect(within(rows[1]).queryByText(/flake/)).toBeNull()
