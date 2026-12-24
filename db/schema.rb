@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_22_023555) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_014816) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -3688,6 +3688,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_023555) do
     t.string "error_reason"
     t.string "project_id"
     t.string "active_owner_key"
+    t.string "failed_phase", limit: 32
     t.index ["active_owner_key"], name: "idx_preview_environments_active_owner_key_unique", unique: true
     t.index ["expires_at"], name: "index_preview_environments_on_expires_at"
     t.index ["job_id", "created_at", "id"], name: "idx_preview_environments_job_latest"

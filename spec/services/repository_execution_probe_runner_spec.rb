@@ -42,4 +42,31 @@ RSpec.describe RepositoryExecutionProbeRunner do
     expect(probe.result.fetch("commands").map { |entry| entry["command"] }).to eq([ "missing-setup", "bin/specs" ])
     expect(probe.result["cleanup"]).to eq("completed")
   end
+
+  describe "missing executables and services" do
+    it "names the first word of a command that could not start, whatever its output says" do
+      commands = [
+        { "command" => "bin/setup --quiet", "could_not_start" => true, "output_tail" => "other-tool: command not found" },
+        { "command" => "bin/specs", "output_tail" => "ghost: command not found" }
+      ]
+
+      expect(runner.send(:missing_executables, commands)).to eq([ "bin/setup" ])
+    end
+
+    it "does not infer a missing service from output text" do
+      FileUtils.rm_rf(runner.send(:path))
+      commands = [ { "command" => "bin/specs", "success" => false, "output_tail" => "could not connect to server: redis connection refused" } ]
+
+      expect(runner.send(:missing_services, commands)).to eq([])
+    end
+
+    it "reports a locked service client whose default port refuses connections, only after a failure" do
+      FileUtils.mkdir_p(runner.send(:path))
+      File.write(runner.send(:path).join("Gemfile.lock"), "GEM\n  specs:\n    pg (1.5.0)\n    redis (5.0.0)\n")
+      allow(RepositoryExecutionProbeRunner::ServiceProbe).to receive(:reachable?) { |_host, port| port == 6379 }
+
+      expect(runner.send(:missing_services, [ { "success" => false } ])).to eq([ "postgresql" ])
+      expect(runner.send(:missing_services, [ { "success" => true } ])).to eq([])
+    end
+  end
 end
