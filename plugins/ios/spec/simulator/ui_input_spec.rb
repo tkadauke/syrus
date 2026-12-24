@@ -14,7 +14,7 @@ RSpec.describe "iOS simulator input translation" do
     fake.elements = elements
     fake
   end
-  let(:handler) { Ios::Simulator::RelayHandler.new(driver: driver, runner: IosSimulatorFakes::FakeRunner.new, sleeper: ->(_) {}) }
+  let(:handler) { Ios::Simulator::RelayHandler.new(driver: driver, runner: IosSimulatorFakes::FakeRunner.new, sleeper: ->(_) { }) }
   let(:context) { IosSimulatorFakes::FakeContext.new("77") }
 
   def inspect!(params = {}) = handler.call("inspect", { "simulator_udid" => udid }.merge(params), context)
