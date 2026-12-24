@@ -290,12 +290,14 @@ module RuntimeRelay
       dir = session_dir(session)
       tree = tree_path(session)
       staging = dir.join("staging-#{SecureRandom.hex(6)}")
-      old_by_path = (read_manifest(session)&.fetch("entries", nil) || []).to_h { |entry| [ entry["path"], entry["sha256"] ] }
+      old_entries = read_manifest(session)&.fetch("entries", nil) || []
+      old_by_path = old_entries.to_h { |entry| [ entry["path"], entry["sha256"] ] }
+      old_by_sha = old_entries.to_h { |entry| [ entry["sha256"], entry["path"] ] }
       stats = { "linked" => 0, "written" => 0 }
       begin
         FileUtils.mkdir_p(staging)
         real_staging = staging.realpath.to_s
-        entries.each { |entry| place_file(entry, staging, real_staging, session, old_by_path, stats) }
+        entries.each { |entry| place_file(entry, staging, real_staging, session, old_by_path, old_by_sha, stats) }
         swap!(dir, tree, staging)
       rescue StandardError
         FileUtils.rm_rf(staging)
@@ -307,7 +309,7 @@ module RuntimeRelay
         "bytes" => entries.sum { |entry| entry["size"] })
     end
 
-    def place_file(entry, staging, real_staging, session, old_by_path, stats)
+    def place_file(entry, staging, real_staging, session, old_by_path, old_by_sha, stats)
       destination = staging.join(entry["path"])
       FileUtils.mkdir_p(destination.dirname)
       unless destination.dirname.realpath.to_s == real_staging || destination.dirname.realpath.to_s.start_with?("#{real_staging}/")
@@ -315,8 +317,14 @@ module RuntimeRelay
       end
       raise Tampered, "refusing to overwrite #{entry['path']}" if File.exist?(destination) || File.symlink?(destination)
 
+      # Same path first, then any old-tree file with the same digest, so renames
+      # and copies of content the worker already holds need no re-send.
       previous = tree_path(session).join(entry["path"])
-      if old_by_path[entry["path"]] == entry["sha256"] && regular_unlinked?(previous) && matches?(previous, entry)
+      unless old_by_path[entry["path"]] == entry["sha256"] && regular_unlinked?(previous) && matches?(previous, entry)
+        moved_from = old_by_sha[entry["sha256"]]
+        previous = moved_from ? tree_path(session).join(moved_from) : nil
+      end
+      if previous && regular_unlinked?(previous) && matches?(previous, entry)
         File.link(previous, destination)
         stats["linked"] += 1
       else
