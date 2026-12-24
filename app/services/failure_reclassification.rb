@@ -90,8 +90,20 @@ class FailureReclassification
 
       old_code = LandingFailureCode.resolve(job.landing_failure_code)
       job.update!(landing_failure_code: new_code.code)
+      withdraw_deferral!(job, old_code, new_code)
       owner.update!(landing_paused: false) if releases_pause?(job, owner, old_code, new_code)
     end
+  end
+
+  # A deferred landing is an :approved Job that keeps its approval so the queue
+  # picks it up again. If the old code deferred and the new one does not, the
+  # verdict is the change's own failure: LandingFailureHandler would have failed
+  # the landing (back to :implemented, approval cleared), so do the same rather
+  # than let the queue launch another landing.
+  def withdraw_deferral!(job, old_code, new_code)
+    return unless job.approved? && old_code&.defer_landing? && !new_code.defer_landing?
+
+    job.unapprove!
   end
 
   # The owner's pause is shared by all their Jobs, so this Job's old code is
