@@ -544,6 +544,19 @@ from `plugins/*/lib/*.rb` and `AgentProviders::*#display_name`, not hand-rolled
 model names. As of this release, the provider adapters are Claude Code, Codex,
 Antigravity, and Muse Code.
 
+## Editing plugin settings
+
+Administrators can edit a plugin's settings from its page under
+**Admin → Plugins**. The Config section renders a form from the plugin's
+declared settings: text, number and checkbox inputs, plus a dropdown of active
+credentials for settings that reference a credential (a stored credential that
+no longer exists is shown as missing rather than cleared). Settings backed by an
+environment variable are read-only and only show whether they are set. Invalid
+values are reported per field and nothing is saved until every field is valid;
+required settings must always have a value. Each change is recorded in the
+plugin's **Config history** (who, when, which settings, old and new values;
+environment-backed secrets are never recorded).
+
 ## Installed vs Enabled
 
 Installed means the plugin's code, migrations, translations, and frontend
