@@ -16,7 +16,6 @@ module FailureProblems
 
       return FailureProblems.declare(:github_api_rate_limited, base) if rate_limited?(error, status)
       return FailureProblems.declare(:github_api_transient, base) if server_error?(error, status)
-      return FailureProblems.declare(:pr_open_no_commits_between, base) if no_commits_between?(error)
       return FailureProblems.declare(:github_api_rejected, base) if client_error?(error, status)
 
       nil
@@ -27,16 +26,11 @@ module FailureProblems
     # escape as-is, so it carries no status -- only a message naming the
     # host. Transient for GitHub hosts; any other host makes no claim.
     CONNECTION_ERRORS = [ Faraday::ConnectionFailed, Faraday::TimeoutError, Faraday::SSLError ].freeze
-    GITHUB_HOST_PATTERN = /\b(?:api\.)?github\.com\b|\bgithubusercontent\.com\b/i
 
     def for_connection(error)
-      return nil unless github_host?(error.message)
+      return nil unless error.is_a?(GithubClient::GithubConnectionFailure)
 
       FailureProblems.declare(:github_api_transient, error_class: error.class.name, connection_error: error.message.to_s.truncate(200))
-    end
-
-    def github_host?(message)
-      message.to_s.match?(GITHUB_HOST_PATTERN)
     end
 
     def response_status(error)
@@ -51,13 +45,6 @@ module FailureProblems
 
     def server_error?(error, status)
       error.is_a?(Octokit::ServerError) || status.to_i.between?(500, 599)
-    end
-
-    # GitHub refuses a PR whose head has no commits against its base. That is
-    # retryable from the last mutation checkpoint (Problem::Kind), unlike
-    # every other 422.
-    def no_commits_between?(error)
-      error.is_a?(Octokit::UnprocessableEntity) && error.message.to_s.match?(/No commits between/i)
     end
 
     # 404, 422, 409 and the like: GitHub understood the request and said no.
