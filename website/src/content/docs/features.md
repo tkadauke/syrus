@@ -353,6 +353,14 @@ inserted at a random position.
 Reordering uses the same mouse-driven HTML5 drag-and-drop pattern as the
 recent chats list; there is currently no keyboard-only way to reorder items.
 
+Each user also has a saved list of *hidden* top-level items. Items in that list
+are left out of the sidebar (expanded, collapsed, and the mobile drawer), while
+their pages stay reachable by URL. Because the list stores hidden items rather
+than enabled ones, newly added plugin pages show up by default. Dashboard can
+never be hidden. The sidebar-order API accepts `order` and `hidden`
+independently; omitting either leaves the saved value unchanged. There is no
+editing UI for hiding items yet.
+
 ## Terminal
 
 When the `terminal` feature flag is enabled, the V2 sidebar shows a
