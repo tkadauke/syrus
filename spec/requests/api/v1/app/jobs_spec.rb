@@ -1564,6 +1564,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
   end
 
   it "assigns the job owner separately from claim ownership" do
+    user.update!(global_role: "admin")
     teammate = Factories.user(email_address: "teammate@example.com")
     RepositoryMembership.create!(repository: repo, user: teammate, role: "read")
 
@@ -1583,6 +1584,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
   end
 
   it "rejects assigning an owner without repository access" do
+    user.update!(global_role: "admin")
     outsider = Factories.user(email_address: "outsider@example.com")
 
     patch "/api/v1/app/jobs/#{job.id}/owner", params: { owner_user_id: outsider.id }, as: :json
