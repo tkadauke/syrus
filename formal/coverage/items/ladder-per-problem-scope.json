@@ -9,9 +9,9 @@
   "prod_applied": 0,
   "prod_skipped": 0,
   "simulator": [],
-  "status": "done",
+  "status": "partial",
   "id": "ladder-per-problem-scope",
-  "title": "A changed failure classification cannot restart the repair ladder",
+  "title": "Repair-ladder scope is bounded per Problem scope; scope identity is not yet stable across reclassification",
   "done_by": "RepairLadder.per_problem_scope_bounded, before_ladder_unbounded, scopes_total_bound",
-  "notes": "The rung cursor is persisted per ladder scope keyed by Problem code, so reclassifying a failure continues the existing cursor instead of starting a fresh budget. before_ladder_unbounded shows the unscoped alternative is unbounded; scopes_total_bound bounds the sum over the finite scope set. Real-code premise: AutoRetryAttempt.charged_for / advance_ladder_cursor! key the cursor by Problem code, not by classification."
+  "notes": "Proved: within one ladder scope the cursor is bounded, the unscoped alternative is unbounded (before_ladder_unbounded), and the sum over a finite scope set is bounded (scopes_total_bound). OPEN: the real-code scope key is still the stored failure_classification (AutoRetryAttempt#advance_ladder_cursor!, RepairLadderCursor.lock_for), so a reclassification selects a different cursor rather than continuing the existing one. The model only bounds the total by the finite number of scopes; a stable Problem-code identity that survives reclassification is a later child of the epic."
 }
