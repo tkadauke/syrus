@@ -42,7 +42,7 @@ module Mcp::Tools
                        "{ \"type\": \"key\", \"key\": \"Ctrl+C\" }. Browser viewport mutations use " \
                        "{ \"type\": \"resize\", \"width\": 390, \"height\": 844 } or " \
                        "{ \"type\": \"emulate\", \"preset\": \"iphone-15-pro\" }. iOS simulator sessions use " \
-                       "{ \"type\": \"tap\", \"ref\": \"e7\" } or { \"type\": \"tap\", \"x\": 120, \"y\": 340 }, " \
+                       "{ \"type\": \"tap\", \"ref\": \"s1e7\" } or { \"type\": \"tap\", \"x\": 120, \"y\": 340 }, " \
                        "{ \"type\": \"swipe\", \"direction\": \"up\" }, { \"type\": \"type\", \"text\": \"hello\" } " \
                        "and { \"type\": \"button\", \"button\": \"home\" }."
         }
