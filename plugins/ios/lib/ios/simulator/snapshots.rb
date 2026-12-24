@@ -45,6 +45,9 @@ module Ios
       def record(key, elements, screen, now:)
         refs = {}
         counter = 0
+        # Refs embed the snapshot revision ("s2e5") so a bare ref from an older
+        # snapshot can never alias an element of the current one.
+        revision = @lock.synchronize { (@states[key]&.revision || 0) + 1 }
         truncated = false
         render = lambda do |list|
           Array(list).filter_map do |e|
@@ -52,7 +55,7 @@ module Ios
               truncated = true
               next
             end
-            ref = "e#{counter += 1}"
+            ref = "s#{revision}e#{counter += 1}"
             refs[ref] = { "frame" => e.frame, "label" => e.label, "type" => e.type }
             node = element_hash(e, screen).merge("ref" => ref)
             children = render.call(e.children)

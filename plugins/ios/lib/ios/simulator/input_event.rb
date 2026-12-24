@@ -12,7 +12,7 @@ module Ios
     #   { "type": "tap", "x": 120, "y": 340 }                    points
     #   { "type": "tap", "x": 240, "y": 680, "space": "pixels" } screenshot pixels
     #   { "type": "tap", "normalized_x": 0.5, "normalized_y": 0.9 }
-    #   { "type": "tap", "ref": "e7" }                           center of an inspected element
+    #   { "type": "tap", "ref": "s1e7" }                           center of an inspected element
     # Out-of-range coordinates are clamped to the screen and reported as
     # `clamped: true`; non-numeric or non-finite ones are rejected.
     class InputEvent
@@ -217,7 +217,9 @@ module Ios
           "space" => 44, "forward_delete" => 76, "right" => 79, "arrow_right" => 79, "arrowright" => 79, "left" => 80, "arrow_left" => 80, "arrowleft" => 80,
           "down" => 81, "arrow_down" => 81, "arrowdown" => 81, "up" => 82, "arrow_up" => 82, "arrowup" => 82
         }.freeze
-        UNSUPPORTED = %w[volume_up volume_down volume_mute mute].freeze
+        # Keyboard-page usage codes for the volume keys (HID 0x80/0x81/0x7F), sent
+        # through `idb ui key`; idb has no volume button.
+        VOLUME_KEYS = { "volume_up" => 128, "volume_down" => 129, "volume_mute" => 127, "mute" => 127 }.freeze
 
         def needs_surface? = key == "back"
 
@@ -230,10 +232,11 @@ module Ios
             result("key", key: key, key_code: KEYS.fetch(key))
           elsif key == "back"
             back(driver, udid, surface)
-          elsif UNSUPPORTED.include?(key)
-            raise UnsupportedInputEvent.new("#{key} cannot be pressed: idb exposes no volume buttons", key: key)
+          elsif VOLUME_KEYS.key?(key)
+            driver.press_key(udid, VOLUME_KEYS.fetch(key))
+            result("key", key: key, key_code: VOLUME_KEYS.fetch(key))
           else
-            raise InvalidInputEvent.new("unknown key or button #{key.inspect}; expected one of #{(BUTTONS.keys + KEYS.keys + %w[back]).sort.join(', ')}", field: "key")
+            raise InvalidInputEvent.new("unknown key or button #{key.inspect}; expected one of #{(BUTTONS.keys + KEYS.keys + VOLUME_KEYS.keys + %w[back]).sort.join(', ')}", field: "key")
           end
         end
 

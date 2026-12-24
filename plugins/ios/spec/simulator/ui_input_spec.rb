@@ -80,9 +80,9 @@ RSpec.describe "iOS simulator input translation" do
       expect(result).to include("snapshot_token" => a_string_starting_with("snapshot-"), "element_count" => 3, "truncated" => false)
       expect(result["screen"]).to include("width" => 393.0, "scale" => 3.0, "pixel_width" => 1179, "orientation" => "portrait")
       root = result["elements"].first
-      expect(root).to include("ref" => "e1", "label" => "Settings", "visible" => true, "enabled" => true)
+      expect(root).to include("ref" => "s1e1", "label" => "Settings", "visible" => true, "enabled" => true)
       search = result["elements"].drop(1).first
-      expect(search).to include("ref" => "e2", "identifier" => "search", "value" => "wifi", "frame" => { "x" => 16.0, "y" => 120.0, "width" => 361.0, "height" => 44.0 })
+      expect(search).to include("ref" => "s1e2", "identifier" => "search", "value" => "wifi", "frame" => { "x" => 16.0, "y" => 120.0, "width" => 361.0, "height" => 44.0 })
       expect(result["elements"].last).to include("label" => "General", "enabled" => false)
     end
 
@@ -131,11 +131,13 @@ RSpec.describe "iOS simulator input translation" do
     end
 
     it "rejects a ref without any snapshot, an unknown ref, and a mismatched token" do
-      expect(error_for { input!({ "type" => "tap", "ref" => "e1" }) }.code).to eq("stale_ref")
+      expect(error_for { input!({ "type" => "tap", "ref" => "s1e1" }) }.code).to eq("stale_ref")
       snapshot = inspect!
-      expect(error_for { input!({ "type" => "tap", "ref" => "e99" }) }.code).to eq("stale_ref")
+      expect(error_for { input!({ "type" => "tap", "ref" => "s1e99" }) }.code).to eq("stale_ref")
       inspect!
-      expect(error_for { input!({ "type" => "tap", "ref" => "e1", "snapshot" => snapshot["snapshot_token"] }) }.code).to eq("stale_ref")
+      # A bare ref from the older snapshot must not alias the new snapshot's element.
+      expect(error_for { input!({ "type" => "tap", "ref" => "s1e1" }) }.code).to eq("stale_ref")
+      expect(error_for { input!({ "type" => "tap", "ref" => "s1e1", "snapshot" => snapshot["snapshot_token"] }) }.code).to eq("stale_ref")
     end
 
     it "invalidates refs even when delivery fails" do
@@ -258,8 +260,11 @@ RSpec.describe "iOS simulator input translation" do
       expect(call[4]).to be_within(0.01).of(235.8)
     end
 
-    it "explains that volume buttons are unavailable and rejects unknown keys" do
-      expect(error_for { input!({ "type" => "button", "button" => "volume_up" }) }.code).to eq("unsupported_input_event")
+    it "sends volume keys as keyboard-page usage codes and rejects unknown keys" do
+      { "volume_up" => 128, "volume_down" => 129, "mute" => 127 }.each do |name, code|
+        input!({ "type" => "button", "button" => name })
+        expect(driver.calls.last).to eq([ :press_key, udid, code ])
+      end
       expect(error_for { input!({ "type" => "key", "key" => "banana" }) }.code).to eq("invalid_input_event")
       expect(error_for { input!({ "type" => "key" }) }.code).to eq("invalid_input_event")
     end

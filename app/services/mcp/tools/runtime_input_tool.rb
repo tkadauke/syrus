@@ -21,10 +21,10 @@ module Mcp::Tools
       "height": 844 } and { "type": "emulate", ... } when those operations
       appear in the session's `capabilities.viewport` list.
 
-      iOS simulator sessions take touch events: { "type": "tap", "ref": "e7" }
+      iOS simulator sessions take touch events: { "type": "tap", "ref": "s1e7" }
       (refs from runtime_inspect, valid until the next inspect or input),
       { "type": "tap", "x": 120, "y": 340 } (points; "space": "pixels" or
-      normalized_x/normalized_y also work), { "type": "long_press", "ref": "e7" },
+      normalized_x/normalized_y also work), { "type": "long_press", "ref": "s1e7" },
       { "type": "swipe", "direction": "up", "distance": 300 },
       { "type": "scroll", "direction": "down" }, { "type": "type", "text": "hello" },
       { "type": "button", "button": "home" } and { "type": "key", "key": "return" }.
