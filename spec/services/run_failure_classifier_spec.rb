@@ -1668,7 +1668,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.classification).to eq("validation_or_user_error")
   end
 
-  it "does not read GitHub's no-commits prose to classify a pr_open failure" do
+  it "classifies legacy undeclared GitHub no-commits PR-open rows as retryable checkpoint publication loss" do
     run.step.update!(kind: "pr_open")
     run.update!(state: "failed")
     diagnostic(
@@ -1676,7 +1676,10 @@ RSpec.describe RunFailureClassifier, :ci_only do
       "POST https://api.github.com/repos/tkadauke/syrus/pulls: 422 - Validation Failed: No commits between main and syrus/direct-872"
     )
 
-    expect(classification.classification).not_to eq("pr_open_no_commits_between")
+    result = classification
+
+    expect(result.classification).to eq("pr_open_no_commits_between")
+    expect(result.retryable).to eq(true)
   end
 
   it "no longer reads the retired lost validated-head phrase" do
