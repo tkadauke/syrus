@@ -31,6 +31,7 @@ module AppApi
         chat_provider: user.chat_provider,
         seen_tours: user.seen_tours,
         sidebar_nav_order: user.sidebar_nav_order,
+        sidebar_nav_hidden: user.sidebar_nav_hidden,
         mobile_chat_auto_hide_header: user.mobile_chat_auto_hide_header?
       }
     end

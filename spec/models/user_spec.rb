@@ -1212,6 +1212,23 @@ RSpec.describe User do
       end
     end
 
+    describe "#sidebar_nav_hidden / #update_sidebar_nav_hidden!" do
+      it "defaults to empty" do
+        expect(user.sidebar_nav_hidden).to eq([])
+      end
+
+      it "persists unique string ids and never stores or returns dashboard" do
+        user.update_sidebar_nav_hidden!([ :terminal, "terminal", "dashboard", "team" ])
+        expect(user.reload.sidebar_nav_hidden).to eq(%w[ terminal team ])
+        expect(user.ui_preferences["sidebar_nav_hidden"]).to eq(%w[ terminal team ])
+      end
+
+      it "strips dashboard from legacy stored values on read" do
+        user.update!(ui_preferences: { "sidebar_nav_hidden" => %w[ dashboard terminal ] })
+        expect(user.sidebar_nav_hidden).to eq(%w[ terminal ])
+      end
+    end
+
     describe "#update_sidebar_nav_order!" do
       it "persists the given order" do
         user.update_sidebar_nav_order!(%w[ terminal dashboard repositories ])

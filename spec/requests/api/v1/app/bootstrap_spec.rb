@@ -600,6 +600,16 @@ RSpec.describe "API: /api/v1/app/bootstrap", type: :request do
     expect(parse_body.dig("current_user", "sidebar_nav_order")).to eq(%w[ repositories dashboard ])
   end
 
+  it "includes the hidden sidebar nav ids in current_user payload, never dashboard" do
+    user = Factories.user
+    user.update!(ui_preferences: { "sidebar_nav_hidden" => %w[ terminal dashboard ] })
+    sign_in_as(user)
+
+    get api_v1_app_bootstrap_path
+
+    expect(parse_body.dig("current_user", "sidebar_nav_hidden")).to eq(%w[ terminal ])
+  end
+
   it "includes the selected color theme in current_user payload" do
     ocean = theme(slug: "ocean", built_in: true)
     user = Factories.user(color_theme: ocean)

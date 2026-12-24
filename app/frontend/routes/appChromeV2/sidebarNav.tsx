@@ -140,6 +140,14 @@ export function applySidebarNavOrder<T extends { id: string }>(items: T[], order
   return ordered
 }
 
+// Removes hidden items (IDs from User#sidebar_nav_hidden). Unknown IDs are
+// ignored and "dashboard" is never hideable.
+export function applySidebarNavHidden<T extends { id: string }>(items: T[], hidden: string[]): T[] {
+  const hiddenIds = new Set(hidden.filter((id) => id !== "dashboard"))
+  if (hiddenIds.size === 0) return items
+  return items.filter((item) => !hiddenIds.has(item.id))
+}
+
 export function sidebarNavItemActive(item: { id: string; to: string }, normalizedPath: string): boolean {
   if (item.id === "dashboard") return normalizedPath === "/" || normalizedPath.startsWith("/dashboard")
   return normalizedPath.startsWith(item.to)

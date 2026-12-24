@@ -37,7 +37,7 @@ import {
   withRoutePrefix
 } from "./appChromeV2/helpers"
 import { buildAdminNavItems, filterAdminNavItems, type AdminNavGroup, type MergedAdminNavItem } from "./appChromeV2/adminNav"
-import { applySidebarNavOrder, buildSidebarNavItems, sidebarNavItemActive } from "./appChromeV2/sidebarNav"
+import { applySidebarNavHidden, applySidebarNavOrder, buildSidebarNavItems, sidebarNavItemActive } from "./appChromeV2/sidebarNav"
 import { RecentChatsSidebar } from "./appChromeV2/RecentChatsSidebar"
 import { ActivityProvider } from "../components/activity/ActivityProvider"
 import { PermissionInboxDrawer } from "../components/PermissionInboxDrawer"
@@ -402,9 +402,14 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
   )
   const navBadges = useSidebarNavBadges(sidebarPluginPages.data?.pages ?? [], Boolean(user) && !sidebarSplitter.collapsed)
   const sidebarNavOrder = data?.current_user?.sidebar_nav_order ?? EMPTY_SIDEBAR_NAV_ORDER
+  const sidebarNavHidden = data?.current_user?.sidebar_nav_hidden ?? EMPTY_SIDEBAR_NAV_ORDER
   const mergedSidebarNavItems = useMemo(
-    () => applySidebarNavOrder(buildSidebarNavItems(sidebarNavContext, sidebarPluginPages.data?.pages ?? [], t), sidebarNavOrder),
-    [sidebarNavContext, sidebarPluginPages.data, sidebarNavOrder, t]
+    () =>
+      applySidebarNavHidden(
+        applySidebarNavOrder(buildSidebarNavItems(sidebarNavContext, sidebarPluginPages.data?.pages ?? [], t), sidebarNavOrder),
+        sidebarNavHidden
+      ),
+    [sidebarNavContext, sidebarPluginPages.data, sidebarNavOrder, sidebarNavHidden, t]
   )
   const reorderSidebarNav = useMutation({
     mutationFn: updateSidebarNavOrder,
@@ -416,7 +421,8 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
           ...current,
           current_user: {
             ...current.current_user,
-            sidebar_nav_order: payload.sidebar_nav_order
+            sidebar_nav_order: payload.sidebar_nav_order,
+            sidebar_nav_hidden: payload.sidebar_nav_hidden ?? current.current_user.sidebar_nav_hidden
           }
         }
       })

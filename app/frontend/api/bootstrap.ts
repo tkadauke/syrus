@@ -37,6 +37,7 @@ export type BootstrapPayload = {
     locale: "en" | "de" | "la"
     seen_tours?: string[]
     sidebar_nav_order?: string[]
+    sidebar_nav_hidden?: string[]
     mobile_chat_auto_hide_header?: boolean
   } | null
   time_zones?: {
