@@ -155,6 +155,15 @@ RSpec.describe Ios::Simulator::IdbSimctlDriver do
       expect(runner.streams.last.first).to eq([ "idb", "video-stream", "--fps", "10", "--format", "mjpeg", "--udid", udid, "--companion", "localhost:9000" ])
     end
 
+    it "passes idb's scale and JPEG quality when asked" do
+      runner.stream_chunks([ "\xFF\xD8a\xFF\xD9".b ])
+
+      driver.video_stream(udid, codec: :mjpeg, fps: 8, scale: 0.4, quality: 0.5).to_a
+
+      expect(runner.streams.last.first).to eq([ "idb", "video-stream", "--fps", "8", "--format", "mjpeg", "--scale-factor", "0.4",
+                                                "--compression-quality", "0.5", "--udid", udid, "--companion", "localhost:9000" ])
+    end
+
     it "passes h264 chunks through untouched" do
       runner.stream_chunks([ "\x00\x00\x00\x01abc".b ])
 
