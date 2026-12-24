@@ -33,6 +33,10 @@ module Ios
     ].freeze
     UNREACHABLE = [ *RELAY_ERRORS, Syrus::Host::RuntimeSessionRegistry::ConfigurationError ].freeze
     INPUT_DEADLINE = 30
+    # While live video is degraded the panel is kept fed with a screenshot at
+    # most this often (the keepalive runs about every 8 seconds).
+    FALLBACK_SCREENSHOT_INTERVAL = 10
+    VIDEO_METADATA_KEYS = %w[state level fps restarts last_error].freeze
     INSPECT_OPTIONS = %w[wait_for_text wait_for_change after_generation quiet_ms timeout_ms].freeze
 
     class << self
@@ -46,8 +50,7 @@ module Ios
 
       def capabilities(_repository, _config)
         {
-          # `mjpeg` replaces `screenshot` once live video is wired up.
-          stream: "screenshot",
+          stream: "mjpeg",
           input: %w[tap click long_press swipe scroll type text key button],
           inspect: %w[accessibility_tree stable_refs screenshot wait],
           build: %w[xcodebuild install],
@@ -171,6 +174,28 @@ module Ios
       response
     end
 
+    # Core calls this about every 8 seconds while the Runtime panel (or any
+    # client) is watching the stream. It starts the worker's video streamer
+    # when this is the first call and renews its lease otherwise, so the
+    # streamer stops by itself once viewers go away. The video state is kept in
+    # metadata (`video`) for the panel; while it is `degraded` (idb video keeps
+    # failing) a screenshot is filed into `latest_frame_url` so the panel never
+    # goes blank.
+    def stream_keepalive(session_id)
+      runtime_session = find_runtime_session(session_id)
+      return nil unless runtime_session.active? && runtime_session.metadata["simulator_udid"].present?
+
+      status = call_handler(runtime_session, "watch_video", {}, deadline: LIVENESS_DEADLINE).to_h
+      record_video_state!(runtime_session, status)
+      capture_fallback_frame(runtime_session) if status["state"] == "degraded"
+      status
+    rescue ActiveRecord::RecordNotFound
+      nil
+    rescue Syrus::Host::RuntimeRelay::RemoteError, *UNREACHABLE => e
+      Rails.logger.warn("[Ios::RuntimeSessionProvider] video keepalive ##{session_id}: #{e.class}: #{e.message}")
+      nil
+    end
+
     # Build output (pushed live) and `log stream` output (pushed when the
     # worker flushes it, which happens first) share one byte channel, so one
     # cursor addresses both. Flushed lines reach the channel asynchronously; a
@@ -211,6 +236,20 @@ module Ios
     end
 
     private
+
+    def record_video_state!(runtime_session, status)
+      video = status.slice(*VIDEO_METADATA_KEYS)
+      return if runtime_session.metadata["video"] == video
+
+      record_metadata!(runtime_session, "video" => video)
+    end
+
+    def capture_fallback_frame(runtime_session)
+      captured_at = runtime_session.latest_frame_at
+      return if captured_at && captured_at > FALLBACK_SCREENSHOT_INTERVAL.seconds.ago
+
+      snapshot(runtime_session)
+    end
 
     def user_input_lease_for(runtime_session)
       runtime_session.runtime_control_leases.active.held_by("user").for_mode("input").first

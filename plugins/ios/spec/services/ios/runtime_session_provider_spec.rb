@@ -17,7 +17,13 @@ RSpec.describe Ios::RuntimeSessionProvider do
     IosSimulatorFakes::FakeDriver.new(devices: [ IosSimulatorFakes.device(udid, name: "iPhone 16", runtime: "iOS 18.2") ])
   end
   let(:runner) { IosSimulatorFakes::FakeRunner.new }
-  let(:handler) { Ios::Simulator::RelayHandler.new(driver: driver, runner: runner, thread_factory: IosSimulatorFakes::INLINE_THREADS) }
+  let(:video_threads) { [] }
+  let(:handler) do
+    Ios::Simulator::RelayHandler.new(
+      driver: driver, runner: runner, thread_factory: IosSimulatorFakes::INLINE_THREADS,
+      video_thread_factory: ->(&block) { video_threads << block && IosSimulatorFakes::InlineThread.new(false) }
+    )
+  end
   let(:relay) { IosSimulatorFakes::FakeRelay.new(handler) }
   let(:runtime_session) do
     RuntimeSession.create!(
@@ -46,9 +52,9 @@ RSpec.describe Ios::RuntimeSessionProvider do
       expect(described_class.worker_requirements(repository, {})).to eq("os" => "macos", "runtime" => "ios_simulator", "toolchain" => "idb")
     end
 
-    it "advertises the canonical capability shape, with screenshot streaming until video lands" do
+    it "advertises the canonical capability shape, with live MJPEG video" do
       expect(described_class.capabilities(repository, {})).to eq(
-        stream: "screenshot", input: %w[tap click long_press swipe scroll type text key button],
+        stream: "mjpeg", input: %w[tap click long_press swipe scroll type text key button],
         inspect: %w[accessibility_tree stable_refs screenshot wait], build: %w[xcodebuild install], artifacts: %w[screenshots logs]
       )
     end
@@ -327,6 +333,58 @@ RSpec.describe Ios::RuntimeSessionProvider do
       relay.connected = false
 
       expect(provider.stop_session(runtime_session.id)).to be false
+    end
+  end
+
+  describe "#stream_keepalive" do
+    before { start! }
+
+    it "starts the worker's video streamer on the first call and renews it afterwards" do
+      status = provider.stream_keepalive(runtime_session.id)
+      provider.stream_keepalive(runtime_session.id)
+
+      expect(status).to include("state" => "starting")
+      expect(relay.calls.map { |c| c[:method] }.count("watch_video")).to eq(2)
+      expect(video_threads.size).to eq(1)
+      expect(runtime_session.reload.metadata["video"]).to eq("state" => "starting", "level" => 0, "fps" => 10, "restarts" => 0)
+    end
+
+    it "records a degraded state and files a fallback screenshot, at most every few seconds" do
+      allow(handler).to receive(:call).and_wrap_original do |original, method, *rest|
+        method == "watch_video" ? { "state" => "degraded", "last_error" => "idb video-stream failed" } : original.call(method, *rest)
+      end
+      driver.screenshot_bytes = IosSimulatorFakes.png(1170, 2532)
+
+      provider.stream_keepalive(runtime_session.id)
+
+      runtime_session.reload
+      expect(runtime_session.metadata["video"]).to include("state" => "degraded", "last_error" => "idb video-stream failed")
+      expect(runtime_session.latest_frame_url).to end_with("/runtime_sessions/#{runtime_session.id}/frame")
+      first_frame_at = runtime_session.latest_frame_at
+
+      provider.stream_keepalive(runtime_session.id)
+
+      expect(driver.calls.count { |c| c.first == :screenshot }).to eq(1)
+      expect(runtime_session.reload.latest_frame_at).to eq(first_frame_at)
+
+      travel_to(Ios::RuntimeSessionProvider::FALLBACK_SCREENSHOT_INTERVAL.seconds.from_now + 1) { provider.stream_keepalive(runtime_session.id) }
+
+      expect(driver.calls.count { |c| c.first == :screenshot }).to eq(2)
+    end
+
+    it "does not capture screenshots while video is live" do
+      provider.stream_keepalive(runtime_session.id)
+
+      expect(driver.calls.map(&:first)).not_to include(:screenshot)
+    end
+
+    it "does nothing for a stopped session and swallows an unreachable worker" do
+      relay.connected = false
+      expect(provider.stream_keepalive(runtime_session.id)).to be_nil
+
+      relay.connected = true
+      runtime_session.update!(state: "stopped")
+      expect { provider.stream_keepalive(runtime_session.id) }.not_to change { relay.calls.size }
     end
   end
 end
