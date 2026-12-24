@@ -72,7 +72,13 @@ describe("IncidentsPanel", () => {
     vi.spyOn(window, "fetch").mockImplementation(() =>
       Promise.resolve(
         jsonResponse(
-          { error: { code: "incident_not_open", message: "An incident that is closed cannot be acknowledged.", issues: [{ code: "incident_not_open", path: [], fields: { state: "closed" }, message: "An incident that is closed cannot be acknowledged." }] } },
+          {
+            error: {
+              code: "incident_not_open",
+              message: "An incident that is closed cannot be acknowledged.",
+              issues: [{ code: "incident_not_open", path: [], fields: { state: "closed" }, message: "An incident that is closed cannot be acknowledged." }]
+            }
+          },
           422
         )
       )
