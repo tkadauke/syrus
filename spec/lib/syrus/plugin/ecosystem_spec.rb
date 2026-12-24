@@ -13,6 +13,7 @@ RSpec.describe Syrus::Plugin::Ecosystem, :reset_plugin_registry do
       grader_types: [ :keyed, :configuration_error, :stable, Syrus::Plugin::Context::GraderContext ],
       deploy_types: [ :keyed, :configuration_error, :provisional, Syrus::Plugin::Context::DeployContext ],
       deploy_credential: [ :first_claim, nil, :provisional, Syrus::Plugin::Context::DeployCredentialContext ],
+      list_credentials: [ :collect, [], :provisional, Syrus::Plugin::Context::CredentialListContext ],
       grader_diagnostics: [ :collect, [], :stable, Syrus::Plugin::Context::GraderContext ],
       review_criteria: [ :collect, [], :stable, Syrus::Plugin::Context::RepoContext ],
       prompt_context: [ :collect, [], :stable, Syrus::Plugin::Context::JobContext ],

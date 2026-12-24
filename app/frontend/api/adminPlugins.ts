@@ -71,6 +71,26 @@ export type AdminPlugin = {
   dependents?: string[]
   config_schema?: Array<Record<string, unknown>>
   config?: Record<string, unknown>
+  credential_options?: Record<string, AdminPluginCredentialOption[]>
+  config_history?: AdminPluginConfigChange[]
+}
+
+export type AdminPluginCredentialOption = {
+  id: number | string
+  name: string
+  credential_type?: string | null
+  scope?: string | null
+  description?: string | null
+}
+
+export type AdminPluginConfigChange = {
+  id: number
+  occurred_at: string
+  actor: string | null
+  source: "ui" | "api" | string
+  changed_keys: string[]
+  old_values: Record<string, unknown>
+  new_values: Record<string, unknown>
 }
 
 export type AdminPluginsPayload = {
@@ -223,6 +243,10 @@ export function applyPluginChanges() {
 
 export function fetchAdminPlugin(name: string) {
   return getJson<{ beta_mode_enabled?: boolean; plugin: AdminPlugin }>(`/api/v1/app/admin/plugins/${encodeURIComponent(name)}`)
+}
+
+export function patchPluginConfig(name: string, config: Record<string, unknown>) {
+  return patchJson<Pick<AdminPlugin, "config_schema" | "config">>(`/api/v1/app/admin/plugins/${encodeURIComponent(name)}/config`, { config })
 }
 
 export function enableAdminPlugin(name: string) {
