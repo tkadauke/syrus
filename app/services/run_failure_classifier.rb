@@ -16,8 +16,8 @@ class RunFailureClassifier
       super(provenance: provenance.to_s, problem_evidence: problem_evidence, **members)
     end
 
-    def problem(evidence: {})
-      Problem.resolve(classification, evidence: evidence, provenance: provenance)
+    def problem(evidence: nil)
+      Problem.resolve(classification, evidence: evidence || problem_evidence || {}, provenance: provenance)
     end
   end
 
