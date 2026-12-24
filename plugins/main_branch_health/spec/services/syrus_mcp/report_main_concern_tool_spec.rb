@@ -88,7 +88,8 @@ RSpec.describe MainBranchHealth::Tools::ReportMainConcernTool do
           "name" => "react-tests",
           "status" => "failed",
           "required" => true,
-          "exit_code" => 1,
+          "exit_code" => Steps::Grader::TIMEOUT_EXIT_CODE,
+          "timed_out" => true,
           "output" => "Error: Test timed out in 5000ms."
         }
       ]
@@ -109,7 +110,8 @@ RSpec.describe MainBranchHealth::Tools::ReportMainConcernTool do
           "name" => "react-tests",
           "status" => "failed",
           "required" => true,
-          "exit_code" => 1,
+          "exit_code" => Steps::Grader::TIMEOUT_EXIT_CODE,
+          "timed_out" => true,
           "output" => "Error: Test timed out in 5000ms."
         }
       ]
