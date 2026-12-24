@@ -1,7 +1,8 @@
 module Monitors
   # What a finished run means for a monitor (DOC-49 sections 3 and 10).
   #
-  # A failed run is repeated after 30 seconds and again after 2 minutes. A
+  # A failed run is repeated after 30 seconds and again after 2 minutes, both
+  # counted from the failed run. A
   # repeat that passes records a flake on the monitor and nothing else. When
   # the repeats fail too the failure is confirmed: an incident is opened for
   # its fingerprint (monitor, failing step, outcome code), or the open incident
@@ -39,7 +40,7 @@ module Monitors
 
       record_failed_run(run)
       run.update_columns(confirmation_state: "pending")
-      schedule(run, REPEAT_DELAYS.first)
+      REPEAT_DELAYS.each { |delay| schedule(run, delay) }
     end
 
     # A failed first run breaks every open incident's streak of passes.
@@ -51,12 +52,12 @@ module Monitors
       root = pending_root(run)
       return unless root
 
-      attempts = Run.where(repeat_of_run_id: root.id, trigger: "confirmation_repeat", state: Run::DECIDED_STATES).count
-      if attempts < REPEAT_DELAYS.size
-        schedule(root, REPEAT_DELAYS.fetch(attempts))
-      else
-        confirm(root, run, now)
-      end
+      # Both repeats are scheduled from the failed run, so a failing repeat only
+      # confirms once the last of them has been launched. A repeat that was
+      # cancelled or interrupted still used up its slot, and never counts as a
+      # pass or a failure.
+      launched = Run.where(repeat_of_run_id: root.id, trigger: "confirmation_repeat").count
+      confirm(root, run, now) if launched >= REPEAT_DELAYS.size
     end
 
     # The repeats failed too: open the incident for this failure or extend the
