@@ -26,8 +26,10 @@ class RepairLadderCursorsAndSkipDisposition < ActiveRecord::Migration[8.1]
         t.integer :waits_used, null: false, default: 0
         t.timestamps
       end
-      add_index :repair_ladder_cursors, %i[job_id agent_provider problem_code],
-                unique: true, name: "idx_repair_ladder_cursors_scope"
+      unless index_exists?(:repair_ladder_cursors, %i[job_id agent_provider problem_code], name: "idx_repair_ladder_cursors_scope")
+        add_index :repair_ladder_cursors, %i[job_id agent_provider problem_code],
+                  unique: true, name: "idx_repair_ladder_cursors_scope"
+      end
     end
 
     unless column_exists?(:auto_retry_attempts, :skip_disposition)
