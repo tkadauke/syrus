@@ -473,14 +473,14 @@ RSpec.describe PreviewService do
     end
 
     it "times out a hanging seed command and moves the environment out of seeding" do
-      stub_const("PreviewService::PREVIEW_COMMAND_TIMEOUT_SECONDS", 0.1)
+      stub_const("PreviewService::PREVIEW_COMMAND_TIMEOUT_SECONDS", 1)
       env = create_env
       service = described_class.new
       source = instance_double(PreviewCommandSource,
         resolve: PreviewCommandSource::Config.new(
           start_command_for: ->(port:) { "echo #{port}" },
           setup_commands: [],
-          seed_command: "#{RbConfig.ruby} -e 'sleep 2'",
+          seed_command: "#{RbConfig.ruby} -e 'sleep 10'",
           health_check_path: "/",
           log_paths: [],
           env: {},
