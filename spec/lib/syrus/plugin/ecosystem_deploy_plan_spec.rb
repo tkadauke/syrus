@@ -41,6 +41,14 @@ RSpec.describe Syrus::Plugin::Ecosystem::DeployPlan do
       .to raise_error(ArgumentError, /delivery/)
   end
 
+  it "keeps the URL a credential is sent to, and rejects one that is not http(s)" do
+    plan = described_class.new(commands: [ command ], credentials: { "T" => { handle: "tok", url: "https://apps.example.com/up" } })
+    expect(plan.credentials).to eq("T" => { "handle" => "tok", "delivery" => "env", "url" => "https://apps.example.com/up" })
+
+    expect { described_class.new(commands: [ command ], credentials: { "T" => { handle: "tok", url: "ftp://x" } }) }
+      .to raise_error(ArgumentError, /url must be an http\(s\) URL/)
+  end
+
   it "rejects a command without a name or run" do
     expect { Syrus::Plugin::Ecosystem::DeployCommand.new(name: "", run: "x") }.to raise_error(ArgumentError)
     expect { Syrus::Plugin::Ecosystem::DeployCommand.new(name: "x", run: " ") }.to raise_error(ArgumentError)

@@ -109,7 +109,7 @@ RSpec.describe Ios::ZealotDeployType do
   describe "settings and credentials" do
     it "injects credentials by credential-store handle, never by value" do
       expect(plan.credentials).to eq(
-        "ZEALOT_TOKEN" => { "handle" => "zealot-token", "delivery" => "env" },
+        "ZEALOT_TOKEN" => { "handle" => "zealot-token", "delivery" => "env", "url" => "https://apps.example.com/api/apps/upload" },
         "ASC_KEY_PATH" => { "handle" => "asc-p8", "delivery" => "file" },
         "ASC_KEY_ID" => { "handle" => "asc-key-id", "delivery" => "env" },
         "ASC_ISSUER_ID" => { "handle" => "asc-issuer", "delivery" => "env" }
