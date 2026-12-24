@@ -113,6 +113,13 @@ RSpec.describe Ios::RuntimeSessionProvider do
         .to raise_error(Syrus::Host::RuntimeSessionRegistry::ConfigurationError, /relay worker/)
     end
 
+    it "fails start clearly when the initial source tree is too large" do
+      stub_const("RuntimeRelay::SourceTree::MAX_FILE_BYTES", 4)
+      File.write(File.join(workspace, "Big.swift"), "0123456789")
+
+      expect { start! }.to raise_error(Syrus::Host::RuntimeSessionRegistry::ConfigurationError, /source delivery failed/)
+    end
+
     it "propagates a structured device error" do
       expect { provider.start_session(workspace, relay_worker_key: "mac-1", runtime_session: runtime_session, device_name: "iPhone 99") }
         .to raise_error(Syrus::Host::RuntimeRelay::RemoteError) { |e| expect(e.code).to eq("device_not_found") }
