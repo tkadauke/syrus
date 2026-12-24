@@ -881,10 +881,14 @@ module WorkEngine
           if grader_collect_cached_failure?(run)
             issue(**grader_collect_cached_failure_issue(run, workflow, sq, "dead_resume_queue"))
           else
+            # Every stranded copy, not just the first: a Run enqueued to
+            # several worker queues whose workers all died has one ready job
+            # per dead queue, and the repair has to clear them all.
+            stranded_ids = sqs.select { |candidate| candidate[:ready] && dead_worker_queue?(candidate[:queue_name]) }.map { |candidate| candidate[:id] }
             issue(
               kind: :queued_run_on_dead_resume_queue,
               severity: :error,
-              affected_ids: ids_for(run).merge(solid_queue_job_ids: [ sq[:id] ]),
+              affected_ids: ids_for(run).merge(solid_queue_job_ids: stranded_ids),
               safe_to_auto_repair: workflow&.running? || workflow&.queued?,
               recommended_repair_action: "reenqueue_run",
               evidence: run_evidence(run).merge(solid_queue: sq, solid_queue_state: "dead_resume_queue"),
