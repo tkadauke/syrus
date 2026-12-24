@@ -46,9 +46,9 @@ module Ios
       # Yields stdout chunks as they arrive. Raises CommandTimeout when no
       # output arrives for `idle_timeout` seconds, or when `timeout` (overall,
       # optional) elapses. The process is always stopped when the consumer stops.
-      def stream(argv, idle_timeout: DEFAULT_TIMEOUT, timeout: nil)
+      def stream(argv, idle_timeout: DEFAULT_TIMEOUT, timeout: nil, workdir: nil)
         argv = normalize(argv)
-        return enum_for(:stream, argv, idle_timeout: idle_timeout, timeout: timeout) unless block_given?
+        return enum_for(:stream, argv, idle_timeout: idle_timeout, timeout: timeout, workdir: workdir) unless block_given?
 
         queue = Queue.new
         stop = false
@@ -59,7 +59,7 @@ module Ios
         # running still hits the deadline instead of blocking the wait.
         wrapped = [ "/bin/sh", "-c", '"$@" 2>"$IOS_STREAM_STDERR"', "ios-stream", *argv ]
         runner = runner_for(wrapped, timeout: timeout || STREAM_CEILING, silent_timeout: idle_timeout,
-                                  env: { "IOS_STREAM_STDERR" => errfile },
+                                  env: { "IOS_STREAM_STDERR" => errfile }, workdir: workdir,
                                   on_output_chunk: ->(chunk) { queue << chunk.dup.b },
                                   stop_requested: -> { stop })
         worker = Thread.new do
@@ -93,10 +93,17 @@ module Ios
         list
       end
 
-      def runner_for(argv, timeout:, stdin_data: nil, env: {}, **options)
+      # With a +workdir+ the command runs rooted there (xcodebuild builds a
+      # Swift package from its working directory); the probe scratch directory
+      # stays writable for the stderr capture file.
+      def runner_for(argv, timeout:, stdin_data: nil, env: {}, workdir: nil, **options)
+        mounts = Syrus::Host::ProcessRunner.probe_mounts
+        if workdir
+          mounts = Syrus::Host::ProcessRunner.mounts(workdir, read_write: [ workdir, mounts.workdir ])
+        end
         Syrus::Host::ProcessRunner.new(
           env: Syrus::Host::ProcessRunner.forwarded_env(ENV_KEYS, extra: env), command: argv,
-          mounts: Syrus::Host::ProcessRunner.probe_mounts, network: "grader", timeout: timeout,
+          mounts: mounts, network: "grader", timeout: timeout,
           stdin_data: stdin_data, kind: "runtime_session", run: Thread.current[:syrus_current_run], **options
         )
       end

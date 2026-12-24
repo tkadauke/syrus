@@ -154,6 +154,14 @@ RSpec.describe Ios::RuntimeSessionProvider do
       expect(relay.calls.last[:deadline]).to eq(described_class::BUILD_DEADLINE)
     end
 
+    it "roots the build at the session workspace so Swift packages are found" do
+      provider.build_or_reload(runtime_session.id, {})
+
+      argv, opts = runner.streams.find { |a, _| a.first == "xcodebuild" }
+      expect(argv.first).to eq("xcodebuild")
+      expect(opts[:workdir]).to eq(workspace)
+    end
+
     it "returns a build failure as a structured error" do
       runner.on_stream("xcodebuild") { raise Ios::Simulator::CommandFailed.new("exit", exit_status: 65) }
 

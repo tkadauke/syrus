@@ -143,7 +143,7 @@ module Ios
           "-destination", "platform=iOS Simulator,id=#{udid}", "-derivedDataPath", derived_data,
           *plan.extra_arguments, "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO"
         ]
-        run_build(argv, context, ref)
+        run_build(argv, context, ref, workspace)
 
         app_path = find_app(derived_data) or raise BuildFailed.new(
           "xcodebuild succeeded but produced no .app under #{derived_data}/Build/Products", scheme: plan.scheme
@@ -261,7 +261,7 @@ module Ios
 
       # -- build --
 
-      def run_build(argv, context, ref)
+      def run_build(argv, context, ref, workspace)
         tail = []
         buffer = +""
         flush = lambda do
@@ -270,7 +270,7 @@ module Ios
         end
         cancelled = false
         begin
-          @runner.stream(argv, idle_timeout: BUILD_IDLE_TIMEOUT, timeout: context_remaining(context, BUILD_IDLE_TIMEOUT)) do |chunk|
+          @runner.stream(argv, idle_timeout: BUILD_IDLE_TIMEOUT, timeout: context_remaining(context, BUILD_IDLE_TIMEOUT), workdir: workspace) do |chunk|
             text = chunk.to_s.dup.force_encoding("UTF-8").scrub
             text.each_line { |line| tail << line.chomp; tail.shift if tail.size > BUILD_TAIL_LINES }
             buffer << text
