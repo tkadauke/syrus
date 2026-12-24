@@ -16,7 +16,8 @@ RSpec.describe Syrus::StartupAssets do
     {
       "app/frontend/main.tsx" => { "file" => "spa-entry-main.digested.js", "isEntry" => true, "imports" => [ "_vendor" ], "dynamicImports" => [ "app/frontend/routes/Search.tsx" ] },
       "_vendor" => { "file" => "spa-vendor.digested.js", "css" => [ "spa-vendor.digested.css" ] },
-      "app/frontend/routes/Search.tsx" => { "file" => "spa-Search.digested.js", "isDynamicEntry" => true }
+      "app/frontend/routes/Search.tsx" => { "file" => "spa-Search.digested.js", "isDynamicEntry" => true, "imports" => [ "_shared" ] },
+      "_shared" => { "file" => "spa-shared.digested.js", "imports" => [ "_vendor", "_shared" ] }
     }
   end
 
@@ -37,7 +38,12 @@ RSpec.describe Syrus::StartupAssets do
         "/assets/tailwind-74e6a7ef.css" => 700
       )
       expect(result.lazy_chunks).to eq(
-        "app/frontend/routes/Search.tsx" => { "file" => "spa-Search.digested.js", "size" => 9999 }
+        "app/frontend/routes/Search.tsx" => {
+          "file" => "spa-Search.digested.js",
+          "size" => 9999,
+          # The chunk plus its transitive static imports (cycle-safe).
+          "files" => [ "spa-Search.digested.js", "spa-shared.digested.js", "spa-vendor.digested.js" ]
+        }
       )
       # No published variants: everything travels as it is.
       expect(result.for_request("gzip, deflate, br")).to eq(

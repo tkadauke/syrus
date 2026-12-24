@@ -666,5 +666,10 @@
   "absolute_time": {
     "user": "Your time: {{value}}",
     "server": "Server time: {{value}}"
+  },
+  "slow_chunk": {
+    "title": "Loading part of the app",
+    "description": "Syrus is downloading a part of itself that is needed for what you just asked for. A slow connection is the most likely cause. This will go away as soon as the download finishes.",
+    "progress_label": "Download progress"
   }
 }
