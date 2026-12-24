@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_232814) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_055058) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -3675,6 +3675,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_232814) do
     t.index ["plugin_name", "status"], name: "index_plugin_changes_on_plugin_name_and_status"
     t.index ["plugin_release_id"], name: "index_plugin_changes_on_plugin_release_id"
     t.index ["staged_by_id"], name: "index_plugin_changes_on_staged_by_id"
+  end
+
+  create_table "plugin_config_audit_events", force: :cascade do |t|
+    t.string "plugin_name", limit: 191, null: false
+    t.bigint "actor_user_id"
+    t.string "actor_label", limit: 191
+    t.string "source", limit: 16, null: false
+    t.json "changed_keys"
+    t.json "old_values"
+    t.json "new_values"
+    t.datetime "occurred_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["occurred_at"], name: "idx_plugin_cfg_audit_time"
+    t.index ["plugin_name", "occurred_at"], name: "idx_plugin_cfg_audit_plugin_time"
   end
 
   create_table "plugin_desired_states", force: :cascade do |t|

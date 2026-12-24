@@ -1147,6 +1147,7 @@ la:
       disabled: "Plugin %{plugin} deactivatum est."
       route_not_found: "Iter plugin non inventum est."
       quarantine_not_locally_clearable: "Haec segregatio apud fontem suum tollenda est."
+      config_invalid: "Optiones additamenti non servatae sunt. Campos notatos corrige."
       route_failed: "Plugin %{plugin} hanc petitionem perficere non potuit."
       host_surface:
         scan_failed: "Inspectio API hospitis defecit: %{error}"
