@@ -2,10 +2,14 @@
 # RepairLadder a Job has used for one Problem on one provider, and how many
 # WAITs it has been granted.
 #
-# The scope is (job, provider, Problem code). A changed classification text, a
-# retry from another Run or a reconciler restart finds the same row, so the
-# ladder cannot restart (formal/SyrusModel/RepairLadder.lean
-# `per_problem_scope_bounded`, `before_ladder_unbounded`).
+# The scope is (job, provider, Problem code). A retry from another Run or a
+# reconciler restart finds the same row. A reclassification (FailureReclassification)
+# records the new code as an alias of the scope it was reclassified from
+# (`canonical_code`), so the failure continues that cursor instead of starting a
+# fresh one, whatever the number of reclassifications (formal/SyrusModel/RepairLadder.lean
+# `per_problem_scope_bounded`, `before_ladder_unbounded`). The rung index
+# is read against the ladder of the code asked for, so a ladder shorter than
+# the rungs already used has no automatic rung left.
 #
 # A failed attempt uses a rung: creating an AutoRetryAttempt advances the
 # cursor. A WAIT -- a skip for a condition outside the Job's control that is
@@ -16,6 +20,9 @@ class RepairLadderCursor < ApplicationRecord
   belongs_to :job
 
   validates :agent_provider, :problem_code, presence: true
+  # The code the cursor was asked for; the ladder is that code's.
+  attr_writer :effective_code
+
   validates :rung_index, :waits_used, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
 
   class << self
@@ -24,43 +31,83 @@ class RepairLadderCursor < ApplicationRecord
     # being created, which advances the cursor itself), so a cursor created
     # after attempts existed starts where the attempts say it is.
     def lock_for(job:, agent_provider:, problem_code:, except_attempt_id: nil)
-      key = { job_id: job.id, agent_provider: agent_provider.to_s, problem_code: problem_code.to_s }
-      cursor = where(key).lock.first
-      return cursor if cursor
+      canonical = canonical_code(job_id: job.id, agent_provider: agent_provider, problem_code: problem_code)
+      key = { job_id: job.id, agent_provider: agent_provider.to_s, problem_code: canonical }
+      cursor = where(key).lock.first || seeded_cursor(key, except_attempt_id)
+      cursor.effective_code = problem_code.to_s
+      cursor
+    end
 
+    # The code of the scope a Problem code belongs to: itself, unless it was
+    # recorded as a reclassification of another scope.
+    def canonical_code(job_id:, agent_provider:, problem_code:)
+      row = find_by(job_id: job_id, agent_provider: agent_provider.to_s, problem_code: problem_code.to_s)
+      row&.canonical_code.presence || problem_code.to_s
+    end
+
+    # Records that failures now classified `to` continue the ladder scope of
+    # `from`. The counters of a scope `to` already had are folded in, never
+    # dropped, so no reclassification gives back a used rung.
+    def alias_scope!(job:, agent_provider:, from:, to:)
+      provider = agent_provider.to_s
+      transaction do
+        target = canonical_code(job_id: job.id, agent_provider: provider, problem_code: from)
+        next if canonical_code(job_id: job.id, agent_provider: provider, problem_code: to) == target
+
+        scope = lock_for(job: job, agent_provider: provider, problem_code: target)
+        own = where(job_id: job.id, agent_provider: provider, problem_code: to.to_s).lock.first
+        if own
+          scope.update!(rung_index: scope.rung_index + own.rung_index, waits_used: [ scope.waits_used + own.waits_used, RepairLadder::MAX_WAITS ].min)
+          own.update!(rung_index: 0, waits_used: 0, canonical_code: target)
+        else
+          create!(job_id: job.id, agent_provider: provider, problem_code: to.to_s, canonical_code: target)
+        end
+        where(job_id: job.id, agent_provider: provider, canonical_code: to.to_s).update_all(canonical_code: target)
+      end
+    end
+
+    # The attempt number the next failure of this scope would get, without
+    # taking a lock.
+    def next_attempt_number(job:, agent_provider:, problem_code:)
+      canonical = canonical_code(job_id: job.id, agent_provider: agent_provider, problem_code: problem_code)
+      cursor = find_by(job_id: job.id, agent_provider: agent_provider.to_s, problem_code: canonical)
+      (cursor ? cursor.rung_index : charged_attempts(job_id: job.id, agent_provider: agent_provider, problem_code: canonical).count) + 1
+    end
+
+    # Attempts recorded for a scope: those of its code and of every code
+    # aliased to it.
+    def charged_attempts(job_id:, agent_provider:, problem_code:)
+      AutoRetryAttempt.charged_for(
+        job: job_id, agent_provider: agent_provider.to_s, failure_classification: scope_codes(job_id, agent_provider, problem_code)
+      )
+    end
+
+    private
+
+    def scope_codes(job_id, agent_provider, canonical)
+      [ canonical.to_s ] + where(job_id: job_id, agent_provider: agent_provider.to_s, canonical_code: canonical.to_s).pluck(:problem_code)
+    end
+
+    def seeded_cursor(key, except_attempt_id)
       create_seeded!(key, except_attempt_id)
       where(key).lock.first!
     rescue ActiveRecord::RecordNotUnique
       where(key).lock.first!
     end
 
-    # The attempt number the next failure of this scope would get, without
-    # taking a lock.
-    def next_attempt_number(job:, agent_provider:, problem_code:)
-      cursor = find_by(job_id: job.id, agent_provider: agent_provider.to_s, problem_code: problem_code.to_s)
-      (cursor ? cursor.rung_index : charged_attempts(job_id: job.id, agent_provider: agent_provider, problem_code: problem_code).count) + 1
-    end
-
-    def charged_attempts(job_id:, agent_provider:, problem_code:)
-      AutoRetryAttempt.charged_for(
-        job: job_id, agent_provider: agent_provider.to_s, failure_classification: problem_code.to_s
-      )
-    end
-
-    private
-
     def create_seeded!(key, except_attempt_id)
       scope = charged_attempts(job_id: key[:job_id], agent_provider: key[:agent_provider], problem_code: key[:problem_code])
       scope = scope.where.not(id: except_attempt_id) if except_attempt_id
       waits = AutoRetryAttempt.where(
-        job_id: key[:job_id], agent_provider: key[:agent_provider], failure_classification: key[:problem_code],
+        job_id: key[:job_id], agent_provider: key[:agent_provider],
+        failure_classification: scope_codes(key[:job_id], key[:agent_provider], key[:problem_code]),
         skip_disposition: AutoRetryAttempt::WAIT_DISPOSITION
       ).count
       create!(key.merge(rung_index: scope.count, waits_used: [ waits, RepairLadder::MAX_WAITS ].min))
     end
   end
 
-  def ladder = RepairLadder.for(problem_code)
+  def ladder = RepairLadder.for(@effective_code || problem_code)
 
   # The rung the next attempt takes, or nil when the reconciler has none left
   # to run (the automatic rungs are used up, or an operator rung is next).
