@@ -111,11 +111,23 @@ class DistributedRunAdmissionRouter
     end
   end
 
+  # Per Run, like the deferral counts. The artifact is per Workflow, and the
+  # parallel shards of one fanout each overwrite it, so reading the top-level
+  # `excluded_workers` only when this Run was the last writer found an empty
+  # list on nearly every refusal. The exclusion cycle never completed, the Run
+  # never reached the backoff, and a shard bounced between busy hosts with no
+  # delay hundreds of times an hour.
   def current_exclusions
-    artifact = Workflow.find_by(id: run.workflow_id)&.artifact("run_host_admission").to_h
+    artifact = admission_artifact
+    by_run = artifact["excluded_workers_by_run"]
+    return Array(by_run[run.id.to_s]).map(&:to_s) if by_run.is_a?(Hash) && by_run.key?(run.id.to_s)
     return [] unless artifact["run_id"].to_i == run.id
 
     Array(artifact["excluded_workers"]).map(&:to_s)
+  end
+
+  def admission_artifact
+    @admission_artifact ||= Workflow.find_by(id: run.workflow_id)&.artifact("run_host_admission").to_h
   end
 
   def latest_sample(hostname)
@@ -133,8 +145,40 @@ class DistributedRunAdmissionRouter
     sample = latest_sample(candidate.fetch("hostname"))
     return false unless sample
     return false unless WorkerHealthSampleAnalysis.health_for(sample).fetch(:level).to_s == "ok"
+    return false if grader_cpu_booked_on?(candidate)
 
     committed_load(candidate.fetch("hostname")) < compute_capacity(candidate) * RunHostAdmissionCapacity::FANOUT_RUNS_PER_CPU
+  end
+
+  # The same CPU booking RunHostAdmission refuses with, judged for the
+  # candidate. The run-count headroom above cannot see it: a host running two
+  # whole-host shards has two Runs on sixteen CPUs and looks nearly empty, yet
+  # its cores are fully booked and it refuses the shard as soon as it arrives.
+  # Routing there anyway only moved the refusal to the next host.
+  def grader_cpu_booked_on?(candidate)
+    return false unless run.step&.kind == "grader"
+
+    request = GraderResourceRequest.from_details(run.step.details&.dig("resources"))
+    return false unless request
+
+    grant = GraderResourceGrant.new(
+      run: run,
+      request: request,
+      hostname: candidate.fetch("hostname"),
+      host_capacity: grant_capacity(candidate),
+      count_inflight: false
+    )
+    return false unless grant.cpu_booked?
+
+    # A bounded grader stops waiting for its cores after RunHostAdmission's
+    # patience and starts where it is, so any host may take it then.
+    grant.whole_host? || run.created_at.nil? || run.created_at > now - RunHostAdmission::CPU_MIN_PATIENCE
+  end
+
+  # RunProcessParallelism.host_capacity's rule, applied to the candidate's
+  # published CPU count rather than this host's.
+  def grant_capacity(candidate)
+    [ (compute_capacity(candidate) * RunProcessParallelism::CPU_UTILIZATION).floor, 1 ].max
   end
 
   # The candidate's own CPU count, as it publishes it. The deciding process
@@ -211,8 +255,13 @@ class DistributedRunAdmissionRouter
   end
 
   def backoff_delay
-    prior = Workflow.find_by(id: run.workflow_id)&.artifact("run_host_admission").to_h
-    count = prior["run_id"].to_i == run.id ? prior["deferral_count"].to_i : 0
+    prior = admission_artifact
+    counts = prior["deferral_counts"]
+    count = if counts.is_a?(Hash) && counts.key?(run.id.to_s)
+      counts[run.id.to_s].to_i
+    else
+      prior["run_id"].to_i == run.id ? prior["deferral_count"].to_i : 0
+    end
     [ admission.delay * (2**[ count, 2 ].min), MAX_BACKOFF ].min
   end
 end

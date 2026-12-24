@@ -265,6 +265,112 @@ RSpec.describe DistributedRunAdmissionRouter do
     )
   end
 
+  # Regression: the exclusion cycle and the backoff were read only when this
+  # Run had written the Workflow's admission artifact last. Parallel shards of
+  # one fanout overwrite it on every refusal, so each shard found an empty
+  # cycle, rerouted with no delay, and bounced between busy hosts hundreds of
+  # times an hour instead of backing off.
+  it "keeps its own exclusion cycle and backoff when a sibling shard wrote the artifact last" do
+    sibling = step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
+    workflow.update!(artifacts: {
+      "run_host_admission" => {
+        "run_id" => sibling.id, "deferral_count" => 1, "excluded_workers" => [],
+        "deferral_counts" => { run.id.to_s => 2, sibling.id.to_s => 1 },
+        "excluded_workers_by_run" => { run.id.to_s => [ "worker-b" ], sibling.id.to_s => [] }
+      }
+    })
+    resolver_with(worker("worker-a", "storage-a"), worker("worker-b", "storage-b"))
+    sample("worker-a")
+    sample("worker-b")
+
+    decision = described_class.call(run: run, admission: admission)
+
+    expect(decision).not_to be_reroute
+    expect(decision.delay).to eq(2.minutes)
+    expect(decision.details).to include(
+      "routing_decision" => "all_eligible_workers_pressured",
+      "completed_exclusion_cycle" => contain_exactly("worker-a", "worker-b")
+    )
+  end
+
+  describe "grader CPU booking" do
+    let(:busy_admission) do
+      RunHostAdmission::Decision.new(
+        action: "defer", reason: RunHostAdmission::BUSY_REASON, delay: 30.seconds,
+        details: { "hostname" => "worker-a" }
+      )
+    end
+
+    def sized(hostname, storage_key, cpus)
+      worker(hostname, storage_key).merge(
+        "capability_diagnostics" => { "admission_capacity" => { "host_compute_capacity" => cpus } }
+      )
+    end
+
+    def whole_host_shard_running_on(hostname)
+      shard_step = Step.create!(
+        workflow: workflow, kind: "grader", position: 20,
+        placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+        details: { "name" => "rspec-1", "resources" => { "cpu" => "all", "cpu_min" => 6 } }
+      )
+      # Built queued and moved with update_columns: a state transition would
+      # enqueue the shard through RunQueueResolver, which these examples stub
+      # for the Run under test only.
+      shard = shard_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind)
+      shard.update_columns(state: "running", started_at: Time.current)
+      SpawnedProcess.create!(
+        run: shard, workflow: workflow, kind: "grader", command: "bundle exec rspec",
+        hostname: hostname, started_at: Time.current
+      )
+    end
+
+    before do
+      step.update!(details: step.details.merge("resources" => { "cpu" => "all", "cpu_min" => 6 }))
+    end
+
+    # Regression: headroom counted Runs, not booked cores. An eight-CPU host
+    # running one whole-host shard showed one Run and plenty of room, so the
+    # refused shard was routed there and refused again, host after host.
+    it "does not route a whole-host shard to a host whose cores are already booked" do
+      whole_host_shard_running_on("worker-b")
+      resolver_with(sized("worker-a", "storage-a", 8), sized("worker-b", "storage-b", 8), sized("worker-c", "storage-c", 16))
+      sample("worker-b")
+      sample("worker-c")
+      dispatch_depths("worker-b" => 0, "worker-c" => 3)
+
+      decision = described_class.call(run: run, admission: busy_admission)
+
+      expect(decision).to be_reroute
+      expect(decision.details["routed_worker"]).to eq("worker-c")
+      considered = decision.details["healthy_alternatives_considered"].index_by { |entry| entry["hostname"] }
+      expect(considered.fetch("worker-b")).to include("healthy_headroom" => false)
+    end
+
+    it "backs off instead of rerouting when every candidate's cores are booked" do
+      whole_host_shard_running_on("worker-b")
+      resolver_with(sized("worker-a", "storage-a", 8), sized("worker-b", "storage-b", 8))
+      sample("worker-b")
+
+      decision = described_class.call(run: run, admission: busy_admission)
+
+      expect(decision).not_to be_reroute
+      expect(decision.delay).to be_present
+    end
+
+    it "lets a bounded grader past its CPU patience go to a booked host" do
+      step.update!(details: step.details.merge("resources" => { "cpu" => 4 }))
+      run.update_columns(created_at: (RunHostAdmission::CPU_MIN_PATIENCE + 1.minute).ago)
+      whole_host_shard_running_on("worker-b")
+      resolver_with(sized("worker-a", "storage-a", 8), sized("worker-b", "storage-b", 8))
+      sample("worker-b")
+
+      decision = described_class.call(run: run, admission: busy_admission)
+
+      expect(decision).to be_reroute
+      expect(decision.details["routed_worker"]).to eq("worker-b")
+    end
+  end
+
   describe "committed load" do
     it "counts a distributed grader where its process runs, not on its workflow's home host" do
       workflow.update!(worker_hostname: "worker-a")

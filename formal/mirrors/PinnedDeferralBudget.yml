@@ -4,7 +4,7 @@ models:
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: record_host_admission_deferral!
-    sha: aaf4cd0707c0b07f
+    sha: 87c3429b58b56a8b
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: pinned_host_admission_budget_exhausted?

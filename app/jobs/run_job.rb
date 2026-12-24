@@ -505,6 +505,11 @@ class RunJob < ApplicationJob
     counts[prior["run_id"].to_s] ||= prior["deferral_count"].to_i if prior["run_id"].present?
     count = counts[@run.id.to_s].to_i + 1
     counts[@run.id.to_s] = count
+    # Per-Run exclusions, for the same reason as the counts: the router reads
+    # its own Run's cycle, which a sibling shard's refusal must not reset.
+    exclusions = prior["excluded_workers_by_run"].is_a?(Hash) ? prior["excluded_workers_by_run"].dup : {}
+    exclusions[@run.id.to_s] = Array(routing&.details.to_h["excluded_workers"]).map(&:to_s)
+    exclusions = exclusions.select { |run_id, _| counts.key?(run_id) }
     first_deferred_at = count == 1 ? Time.current.iso8601 : prior["first_deferred_at"].presence || Time.current.iso8601
     payload = admission.details.merge(routing&.details.to_h || {}).merge(
       "action" => routing&.action || admission.action,
@@ -519,6 +524,7 @@ class RunJob < ApplicationJob
       "routed_queue" => routing&.queue_name,
       "deferral_count" => count,
       "deferral_counts" => counts,
+      "excluded_workers_by_run" => exclusions,
       "deferral_budget" => PINNED_HOST_ADMISSION_DEFERRAL_BUDGET
     )
     @workflow.update!(
