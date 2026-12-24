@@ -198,6 +198,7 @@
   "change_step_enabled": "Schritt aktiviert",
   "change_extracts_changed": "Extrahierte Werte geändert",
   "change_modules_changed": "Gemeinsame Module geändert",
+<<<<<<< HEAD
   "change_variables_changed": "Variablen geändert",
   "approval_explainer": "Sie lockert eine Prüfung, daher läuft der Monitor mit seiner vorherigen Version weiter, bis ein Operator sie freigibt.",
   "approvals_aria": "Versionen, die auf Freigabe warten",
@@ -404,4 +405,7 @@
   "tool_row_run": "Lauf",
   "tool_row_changes": "Änderungen",
   "tool_held_for_approval": "Diese Änderung lockert eine Prüfung und braucht die Freigabe eines Operators, bevor sie wirkt."
+=======
+  "change_variables_changed": "Variablen geändert"
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 }
