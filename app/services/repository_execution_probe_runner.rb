@@ -75,7 +75,7 @@ class RepositoryExecutionProbeRunner
     output = +""
     result = ProcessRunner.new(
       env: probe_env, command: [ "bash", "-c", command ], mounts: ProcessRunner.mounts(path),
-      network: "prepare", timeout:, kind: "repository_execution_probe",
+      network: "prepare", timeout:, kind: "diagnostic",
       on_output_chunk: ->(chunk) { output << chunk; output = output.byteslice(-OUTPUT_LIMIT, OUTPUT_LIMIT) if output.bytesize > OUTPUT_LIMIT }
     ).run
     entry = {
@@ -85,8 +85,27 @@ class RepositoryExecutionProbeRunner
       "output_tail" => output.scrub.strip.presence,
       "could_not_start" => result.exit_status.to_i.in?([ 126, 127 ])
     }.compact
+    entry["missing_executable"] = unresolvable_executable(command) if entry["could_not_start"]
+    entry.compact!
     @commands << entry
     entry
+  end
+
+  # Exit 126/127 says only that some command inside `bash -c` could not start,
+  # not which one (a script or wrapper can propagate it from a nested call).
+  # So the executable is named only when the command is one plain single-line
+  # word sequence AND a preflight in the same environment shows its first word
+  # does not resolve to anything runnable.
+  def unresolvable_executable(command)
+    command = command.to_s.strip
+    return unless command.match?(SIMPLE_COMMAND) && !command.match?(ENV_ASSIGNMENT)
+
+    word = command.split(" ").first
+    resolved = ProcessRunner.new(
+      env: probe_env, command: [ "bash", "-c", 'command -v -- "$1" >/dev/null', "preflight", word ],
+      mounts: ProcessRunner.mounts(path), network: "prepare", timeout: 30, kind: "diagnostic"
+    ).run
+    word unless resolved.success?
   end
 
   def probe_env
@@ -121,23 +140,11 @@ class RepositoryExecutionProbeRunner
     })
   end
 
-  # Exit 126/127 only says the shell command's final step could not start; it
-  # does not say which program that was. The program is named only when the
-  # command is a single plain word sequence (no assignments, pipes, lists,
-  # substitutions or quoting), where the first word is necessarily the program.
-  # Any other command is not reduced to one executable.
-  SIMPLE_COMMAND = %r{\A[A-Za-z0-9_./+@-]+(?:\s+[A-Za-z0-9_./+=:@,%-]+)*\z}
+  SIMPLE_COMMAND = %r{\A[A-Za-z0-9_./+@-]+(?:[ \t]+[A-Za-z0-9_./+=:@,%-]+)*\z}
   ENV_ASSIGNMENT = /\A[A-Za-z_][A-Za-z0-9_]*=/
 
   def missing_executables(commands)
-    commands.filter_map do |entry|
-      next unless entry["could_not_start"]
-
-      command = entry["command"].to_s.strip
-      next unless command.match?(SIMPLE_COMMAND) && !command.match?(ENV_ASSIGNMENT)
-
-      command.split.first
-    end.uniq
+    commands.filter_map { |entry| entry["missing_executable"].presence }.uniq
   end
 
   # Only worth reporting when a command failed: a needed service that is down
