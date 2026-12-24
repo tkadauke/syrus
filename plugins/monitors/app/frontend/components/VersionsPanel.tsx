@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Button } from "@app/components/Button"
+import { Input } from "@app/components/Input"
 import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
 import { Select } from "@app/components/Select"
 import { Notice } from "@app/components/ui"
 import { TonePill } from "@app/components/StatusPill"
 import { useT } from "@app/hooks/useT"
-import { fetchMonitorDiff, fetchMonitorVersions, type DefinitionChange, type VersionEntry } from "../api/monitors"
+import { approveVersion, fetchMonitorDiff, fetchMonitorVersions, rejectVersion, type DefinitionChange, type VersionEntry } from "../api/monitors"
 import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
 import { formatValue } from "./format"
+import { RefusalList } from "./RefusalList"
 
 const APPROVAL_TONES = { not_required: "gray", pending: "amber", approved: "green", rejected: "red" } as const
 
@@ -56,6 +59,20 @@ function ChangeEntry({ change }: { change: DefinitionChange }) {
   )
 }
 
+// The changes of a diff, each marked when it loosens a check.
+export function VersionDiffList({ changes }: { changes: DefinitionChange[] }) {
+  const { t } = useT("monitors")
+  if (changes.length === 0) return <p className="text-sm text-text-muted">{t("diff_no_changes")}</p>
+
+  return (
+    <ul className="space-y-2">
+      {changes.map((change, index) => (
+        <ChangeEntry change={change} key={`${change.kind}-${change.step_id}-${change.assertion_id}-${index}`} />
+      ))}
+    </ul>
+  )
+}
+
 // The structured diff between two versions: one entry per change, each saying
 // what happened to which step or assertion and whether it loosens a check.
 export function VersionDiff({ monitorId, from, to }: { monitorId: number; from: number; to: number }) {
@@ -76,15 +93,7 @@ export function VersionDiff({ monitorId, from, to }: { monitorId: number; from: 
         <h4 className="font-medium text-text-primary">{t("diff_heading", { from, to })}</h4>
         {loosening ? <TonePill tone="amber">{t("diff_loosening")}</TonePill> : null}
       </div>
-      {changes.length === 0 ? (
-        <p className="text-sm text-text-muted">{t("diff_no_changes")}</p>
-      ) : (
-        <ul className="space-y-2">
-          {changes.map((change, index) => (
-            <ChangeEntry change={change} key={`${change.kind}-${change.step_id}-${change.assertion_id}-${index}`} />
-          ))}
-        </ul>
-      )}
+      <VersionDiffList changes={changes} />
     </section>
   )
 }
@@ -106,8 +115,18 @@ export function VersionsPanel({ monitorId }: { monitorId: number }) {
   if (query.isPending) return <Notice>{t("loading")}</Notice>
   if (query.isError || !versions) return <Notice tone="danger">{t("versions_error_loading")}</Notice>
 
+  const pending = versions.filter((version) => version.pending)
+
   return (
     <div className="space-y-4">
+      {pending.length > 0 ? (
+        <section aria-label={t("approvals_aria")} className="space-y-3">
+          <h3 className="text-sm font-medium text-text-primary">{t("approvals_heading")}</h3>
+          {pending.map((version) => (
+            <PendingApproval key={version.number} monitorId={monitorId} version={version} />
+          ))}
+        </section>
+      ) : null}
       <ul aria-label={t("versions_aria")} className="divide-y divide-border rounded-[var(--radius-panel)] border border-border bg-surface">
         {versions.map((version) => (
           <li className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm" data-version={version.number} key={version.number}>
@@ -128,7 +147,7 @@ export function VersionsPanel({ monitorId }: { monitorId: number }) {
       {versions.length < 2 ? (
         <p className="text-sm text-text-muted">{t("versions_nothing_to_compare")}</p>
       ) : (
-        <div className="space-y-3">
+        <div aria-label={t("compare_aria")} className="space-y-3" role="group">
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <VersionSelect label={t("diff_from")} value={from} versions={versions} onChange={setFrom} />
             <VersionSelect label={t("diff_to")} value={to} versions={versions} onChange={setTo} />
@@ -164,5 +183,45 @@ function VersionSelect({
         ))}
       </Select>
     </label>
+  )
+}
+
+// A version that loosens a check waits here. Until an operator approves it the
+// monitor keeps running its previous version; a rejection discards it.
+function PendingApproval({ monitorId, version }: { monitorId: number; version: VersionEntry }) {
+  const { t } = useT("monitors")
+  const queryClient = useQueryClient()
+  const [reason, setReason] = useState("")
+  const settle = () => queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY })
+  const approve = useMutation({ mutationFn: () => approveVersion(monitorId, version.number), onSuccess: settle })
+  const reject = useMutation({ mutationFn: () => rejectVersion(monitorId, version.number, reason), onSuccess: settle })
+  const busy = approve.isPending || reject.isPending
+
+  return (
+    <div className="space-y-3 rounded-[var(--radius-panel)] border border-warning-border bg-warning-surface p-4" data-pending-version={version.number}>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium text-text-primary">{t("version_label", { number: version.number })}</span>
+        <TonePill tone="amber">{t("approval_pending")}</TonePill>
+        <span className="text-text-muted">{t("approval_explainer")}</span>
+      </div>
+      {version.base_number != null ? <VersionDiff from={version.base_number} monitorId={monitorId} to={version.number} /> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button disabled={busy} onClick={() => approve.mutate()} variant="success">
+          {t("approve_version", { number: version.number })}
+        </Button>
+        <Input
+          aria-label={t("reject_reason", { number: version.number })}
+          fullWidth={false}
+          onChange={(event) => setReason(event.target.value)}
+          placeholder={t("reject_reason_placeholder")}
+          value={reason}
+        />
+        <Button disabled={busy} onClick={() => reject.mutate()} variant="danger">
+          {t("reject_version", { number: version.number })}
+        </Button>
+      </div>
+      {approve.isError ? <RefusalList error={approve.error} fallback={t("decision_error")} /> : null}
+      {reject.isError ? <RefusalList error={reject.error} fallback={t("decision_error")} /> : null}
+    </div>
   )
 }
