@@ -166,6 +166,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `local_backups` | `LocalBackups::Lifecycle` | - | - | `callback_providers` |
 | `main_branch_health` | `MainBranchHealth::Lifecycle` | - | - | `callback_providers` |
 | `metrics_dashboard` | `MetricsDashboard::Lifecycle` | - | - | `callback_providers` |
+| `monitors` | `Monitors::Lifecycle` | - | - | `callback_providers` |
 | `operator_briefing` | `OperatorBriefing::Lifecycle` | - | - | `callback_providers` |
 | `plugin_runtime` | `PluginRuntime::Lifecycle` | - | - | `callback_providers` |
 | `s3_backup_destination` | `S3BackupDestination::Lifecycle` | - | - | `domain_subscribers` |

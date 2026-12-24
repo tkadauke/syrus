@@ -22,7 +22,7 @@ RSpec.describe Monitors::ScriptTypeCheck, :monitors do
     end
 
     it "returns nothing, without running the checker, when there are no scripts" do
-      expect(Open3).not_to receive(:capture3)
+      expect(Syrus::Host::ProcessRunner).not_to receive(:new)
 
       expect(refusals_for(definition(health_step))).to be_empty
     end
