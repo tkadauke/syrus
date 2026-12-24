@@ -32,6 +32,7 @@ class AutoRetryJob < ApplicationJob
     return if skip_if_provider_delay_no_longer_matches(attempt)
     return if skip_if_failure_no_longer_retryable(attempt)
     return if reschedule_if_provider_blocked(attempt)
+    return if reschedule_if_probe_failing(attempt)
     return if reschedule_if_failed_worker_host_still_critical(attempt)
     return if reschedule_if_active_work_owns_failed_step_retry(attempt)
     return if reschedule_if_manually_paused(attempt)
@@ -102,6 +103,37 @@ class AutoRetryJob < ApplicationJob
     attempt.enqueue_retry_job!(wait_until: retry_after)
     log(attempt, "auto-retry waits while the Job is paused; next check #{retry_after.iso8601}")
     true
+  end
+
+  # The attempt's failure depends on something outside the Job (the network, the
+  # GitHub API, the database). While that dependency's typed probe fails, the
+  # same attempt waits for it: no attempt is created or skipped, so the wait
+  # neither advances the ladder nor gives a rung back (ProbeWait). The wait is
+  # bounded; when it expires the attempt runs.
+  def reschedule_if_probe_failing(attempt)
+    probe = Probes.for_problem(attempt.failure_classification)
+    return false unless probe
+
+    now = Time.current
+    started_at = attempt.probe_wait_started_at || now
+    result = probe.call(**probe_context(attempt))
+    decision = ProbeWait.decide(result: result, started_at: started_at, now: now)
+    return false unless decision.hold?
+
+    attempt.update!(probe_wait: probe.probe_name.to_s, probe_wait_started_at: started_at, scheduled_at: decision.retry_at)
+    attempt.enqueue_retry_job!(wait_until: decision.retry_at)
+    log(attempt, "auto-retry waits on probe #{probe.probe_name} (#{result.status}#{" #{result.code}" if result.code}); next check #{decision.retry_at.iso8601}")
+    true
+  end
+
+  def probe_context(attempt)
+    job = attempt.job
+    {
+      repository: job&.repository,
+      user: job&.user,
+      provider: attempt.agent_provider,
+      workflow: attempt.workflow
+    }
   end
 
   def reschedule_if_provider_blocked(attempt)

@@ -131,7 +131,7 @@ class Workflow < ApplicationRecord
 
     event :fail, before: :ensure_failure_problem do
       transitions from: [ :queued, :running ], to: :failed,
-        after: -> { Workflows::LifecyclePropagation.failed!(self) }
+        after: -> { Workflows::LifecyclePropagation.failed!(self); open_repository_config_issue }
     end
 
     event :cancel do

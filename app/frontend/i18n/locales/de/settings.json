@@ -884,6 +884,8 @@
     "insight_starting": "Startet...",
     "run_insight": "Insight-Analyse ausführen",
     "view_insights": "Insights anzeigen",
+    "config_issue_base_branch_missing": "Die Prüfung des Hauptbranches ist pausiert: Der Basis-Branch „{{branch}}“ existiert im Remote nicht mehr. Stell ihn wieder her oder wähle einen anderen Basis-Branch; die Prüfung läuft weiter, sobald die Kontrolle besteht.",
+    "config_issue_invalid_configuration": "Die Prüfung des Hauptbranches ist pausiert: Die Repository-Konfiguration ist ungültig ({{note}}). Korrigiere die .syrus.yml im Standard-Branch; die Prüfung läuft weiter, sobald die Kontrolle besteht.",
     "retries_paused": "Erneute Versuche mit {{provider}} sind pausiert: {{reason}}.",
     "provider_degraded": "Provider wirkt beeinträchtigt",
     "poll_failed": "Repository-Polling fehlgeschlagen.",

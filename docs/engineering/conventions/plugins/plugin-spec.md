@@ -511,6 +511,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::Repository` (since 0.1.16) — Reads repository identity, owner/name, archival state, and jobs through find and access-scoped lookups; credentials, synchronization, persistence, and other associations are not promised. Supported members: `accessible_to`, `active`, `archived_at`, `find`, `id`, `jobs`, `name`, `owner`, `writable_by`.
 - `Syrus::Host::RepositoryAccess` (since 0.1.16) — Answers whether a user may write to a repository; policy evaluation details are not promised. Supported members: `write?`.
 - `Syrus::Host::RepositoryBareClone` (since 0.1.16) — Resolves the on-disk path of a repository's shared bare clone; clone management is not promised. Supported members: `path_for`.
+- `Syrus::Host::RepositoryConfigIssue` (since 0.1.16) — Main-branch health plugin access to the repository configuration issues that hold its schedule; only the listed members are supported and everything else on it is internal. Only the listed members are supported. Supported members: `hold_schedule?`.
 - `Syrus::Host::RepositoryConfiguration` (since 0.1.16) — Declarative plugin point a plugin includes to contribute; the contribution hooks it documents are the contract and host dispatch is not promised. Only the listed members are supported.
 - `Syrus::Host::RepositoryContent` (since 0.1.16) — Reads repository files at an immutable revision and raises its NotFound, Unavailable, UnknownRevision, Unsupported, Truncated, and Error outcomes; provider selection is not promised. Only the listed members are supported. Supported members: `Error`, `NotFound`, `Truncated`, `Unavailable`, `UnknownRevision`, `Unsupported`, `for`.
 - `Syrus::Host::RepositoryContentProvider` (since 0.1.16) — Supplies the immutable repository-content provider contract; cache and fallback orchestration are not promised. Only the listed members are supported. Supported members: `available_for?`, `build`, `changes`, `children`, `commits`, `display_name`, `divergence`, `history`, `provider_key`, `read`, `refs`, `relation`, `resolve`, `role`, `tree`, `tree_sha`.
@@ -682,4 +683,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 157399 bytes (UTF-8, including this line).
+Size: 157706 bytes (UTF-8, including this line).

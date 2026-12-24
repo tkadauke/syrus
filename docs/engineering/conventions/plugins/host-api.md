@@ -3996,6 +3996,16 @@ Supported members:
 
 - `path_for`
 
+### `Syrus::Host::RepositoryConfigIssue`
+
+Since: `0.1.16`
+
+Main-branch health plugin access to the repository configuration issues that hold its schedule; only the listed members are supported and everything else on it is internal. Only the listed members are supported.
+
+Supported members:
+
+- `hold_schedule?`
+
 ### `Syrus::Host::RepositoryConfiguration`
 
 Since: `0.1.16`

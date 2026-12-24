@@ -59,7 +59,7 @@ RSpec.describe "failure carrier" do
     end
 
     it "declares the landing failure code of an unstartable landing workflow" do
-      StepDispatcher.fail_unstartable_landing_workflow!(workflow, "no worker", failure_code: "worker_died")
+      StepDispatcher.fail_in_flight_landing_workflow!(workflow, "no worker", failure_code: "worker_died")
 
       expect(workflow.reload).to be_failed
       expect(workflow.problem).to have_attributes(code: "worker_died", provenance: "structured")
@@ -68,9 +68,25 @@ RSpec.describe "failure carrier" do
     it "falls back to the last failed Run when the landing failure code is not a Problem" do
       failed_run(step: step, problem_code: "timeout")
 
-      StepDispatcher.fail_unstartable_landing_workflow!(workflow, "blocked", failure_code: "landing_start_blocked")
+      StepDispatcher.fail_in_flight_landing_workflow!(workflow, "blocked", failure_code: "landing_start_blocked")
 
       expect(workflow.reload.problem).to have_attributes(code: "timeout")
+    end
+  end
+
+  describe "a repository configuration Problem" do
+    it "opens a repository issue when the base branch is the missing branch" do
+      workflow.declare_problem(Problem[:base_branch_missing, evidence: { branch: repository.base_default_branch, repository: repository.slug }])
+      workflow.fail!
+
+      expect(RepositoryConfigIssue.open_issues.where(repository_id: repository.id, kind: "base_branch_missing")).to exist
+    end
+
+    it "opens nothing for a missing job branch or any other Problem" do
+      workflow.declare_problem(Problem[:base_branch_missing, evidence: { branch: "syrus/issue-9", repository: repository.slug }])
+      workflow.fail!
+
+      expect(RepositoryConfigIssue.where(repository_id: repository.id)).to be_empty
     end
   end
 

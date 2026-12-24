@@ -4,7 +4,15 @@ models:
   - path: app/services/step_dispatcher.rb
     owner: StepDispatcher
     method: self.capability_worker_deferred?
-    sha: a304eee8e05b3e34
+    sha: 9252f8db6de12e93
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.park_landing_start!
+    sha: e4aec4a17fcda0a9
+  - path: app/services/step_dispatcher.rb
+    owner: StepDispatcher
+    method: self.fail_in_flight_landing_workflow!
+    sha: 26f92c705df0b59f
   - path: app/services/landing_capability_hold.rb
     owner: LandingCapabilityHold
     method: self.active_for

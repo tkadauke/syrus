@@ -350,6 +350,7 @@ module Api
               end,
               counts: PerformanceLogging.phase("repository_detail.counts", repository_id: repository.id) { cached_repository_counts_json(repository) },
               provider_retry_status: PerformanceLogging.phase("repository_detail.provider_retry_status", repository_id: repository.id) { provider_retry_status_json(repository, provider: effective_provider) },
+              config_issues: repository.config_issues.open_issues.order(:id).map(&:as_json_for_page),
               can_edit: RepositoryPolicy.new(Current.user, repository).admin?,
               can_release_triage_jobs: can_release_triage_jobs?(repository),
               needs_triage_count: PerformanceLogging.phase("repository_detail.needs_triage_count", repository_id: repository.id) { needs_triage_jobs_count(repository) },

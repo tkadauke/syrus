@@ -8111,8 +8111,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
     expect(plan(result, :release_landing_slot_for_main_repair)).to have_attributes(auto_executable: true, target_id: auto_merge.id)
     expect(result.repair_executions.map(&:message)).to include(match(/dispatched WF-\d+ for #{repair_job.slug}/))
-    expect(auto_merge.reload).to be_failed
-    expect(landing_job.reload).to be_approved
+    expect(auto_merge.reload).to be_queued
+    expect(landing_job.reload).to be_landing
     expect(repair_job.reload).to be_landing
   end
 
@@ -8227,8 +8227,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       "work_unit_blocked_reason" => "main_branch_health"
     )
     expect(result.repair_executions.map(&:message)).to include(match(/dispatched WF-\d+ for #{repair_job.slug}/))
-    expect(auto_merge.reload).to be_failed
-    expect(landing_job.reload).to be_approved
+    expect(auto_merge.reload).to be_queued
+    expect(landing_job.reload).to be_landing
     expect(repair_job.reload).to be_landing
   end
 

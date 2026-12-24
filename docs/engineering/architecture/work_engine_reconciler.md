@@ -307,6 +307,37 @@ Planner examples:
   backoff or re-request reconciliation -- both of which belong to a genuine
   *transition*, not a permanent verdict. The model is
   `formal/SyrusModel/RepairLadder.lean`.
+- **A WAIT on a typed probe holds the one attempt, in time.** A failure whose
+  cause lies outside the Job (`Probes::FOR_PROBLEM`: the package network,
+  GitHub, the database; chosen from the Problem code, never from text) waits on
+  its probe (`Probes::Result`: passed, failed or unavailable, with a code and
+  evidence) before `AutoRetryJob` runs the attempt. `ProbeWait.decide` returns
+  `release` (probe passed), `hold` (still failing, reschedule at the probe's
+  own retry time, never later than the deadline) or `expire`
+  (`RepairLadder::WAIT_CAP` after the first look, recorded on the attempt as
+  `probe_wait` and `probe_wait_started_at`). No attempt is created or skipped
+  and the rung cursor never moves (`ProbeWait.lean`
+  `wait_never_advances_ladder`, `wait_ends_on_probe_change`,
+  `wait_ends_within_cap`). The provider probes exist for the ladder rungs of the
+  later children; the provider-circuit wait is unchanged.
+- **A landing start refusal parks the Workflow.** Failed dependency, stack or
+  Job not ready, no capable worker before the first Run, and a main-health
+  release for a repair all go through `StepDispatcher.park_landing_start!` (or
+  release the repository landing slot, for the repair): the landing stays
+  queued with its start block, the WorkUnit gives back the slot (PrestartSlot)
+  and a phase-admission recheck is scheduled. Nothing fails the Workflow, so
+  nothing spends a retry budget. A landing already under way that cannot place
+  a step still fails and is held (`fail_in_flight_landing_workflow!`), because
+  parking it mid-landing would surrender the slot (`LandingSlot.lean`).
+- **Repository configuration issues hold the main-grader schedule.**
+  `RepositoryConfigIssue` records a base branch missing on the remote (opened
+  when a Workflow fails with the declared `base_branch_missing` Problem for the
+  repository's base branch) or a `.syrus.yml` that does not parse (opened and
+  cleared by `RepoDefaultBranchSyrusYml`). `RepositoryConfigIssue.hold_schedule?`
+  re-asks the issue's probe at most every five minutes and clears the issue when
+  it passes; the main-branch-health plugin's poll and grader jobs return early
+  while any issue stays open. The repository detail payload lists them as
+  `config_issues`.
 - **The in-place rerun and the ladder share one identical-failure budget.**
   `StepDispatcher#retry_step_after_infrastructure_failure!` reruns a
   retryable Step in place, and the ladder then starts fresh Workflows;

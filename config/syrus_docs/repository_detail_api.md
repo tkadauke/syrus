@@ -29,3 +29,10 @@ Readiness badges can request `/readiness?view=summary`. Active execution probes
 are polled independently through `/readiness_probe`, with conditional requests,
 so repeated status checks do not resend the static report or command-output
 tails when nothing changed.
+
+`config_issues` lists the open repository configuration issues: a base branch
+that no longer exists on the remote (`base_branch_missing`, with the branch in
+`evidence`) or a `.syrus.yml` that does not parse (`invalid_configuration`).
+Each pauses the repository's main-branch grading schedule until a re-check
+shows the condition cleared; the check runs automatically, at most every five
+minutes. The repository page shows each open issue as a warning.
