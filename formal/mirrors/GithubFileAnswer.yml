@@ -20,7 +20,7 @@ models:
   - path: app/services/github_client.rb
     owner: GithubClient
     method: file_bytes_at
-    sha: 7cbcd95346786db0
+    sha: 3e12326452c749e0
   - path: app/services/github_client.rb
     owner: GithubClient
     method: commit_tree_sha
