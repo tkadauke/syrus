@@ -886,6 +886,43 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         expect(sh("git -C #{ws.path} rev-parse --abbrev-ref HEAD").strip).to eq(required)
       end
 
+      # Regression: a merge-train workspace rebuilt on another worker had the
+      # integration branch, but not the commit a later push put on it. The tip
+      # check looked only at local objects and checkpoints, so every landing
+      # fix failed "not available from the branch or a checkpoint" while the
+      # branch on the remote held exactly that commit.
+      it "moves an existing merge-train workspace to the integration SHA pushed to its branch since" do
+        required = "syrus/merge-train-epic-101"
+        seed_remote_branch(required, "first integration")
+        epic = Factories.epic(user: user, repository: repository)
+        train = MergeTrain.create!(
+          epic: epic, repository: repository, base_branch: "main", integration_branch: required,
+          integration_sha: sh("git --git-dir=#{bare_remote_dir} rev-parse #{required}").strip, state: "grading"
+        )
+        workflow.update!(trigger_kind: "merge_train")
+        workflow.set_artifact!(described_class::REQUIRED_BRANCH_ARTIFACT, required)
+        workflow.set_artifact!("merge_train_id", train.id)
+        workflow.steps.create!(kind: "merge_train_build", position: 1, state: "succeeded")
+        described_class.new(workflow).setup
+
+        advanced_sha = nil
+        Dir.mktmpdir("syrus-wfws-advance-integration") do |work|
+          sh("git clone -q #{bare_remote_dir} #{work}")
+          sh("git -C #{work} checkout -q #{required}")
+          File.write(File.join(work, "rebuilt.txt"), "rebuilt integration\n")
+          sh("git -C #{work} add rebuilt.txt")
+          sh("git -C #{work} commit -q -m 'rebuild integration'")
+          advanced_sha = sh("git -C #{work} rev-parse HEAD").strip
+          sh("git -C #{work} push -q origin HEAD:#{required}")
+        end
+        train.update!(integration_sha: advanced_sha)
+
+        ws = described_class.new(workflow.reload)
+        expect { ws.setup }.not_to raise_error
+        expect(sh("git -C #{ws.path} rev-parse HEAD").strip).to eq(advanced_sha)
+        expect(sh("git -C #{ws.path} rev-parse --abbrev-ref HEAD").strip).to eq(required)
+      end
+
       it "restores a merge-train invalid checkout to the reconciled integration SHA from a checkpoint when the branch is stale" do
         required = "syrus/merge-train-epic-100"
         seed_remote_branch(required, "built integration")

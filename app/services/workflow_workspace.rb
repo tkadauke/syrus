@@ -1368,7 +1368,14 @@ class WorkflowWorkspace
     @required_branch_merge_train = train_id ? MergeTrain.find_by(id: train_id) : nil
   end
 
+  # The branch itself is the first durable copy of the expected commit. A
+  # workspace rebuilt on another worker has the branch name but not
+  # necessarily the integration commit a later push put on it, so fetch it
+  # before concluding the commit is unavailable -- the same availability
+  # required_branch_restorable? already counts.
   def restore_required_branch_expected_sha!(expected_sha)
+    fetch_durable_ref("refs/heads/#{@required_branch}") unless git_object_present?(expected_sha)
+
     if git_object_present?(expected_sha)
       @git.run("checkout", "-B", @required_branch, expected_sha, chdir: path.to_s)
       return
