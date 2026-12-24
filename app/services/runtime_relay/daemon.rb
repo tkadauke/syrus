@@ -55,6 +55,16 @@ module RuntimeRelay
       def cancel! = @emit_lock.synchronize { @cancelled = true }
       def cancelled? = @cancelled
 
+      # Marks this context as owned by the CONNECTION rather than the request:
+      # a handler that starts background work (a media stream) calls this so the
+      # work is cancelled when the connection drops, even after the request that
+      # started it has been answered.
+      def detach! = @daemon.detach_context(self)
+
+      # Snapshot of the daemon's media outbox: { queued:, capacity:, dropped: }.
+      # Lets a producer shed load before the bounded queue starts dropping.
+      def media_pressure = @daemon.media_pressure
+
       def remaining = [ @deadline_at - Process.clock_gettime(Process::CLOCK_MONOTONIC), 0 ].max
 
       # Emission is atomic with cancellation: once a context is cancelled
@@ -111,6 +121,7 @@ module RuntimeRelay
       @stop = false
       @write_lock = Mutex.new
       @inflight = {}
+      @detached = []
       @workers = []
       @inflight_lock = Mutex.new
       @media_outbox = BoundedQueue.new(MEDIA_OUTBOX_CAPACITY)
@@ -170,6 +181,10 @@ module RuntimeRelay
     end
 
     def media_dropped = @media_outbox.dropped
+
+    def media_pressure = { queued: @media_outbox.size, capacity: MEDIA_OUTBOX_CAPACITY, dropped: @media_outbox.dropped }
+
+    def detach_context(context) = @inflight_lock.synchronize { @detached << context }
 
     private
 
@@ -334,6 +349,8 @@ module RuntimeRelay
     def cancel_inflight
       workers = @inflight_lock.synchronize do
         @inflight.each_value(&:cancel!)
+        @detached.each(&:cancel!)
+        @detached.clear
         @inflight.clear # release the slots; stale handlers can no longer write
         @workers.dup
       end

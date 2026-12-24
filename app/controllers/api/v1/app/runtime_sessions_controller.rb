@@ -73,7 +73,7 @@ module Api
             return
           end
 
-          viewer = RuntimeSessions::LiveStream.registry.attach(@runtime_session.id, source)
+          viewer = RuntimeSessions::LiveStream.registry.attach(@runtime_session.id, source, keepalive: RuntimeSessions::LiveStream.keepalive_for(@runtime_session.id))
           first_frame = viewer.next_frame(timeout: RuntimeSessions::LiveStream::FIRST_FRAME_TIMEOUT)
           codec = first_frame && RuntimeSessions::LiveStream::Codecs.for(first_frame["codec"])
           unless codec

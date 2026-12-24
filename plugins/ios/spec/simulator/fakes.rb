@@ -18,7 +18,11 @@ module IosSimulatorFakes
       def stop(udid) = stopped << udid
     end
 
-    attr_reader :calls, :devices, :companions
+    attr_reader :calls, :devices, :companions, :video_calls
+    # One entry per `video_stream` call, consumed in order (none left: the stream
+    # ends at once). An entry is an Array of: a String (a frame), an Exception
+    # (raised), or a Proc (run between frames, e.g. to advance a fake clock).
+    attr_accessor :video_runs
     attr_accessor :screenshot_bytes, :terminate_error, :launch_error, :elements, :on_describe
 
     def initialize(devices:)
@@ -26,6 +30,21 @@ module IosSimulatorFakes
       @calls = []
       @companions = Companions.new([], [], nil)
       @screenshot_bytes = "\x89PNG-fake".b
+      @video_runs = []
+      @video_calls = []
+    end
+
+    def video_stream(udid, codec: :mjpeg, fps: 15, scale: nil, quality: nil)
+      @calls << [ :video_stream, udid ]
+      @video_calls << { fps: fps, scale: scale, quality: quality, codec: codec }
+      Array(@video_runs.shift).each do |item|
+        case item
+        when Exception then raise item
+        when Proc then item.call
+        else yield Frame.new(codec: codec, data: item, sequence: @video_calls.size, at: Time.at(1_700_000_000))
+        end
+      end
+      nil
     end
 
     def list_devices = @devices
@@ -148,6 +167,17 @@ module IosSimulatorFakes
 
     def remaining = 30.0
     def cancelled? = @cancelled
+    def media
+      @media ||= []
+    end
+
+    # Overridable: what the daemon's media outbox looks like to a producer.
+    attr_writer :pressure
+
+    def media_pressure = @pressure || { queued: 0, capacity: 32, dropped: 0 }
+    def detach! = (@detached = true)
+    def detached? = @detached ? true : false
+    def emit_media(codec:, ts:, key:, data:, seq: nil) = media << { codec: codec, ts: ts, key: key, data: data, seq: seq || media.size + 1 }
     def emit_bytes(data, stream: "log", encoding: "text", **) = @emitted << { seq: @emitted.size + 1, stream: stream, encoding: encoding, data: data }
   end
 

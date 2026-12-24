@@ -147,6 +147,18 @@ module Syrus
         raise NotImplementedError, "#{self.class}#stop_session is required"
       end
 
+      # Optional. Called by core while at least one viewer is attached to the
+      # session's live stream: once when the first viewer attaches, then about
+      # every LiveStream::KEEPALIVE_INTERVAL seconds until the last viewer
+      # leaves. A provider whose media producer runs lazily (e.g. a video
+      # encoder on a worker) starts or renews it here and lets it lapse when
+      # the calls stop, so producers stop without an explicit "last viewer
+      # left" signal and survive a web-process restart. Must be quick and
+      # idempotent; errors are logged and ignored.
+      def stream_keepalive(_session_id)
+        nil
+      end
+
       # Returns an ephemeral environment for a provider-owned terminal. Values
       # must be resolved at process start and must never be persisted.
       def environment_for_terminal(_runtime_session)

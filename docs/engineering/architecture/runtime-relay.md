@@ -121,6 +121,21 @@ panel falls back to `/frame` if the stream errors.
   viewer closes the upstream subscription. The request releases its pooled DB
   connection before streaming.
 
+### Lazy producers (stream keepalive)
+
+A provider whose media producer is expensive defines the optional
+`stream_keepalive(session_id)` hook (`Syrus::Plugin::RuntimeSessionProvider`).
+The first viewer of a session's channel makes `LiveStream::Channel` call it
+(off the pump thread) and it repeats every `KEEPALIVE_INTERVAL` (8 s) while
+viewers remain, from whichever web process holds them. The hook starts the
+producer or renews its lease on the worker; the producer stops when the lease
+lapses, so "last viewer left", a web-process restart and a daemon reconnect need
+no extra signalling. Worker-side, a handler marks its request context
+`detach!` so the background producer is cancelled when the connection drops
+rather than when the request returns, and reads `context.media_pressure` to
+shed frames before the bounded outbox starts dropping. The iOS simulator uses
+this for `idb video-stream` (`Ios::Simulator::VideoStreamer`).
+
 ### Adding H.264 later
 
 Register another class in `LiveStream::Codecs::REGISTRY`; neither the relay
@@ -150,5 +165,5 @@ only the database), buffer bounds and liveness. `RuntimeRelay::WebSocketConnecto
 (the real TLS WebSocket client) and Action Cable's real network path are NOT
 covered by the specs; verify them against a deployment. The stream endpoint is
 covered with a fake media source (`spec/support/runtime_live_stream_fake.rb`), not a
-real Puma socket: client disconnect is simulated by a raising write. All iOS code
-is out of scope.
+real Puma socket: client disconnect is simulated by a raising write. The iOS plugin's
+video path is covered only with a fake driver (no real idb) and a fake relay.

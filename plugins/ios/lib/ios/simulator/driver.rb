@@ -46,8 +46,10 @@ module Ios
       # Hardware keyboard key by USB HID usage code (e.g. 40 = Return).
       def press_key(udid, key_code) = unsupported(__method__)
       # Yields Frame objects until the block stops consuming (break) or the
-      # stream ends. Without a block returns an Enumerator.
-      def video_stream(udid, codec: :mjpeg, fps: 15, &block) = unsupported(__method__)
+      # stream ends. Without a block returns an Enumerator. `scale` (0 < s < 1)
+      # shrinks frames and `quality` (0..1) sets JPEG quality; nil keeps the
+      # source's own size/quality.
+      def video_stream(udid, codec: :mjpeg, fps: 15, scale: nil, quality: nil, &block) = unsupported(__method__)
       # => { lines: Array<String>, truncated: Boolean }
       def logs(udid, since: nil, limit_bytes: nil) = unsupported(__method__)
 

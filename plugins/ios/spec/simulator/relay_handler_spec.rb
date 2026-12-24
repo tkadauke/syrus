@@ -277,4 +277,80 @@ RSpec.describe Ios::Simulator::RelayHandler do
   it "rejects unknown methods" do
     expect(remote_error { handler.call("rm_rf", {}, context) }.code).to eq("unknown_method")
   end
+
+  describe "watch_video / stop_video" do
+    # Threads are captured, not run: the stream starts only when a spec runs them.
+    let(:video_threads) { [] }
+    let(:deferred) do
+      lambda do |&block|
+        video_threads << block
+        IosSimulatorFakes::InlineThread.new(false)
+      end
+    end
+    let(:handler) do
+      described_class.new(driver: driver, runner: runner, thread_factory: IosSimulatorFakes::INLINE_THREADS,
+                          video_thread_factory: deferred, video_config: Ios::Simulator::VideoStreamer::Config.new(fps: 10, max_dimension: 960, quality: 0.6))
+    end
+    let(:params) { { "simulator_udid" => udid } }
+
+    it "starts one streamer per session without blocking, and detaches the context from the request" do
+      status = handler.call("watch_video", params, context)
+
+      expect(status).to include("state" => "starting")
+      expect(video_threads.size).to eq(1)
+      expect(driver.calls).not_to include([ :video_stream, udid ])
+      expect(context).to be_detached
+    end
+
+    it "renews the lease instead of starting a second stream" do
+      handler.call("watch_video", params, context)
+      handler.call("watch_video", params, IosSimulatorFakes::FakeContext.new("77"))
+
+      expect(video_threads.size).to eq(1)
+    end
+
+    it "keeps streams of different sessions apart" do
+      handler.call("watch_video", params, context)
+      handler.call("watch_video", params, IosSimulatorFakes::FakeContext.new("78"))
+
+      expect(video_threads.size).to eq(2)
+    end
+
+    it "replaces a streamer whose connection dropped" do
+      handler.call("watch_video", params, context)
+      context.cancelled = true
+      handler.call("watch_video", params, IosSimulatorFakes::FakeContext.new("77"))
+
+      expect(video_threads.size).to eq(2)
+    end
+
+    it "requires a started session" do
+      expect { handler.call("watch_video", {}, context) }
+        .to raise_error(Syrus::Host::RuntimeRelay::RemoteError) { |e| expect(e.code).to eq("invalid_configuration") }
+    end
+
+    it "stops the stream on stop_video and on stop_session" do
+      handler.call("watch_video", params, context)
+      handler.call("stop_video", params, context)
+      video_threads.shift.call
+
+      expect(driver.calls).not_to include([ :video_stream, udid ])
+
+      handler.call("watch_video", params, context)
+      handler.call("stop_session", params, context)
+      video_threads.shift.call
+
+      expect(driver.calls).not_to include([ :video_stream, udid ])
+    end
+
+    it "streams frames to the media channel once the thread runs, then ends when stopped" do
+      frame = "\xFF\xD8x\xFF\xD9".b
+      driver.video_runs = [ [ frame, -> { handler.call("stop_video", params, context) }, frame ] ]
+      handler.call("watch_video", params, context)
+
+      video_threads.shift.call
+
+      expect(context.media.map { |m| m[:data] }).to eq([ frame ])
+    end
+  end
 end

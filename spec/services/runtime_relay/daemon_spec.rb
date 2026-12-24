@@ -63,6 +63,32 @@ RSpec.describe RuntimeRelay::Daemon do
     end
   end
 
+  it "cancels a detached context when the connection drops, and exposes media outbox pressure" do
+    detached = Queue.new
+    pressure = Queue.new
+    handlers["ios"] = lambda do |_method, _params, context|
+      context.detach!
+      detached << context
+      pressure << context.media_pressure
+      { "ok" => true }
+    end
+    daemon = build
+    with_daemon(daemon) do
+      wait_until { transports.first&.link&.ready? }
+      pumper = RuntimeRelayFake::Pumper.new(transports.first.link)
+      RuntimeRelay.for_worker(key).call("ios", "go", {}, session: "s1", deadline: 3)
+      context = detached.pop
+      expect(context).not_to be_cancelled
+      expect(pressure.pop).to eq(queued: 0, capacity: described_class::MEDIA_OUTBOX_CAPACITY, dropped: 0)
+
+      transports.first.instance_variable_get(:@inbox) << :closed
+      wait_until { context.cancelled? }
+      expect(context).to be_cancelled
+    ensure
+      pumper&.stop
+    end
+  end
+
   it "returns structured errors for unknown handlers, handler failures and RemoteError" do
     handlers["ios"] = lambda do |method, _params, _context|
       raise RuntimeRelay::RemoteError.new("no such device", code: "device_missing", retryable: true) if method == "remote"

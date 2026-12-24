@@ -7,6 +7,7 @@ require_relative "command_runner"
 require_relative "screen"
 require_relative "snapshots"
 require_relative "input_event"
+require_relative "video_streamer"
 
 module Ios
   module Simulator
@@ -25,10 +26,14 @@ module Ios
     # `log stream` output is buffered here (bounded) and pushed by
     # `flush_logs`, which the provider calls before it reads the byte channel.
     #
+    # Live video: `watch_video` starts (or renews the lease of) the session's
+    # VideoStreamer, which pushes MJPEG frames on the media channel; see
+    # VideoStreamer for the lifecycle and the cost limits.
+    #
     # Verification status: exercised only against fake drivers and runners.
     class RelayHandler
       HANDLER_KEY = "ios_simulator".freeze
-      METHODS = %w[start_session session_live build launch snapshot flush_logs stop_session inspect input].freeze
+      METHODS = %w[start_session session_live build launch snapshot flush_logs stop_session inspect input watch_video stop_video].freeze
 
       LOG_BUFFER_LINES = 5_000
       BUILD_TAIL_LINES = 60
@@ -83,8 +88,12 @@ module Ios
       DEFAULT_WAIT_MS = 5_000
 
       def initialize(driver: IdbSimctlDriver.new, runner: CommandRunner.new, thread_factory: Thread.method(:new),
-                     clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }, sleeper: ->(seconds) { sleep(seconds) })
+                     clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }, sleeper: ->(seconds) { sleep(seconds) },
+                     video_config: nil, video_thread_factory: nil)
         @driver = driver
+        @video_config = video_config
+        @video_thread_factory = video_thread_factory || thread_factory
+        @videos = {}
         @clock = clock
         @sleeper = sleeper
         @snapshots = Snapshots.new
@@ -109,6 +118,8 @@ module Ios
       def reset!
         states = @lock.synchronize { @sessions.values.tap { @sessions.clear } }
         states.each { |state| state.log_thread&.kill }
+        videos = @lock.synchronize { @videos.values.tap { @videos.clear } }
+        videos.each(&:stop!)
       end
 
       private
@@ -188,6 +199,37 @@ module Ios
         { "content_type" => "image/png", "byte_size" => png.bytesize, "png_base64" => Base64.strict_encode64(png) }
       end
 
+      # Starts live video for the session, or renews its lease when it is
+      # already running. Answers at once with the streamer's status; frames
+      # follow on the media channel. A streamer whose connection dropped (its
+      # context was cancelled) is replaced.
+      def handle_watch_video(params, context)
+        udid = require_udid!(params)
+        ref = session_ref(context, params)
+        streamer = @lock.synchronize do
+          current = @videos[ref]
+          if current&.running?
+            current.renew!
+            current
+          else
+            current&.stop!
+            @videos[ref] = VideoStreamer.new(
+              driver: @driver, udid: udid, context: context, config: @video_config || VideoStreamer::Config.from_env,
+              pixel_size: -> { Screen.png_dimensions(@driver.screenshot(udid)) }, thread_factory: @video_thread_factory,
+              clock: @clock, sleeper: @sleeper
+            ).start
+          end
+        end
+        streamer.status
+      end
+
+      def handle_stop_video(params, context)
+        discard_video(session_ref(context, params))
+        { "stopped" => true }
+      end
+
+      def discard_video(ref) = @lock.synchronize { @videos.delete(ref) }&.stop!
+
       # Pushes buffered `log stream` lines onto the byte channel.
       def handle_flush_logs(params, context)
         state = state_for(session_ref(context, params))
@@ -201,6 +243,7 @@ module Ios
         ref = session_ref(context, params)
         state = @lock.synchronize { @sessions.delete(ref) }
         state&.log_thread&.kill
+        discard_video(ref)
         return { "stopped" => true, "shutdown" => false } unless udid
 
         shutdown = ActiveModel::Type::Boolean.new.cast(params["booted_by_session"]) ? true : false

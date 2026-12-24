@@ -76,7 +76,8 @@ provider never shells out. `Ios::Simulator::IdbSimctlDriver` implements it:
 - **simctl** for device lifecycle, install, launch, terminate and logs.
 - **idb** (`idb` client + `idb_companion`) for HID input (tap, swipe, text,
   buttons), the accessibility tree (`idb ui describe-all`), screenshots and
-  video (`idb video-stream`, MJPEG or H.264).
+  video (`idb video-stream`, MJPEG or H.264; the runtime provider streams MJPEG
+  through `Ios::Simulator::VideoStreamer`, see `docs/syrus_docs/ios.md`).
 
 It works with any app: nothing is added to the app under test. One
 `idb_companion` is started per booted device on first use, health-checked

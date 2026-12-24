@@ -145,6 +145,71 @@ RSpec.describe RuntimeSessions::LiveStream do
     end
   end
 
+  describe "keepalive" do
+    def wait_until_true(timeout: 2)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+      sleep 0.01 until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+    end
+
+    it "calls the hook when the first viewer attaches and again each interval, only while viewers remain" do
+      stub_const("RuntimeSessions::LiveStream::KEEPALIVE_INTERVAL", 0.05)
+      stub_const("RuntimeSessions::LiveStream::TICK", 0.01)
+      calls = Queue.new
+      viewer = registry.attach(1, source, keepalive: -> { calls << :ping })
+      second = registry.attach(1, source, keepalive: -> { calls << :other })
+
+      wait_until_true { calls.size >= 3 }
+      expect(calls.size).to be >= 3
+      viewer.close
+      second.close
+      wait_until_true { true }
+      settled = calls.size
+      sleep 0.15
+      expect(calls.size).to eq(settled)
+    end
+
+    it "survives a failing hook" do
+      stub_const("RuntimeSessions::LiveStream::KEEPALIVE_INTERVAL", 0.05)
+      stub_const("RuntimeSessions::LiveStream::TICK", 0.01)
+      attempts = Queue.new
+      viewer = registry.attach(1, source, keepalive: -> { attempts << 1; raise "relay down" })
+      source.subscriptions.first.push(RuntimeLiveStreamFake.frame(1))
+
+      wait_until_true { attempts.size >= 2 }
+      expect(attempts.size).to be >= 2
+      expect(viewer.next_frame(timeout: 1)).to include("seq" => 1)
+      viewer.close
+    end
+
+    describe ".keepalive_for" do
+      let(:user) { Factories.user }
+      let(:repository) { Factories.repository(user: user) }
+      let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
+      let(:session) do
+        RuntimeSession.create!(repository: repository, chat_session: chat_session, workspace_ref: "a", provider_key: "stub",
+                               display_name: "Stub", state: "running", capabilities: { "stream" => "mjpeg" })
+      end
+
+      it "is nil for a provider without a stream_keepalive hook" do
+        register_stub_runtime_provider!
+
+        expect(described_class.keepalive_for(session.id)).to be_nil
+      end
+
+      it "runs the provider's hook for a provider that defines one" do
+        seen = []
+        klass = Class.new(stub_runtime_provider_class) do
+          define_method(:stream_keepalive) { |id| seen << id }
+        end
+        allow(RuntimeSessionProviders).to receive(:for).with("stub").and_return(klass)
+
+        described_class.keepalive_for(session.id).call
+
+        expect(seen).to eq([ session.id ])
+      end
+    end
+  end
+
   describe "Body" do
     let(:codec) { RuntimeSessions::LiveStream::Codecs.for("mjpeg") }
     let(:user) { Factories.user }
