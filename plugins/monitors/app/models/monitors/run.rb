@@ -91,6 +91,11 @@ module Monitors
     def no_failing_results? = StepResult.where(run_id: id, phase: "steps").none?(&:failing?)
     def any_failing_result? = !no_failing_results?
 
+    # Teardown results that failed. They are recorded and alerted on but never
+    # decide the run: only the steps phase does (no_failing_results?).
+    def failing_teardown_results = step_results.where(phase: "teardown").select(&:failing?)
+    def teardown_failed? = failing_teardown_results.any?
+
     private
 
     def stamp_started

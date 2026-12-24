@@ -282,8 +282,8 @@ RSpec.describe "Monitors built-in steps", :monitors do
       expect(result_of(run, "one").artifacts.map(&:kind)).to eq(%w[request_body response_body])
     end
 
-    it "is a setup failure for an assertion type the runner does not run yet" do
-      result = assertion_failure({ "id" => "x", "type" => "script", "source" => "return" })
+    it "is a setup failure for an assertion type the runner does not know" do
+      result = assertion_failure({ "id" => "x", "type" => "no_such_assertion" })
 
       expect(result).to have_attributes(outcome: "setup_failed", fields: { "subject" => "assertion:x" })
     end

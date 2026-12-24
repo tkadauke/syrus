@@ -72,6 +72,9 @@ module Monitors
       version_of_other_record: [],
       module_source_blank: [],
       module_source_too_large: %i[max_bytes],
+      script_type_error: %i[module line column ts_code message],
+      type_checker_unavailable: [],
+      type_checker_failed: [],
       monitor_has_no_version: [],
       run_trigger_invalid: %i[trigger],
       run_in_flight: %i[run_id],
@@ -106,6 +109,7 @@ module Monitors
 
     def message(locale: I18n.locale)
       values = fields.transform_values { |value| value.is_a?(Array) ? value.join(", ") : value }
+      values[:module] = values[:module] ? "(#{values[:module]}) " : "" if code == :script_type_error
       values[:reason] = I18n.t("monitors.record_errors.#{values[:reason]}", locale: locale, default: values[:reason].to_s) if code == :record_invalid
       I18n.t("monitors.refusals.#{code}", locale: locale, path: path.join("."), **values)
     end

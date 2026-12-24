@@ -243,8 +243,9 @@ module Monitors
       end
     end
 
-    # A TypeScript function over the step's result. Running and type-checking
-    # it lands with script steps; here only its shape is validated.
+    # A TypeScript function over the step's result, run in the script sandbox
+    # and type-checked when a version is saved (ScriptTypeCheck). Here only its
+    # shape is validated.
     class Script < Base
       def fields = %w[source module export timeout_ms]
 
@@ -261,6 +262,7 @@ module Monitors
         else
           require_string(assertion, "module", path: path, report: report)
           require_string(assertion, "export", path: path, report: report)
+          report.add(:assertion_field_invalid, path, field: "export") if assertion["export"].is_a?(String) && !assertion["export"].match?(ScriptTypeCheck::EXPORT_PATTERN)
         end
         report.add(:assertion_field_invalid, path, field: "timeout_ms") if assertion.key?("timeout_ms") && !(assertion["timeout_ms"].is_a?(Integer) && (100..600_000).cover?(assertion["timeout_ms"]))
       end

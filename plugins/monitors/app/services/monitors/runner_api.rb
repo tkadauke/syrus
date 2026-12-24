@@ -110,8 +110,18 @@ module Monitors
         target: { name: target.name, base_url: target.base_url, allowed_hosts: target.allowed_hosts },
         credentials: credentials.transform_values { |resolved| { headers: resolved.headers } },
         secrets: secrets,
+        modules: module_sources(version),
         definition: version.definition
       }
+    end
+
+    # The source of each shared module the definition declares, at the version
+    # it pinned, for scripts that import it (`monitor:<name>`).
+    def module_sources(version)
+      version.module_references.each_with_object({}) do |reference, sources|
+        shared = SharedModule.find_by(name: reference["name"])&.versions&.find_by(number: reference["version"])
+        sources[reference["name"]] = { version: shared.number, source: shared.source } if shared
+      end
     end
 
     # The credentials the enabled steps name, by the reference name a step

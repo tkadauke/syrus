@@ -177,6 +177,25 @@ RSpec.describe Monitors::DefinitionValidator, :monitors do
         expect(validate(with_module)).to be_ok
         expect(codes(single_step("script", { "module" => "helpers" }).merge("modules" => [ { "name" => "helpers" } ]))).to eq([ :config_field_missing ])
       end
+
+      it "needs a module export to be an identifier the checker can import" do
+        shared = Monitors::SharedModule.create!(name: "helpers")
+        shared.update!(current_version: shared.versions.create!(number: 1, source: "export const x = 1"))
+        modules = { "modules" => [ { "name" => "helpers" } ] }
+
+        expect(codes(single_step("script", { "module" => "helpers", "export" => "a b" }).merge(modules))).to eq([ :config_field_invalid ])
+        expect(codes(single_step("script", { "module" => "helpers", "export" => "x; import(\"fs\")" }).merge(modules))).to eq([ :config_field_invalid ])
+        expect(validate(single_step("script", { "module" => "helpers", "export" => "$check_1" }).merge(modules))).to be_ok
+      end
+
+      it "lets a script name the target credentials it may attach, and holds them to the target's list" do
+        known = single_step("script", { "source" => "export default async () => {}", "credentials" => [ "api" ] })
+
+        expect(validate(known)).to be_ok
+        expect(validate(known).resolution[:credentials]).to eq("api" => "staging-api-token")
+        expect(codes(single_step("script", { "source" => "x", "credentials" => [ "other" ] }))).to eq([ :credential_not_on_target ])
+        expect(codes(single_step("script", { "source" => "x", "credentials" => "api" }))).to eq([ :config_field_invalid ])
+      end
     end
   end
 
@@ -284,6 +303,7 @@ RSpec.describe Monitors::DefinitionValidator, :monitors do
       expect(assertion_codes("script", {})).to eq([ :assertion_field_missing ])
       expect(assertion_codes("script", { "source" => "x", "module" => "m" })).to include(:assertion_field_invalid)
       expect(assertion_codes("script", { "module" => "m", "export" => "check" })).to eq([ :module_not_declared ])
+      expect(assertion_codes("script", { "module" => "m", "export" => "not valid" })).to include(:assertion_field_invalid)
     end
   end
 

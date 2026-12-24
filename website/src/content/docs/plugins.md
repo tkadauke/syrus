@@ -984,3 +984,29 @@ A recurring purge enforces two instance settings, both under the plugin's
 settings: step results are kept for 90 days and artifacts (screenshots, bodies
 and logs) for 14 days by default. The runs themselves are kept, so history and
 pass rates survive.
+
+A **script** covers whatever the built-in steps and assertions do not. A
+`script` step, or a `script` assertion on any step, is a TypeScript module that
+exports one async function. It receives a context with `ctx.http` (requests to
+hosts on the target's allow-list, with the target credentials the step lists
+attached by name), `ctx.vars` (variables of the run, readable and writable, and
+kept for later steps and teardown), `ctx.expect` (an expectation that records
+the expected and the actual value), `ctx.log` (lines kept as evidence) and
+`ctx.page` (null until browser steps arrive). A script step passes when the
+function returns. A failed expectation is `assertion_failed`, an overrun of its
+deadline is `timeout`, a refused or failed request keeps its own typed outcome,
+and any other throw is `script_error` with the error class and stack. A script
+assertion is given the step's result and ends the step the same way. TypeScript
+is type-checked when a version is saved, and a type error refuses the save with
+its position. Each script runs in its own Node process with a deadline, a
+memory cap, no file system, no environment and no network beyond the target's
+allow-list.
+
+A **shared module** is versioned TypeScript that monitors list under `modules`
+and scripts import as `monitor:<name>`; a script step can also run one of its
+exports directly. A definition runs the module version it was saved with.
+
+**Teardown** steps always run after the main steps, on every path out of a run:
+a pass, a failure, a timeout, a crashed script or a cancellation. Their results
+are kept apart from the steps' and show the variables the steps had set. A
+teardown failure is recorded but never changes the outcome of the run.

@@ -1,0 +1,17 @@
+{
+  "id": "monitors-script-outcome",
+  "area": "monitors",
+  "title": "A script ends in exactly one typed outcome, decided from what the runner observed and never from the script's text",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ScriptOutcome",
+  "notes": "quiet_passes and passes_only_when_quiet: a script passes exactly when the deadline did not run out, no expectation failed, it did not throw and the sandbox did not end unannounced, so a failure the runner saw is never passed over. deadline_wins, expectation_beats_throw, plain_throw_is_script_error, host_failure_kept and caught_host_failure_ignored fix the order in which the observed facts decide the outcome, and never_skipped keeps a script from reporting the outcome reserved for steps that did not run. The fixture covers every combination of the facts with every typed ctx.http failure through the real scriptOutcome."
+}

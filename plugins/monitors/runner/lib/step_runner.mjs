@@ -1,11 +1,12 @@
-import { firstFailure } from "./assertions.mjs";
+import { checkAssertions } from "./assertions.mjs";
 import { SetupError } from "./errors.mjs";
 import { queryPath } from "./jsonpath.mjs";
 import { http } from "./steps/http.mjs";
 import { pollStep } from "./steps/poll.mjs";
+import { scriptStep } from "./script/run.mjs";
 import { wait } from "./steps/wait.mjs";
 
-const SIMPLE_TYPES = { http, wait };
+const SIMPLE_TYPES = { http, wait, script: scriptStep };
 export const STEP_TYPES = { ...SIMPLE_TYPES, poll: pollStep(SIMPLE_TYPES) };
 
 // Reads the value an extract names from a step's result.
@@ -35,10 +36,12 @@ export async function executeBuiltin(step, context) {
   try {
     const observation = await type.observe(step, context);
     if (observation.failure) return { ...observation.failure, artifacts: observation.artifacts };
-    const failed = firstFailure(step.assertions, observation.result);
-    if (failed) return { outcome: "assertion_failed", fields: failed, artifacts: observation.artifacts };
+    // A poll has already held its own assertions on the attempt it accepted.
+    const checked = observation.assertionsChecked ? { failure: null, artifacts: [] } : await checkAssertions(step.assertions, observation.result, context);
+    const artifacts = [...observation.artifacts, ...checked.artifacts];
+    if (checked.failure) return { ...checked.failure, artifacts };
     runExtracts(step, observation, type, context);
-    return { outcome: "passed", fields: {}, artifacts: observation.artifacts };
+    return { outcome: "passed", fields: {}, artifacts };
   } catch (error) {
     if (error instanceof SetupError) return { outcome: "setup_failed", fields: { subject: error.subject }, artifacts: [] };
     throw error;

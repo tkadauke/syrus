@@ -1,4 +1,4 @@
-import { firstFailure } from "../assertions.mjs";
+import { checkAssertions } from "../assertions.mjs";
 import { SetupError } from "../errors.mjs";
 
 // Repeats another step at an interval until the poll step's own assertions
@@ -27,9 +27,10 @@ export function pollStep(stepTypes) {
           const cutShort = observation.failure.outcome === "timeout" && performance.now() - startedAt >= deadline;
           if (!cutShort || lastState.state === "no_attempt") lastState = { state: observation.failure.outcome, ...observation.failure.fields };
         } else {
-          const failed = firstFailure(step.assertions, observation.result);
-          if (!failed) return { ...observation, inner };
-          lastState = { state: "assertion_failed", assertion: failed.assertion, actual: failed.actual };
+          const checked = await checkAssertions(step.assertions, observation.result, context);
+          if (!checked.failure) return { ...observation, artifacts: [...observation.artifacts, ...checked.artifacts], inner, assertionsChecked: true };
+          const { outcome, fields } = checked.failure;
+          lastState = outcome === "assertion_failed" ? { state: outcome, assertion: fields.assertion, actual: fields.actual } : { state: outcome, ...fields };
         }
         const remaining = deadline - (performance.now() - startedAt);
         if (remaining <= 0) break;

@@ -33,8 +33,8 @@ function credentialHeaders(config, context) {
   return credential.headers;
 }
 
-function buildRequest(config, context) {
-  const resolved = substitute(config, context.vars);
+function buildRequest(config, context, templates) {
+  const resolved = templates ? substitute(config, context.vars) : config;
   const url = resolveUrl(resolved, context.target);
   const method = String(resolved.method ?? "GET").toUpperCase();
   const headers = { ...(resolved.headers ?? {}) };
@@ -105,40 +105,48 @@ const responseArtifact = (result) => ({
 // Sends the request once. Returns { failure } for a step that could not
 // observe a response, or { result, artifacts } for one that did. A 401 or 403
 // on a request that carried a credential is an `auth_failed`, decided by the
-// status code alone.
+// status code alone, unless the caller is a script that reads the status
+// itself (`authFailure: false`). Templates in the config are filled from the
+// run's variables for a step, never for a script, which builds its own values.
+async function perform(config, context, { templates, authFailure }) {
+  const request = buildRequest(config, context, templates);
+  const artifacts = [requestArtifact(request)];
+  const startedAt = performance.now();
+  let response;
+  let body;
+  try {
+    response = await context.fetch(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.body,
+      redirect: "manual",
+      signal: AbortSignal.timeout(request.timeoutMs),
+    });
+    body = await readBody(response);
+  } catch (error) {
+    return { failure: transportFailure(error, request), artifacts };
+  }
+  const result = {
+    type: "http",
+    status: response.status,
+    headers: Object.fromEntries([...response.headers].map(([name, value]) => [name.toLowerCase(), value])),
+    body,
+    latency_ms: Math.round(performance.now() - startedAt),
+    ...parseJson(body),
+  };
+  artifacts.push(responseArtifact(result));
+  if (authFailure && config.credential && (response.status === 401 || response.status === 403)) {
+    return { failure: { outcome: "auth_failed", fields: { credential: config.credential } }, artifacts };
+  }
+  return { result, artifacts };
+}
+
+// One request made by a script through `ctx.http`: the same allow-list, the
+// same named credentials, no templates, and the status left to the script.
+export const request = (config, context) => perform(config, context, { templates: false, authFailure: false });
+
 export const http = {
-  async observe(step, context) {
-    const request = buildRequest(step.config, context);
-    const artifacts = [requestArtifact(request)];
-    const startedAt = performance.now();
-    let response;
-    let body;
-    try {
-      response = await context.fetch(request.url, {
-        method: request.method,
-        headers: request.headers,
-        body: request.body,
-        redirect: "manual",
-        signal: AbortSignal.timeout(request.timeoutMs),
-      });
-      body = await readBody(response);
-    } catch (error) {
-      return { failure: transportFailure(error, request), artifacts };
-    }
-    const result = {
-      type: "http",
-      status: response.status,
-      headers: Object.fromEntries([...response.headers].map(([name, value]) => [name.toLowerCase(), value])),
-      body,
-      latency_ms: Math.round(performance.now() - startedAt),
-      ...parseJson(body),
-    };
-    artifacts.push(responseArtifact(result));
-    if (step.config.credential && (response.status === 401 || response.status === 403)) {
-      return { failure: { outcome: "auth_failed", fields: { credential: step.config.credential } }, artifacts };
-    }
-    return { result, artifacts };
-  },
+  observe: (step, context) => perform(step.config, context, { templates: true, authFailure: true }),
 
   // Values a later step can read: the parsed body, a header, the status or the body.
   extract(extract, result) {

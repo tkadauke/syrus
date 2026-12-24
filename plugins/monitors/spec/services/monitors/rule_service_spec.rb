@@ -369,18 +369,18 @@ RSpec.describe Monitors::RuleService, :monitors do
     end
 
     it "refuses unchanged, blank and oversized source and a bad name" do
-      shared = rules.create_shared_module(name: "helpers", source: "x").value.shared_module
+      shared = rules.create_shared_module(name: "helpers", source: "export const x = 1").value.shared_module
 
-      expect(rules.update_shared_module(shared, source: "x").codes).to eq([ :no_change ])
+      expect(rules.update_shared_module(shared, source: "export const x = 1").codes).to eq([ :no_change ])
       expect(rules.update_shared_module(shared, source: " ").codes).to eq([ :module_source_blank ])
       expect(rules.update_shared_module(shared, source: "x" * (Monitors::SharedModuleVersion::SOURCE_MAX_BYTES + 1)).codes).to eq([ :module_source_too_large ])
-      expect(rules.create_shared_module(name: "Bad Name", source: "x").codes).to eq([ :record_invalid ])
-      expect(rules.create_shared_module(name: "helpers", source: "y").codes).to eq([ :record_invalid ])
+      expect(rules.create_shared_module(name: "Bad Name", source: "export const x = 1").codes).to eq([ :record_invalid ])
+      expect(rules.create_shared_module(name: "helpers", source: "export const y = 1").codes).to eq([ :record_invalid ])
       expect(Monitors::SharedModule.count).to eq(1)
     end
 
     it "lets a monitor reference a module and pins its version" do
-      rules.create_shared_module(name: "helpers", source: "x")
+      rules.create_shared_module(name: "helpers", source: "export const x = 1")
 
       result = rules.create_monitor(name: "uses-module", target: target, definition: definition(modules: [ { "name" => "helpers" } ]))
 

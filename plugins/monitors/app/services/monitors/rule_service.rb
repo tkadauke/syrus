@@ -25,7 +25,10 @@ module Monitors
 
     # `dry_run_proof` is the rule that a saved definition passed a dry run
     # (DryRunProof); it is a seam only for specs that are about something else.
-    def initialize(credential_lookup: CredentialLookup, dry_run_proof: DryRunProof, run_launcher: RunLauncher.new)
+    # `script_checker` type-checks the scripts of a definition and the source of
+    # a shared module (ScriptTypeCheck); a type error refuses the save.
+    def initialize(credential_lookup: CredentialLookup, dry_run_proof: DryRunProof, run_launcher: RunLauncher.new, script_checker: ScriptTypeCheck)
+      @script_checker = script_checker
       @credential_lookup = credential_lookup
       @dry_run_proof = dry_run_proof
       @run_launcher = run_launcher
@@ -37,7 +40,10 @@ module Monitors
     # The value is the DefinitionValidator::Outcome.
     def validate_definition(definition, target:)
       outcome = DefinitionValidator.new(target: target, credential_lookup: @credential_lookup).call(definition)
-      outcome.ok? ? Result.ok(outcome) : Result.refused(outcome.refusals)
+      return Result.refused(outcome.refusals) unless outcome.ok?
+
+      type_errors = @script_checker.definition(outcome.definition)
+      type_errors.empty? ? Result.ok(outcome) : Result.refused(type_errors)
     end
 
     # Runs an unsaved definition against its target without creating a version.
@@ -149,6 +155,7 @@ module Monitors
     def create_shared_module(name:, source:, description: nil, actor: nil)
       shared_module = SharedModule.new(name: name, description: description)
       refusals = record_refusals(shared_module, "shared_module") + source_refusals(source)
+      refusals += @script_checker.shared_module(name: name.to_s, source: source) if refusals.empty?
       return Result.refused(refusals) if refusals.any?
 
       SharedModule.transaction do
@@ -165,6 +172,9 @@ module Monitors
 
       shared_module.with_lock do
         next Result.refused([ Refusal.new(:no_change) ]) if shared_module.source == source
+
+        type_errors = @script_checker.shared_module(name: shared_module.name, source: source)
+        next Result.refused(type_errors) if type_errors.any?
 
         number = (shared_module.versions.maximum(:number) || 0) + 1
         version = shared_module.versions.create!(number: number, source: source, created_by_user_id: actor_id(actor))
