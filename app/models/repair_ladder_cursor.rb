@@ -52,17 +52,25 @@ class RepairLadderCursor < ApplicationRecord
       provider = agent_provider.to_s
       transaction do
         target = canonical_code(job_id: job.id, agent_provider: provider, problem_code: from)
-        next if canonical_code(job_id: job.id, agent_provider: provider, problem_code: to) == target
+        root = canonical_code(job_id: job.id, agent_provider: provider, problem_code: to)
+        next if root == target
 
         scope = lock_for(job: job, agent_provider: provider, problem_code: target)
-        own = where(job_id: job.id, agent_provider: provider, problem_code: to.to_s).lock.first
-        if own
-          scope.update!(rung_index: scope.rung_index + own.rung_index, waits_used: [ scope.waits_used + own.waits_used, RepairLadder::MAX_WAITS ].min)
-          own.update!(rung_index: 0, waits_used: 0, canonical_code: target)
+        group = where(job_id: job.id, agent_provider: provider)
+        # The destination's whole canonical group (its counter holder and every
+        # alias of it) joins the source scope, so rungs charged through an
+        # already-aliased destination are folded in too.
+        holder = group.where(problem_code: root).lock.first
+        if holder
+          scope.update!(rung_index: scope.rung_index + holder.rung_index, waits_used: [ scope.waits_used + holder.waits_used, RepairLadder::MAX_WAITS ].min)
+          holder.update!(rung_index: 0, waits_used: 0, canonical_code: target)
         else
+          create!(job_id: job.id, agent_provider: provider, problem_code: root, canonical_code: target)
+        end
+        group.where(canonical_code: root).update_all(canonical_code: target)
+        unless group.exists?(problem_code: to.to_s)
           create!(job_id: job.id, agent_provider: provider, problem_code: to.to_s, canonical_code: target)
         end
-        where(job_id: job.id, agent_provider: provider, canonical_code: to.to_s).update_all(canonical_code: target)
       end
     end
 

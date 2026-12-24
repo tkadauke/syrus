@@ -48,6 +48,18 @@ RSpec.describe FailureReclassification do
     expect(cursor.problem_code).to eq("provider_usage_limit")
   end
 
+  it "rolls the verdict back when the scope cannot be continued, so a retry still sees the previous code" do
+    allow(RepairLadderCursor).to receive(:alias_scope!).and_raise(ActiveRecord::StatementInvalid, "boom")
+
+    expect { reclassify }.to raise_error(ActiveRecord::StatementInvalid)
+    expect(classification.reload.classification).to eq("provider_usage_limit")
+    expect(WorkEngine::Reconciler).not_to have_received(:request)
+
+    allow(RepairLadderCursor).to receive(:alias_scope!).and_call_original
+    reclassify
+    expect(classification.reload.classification).to eq("provider_transient")
+  end
+
   it "asks the reconciler to re-evaluate the retry" do
     reclassify
 
