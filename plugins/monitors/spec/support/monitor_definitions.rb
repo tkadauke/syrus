@@ -36,7 +36,11 @@ module MonitorDefinitions
     { "steps" => steps.presence || [ health_step ], "teardown" => teardown }.merge(extra.transform_keys(&:to_s))
   end
 
-  def service(lookup = found_credentials) = Monitors::RuleService.new(credential_lookup: lookup)
+  # A dry run that always counts as passed, for specs about something other
+  # than the dry-run rule. The rule itself is covered by dry_run_spec.
+  def passed_dry_run = ->(**) { }
+
+  def service(lookup = found_credentials) = Monitors::RuleService.new(credential_lookup: lookup, dry_run_proof: passed_dry_run)
 end
 
 RSpec.configure { |config| config.include MonitorDefinitions, :monitors }

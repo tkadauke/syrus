@@ -75,6 +75,7 @@ module Monitors
       monitor_has_no_version: [],
       run_trigger_invalid: %i[trigger],
       run_in_flight: %i[run_id],
+      dry_run_required: %i[latest],
       run_not_found: [],
       run_state_invalid: %i[state expected],
       run_not_cancellable: %i[state],

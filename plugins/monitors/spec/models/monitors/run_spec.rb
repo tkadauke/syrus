@@ -165,6 +165,68 @@ RSpec.describe Monitors::Run, :monitors do
     end
   end
 
+  describe "a dry run" do
+    let(:target) { create_target }
+    let(:definition_hash) { definition }
+
+    def dry_run(**attributes)
+      described_class.new({ trigger: "dry_run", target: target, dry_run_definition: definition_hash, definition_digest: Monitors::DefinitionDigest.of(definition_hash), queued_at: Time.current }.merge(attributes))
+    end
+
+    it "belongs to a target and a definition, not to a monitor or a version" do
+      run = dry_run
+      run.save!
+
+      expect(run).to be_dry_run
+      expect(run.monitor).to be_nil
+      expect(run.in_flight_monitor_id).to be_nil
+      expect(run.execution_target).to eq(target)
+      expect(run.execution_version.steps).to eq(definition_hash["steps"])
+      expect(run.execution_version).not_to be_persisted
+    end
+
+    it "needs a target, a definition and its digest" do
+      expect(dry_run(target: nil)).not_to be_valid
+      expect(dry_run(dry_run_definition: nil)).not_to be_valid
+      expect(dry_run(definition_digest: nil)).not_to be_valid
+    end
+
+    it "cannot belong to a monitor" do
+      expect(dry_run(monitor: monitor)).not_to be_valid
+      expect(dry_run(monitor_version: monitor.current_version)).not_to be_valid
+    end
+
+    it "takes no monitor's in-flight slot, so several can be in flight" do
+      create_run(monitor)
+      2.times { dry_run.save! }
+
+      expect(described_class.in_flight.count).to eq(3)
+      expect(described_class.in_flight.where(monitor_id: monitor.id).count).to eq(1)
+    end
+
+    it "is left out of history" do
+      kept = create_run(monitor)
+      dry = dry_run.tap(&:save!)
+
+      expect(described_class.history).to contain_exactly(kept)
+      expect(described_class.dry_runs).to contain_exactly(dry)
+      expect(monitor.runs).to contain_exactly(kept)
+    end
+
+    it "passes and fails on its step results like any run" do
+      run = dry_run.tap(&:save!)
+      run.begin_execution!
+      run.step_results.create!(step_id: "health", position: 0, outcome: "assertion_failed", fields: failing_fields, duration_ms: 1)
+
+      expect(run.record_failure!).to be(true)
+      expect(run.finished_at).to be_present
+    end
+  end
+
+  it "needs a monitor and a version unless it is a dry run" do
+    expect(described_class.new(trigger: "manual", queued_at: Time.current)).not_to be_valid
+  end
+
   describe "validation" do
     it "needs a known trigger" do
       expect(described_class.new(monitor: monitor, monitor_version: monitor.current_version, trigger: "cron", queued_at: Time.current)).not_to be_valid
