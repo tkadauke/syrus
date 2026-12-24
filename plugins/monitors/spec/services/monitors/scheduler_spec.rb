@@ -34,11 +34,11 @@ RSpec.describe Monitors::Scheduler, :monitors do
   it "does not load each monitor's version separately" do
     extra = create_monitor_with_version.tap { |created| created.update!(interval_minutes: 5) }
     queries = []
-    counter = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM "?monitors_monitor_versions"?/) && payload[:sql].include?("LIMIT") && !payload[:sql].include?(" IN (") }
+    counter = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("monitors_monitor_versions") }
     ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { tick }
 
     expect(scheduled_runs(extra).count).to eq(1)
-    expect(queries.size).to be <= 2
+    expect(queries.grep(/\bLIMIT\b/).size).to eq(0), queries.join("\n")
   end
 
   it "does not start a run before the interval has passed" do
