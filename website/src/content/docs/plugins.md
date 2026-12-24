@@ -949,6 +949,15 @@ Each execution of a monitor is a **run**: `queued`, then `running`, then
 exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
 counts as a failure; a run interrupted by a lost worker or runner never does.
 
+A failed run is repeated after 30 seconds and again after 2 minutes before it
+counts. A repeat that passes records a **flake** on the monitor and nothing else
+(a monitor that flaked in the last day reads as flaky). Repeats that fail too
+confirm the failure, which opens one **incident** per failing step and outcome
+code; a later confirmed failure with the same step and outcome code is added to
+that incident. An incident closes itself after two passing runs in a row, and an
+operator can **acknowledge** it with a reason. Interrupted, cancelled and dry
+runs never count towards confirmation or incidents.
+
 Administrators see monitors at **Admin → Monitors**. The **Monitors** tab lists
 each monitor's state (passing, failing, flaky or disabled), its last run, its
 30-day pass rate and a sparkline of recent durations, and the shared filter bar
@@ -960,8 +969,8 @@ timings, the request and response, script log lines, teardown results and any
 screenshots or browser logs, with a **Run again** button. Opening a monitor
 shows its **monitor page**: the steps with their assertions, the schedule, alert
 policy and enabled state, a timeline of its runs as passes, flakes and
-failures, the duration of each step over time, an incidents panel (empty until
-incidents arrive), and its saved versions with a structured diff between any
+failures, the duration of each step over time, an incidents panel with its open and past
+incidents and an Acknowledge action, and its saved versions with a structured diff between any
 two of them, where a loosening version waiting for approval is marked pending.
 
 Administrators also create and change monitors there. The **editor** covers

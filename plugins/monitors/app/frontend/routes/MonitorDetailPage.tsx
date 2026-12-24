@@ -108,7 +108,7 @@ function MonitorBody({ detail, monitorId }: { detail: MonitorDetail; monitorId: 
       <HistorySections monitorId={monitorId} />
 
       <Section title={t("section_incidents")}>
-        <IncidentsPanel incidents={detail.incidents} />
+        <IncidentsPanel incidents={detail.incidents} monitorId={monitorId} />
       </Section>
 
       <Section title={t("section_versions")}>

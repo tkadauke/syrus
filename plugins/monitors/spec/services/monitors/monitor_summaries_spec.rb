@@ -9,6 +9,12 @@ RSpec.describe Monitors::MonitorSummaries, :monitors do
 
   def summary_for(subject_monitor) = described_class.new([ subject_monitor ], now: now).call.fetch(subject_monitor.id)
 
+  it "reports the flake count of each monitor" do
+    monitor.update!(flake_count: 3, last_flake_at: now)
+
+    expect(summary_for(monitor)).to have_attributes(flake_count: 3)
+  end
+
   it "returns nothing for no monitors" do
     expect(described_class.new([], now: now).call).to eq({})
   end
@@ -19,6 +25,19 @@ RSpec.describe Monitors::MonitorSummaries, :monitors do
       expect(described_class.state_for(monitor, %w[passed failed passed], now: now)).to eq("flaky")
       expect(described_class.state_for(monitor, %w[passed passed], now: now)).to eq("passing")
       expect(described_class.state_for(monitor, [], now: now)).to eq("unknown")
+    end
+
+    it "reads a monitor with a recent flake as flaky even when its newest runs passed" do
+      monitor.update!(flake_count: 1, last_flake_at: now - 2.hours)
+
+      expect(described_class.state_for(monitor, %w[passed passed], now: now)).to eq("flaky")
+      expect(described_class.state_for(monitor, %w[failed passed], now: now)).to eq("failing")
+    end
+
+    it "forgets a flake older than the flaky window" do
+      monitor.update!(flake_count: 4, last_flake_at: now - described_class::FLAKY_WINDOW - 1.minute)
+
+      expect(described_class.state_for(monitor, %w[passed passed], now: now)).to eq("passing")
     end
 
     it "forgets failures older than the window" do

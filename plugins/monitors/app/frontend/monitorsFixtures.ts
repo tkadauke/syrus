@@ -4,6 +4,7 @@ import type {
   EditorState,
   TargetRecord,
   HistoryRun,
+  IncidentEntry,
   InFlightPayload,
   MonitorDetail,
   MonitorHistory,
@@ -32,6 +33,7 @@ export function monitorRow(overrides: Partial<MonitorRow> = {}): MonitorRow {
     last_run: { id: 11, state: "passed", trigger: "schedule", started_at: "2026-12-23T10:00:00Z", finished_at: "2026-12-23T10:00:02Z", duration_ms: 2000 },
     pass_rate: 0.975,
     decided_runs: 40,
+    flake_count: 0,
     durations_ms: [1800, 2000, 2400, 2100],
     ...overrides
   }
@@ -179,6 +181,7 @@ export function monitorDetail(overrides: Partial<MonitorDetail> = {}): MonitorDe
       version_number: 3,
       pass_rate: 0.975,
       decided_runs: 40,
+      flake_count: 0,
       last_run: null
     },
     steps: [
@@ -210,7 +213,29 @@ export function monitorDetail(overrides: Partial<MonitorDetail> = {}): MonitorDe
     ],
     teardown: [],
     pending_versions: 1,
-    incidents: { available: false, open: [], past: [] },
+    incidents: { available: true, open: [], past: [] },
+    ...overrides
+  }
+}
+
+export function incidentEntry(overrides: Partial<IncidentEntry> = {}): IncidentEntry {
+  return {
+    id: 7,
+    state: "open",
+    step_id: "health",
+    outcome_code: "assertion_failed",
+    failure_count: 2,
+    consecutive_passes: 0,
+    close_after_passes: 2,
+    first_run_id: 40,
+    last_run_id: 44,
+    opened_at: "2026-12-23T10:00:00Z",
+    last_failure_at: "2026-12-23T11:00:00Z",
+    closed_at: null,
+    acknowledged: false,
+    acknowledged_at: null,
+    acknowledged_by_id: null,
+    acknowledgement_reason: null,
     ...overrides
   }
 }

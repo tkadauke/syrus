@@ -41,6 +41,7 @@ module Monitors
         version_number: version&.number,
         pass_rate: summary.pass_rate,
         decided_runs: summary.decided_runs,
+        flake_count: summary.flake_count,
         last_run: RunSummary.last_run(summary.last_run)
       }
     end
