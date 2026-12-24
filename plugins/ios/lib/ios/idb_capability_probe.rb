@@ -53,7 +53,12 @@ module Ios
         output = if runner
           runner.call([ path, *self::VERSION_ARGS ])
         else
-          Timeout.timeout(VERSION_TIMEOUT) { Open3.capture2e(path, *self::VERSION_ARGS).first }
+          capture = Syrus::Host::ProcessRunner.new(
+            env: Syrus::Host::ProcessRunner.forwarded_env(%w[PATH HOME]), command: [ path, *self::VERSION_ARGS ],
+            mounts: Syrus::Host::ProcessRunner.probe_mounts, network: "grader", timeout: VERSION_TIMEOUT,
+            kind: "runtime_probe", run: Thread.current[:syrus_current_run]
+          ).capture(limit: 64 * 1024)
+          capture.stdout.to_s + capture.stderr.to_s
         end
         parse_version(output)
       rescue StandardError
