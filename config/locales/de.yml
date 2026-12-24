@@ -45,6 +45,7 @@ de:
     environment_unavailable: "Die Coworker-Umgebung ist nicht verfügbar oder inkompatibel. Bitte einen Administrator, das Image und seine Runtime-Kompatibilität zu prüfen."
   server:
     runtime_relay:
+      lease_required: "%{owner} muss ein aktives Eingabe-Lease halten, bevor Eingabeereignisse gesendet werden"
       liveness:
         never_connected: "Für Worker %{worker} hat sich noch nie ein Runtime-Relay-Daemon verbunden"
         revoked: "Die Runtime-Relay-Zugangsdaten für Worker %{worker} wurden widerrufen"
