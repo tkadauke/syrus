@@ -140,6 +140,13 @@ RSpec.describe "iOS simulator input translation" do
       expect(error_for { input!({ "type" => "tap", "ref" => "s1e1", "snapshot" => snapshot["snapshot_token"] }) }.code).to eq("stale_ref")
     end
 
+    it "never issues the same ref to concurrent records for one session" do
+      snapshots = Ios::Simulator::Snapshots.new
+      screen = Ios::Simulator::Screen.new(width: 393, height: 852, scale: 3.0, pixel_width: 1179, pixel_height: 2556)
+      refs = 8.times.map { Thread.new { snapshots.record(udid, elements, screen, now: 0.0)[1].map { |n| n["ref"] } } }.flat_map(&:value)
+      expect(refs.uniq.size).to eq(refs.size)
+    end
+
     it "invalidates refs even when delivery fails" do
       ref = find_ref(inspect!["elements"], "Search")
       allow(driver).to receive(:tap).and_raise(Ios::Simulator::DeviceNotBooted.new("down"))
