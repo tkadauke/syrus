@@ -84,6 +84,7 @@ module Monitors
     route :post, "/api/v1/app/admin/monitors/:id/enable", to: "api/v1/app/admin/monitor_edits#enable"
     route :post, "/api/v1/app/admin/monitors/:id/steps/:step_id/disable", to: "api/v1/app/admin/monitor_edits#disable_step"
     route :post, "/api/v1/app/admin/monitors/:id/steps/:step_id/enable", to: "api/v1/app/admin/monitor_edits#enable_step"
+    route :post, "/api/v1/app/admin/monitors/:monitor_id/incidents/:id/acknowledge", to: "api/v1/app/admin/monitor_incidents#acknowledge"
     route :post, "/api/v1/app/admin/monitors/:id/versions/:number/approve", to: "api/v1/app/admin/monitor_versions#approve"
     route :post, "/api/v1/app/admin/monitors/:id/versions/:number/reject", to: "api/v1/app/admin/monitor_versions#reject"
     route :get, "/api/v1/app/admin/monitors/runs/:id", to: "api/v1/app/admin/monitor_runs#show"
