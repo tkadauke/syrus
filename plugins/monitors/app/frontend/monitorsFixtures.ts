@@ -1,4 +1,17 @@
-import type { DefinitionChange, HistoryRun, InFlightPayload, MonitorDetail, MonitorHistory, MonitorRow, VersionDiff, VersionEntry, MonitorsPayload, RunInspection, RunSummary, StepEntry } from "./api/monitors"
+import type {
+  DefinitionChange,
+  HistoryRun,
+  InFlightPayload,
+  MonitorDetail,
+  MonitorHistory,
+  MonitorRow,
+  VersionDiff,
+  VersionEntry,
+  MonitorsPayload,
+  RunInspection,
+  RunSummary,
+  StepEntry
+} from "./api/monitors"
 
 // Shared builders for the Monitors view specs.
 export function monitorRow(overrides: Partial<MonitorRow> = {}): MonitorRow {
@@ -287,7 +300,13 @@ export function diffPayload(overrides: Partial<VersionDiff> = {}): VersionDiff {
     loosening: true,
     changes: [
       diffChange(),
-      diffChange({ kind: "assertion_added", assertion_id: "has_body", loosening: false, before: null, after: { id: "has_body", type: "body_contains", value: "ok" } })
+      diffChange({
+        kind: "assertion_added",
+        assertion_id: "has_body",
+        loosening: false,
+        before: null,
+        after: { id: "has_body", type: "body_contains", value: "ok" }
+      })
     ],
     ...overrides
   }

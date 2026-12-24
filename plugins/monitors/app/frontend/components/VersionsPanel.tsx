@@ -38,7 +38,11 @@ function ChangeEntry({ change }: { change: DefinitionChange }) {
   const target = [change.section, change.step_id, change.assertion_id].filter(Boolean).join(" / ")
 
   return (
-    <li className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-surface px-3 py-2" data-change-kind={change.kind} data-loosening={change.loosening}>
+    <li
+      className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-surface px-3 py-2"
+      data-change-kind={change.kind}
+      data-loosening={change.loosening}
+    >
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium text-text-primary">{t(`change_${change.kind}`, { defaultValue: change.kind })}</span>
         {target ? <span className="font-mono text-xs text-text-muted">{target}</span> : null}
@@ -56,7 +60,11 @@ function ChangeEntry({ change }: { change: DefinitionChange }) {
 // what happened to which step or assertion and whether it loosens a check.
 export function VersionDiff({ monitorId, from, to }: { monitorId: number; from: number; to: number }) {
   const { t } = useT("monitors")
-  const query = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "diff", monitorId, from, to], queryFn: () => fetchMonitorDiff(monitorId, from, to), staleTime: 60_000 })
+  const query = useQuery({
+    queryKey: [...MONITORS_QUERY_KEY, "diff", monitorId, from, to],
+    queryFn: () => fetchMonitorDiff(monitorId, from, to),
+    staleTime: 60_000
+  })
 
   if (query.isPending) return <Notice>{t("loading")}</Notice>
   if (query.isError) return <Notice tone="danger">{t("diff_error_loading")}</Notice>
@@ -132,16 +140,22 @@ export function VersionsPanel({ monitorId }: { monitorId: number }) {
   )
 }
 
-function VersionSelect({ label, value, versions, onChange }: { label: string; value: number | null; versions: VersionEntry[]; onChange: (number: number) => void }) {
+function VersionSelect({
+  label,
+  value,
+  versions,
+  onChange
+}: {
+  label: string
+  value: number | null
+  versions: VersionEntry[]
+  onChange: (number: number) => void
+}) {
   const { t } = useT("monitors")
   return (
     <label className="flex items-center gap-2">
       <span className="text-text-muted">{label}</span>
-      <Select
-        fullWidth={false}
-        onChange={(event) => onChange(Number(event.target.value))}
-        value={value ?? ""}
-      >
+      <Select fullWidth={false} onChange={(event) => onChange(Number(event.target.value))} value={value ?? ""}>
         {versions.map((version) => (
           <option key={version.number} value={version.number}>
             {t("version_label", { number: version.number })}
