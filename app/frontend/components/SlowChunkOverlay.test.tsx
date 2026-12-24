@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ChunkWarmupQueue, SLOW_CHUNK_DEMAND_THRESHOLD_MS, type ChunkWarmupEnvironment } from "../lib/chunkWarmup"
 
@@ -63,17 +63,22 @@ describe("SlowChunkOverlay", () => {
       void queue.register("x", () => gate.promise, { priority: 1 })()
     })
     advance(SLOW_CHUNK_DEMAND_THRESHOLD_MS - 1)
-    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(screen.queryByRole("dialog")).toBeNull()
     advance(1)
-    const dialog = screen.getByRole("alertdialog")
+    const dialog = screen.getByRole("dialog")
     expect(dialog).toHaveAttribute("aria-modal", "true")
     expect(dialog).toHaveAttribute("aria-labelledby")
-    expect(dialog).toHaveAttribute("aria-describedby")
+    expect(screen.getByTestId("slow-chunk-overlay")).toHaveAttribute("aria-describedby")
+    // Focus moves into the dialog; Tab and Escape cannot escape or dismiss it.
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    fireEvent.keyDown(document, { key: "Tab" })
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
     expect(screen.getByTestId("slow-chunk-spinner")).toBeInTheDocument()
     const bar = screen.getByRole("progressbar")
     expect(bar).not.toHaveAttribute("aria-valuenow")
     await act(async () => gate.resolve({}))
-    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 
   it("never appears for a load that settles under the threshold", async () => {
@@ -85,7 +90,7 @@ describe("SlowChunkOverlay", () => {
     })
     await act(async () => gate.resolve({}))
     advance(SLOW_CHUNK_DEMAND_THRESHOLD_MS * 2)
-    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 
   it("hides when the load rejects", async () => {
@@ -98,9 +103,9 @@ describe("SlowChunkOverlay", () => {
         .catch(() => undefined)
     })
     advance(SLOW_CHUNK_DEMAND_THRESHOLD_MS)
-    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
     await act(async () => gate.reject(new Error("boom")))
-    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 
   it("renders determinate progress from the manifest file list, never reaching 100%", async () => {
