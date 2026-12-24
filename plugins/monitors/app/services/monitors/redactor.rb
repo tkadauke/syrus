@@ -4,12 +4,16 @@ module Monitors
   # key that names a secret.
   class Redactor
     MASK = "[REDACTED]".freeze
-    SECRET_KEY = /(authorization|cookie|password|passwd|secret|token|api[_-]?key|credential)/i
+    SECRET_KEY = /(authorization|cookie|password|passwd|secret|token|api[_-]?key)/i
     BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+\/]+=*/
 
     def initialize(secrets: [])
       @secrets = Array(secrets).map(&:to_s).reject { |secret| secret.length < 4 }.uniq.sort_by { |secret| -secret.length }
     end
+
+    # The same redactor that also knows `more` secrets, such as the ones a run
+    # resolved when it started.
+    def with_secrets(more) = self.class.new(secrets: @secrets + Array(more))
 
     def redact(value, key: nil)
       return MASK if key && secret_key?(key) && !value.nil? && !value.is_a?(Hash) && !value.is_a?(Array)

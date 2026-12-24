@@ -1,15 +1,29 @@
+import { makeRedactor } from "./redact.mjs";
+import { builtinExecutors } from "./step_runner.mjs";
 import { stepEnabled } from "./step_state.mjs";
 
-// What this runner can execute, by step type. Built-in step types register
-// here as they are added; a supervisor may add more for a run through
-// MONITORS_RUNNER_EXECUTORS (a module exporting `executors`).
+// What this runner can execute, by step type: the built-in steps, plus any a
+// supervisor adds for a run through MONITORS_RUNNER_EXECUTORS (a module
+// exporting `executors`).
 export async function loadExecutors(env = process.env) {
-  const executors = {};
+  const executors = { ...builtinExecutors };
   if (env.MONITORS_RUNNER_EXECUTORS) {
     const extra = await import(env.MONITORS_RUNNER_EXECUTORS);
     Object.assign(executors, extra.executors);
   }
   return executors;
+}
+
+// Every stored value is redacted here, in the process that saw the secret,
+// before it is reported. Binary evidence is left as it is.
+function redactExecution(execution, redact) {
+  return {
+    ...execution,
+    fields: redact(execution.fields ?? {}),
+    artifacts: (execution.artifacts ?? []).map((artifact) =>
+      typeof artifact.content === "string" ? { ...artifact, content: redact(artifact.content) } : artifact,
+    ),
+  };
 }
 
 // A step that cannot be executed or whose executor threw is classified here,
@@ -21,13 +35,13 @@ async function executeStep(step, executors, context) {
   }
   try {
     const result = await executor.execute(step, context);
-    return { artifacts: [], ...result };
+    return redactExecution({ artifacts: [], ...result }, context.redact);
   } catch (error) {
-    return {
+    return redactExecution({
       outcome: "script_error",
       fields: { error_class: error?.constructor?.name ?? "Error", stack: String(error?.stack ?? error) },
       artifacts: [],
-    };
+    }, context.redact);
   }
 }
 
@@ -35,10 +49,18 @@ const skipped = (reason) => ({ outcome: "skipped", fields: { reason }, artifacts
 
 // Executes one run from its definition, start to finish: the steps in order,
 // then the teardown steps whatever happened. Reports each result through `api`.
-export async function executeRun(api, executors) {
+export async function executeRun(api, executors, runtime = {}) {
   const run = await api.start();
   const definition = run.definition;
-  const context = { target: run.target, run: { id: run.run_id, trigger: run.trigger, targetRevision: run.target_revision } };
+  const context = {
+    target: run.target,
+    run: { id: run.run_id, trigger: run.trigger, targetRevision: run.target_revision },
+    vars: { ...(definition.variables ?? {}) },
+    credentials: run.credentials ?? {},
+    redact: makeRedactor(run.secrets ?? []),
+    fetch: runtime.fetch ?? globalThis.fetch,
+    sleep: runtime.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+  };
   let position = 0;
   let failed = false;
   let cancelRequested = false;

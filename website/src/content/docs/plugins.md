@@ -955,3 +955,14 @@ script error, setup failed or skipped) with redacted evidence such as bodies
 and logs, and never creates a Job, Workflow, Step or Run. A pool of Node
 processes on workers executes runs, up to the **runner pool size** setting per
 worker, and a run only goes to a worker that has what it needs.
+
+The runner executes three step types itself. `http` sends a request with a
+method, headers, a body and a named credential, and keeps the request and the
+response as evidence. `poll` repeats another step at an interval until its
+assertions pass or its deadline runs out. `wait` pauses for a fixed time. The
+assertions `status`, `header`, `json`, `json_schema`, `body_contains` and
+`latency` check what a step saw, and an `extract` saves a value into a
+variable for the steps after it. Every request is checked against the target's
+host allow-list first, and a disallowed host fails the step as setup failed
+before anything is sent. Redirects are not followed. A credential is attached
+by its name and its value never appears in a stored result or artifact.
