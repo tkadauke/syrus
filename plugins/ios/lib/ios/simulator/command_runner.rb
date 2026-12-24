@@ -54,12 +54,14 @@ module Ios
 
             deadline = monotonic + timeout
             timed_out = false
-            until readers.none?(&:alive?) || overflowed
+            until (readers.none?(&:alive?) && !waiter.alive?) || overflowed
               if monotonic >= deadline
                 timed_out = true
                 break
               end
-              readers.find(&:alive?)&.join(0.02)
+              # Keep enforcing the deadline through process exit: a child can
+              # close stdout/stderr and keep running.
+              (readers.find(&:alive?) || waiter).join(0.02)
             end
             terminate(waiter) if timed_out || overflowed
             readers.each { |reader| reader.join(1) }
@@ -106,6 +108,9 @@ module Ios
                 end
               end
               err_reader.join(1)
+              exit_wait = deadline ? [ deadline - monotonic, 0 ].max : idle_timeout
+              raise CommandTimeout.new("#{argv.first} did not exit after closing its output", argv: argv) unless waiter.join(exit_wait)
+
               status = waiter.value
               unless status.success?
                 raise CommandFailed.new("#{argv.first} exited with #{status.exitstatus}", argv: argv, exit_status: status.exitstatus, stderr: err.to_s.dup.force_encoding("UTF-8").scrub)

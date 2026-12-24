@@ -66,4 +66,17 @@ RSpec.describe Ios::Simulator::CommandRunner do
       expect { runner.stream([ silent ], idle_timeout: 0.3) { |_| } }.to raise_error(Ios::Simulator::CommandTimeout)
     end
   end
+
+  it "enforces the timeout when the child closes stdout/stderr and keeps running" do
+    Dir.mktmpdir do |dir|
+      tool = script(dir, "exec >/dev/null 2>&1; exec sleep 30")
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+      expect { runner.call([ tool ], timeout: 0.5) }.to raise_error(Ios::Simulator::CommandTimeout)
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 10
+
+      expect { runner.stream([ tool ], idle_timeout: 0.5, timeout: 0.5) { |_| } }.to raise_error(Ios::Simulator::CommandTimeout)
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 15
+    end
+  end
 end
