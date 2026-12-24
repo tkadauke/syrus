@@ -1613,6 +1613,26 @@ function AdminNavAccordion({
   )
 }
 
+const NAV_ITEM_WRAPPER_BASE = "group relative -ml-4 cursor-grab rounded pl-4 active:cursor-grabbing"
+
+function navItemWrapperClass(collapsed: boolean, dragging: boolean, editMode: boolean) {
+  if (collapsed) return ""
+  return [NAV_ITEM_WRAPPER_BASE, dragging ? "opacity-50" : "", editMode ? "syrus-nav-wiggle flex items-center" : ""].filter(Boolean).join(" ")
+}
+
+function SidebarEditToggleButton({ ariaLabel, label, onClick }: { ariaLabel: string; label: string; onClick: () => void }) {
+  return (
+    <button
+      aria-label={ariaLabel}
+      className="ml-1 shrink-0 rounded px-1.5 py-0.5 text-xs text-text-secondary hover:bg-surface-raised hover:text-brand"
+      onClick={onClick}
+      type="button"
+    >
+      {label}
+    </button>
+  )
+}
+
 function SidebarContent({
   collapsed,
   dashboardSubnavEnabled,
@@ -1838,11 +1858,7 @@ function SidebarContent({
               // and isn't itself part of the draggable surface.
               <div key={item.id}>
                 <div
-                  className={
-                    collapsed
-                      ? ""
-                      : `group relative -ml-4 cursor-grab rounded pl-4 active:cursor-grabbing ${draggingNavItemId === item.id ? "opacity-50" : ""} ${editMode ? "syrus-nav-wiggle flex items-center" : ""}`
-                  }
+                  className={navItemWrapperClass(collapsed, draggingNavItemId === item.id, editMode)}
                   data-testid={editMode ? `sidebar-edit-item-${item.id}` : undefined}
                   draggable={!collapsed}
                   onDragEnd={collapsed ? undefined : () => endNavItemDrag()}
@@ -1864,14 +1880,11 @@ function SidebarContent({
                   </Link>
                   {collapsed ? null : <GripIcon />}
                   {editMode && item.id !== "dashboard" ? (
-                    <button
-                      aria-label={t("nav:sidebar_hide_item", { item: item.label })}
-                      className="ml-1 shrink-0 rounded px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 hover:text-brand dark:text-gray-300 dark:hover:bg-gray-800"
+                    <SidebarEditToggleButton
+                      ariaLabel={t("nav:sidebar_hide_item", { item: item.label })}
+                      label={t("nav:sidebar_hide")}
                       onClick={() => hideNavItem(item.id)}
-                      type="button"
-                    >
-                      {t("nav:sidebar_hide")}
-                    </button>
+                    />
                   ) : null}
                 </div>
                 {item.id === "dashboard" && subnavEnabled && !editMode ? (
@@ -1896,14 +1909,11 @@ function SidebarContent({
                           {item.icon}
                           <span>{item.label}</span>
                         </span>
-                        <button
-                          aria-label={t("nav:sidebar_show_item", { item: item.label })}
-                          className="ml-1 shrink-0 rounded px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 hover:text-brand dark:text-gray-300 dark:hover:bg-gray-800"
+                        <SidebarEditToggleButton
+                          ariaLabel={t("nav:sidebar_show_item", { item: item.label })}
+                          label={t("nav:sidebar_show")}
                           onClick={() => showNavItem(item.id)}
-                          type="button"
-                        >
-                          {t("nav:sidebar_show")}
-                        </button>
+                        />
                       </li>
                     ))}
                   </ul>
