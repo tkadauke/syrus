@@ -115,8 +115,26 @@ export function runInspection(overrides: Partial<RunInspection> = {}): RunInspec
         duration_ms: 310,
         fields: { assertion: "status_ok", expected: 201, actual: 500, observed_at: "response" },
         artifacts: [
-          { id: 1, kind: "response_body", content_type: "application/json", byte_size: 21, created_at: null, binary: false, content: '{"error":"boom"}', truncated: false },
-          { id: 2, kind: "script_log", content: "creating order\nretrying", content_type: "text/plain", byte_size: 23, created_at: null, binary: false, truncated: false },
+          {
+            id: 1,
+            kind: "response_body",
+            content_type: "application/json",
+            byte_size: 21,
+            created_at: null,
+            binary: false,
+            content: '{"error":"boom"}',
+            truncated: false
+          },
+          {
+            id: 2,
+            kind: "script_log",
+            content: "creating order\nretrying",
+            content_type: "text/plain",
+            byte_size: 23,
+            created_at: null,
+            binary: false,
+            truncated: false
+          },
           { id: 3, kind: "screenshot", content_type: "image/png", byte_size: 9, created_at: null, binary: true, content: null, truncated: false }
         ]
       })

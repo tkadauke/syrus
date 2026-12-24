@@ -74,10 +74,19 @@ function InFlightRow({ run }: { run: RunSummary }) {
         )}
       </DataTable.Cell>
       <DataTable.Cell>
-        <ElapsedBar active={running} deadlineMs={run.deadline_ms} elapsedMs={run.elapsed_ms} label={t("run_deadline_aria", { monitor: run.monitor?.name ?? t("dry_run") })} />
+        <ElapsedBar
+          active={running}
+          deadlineMs={run.deadline_ms}
+          elapsedMs={run.elapsed_ms}
+          label={t("run_deadline_aria", { monitor: run.monitor?.name ?? t("dry_run") })}
+        />
       </DataTable.Cell>
       <DataTable.Cell>
-        {step ? <ElapsedBar active={running} deadlineMs={step.deadline_ms} elapsedMs={step.elapsed_ms} label={t("step_deadline_aria", { step: step.step_id })} /> : <span className="text-text-muted">—</span>}
+        {step ? (
+          <ElapsedBar active={running} deadlineMs={step.deadline_ms} elapsedMs={step.elapsed_ms} label={t("step_deadline_aria", { step: step.step_id })} />
+        ) : (
+          <span className="text-text-muted">—</span>
+        )}
       </DataTable.Cell>
       <DataTable.Cell>
         <RelativeTimestamp fallback={t("not_started")} value={run.started_at ?? run.queued_at} />

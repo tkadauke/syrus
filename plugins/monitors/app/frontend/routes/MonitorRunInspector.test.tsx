@@ -18,7 +18,15 @@ function renderInspector(runId = 31) {
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[`/admin/monitors/runs/${runId}`]}>
         <Routes>
-          <Route element={<><MonitorRunInspector runId={runId} /><Where /></>} path="/admin/monitors/runs/:id" />
+          <Route
+            element={
+              <>
+                <MonitorRunInspector runId={runId} />
+                <Where />
+              </>
+            }
+            path="/admin/monitors/runs/:id"
+          />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -48,7 +56,9 @@ describe("MonitorRunInspector", () => {
     expect(within(summary).getByText("abc1234")).toBeInTheDocument()
 
     const steps = screen.getByRole("region", { name: "Steps" })
-    const [health, create] = within(steps).getAllByRole("listitem").filter((item) => item.hasAttribute("data-step-id"))
+    const [health, create] = within(steps)
+      .getAllByRole("listitem")
+      .filter((item) => item.hasAttribute("data-step-id"))
     expect(health).toHaveAttribute("data-outcome", "passed")
     expect(within(health).getByText("42 ms")).toBeInTheDocument()
 
@@ -87,7 +97,9 @@ describe("MonitorRunInspector", () => {
     const entry = stepEntry({
       id: "big",
       outcome: "passed",
-      artifacts: [{ id: 9, kind: "response_body", content: "abc", content_type: "text/plain", byte_size: 90_000, created_at: null, binary: false, truncated: true }]
+      artifacts: [
+        { id: 9, kind: "response_body", content: "abc", content_type: "text/plain", byte_size: 90_000, created_at: null, binary: false, truncated: true }
+      ]
     })
     mockInspection(runInspection({ steps: [entry], teardown: [] }))
 
