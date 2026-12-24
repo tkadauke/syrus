@@ -3,6 +3,7 @@ module WorkUnits
     class PatientRebase
       REASON = "patient_rebase_waiting_for_active_workflow"
       RETRY_DELAY = 1.minute
+      MAX_WAIT_CHAIN = 16
 
       def self.call(work_unit, **) = new(work_unit).call
 
@@ -67,11 +68,36 @@ module WorkUnits
           end
       end
 
+      # Follows the candidate's chain of waits, not just its first one. A
+      # member's feedback run can wait on a sibling's Epic lock while that
+      # sibling waits on this epic-wide rebase: the candidate never names the
+      # rebase, yet it cannot start until the rebase has run. Waiting on it
+      # deadlocked an Epic's whole stack in production.
       def waiting_on_this_rebase?(candidate, workflow)
-        start_block = WorkUnits::StartBlock.for(candidate)
-        return false unless start_block.blocked_for?(StepDispatcher::EPIC_WIDE_BLOCK_REASON)
+        seen = Set.new
+        current = candidate
+        MAX_WAIT_CHAIN.times do
+          break unless current && seen.add?(current.id)
 
-        start_block.explanation[:blocked_details].to_h["blocking_workflow_id"].to_i == workflow.id
+          waited_on = waited_on_workflow_id(current)
+          return true if waited_on == workflow.id
+          break unless waited_on.positive?
+
+          current = Workflow.find_by(id: waited_on)
+        end
+        false
+      end
+
+      # The workflow `candidate` is blocked behind, or 0: the one a start
+      # block names, or the holder of the Work lock it waits for.
+      def waited_on_workflow_id(candidate)
+        details = WorkUnits::StartBlock.for(candidate).explanation[:blocked_details].to_h
+        return details["blocking_workflow_id"].to_i if details["blocking_workflow_id"].present?
+
+        unit = candidate.work_unit
+        return 0 unless unit&.blocked? && unit.blocked_reason == ActiveWorkLock::REASON
+
+        unit.blocked_details.to_h["workflow_id"].to_i
       end
 
       def member_jobs(workflow)

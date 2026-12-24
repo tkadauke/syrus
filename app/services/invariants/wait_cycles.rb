@@ -12,6 +12,7 @@ module Invariants
   class WaitCycles < Base
     DEFAULTS = { grace: 15.minutes }.freeze
     BLOCKING_KEY = "blocking_workflow_id".freeze
+    LOCK_HOLDER_KEY = "workflow_id".freeze
 
     def violations
       edges = wait_edges
@@ -72,7 +73,14 @@ module Invariants
       end
     end
 
+    # A unit waiting for a Work lock waits on the lock holder's workflow just
+    # as surely as one whose block names a workflow: a feedback run behind a
+    # sibling's Epic lock closed a production cycle that this missed.
     def blocking_workflow_id(unit)
+      if unit.blocked_reason == WorkUnits::Gates::ActiveWorkLock::REASON
+        return unit.blocked_details.to_h[LOCK_HOLDER_KEY].to_i
+      end
+
       from_unit = unit.blocked_details.to_h[BLOCKING_KEY]
       from_artifact = unit.workflow&.artifacts.to_h.dig("start_blocked_details", BLOCKING_KEY)
       (from_unit.presence || from_artifact.presence).to_i

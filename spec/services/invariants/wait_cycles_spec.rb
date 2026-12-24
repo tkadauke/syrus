@@ -29,6 +29,22 @@ RSpec.describe Invariants::WaitCycles do
     expect(violation.message).to include(rebase_unit.slug, repair_unit.slug)
   end
 
+  it "follows a wait for a Work lock to the lock holder's workflow" do
+    rebase = queued_workflow(trigger_kind: "stack_rebase")
+    holder = queued_workflow(trigger_kind: "chat_feedback")
+    waiter = queued_workflow(trigger_kind: "chat_feedback")
+    holder_unit = block!(holder, reason: "epic_wide_workflow_active", on: rebase)
+    rebase_unit = block!(rebase, reason: "patient_rebase_waiting_for_active_workflow", on: waiter)
+    waiter_unit = attach_work_unit(
+      waiter, state: "blocked", blocked_reason: "active_work_lock",
+              blocked_details: { "lock_key" => "epic_feedback:1", "work_unit_id" => holder_unit.id, "workflow_id" => holder.id }
+    )
+
+    violation = described_class.call(now: later).sole
+
+    expect(violation.affected_ids["work_unit_ids"]).to contain_exactly(rebase_unit.id, holder_unit.id, waiter_unit.id)
+  end
+
   it "does not report a chain of waits that ends in runnable work" do
     running = queued_workflow
     attach_work_unit(running, state: "running")
