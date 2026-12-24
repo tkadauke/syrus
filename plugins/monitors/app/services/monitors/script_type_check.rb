@@ -117,7 +117,8 @@ module Monitors
         mounts: Syrus::Host::ProcessRunner.mounts(Dir.tmpdir, read_only: [ File.dirname(CHECKER_PATH) ]),
         network: "grader",
         timeout: TIMEOUT,
-        stdin_data: input
+        stdin_data: input,
+        kind: "runtime_probe"
       ).capture
       capture.success? ? JSON.parse(capture.stdout) : nil
     rescue SystemCallError, JSON::ParserError
