@@ -20,7 +20,7 @@ module Monitors
 
     def call(now: Time.current)
       reenabled = Monitor.reenable_expired!(now)
-      candidates = Monitor.where(enabled: true).where.not(current_version_id: nil).includes(:target).to_a
+      candidates = Monitor.where(enabled: true).where.not(current_version_id: nil).includes(:target, :current_version).to_a
       queued_at = Run.where(trigger: "schedule", monitor_id: candidates.map(&:id)).group(:monitor_id).maximum(:queued_at)
 
       launches = candidates.filter_map { |monitor| start_if_due(monitor, anchor(monitor, queued_at[monitor.id]), now) }
