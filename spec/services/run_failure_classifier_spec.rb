@@ -308,6 +308,13 @@ RSpec.describe RunFailureClassifier, :ci_only do
       expect(described_class.persist!(run.reload).problem_evidence).to eq("step" => "grader")
     end
 
+    it "carries declared evidence when the result is resolved back to a Problem" do
+      diagnostic("Steps::Base::StepFailed", "boom", problem_code: "timeout", problem_provenance: "structured")
+      run.run_diagnostic.update!(problem_evidence: { "step" => "grader" })
+
+      expect(described_class.classify(run.reload).problem.evidence).to eq(step: "grader")
+    end
+
     it "keeps a declared code when retention has pruned the diagnostic" do
       diagnostic("Steps::Base::StepFailed", "boom", problem_code: "branch_diverged", problem_provenance: "structured")
       record = described_class.persist!(run.reload)
