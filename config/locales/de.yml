@@ -1147,6 +1147,7 @@ de:
       disabled: "Das Plugin %{plugin} ist deaktiviert."
       route_not_found: "Plugin-Route nicht gefunden."
       quarantine_not_locally_clearable: "Diese Quarantäne muss an ihrer Quelle aufgehoben werden."
+      config_invalid: "Die Plugin-Einstellungen wurden nicht gespeichert. Korrigiere die markierten Felder."
       route_failed: "Das Plugin %{plugin} konnte diese Anfrage nicht abschließen."
       host_surface:
         scan_failed: "Host-API-Prüfung fehlgeschlagen: %{error}"

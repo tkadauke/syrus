@@ -407,6 +407,8 @@ Status, session lists, the operator Runtime panel, direct browser tools, and gen
 Plugins may declare `:secret_env` configuration whose value is read from the
 process environment and is never stored in the database.
 
+Admins edit the other plugin settings (text, number, checkbox, and credential dropdown fields) from the plugin's Config section; values are validated per field, and every change is recorded in a "Config history" list showing who changed which keys and when. Secret values are never shown or recorded.
+
 ## Bundled plugins
 
 The Admin inventory is authoritative for the plugins installed on a particular
