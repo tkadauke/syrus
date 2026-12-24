@@ -64,6 +64,9 @@ Connected-account provider configuration follows the same pattern: its read and
 update endpoints exist only to drive the plugin's in-app administrator form.
 The local-backup inventory, validation, pinning, deletion, download, and manual
 creation routes likewise exist only to drive its in-app administrator page.
+The Monitors list, in-flight, run-inspector, run-again and artifact routes exist
+only to drive its in-app administrator page; live run progress arrives over the
+plugin's admin-only Action Cable channel.
 
 The development-only permission factory-reset preview and confirmation routes
 are intentionally app-admin-only. They drive the Syrus Dev Permission Model
