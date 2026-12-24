@@ -28,6 +28,7 @@ module Ios
     BUNDLE_ID_SUFFIX_PATTERN = /\A[A-Za-z0-9.\-]*\z/
     # Platform key => the `-destination` xcodebuild archives for.
     PLATFORMS = { "ios" => "generic/platform=iOS", "macos" => "generic/platform=macOS" }.freeze
+    PLATFORM_SDKS = { "ios" => "iphoneos", "macos" => "macosx" }.freeze
     # Settings key => environment variable carrying the credential.
     APPLE_CREDENTIAL_SETTINGS = {
       "asc_api_key_credential" => [ "ASC_KEY_PATH", "file" ],
@@ -187,7 +188,7 @@ module Ios
 
       [ [ "verify bundle ID", <<~SH ] ]
         RESOLVED_BUNDLE_ID="$(xcodebuild -showBuildSettings #{build_target} -scheme #{scheme.shellescape} \\
-          -configuration #{configuration.shellescape} -sdk iphoneos #{probe_settings} 2>/dev/null \\
+          -configuration #{configuration.shellescape} -sdk #{probe_sdk} #{probe_settings} 2>/dev/null \\
           | sed -n 's/^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER = //p' | head -n 1)"
         if [ "$RESOLVED_BUNDLE_ID" != #{expected_bundle_id.shellescape} ]; then
           echo "expected bundle ID #{expected_bundle_id} but #{scheme.shellescape} (#{configuration.shellescape}) resolves to '${RESOLVED_BUNDLE_ID}'" >&2
@@ -234,7 +235,7 @@ module Ios
         if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --unshallow --quiet; fi
         GIT_SHA="$(git rev-parse HEAD)"
         BUILD_NUMBER="$(xcodebuild -showBuildSettings #{build_target} -scheme #{scheme.shellescape} \\
-          -configuration #{configuration.shellescape} -sdk iphoneos #{probe_settings} 2>/dev/null \\
+          -configuration #{configuration.shellescape} -sdk #{probe_sdk} #{probe_settings} 2>/dev/null \\
           | sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION = //p' | head -n 1)"
         [ -n "$BUILD_NUMBER" ] || { echo "could not resolve CURRENT_PROJECT_VERSION from the project" >&2; exit 1; }
         echo "building $GIT_SHA as project build $BUILD_NUMBER"
@@ -263,6 +264,7 @@ module Ios
 
     def extra_build_settings = extra_build_settings_hash.map { |name, value| "#{name}=#{value.shellescape}" }
     def current_project_version_setting = build_number_source == "commit_count" ? [ 'CURRENT_PROJECT_VERSION="$BUILD_NUMBER"' ] : []
+    def probe_sdk = PLATFORM_SDKS.fetch(platforms.first)
     def probe_settings = [ *suffix_settings, *extra_build_settings ].join(" ")
 
     def reserved_settings

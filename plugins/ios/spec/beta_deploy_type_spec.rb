@@ -193,6 +193,13 @@ RSpec.describe Ios::BetaDeployType do
       end
     end
 
+    it "uses the macOS SDK for project settings in a macOS-only deploy" do
+      plan = plan("destination" => "testflight", "platforms" => %w[macos], "build_number" => "project",
+        "expected_bundle_id" => "com.example.designwall")
+      expect(command(plan, "build number")).to include("-sdk macosx")
+      expect(command(plan, "verify bundle ID")).to include("-sdk macosx")
+    end
+
     it "does not verify the bundle ID unless asked" do
       expect(plan.commands.map(&:name)).not_to include("verify bundle ID")
     end
