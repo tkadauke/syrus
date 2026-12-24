@@ -265,6 +265,29 @@ RSpec.describe WorkIntents::Scheduler do
     expect(workflow.work_unit.reload).to have_attributes(state: "cancelled", preemption_reason: WorkUnits::StaleProviderRelauncher::PREEMPTION_REASON)
   end
 
+  # Regression: a routing rule moved a Job off its default provider, and that
+  # provider's usage hold blocked the workflow. Compared with the raw default,
+  # the workflow looked stale, so it was cancelled and relaunched -- routed
+  # the same way -- once a minute, forever.
+  it "leaves a provider-blocked unit alone when routing still sends the job to its provider" do
+    job.update!(agent_provider: "codex", job_provider_setting: "codex", state: "running")
+    routed = ProviderRouting::AvailabilitySelector::Decision.new(
+      candidate: ProviderRouting::AvailabilitySelector.candidate(provider: "claude"),
+      original_candidate: ProviderRouting::AvailabilitySelector.candidate(provider: "codex"),
+      reason: "matched_rule", availability: nil, candidate_availability: nil,
+      decided_at: Time.current, exhausted: false, routing_resolution: nil
+    )
+    allow(ProviderRouting::AvailabilitySelector).to receive(:call).and_return(routed)
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job, idempotency_key: "spec-provider-routed")
+    expect(workflow.agent_provider).to eq("claude")
+    workflow.work_unit.block!(reason: WorkUnits::Gates::ProviderAvailability::REASON)
+
+    expect(WorkUnits::StaleProviderRelauncher.stale?(workflow.work_unit.reload)).to be(false)
+    expect { described_class.start_ready!(workflow.work_unit.work_intent) }
+      .not_to change { job.workflows.count }
+    expect(workflow.reload).not_to be_cancelled
+  end
+
   it "returns waiting instead of launching when intent gates block" do
     blocker = Factories.job_record(user: user, repository: repository, state: "implemented", issue_number: 99)
     JobDependency.create!(job: job, depends_on_job: blocker, source: "manual")
