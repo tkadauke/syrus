@@ -180,6 +180,22 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       expect(versions.last).to include("current" => true, "pending" => false, "approval_state" => "not_required")
     end
 
+    it "does not load each version's base version separately" do
+      add_version(2, definition: definition(health_step("assertions" => [])))
+      sign_in_as(admin)
+      count = lambda do
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM ["`]?monitors_monitor_versions["`]?/) }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/api/v1/app/admin/monitors/#{monitor.id}/versions" }
+        queries.size
+      end
+      baseline = count.call
+      add_version(3, definition: definition(health_step("assertions" => [])))
+      add_version(4, definition: definition(health_step("assertions" => [])))
+
+      expect(count.call).to eq(baseline)
+    end
+
     it "returns the structured diff between any two versions, marking loosening changes" do
       add_version(2, definition: definition(health_step("assertions" => health_step["assertions"].first(2))), loosening: true, approval_state: "pending")
       add_version(3, definition: definition(health_step("assertions" => health_step["assertions"].first(2), "config" => { "method" => "GET", "path" => "/healthz", "timeout_ms" => 5_000 })))
