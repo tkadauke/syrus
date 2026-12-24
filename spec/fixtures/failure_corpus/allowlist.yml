@@ -17,6 +17,17 @@
 - status: intentional
   to: application_error/final
   reason: >-
+    A historical Faraday connection diagnostic no longer becomes a retryable
+    GitHub API failure because its message names api.github.com. Those rows did
+    not preserve GithubClient's structured exception tag, so the host cannot
+    be recovered without reading external error text. New connection failures
+    declare github_api_transient at the source.
+  cases:
+    - 24416060af4c-51d5e09f5d5862c5
+
+- status: intentional
+  to: application_error/final
+  reason: >-
     A prepare failure whose only "transient" evidence was a Ruby backtrace
     frame ('Bundler::Settings#temporary', including frames wrapped across
     output lines) or Syrus's own system log is no longer a retryable
