@@ -46,10 +46,10 @@ models:
     owner: RepeatedFailure
     method: budget_exhausted?
     sha: f697838ad23ef0ef
-  - path: app/models/auto_retry_attempt.rb
-    owner: AutoRetryAttempt
-    method: self.retry_budget_limit_for
-    sha: 637cdcc6631a7d5f
+  - path: app/models/repair_ladder.rb
+    owner: RepairLadder
+    method: self.automatic_limit_for
+    sha: e78a3a3a2d4418f8
   - path: app/services/work_engine/repair_planner.rb
     owner: Base
     method: retry_budget_available?
@@ -57,7 +57,7 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: schedule_auto_retry!
-    sha: c620daaf1fef9931
+    sha: cdf65828e31660fa
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: skip_if_provider_delay_no_longer_matches
