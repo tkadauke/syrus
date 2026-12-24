@@ -280,6 +280,92 @@ theorem per_problem_scope_bounded {K : Type} [DecidableEq K] (w n : Nat) (s : St
       (hist.map fun os => (run w n { idx := 0, waits := 0 } os).1).sum ≤ hist.length * (n + w) :=
   ⟨fun h => settle_frame w s k j o h, scope_idx_monotone w s k j o, scopes_total_bound w n hist⟩
 
+/-! ### Reclassification: the alias merge
+
+`RepairLadderCursor.alias_scope!` is the transition a reclassification takes.
+A scope set is a counter per canonical key plus a `canon` map sending every
+Problem code to the canonical key holding its counter. Aliasing `to` (whose
+canonical key is `r`) onto the scope of `from` (canonical key `t`) folds the
+counters of `r` into `t`, zeroes `r`, and redirects every code of `r`'s group
+to `t`. The real method runs in one transaction under row locks, so each
+schedule is some sequence of these atomic merges and `settle` steps; the
+theorems below hold for every such sequence because each one is preserved by
+a single step. -/
+
+structure Scopes (K : Type) where
+  cur : K → Cursor
+  canon : K → K
+
+/-- Canonical keys are fixed points of `canon`. -/
+def Canonical {K : Type} (sc : Scopes K) : Prop := ∀ j, sc.canon (sc.canon j) = sc.canon j
+
+/-- The cursor a Problem code resolves to. -/
+def Scopes.resolve {K : Type} (sc : Scopes K) (j : K) : Cursor := sc.cur (sc.canon j)
+
+/-- `alias_scope!`: fold the destination group's counters into the source
+    scope (waits clamped to `maxWaits`) and redirect the whole group. -/
+def merge {K : Type} [DecidableEq K] (sc : Scopes K) (t r : K) : Scopes K where
+  cur := fun j =>
+    if j = t then { idx := (sc.cur t).idx + (sc.cur r).idx,
+                    waits := min ((sc.cur t).waits + (sc.cur r).waits) maxWaits }
+    else if j = r then { idx := 0, waits := 0 }
+    else sc.cur j
+  canon := fun j => if sc.canon j = r then t else sc.canon j
+
+/-- A merge keeps canonical keys canonical. -/
+theorem merge_canonical {K : Type} [DecidableEq K] (sc : Scopes K) (t r : K)
+    (hc : Canonical sc) (ht : sc.canon t = t) (hrt : t ≠ r) : Canonical (merge sc t r) := by
+  intro j
+  simp only [merge]
+  by_cases h : sc.canon j = r
+  · simp [h, ht, hrt]
+  · by_cases h2 : sc.canon (sc.canon j) = r
+    · rw [hc] at h2; exact absurd h2 h
+    · simp only [h, if_false]; rw [hc j]; simp [h]
+
+/-- `alias_merge_never_gives_back`: after a merge no Problem code resolves to
+    a cursor with fewer used rungs than before, and the consumed rungs of the
+    two merged scopes are carried over in full. -/
+theorem alias_merge_never_gives_back {K : Type} [DecidableEq K] (sc : Scopes K) (t r : K)
+    (hc : Canonical sc) (ht : sc.canon t = t) (hr : sc.canon r = r) (hrt : t ≠ r) (j : K) :
+    (sc.resolve j).idx ≤ ((merge sc t r).resolve j).idx := by
+  have hcj := hc j
+  simp only [Scopes.resolve, merge]
+  by_cases h : sc.canon j = r
+  · simp [h, hrt]
+  · by_cases h2 : sc.canon j = t
+    · simp [h, h2]
+    · simp [h, h2]
+
+/-- The merged scope holds exactly the rungs of both, the folded-in scope is
+    zeroed, and its waits stay within the wait bound. -/
+theorem alias_merge_conserves {K : Type} [DecidableEq K] (sc : Scopes K) (t r : K) (hrt : t ≠ r) :
+    ((merge sc t r).cur t).idx = (sc.cur t).idx + (sc.cur r).idx ∧
+    ((merge sc t r).cur r).idx = 0 ∧ ((merge sc t r).cur t).waits ≤ maxWaits := by
+  simp [merge, Ne.symm hrt, Nat.min_le_right]
+
+/-- A merge leaves every other group alone. -/
+theorem alias_merge_frame {K : Type} [DecidableEq K] (sc : Scopes K) (t r : K)
+    (j : K) (h1 : sc.canon j ≠ t) (h2 : sc.canon j ≠ r) :
+    (merge sc t r).resolve j = sc.resolve j := by
+  simp [Scopes.resolve, merge, h1, h2]
+
+/-- A step on one scope's counter (a `settle` through `canon`). -/
+def Scopes.settle {K : Type} [DecidableEq K] (w : Nat) (sc : Scopes K) (k : K) (o : Outcome) : Scopes K :=
+  { sc with cur := fun j => if j = sc.canon k then step w (sc.cur j) o else sc.cur j }
+
+/-- `settle_never_gives_back`: an attempt step never lowers the rungs used by
+    any Problem code; with `alias_merge_never_gives_back` the used rungs only
+    grow over every interleaving of attempts and reclassifications, and
+    `ladder_steps_bound` bounds the attempts of each counter. -/
+theorem settle_never_gives_back {K : Type} [DecidableEq K] (w : Nat) (sc : Scopes K) (k : K)
+    (o : Outcome) (j : K) :
+    (sc.resolve j).idx ≤ ((sc.settle w k o).resolve j).idx := by
+  simp only [Scopes.resolve, Scopes.settle]
+  by_cases h : sc.canon j = sc.canon k
+  · simp [h]; exact idx_monotone _ _ _
+  · simp [h]
+
 /-- Without a per-Problem scope (the old per-classification key) every
     reclassification found a fresh cursor, so every step of an alternating
     classification was admitted, without bound. -/
