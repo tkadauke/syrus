@@ -96,7 +96,11 @@ export function PluginConfigSection({ plugin }: { plugin: AdminPlugin }) {
           )
         })}
       </div>
-      {generalError ? <p className="text-sm text-danger" role="alert">{generalError}</p> : null}
+      {generalError ? (
+        <p className="text-sm text-danger" role="alert">
+          {generalError}
+        </p>
+      ) : null}
       {hasEditable ? (
         <div className="flex gap-2">
           {editing ? (
@@ -193,7 +197,11 @@ function ConfigField({
       )}
       <div className="break-words text-text-primary">{control}</div>
       {description ? <p className="text-xs text-text-secondary">{description}</p> : null}
-      {error ? <p className="text-xs text-danger" role="alert">{error}</p> : null}
+      {error ? (
+        <p className="text-xs text-danger" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -204,11 +212,7 @@ function ReadValue({ entry, value, options, unset }: { entry: SchemaEntry; value
   if (type === "boolean") return <>{value === true ? t("plugins.config_yes") : value === false ? t("plugins.config_no") : unset}</>
   if (type === "credential" && value !== null && typeof value !== "undefined" && value !== "") {
     if (optionFor(options, value)) return <>{String(value)}</>
-    return (
-      <span title={t("plugins.config_credential_missing_hint")}>
-        {t("plugins.config_credential_missing", { value: String(value) })}
-      </span>
-    )
+    return <span title={t("plugins.config_credential_missing_hint")}>{t("plugins.config_credential_missing", { value: String(value) })}</span>
   }
   return <>{formatPlain(value, "-")}</>
 }
