@@ -48,7 +48,11 @@ describe("MonitorDetailPage", () => {
     const steps = screen.getByRole("list", { name: "Steps" })
     const health = within(steps).getByText("health").closest("li") as HTMLElement
     const assertions = within(health).getByRole("list", { name: "Assertions of step health" })
-    expect(within(assertions).getAllByRole("listitem").map((item) => item.getAttribute("data-assertion-id"))).toEqual(["status_ok", "fast"])
+    expect(
+      within(assertions)
+        .getAllByRole("listitem")
+        .map((item) => item.getAttribute("data-assertion-id"))
+    ).toEqual(["status_ok", "fast"])
     const login = within(steps).getByText("login").closest("li") as HTMLElement
     expect(within(login).getByText("disabled: upstream outage")).toBeInTheDocument()
     expect(within(login).getByText("No assertions.")).toBeInTheDocument()
