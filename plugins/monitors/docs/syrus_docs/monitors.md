@@ -112,10 +112,14 @@ user's language. Callers read the code and fields, never the message.
 
 ## Shared modules
 
-A shared module is named source text with immutable numbered versions. A
+A shared module is named TypeScript source with immutable numbered versions. A
 definition lists the modules it uses; an unpinned reference is pinned to the
-module's current version when saved. Running module code arrives with script
-steps.
+module's current version when saved, and a run uses the version it pinned. A
+script imports a declared module as `import { x } from "monitor:<name>"`, and a
+`script` step or assertion can run one of its exports directly with `module`
+and `export`. A module's source is type-checked when it is saved. A script, or a module,
+that imports a module the definition does not list does not type-check, so a
+module that imports another needs that one listed too.
 
 ## Built-in steps and assertions
 
@@ -156,6 +160,66 @@ Every request is checked against the target's `allowed_hosts` first. A host
 that is not allowed is `setup_failed` (`host:<host>`) before any request is
 sent. Secrets, including every resolved credential value, are redacted from
 every stored result and artifact.
+
+## Scripts
+
+A `script` step runs a TypeScript function that does what the built-in steps
+cannot. Its config has either `source` (a module with a default export) or
+`module` and `export` (an export of a declared shared module), `timeout_ms`
+(the deadline, default 30000) and `credentials`, the names of the target's
+credential references the script may attach. The script receives `ctx`:
+
+- `ctx.http.request({ method, path | url, headers, body, credential,
+  timeout_ms })` sends a request to a host on the target's allow-list and
+  returns `{ status, ok, headers, body, json() }`. `credential` names one of the
+  step's `credentials`. A host that is not allowed is `setup_failed`
+  (`host:<host>`); an unreachable host or a timeout keeps its own outcome. A
+  `401` is a response the script judges, not `auth_failed`.
+- `ctx.vars` holds the run's variables (strings, numbers and booleans). Writes
+  stay for later steps and for teardown, even when the script then fails or
+  times out.
+- `ctx.expect(actual, label)` offers the comparisons of the `json` assertion
+  (`equals`, `contains`, `number_at_least`, `length_equals`, `exists` and so on;
+  there is no regular expression). A failed expectation records the expected and
+  actual values and fails the step with `assertion_failed`, even if the script
+  catches the error it throws.
+- `ctx.log(...)` keeps lines as a `script_log` artifact. `ctx.sleep(ms)` waits.
+  `ctx.run` and `ctx.target` describe the run. `ctx.page` is null until browser
+  steps exist.
+
+A script step passes when its function returns. It ends with `assertion_failed`
+when an expectation fails, `timeout` when it overruns its deadline,
+`setup_failed`, `unreachable` or `timeout` when a `ctx.http` call it did not
+handle failed, and `script_error` (error class and stack) for any other throw,
+for source Node cannot run, and for a sandbox that was killed. A script
+assertion has the same shape, `(ctx, result)`, and no `ctx.http`: its outcome is
+the step's outcome, and a failed expectation is reported under the assertion's
+id with `observed_at` `script:<label>`.
+
+TypeScript is checked when a version is saved, against the types of `ctx`. A
+type error refuses the save (`script_type_error`, with the line, column and
+TypeScript error code), as does a script that has no function to run, an import
+other than `monitor:<name>`, and syntax that is not only type annotations (no
+enums or namespaces; imports of types use `import type`). If the checker cannot
+run the save is refused (`type_checker_failed`), never accepted unchecked.
+
+Every script runs in its own Node process, started with an empty environment,
+Node's permission model (no file system, child processes, workers or native
+addons), a heap cap of 128 MB and a fresh JavaScript context that has no
+`process`, `require`, `fetch` or timers and refuses code built from strings. The
+runner kills it when its deadline passes. Its only way out is the context it is
+given.
+
+## Teardown
+
+Teardown steps (`teardown` in the definition) run after the main steps on every
+path out of a run: every step passed, one failed or timed out, a script crashed,
+or the run was cancelled. They run in order with the variables the steps had
+set, and their results are recorded in their own phase, shown apart from the
+steps'. A teardown step fails like any step, and that failure is recorded and
+available for alerting (`teardown_failed?`), but only the main steps decide
+whether a run passed or failed. A run whose worker is lost is `interrupted` and
+is not a teardown path.
 
 ## Runs
 
