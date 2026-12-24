@@ -3,6 +3,13 @@ require "rails_helper"
 # Plugin-declared metrics, and the enable/disable semantics they inherit.
 RSpec.describe "Plugin metric declaration", :reset_plugin_registry do
   around do |example|
+    # Kind registries install themselves lazily. Materialize them before the
+    # installer sandbox takes its snapshot so a metric example cannot load a
+    # registry inside the sandbox and lose its installer at teardown.
+    Workflow::TriggerKind.entries
+    Step::Kind.entries
+    Job::Kind.entries
+    Problem::Kind.entries
     installers = Syrus::Installer.snapshot
     registry = Syrus::Metrics.registry
     Syrus::PluginRegistry.reset!
