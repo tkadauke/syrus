@@ -45,6 +45,7 @@ la:
     environment_unavailable: "Environmentum collegae non praesto aut incompatibile est. Administratorem roga ut imaginem et congruentiam runtime inspiciat."
   server:
     runtime_relay:
+      lease_required: "%{owner} locationem inputus activam tenere debet antequam eventa inputus mittat"
       liveness:
         never_connected: "Nullus daemon relay runtime umquam cum operario %{worker} coniunctus est"
         revoked: "Testimonium relay runtime operarii %{worker} revocatum est"
