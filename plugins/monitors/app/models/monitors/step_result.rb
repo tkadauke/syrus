@@ -23,10 +23,13 @@ module Monitors
     validate :fields_match_outcome
 
     before_update { throw :abort }
+    after_commit :broadcast_progress, on: :create
 
     def failing? = Outcomes.failing?(outcome)
 
     private
+
+    def broadcast_progress = RunBroadcaster.broadcast(run)
 
     def fields_match_outcome
       errors.add(:fields, :not_for_outcome) unless Outcomes.fields_valid?(outcome, fields)
