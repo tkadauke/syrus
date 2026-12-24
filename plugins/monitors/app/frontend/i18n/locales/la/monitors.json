@@ -218,6 +218,7 @@
   "disable_step_aria": "Gradum {{step}} dēactivāre",
   "disable_step_form": "Gradum {{step}} dēactivāre",
   "disable_until_iso": "Dēactivatus usque ad (ISO 8601, optionale)",
+  "disable_until_placeholder": "2026-12-31T00:00:00Z",
   "dry_run_result_aria": "Exitus probationis",
   "dry_run_result_heading": "Exitus probationis",
   "edit": "Recensere",

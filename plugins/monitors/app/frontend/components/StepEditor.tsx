@@ -75,7 +75,7 @@ export function StepEditor({ step, phase, stepTypes, assertionTypes, onChange, o
             <Input
               aria-label={label(t("disable_until_iso"))}
               onChange={(event) => patch({ disabledUntil: event.target.value })}
-              placeholder="2026-12-31T00:00:00Z"
+              placeholder={t("disable_until_placeholder")}
               value={step.disabledUntil}
             />
           </label>

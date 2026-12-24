@@ -218,6 +218,7 @@
   "disable_step_aria": "Schritt {{step}} deaktivieren",
   "disable_step_form": "Schritt {{step}} deaktivieren",
   "disable_until_iso": "Deaktiviert bis (ISO 8601, optional)",
+  "disable_until_placeholder": "2026-12-31T00:00:00Z",
   "dry_run_result_aria": "Ergebnis des Probelaufs",
   "dry_run_result_heading": "Ergebnis des Probelaufs",
   "edit": "Bearbeiten",
