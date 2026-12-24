@@ -107,24 +107,17 @@ RSpec.describe "API: /api/v1/app/monitors", :monitors, type: :request do
       expect(fields).to include("name", "state", "alert_policy")
     end
 
-<<<<<<<< HEAD:plugins/monitors/spec/requests/api/v1/app/monitors_spec.rb
-    it "is available to signed-in members" do
-========
     it "is reachable by a non-admin user and is not served under /admin" do
       create_monitor_with_version(name: "visible")
->>>>>>>> 9643038886 (Serve Monitors from top-level routes and main nav):plugins/monitors/spec/requests/api/v1/app/monitors/monitors_spec.rb
       sign_in_as(member)
 
       get "/api/v1/app/monitors"
 
       expect(response).to have_http_status(:ok)
-<<<<<<<< HEAD:plugins/monitors/spec/requests/api/v1/app/monitors_spec.rb
-========
       expect(parse_body.fetch("monitors").map { |m| m["name"] }).to include("visible")
 
       get "/api/v1/app/admin/monitors"
       expect(response).to have_http_status(:not_found)
->>>>>>>> 9643038886 (Serve Monitors from top-level routes and main nav):plugins/monitors/spec/requests/api/v1/app/monitors/monitors_spec.rb
     end
 
     it "is not found while the plugin is disabled" do
