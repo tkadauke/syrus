@@ -53,6 +53,15 @@ RSpec.describe RepositoryExecutionProbeRunner do
       expect(runner.send(:missing_executables, commands)).to eq([ "bin/setup" ])
     end
 
+    it "does not name an executable for compound commands or environment assignments" do
+      commands = [
+        "bundle check || missing-installer", "BUNDLE_PATH=vendor/bundle bundle check",
+        "cd app && ./run", "echo $(ghost)", "a | b", "'quoted tool' --x"
+      ].map { |command| { "command" => command, "could_not_start" => true } }
+
+      expect(runner.send(:missing_executables, commands)).to eq([])
+    end
+
     it "does not infer a missing service from output text" do
       FileUtils.rm_rf(runner.send(:path))
       commands = [ { "command" => "bin/specs", "success" => false, "output_tail" => "could not connect to server: redis connection refused" } ]

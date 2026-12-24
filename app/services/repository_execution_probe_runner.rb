@@ -121,11 +121,22 @@ class RepositoryExecutionProbeRunner
     })
   end
 
-  # A command the shell could not start (exit 126/127) names its program as
-  # its first word; the command's output is not consulted.
+  # Exit 126/127 only says the shell command's final step could not start; it
+  # does not say which program that was. The program is named only when the
+  # command is a single plain word sequence (no assignments, pipes, lists,
+  # substitutions or quoting), where the first word is necessarily the program.
+  # Any other command is not reduced to one executable.
+  SIMPLE_COMMAND = %r{\A[A-Za-z0-9_./+@-]+(?:\s+[A-Za-z0-9_./+=:@,%-]+)*\z}
+  ENV_ASSIGNMENT = /\A[A-Za-z_][A-Za-z0-9_]*=/
+
   def missing_executables(commands)
     commands.filter_map do |entry|
-      entry["command"].to_s.split.first if entry["could_not_start"]
+      next unless entry["could_not_start"]
+
+      command = entry["command"].to_s.strip
+      next unless command.match?(SIMPLE_COMMAND) && !command.match?(ENV_ASSIGNMENT)
+
+      command.split.first
     end.uniq
   end
 
