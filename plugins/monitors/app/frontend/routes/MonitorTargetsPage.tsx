@@ -58,7 +58,10 @@ function inputOf(draft: TargetDraft): TargetInput {
   return {
     name: draft.name,
     base_url: draft.baseUrl,
-    allowed_hosts: draft.hostsText.split("\n").map((host) => host.trim()).filter(Boolean),
+    allowed_hosts: draft.hostsText
+      .split("\n")
+      .map((host) => host.trim())
+      .filter(Boolean),
     credential_refs: draft.refs,
     revision_source: draft.revisionEnabled
       ? {
@@ -118,7 +121,9 @@ export function MonitorTargetsPage() {
                   </div>
                   <div className="text-xs text-text-muted">
                     {target.revision_source
-                      ? t("target_revision", { request: `${target.revision_source.method ?? "GET"} ${target.revision_source.path ?? ""} ${target.revision_source.json_path ?? ""}` })
+                      ? t("target_revision", {
+                          request: `${target.revision_source.method ?? "GET"} ${target.revision_source.path ?? ""} ${target.revision_source.json_path ?? ""}`
+                        })
                       : t("target_no_revision")}
                   </div>
                 </div>
@@ -171,7 +176,13 @@ function TargetForm({ credentials, onDone, target }: { credentials: CredentialOp
       <div className="space-y-1 text-sm">
         <label className="block space-y-1">
           <span className="text-text-muted">{t("target_allow_list")}</span>
-          <Textarea className="font-mono text-xs" onChange={(event) => patch({ hostsText: event.target.value })} rows={3} spellCheck={false} value={draft.hostsText} />
+          <Textarea
+            className="font-mono text-xs"
+            onChange={(event) => patch({ hostsText: event.target.value })}
+            rows={3}
+            spellCheck={false}
+            value={draft.hostsText}
+          />
         </label>
         <p className="text-xs text-text-muted">{t("target_allow_list_hint")}</p>
       </div>
@@ -183,14 +194,18 @@ function TargetForm({ credentials, onDone, target }: { credentials: CredentialOp
             <Input
               aria-label={t("target_ref_name_aria", { number: index + 1 })}
               fullWidth={false}
-              onChange={(event) => patch({ refs: draft.refs.map((candidate, position) => (position === index ? { ...candidate, name: event.target.value } : candidate)) })}
+              onChange={(event) =>
+                patch({ refs: draft.refs.map((candidate, position) => (position === index ? { ...candidate, name: event.target.value } : candidate)) })
+              }
               placeholder="api"
               value={ref.name}
             />
             <Select
               aria-label={t("target_ref_credential_aria", { number: index + 1 })}
               fullWidth={false}
-              onChange={(event) => patch({ refs: draft.refs.map((candidate, position) => (position === index ? { ...candidate, credential: event.target.value } : candidate)) })}
+              onChange={(event) =>
+                patch({ refs: draft.refs.map((candidate, position) => (position === index ? { ...candidate, credential: event.target.value } : candidate)) })
+              }
               value={ref.credential}
             >
               <option value="">{t("target_choose_credential")}</option>
@@ -219,7 +234,11 @@ function TargetForm({ credentials, onDone, target }: { credentials: CredentialOp
       <fieldset className="space-y-2">
         <legend className="text-sm text-text-muted">{t("target_revision_source")}</legend>
         <div className="text-sm">
-          <Checkbox checked={draft.revisionEnabled} label={t("target_revision_enabled")} onChange={(event) => patch({ revisionEnabled: event.target.checked })} />
+          <Checkbox
+            checked={draft.revisionEnabled}
+            label={t("target_revision_enabled")}
+            onChange={(event) => patch({ revisionEnabled: event.target.checked })}
+          />
         </div>
         {draft.revisionEnabled ? (
           <div className="grid gap-3 sm:grid-cols-4">

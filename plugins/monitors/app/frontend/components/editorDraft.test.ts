@@ -15,7 +15,13 @@ describe("editorDraft", () => {
 
     expect(built.errors).toEqual([])
     expect(built.definition.steps).toEqual(state.definition?.steps)
-    expect(built.settings).toEqual({ interval_minutes: 5, after_deploy: true, alert_policy: "investigate", notification_channels: ["ops"], product_regression_handling: "offer_fix" })
+    expect(built.settings).toEqual({
+      interval_minutes: 5,
+      after_deploy: true,
+      alert_policy: "investigate",
+      notification_channels: ["ops"],
+      product_regression_handling: "offer_fix"
+    })
   })
 
   it("reports a part that is not valid JSON at its step and sends nothing for it", () => {
@@ -42,7 +48,11 @@ describe("editorDraft", () => {
     const draft = loaded()
     draft.steps = [{ ...emptyStep("check", "script"), configText: '{"timeout_ms": 5000}', source: "export default async () => {}" }]
 
-    expect(build(draft).definition.steps[0]).toMatchObject({ id: "check", type: "script", config: { timeout_ms: 5000, source: "export default async () => {}" } })
+    expect(build(draft).definition.steps[0]).toMatchObject({
+      id: "check",
+      type: "script",
+      config: { timeout_ms: 5000, source: "export default async () => {}" }
+    })
     const again = draftFrom({ name: "x", targetId: 1, settings: editorState().monitor, definition: build(draft).definition })
     expect(again.steps[0].source).toBe("export default async () => {}")
     expect(again.steps[0].configText).not.toContain("source")

@@ -29,7 +29,8 @@ function renderDetail(detail = monitorDetail(), write: Write = () => undefined) 
   return spy
 }
 
-const writes = (spy: ReturnType<typeof renderDetail>) => spy.mock.calls.filter(([, init]) => init?.method && init.method !== "GET") as Array<[string, RequestInit]>
+const writes = (spy: ReturnType<typeof renderDetail>) =>
+  spy.mock.calls.filter(([, init]) => init?.method && init.method !== "GET") as Array<[string, RequestInit]>
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -48,7 +49,13 @@ describe("monitor controls", () => {
   it("shows the refusal when a run is already in flight", async () => {
     renderDetail(monitorDetail(), () =>
       jsonResponse(
-        { error: { code: "run_in_flight", message: "Another run is in flight (run 90).", issues: [{ code: "run_in_flight", path: [], fields: { run_id: 90 }, message: "Another run is in flight (run 90)." }] } },
+        {
+          error: {
+            code: "run_in_flight",
+            message: "Another run is in flight (run 90).",
+            issues: [{ code: "run_in_flight", path: [], fields: { run_id: 90 }, message: "Another run is in flight (run 90)." }]
+          }
+        },
         409
       )
     )
@@ -87,7 +94,12 @@ describe("monitor controls", () => {
   it("disables one step with a reason and no expiry and says that the change is held for approval", async () => {
     const spy = renderDetail(monitorDetail(), (url) =>
       url.endsWith("/steps/health/disable")
-        ? jsonResponse({ monitor_id: 1, version: { number: 4, approval_state: "pending", pending: true, loosening: true, current: false }, held_for_approval: true, changes: [] })
+        ? jsonResponse({
+            monitor_id: 1,
+            version: { number: 4, approval_state: "pending", pending: true, loosening: true, current: false },
+            held_for_approval: true,
+            changes: []
+          })
         : undefined
     )
     fireEvent.click(await screen.findByRole("button", { name: "Disable step health" }))
@@ -115,7 +127,9 @@ describe("monitor controls", () => {
 describe("loosening approval", () => {
   it("shows a pending version with its diff and approves it", async () => {
     const spy = renderDetail(monitorDetail(), (url) =>
-      url.endsWith("/versions/3/approve") ? jsonResponse({ monitor_id: 1, version: { number: 3, approval_state: "approved", pending: false, loosening: true, current: true } }) : undefined
+      url.endsWith("/versions/3/approve")
+        ? jsonResponse({ monitor_id: 1, version: { number: 3, approval_state: "approved", pending: false, loosening: true, current: true } })
+        : undefined
     )
 
     const approvals = await screen.findByRole("region", { name: "Versions awaiting approval" })
@@ -142,7 +156,13 @@ describe("loosening approval", () => {
   it("shows the server's refusal when the version is no longer pending", async () => {
     renderDetail(monitorDetail(), () =>
       jsonResponse(
-        { error: { code: "version_not_pending", message: "The version is already approved.", issues: [{ code: "version_not_pending", path: [], fields: { state: "approved" }, message: "The version is already approved." }] } },
+        {
+          error: {
+            code: "version_not_pending",
+            message: "The version is already approved.",
+            issues: [{ code: "version_not_pending", path: [], fields: { state: "approved" }, message: "The version is already approved." }]
+          }
+        },
         409
       )
     )

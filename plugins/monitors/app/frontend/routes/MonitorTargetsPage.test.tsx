@@ -25,7 +25,10 @@ function mockApi(write?: (url: string, init: RequestInit) => Response | undefine
     return Promise.resolve(
       jsonResponse({
         targets: [targetRecord(), targetRecord({ id: 2, name: "prod", base_url: "https://prod.example.com", credential_refs: [], monitors_count: 0 })],
-        credentials: [{ name: "staging-api-token", credential_type: "api_token" }, { name: "prod-token", credential_type: "api_token" }]
+        credentials: [
+          { name: "staging-api-token", credential_type: "api_token" },
+          { name: "prod-token", credential_type: "api_token" }
+        ]
       })
     )
   })
@@ -101,7 +104,12 @@ describe("MonitorTargetsPage", () => {
             message: "Base URL is not an http or https URL.",
             issues: [
               { code: "record_invalid", path: ["base_url"], fields: {}, message: "Base URL is not an http or https URL." },
-              { code: "credential_unresolved", path: ["credential_refs", "0", "credential"], fields: { name: "api", credential: "nope" }, message: "The credential nope does not exist." }
+              {
+                code: "credential_unresolved",
+                path: ["credential_refs", "0", "credential"],
+                fields: { name: "api", credential: "nope" },
+                message: "The credential nope does not exist."
+              }
             ]
           }
         },
@@ -114,7 +122,11 @@ describe("MonitorTargetsPage", () => {
     fireEvent.click(within(screen.getByRole("form", { name: "New target" })).getByRole("button", { name: "Save target" }))
 
     const refusals = await screen.findByRole("list", { name: "Reasons for the refusal" })
-    expect(within(refusals).getAllByRole("listitem").map((item) => item.getAttribute("data-refusal-code"))).toEqual(["record_invalid", "credential_unresolved"])
+    expect(
+      within(refusals)
+        .getAllByRole("listitem")
+        .map((item) => item.getAttribute("data-refusal-code"))
+    ).toEqual(["record_invalid", "credential_unresolved"])
     expect(screen.getByRole("form", { name: "New target" })).toBeInTheDocument()
   })
 })
