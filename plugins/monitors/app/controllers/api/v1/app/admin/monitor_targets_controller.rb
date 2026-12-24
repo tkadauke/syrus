@@ -1,0 +1,33 @@
+module Api
+  module V1
+    module App
+      module Admin
+        # Targets: where monitors point, which hosts steps may reach, which
+        # credentials they may attach, and how the deployed revision is read.
+        class MonitorTargetsController < MonitorsApiController
+          def index
+            render json: { targets: ::Monitors::TargetView.all, credentials: ::Monitors::TargetView.credentials }
+          end
+
+          def create
+            result = rules.create_target(body)
+            return refuse(result.refusals) unless result.ok?
+
+            render json: { target: ::Monitors::TargetView.call(result.value) }, status: :created
+          end
+
+          def update
+            result = rules.update_target(target, body)
+            return refuse(result.refusals) unless result.ok?
+
+            render json: { target: ::Monitors::TargetView.call(result.value) }
+          end
+
+          private
+
+          def target = @target ||= ::Monitors::Target.find(params[:id])
+        end
+      end
+    end
+  end
+end

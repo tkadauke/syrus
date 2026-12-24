@@ -4,6 +4,7 @@ en:
       definition_not_object: "The definition must be an object."
       definition_key_unknown: "%{path}: \"%{key}\" is not a definition key."
       definition_required: "The monitor has no definition to change."
+      target_unknown: "The target %{id} does not exist."
       steps_not_list: "%{path} must be a list of steps."
       steps_empty: "%{path} must contain at least one step."
       teardown_not_list: "%{path} must be a list of steps."
@@ -128,6 +129,7 @@ en:
       decision_not_allowed: "can only be decided once, from pending"
       too_long_bytes: "is too large"
     api:
+      not_found: "The record does not exist."
       plugin_disabled: "The Monitors plugin is not enabled."
       artifact_not_found: "The artifact does not exist."
       monitor_not_found: "The monitor does not exist."

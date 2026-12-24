@@ -111,7 +111,7 @@ describe("MonitorDetailPage", () => {
     renderAt("/admin/monitors/1")
 
     expect(await screen.findByRole("list", { name: "Versions" })).toBeInTheDocument()
-    expect(await screen.findByRole("region", { name: "Changes from version 2 to version 3" })).toBeInTheDocument()
+    expect(await within(await screen.findByRole("group", { name: "Compare versions" })).findByRole("region", { name: "Changes from version 2 to version 3" })).toBeInTheDocument()
   })
 
   it("reports a monitor that cannot be loaded", async () => {
