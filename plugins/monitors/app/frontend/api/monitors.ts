@@ -1,4 +1,4 @@
-import { getJson, postJson } from "@app/api/client"
+import { ApiError, getJson, patchJson, postJson } from "@app/api/client"
 import type { FilterSchemaField } from "@app/components/FilterBar"
 
 export type MonitorState = "passing" | "failing" | "flaky" | "disabled" | "unknown"
@@ -258,4 +258,150 @@ export function monitorArtifactPath(runId: number | string, artifactId: number |
 
 export function isInFlight(state: RunState) {
   return !TERMINAL_RUN_STATES.includes(state)
+}
+
+// --- editing -----------------------------------------------------------
+
+export type MonitorDefinition = {
+  steps: Array<Record<string, unknown>>
+  teardown: Array<Record<string, unknown>>
+  modules?: Array<Record<string, unknown>>
+  variables?: Record<string, unknown>
+}
+
+export type MonitorEditSettings = {
+  interval_minutes: number
+  after_deploy: boolean
+  alert_policy: string
+  notification_channels: string[]
+  product_regression_handling: string
+}
+
+export type EditorState = {
+  monitor: MonitorEditSettings & { id: number; name: string; target_id: number }
+  definition: MonitorDefinition | null
+  version_number: number | null
+  pending_version_number: number | null
+}
+
+export type TargetRecord = {
+  id: number
+  name: string
+  base_url: string
+  allowed_hosts: string[]
+  credential_refs: Array<{ name: string; credential: string }>
+  revision_source: { method?: string; path?: string; json_path?: string; credential?: string } | null
+  monitors_count: number
+}
+
+export type CredentialOption = { name: string; credential_type: string }
+
+export type EditorOptions = {
+  step_types: string[]
+  assertion_types: string[]
+  alert_policies: string[]
+  product_regression_handling: string[]
+  interval_range: { min: number; max: number }
+  targets: TargetRecord[]
+  modules: Array<{ name: string; version_number: number | null }>
+}
+
+export type ModuleRecord = {
+  id: number
+  name: string
+  description: string | null
+  version_number: number | null
+  source: string | null
+  updated_at: string | null
+}
+
+export type SavedVersion = { number: number; approval_state: VersionEntry["approval_state"]; pending: boolean; loosening: boolean; current: boolean }
+
+export type SaveOutcome = { monitor_id: number; version: SavedVersion | null; held_for_approval: boolean; changes: DefinitionChange[] }
+
+// A typed reason the server refused a change: the code and its fields are the
+// contract, the message is only its translation.
+export type Refusal = { code: string; path: string[]; fields: Record<string, unknown>; message: string }
+
+// The refusals an error carries; none for an error that is not a refusal.
+export function refusalsOf(error: unknown): Refusal[] {
+  if (!(error instanceof ApiError) || !Array.isArray(error.issues)) return []
+  return error.issues as Refusal[]
+}
+
+export function fetchEditorState(monitorId: number | string) {
+  return getJson<EditorState>(`${BASE}/${monitorId}/definition`)
+}
+
+export function fetchEditorOptions() {
+  return getJson<EditorOptions>(`${BASE}/options`)
+}
+
+export function createMonitor(body: { name: string; target_id: number; definition: MonitorDefinition; settings: MonitorEditSettings }) {
+  return postJson<SaveOutcome>(BASE, body)
+}
+
+export function updateMonitor(monitorId: number | string, body: { definition?: MonitorDefinition; settings?: Partial<MonitorEditSettings> }) {
+  return patchJson<SaveOutcome>(`${BASE}/${monitorId}`, body)
+}
+
+export function startDryRun(body: { target_id: number; definition: MonitorDefinition }) {
+  return postJson<{ run: RunSummary }>(`${BASE}/dry_run`, body)
+}
+
+export function runMonitorNow(monitorId: number | string) {
+  return postJson<{ run: RunSummary }>(`${BASE}/${monitorId}/run_now`)
+}
+
+export type DisableBody = { reason: string; until?: string }
+
+export function disableMonitor(monitorId: number | string, body: DisableBody) {
+  return postJson<{ monitor: { id: number; enabled: boolean } }>(`${BASE}/${monitorId}/disable`, body)
+}
+
+export function enableMonitor(monitorId: number | string) {
+  return postJson<{ monitor: { id: number; enabled: boolean } }>(`${BASE}/${monitorId}/enable`)
+}
+
+export function disableStep(monitorId: number | string, stepId: string, body: DisableBody) {
+  return postJson<SaveOutcome>(`${BASE}/${monitorId}/steps/${stepId}/disable`, body)
+}
+
+export function enableStep(monitorId: number | string, stepId: string) {
+  return postJson<SaveOutcome>(`${BASE}/${monitorId}/steps/${stepId}/enable`)
+}
+
+export function approveVersion(monitorId: number | string, number: number) {
+  return postJson<{ monitor_id: number; version: SavedVersion }>(`${BASE}/${monitorId}/versions/${number}/approve`)
+}
+
+export function rejectVersion(monitorId: number | string, number: number, reason: string) {
+  return postJson<{ monitor_id: number; version: SavedVersion }>(`${BASE}/${monitorId}/versions/${number}/reject`, { reason })
+}
+
+export type TargetsPayload = { targets: TargetRecord[]; credentials: CredentialOption[] }
+export type TargetInput = Pick<TargetRecord, "name" | "base_url" | "allowed_hosts" | "credential_refs" | "revision_source">
+
+export function fetchTargets() {
+  return getJson<TargetsPayload>(`${BASE}/targets`)
+}
+
+export function createTarget(body: TargetInput) {
+  return postJson<{ target: TargetRecord }>(`${BASE}/targets`, body)
+}
+
+export function updateTarget(targetId: number, body: TargetInput) {
+  return patchJson<{ target: TargetRecord }>(`${BASE}/targets/${targetId}`, body)
+}
+
+export function fetchModules() {
+  return getJson<{ modules: ModuleRecord[] }>(`${BASE}/modules`)
+}
+
+export function createModule(body: { name: string; description: string; source: string }) {
+  return postJson<{ module: ModuleRecord }>(`${BASE}/modules`, body)
+}
+
+export function updateModule(moduleId: number, body: { source: string }) {
+  return patchJson<{ module: ModuleRecord }>(`${BASE}/modules/${moduleId}`, body)
 }

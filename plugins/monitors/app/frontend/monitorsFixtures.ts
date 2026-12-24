@@ -1,5 +1,8 @@
 import type {
   DefinitionChange,
+  EditorOptions,
+  EditorState,
+  TargetRecord,
   HistoryRun,
   InFlightPayload,
   MonitorDetail,
@@ -308,6 +311,67 @@ export function diffPayload(overrides: Partial<VersionDiff> = {}): VersionDiff {
         after: { id: "has_body", type: "body_contains", value: "ok" }
       })
     ],
+    ...overrides
+  }
+}
+
+export function targetRecord(overrides: Partial<TargetRecord> = {}): TargetRecord {
+  return {
+    id: 1,
+    name: "staging",
+    base_url: "https://staging.example.com",
+    allowed_hosts: ["staging.example.com", "api.example.com"],
+    credential_refs: [{ name: "api", credential: "staging-api-token" }],
+    revision_source: null,
+    monitors_count: 2,
+    ...overrides
+  }
+}
+
+export function editorOptions(overrides: Partial<EditorOptions> = {}): EditorOptions {
+  return {
+    step_types: ["http", "script", "wait"],
+    assertion_types: ["status", "latency", "json"],
+    alert_policies: ["investigate", "alert_only"],
+    product_regression_handling: ["offer_fix", "file_automatically"],
+    interval_range: { min: 1, max: 60 },
+    targets: [targetRecord()],
+    modules: [{ name: "helpers", version_number: 2 }],
+    ...overrides
+  }
+}
+
+export function editorState(overrides: Partial<EditorState> = {}): EditorState {
+  return {
+    monitor: {
+      id: 1,
+      name: "checkout",
+      target_id: 1,
+      interval_minutes: 5,
+      after_deploy: true,
+      alert_policy: "investigate",
+      notification_channels: ["ops"],
+      product_regression_handling: "offer_fix"
+    },
+    definition: {
+      steps: [
+        {
+          id: "health",
+          type: "http",
+          config: { method: "GET", path: "/health", timeout_ms: 5000 },
+          assertions: [
+            { id: "status_ok", type: "status", op: "equals", value: 200 },
+            { id: "fast", type: "latency", max_ms: 800 }
+          ],
+          extracts: []
+        }
+      ],
+      teardown: [],
+      modules: [],
+      variables: {}
+    },
+    version_number: 3,
+    pending_version_number: null,
     ...overrides
   }
 }

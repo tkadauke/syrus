@@ -31,14 +31,31 @@ module Monitors
 
     route :get, "/api/v1/app/monitors", to: "api/v1/app/monitors#index"
     route :get, "/api/v1/app/monitors/in_flight", to: "api/v1/app/monitors#in_flight"
+    route :get, "/api/v1/app/monitors/options", to: "api/v1/app/monitor_edits#options"
+    route :post, "/api/v1/app/monitors/dry_run", to: "api/v1/app/monitor_edits#dry_run"
+    route :get, "/api/v1/app/monitors/targets", to: "api/v1/app/monitor_targets#index"
+    route :post, "/api/v1/app/monitors/targets", to: "api/v1/app/monitor_targets#create"
+    route :patch, "/api/v1/app/monitors/targets/:id", to: "api/v1/app/monitor_targets#update"
+    route :get, "/api/v1/app/monitors/modules", to: "api/v1/app/monitor_modules#index"
+    route :post, "/api/v1/app/monitors/modules", to: "api/v1/app/monitor_modules#create"
+    route :patch, "/api/v1/app/monitors/modules/:id", to: "api/v1/app/monitor_modules#update"
     route :get, "/api/v1/app/monitors/:id", to: "api/v1/app/monitors#show"
     route :get, "/api/v1/app/monitors/:id/history", to: "api/v1/app/monitors#history"
     route :get, "/api/v1/app/monitors/:id/versions", to: "api/v1/app/monitors#versions"
     route :get, "/api/v1/app/monitors/:id/diff", to: "api/v1/app/monitors#diff"
+    route :post, "/api/v1/app/monitors", to: "api/v1/app/monitor_edits#create"
+    route :get, "/api/v1/app/monitors/:id/definition", to: "api/v1/app/monitor_edits#show"
+    route :patch, "/api/v1/app/monitors/:id", to: "api/v1/app/monitor_edits#update"
+    route :post, "/api/v1/app/monitors/:id/run_now", to: "api/v1/app/monitor_edits#run_now"
+    route :post, "/api/v1/app/monitors/:id/disable", to: "api/v1/app/monitor_edits#disable"
+    route :post, "/api/v1/app/monitors/:id/enable", to: "api/v1/app/monitor_edits#enable"
+    route :post, "/api/v1/app/monitors/:id/steps/:step_id/disable", to: "api/v1/app/monitor_edits#disable_step"
+    route :post, "/api/v1/app/monitors/:id/steps/:step_id/enable", to: "api/v1/app/monitor_edits#enable_step"
+    route :post, "/api/v1/app/monitors/:id/versions/:number/approve", to: "api/v1/app/monitor_versions#approve"
+    route :post, "/api/v1/app/monitors/:id/versions/:number/reject", to: "api/v1/app/monitor_versions#reject"
     route :get, "/api/v1/app/monitors/runs/:id", to: "api/v1/app/monitor_runs#show"
     route :post, "/api/v1/app/monitors/runs/:id/run_again", to: "api/v1/app/monitor_runs#run_again"
     route :get, "/api/v1/app/monitors/runs/:run_id/artifacts/:id", to: "api/v1/app/monitor_runs#artifact"
-
     frontend routes: { "monitors/MonitorsPage" => "app/frontend/routes/MonitorsPage.tsx" },
              i18n: [ "app/frontend/i18n/locales/*/monitors.json" ]
     config_schema [

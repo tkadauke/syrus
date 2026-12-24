@@ -38,7 +38,7 @@ describe("VersionsPanel", () => {
 
     render(wrap(<VersionsPanel monitorId={1} />))
 
-    expect(await screen.findByRole("region", { name: "Changes from version 2 to version 3" })).toBeInTheDocument()
+    expect(await within(await screen.findByRole("group", { name: "Compare versions" })).findByRole("region", { name: "Changes from version 2 to version 3" })).toBeInTheDocument()
     expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining("/monitors/1/diff?from=2&to=3"), expect.anything())
 
     fireEvent.change(screen.getByLabelText("From"), { target: { value: "1" } })
