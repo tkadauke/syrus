@@ -958,6 +958,62 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(workflow.reload.worker_hostname).to be_nil
   end
 
+  # Regression: a pod replacement stranded distributed graders on the old
+  # pod's worker queue. Rerouting them cleared the Workflow's workspace
+  # affinity and marked its (intact) storage lost, so the next workspace step
+  # ran inline wherever the last grader finished -- on a worker without the
+  # workspace -- and the fix commits on the real workspace were lost.
+  it "reroutes a stranded distributed grader without touching the Workflow's workspace affinity" do
+    allow(Feature).to receive(:distributed_workflow_dag_enabled?).and_return(true)
+    fanout = workflow.steps.create!(kind: "grader_fanout", position: 100, state: "succeeded")
+    grader = workflow.steps.create!(
+      kind: "grader", position: 101, state: "queued",
+      placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+      depends_on_ids: [ fanout.id ],
+      details: { "name" => "rspec", "command" => "bin/rspec", "required" => true }
+    )
+    grader_run = grader.runs.create!(job:, trigger_kind: workflow.trigger_kind, agent_provider: job.agent_provider,
+                                     state: "queued", created_at: 5.minutes.ago, updated_at: 5.minutes.ago)
+    workflow.update_columns(state: "running", started_at: 5.minutes.ago,
+      worker_hostname: "home-old", worker_storage_key: "storage-home")
+    stranded = solid_queue_run_job(grader_run, ready: true, queue_name: "worker-home-old", created_at: 5.minutes.ago)
+    live_worker_queue!("runs")
+    clear_enqueued_jobs
+
+    result = reconcile_and_execute(run_id: grader_run.id)
+
+    expect(result.repair_executions).to include(
+      have_attributes(action: "reenqueue_run", status: "applied", target_id: grader_run.id)
+    )
+    expect(SolidQueue::Job.where(id: stranded.id)).not_to exist
+    expect(workflow.reload).to have_attributes(worker_hostname: "home-old", worker_storage_key: "storage-home")
+    expect(workflow.workflow_workspace_events.where(event_type: "storage_lost")).not_to exist
+    expect(enqueued_jobs.count { |queued| queued[:job] == RunJob && queued[:args] == [ grader_run.id ] }).to eq(1)
+  end
+
+  # A replaced pod's own worker queue dies with it, but node-local storage
+  # outlives the pod: once the storage's resume queue is served again, the
+  # workspace is there and the Run belongs back on it.
+  it "routes a Run stranded on a replaced pod's queue back to its live workspace storage" do
+    run.update_columns(state: "queued", created_at: 5.minutes.ago, updated_at: 5.minutes.ago)
+    workflow.update_columns(state: "running", started_at: 5.minutes.ago,
+      worker_hostname: "home-old", worker_storage_key: "storage-home")
+    stranded = solid_queue_run_job(run, ready: true, queue_name: "worker-home-old", created_at: 5.minutes.ago)
+    live_worker_queue!("resume-storage-home", hostname: "home-new")
+    clear_enqueued_jobs
+
+    result = reconcile_and_execute(run_id: run.id)
+
+    expect(result.repair_executions).to include(
+      have_attributes(action: "reenqueue_run", status: "applied", message: include("keeping workspace affinity"))
+    )
+    expect(SolidQueue::Job.where(id: stranded.id)).not_to exist
+    expect(workflow.reload.worker_storage_key).to eq("storage-home")
+    expect(workflow.workflow_workspace_events.where(event_type: "storage_lost")).not_to exist
+    rerouted = enqueued_jobs.select { |queued| queued[:job] == RunJob && queued[:args] == [ run.id ] }
+    expect(rerouted.map { |queued| queued[:queue] }).to eq([ "resume-storage-home" ])
+  end
+
   it "skips a multi-queue dead-affinity repair while one planned job is still alive" do
     run.update_columns(state: "queued", created_at: 5.minutes.ago, updated_at: 5.minutes.ago)
     workflow.update_columns(state: "running", started_at: 5.minutes.ago, worker_hostname: "gone-a")
