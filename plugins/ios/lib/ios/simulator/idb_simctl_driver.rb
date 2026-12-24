@@ -126,6 +126,14 @@ module Ios
         true
       end
 
+      def press_key(udid, key_code)
+        code = Integer(key_code)
+        raise ArgumentError, "key code #{code} out of range" unless code.between?(0, 255)
+
+        idb(udid, "ui", "key", code.to_s)
+        true
+      end
+
       def video_stream(udid, codec: :mjpeg, fps: 15, &block)
         format = CODECS[codec.to_s.to_sym] or raise ArgumentError, "unsupported codec #{codec.inspect}; expected #{CODECS.keys.join(', ')}"
         return enum_for(:video_stream, udid, codec: codec, fps: fps) unless block

@@ -53,6 +53,23 @@ module Ios
       CODE = "device_not_found".freeze
     end
 
+    # The agent's input event is malformed (bad coordinates, missing text, ...).
+    class InvalidInputEvent < Error
+      CODE = "invalid_input_event".freeze
+    end
+
+    # A well-formed event the simulator cannot perform (unknown type, volume
+    # buttons that idb does not expose).
+    class UnsupportedInputEvent < Error
+      CODE = "unsupported_input_event".freeze
+    end
+
+    # A ref from an earlier snapshot that is no longer valid: the screen
+    # changed, input was delivered, or a newer snapshot replaced it.
+    class StaleRef < Error
+      CODE = "stale_ref".freeze
+    end
+
     class BuildFailed < Error
       CODE = "build_failed".freeze
     end
