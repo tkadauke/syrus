@@ -195,7 +195,7 @@ What each tool does:
 - `runtime_stop`: releases the companion and shuts the device down only if this
   session booted it.
 - `runtime_inspect`: returns the accessibility tree (from idb `describe-all`)
-  as nested elements, each with a `ref` (`e1`, `e2`, ...), `type`, `role`,
+  as nested elements, each with a `ref` (`s1e1`, `s1e2`, ... — the snapshot revision is part of the ref), `type`, `role`,
   `label`, `value`, `identifier`, `frame` (points), `enabled` and `visible`,
   plus a `snapshot_token`, a `generation` counter and the `screen`: size in
   points, `scale`, pixel size and `orientation`. Refs are valid until the next
@@ -206,12 +206,12 @@ What each tool does:
   (a structurally changed screen) and `quiet_ms` (no structural change for that
   long), bounded by `timeout_ms`; the result carries `wait.satisfied`.
 - `runtime_input` (needs an active input lease, like every provider): events
-  - `{"type":"tap","ref":"e7"}`, `{"type":"tap","x":120,"y":340}` (points),
+  - `{"type":"tap","ref":"s1e7"}`, `{"type":"tap","x":120,"y":340}` (points),
     `{"type":"tap","x":240,"y":680,"space":"pixels"}` or
     `{"type":"tap","normalized_x":0.5,"normalized_y":0.9}`; `click` and `touch`
     are aliases. Coordinates outside the screen are clamped (`clamped: true`);
     non-numeric ones are rejected with `invalid_input_event`.
-  - `{"type":"long_press","ref":"e7","duration":1.5}` (a held zero-length swipe).
+  - `{"type":"long_press","ref":"s1e7","duration":1.5}` (a held zero-length swipe).
   - `{"type":"swipe","from":{"x":200,"y":700},"to":{"x":200,"y":200}}` or
     `{"type":"swipe","direction":"up","distance":300}` (finger direction;
     starts at the screen center unless `start`/`ref`/`x`,`y` is given).
@@ -220,9 +220,9 @@ What each tool does:
   - `{"type":"button","button":"home"}` (`home`, `lock`, `side_button`, `siri`,
     `apple_pay`), `{"type":"key","key":"return"}` (hardware keyboard: `return`,
     `escape`, `backspace`, `tab`, `space`, arrows) and `{"type":"button","button":"back"}`
-    (the left-edge swipe; iOS has no back button). Volume buttons are not
-    exposed by idb and fail with `unsupported_input_event`; unknown events fail
-    the same way.
+    (the left-edge swipe; iOS has no back button). Volume keys work via
+    `{"type":"button","button":"volume_up"}`, `volume_down` and `volume_mute`
+    (`mute`); unknown events fail with `unsupported_input_event`.
   Operator-owned input (`_runtime_control_owner: "user"`) takes the same path
   under the operator's input lease.
 The idle simulator reaper never shuts down a simulator owned by an active
