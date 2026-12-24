@@ -15,7 +15,7 @@ module Monitors
           label: "Monitors",
           label_key: "monitors:nav_monitors",
           path: "/monitors",
-          paths: [ "/monitors", "/monitors/runs/:id" ],
+          paths: [ "/monitors", "/monitors/runs/:id", "/monitors/:id" ],
           component: COMPONENT,
           icon: "activity",
           order: 36
