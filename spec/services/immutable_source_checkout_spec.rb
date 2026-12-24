@@ -1386,7 +1386,10 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
         prepare:
           - mkdir -p "$BUNDLE_PATH" && printf 'ready\\n' > "$BUNDLE_PATH/prepared.txt"
       YAML
-      sh("git -C #{seed} add README.md CLAUDE.md AGENTS.md .syrus.yml")
+      # A lockfile names the prepare inputs, which is what lets one prepared
+      # layer serve several revisions (PreparedWorkspaceArchive.prepare_fingerprint_for).
+      File.write(File.join(seed, "Gemfile.lock"), "GEM\n  specs:\n")
+      sh("git -C #{seed} add README.md CLAUDE.md AGENTS.md .syrus.yml Gemfile.lock")
       sh("git -C #{seed} commit -q -m 'initial' --author='Seed <s@e>'")
       sh("git -C #{seed} checkout -q -b feature")
       File.write(File.join(seed, "feature.txt"), "feature\n")
