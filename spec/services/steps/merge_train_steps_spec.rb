@@ -406,7 +406,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
 
       expect { handler.call }.to raise_error(Steps::Base::StepFailed, /rebuild required/) { |error|
         expect(error.problem.code).to eq("merge_train_rebuild_required")
-        expect(error.problem.evidence).to include(rebuild_reason: "integration_head_foreign", relation: :diverged)
+        expect(error.problem.evidence).to include(rebuild_reason: "integration_head_foreign", relation: "diverged")
       }
       expect(git).not_to have_received(:run).with("push", any_args)
     end
