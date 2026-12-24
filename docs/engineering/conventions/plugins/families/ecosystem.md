@@ -106,6 +106,15 @@ Use `it_behaves_like "a valid ecosystem provider"` from `syrus/plugin/test_kit`,
 - Context: `Syrus::Plugin::Context::GraderContext`
 - Return shape: `Array`
 
+### `list_credentials`
+
+- Composition: `collect`
+- Absent result: `[]`
+- Provider decline: `nil`
+- Tier: `provisional`
+- Context: `Syrus::Plugin::Context::CredentialListContext`
+- Return shape: `Array or NilClass`
+
 ### `parse_ci_log`
 
 - Composition: `first_claim`

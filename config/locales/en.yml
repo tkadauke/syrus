@@ -1203,6 +1203,7 @@ en:
       disabled: "The %{plugin} plugin is disabled."
       route_not_found: "Plugin route not found."
       quarantine_not_locally_clearable: "This quarantine must be cleared at its source."
+      config_invalid: "Plugin settings were not saved. Fix the highlighted fields."
       route_failed: "The %{plugin} plugin could not complete this request."
       host_surface:
         scan_failed: "Host API scan failed: %{error}"
