@@ -1,16 +1,26 @@
 import { useEffect, useState } from "react"
+<<<<<<< HEAD
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@app/components/Button"
 import { Input } from "@app/components/Input"
+=======
+import { useQuery } from "@tanstack/react-query"
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
 import { Select } from "@app/components/Select"
 import { Notice } from "@app/components/ui"
 import { TonePill } from "@app/components/StatusPill"
 import { useT } from "@app/hooks/useT"
+<<<<<<< HEAD
 import { approveVersion, fetchMonitorDiff, fetchMonitorVersions, rejectVersion, type DefinitionChange, type VersionEntry } from "../api/monitors"
 import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
 import { formatValue } from "./format"
 import { RefusalList } from "./RefusalList"
+=======
+import { fetchMonitorDiff, fetchMonitorVersions, type DefinitionChange, type VersionEntry } from "../api/monitors"
+import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
+import { formatValue } from "./format"
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 
 const APPROVAL_TONES = { not_required: "gray", pending: "amber", approved: "green", rejected: "red" } as const
 
@@ -41,11 +51,15 @@ function ChangeEntry({ change }: { change: DefinitionChange }) {
   const target = [change.section, change.step_id, change.assertion_id].filter(Boolean).join(" / ")
 
   return (
+<<<<<<< HEAD
     <li
       className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-surface px-3 py-2"
       data-change-kind={change.kind}
       data-loosening={change.loosening}
     >
+=======
+    <li className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-surface px-3 py-2" data-change-kind={change.kind} data-loosening={change.loosening}>
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium text-text-primary">{t(`change_${change.kind}`, { defaultValue: change.kind })}</span>
         {target ? <span className="font-mono text-xs text-text-muted">{target}</span> : null}
@@ -59,6 +73,7 @@ function ChangeEntry({ change }: { change: DefinitionChange }) {
   )
 }
 
+<<<<<<< HEAD
 // The changes of a diff, each marked when it loosens a check.
 export function VersionDiffList({ changes }: { changes: DefinitionChange[] }) {
   const { t } = useT("monitors")
@@ -73,15 +88,21 @@ export function VersionDiffList({ changes }: { changes: DefinitionChange[] }) {
   )
 }
 
+=======
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 // The structured diff between two versions: one entry per change, each saying
 // what happened to which step or assertion and whether it loosens a check.
 export function VersionDiff({ monitorId, from, to }: { monitorId: number; from: number; to: number }) {
   const { t } = useT("monitors")
+<<<<<<< HEAD
   const query = useQuery({
     queryKey: [...MONITORS_QUERY_KEY, "diff", monitorId, from, to],
     queryFn: () => fetchMonitorDiff(monitorId, from, to),
     staleTime: 60_000
   })
+=======
+  const query = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "diff", monitorId, from, to], queryFn: () => fetchMonitorDiff(monitorId, from, to), staleTime: 60_000 })
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 
   if (query.isPending) return <Notice>{t("loading")}</Notice>
   if (query.isError) return <Notice tone="danger">{t("diff_error_loading")}</Notice>
@@ -93,7 +114,19 @@ export function VersionDiff({ monitorId, from, to }: { monitorId: number; from: 
         <h4 className="font-medium text-text-primary">{t("diff_heading", { from, to })}</h4>
         {loosening ? <TonePill tone="amber">{t("diff_loosening")}</TonePill> : null}
       </div>
+<<<<<<< HEAD
       <VersionDiffList changes={changes} />
+=======
+      {changes.length === 0 ? (
+        <p className="text-sm text-text-muted">{t("diff_no_changes")}</p>
+      ) : (
+        <ul className="space-y-2">
+          {changes.map((change, index) => (
+            <ChangeEntry change={change} key={`${change.kind}-${change.step_id}-${change.assertion_id}-${index}`} />
+          ))}
+        </ul>
+      )}
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
     </section>
   )
 }
@@ -115,6 +148,7 @@ export function VersionsPanel({ monitorId }: { monitorId: number }) {
   if (query.isPending) return <Notice>{t("loading")}</Notice>
   if (query.isError || !versions) return <Notice tone="danger">{t("versions_error_loading")}</Notice>
 
+<<<<<<< HEAD
   const pending = versions.filter((version) => version.pending)
 
   return (
@@ -127,6 +161,10 @@ export function VersionsPanel({ monitorId }: { monitorId: number }) {
           ))}
         </section>
       ) : null}
+=======
+  return (
+    <div className="space-y-4">
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
       <ul aria-label={t("versions_aria")} className="divide-y divide-border rounded-[var(--radius-panel)] border border-border bg-surface">
         {versions.map((version) => (
           <li className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm" data-version={version.number} key={version.number}>
@@ -147,7 +185,11 @@ export function VersionsPanel({ monitorId }: { monitorId: number }) {
       {versions.length < 2 ? (
         <p className="text-sm text-text-muted">{t("versions_nothing_to_compare")}</p>
       ) : (
+<<<<<<< HEAD
         <div aria-label={t("compare_aria")} className="space-y-3" role="group">
+=======
+        <div className="space-y-3">
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <VersionSelect label={t("diff_from")} value={from} versions={versions} onChange={setFrom} />
             <VersionSelect label={t("diff_to")} value={to} versions={versions} onChange={setTo} />
@@ -159,6 +201,7 @@ export function VersionsPanel({ monitorId }: { monitorId: number }) {
   )
 }
 
+<<<<<<< HEAD
 function VersionSelect({
   label,
   value,
@@ -170,11 +213,22 @@ function VersionSelect({
   versions: VersionEntry[]
   onChange: (number: number) => void
 }) {
+=======
+function VersionSelect({ label, value, versions, onChange }: { label: string; value: number | null; versions: VersionEntry[]; onChange: (number: number) => void }) {
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
   const { t } = useT("monitors")
   return (
     <label className="flex items-center gap-2">
       <span className="text-text-muted">{label}</span>
+<<<<<<< HEAD
       <Select fullWidth={false} onChange={(event) => onChange(Number(event.target.value))} value={value ?? ""}>
+=======
+      <Select
+        fullWidth={false}
+        onChange={(event) => onChange(Number(event.target.value))}
+        value={value ?? ""}
+      >
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
         {versions.map((version) => (
           <option key={version.number} value={version.number}>
             {t("version_label", { number: version.number })}
@@ -185,6 +239,7 @@ function VersionSelect({
     </label>
   )
 }
+<<<<<<< HEAD
 
 // A version that loosens a check waits here. Until an operator approves it the
 // monitor keeps running its previous version; a rejection discards it.
@@ -225,3 +280,5 @@ function PendingApproval({ monitorId, version }: { monitorId: number; version: V
     </div>
   )
 }
+=======
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
