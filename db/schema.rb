@@ -401,6 +401,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.string "retry_workflow_uniqueness_key"
     t.string "skipped_reason_code"
     t.string "skip_disposition", limit: 16
+    t.string "probe_wait", limit: 40
+    t.datetime "probe_wait_started_at"
     t.index ["failed_worker_hostname", "failed_worker_retry_deferred_until"], name: "idx_auto_retry_attempts_failed_worker_retry"
     t.index ["job_id", "agent_provider", "failure_classification", "skipped_reason"], name: "idx_auto_retry_attempts_budget_skipped"
     t.index ["job_id", "agent_provider", "failure_classification"], name: "index_auto_retry_attempts_on_budget"
@@ -4454,6 +4456,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.index ["upstream_repository_id"], name: "index_repositories_on_upstream_repository_id"
     t.index ["user_id"], name: "index_repositories_on_user_id"
     t.index ["vcs", "archived_at", "id"], name: "idx_repositories_vcs_active_scan"
+  end
+
+  create_table "repository_config_issues", force: :cascade do |t|
+    t.integer "repository_id", null: false
+    t.string "kind", limit: 40, null: false
+    t.string "state", limit: 16, default: "open", null: false
+    t.json "evidence"
+    t.datetime "detected_at"
+    t.datetime "last_probed_at"
+    t.datetime "cleared_at"
+    t.string "last_probe_code", limit: 60
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["repository_id", "kind"], name: "idx_repository_config_issues_kind", unique: true
   end
 
   create_table "repository_execution_probes", force: :cascade do |t|
