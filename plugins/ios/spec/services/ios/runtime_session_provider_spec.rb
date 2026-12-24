@@ -11,7 +11,12 @@ RSpec.describe Ios::RuntimeSessionProvider do
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository, mode: "coding") }
-  let(:workspace) { Dir.mktmpdir("ios-provider-ws") }
+  # The web host's checkout (a git repo: the source is shipped to the worker).
+  let(:workspace) { Dir.mktmpdir("ios-provider-ws").tap { |dir| system("git", "init", "-q", dir, exception: true) } }
+  # The Mac worker's own filesystem, where delivered source lands.
+  let(:worker_root) { Dir.mktmpdir("ios-provider-worker") }
+  let(:source_handler) { RuntimeRelay::SourceHandler.new(store: RuntimeRelay::SourceStore.new(root: worker_root)) }
+  let(:worker_tree) { File.join(worker_root, runtime_session.id.to_s, "tree") }
   let(:udid) { "AAAA-1111" }
   let(:driver) do
     IosSimulatorFakes::FakeDriver.new(devices: [ IosSimulatorFakes.device(udid, name: "iPhone 16", runtime: "iOS 18.2") ])
@@ -24,7 +29,7 @@ RSpec.describe Ios::RuntimeSessionProvider do
       video_thread_factory: ->(&block) { video_threads << block && IosSimulatorFakes::InlineThread.new(false) }
     )
   end
-  let(:relay) { IosSimulatorFakes::FakeRelay.new(handler) }
+  let(:relay) { IosSimulatorFakes::FakeRelay.new(handler, source_handler: source_handler) }
   let(:runtime_session) do
     RuntimeSession.create!(
       repository: repository, chat_session: chat_session, workspace_ref: workspace, provider_key: "ios_simulator",
@@ -35,7 +40,7 @@ RSpec.describe Ios::RuntimeSessionProvider do
   let(:provider) { described_class.new }
 
   before { allow(Syrus::Host::RuntimeRelay).to receive(:for_worker).with("mac-1").and_return(relay) }
-  after { FileUtils.rm_rf(workspace) }
+  after { FileUtils.rm_rf([ workspace, worker_root ]) }
 
   def start!
     provider.start_session(workspace, relay_worker_key: "mac-1", runtime_session: runtime_session, device_name: "iPhone 16")
@@ -91,8 +96,10 @@ RSpec.describe Ios::RuntimeSessionProvider do
     it "boots the device through the relay and records the simulator on the session" do
       result = start!
 
-      expect(relay.calls.first).to include(handler: "ios_simulator", method: "start_session", session: runtime_session.id)
-      expect(relay.calls.first[:params]).to include(device_name: "iPhone 16", workspace_path: workspace)
+      start_call = relay.calls.find { |call| call[:handler] == "ios_simulator" }
+      expect(start_call).to include(method: "start_session", session: runtime_session.id)
+      expect(start_call[:params]).to include(device_name: "iPhone 16", workspace_path: worker_tree)
+      expect(start_call[:params][:workspace_path]).not_to eq(workspace)
       expect(result).to include(simulator_udid: udid, relay_worker_key: "mac-1")
       expect(runtime_session.reload.metadata).to include(
         "relay_worker_key" => "mac-1", "simulator_udid" => udid, "booted_by_session" => true, "simulator_name" => "iPhone 16"
@@ -139,11 +146,12 @@ RSpec.describe Ios::RuntimeSessionProvider do
   end
 
   describe "#build_or_reload and #launch" do
-    let(:derived) { File.join(workspace, ".syrus/DerivedData/ios-runtime-#{runtime_session.id}") }
+    let(:derived) { File.join(worker_tree, ".syrus/DerivedData/ios-runtime-#{runtime_session.id}") }
 
     before do
       File.write(File.join(workspace, ".syrus.yml"), YAML.dump("grade" => [ { "type" => "xcodebuild", "project" => "App.xcodeproj", "scheme" => "App" } ]))
       FileUtils.mkdir_p(File.join(workspace, "App.xcodeproj"))
+      File.write(File.join(workspace, "App.xcodeproj", "project.pbxproj"), "// project")
       runner.on_stream("xcodebuild") do
         FileUtils.mkdir_p(File.join(derived, "Build/Products/Debug-iphonesimulator/App.app"))
         [ "BUILD SUCCEEDED\n" ]
@@ -160,12 +168,51 @@ RSpec.describe Ios::RuntimeSessionProvider do
       expect(relay.calls.last[:deadline]).to eq(described_class::BUILD_DEADLINE)
     end
 
-    it "roots the build at the session workspace so Swift packages are found" do
+    it "roots the build at the worker-local copy of the source so Swift packages are found" do
       provider.build_or_reload(runtime_session.id, {})
 
       argv, opts = runner.streams.find { |a, _| a.first == "xcodebuild" }
       expect(argv.first).to eq("xcodebuild")
-      expect(opts[:workdir]).to eq(workspace)
+      expect(opts[:workdir]).to eq(worker_tree)
+    end
+
+    it "ships uncommitted edits made after the session started before building" do
+      File.write(File.join(workspace, "Feature.swift"), "let a = 1")
+      provider.build_or_reload(runtime_session.id, {})
+      File.write(File.join(workspace, "Feature.swift"), "let a = 2")
+
+      result = provider.build_or_reload(runtime_session.id, {})
+
+      expect(File.read(File.join(worker_tree, "Feature.swift"))).to eq("let a = 2")
+      expect(result[:source]).to include(unchanged: false)
+      expect(runtime_session.reload.metadata).to include("worker_source_path" => worker_tree)
+      expect(relay.calls.select { |c| c[:method] == "build" }.map { |c| c[:params][:workspace_path] }.uniq).to eq([ worker_tree ])
+    end
+
+    it "keeps worker-local DerivedData across a source update" do
+      provider.build_or_reload(runtime_session.id, {})
+      File.write(File.join(workspace, "New.swift"), "let b = 1")
+
+      provider.build_or_reload(runtime_session.id, {})
+
+      expect(File).to exist(File.join(derived, "Build/Products/Debug-iphonesimulator/App.app"))
+    end
+
+    it "does not re-send an unchanged tree" do
+      provider.build_or_reload(runtime_session.id, {})
+      before = relay.calls.count { |c| c[:method] == "put_part" }
+
+      result = provider.build_or_reload(runtime_session.id, {})
+
+      expect(result[:source]).to include(unchanged: true, sent_bytes: 0)
+      expect(relay.calls.count { |c| c[:method] == "put_part" }).to eq(before)
+    end
+
+    it "returns an oversized tree as a structured, non-retryable error" do
+      stub_const("RuntimeRelay::SourceTree::MAX_FILE_BYTES", 4)
+      File.write(File.join(workspace, "Big.swift"), "0123456789")
+
+      expect(provider.build_or_reload(runtime_session.id, {})).to include(error: "source_too_large", retryable: false)
     end
 
     it "returns a build failure as a structured error" do
@@ -315,6 +362,15 @@ RSpec.describe Ios::RuntimeSessionProvider do
       expect(provider.stop_session(runtime_session.id)).to be true
       expect(driver.calls).to include([ :shutdown, udid ])
       expect(driver.companions.stopped).to include(udid)
+    end
+
+    it "removes the worker-local source and DerivedData with the session" do
+      start!
+      FileUtils.mkdir_p(File.join(worker_tree, ".syrus/DerivedData/x"))
+
+      provider.stop_session(runtime_session.id)
+
+      expect(File).not_to exist(File.join(worker_root, runtime_session.id.to_s))
     end
 
     it "leaves a pre-booted device running" do
