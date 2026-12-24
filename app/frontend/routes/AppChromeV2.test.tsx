@@ -2196,7 +2196,9 @@ describe("AppChromeV2 primary nav reordering", () => {
 
     it("hides an item optimistically, persists it, and restores it from the hidden list", async () => {
       const fetchSpy = mockNavPatch()
-      renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"], bootstrap: bootstrapPayload({ team_user_count: 2 }) })
+      const bootstrap = bootstrapPayload({ team_user_count: 2 })
+      bootstrap.current_user = { ...bootstrap.current_user!, sidebar_nav_order: ["repositories", "dashboard"] }
+      renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"], bootstrap })
 
       fireEvent.click(screen.getByRole("button", { name: "Customize sidebar" }))
       fireEvent.click(screen.getByRole("button", { name: "Hide Repositories" }))
@@ -2213,6 +2215,11 @@ describe("AppChromeV2 primary nav reordering", () => {
       fireEvent.click(screen.getByRole("button", { name: "Show Repositories" }))
       await waitFor(() => expect(within(primaryNav).getByRole("link", { name: "Repositories" })).toBeTruthy())
       expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/sidebar_nav_order", expect.objectContaining({ body: JSON.stringify({ hidden: [] }) }))
+      expect(
+        within(primaryNav)
+          .getAllByRole("link")
+          .map((link) => link.textContent)
+      ).toEqual(["Repositories", "Dashboard"])
     })
 
     it("keeps the edit control available after everything else is hidden", () => {

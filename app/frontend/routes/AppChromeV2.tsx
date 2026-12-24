@@ -440,10 +440,10 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
       })
       return { previous }
     },
-    onError: (_error, _update, context) => {
-      if (context?.previous) queryClient.setQueryData(["bootstrap"], context.previous)
-    },
-    onSuccess: (payload) => {
+    onError: (_error, update, context) => {
+      if (!context?.previous?.current_user) return
+
+      const failed = Array.isArray(update) ? { order: update } : update
       queryClient.setQueryData<BootstrapPayload>(["bootstrap"], (current) => {
         if (!current?.current_user) return current
 
@@ -451,8 +451,23 @@ export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNo
           ...current,
           current_user: {
             ...current.current_user,
-            sidebar_nav_order: payload.sidebar_nav_order,
-            sidebar_nav_hidden: payload.sidebar_nav_hidden ?? current.current_user.sidebar_nav_hidden
+            sidebar_nav_order: failed.order ? context.previous!.current_user!.sidebar_nav_order : current.current_user.sidebar_nav_order,
+            sidebar_nav_hidden: failed.hidden ? context.previous!.current_user!.sidebar_nav_hidden : current.current_user.sidebar_nav_hidden
+          }
+        }
+      })
+    },
+    onSuccess: (payload, update) => {
+      const saved = Array.isArray(update) ? { order: update } : update
+      queryClient.setQueryData<BootstrapPayload>(["bootstrap"], (current) => {
+        if (!current?.current_user) return current
+
+        return {
+          ...current,
+          current_user: {
+            ...current.current_user,
+            sidebar_nav_order: saved.order ? payload.sidebar_nav_order : current.current_user.sidebar_nav_order,
+            sidebar_nav_hidden: saved.hidden ? payload.sidebar_nav_hidden : current.current_user.sidebar_nav_hidden
           }
         }
       })
