@@ -2149,6 +2149,8 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
   it "rejects local mode when the local_mode feature flag is off" do
     sign_in_as(user)
+    Feature.find_or_initialize_by(slug: "local_mode")
+           .update!(category: "Labs", name: "Local Mode", enabled: false)
     chat = ChatSession.create!(user: user, repository: repository)
 
     patch "/api/v1/app/chats/#{chat.id}", params: { chat: { mode: "local" } }
@@ -2160,7 +2162,8 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
   it "accepts local mode when the local_mode feature flag is on" do
     sign_in_as(user)
-    Feature.create!(slug: "local_mode", category: "Labs", name: "Local Mode", enabled: true)
+    Feature.find_or_initialize_by(slug: "local_mode")
+           .update!(category: "Labs", name: "Local Mode", enabled: true)
     chat = ChatSession.create!(user: user, repository: repository)
 
     patch "/api/v1/app/chats/#{chat.id}", params: { chat: { mode: "local" } }
@@ -8614,6 +8617,8 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
 
     it "returns 403 when local mode is not enabled" do
       sign_in_as(user)
+      Feature.find_or_initialize_by(slug: "local_mode")
+             .update!(category: "Labs", name: "Local Mode", enabled: false)
 
       post "/api/v1/app/chats/#{chat.id}/daemon_connection", params: { state: "connected" }
 
