@@ -65,7 +65,8 @@ describe("MonitorsList", () => {
     expect(within(passing).getByText("Passing")).toBeInTheDocument()
     expect(within(passing).getByText("97.5%")).toHaveAttribute("title", "40 runs in 30 days")
     expect(within(passing).getByRole("img", { name: "Duration of the last 4 runs of checkout" })).toBeInTheDocument()
-    expect(within(passing).getByRole("link")).toHaveAttribute("href", "/admin/monitors/runs/11")
+    expect(within(passing).getByRole("link", { name: "checkout" })).toHaveAttribute("href", "/admin/monitors/1")
+    expect(within(passing).getAllByRole("link")[1]).toHaveAttribute("href", "/admin/monitors/runs/11")
 
     expect(within(failing).getByText("Failing")).toBeInTheDocument()
     expect(within(failing).getByText("50%")).toBeInTheDocument()

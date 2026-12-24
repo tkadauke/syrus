@@ -1,4 +1,4 @@
-import type { InFlightPayload, MonitorRow, MonitorsPayload, RunInspection, RunSummary, StepEntry } from "./api/monitors"
+import type { DefinitionChange, HistoryRun, InFlightPayload, MonitorDetail, MonitorHistory, MonitorRow, VersionDiff, VersionEntry, MonitorsPayload, RunInspection, RunSummary, StepEntry } from "./api/monitors"
 
 // Shared builders for the Monitors view specs.
 export function monitorRow(overrides: Partial<MonitorRow> = {}): MonitorRow {
@@ -141,6 +141,154 @@ export function runInspection(overrides: Partial<RunInspection> = {}): RunInspec
     ],
     teardown: [stepEntry({ id: "cleanup", phase: "teardown", position: 0 })],
     run_again: { available: true, reason: null, blocked_by_run_id: null },
+    ...overrides
+  }
+}
+
+export function monitorDetail(overrides: Partial<MonitorDetail> = {}): MonitorDetail {
+  return {
+    monitor: {
+      id: 1,
+      name: "checkout",
+      state: "passing",
+      enabled: true,
+      disabled_reason: null,
+      disabled_until: null,
+      target: { id: 1, name: "staging", base_url: "https://staging.example.com" },
+      interval_minutes: 5,
+      after_deploy: true,
+      alert_policy: "investigate",
+      notification_channels: ["ops"],
+      product_regression_handling: "offer_fix",
+      version_number: 3,
+      pass_rate: 0.975,
+      decided_runs: 40,
+      last_run: null
+    },
+    steps: [
+      {
+        id: "health",
+        type: "http",
+        position: 0,
+        enabled: true,
+        disabled_reason: null,
+        disabled_until: null,
+        config: { method: "GET", path: "/health", timeout_ms: 5000 },
+        assertions: [
+          { id: "status_ok", type: "status", op: "equals", value: 200 },
+          { id: "fast", type: "latency", max_ms: 800 }
+        ],
+        extracts: []
+      },
+      {
+        id: "login",
+        type: "http",
+        position: 1,
+        enabled: false,
+        disabled_reason: "upstream outage",
+        disabled_until: null,
+        config: { method: "POST", path: "/login" },
+        assertions: [],
+        extracts: []
+      }
+    ],
+    teardown: [],
+    pending_versions: 1,
+    incidents: { available: false, open: [], past: [] },
+    ...overrides
+  }
+}
+
+export function historyRun(overrides: Partial<HistoryRun> = {}): HistoryRun {
+  return {
+    id: 50,
+    kind: "passed",
+    state: "passed",
+    trigger: "schedule",
+    version_number: 3,
+    target_revision: null,
+    started_at: "2026-12-23T10:00:00Z",
+    finished_at: "2026-12-23T10:00:02Z",
+    duration_ms: 2000,
+    failed_step_id: null,
+    failed_outcome: null,
+    ...overrides
+  }
+}
+
+export function historyPayload(overrides: Partial<MonitorHistory> = {}): MonitorHistory {
+  return {
+    runs: [
+      historyRun({ id: 53, kind: "failed", state: "failed", failed_step_id: "health", failed_outcome: "timeout" }),
+      historyRun({ id: 52, kind: "flaked", state: "failed" }),
+      historyRun({ id: 51 }),
+      historyRun({ id: 50 })
+    ],
+    step_durations: [
+      {
+        step_id: "health",
+        points: [
+          { run_id: 50, at: "2026-12-23T10:00:00Z", duration_ms: 120, outcome: "passed" },
+          { run_id: 51, at: "2026-12-23T10:05:00Z", duration_ms: 140, outcome: "passed" },
+          { run_id: 53, at: "2026-12-23T10:15:00Z", duration_ms: 5000, outcome: "timeout" }
+        ]
+      }
+    ],
+    next_before_id: null,
+    limit: 50,
+    ...overrides
+  }
+}
+
+export function versionEntry(overrides: Partial<VersionEntry> = {}): VersionEntry {
+  return {
+    number: 1,
+    base_number: null,
+    approval_state: "not_required",
+    pending: false,
+    loosening: false,
+    current: false,
+    changes_count: 0,
+    loosening_changes_count: 0,
+    decision_reason: null,
+    decided_at: null,
+    created_at: "2026-12-20T10:00:00Z",
+    ...overrides
+  }
+}
+
+export function versionsPayload() {
+  return {
+    versions: [
+      versionEntry({ number: 3, base_number: 2, approval_state: "pending", pending: true, loosening: true, changes_count: 2, loosening_changes_count: 1 }),
+      versionEntry({ number: 2, base_number: 1, current: true, changes_count: 1 }),
+      versionEntry({ number: 1 })
+    ]
+  }
+}
+
+export function diffChange(overrides: Partial<DefinitionChange> = {}): DefinitionChange {
+  return {
+    kind: "assertion_removed",
+    section: "steps",
+    step_id: "health",
+    assertion_id: "fast",
+    loosening: true,
+    before: { id: "fast", type: "latency", max_ms: 800 },
+    after: null,
+    ...overrides
+  }
+}
+
+export function diffPayload(overrides: Partial<VersionDiff> = {}): VersionDiff {
+  return {
+    from: versionEntry({ number: 2, current: true }),
+    to: versionEntry({ number: 3, pending: true, approval_state: "pending", loosening: true }),
+    loosening: true,
+    changes: [
+      diffChange(),
+      diffChange({ kind: "assertion_added", assertion_id: "has_body", loosening: false, before: null, after: { id: "has_body", type: "body_contains", value: "ok" } })
+    ],
     ...overrides
   }
 }
