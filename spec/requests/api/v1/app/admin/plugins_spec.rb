@@ -862,6 +862,14 @@ RSpec.describe "API: /api/v1/app/admin/plugins", type: :request do
         .to eq("hostname" => "box", "workers" => 4, "exit_node" => true, "token_credential" => "zealot-token")
     end
 
+    it "rejects a partial update that leaves a required field unset" do
+      patch_config(workers: 4)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(parse_body.dig("error", "issues")).to eq("hostname" => "is required")
+      expect(PluginConfigAuditEvent.count).to eq(0)
+    end
+
     it "accepts a credential by id" do
       patch_config(hostname: "box", token_credential: "7")
 
