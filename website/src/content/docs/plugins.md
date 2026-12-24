@@ -971,6 +971,11 @@ Each execution of a monitor is a **run**: `queued`, then `running`, then
 exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
 counts as a failure; a run interrupted by a lost worker or runner never does.
 
+ A failed run is repeated before it counts. A repeat that passes records a
+ **flake**; repeats that fail confirm the failure and open or update an incident
+ for the failing step and outcome. Incidents close after consecutive passing
+ runs and can be acknowledged with a reason.
+
 Signed-in operators open **Monitors** from the main navigation. The
 **Monitors** tab lists each monitor's state (passing, failing, flaky or
 disabled), its last run, its 30-day pass rate and a sparkline of recent

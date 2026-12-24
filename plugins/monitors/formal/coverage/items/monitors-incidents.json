@@ -1,0 +1,17 @@
+{
+  "id": "monitors-incidents",
+  "area": "monitors",
+  "title": "An incident is opened only by a confirmed failure, a fingerprint has at most one open incident, and an incident closes only after two passing runs in a row",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "Incidents",
+  "notes": "no_incident_without_confirmed, none_without_confirmed and failures_positive: only a confirmed failure adds an incident, so a monitor without one has none and every incident has a failure behind it. at_most_one_open_per_fingerprint, run_at_most_one_open and confirmed_extends_open: whatever the events, a fingerprint has at most one open incident, and a confirmed failure with an open fingerprint extends that incident. one_pass_keeps_open, failure_resets_streak, close_needs_prior_pass and closed_needs_two_passes: a single pass never closes an incident, a failed run breaks the streak, and an incident that closes had two passing runs. flake_changes_nothing and ignored_changes_nothing: a flake and an interrupted, cancelled or dry run change no incident. The fixture covers every sequence of up to three events and seven longer ones through the real run events and Confirmation."
+}

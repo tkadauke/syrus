@@ -12,9 +12,12 @@ module Monitors
     # The newest finished runs the sparkline plots.
     SPARKLINE_RUNS = 30
     PASS_RATE_DAYS = 30
+    # A monitor with a flake recorded this recently reads as flaky even when
+    # its newest runs all passed (Confirmation records the flakes).
+    FLAKY_WINDOW = 24.hours
     DECIDED_STATES = %w[passed failed].freeze
 
-    Summary = Data.define(:state, :last_run, :pass_rate, :decided_runs, :durations_ms)
+    Summary = Data.define(:state, :last_run, :pass_rate, :decided_runs, :durations_ms, :flake_count)
 
     # State of a monitor given its newest decided run states, newest first.
     def self.state_for(monitor, recent_states, now: Time.current)
@@ -22,7 +25,13 @@ module Monitors
       return "unknown" if recent_states.empty?
       return "failing" if recent_states.first == "failed"
 
-      recent_states.first(STATE_WINDOW).include?("failed") ? "flaky" : "passing"
+      return "flaky" if recent_states.first(STATE_WINDOW).include?("failed") || recently_flaked?(monitor, now)
+
+      "passing"
+    end
+
+    def self.recently_flaked?(monitor, now)
+      monitor.last_flake_at.present? && monitor.last_flake_at >= now - FLAKY_WINDOW
     end
 
     # The ids of the monitors in `scope` whose state is one of `states`.
@@ -52,7 +61,8 @@ module Monitors
           last_run: last_runs[monitor.id],
           pass_rate: passed + failed > 0 ? (passed.fdiv(passed + failed)).round(4) : nil,
           decided_runs: passed + failed,
-          durations_ms: runs.reverse.filter_map { |run| duration_ms(run) }
+          durations_ms: runs.reverse.filter_map { |run| duration_ms(run) },
+          flake_count: monitor.flake_count
         ) ]
       end
     end

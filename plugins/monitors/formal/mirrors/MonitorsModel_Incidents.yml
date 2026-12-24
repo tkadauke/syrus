@@ -1,0 +1,82 @@
+---
+models:
+- model: MonitorsModel/Incidents.lean
+  conformance:
+    mode: fixture
+    oracle: monitor_incidents
+    spec: spec/formal/monitor_incidents_conformance_spec.rb
+    domain: 'Every sequence of up to three events of one monitor over pass, flake,
+      confirm_a, confirm_b and ignored, and seven longer ones that reopen, close and
+      interleave, through the real run events: each run is handed to the real
+      Confirmation after commit, a first run that fails schedules its repeats and
+      the specs run them through ConfirmationRepeatJob and the real events. The two
+      fingerprints are the same step with two outcome codes. The model leaves out
+      the delays of the repeats (30 seconds, 2 minutes), the enqueueing of the repeat
+      job and its retry when a run is in flight, which confirmation_spec.rb and
+      confirmation_repeat_job_spec.rb cover, and the unique index that refuses a
+      second open incident for one fingerprint, which Confirmation#open_or_extend
+      turns into an extension and incident_spec.rb covers. An interrupted, cancelled
+      or dry run is the ignored event: it never reaches Confirmation, which
+      confirmation_spec.rb covers for each of the three. Acknowledging an incident
+      changes none of the modelled state and is covered by rule_service_spec.rb.'
+  mirrors:
+  - path: app/services/monitors/confirmation.rb
+    owner: Confirmation
+    method: call
+    sha: 18d70c526ccdd87a
+  - path: app/services/monitors/confirmation.rb
+    owner: Confirmation
+    method: counts?
+    sha: b9c7b2d205cdcf7e
+  - path: app/services/monitors/confirmation.rb
+    owner: Confirmation
+    method: failed
+    sha: 12945c398b3af9b5
+  - path: app/services/monitors/confirmation.rb
+    owner: Confirmation
+    method: record_failed_run
+    sha: ea9998b8d08c04fd
+  - path: app/services/monitors/confirmation.rb
+    owner: Confirmation
+    method: repeat_failed
+    sha: b2eac0c0842d1a3f
+  - path: app/services/monitors/confirmation.rb
+    owner: Confirmation
+    method: confirm
+    sha: 3839b1df56418a2a
+  - path: app/services/monitors/confirmation.rb
+    owner: Confirmation
+    method: open_or_extend
+    sha: dbf41874dbef41e5
+  - path: app/services/monitors/confirmation.rb
+    owner: Confirmation
+    method: passed
+    sha: b00446a172c640cd
+  - path: app/services/monitors/confirmation.rb
+    owner: Confirmation
+    method: record_flake
+    sha: dc27457a719937f7
+  - path: app/models/monitors/incident.rb
+    owner: Incident
+    method: record_pass!
+    sha: 07f33c4b48547816
+  - path: app/models/monitors/incident.rb
+    owner: Incident
+    method: record_failure!
+    sha: e7f248a103f29dab
+  - path: app/models/monitors/incident.rb
+    owner: Incident
+    method: extend_with!
+    sha: 4d2c4cbbba266b36
+  - path: app/models/monitors/incident.rb
+    owner: Incident
+    method: track_open_fingerprint
+    sha: e808437e308d1714
+  - path: app/models/monitors/incident.rb
+    owner: Incident
+    method: self.open_with
+    sha: 150f291df164f6cf
+  - path: app/models/monitors/run.rb
+    owner: Run
+    method: record_confirmation
+    sha: e047b89faf94ce07
