@@ -41,7 +41,10 @@ module Monitors
         version_number: version&.number,
         pass_rate: summary.pass_rate,
         decided_runs: summary.decided_runs,
+<<<<<<< HEAD
         flake_count: summary.flake_count,
+=======
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
         last_run: RunSummary.last_run(summary.last_run)
       }
     end

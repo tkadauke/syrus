@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@app/components/Button"
@@ -8,6 +9,11 @@ import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
 import { DisableForm } from "./DisableForm"
 import { formatValue } from "./format"
 import { RefusalList } from "./RefusalList"
+=======
+import { useT } from "@app/hooks/useT"
+import type { MonitorStepDefinition } from "../api/monitors"
+import { formatValue } from "./format"
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 
 // One assertion as a single readable line: its type, then every other field.
 // The definition holds only structured values, so nothing here is parsed.
@@ -18,6 +24,7 @@ function assertionSummary(assertion: Record<string, unknown>) {
     .join(" · ")
 }
 
+<<<<<<< HEAD
 // Disable or enable one step. A disable with an expiry takes effect at once;
 // one without loosens the check, so the server holds it for approval and the
 // step stays enabled until then.
@@ -62,6 +69,9 @@ function StepControls({ monitorId, step }: { monitorId: number; step: MonitorSte
 }
 
 function StepDefinition({ monitorId, step }: { monitorId?: number; step: MonitorStepDefinition }) {
+=======
+function StepDefinition({ step }: { step: MonitorStepDefinition }) {
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
   const { t } = useT("monitors")
   const config = Object.entries(step.config ?? {})
 
@@ -86,7 +96,10 @@ function StepDefinition({ monitorId, step }: { monitorId?: number; step: Monitor
           ))}
         </dl>
       ) : null}
+<<<<<<< HEAD
       {monitorId !== undefined ? <StepControls monitorId={monitorId} step={step} /> : null}
+=======
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
       <div className="mt-2">
         <h4 className="text-xs font-medium uppercase tracking-wide text-text-muted">{t("section_assertions")}</h4>
         {step.assertions.length === 0 ? (
@@ -106,14 +119,22 @@ function StepDefinition({ monitorId, step }: { monitorId?: number; step: Monitor
   )
 }
 
+<<<<<<< HEAD
 export function MonitorSteps({ monitorId, steps, teardown }: { monitorId?: number; steps: MonitorStepDefinition[]; teardown: MonitorStepDefinition[] }) {
+=======
+export function MonitorSteps({ steps, teardown }: { steps: MonitorStepDefinition[]; teardown: MonitorStepDefinition[] }) {
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
   const { t } = useT("monitors")
 
   return (
     <div className="space-y-4">
       <ol aria-label={t("section_steps")} className="space-y-3">
         {steps.map((step) => (
+<<<<<<< HEAD
           <StepDefinition key={step.id} monitorId={monitorId} step={step} />
+=======
+          <StepDefinition key={step.id} step={step} />
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
         ))}
       </ol>
       {teardown.length > 0 ? (
@@ -121,7 +142,11 @@ export function MonitorSteps({ monitorId, steps, teardown }: { monitorId?: numbe
           <h3 className="mb-2 text-sm font-medium text-text-primary">{t("section_teardown")}</h3>
           <ol aria-label={t("section_teardown")} className="space-y-3">
             {teardown.map((step) => (
+<<<<<<< HEAD
               <StepDefinition key={step.id} monitorId={monitorId} step={step} />
+=======
+              <StepDefinition key={step.id} step={step} />
+>>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
             ))}
           </ol>
         </div>
