@@ -322,6 +322,20 @@ class RetentionPolicyRegistry
       archivable: false
     ),
     Definition.new(
+      key: :plugin_config_audit_event,
+      model: "PluginConfigAuditEvent",
+      table_name: "plugin_config_audit_events",
+      age_column: :occurred_at,
+      scope_name: :prunable,
+      setting_key: :plugin_config_audit_event_retention_days,
+      default_value: 365,
+      unit: :days,
+      executor_class: nil,
+      description: "Audit trail of operator changes to plugin settings (changed keys and non-secret old/new values).",
+      category: "Diagnostics",
+      archivable: false
+    ),
+    Definition.new(
       key: :runtime_image_verification_evidence,
       model: "RuntimeImageVerificationAttestation",
       table_name: "runtime_image_verification_attestations",
