@@ -1067,6 +1067,10 @@ module WorkEngine
         end
         gap_checks = WorkerEnvironmentGap.uncleared.where(hostname: hostname).map(&:check_name)
         record_worker_environment!(hostname, [], passed: previously_failed | gap_checks)
+        # A repaired worker is a change a parked start waits on, though no row
+        # the state fingerprint reads moves: let the admissions already run
+        # against the broken world look again.
+        @phase_admission_states = {}
         events << "repaired worker environment on #{hostname}"
       end
 
