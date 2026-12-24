@@ -161,6 +161,24 @@ RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
       expect(entry).to include("id" => queued.id, "state" => "queued", "elapsed_ms" => nil, "current_step" => nil)
     end
 
+    it "does not load each run's target separately" do
+      create_run(create_monitor_with_version(name: "busy-one"), state: "running")
+      sign_in_as(admin)
+      count_target_queries = lambda do
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM ["`]?monitors_targets["`]?/) }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/api/v1/app/admin/monitors/in_flight" }
+        queries.size
+      end
+      baseline = count_target_queries.call
+
+      create_run(create_monitor_with_version(name: "busy-two"), state: "running")
+      create_run(create_monitor_with_version(name: "busy-three"), state: "running")
+
+      expect(count_target_queries.call).to eq(baseline)
+      expect(parse_body.fetch("runs").size).to eq(3)
+    end
+
     it "counts in-flight runs on the list" do
       create_run(create_monitor_with_version(name: "busy"), state: "running")
       sign_in_as(admin)
