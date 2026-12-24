@@ -51,6 +51,13 @@ module Monitors
       def type_name = self.class.name.demodulize.underscore
       def fields = []
       def deadline_keys = fields.select { |field| field.key.end_with?("timeout_ms") || field.key == "deadline_ms" }.map(&:key)
+
+      # The longest this step may take, in milliseconds, or nil when it names
+      # no deadline. The in-flight view measures elapsed time against it.
+      def deadline_ms(config)
+        normalized = normalize_config(config.to_h)
+        deadline_keys.filter_map { |key| normalized[key] }.select { |value| value.is_a?(Integer) }.max
+      end
       def extract_sources(_config = nil) = {}
       def pollable? = true
 
@@ -353,6 +360,9 @@ module Monitors
       def fields = [ Field.build("duration_ms", :integer, required: true, min: 1, max: FIELD_BUDGET) ]
       def pollable? = false
       def deadline_keys = []
+
+      # A wait is bounded by how long it waits.
+      def deadline_ms(config) = normalize_config(config.to_h)["duration_ms"]
     end
 
     class Script < Base
