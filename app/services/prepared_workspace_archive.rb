@@ -29,16 +29,34 @@ class PreparedWorkspaceArchive
     yarn.lock
   ].freeze
 
+  # A prepared tree is reused across revisions only when this fingerprint says
+  # its prepare output cannot differ between them. The lockfiles in
+  # PREPARE_INPUT_FILES are what make that claim for dependency installs. A
+  # plan that runs commands but names none of them has no such evidence -- its
+  # commands may generate files from the source itself (an Xcode project from
+  # XcodeGen's project.yml lists every source file) -- so its fingerprint also
+  # covers the source tree. Reusing one revision's generated project at another
+  # revision compiled without the files that revision added.
   def self.prepare_fingerprint_for(plan, path: nil)
-    Digest::SHA256.hexdigest(JSON.generate(
+    inputs = prepare_inputs(path)
+    Digest::SHA256.hexdigest(JSON.generate({
       "cache_format_version" => PREPARE_CACHE_FORMAT_VERSION,
       "worker_environment" => WorkerCapabilities.environment_fingerprint_metadata,
       "source" => plan.source,
       "note" => plan.note,
       "guessed" => plan.guessed?,
       "commands" => plan.commands,
-      "inputs" => prepare_inputs(path)
-    ))
+      "inputs" => inputs,
+      "source_tree" => (source_tree_for(path) if inputs.empty? && plan.commands.any?)
+    }.compact))
+  end
+
+  def self.source_tree_for(path)
+    return nil unless path && Pathname.new(path).join(".git").exist?
+
+    GitRunner.new.run("rev-parse", "HEAD^{tree}", chdir: path.to_s).strip.presence
+  rescue GitRunner::GitError
+    nil
   end
 
   def self.prepare_inputs(path)

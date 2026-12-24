@@ -175,6 +175,39 @@ RSpec.describe PreparedWorkspaceArchive do
 
       expect(described_class.prepare_fingerprint_for(plan, path: workspace_dir)).not_to eq(first)
     end
+
+    # Regression: an iOS repository whose prepare runs `xcodegen generate` had
+    # no lockfile, so one revision's prepared layer -- and the Xcode project
+    # generated from that revision's sources -- was reused at a later revision
+    # that added Swift files, and every landing build failed on missing types.
+    context "with a plan that names no dependency lockfile" do
+      def commit!(dir, file, body)
+        File.write(File.join(dir, file), body)
+        system("git", "-C", dir, "add", "-A", exception: true)
+        system("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com",
+               "commit", "-q", "-m", file, exception: true)
+      end
+
+      before { system("git", "-C", workspace_dir, "init", "-q", exception: true) }
+
+      it "separates prepared workspaces by source tree" do
+        commit!(workspace_dir, "project.yml", "sources: [App]\n")
+        first = described_class.prepare_fingerprint_for(plan, path: workspace_dir)
+
+        commit!(workspace_dir, "NewView.swift", "struct NewView {}\n")
+
+        expect(described_class.prepare_fingerprint_for(plan, path: workspace_dir)).not_to eq(first)
+      end
+
+      it "keeps sharing prepared workspaces across revisions once a lockfile names the inputs" do
+        commit!(workspace_dir, "Gemfile.lock", "sqlite3 (2.10.1)\n")
+        first = described_class.prepare_fingerprint_for(plan, path: workspace_dir)
+
+        commit!(workspace_dir, "app.rb", "puts 1\n")
+
+        expect(described_class.prepare_fingerprint_for(plan, path: workspace_dir)).to eq(first)
+      end
+    end
   end
 
   describe "against the Disk-backed default service" do
