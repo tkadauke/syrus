@@ -416,5 +416,13 @@
     "empty": "Nulla quaestio responsum exspectat.",
     "arrived_one": "{{count}} nova quaestio advenit.",
     "arrived_other": "{{count}} novae quaestiones advenerunt."
-  }
+  },
+  "sidebar_edit_enter": "Latus lateralem aptare",
+  "sidebar_edit_done": "Factum",
+  "sidebar_hidden_heading": "Occulta",
+  "sidebar_hidden_empty": "Nulla occulta",
+  "sidebar_hide": "Occulta",
+  "sidebar_show": "Ostende",
+  "sidebar_hide_item": "Occulta {{item}}",
+  "sidebar_show_item": "Ostende {{item}}"
 }

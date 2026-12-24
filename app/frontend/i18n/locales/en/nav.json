@@ -416,5 +416,13 @@
     "empty": "No questions are waiting for an answer.",
     "arrived_one": "{{count}} new question arrived.",
     "arrived_other": "{{count}} new questions arrived."
-  }
+  },
+  "sidebar_edit_enter": "Customize sidebar",
+  "sidebar_edit_done": "Done",
+  "sidebar_hidden_heading": "Hidden",
+  "sidebar_hidden_empty": "No hidden items",
+  "sidebar_hide": "Hide",
+  "sidebar_show": "Show",
+  "sidebar_hide_item": "Hide {{item}}",
+  "sidebar_show_item": "Show {{item}}"
 }

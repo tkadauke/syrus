@@ -416,5 +416,13 @@
     "empty": "Keine Frage wartet auf eine Antwort.",
     "arrived_one": "{{count}} neue Frage ist eingetroffen.",
     "arrived_other": "{{count}} neue Fragen sind eingetroffen."
-  }
+  },
+  "sidebar_edit_enter": "Seitenleiste anpassen",
+  "sidebar_edit_done": "Fertig",
+  "sidebar_hidden_heading": "Ausgeblendet",
+  "sidebar_hidden_empty": "Keine ausgeblendeten Einträge",
+  "sidebar_hide": "Ausblenden",
+  "sidebar_show": "Einblenden",
+  "sidebar_hide_item": "{{item}} ausblenden",
+  "sidebar_show_item": "{{item}} einblenden"
 }
