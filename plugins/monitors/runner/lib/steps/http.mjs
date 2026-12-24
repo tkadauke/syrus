@@ -1,0 +1,141 @@
+import { SetupError } from "../errors.mjs";
+import { substitute } from "../vars.mjs";
+
+const BODY_LIMIT_BYTES = 4 * 1024 * 1024;
+const ARTIFACT_BODY_LIMIT = 1024 * 1024;
+
+// `host` or `host:port`, the form a target's allow-list holds: the port is
+// left off when it is the scheme's default.
+export function hostKey(url) {
+  const port = url.port === "" ? null : url.port;
+  return port ? `${url.hostname.toLowerCase()}:${port}` : url.hostname.toLowerCase();
+}
+
+// Resolves the request URL and refuses it before anything is sent unless its
+// host is on the target's allow-list.
+export function resolveUrl(config, target) {
+  let url;
+  try {
+    url = config.url ? new URL(config.url) : new URL(`${target.base_url}${config.path}`);
+  } catch {
+    throw new SetupError(config.url ? "step_config:url" : "step_config:path");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new SetupError(`host:${url.host}`);
+  const allowed = (target.allowed_hosts ?? []).map((host) => host.toLowerCase());
+  if (!allowed.includes(hostKey(url))) throw new SetupError(`host:${hostKey(url)}`);
+  return url;
+}
+
+function credentialHeaders(config, context) {
+  if (!config.credential) return {};
+  const credential = context.credentials?.[config.credential];
+  if (!credential) throw new SetupError(`credential:${config.credential}`);
+  return credential.headers;
+}
+
+function buildRequest(config, context) {
+  const resolved = substitute(config, context.vars);
+  const url = resolveUrl(resolved, context.target);
+  const method = String(resolved.method ?? "GET").toUpperCase();
+  const headers = { ...(resolved.headers ?? {}) };
+  let body;
+  if (resolved.body !== undefined && method !== "GET" && method !== "HEAD") {
+    if (typeof resolved.body === "string") {
+      body = resolved.body;
+    } else {
+      body = JSON.stringify(resolved.body);
+      if (!Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) headers["content-type"] = "application/json";
+    }
+  }
+  Object.assign(headers, credentialHeaders(resolved, context));
+  return { url, method, headers, body, timeoutMs: resolved.timeout_ms ?? 30_000 };
+}
+
+async function readBody(response) {
+  const bytes = Buffer.from(await response.arrayBuffer());
+  return bytes.subarray(0, BODY_LIMIT_BYTES).toString("utf8");
+}
+
+function parseJson(body) {
+  try {
+    return { jsonValid: true, json: JSON.parse(body) };
+  } catch {
+    return { jsonValid: false, json: undefined };
+  }
+}
+
+// Transport failures are classified from the structured error alone: the
+// class of the abort, or the system error code the transport attached. Never
+// from the message.
+function transportFailure(error, request) {
+  if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+    return { outcome: "timeout", fields: { deadline: request.timeoutMs, last_state: { state: "no_response" } } };
+  }
+  const cause = error?.cause ?? error;
+  const errorClass = cause?.code ?? cause?.name ?? cause?.constructor?.name ?? "Error";
+  return { outcome: "unreachable", fields: { host: hostKey(request.url), error_class: String(errorClass) } };
+}
+
+const requestArtifact = (request) => ({
+  kind: "request_body",
+  content_type: "application/json",
+  content: JSON.stringify({ method: request.method, url: request.url.toString(), headers: request.headers, body: request.body ?? null }, null, 2),
+});
+
+const responseArtifact = (result) => ({
+  kind: "response_body",
+  content_type: "application/json",
+  content: JSON.stringify({ status: result.status, headers: result.headers, body: result.body.slice(0, ARTIFACT_BODY_LIMIT) }, null, 2),
+});
+
+// Sends the request once. Returns { failure } for a step that could not
+// observe a response, or { result, artifacts } for one that did. A 401 or 403
+// on a request that carried a credential is an `auth_failed`, decided by the
+// status code alone.
+export const http = {
+  async observe(step, context) {
+    const request = buildRequest(step.config, context);
+    const artifacts = [requestArtifact(request)];
+    const startedAt = performance.now();
+    let response;
+    let body;
+    try {
+      response = await context.fetch(request.url, {
+        method: request.method,
+        headers: request.headers,
+        body: request.body,
+        redirect: "manual",
+        signal: AbortSignal.timeout(request.timeoutMs),
+      });
+      body = await readBody(response);
+    } catch (error) {
+      return { failure: transportFailure(error, request), artifacts };
+    }
+    const result = {
+      type: "http",
+      status: response.status,
+      headers: Object.fromEntries([...response.headers].map(([name, value]) => [name.toLowerCase(), value])),
+      body,
+      latency_ms: Math.round(performance.now() - startedAt),
+      ...parseJson(body),
+    };
+    artifacts.push(responseArtifact(result));
+    if (step.config.credential && (response.status === 401 || response.status === 403)) {
+      return { failure: { outcome: "auth_failed", fields: { credential: step.config.credential } }, artifacts };
+    }
+    return { result, artifacts };
+  },
+
+  // Values a later step can read: the parsed body, a header, the status or the body.
+  extract(extract, result) {
+    switch (extract.source) {
+      case "status": return { found: true, value: result.status };
+      case "body": return { found: true, value: result.body };
+      case "header": {
+        const name = String(extract.path).toLowerCase();
+        return { found: Object.hasOwn(result.headers, name), value: result.headers[name] };
+      }
+      default: return null;
+    }
+  },
+};

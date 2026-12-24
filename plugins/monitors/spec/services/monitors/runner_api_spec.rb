@@ -41,6 +41,48 @@ RSpec.describe Monitors::RunnerApi, :monitors do
       expect(outcome.value[:run_id]).to eq(run.id)
     end
 
+    describe "credentials" do
+      let(:target) { create_target(name: "t-#{SecureRandom.hex(3)}", credential_refs: [ { "name" => "api", "credential" => "staging-api-token" }, { "name" => "unused", "credential" => "other" } ]) }
+      let(:monitor) do
+        step = { "id" => "one", "type" => "http", "config" => { "method" => "GET", "path" => "/", "credential" => "api" }, "assertions" => [] }
+        create_monitor_with_version(target: target, definition: definition(step))
+      end
+
+      def credential(name, payload)
+        CredentialStore::Credential.create!(name: name, credential_type: "api_token", scope_type: "instance", payload: payload, created_by: user)
+      end
+
+      it "resolves only the credentials the steps use, as request headers, with their secrets" do
+        credential("staging-api-token", "tok-abcdef123")
+        credential("other", "tok-unused-999")
+
+        value = api.start.value
+
+        expect(value[:credentials]).to eq("api" => { headers: { "authorization" => "Bearer tok-abcdef123" } })
+        expect(value[:secrets]).to eq([ "tok-abcdef123" ])
+      end
+
+      it "redacts what it stores against the secrets it handed out" do
+        credential("staging-api-token", "tok-abcdef123")
+        api.start
+
+        api.record_step_result(step_id: "one", outcome: "assertion_failed", duration_ms: 1, position: 0,
+          fields: { "assertion" => "a", "expected" => "x", "actual" => "echo tok-abcdef123", "observed_at" => "body" })
+
+        expect(run.step_results.first.fields["actual"]).to eq("echo [REDACTED]")
+      end
+
+      it "leaves out a credential that is missing" do
+        expect(api.start.value[:credentials]).to eq({})
+      end
+
+      it "reads basic and header payloads" do
+        credential("staging-api-token", { username: "bot", password: "pw-123456" }.to_json)
+
+        expect(api.start.value[:credentials]["api"][:headers]["authorization"]).to eq("Basic #{Base64.strict_encode64('bot:pw-123456')}")
+      end
+    end
+
     it "refuses a run that is not queued" do
       api.start
 
