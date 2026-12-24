@@ -926,7 +926,7 @@ The experimental Monitors plugin checks deployed apps with deterministic
 steps and typed assertions, and starts an agent only when a confirmed failure
 needs investigating. It is disabled by default and depends on Credential Store.
 
-This part provides the records, the rule service and the runner. A **target** names a
+This part provides the records, the rule service, the runner, the scheduler and retention. A **target** names a
 base URL, the hosts steps may reach, credential references that point at
 Credential Store credentials by name, and an optional revision source. A
 **monitor** has a schedule of 1 to 60 minutes, an optional run after each
@@ -966,3 +966,21 @@ variable for the steps after it. Every request is checked against the target's
 host allow-list first, and a disallowed host fails the step as setup failed
 before anything is sent. Redirects are not followed. A credential is attached
 by its name and its value never appears in a stored result or artifact.
+
+A scheduler tick, about once a minute, starts the run of every enabled monitor
+whose interval has passed since its last scheduled run, and switches expired
+disables back on. A due monitor with nothing in flight gets exactly one run; one
+that is still running is skipped and counted. **Run now** starts a manual run
+outside the schedule and is refused, naming the run in the way, when one is
+already in flight.
+
+A **dry run** executes a definition that has not been saved against its target
+without creating a version. It is kept as its own record and stays out of run
+history, pass rates and incidents. Saving a monitor or a changed definition
+requires a passing dry run of exactly that definition against the same target
+within the last hour, otherwise it is refused as `dry_run_required`.
+
+A recurring purge enforces two instance settings, both under the plugin's
+settings: step results are kept for 90 days and artifacts (screenshots, bodies
+and logs) for 14 days by default. The runs themselves are kept, so history and
+pass rates survive.

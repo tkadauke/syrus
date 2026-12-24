@@ -36,16 +36,17 @@ RSpec.describe Monitors::RunLauncher, :monitors do
     expect(launcher.call(bare, trigger: "manual").codes).to eq([ :monitor_has_no_version ])
   end
 
-  it "needs a known trigger" do
+  it "needs a known trigger, and a dry run is not launched for a monitor" do
     expect(launcher.call(monitor, trigger: "cron").codes).to eq([ :run_trigger_invalid ])
+    expect(launcher.call(monitor, trigger: "dry_run").codes).to eq([ :run_trigger_invalid ])
   end
 
-  it "can run a given version as a dry run, and links a confirmation repeat to its run" do
-    first = launcher.call(monitor, trigger: "dry_run", version: monitor.current_version).value.run
+  it "can run a given version, and links a confirmation repeat to its run" do
+    first = launcher.call(monitor, trigger: "manual", version: monitor.current_version).value.run
     first.record_cancellation!
     repeat = launcher.call(monitor, trigger: "confirmation_repeat", repeat_of: first)
 
-    expect(first.trigger).to eq("dry_run")
+    expect(first.monitor_version).to eq(monitor.current_version)
     expect(repeat.value.run.repeat_of_run).to eq(first)
   end
 

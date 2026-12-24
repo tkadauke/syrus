@@ -14,8 +14,11 @@ module Monitors
     CANCELLATION_REASONS = %w[operator_request monitor_disabled monitor_changed superseded].freeze
     INTERRUPTION_REASONS = %w[worker_lost runner_exited runner_stalled no_capable_worker not_dispatched].freeze
 
-    belongs_to :monitor, class_name: "Monitors::Monitor", inverse_of: :runs
-    belongs_to :monitor_version, class_name: "Monitors::MonitorVersion"
+    # A dry run belongs to no monitor and no version: it executes an unsaved
+    # definition (`dry_run_definition`) against `target`.
+    belongs_to :monitor, class_name: "Monitors::Monitor", inverse_of: :runs, optional: true
+    belongs_to :monitor_version, class_name: "Monitors::MonitorVersion", optional: true
+    belongs_to :target, class_name: "Monitors::Target", optional: true
     belongs_to :repeat_of_run, class_name: "Monitors::Run", optional: true
     has_many :step_results,
       -> { order(:position) },
@@ -25,17 +28,24 @@ module Monitors
       dependent: :destroy
 
     attribute :required_capabilities, :json, default: -> { {} }
+    attribute :dry_run_definition, :json
 
     validates :trigger, inclusion: { in: TRIGGERS }
     validates :cancellation_reason, inclusion: { in: CANCELLATION_REASONS }, allow_nil: true
     validates :interruption_reason, inclusion: { in: INTERRUPTION_REASONS }, allow_nil: true
     validates :repeat_of_run_id, presence: true, if: -> { trigger == "confirmation_repeat" }
+    validates :monitor, :monitor_version, presence: true, unless: :dry_run?
+    validates :target, :dry_run_definition, :definition_digest, presence: true, if: :dry_run?
+    validate :dry_run_has_no_monitor
     validate :version_belongs_to_monitor
 
     before_validation :track_in_flight
 
     scope :in_flight, -> { where(state: %w[queued running]) }
     scope :terminal, -> { where(state: TERMINAL_STATES) }
+    # What history, pass rates and incidents read. A dry run is never in it.
+    scope :history, -> { where.not(trigger: "dry_run") }
+    scope :dry_runs, -> { where(trigger: "dry_run") }
     # The only state that counts as a failure. An interrupted run is never one.
     scope :failures, -> { where(state: "failed") }
 
@@ -69,6 +79,14 @@ module Monitors
     def counts_as_failure? = state == "failed"
     def dry_run? = trigger == "dry_run"
 
+    # The version the runner executes: the saved one, or for a dry run an
+    # unsaved holder of the definition being tried.
+    def execution_version
+      dry_run? ? MonitorVersion.new(definition: dry_run_definition) : monitor_version
+    end
+
+    def execution_target = dry_run? ? target : monitor.target
+
     # Teardown results never decide the run; only the steps do.
     def no_failing_results? = StepResult.where(run_id: id, phase: "steps").none?(&:failing?)
     def any_failing_result? = !no_failing_results?
@@ -82,9 +100,14 @@ module Monitors
 
     def stamp_finished = self.finished_at = Time.current
 
-    # In flight exactly while the run is not in a terminal state.
+    # In flight exactly while the run is not in a terminal state. A dry run has
+    # no monitor, so it never takes a monitor's one slot.
     def track_in_flight
       self.in_flight_monitor_id = terminal? ? nil : monitor_id
+    end
+
+    def dry_run_has_no_monitor
+      errors.add(:monitor, :present) if dry_run? && (monitor_id || monitor_version_id)
     end
 
     def version_belongs_to_monitor

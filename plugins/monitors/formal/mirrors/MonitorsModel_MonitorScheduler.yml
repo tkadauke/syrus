@@ -1,0 +1,22 @@
+---
+models:
+- model: MonitorsModel/MonitorScheduler.lean
+  conformance:
+    mode: fixture
+    oracle: monitor_scheduler_tick
+    spec: spec/formal/monitor_run_conformance_spec.rb
+    domain: 'One monitor at a scheduler tick, enabled or disabled, due or not due,
+      with nothing, a queued run or a running run in flight, through Scheduler#call.
+      A due monitor is one whose interval has passed since its last scheduled run
+      was queued; the model takes that as an input. Which monitors a tick looks
+      at, the due slack and the once-per-interval skip anchor are covered by
+      scheduler_spec.rb.'
+  mirrors:
+  - path: app/services/monitors/scheduler.rb
+    owner: Scheduler
+    method: start_if_due
+    sha: b5971ac8bc8563c2
+  - path: app/services/monitors/scheduler.rb
+    owner: Scheduler
+    method: due?
+    sha: 69df23e5f2041d3b
