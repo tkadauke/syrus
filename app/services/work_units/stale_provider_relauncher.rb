@@ -61,8 +61,17 @@ module WorkUnits
       true
     end
 
+    # The provider a replacement workflow would get: the Job's default after
+    # routing rules and availability failover, as Workflows::Base resolves it
+    # at creation. Comparing against the raw default instead made a workflow
+    # a routing rule had moved off that default look stale forever; each
+    # replacement was routed the same way and was cancelled a minute later.
     def desired_provider
-      @desired_provider ||= Job.find_by(id: workflow.job_id)&.workflow_agent_provider.presence
+      return @desired_provider if defined?(@desired_provider)
+
+      job = Job.find_by(id: workflow.job_id)
+      default_provider = job&.workflow_agent_provider.presence
+      @desired_provider = default_provider && (routed_provider(job, default_provider) || default_provider)
     end
 
     private
@@ -71,6 +80,18 @@ module WorkUnits
 
     def workflow
       @workflow ||= work_unit.workflow
+    end
+
+    # No workflow: argument, so the selector records nothing on the workflow
+    # being judged. A hold has no candidate; a replacement then keeps the
+    # default, so the caller falls back to it.
+    def routed_provider(job, default_provider)
+      ProviderRouting::AvailabilitySelector.call(
+        job: job,
+        task_key: workflow.trigger_kind,
+        workflow_trigger_kind: workflow.trigger_kind,
+        original_candidate: ProviderRouting::AvailabilitySelector.candidate(provider: default_provider)
+      )&.candidate&.provider.presence
     end
 
     def safe_to_replace?
