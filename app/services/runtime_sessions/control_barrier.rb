@@ -56,14 +56,18 @@ module RuntimeSessions
     end
 
     def acquire_local_lock!(file)
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + WAIT_SECONDS
+      deadline = monotonic_now + WAIT_SECONDS
       until file.flock(File::LOCK_EX | File::LOCK_NB)
-        if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+        if monotonic_now >= deadline
           raise Unavailable, "runtime session #{@runtime_session.id} control barrier is busy"
         end
 
         sleep LOCAL_RETRY_INTERVAL
       end
     end
+
+    # The barrier's own clock, so a spec can move this barrier's time without
+    # stubbing Process.clock_gettime for every thread in the process.
+    def monotonic_now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   end
 end
