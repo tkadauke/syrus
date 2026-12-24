@@ -8,6 +8,7 @@ module Monitors
       definition_not_object: [],
       definition_key_unknown: %i[key],
       definition_required: [],
+      target_unknown: %i[id],
       steps_not_list: [],
       steps_empty: [],
       teardown_not_list: [],

@@ -244,6 +244,24 @@ RSpec.describe "admin API prefix ownership" do
     monitors GET /api/v1/app/admin/monitors/runs/:id api/v1/app/admin/monitor_runs#show
     monitors GET /api/v1/app/admin/monitors/runs/:run_id/artifacts/:id api/v1/app/admin/monitor_runs#artifact
     monitors POST /api/v1/app/admin/monitors/runs/:id/run_again api/v1/app/admin/monitor_runs#run_again
+    monitors GET /api/v1/app/admin/monitors/options api/v1/app/admin/monitor_edits#options
+    monitors POST /api/v1/app/admin/monitors/dry_run api/v1/app/admin/monitor_edits#dry_run
+    monitors GET /api/v1/app/admin/monitors/targets api/v1/app/admin/monitor_targets#index
+    monitors POST /api/v1/app/admin/monitors/targets api/v1/app/admin/monitor_targets#create
+    monitors PATCH /api/v1/app/admin/monitors/targets/:id api/v1/app/admin/monitor_targets#update
+    monitors GET /api/v1/app/admin/monitors/modules api/v1/app/admin/monitor_modules#index
+    monitors POST /api/v1/app/admin/monitors/modules api/v1/app/admin/monitor_modules#create
+    monitors PATCH /api/v1/app/admin/monitors/modules/:id api/v1/app/admin/monitor_modules#update
+    monitors POST /api/v1/app/admin/monitors api/v1/app/admin/monitor_edits#create
+    monitors GET /api/v1/app/admin/monitors/:id/definition api/v1/app/admin/monitor_edits#show
+    monitors PATCH /api/v1/app/admin/monitors/:id api/v1/app/admin/monitor_edits#update
+    monitors POST /api/v1/app/admin/monitors/:id/run_now api/v1/app/admin/monitor_edits#run_now
+    monitors POST /api/v1/app/admin/monitors/:id/disable api/v1/app/admin/monitor_edits#disable
+    monitors POST /api/v1/app/admin/monitors/:id/enable api/v1/app/admin/monitor_edits#enable
+    monitors POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable api/v1/app/admin/monitor_edits#disable_step
+    monitors POST /api/v1/app/admin/monitors/:id/steps/:step_id/enable api/v1/app/admin/monitor_edits#enable_step
+    monitors POST /api/v1/app/admin/monitors/:id/versions/:number/approve api/v1/app/admin/monitor_versions#approve
+    monitors POST /api/v1/app/admin/monitors/:id/versions/:number/reject api/v1/app/admin/monitor_versions#reject
     k8s_cluster GET /api/v1/app/admin/kubernetes_clusters/:id/pods/:name/logs api/v1/app/admin/kubernetes_resources#pod_logs
     k8s_cluster GET /api/v1/app/admin/kubernetes_clusters/:id/pvcs api/v1/app/admin/kubernetes_resources#pvcs
     k8s_cluster GET /api/v1/app/admin/kubernetes_clusters/:id/secrets api/v1/app/admin/kubernetes_resources#secrets

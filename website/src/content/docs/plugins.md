@@ -985,6 +985,22 @@ policy and enabled state, a timeline of its runs as passes, flakes and
 failures, the duration of each step over time, an incidents panel (empty until
 incidents arrive), and its saved versions with a structured diff between any
 two of them, where a loosening version waiting for approval is marked pending.
+
+Administrators also create and change monitors there. The **editor** covers
+steps, assertions, extracts, TypeScript scripts, teardown, schedule, alert
+policy, target and credentials, and every save goes through the same rule
+service the MCP tools use, so the UI accepts and refuses exactly what a tool
+would, with each refusal shown as a typed reason at its place in the
+definition. A changed definition cannot be saved until a **dry run** of exactly
+that definition has passed; the dry run's result appears in the run inspector
+layout. A change that loosens a check is shown as pending and takes effect only
+when an operator presses **Approve** on the monitor page (or discards it with
+**Reject**); the monitor keeps running its previous version meanwhile. The
+**Targets** page creates and edits targets, their host allow-lists, credential
+references and revision source, and a **Shared modules** page saves new
+versions of shared script modules. On the monitor page, **Run now**, **Disable
+monitor** and **Disable step** (each with a reason and an optional expiry) and
+their enable counterparts are available.
 A monitor has at most one run in flight, so a scheduled run that is due
 meanwhile is skipped and counted on the monitor. Every run keeps a typed
 result per step (passed, assertion failed, timeout, unreachable, auth failed,

@@ -1,5 +1,6 @@
 require "rails_helper"
 require_relative "../support/monitor_definitions"
+require_relative "../support/monitor_ui"
 
 # Conformance (formal/ORACLE.md): plugins/monitors/formal/fixtures/
 # loosening_approval.json is LooseningApproval over every combination of the
@@ -12,12 +13,7 @@ require_relative "../support/monitor_definitions"
 # disable with an expiry, an added assertion, an added step). It saves the
 # change through RuleService#update_monitor, applies the decisions through
 # #approve and #reject, and compares the answers.
-RSpec.describe "LooseningApproval model conformance", :monitors do
-  cases = FormalConformance.cases("loosening_approval")
-
-  let(:rules) { service }
-  let(:target) { create_target }
-
+module LooseningConformanceDefinitions
   def step(id, path, timeout: 5_000, assertions: [], **extra)
     { "id" => id, "type" => "http", "config" => { "method" => "GET", "path" => path, "timeout_ms" => timeout }, "assertions" => assertions }.merge(extra)
   end
@@ -60,6 +56,15 @@ RSpec.describe "LooseningApproval model conformance", :monitors do
 
     definition(*steps)
   end
+end
+
+RSpec.describe "LooseningApproval model conformance", :monitors do
+  include LooseningConformanceDefinitions
+
+  cases = FormalConformance.cases("loosening_approval")
+
+  let(:rules) { service }
+  let(:target) { create_target }
 
   it "covers every combination of the six kinds and every decision sequence" do
     expect(cases.size).to eq(64 * 7)
@@ -87,6 +92,51 @@ RSpec.describe "LooseningApproval model conformance", :monitors do
       expect(version.loosening).to eq(example["loosening"])
       expect(initial_kinds).to eq(kinds.sort)
       expect(held).to eq(example["initial"] == "pending")
+      expect(monitor.reload.current_version_id == version.id).to eq(example["current"])
+    end
+  end
+end
+
+# The same cases through the UI controllers: the edit is saved with
+# PATCH /monitors/:id and the decisions are POSTed to the version endpoints, so
+# the controller path reaches the same state the model gives and the rule
+# service gives directly. A controller that approved, skipped the hold or let a
+# rejected version become current would fail here.
+RSpec.describe "LooseningApproval model conformance through the UI controllers", :monitors, type: :request do
+  include LooseningConformanceDefinitions
+
+  let!(:admin) { Factories.user(admin: true) }
+  let(:rules) { service }
+  let(:target) { create_target }
+
+  before do
+    enable_monitors_plugin
+    allow(Monitors::DryRunProof).to receive(:call).and_return(nil)
+    sign_in_as(admin)
+  end
+
+  def send_json(verb, path, payload = {})
+    public_send(verb, path, params: payload.to_json, headers: { "CONTENT_TYPE" => "application/json" })
+  end
+
+  FormalConformance.cases("loosening_approval").each_with_index do |example, index|
+    change = example["change"]
+    kinds = change.select { |_kind, set| set }.keys
+
+    it "case #{index}: #{kinds.empty? ? 'no loosening kind' : kinds.join(' + ')}, decisions #{example['decisions'].inspect}" do
+      monitor = rules.create_monitor(name: "ui#{index}", target: target, definition: base_definition).value.monitor
+      base = "/api/v1/app/admin/monitors/#{monitor.id}"
+
+      send_json(:patch, base, definition: changed_definition(change))
+      expect(response).to have_http_status(:ok), response.body
+      version = monitor.versions.find_by!(number: 2)
+      expect(JSON.parse(response.body)["held_for_approval"]).to eq(example["initial"] == "pending")
+
+      example["decisions"].each do |decision|
+        send_json(:post, "#{base}/versions/2/#{decision == 'approve' ? 'approve' : 'reject'}")
+      end
+
+      expect(version.reload.loosening).to eq(example["loosening"])
       expect(monitor.reload.current_version_id == version.id).to eq(example["current"])
     end
   end
