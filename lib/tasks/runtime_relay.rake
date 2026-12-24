@@ -18,6 +18,8 @@ namespace :runtime_relay do
   task daemon: :environment do
     url = ENV.fetch("SYRUS_RELAY_URL") { abort "SYRUS_RELAY_URL is required (wss://<syrus-host>/cable/runtime_relay)" }
     token = ENV.fetch("SYRUS_RELAY_TOKEN") { abort "SYRUS_RELAY_TOKEN is required (see rake runtime_relay:credential)" }
+    # Core handler that receives each session's source tree (see RuntimeRelay::SourceDelivery).
+    RuntimeRelay::HandlerRegistry.register(RuntimeRelay::SourceHandler::HANDLER_KEY, RuntimeRelay::SourceHandler.shared)
     daemon = RuntimeRelay::Daemon.new(
       url: url,
       token: token,
