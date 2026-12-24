@@ -5,15 +5,17 @@ starts an agent only when a confirmed failure needs investigating. It is
 experimental and disabled by default, depends on Credential Store, and an admin
 enables instance beta mode before opting into it from **Admin → Plugins**.
 
-This part of the plugin holds the records, the rule service, and the runner
-that executes monitor runs. The scheduler and the UI arrive in later parts.
+This part of the plugin holds the records, the rule service, the runner that
+executes monitor runs, the scheduler, manual and dry runs, and retention. The
+UI arrives in a later part.
 
 ## Settings
 
 Under **Admin → Plugins → Monitors**: `runner_pool_size` (default 2, at most
 32) is how many monitor runs one worker executes at the same time;
 `step_result_retention_days` (default 90) and `artifact_retention_days`
-(default 14) are recorded now and take effect once run retention exists.
+(default 14) set how long step results and artifacts are kept (see
+[Retention](#retention)).
 
 ## Targets
 
@@ -177,8 +179,9 @@ Runs, so they do not appear in the Job list.
 
 **One run at a time.** A monitor has at most one run in flight. A scheduled or
 deploy run that is due while another is in flight is skipped, and the monitor's
-skipped count goes up by one. A manual, dry-run or confirmation run that finds
-one in flight is refused with the run that is in the way.
+skipped count goes up by one. A manual or confirmation run that finds one in
+flight is refused with the run that is in the way. A dry run belongs to no
+monitor and never takes this slot.
 
 **Step results.** Each run keeps one result per step with a typed outcome and
 its fields: `passed`; `assertion_failed` (assertion, expected, actual, where
@@ -205,3 +208,49 @@ as `cancelled`. Cancelling a run that has ended is refused.
 reporting for five minutes, its in-flight runs become `interrupted`. A run that
 no worker takes within ten minutes is also `interrupted`, with the reason
 `no_capable_worker` when no live worker has what it needs.
+
+## The scheduler
+
+One recurring tick, about once a minute, starts the runs that are due and
+switches expired disables back on. A monitor is **due** when it is enabled, has
+a current version, and its `interval_minutes` have passed since its last
+scheduled run was queued (a monitor that never ran is due at once). A due
+monitor with no run in flight gets exactly one run, with the trigger
+`schedule`. A due monitor that has a run in flight is skipped and the skip is
+counted; because the skip also restarts the interval, a run that stays in flight
+is counted once per interval, not on every tick. A manual run does not move the
+schedule. A disabled monitor is never started; when its disable has expired the
+tick turns it back on first and starts it if it is due.
+
+## Running a monitor now
+
+`run now` starts a `manual` run of the monitor's current version outside the
+schedule. It is refused with `run_in_flight`, naming the run in the way, when
+the monitor already has a run queued or running, and with
+`monitor_has_no_version` when it has nothing to run.
+
+## Dry runs
+
+A **dry run** executes a definition that has not been saved against its target,
+creating no monitor and no version. The definition is validated first and
+refused with the usual typed reasons when it is invalid. The result is kept as a
+dry-run record (a run with the trigger `dry_run`, its step results and
+artifacts); it belongs to no monitor, so it is left out of run history, pass
+rates and incidents, and it does not count as a run in flight.
+
+**Saving a version needs a passing dry run.** Creating a monitor, or saving a
+changed definition of one, is refused with `dry_run_required` unless a dry run
+of that exact definition against the same target has passed within the last
+hour. The refusal says what the latest dry run of that definition did
+(`none`, `queued`, `running`, `failed`, `cancelled`, `interrupted`, or
+`passed` when it is too old). A change to settings alone, and disabling or
+enabling a step, need no dry run.
+
+## Retention
+
+A recurring purge, checked on the scheduler tick and run at most once an hour,
+enforces two instance settings: step results are kept
+`step_result_retention_days` (default 90) and artifacts (screenshots, bodies
+and logs) `artifact_retention_days` (default 14). A run stays after its step
+results are purged, so history and pass rates survive. A dry-run record that is
+older than the step result retention is deleted with its results.

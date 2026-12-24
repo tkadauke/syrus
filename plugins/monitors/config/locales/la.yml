@@ -71,6 +71,7 @@ la:
       monitor_has_no_version: "Monitor nullam versionem currentem habet quae currat."
       run_trigger_invalid: "\"%{trigger}\" non est via cursum incipiendi."
       run_in_flight: "Alius cursus huius monitoris iam in itinere est (cursus %{run_id})."
+      dry_run_required: "Definitio, antequam servetur, probationem contra hunc scopum superare debet (ultima probatio: %{latest})."
       run_not_found: "Cursus non exstat."
       run_state_invalid: "Cursus est %{state}, sed hic %{expected} requiritur."
       run_not_cancellable: "Cursus in statu %{state} cancellari non potest."
