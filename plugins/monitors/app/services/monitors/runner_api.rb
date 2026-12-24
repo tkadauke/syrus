@@ -118,8 +118,15 @@ module Monitors
     # The source of each shared module the definition declares, at the version
     # it pinned, for scripts that import it (`monitor:<name>`).
     def module_sources(version)
-      version.module_references.each_with_object({}) do |reference, sources|
-        shared = SharedModule.find_by(name: reference["name"])&.versions&.find_by(number: reference["version"])
+      references = version.module_references
+      return {} if references.empty?
+
+      modules = SharedModule.where(name: references.map { |reference| reference["name"] }).index_by(&:name)
+      versions = SharedModuleVersion.where(shared_module_id: modules.values.map(&:id))
+        .index_by { |candidate| [candidate.shared_module_id, candidate.number] }
+      references.each_with_object({}) do |reference, sources|
+        shared_module = modules[reference["name"]]
+        shared = shared_module && versions[[shared_module.id, reference["version"]]]
         sources[reference["name"]] = { version: shared.number, source: shared.source } if shared
       end
     end
