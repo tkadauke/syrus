@@ -72,39 +72,23 @@ RSpec.describe FailureProblems::Git do
     expect(classify(%w[commit --amend], 1, "The previous cherry-pick is now empty... would make it empty")).to be_nil
   end
 
-  it "marks every Problem it declares text_fallback, because git reports only text" do
-    outputs = {
-      "! [rejected] main -> main (fetch first)" => "branch_diverged",
-      "CONFLICT (content): Merge conflict in a.rb" => "git_conflict",
-      "fatal: Authentication failed for 'https://x'" => "git_auth_denied",
-      "fatal: couldn't find remote ref refs/heads/gone" => "git_ref_missing"
-    }
-
-    outputs.each do |output, code|
-      problem = classify([ "git", "push" ], 1, output)
-
-      expect(problem.code).to eq(code)
-      expect(problem.provenance).to eq("text_fallback"), code
-    end
-  end
-
   describe "GitError#kind" do
-    it "is decided once from the failed command's output" do
-      expect(git_error(%w[fetch], 128, "fatal: early EOF").kind).to eq(:transport_transient)
-      expect(git_error(%w[push], 1, "fatal: Authentication failed for 'x'").kind).to eq(:auth_denied)
-      expect(git_error(%w[show], 128, "fatal: bad revision 'nope'").kind).to eq(:missing_ref)
-      expect(git_error(%w[show], 1, "weird").kind).to eq(:unknown)
+    it "carries the kind decided where the command failed" do
+      expect(git_error(%w[fetch], 128, "opaque", kind: :transport_transient).kind).to eq(:transport_transient)
+      expect(git_error(%w[push], 1, "opaque", kind: :auth_denied).kind).to eq(:auth_denied)
+      expect(git_error(%w[show], 128, "opaque", kind: :ref_missing).kind).to eq(:ref_missing)
+      expect(git_error(%w[show], 1, "weird").kind).to be_nil
     end
 
     it "declares from the carried kind, structured when the raising site declared it" do
-      error = GitRunner::GitError.new(%w[ls-remote], 2, "no head", kind: :missing_ref)
+      error = GitRunner::GitError.new(%w[ls-remote], 2, "no head", kind: :ref_missing)
       problem = described_class.for(error)
 
       expect(problem.code).to eq("git_ref_missing")
       expect(problem.provenance).to eq("structured")
     end
 
-    it "declares nothing for an unknown kind" do
+    it "declares nothing when no structured diagnosis was established" do
       expect(classify(%w[show], 1, "weird")).to be_nil
     end
   end

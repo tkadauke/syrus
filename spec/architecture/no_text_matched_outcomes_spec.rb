@@ -71,8 +71,6 @@ RSpec.describe "text-matched outcomes" do
     "app/services/claude_transcript.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/cognitive_engagement_events/human_author_classifier.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/cognitive_engagement_events/human_commit_source.rb" => { count: 2, reason: TEXT_PARSING },
-    "app/services/git_transport_errors.rb" => { count: 2, reason: TEXT_OUTCOME },
-    "app/services/github_authenticated_git.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/github_client.rb" => { count: 3, reason: TEXT_OUTCOME },
     "app/services/github_push_protection.rb" => { count: 2, reason: TEXT_OUTCOME },
     "app/services/immutable_source_checkout_overlay.rb" => { count: 1, reason: TEXT_OUTCOME },
@@ -110,9 +108,7 @@ RSpec.describe "text-matched outcomes" do
     "app/services/work_engine/repair_executor.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/worker_capabilities.rb" => { count: 2, reason: TEXT_PARSING },
     "app/services/workflow_admission_capacity_wakeup.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/workflow_workspace.rb" => { count: 3, reason: TEXT_OUTCOME },
     "app/services/workflows/cancellation_attribution.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/services/workspace_git_transport_preference.rb" => { count: 2, reason: TEXT_OUTCOME },
     "lib/deploy/duration.rb" => { count: 1, reason: TEXT_PARSING },
     "lib/failure_corpus/replay.rb" => { count: 1, reason: TEXT_PARSING },
     "lib/syrus/formal_mirrors.rb" => { count: 4, reason: TEXT_PARSING },
@@ -152,7 +148,6 @@ RSpec.describe "text-matched outcomes" do
     "app/services/work_engine/reconciler.rb" => 1,
     "app/services/work_engine/repair_executor.rb" => 1,
     "app/services/workflow_admission_capacity_wakeup.rb" => 1,
-    "app/services/workflow_workspace.rb" => 1,
     "app/services/workflows/cancellation_attribution.rb" => 1,
     "lib/failure_corpus/replay.rb" => 1
   }.freeze
@@ -240,13 +235,13 @@ RSpec.describe "text-matched outcomes" do
       expect(files).to match_array(expected)
     end
 
-    it "marks a parse of git's text text_fallback and a vendor error number structured" do
-      git = GitRunner::GitError.new([ "git", "push" ], 1, "CONFLICT (content): Merge conflict in a.rb")
+    it "marks a diagnosed git failure and a vendor error number structured" do
+      git = GitRunner::GitError.new([ "git", "push" ], 1, "opaque", kind: :conflict)
       driver = Class.new(StandardError) { def error_number = 1146 }.new("no such table")
       statement = ActiveRecord::StatementInvalid.new("boom")
       allow(statement).to receive(:cause).and_return(driver)
 
-      expect(FailureProblems::Git.for(git).provenance).to eq("text_fallback")
+      expect(FailureProblems::Git.for(git).provenance).to eq("structured")
       expect(FailureProblems::Database.for(statement).provenance).to eq("structured")
     end
   end

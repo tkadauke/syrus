@@ -57,15 +57,11 @@ models:
   - path: app/services/git_runner.rb
     owner: GitError
     method: initialize
-    sha: a08a0f682c18e6a6
-  - path: app/services/failure_problems/git.rb
-    owner: Git
-    method: kind_for
-    sha: ffac3c12a825e59c
+    sha: f291d074997fbc1c
   - path: app/services/failure_problems/git.rb
     owner: Git
     method: for
-    sha: 118ffab3a1322058
+    sha: b62a50ec9a08371e
   - path: app/services/failure_problems/prepare.rb
     owner: Prepare
     method: for

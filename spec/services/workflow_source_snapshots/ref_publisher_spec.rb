@@ -21,8 +21,8 @@ RSpec.describe WorkflowSourceSnapshots::RefPublisher, :ci_only do
       git: git, sleeper: sleeper, random: random)
   end
 
-  def git_error(output)
-    GitRunner::GitError.new([ "push" ], 128, output)
+  def git_error(output, kind: :transport_transient)
+    GitRunner::GitError.new([ "push" ], 128, output, kind: kind)
   end
 
   it "retries commit_refs_rules failures and publishes the exact immutable SHA" do
@@ -114,7 +114,7 @@ RSpec.describe WorkflowSourceSnapshots::RefPublisher, :ci_only do
   it "does not retry permanent authentication failures" do
     allow(git).to receive(:run).with("ls-remote", anything, remote_ref, any_args).and_return("")
     expect(git).to receive(:run).with("push", anything, anything, any_args)
-      .once.and_raise(git_error("remote: Authentication failed"))
+      .once.and_raise(git_error("remote: Authentication failed", kind: :auth_denied))
 
     expect { publish! }.to raise_error(WorkflowSourceSnapshots::InfrastructureStateError, /Authentication failed/)
     expect(sleeper).not_to have_received(:sleep)
