@@ -130,3 +130,5 @@ en:
     api:
       plugin_disabled: "The Monitors plugin is not enabled."
       artifact_not_found: "The artifact does not exist."
+      monitor_not_found: "The monitor does not exist."
+      version_not_found: "The version does not exist."

@@ -23,7 +23,7 @@ RSpec.describe Monitors::SidebarPages, :monitors do
     expect(described_class.sidebar_pages).to contain_exactly(
       include(
         id: "monitors.index", path: "/monitors", component: "monitors/MonitorsPage",
-        paths: [ "/monitors", "/monitors/runs/:id" ], icon: "activity"
+        paths: [ "/monitors", "/monitors/runs/:id", "/monitors/:id" ], icon: "activity"
       )
     )
   end
