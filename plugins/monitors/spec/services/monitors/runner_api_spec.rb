@@ -41,6 +41,33 @@ RSpec.describe Monitors::RunnerApi, :monitors do
       expect(outcome.value[:run_id]).to eq(run.id)
     end
 
+    describe "shared modules" do
+      def payload_with_modules(count)
+        names = Array.new(count) { |index| "mod_#{index}_#{SecureRandom.hex(2).tr('0-9', 'a-j')}" }
+        names.each { |name| Monitors::RuleService.new.create_shared_module(name: name, source: "export const x = 1;").tap { |outcome| expect(outcome).to be_ok } }
+        references = names.map { |name| { "name" => name, "version" => 1 } }
+        monitor = create_monitor_with_version(definition: definition({ "id" => "one", "type" => "fake", "config" => {}, "assertions" => [] }, modules: references))
+        [ described_class.new(create_run(monitor), worker_hostname: "worker-1"), names ]
+      end
+
+      def module_query_count
+        count = 0
+        counter = ->(*, payload) { count += 1 if payload[:sql].include?("monitors_shared_module") }
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+        count
+      end
+
+      it "loads pinned module sources in a constant number of queries" do
+        small_api, small_names = payload_with_modules(1)
+        large_api, large_names = payload_with_modules(4)
+
+        small = module_query_count { expect(small_api.start.value[:modules].keys).to eq(small_names) }
+        large = module_query_count { expect(large_api.start.value[:modules].keys).to match_array(large_names) }
+
+        expect(large).to eq(small)
+      end
+    end
+
     describe "credentials" do
       let(:target) { create_target(name: "t-#{SecureRandom.hex(3)}", credential_refs: [ { "name" => "api", "credential" => "staging-api-token" }, { "name" => "unused", "credential" => "other" } ]) }
       let(:monitor) do
