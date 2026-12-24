@@ -4,6 +4,9 @@ require_relative "errors"
 require_relative "build_config"
 require_relative "idb_simctl_driver"
 require_relative "command_runner"
+require_relative "screen"
+require_relative "snapshots"
+require_relative "input_event"
 
 module Ios
   module Simulator
@@ -75,8 +78,16 @@ module Ios
 
       attr_reader :driver
 
-      def initialize(driver: IdbSimctlDriver.new, runner: CommandRunner.new, thread_factory: Thread.method(:new))
+      INSPECT_POLL_INTERVAL = 0.25
+      MAX_WAIT_MS = 30_000
+      DEFAULT_WAIT_MS = 5_000
+
+      def initialize(driver: IdbSimctlDriver.new, runner: CommandRunner.new, thread_factory: Thread.method(:new),
+                     clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }, sleeper: ->(seconds) { sleep(seconds) })
         @driver = driver
+        @clock = clock
+        @sleeper = sleeper
+        @snapshots = Snapshots.new
         @runner = runner
         @thread_factory = thread_factory
         @sessions = {}
@@ -205,14 +216,109 @@ module Ios
         { "stopped" => true, "shutdown" => shutdown }
       end
 
-      # inspect/input land in the next change; until then they answer with a
-      # structured `unsupported` error rather than failing obscurely.
-      def handle_inspect(_params, _context) = unsupported!("inspect")
-      def handle_input(_params, _context) = unsupported!("input")
+      # The accessibility tree with stable refs, plus the screen's geometry.
+      # Optional waits (`wait_for_text`, `wait_for_change` + `after_generation`,
+      # `quiet_ms`; all given conditions must hold) poll until satisfied or
+      # `timeout_ms` passes, then answer with the latest snapshot either way.
+      def handle_inspect(params, context)
+        udid = require_udid!(params)
+        ref = session_ref(context, params)
+        text = params["wait_for_text"].to_s.presence
+        after = params["after_generation"].presence&.then { |v| Integer(v, exception: false) }
+        change = after && ActiveModel::Type::Boolean.new.cast(params["wait_for_change"] != false)
+        quiet = params["quiet_ms"].presence&.then { |v| Float(v, exception: false) }&.clamp(0, MAX_WAIT_MS)
+        waiting = text || change || quiet
+        timeout = waiting ? wait_timeout(params, context) : 0
 
-      def unsupported!(name)
-        raise UnsupportedOperation.new("ios_simulator #{name} is not implemented yet", operation: name)
+        started = @clock.call
+        elements = nil
+        satisfied = nil
+        loop do
+          elements = @driver.describe_ui(udid)
+          now = @clock.call
+          state = @snapshots.track(ref, elements, now: now)
+          screen = Screen.from_elements(elements, scale: state.scale)
+          satisfied = !waiting || wait_satisfied?(elements, screen, state, now, text: text, after: change ? after : nil, quiet: quiet)
+          break if satisfied || now - started >= timeout || cancelled?(context)
+
+          @sleeper.call(INSPECT_POLL_INTERVAL)
+        end
+        screen = measure_scale(udid, elements, @snapshots.scale(ref))
+        state, tree, stats = @snapshots.record(ref, elements, screen, now: @clock.call)
+
+        response = {
+          "snapshot_token" => state.token, "generation" => state.generation, "screen" => screen.to_h,
+          "element_count" => stats[:count], "truncated" => stats[:truncated], "elements" => tree,
+          "ref_note" => "refs are valid only until the next runtime_inspect or runtime_input call"
+        }
+        if waiting
+          response["wait"] = { "satisfied" => satisfied ? true : false, "timed_out" => !satisfied,
+                               "elapsed_ms" => ((@clock.call - started) * 1000).round }
+        end
+        response
       end
+
+      # One input event: validated and translated against the live screen, then
+      # delivered. The provider has already enforced the control lease. Refs are
+      # invalidated whether or not delivery succeeded.
+      def handle_input(params, context)
+        udid = require_udid!(params)
+        ref = session_ref(context, params)
+        planned = InputEvent.for(params["event"])
+        begin
+          surface = planned.needs_surface? ? input_surface(udid, ref) : nil
+          planned.deliver(@driver, udid, surface).merge("delivered" => true, "type" => planned.name)
+        ensure
+          @snapshots.invalidate(ref)
+        end
+      end
+
+      # Geometry and ref lookup for one event. A tree that changed structurally
+      # since the last snapshot drops the refs first, so a ref from before the
+      # change is rejected rather than tapping whatever moved under it.
+      def input_surface(udid, ref)
+        elements = @driver.describe_ui(udid)
+        state = @snapshots.track(ref, elements, now: @clock.call)
+        screen = Screen.from_elements(elements, scale: state.scale)
+        InputEvent::Surface.new(screen: screen, frames: ->(r, token) { @snapshots.frame_for(ref, r, token: token) })
+      end
+
+      def wait_timeout(params, context)
+        requested = params["timeout_ms"].presence&.then { |v| Float(v, exception: false) } || DEFAULT_WAIT_MS
+        budget = [ requested.clamp(0, MAX_WAIT_MS) / 1000.0, context_remaining(context, 30) - 2.0 ].min
+        [ budget, 0 ].max
+      end
+
+      def wait_satisfied?(elements, screen, state, now, text:, after:, quiet:)
+        return false if text && !text_visible?(elements, screen, text)
+        return false if after && state.generation <= after
+        return false if quiet && (now - state.changed_at) * 1000 < quiet
+
+        true
+      end
+
+      def text_visible?(elements, screen, text)
+        needle = text.downcase
+        Snapshots.walk(elements) do |e|
+          frame = e.frame
+          next unless frame && frame[:width].to_f.positive? && frame[:x] < screen.width && frame[:y] < screen.height
+          return true if [ e.label, e.value, e.identifier ].any? { |field| field.to_s.downcase.include?(needle) }
+        end
+        false
+      end
+
+      # Screenshot pixels give the device scale; without them (a driver that
+      # cannot screenshot) the last known scale, else 1, applies.
+      def measure_scale(udid, elements, last_scale)
+        png = begin
+          @driver.screenshot(udid)
+        rescue Error
+          nil
+        end
+        Screen.from_elements(elements, scale: last_scale, png: png)
+      end
+
+      def cancelled?(context) = context.respond_to?(:cancelled?) && context.cancelled?
 
       # -- devices --
 
