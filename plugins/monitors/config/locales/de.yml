@@ -4,6 +4,7 @@ de:
       definition_not_object: "Die Definition muss ein Objekt sein."
       definition_key_unknown: "%{path}: „%{key}“ ist kein Definitionsschlüssel."
       definition_required: "Der Monitor hat keine Definition, die geändert werden könnte."
+      target_unknown: "Das Ziel %{id} existiert nicht."
       steps_not_list: "%{path} muss eine Liste von Schritten sein."
       steps_empty: "%{path} muss mindestens einen Schritt enthalten."
       teardown_not_list: "%{path} muss eine Liste von Schritten sein."
@@ -128,6 +129,7 @@ de:
       decision_not_allowed: "kann nur einmal aus dem Zustand „ausstehend“ entschieden werden"
       too_long_bytes: "ist zu groß"
     api:
+      not_found: "Der Datensatz existiert nicht."
       plugin_disabled: "Das Monitors-Plugin ist nicht aktiviert."
       artifact_not_found: "Das Artefakt existiert nicht."
       monitor_not_found: "Der Monitor existiert nicht."
