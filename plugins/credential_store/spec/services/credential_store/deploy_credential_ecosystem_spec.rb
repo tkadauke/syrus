@@ -74,3 +74,37 @@ RSpec.describe CredentialStore::DeployCredentialEcosystem do
     end
   end
 end
+
+RSpec.describe CredentialStore::DeployCredentialEcosystem, ".list_credentials" do
+  let(:admin) { Factories.user(admin: true) }
+
+  def make(name, type: "token", expires_at: nil, revoked_at: nil)
+    CredentialStore::Credential.create!(
+      name: name, credential_type: type, scope_type: "user", scope_id: admin.id,
+      created_by: admin, owner_user: admin, payload: "secret-#{name}", safe_metadata: {},
+      target_constraints: {}, allowed_surfaces: [ "workflow" ], allowed_tools: [], expires_at: expires_at, revoked_at: revoked_at
+    )
+  end
+
+  def context(**attrs) = Syrus::Plugin::Context::CredentialListContext.new(user: admin, **attrs)
+
+  it "lists active, non-expired credentials with non-secret metadata only" do
+    make("live")
+    make("stale", expires_at: 1.day.ago)
+    make("gone", revoked_at: 1.hour.ago)
+
+    options = described_class.list_credentials(context)
+
+    expect(options.map { |o| o[:name] }).to eq([ "live" ])
+    expect(options.first.keys).to match_array(%i[id name credential_type scope description])
+    expect(options.to_s).not_to include("secret-live")
+  end
+
+  it "filters by credential type and declines without a user" do
+    make("a-token")
+    make("a-json", type: "json")
+
+    expect(described_class.list_credentials(context(credential_type: "json")).map { |o| o[:name] }).to eq([ "a-json" ])
+    expect(described_class.list_credentials(Syrus::Plugin::Context::CredentialListContext.new)).to be_nil
+  end
+end
