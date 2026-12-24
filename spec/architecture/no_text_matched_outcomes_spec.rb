@@ -58,7 +58,6 @@ RSpec.describe "text-matched outcomes" do
     "app/models/auto_retry_attempt.rb" => { count: 2, reason: TEXT_PARSING },
     "app/models/user.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/agentic_waiting_no_diff_detector.rb" => { count: 3, reason: TEXT_OUTCOME },
-    "app/services/app/repository_feature_recommendations.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/app/dashboard_payload.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/auto_retry_failure_classifier.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/bot_identity.rb" => { count: 1, reason: TEXT_PARSING },
