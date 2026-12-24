@@ -398,17 +398,18 @@ cache-mediated counter shape `Metrics::LandingSampler` uses for `runs_total`.
 `CLAUDE.md`'s "Failure resilience" section documents production hitting an
 unbounded auto-retry accumulation bug twice: a permanent skip condition
 (`"failure classification changed"`, written for a verdict that had not
-changed) sat in `AutoRetryAttempt::BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES`, so
+changed) sat in a text-matched list of budget-exempt skip reasons, so
 every resulting skip did not count against the retry budget, and the
 reconciler kept proposing another attempt -- production reached roughly
 460,000 attempts at two per second before anyone noticed. `skip_reason` is a
 bounded category (`AutoRetryAttempt.skip_reason_category`), not the raw
 `skipped_reason` string -- that string routinely interpolates a
 classification name or a schedule time, which would make it an unbounded
-label. Categories mirror `BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES` one-to-one,
+label. Categories mirror `AutoRetryAttempt::SKIP_REASON_CATEGORY_PREFIXES` one-to-one
+(a metric label only; the skip's `skip_disposition` decides its outcome),
 plus `not_retryable` for `AutoRetryAttempt::NOT_RETRYABLE_SKIP_PREFIX` (a
 skip that correctly counts against budget) and `other` for anything
-unrecognized -- so a rate spike on one budget-exempt category is a direct
+unrecognized -- so a rate spike on one wait category is a direct
 instrument for that exact regression recurring, without waiting for the
 Job/Workflow-level symptoms to show up first.
 
