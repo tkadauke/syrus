@@ -37,6 +37,45 @@ RSpec.describe RuntimeRelay::SourceTree, :runtime_source do
     expect(described_class.build(repo).entries.find { |e| e.path == "bin/run.sh" }.exec).to be true
   end
 
+  describe "symlink swap races" do
+    let(:secret) { Tempfile.new("outside-secret").tap { |f| f.write("TOP SECRET"); f.flush } }
+
+    after { secret.close! }
+
+    it "never reads an external file swapped in for a listed file during scanning" do
+      real_lstat = File.method(:lstat)
+      allow(File).to receive(:lstat) do |path, *rest|
+        result = real_lstat.call(path, *rest)
+        if path.to_s.end_with?("/App.swift")
+          File.delete(path)
+          File.symlink(secret.path, path)
+        end
+        result
+      end
+
+      tree = described_class.build(repo)
+
+      expect(tree.entries.map(&:path)).not_to include("App.swift")
+      expect(tree.entries.map(&:sha256)).not_to include(Digest::SHA256.hexdigest("TOP SECRET"))
+    end
+
+    it "refuses to open a file that became a symlink or resolves through a symlinked directory" do
+      tree = described_class.build(repo)
+      File.delete(File.join(repo, "App.swift"))
+      File.symlink(secret.path, File.join(repo, "App.swift"))
+
+      expect { tree.open_file("App.swift") { |file| file.read } }.to raise_error(described_class::UnsafePath)
+
+      FileUtils.rm_rf(File.join(repo, "bin"))
+      outside = Dir.mktmpdir
+      File.write(File.join(outside, "run.sh"), "x")
+      File.symlink(outside, File.join(repo, "bin"))
+      expect { tree.open_file("bin/run.sh") { |file| file.read } }.to raise_error(described_class::UnsafePath)
+    ensure
+      FileUtils.rm_rf(outside) if outside
+    end
+  end
+
   describe "exclusions" do
     it "never ships .git, agent homes, Syrus private state, build products or credential-shaped files" do
       excluded = %w[

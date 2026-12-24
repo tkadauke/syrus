@@ -26,6 +26,10 @@ module RuntimeRelay
       CODE = "source_too_large".freeze
     end
 
+    class UnsafePath < Error
+      CODE = "source_unsafe_path".freeze
+    end
+
     class Unreadable < Error
       CODE = "source_unreadable".freeze
     end
@@ -98,7 +102,6 @@ module RuntimeRelay
     def scan!
       raise Unreadable, "source directory is unavailable" unless @root.join(".git").exist?
 
-      real_root = @root.realpath.to_s
       @head = git("rev-parse", "HEAD", ok_failure: true).strip.presence || "none"
       total = 0
       listed_paths.each do |relative|
@@ -109,15 +112,27 @@ module RuntimeRelay
         next @skipped[:not_regular] += 1 unless stat.file?
         raise TooLarge, "#{relative} is #{stat.size} bytes; the per-file limit is #{@max_file_bytes}" if stat.size > @max_file_bytes
 
-        absolute = @root.join(relative)
-        next @skipped[:outside] += 1 unless absolute.realpath.to_s.start_with?("#{real_root}/")
-
         total += stat.size
         raise TooLarge, "source tree exceeds #{@max_total_bytes} bytes" if total > @max_total_bytes
         raise TooLarge, "source tree exceeds #{@max_files} files" if @entries.size >= @max_files
 
-        @entries << Entry.new(path: relative, sha256: Digest::SHA256.file(absolute).hexdigest, size: stat.size,
-          exec: stat.executable?)
+        # Hash from one descriptor opened without following symlinks and
+        # re-validated against the workspace, so a path swapped for a symlink
+        # after the lstat above is never read.
+        entry = begin
+          open_file(relative) do |file|
+            fstat = file.stat
+            raise TooLarge, "#{relative} is #{fstat.size} bytes; the per-file limit is #{@max_file_bytes}" if fstat.size > @max_file_bytes
+
+            Entry.new(path: relative, sha256: Digest::SHA256.new.tap { |d| IO.copy_stream(file, DigestWriter.new(d)) }.hexdigest,
+              size: fstat.size, exec: fstat.executable?)
+          end
+        rescue UnsafePath
+          next @skipped[:outside] += 1
+        rescue Errno::ENOENT
+          next @skipped[:excluded] += 1
+        end
+        @entries << entry
       end
       @entries.sort_by! { |entry| entry.path.b }
       self
@@ -125,11 +140,47 @@ module RuntimeRelay
       raise Unreadable, "source tree could not be read: #{e.message}"
     end
 
+    # Opens a listed file read-only for hashing or sending. The final component
+    # is opened with O_NOFOLLOW, and the descriptor must be a regular file that
+    # is the very file the path resolves to inside the (real) workspace root.
+    # Raises UnsafePath otherwise; a symlink swapped in after a check is
+    # therefore never read.
+    def open_file(relative, &block)
+      absolute = @root.join(relative)
+      file = begin
+        File.open(absolute.to_s, File::RDONLY | File::NOFOLLOW)
+      rescue Errno::ELOOP, Errno::ENOTDIR
+        raise UnsafePath, "#{relative} is not a plain file"
+      end
+      begin
+        stat = file.stat
+        raise UnsafePath, "#{relative} is not a regular file" unless stat.file?
+
+        resolved = File.realpath(absolute.to_s)
+        raise UnsafePath, "#{relative} resolves outside the workspace" unless resolved.start_with?("#{real_root}/")
+
+        current = File.stat(resolved)
+        raise UnsafePath, "#{relative} changed while it was opened" unless current.ino == stat.ino && current.dev == stat.dev
+
+        block.call(file)
+      ensure
+        file.close
+      end
+    end
+
     def fingerprint = @fingerprint ||= self.class.fingerprint_for(head: head, entries: entries)
     def total_bytes = entries.sum(&:size)
     def absolute_path(entry) = @root.join(entry.path)
 
     private
+
+    # Minimal IO sink that feeds a digest (IO.copy_stream needs #write).
+    class DigestWriter
+      def initialize(digest) = @digest = digest
+      def write(data) = @digest.update(data).then { data.bytesize }
+    end
+
+    def real_root = @real_root ||= @root.realpath.to_s
 
     def listed_paths
       out = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")

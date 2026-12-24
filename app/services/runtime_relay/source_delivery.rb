@@ -108,7 +108,7 @@ module RuntimeRelay
     def send_blob(tree, entry)
       digest = Digest::SHA256.new
       offset = 0
-      File.open(tree.absolute_path(entry), "rb") do |file|
+      tree.open_file(entry.path) do |file|
         loop do
           chunk = file.read(SourceStore::MAX_PART_BYTES) || ""
           digest << chunk
@@ -123,6 +123,8 @@ module RuntimeRelay
       end
 
       offset
+    rescue SourceTree::UnsafePath
+      raise SourceChanged, "#{entry.path} was replaced by a link or moved outside the workspace while it was being sent"
     rescue Errno::ENOENT
       raise SourceChanged, "#{entry.path} disappeared while it was being sent; retry"
     end
