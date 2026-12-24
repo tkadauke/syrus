@@ -132,8 +132,6 @@ class RunFailureClassifier
       result("prepare_network_transient", 0.90, true, "A dependency install lost its connection to the package registry; retry once the network recovers.")
     when workspace_lost?
       result("workspace_lost", 0.95, true, "The workflow's workspace directory disappeared while the step ran; a fresh workflow recreates it.")
-    when github_connection_transient?
-      result("github_api_transient", 0.90, true, "The request to GitHub never got a response (connection failed, reset or timed out); retry once GitHub is reachable.")
     when source_snapshot_metadata_invalid?
       result("source_snapshot_metadata_invalid", 0.95, true, "Workflow source snapshot setup failed; transient transport failures may succeed on retry.")
     when storage_unavailable?
@@ -519,14 +517,6 @@ class RunFailureClassifier
   def workspace_lost?
     diagnostic&.error_class.to_s == "Errno::ENOENT" &&
       FailureProblems::Workspace.workflow_root(diagnostic.error_message).present?
-  end
-
-  # Legacy fallback for rows recorded before FailureProblems::GithubApi
-  # declared these at the source. A Faraday connection error to GitHub used to
-  # be retried only because its backtrace ran through `Timeout.timeout`.
-  def github_connection_transient?
-    names = FailureProblems::GithubApi::CONNECTION_ERRORS.map(&:name)
-    names.include?(diagnostic&.error_class.to_s) && FailureProblems::GithubApi.github_host?(diagnostic.error_message)
   end
 
   def git_state_corrupt?

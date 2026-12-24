@@ -1523,10 +1523,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.classification).not_to eq("workspace_lost")
   end
 
-  # Regression: once the bare word "timeout" stopped counting, a recorded
-  # GitHub connection failure lost the retry it only ever got from its
-  # backtrace's `Timeout.timeout` frames.
-  it "classifies a recorded connection failure to GitHub as a retryable GitHub API failure" do
+  it "does not infer a GitHub API failure from a legacy connection error's message" do
     run.update!(state: "failed")
     run.create_run_diagnostic!(
       error_class: "Faraday::ConnectionFailed",
@@ -1534,7 +1531,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
       error_backtrace: "/gems/timeout-0.6.1/lib/timeout.rb:304:in 'Timeout.timeout'"
     )
 
-    expect(classification).to have_attributes(classification: "github_api_transient", retryable: true)
+    expect(classification.classification).not_to eq("github_api_transient")
   end
 
   # Rows recorded before git failures declared their kind at the source were
