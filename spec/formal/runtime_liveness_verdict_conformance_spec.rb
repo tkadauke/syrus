@@ -52,7 +52,7 @@ RSpec.describe "RuntimeLivenessVerdict model conformance", :ci_only do
         end
       ]
 
-      run_concurrent_writers(callers) do
+      run_concurrent_writers(callers, timeout: 15) do
         expect(result).to have_attributes(status: :superseded, error: nil)
         expect(session.reload).to have_attributes(state: "running", last_error: nil)
         expect(session.metadata).not_to have_key("runtime_liveness")
