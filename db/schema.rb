@@ -400,6 +400,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.json "failed_worker_retry_context"
     t.string "retry_workflow_uniqueness_key"
     t.string "skipped_reason_code"
+    t.string "skip_disposition", limit: 16
     t.index ["failed_worker_hostname", "failed_worker_retry_deferred_until"], name: "idx_auto_retry_attempts_failed_worker_retry"
     t.index ["job_id", "agent_provider", "failure_classification", "skipped_reason"], name: "idx_auto_retry_attempts_budget_skipped"
     t.index ["job_id", "agent_provider", "failure_classification"], name: "index_auto_retry_attempts_on_budget"
@@ -4373,6 +4374,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.index ["requested_by_user_id"], name: "index_ref_movement_actions_on_requested_by_user_id"
     t.index ["target_repository_id"], name: "index_ref_movement_actions_on_target_repository_id"
     t.index ["workflow_id"], name: "index_ref_movement_actions_on_workflow_id"
+  end
+
+  create_table "repair_ladder_cursors", force: :cascade do |t|
+    t.integer "job_id", null: false
+    t.string "agent_provider", null: false
+    t.string "problem_code", null: false
+    t.integer "rung_index", default: 0, null: false
+    t.integer "waits_used", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["job_id", "agent_provider", "problem_code"], name: "idx_repair_ladder_cursors_scope", unique: true
   end
 
   create_table "repositories", force: :cascade do |t|
