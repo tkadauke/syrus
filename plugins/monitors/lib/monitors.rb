@@ -31,6 +31,10 @@ module Monitors
 
     route :get, "/api/v1/app/monitors", to: "api/v1/app/monitors#index"
     route :get, "/api/v1/app/monitors/in_flight", to: "api/v1/app/monitors#in_flight"
+    route :get, "/api/v1/app/monitors/:id", to: "api/v1/app/monitors#show"
+    route :get, "/api/v1/app/monitors/:id/history", to: "api/v1/app/monitors#history"
+    route :get, "/api/v1/app/monitors/:id/versions", to: "api/v1/app/monitors#versions"
+    route :get, "/api/v1/app/monitors/:id/diff", to: "api/v1/app/monitors#diff"
     route :get, "/api/v1/app/monitors/runs/:id", to: "api/v1/app/monitor_runs#show"
     route :post, "/api/v1/app/monitors/runs/:id/run_again", to: "api/v1/app/monitor_runs#run_again"
     route :get, "/api/v1/app/monitors/runs/:run_id/artifacts/:id", to: "api/v1/app/monitor_runs#artifact"

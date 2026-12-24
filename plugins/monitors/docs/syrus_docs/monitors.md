@@ -363,6 +363,13 @@ The **run inspector** (`/monitors/runs/<id>`) shows one run:
   is unavailable while another run of the monitor is in flight (it links to
   that run) and for a dry run.
 
+The **monitor page** (`/monitors/<id>`, opened from a monitor's name in the
+list) shows its configuration and current steps, run history and per-step
+duration charts, incidents, and saved versions. The run history distinguishes
+passes, flakes, failures, cancellations, and interruptions; dry runs are
+excluded. Versions include approval state and a structured diff that identifies
+changes which loosen a check.
+
 The page and live updates use these authenticated application endpoints, which
 return a typed error `code` and a translated `message`:
 
@@ -370,6 +377,10 @@ return a typed error `code` and a translated `message`:
 | --- | --- |
 | `GET /api/v1/app/monitors` | The list rows, the filter and its schema. Accepts the filter bar's `q`. |
 | `GET /api/v1/app/monitors/in_flight` | The runs queued or running, with progress. |
+| `GET /api/v1/app/monitors/:id` | One monitor: settings, current steps, teardown, pending version count and incidents. |
+| `GET /api/v1/app/monitors/:id/history` | Run history and per-step durations. Accepts `limit` and `before_id`. |
+| `GET /api/v1/app/monitors/:id/versions` | Saved versions, newest first, with approval state and change counts. |
+| `GET /api/v1/app/monitors/:id/diff?from=<n>&to=<m>` | A structured diff between two versions. |
 | `GET /api/v1/app/monitors/runs/:id` | One run with every step and teardown result. |
 | `POST /api/v1/app/monitors/runs/:id/run_again` | Queues a manual run (`201`), or `409 run_in_flight` / `422 run_again_unavailable`. |
 | `GET /api/v1/app/monitors/runs/:run_id/artifacts/:id` | One artifact: a screenshot inline, any text as a plain-text download. |

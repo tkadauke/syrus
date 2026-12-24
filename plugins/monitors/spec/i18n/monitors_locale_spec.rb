@@ -32,4 +32,19 @@ RSpec.describe "Monitors frontend locales", type: :unit do
 
     expect(expected - english.keys).to eq([])
   end
+
+  it "has copy for every kind of diff change and every history kind" do
+    english = locale("en")
+    diff_kinds = Monitors::Diff::LOOSENING_KINDS + %i[
+      assertion_added assertion_changed step_added step_config_changed step_enabled step_disabled
+      extracts_changed modules_changed variables_changed
+    ]
+    expected = diff_kinds.map { |kind| "change_#{kind}" } +
+      Monitors::RunHistory::KINDS.map { |kind| "history_kind_#{kind}" } +
+      Monitors::MonitorVersion::APPROVAL_STATES.excluding("not_required").map { |state| "approval_#{state}" } +
+      Monitors::Monitor::ALERT_POLICIES.map { |policy| "alert_policy_#{policy}" } +
+      Monitors::Monitor::PRODUCT_REGRESSION_HANDLING.map { |handling| "product_regression_#{handling}" }
+
+    expect(expected - english.keys).to eq([])
+  end
 end

@@ -981,6 +981,9 @@ updating live as steps finish. Opening a run shows the **run inspector**: every
 step's outcome with the expected and actual values, timings, the request and
 response, script log lines, teardown results and any screenshots or browser
 logs, with a **Run again** button.
+Opening a monitor shows its **monitor page**: the steps and assertions,
+schedule, alert policy and enabled state, run history, per-step durations,
+incidents, and saved versions with structured diffs that flag loosened checks.
 A monitor has at most one run in flight, so a scheduled run that is due
 meanwhile is skipped and counted on the monitor. Every run keeps a typed
 result per step (passed, assertion failed, timeout, unreachable, auth failed,
