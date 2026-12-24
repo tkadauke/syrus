@@ -2212,10 +2212,7 @@ describe("AppChromeV2 primary nav reordering", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Show Repositories" }))
       await waitFor(() => expect(within(primaryNav).getByRole("link", { name: "Repositories" })).toBeTruthy())
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/sidebar_nav_order",
-        expect.objectContaining({ body: JSON.stringify({ hidden: [] }) })
-      )
+      expect(fetchSpy).toHaveBeenCalledWith("/api/v1/app/sidebar_nav_order", expect.objectContaining({ body: JSON.stringify({ hidden: [] }) }))
     })
 
     it("keeps the edit control available after everything else is hidden", () => {
