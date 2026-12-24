@@ -444,8 +444,6 @@ de:
       invalid_passkey: "Der Passkey konnte nicht bestätigt werden."
       updated: "Kontosicherheitseinstellungen aktualisiert."
     runtime_sessions:
-      ios_inspect_unsupported: "Die Inspect-Aktion des iOS-Simulators ist noch nicht implementiert."
-      ios_input_unsupported: "Die Eingabe-Aktion des iOS-Simulators ist noch nicht implementiert."
       control_busy: "Ein Provider-Vorgang läuft gerade. Versuche gleich noch einmal, die Kontrolle zu übernehmen."
       stream_unavailable: "Diese Runtime-Sitzung hat keinen Live-Medienstream."
       stream_no_frames: "Der Live-Medienstream hat noch kein Bild geliefert. Versuche es gleich noch einmal."
