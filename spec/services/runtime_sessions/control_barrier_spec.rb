@@ -35,8 +35,7 @@ RSpec.describe RuntimeSessions::ControlBarrier do
     allow(File).to receive(:open).and_yield(file)
     allow(file).to receive(:flock).with(File::LOCK_EX | File::LOCK_NB).and_return(false)
     allow(file).to receive(:flock).with(File::LOCK_UN)
-    allow(Process).to receive(:clock_gettime).and_call_original
-    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_return(0, 2)
+    stub_const("#{described_class}::WAIT_SECONDS", 0)
 
     expect { described_class.call(runtime_session) { raise "must not run" } }
       .to raise_error(described_class::Unavailable, /control barrier is busy/)
