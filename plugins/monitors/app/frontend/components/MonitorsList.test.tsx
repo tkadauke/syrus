@@ -28,9 +28,26 @@ describe("MonitorsList", () => {
       monitorsPayload({
         monitors: [
           monitorRow(),
-          monitorRow({ id: 2, name: "login", state: "failing", pass_rate: 0.5, decided_runs: 2, last_run: { id: 12, state: "failed", trigger: "schedule", started_at: null, finished_at: null, duration_ms: null }, durations_ms: [] }),
+          monitorRow({
+            id: 2,
+            name: "login",
+            state: "failing",
+            pass_rate: 0.5,
+            decided_runs: 2,
+            last_run: { id: 12, state: "failed", trigger: "schedule", started_at: null, finished_at: null, duration_ms: null },
+            durations_ms: []
+          }),
           monitorRow({ id: 3, name: "search", state: "flaky" }),
-          monitorRow({ id: 4, name: "billing", state: "disabled", enabled: false, disabled_reason: "maintenance window", last_run: null, pass_rate: null, durations_ms: [] })
+          monitorRow({
+            id: 4,
+            name: "billing",
+            state: "disabled",
+            enabled: false,
+            disabled_reason: "maintenance window",
+            last_run: null,
+            pass_rate: null,
+            durations_ms: []
+          })
         ],
         total: 4
       })
