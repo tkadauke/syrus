@@ -1,6 +1,4 @@
 require "json"
-require "open3"
-require "timeout"
 
 module Monitors
   # Type-checks the TypeScript of a definition and of shared modules when a
@@ -112,11 +110,16 @@ module Monitors
 
     # The checker's JSON answer, or nil when it could not run or crashed.
     def self.invoke(node, input)
-      Timeout.timeout(TIMEOUT) do
-        stdout, _stderr, status = Open3.capture3(node, CHECKER_PATH, stdin_data: input)
-        status.success? ? JSON.parse(stdout) : nil
+      Dir.mktmpdir("monitor-type-check") do |dir|
+        capture = Syrus::Host::ProcessRunner.new(
+          env: Syrus::Host::ProcessRunner.forwarded_env(%w[PATH]),
+          command: [ node, CHECKER_PATH ], stdin_data: input,
+          mounts: Syrus::Host::ProcessRunner.mounts(dir, read_only: [ Rails.root ]),
+          network: "grader", timeout: TIMEOUT, kind: "runtime_probe"
+        ).capture
+        capture.success? ? JSON.parse(capture.stdout) : nil
       end
-    rescue Timeout::Error, SystemCallError, JSON::ParserError
+    rescue SystemCallError, JSON::ParserError
       nil
     end
   end
