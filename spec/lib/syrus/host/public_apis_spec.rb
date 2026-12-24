@@ -118,6 +118,13 @@ RSpec.describe Syrus::Host::PublicApis do
     expect(ProcessRunner).to respond_to(:probe_mounts)
   end
 
+  it "declares the optional runtime stream keepalive provider hook" do
+    provider = Syrus::Host.apis.find { |entry| entry.name == "Syrus::Host::RuntimeSessionProvider" }
+
+    expect(provider.members).to include("stream_keepalive")
+    expect(Syrus::Host::RuntimeSessionProvider.instance_methods).to include(:stream_keepalive)
+  end
+
   it "queues chat title generation without exposing the job to plugins" do
     expect {
       Syrus::Host::ChatTitles.enqueue(chat_id: 12, message_id: 34)

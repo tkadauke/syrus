@@ -4499,7 +4499,7 @@ Supported members:
 
 Since: `0.1.16`
 
-Supplies an interactive runtime session (start, health, snapshot, input, logs, stop); session persistence, leases and routing are not promised. Only the listed members are supported.
+Supplies an interactive runtime session (start, health, snapshot, input, logs, stop, and optional live-stream keepalive); session persistence, leases and routing are not promised. Only the listed members are supported.
 
 Supported members:
 
@@ -4517,6 +4517,7 @@ Supported members:
 - `snapshot`
 - `start_session`
 - `stop_session`
+- `stream_keepalive`
 - `visual_review_start_required?`
 - `worker_requirements`
 
