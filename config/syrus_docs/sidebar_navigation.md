@@ -24,8 +24,8 @@ rather than an enabled list, so newly added plugin pages appear by default.
 
 ## Edit mode
 
-Clicking it enters edit mode (in a collapsed sidebar, hover to open the expanded peek, where the control is available), which shows the
-Clicking it enters edit mode (expanding a collapsed sidebar), which shows the
+The pencil "Customize sidebar" control enters edit mode. On a collapsed sidebar,
+hover to open the expanded peek, where the control is available. Edit mode shows the
 enabled items and a "Hidden" list below them. Every item except Dashboard has a
 keyboard-accessible hide/show button that moves it between the lists; enabled
 items can be dragged to reorder. Click "Done" to exit. Changes are saved
