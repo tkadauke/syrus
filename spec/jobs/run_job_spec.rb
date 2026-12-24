@@ -1984,6 +1984,39 @@ RSpec.describe RunJob, :ci_only do
       )
     end
 
+    # Regression: the artifact kept one Run's exclusion cycle at its top
+    # level, so a sibling shard's refusal reset it and the router never saw a
+    # completed cycle. Each Run's cycle is kept beside its deferral count.
+    it "records each Run's reroute exclusions separately from its siblings'" do
+      wf = job.workflows.last
+      run = wf.first_step.runs.first
+      sibling_id = run.id + 1000
+      wf.update!(artifacts: {
+        "run_host_admission" => {
+          "run_id" => sibling_id, "deferral_count" => 3,
+          "deferral_counts" => { sibling_id.to_s => 3 },
+          "excluded_workers_by_run" => { sibling_id.to_s => [ "worker-c" ] }
+        }
+      })
+      admission = RunHostAdmission::Decision.new(
+        action: "defer", reason: "host_resource_semaphore_busy", delay: 30.seconds,
+        details: { "hostname" => "worker-a" }
+      )
+      routing = DistributedRunAdmissionRouter::Decision.new(
+        action: "reroute", queue_name: "worker-worker-b", delay: nil,
+        details: { "routing_decision" => "healthy_alternative", "excluded_workers" => [ "worker-a" ], "routed_worker" => "worker-b" }
+      )
+      allow(RunHostAdmission).to receive(:call).with(run: run, queue_name: "runs").and_return(admission)
+      allow(DistributedRunAdmissionRouter).to receive(:call).with(run: run, admission: admission).and_return(routing)
+
+      RunJob.perform_now(run.id)
+
+      expect(wf.reload.artifact("run_host_admission")).to include(
+        "run_id" => run.id,
+        "excluded_workers_by_run" => { sibling_id.to_s => [ "worker-c" ], run.id.to_s => [ "worker-a" ] }
+      )
+    end
+
     it "does not enqueue a reroute after the Run is cancelled" do
       job
       run = job.workflows.last.first_step.runs.first
