@@ -110,6 +110,12 @@ RSpec.describe Ios::Simulator::IdbSimctlDriver do
       expect { driver.press_button(udid, "volume") }.to raise_error(ArgumentError, /unknown button/)
     end
 
+    it "presses hardware keyboard keys by HID code and rejects out-of-range codes" do
+      driver.press_key(udid, 40)
+      expect(last_argv.first(4)).to eq(%w[idb ui key 40])
+      expect { driver.press_key(udid, 999) }.to raise_error(ArgumentError, /out of range/)
+    end
+
     it "describes the accessibility tree from recorded output" do
       runner.on("describe-all", stdout: fixture("idb_describe_all.json"))
 
