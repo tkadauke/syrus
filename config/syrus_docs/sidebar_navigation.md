@@ -22,6 +22,16 @@ rather than an enabled list, so newly added plugin pages appear by default.
 - If the active route belongs to a hidden item, the item is simply not shown;
   there is no redirect.
 
+## Edit mode
+
+The pencil "Customize sidebar" control is always visible and never hideable.
+Clicking it enters edit mode (expanding a collapsed sidebar), which shows the
+enabled items and a "Hidden" list below them. Every item except Dashboard has a
+keyboard-accessible hide/show button that moves it between the lists; enabled
+items can be dragged to reorder. Click "Done" to exit. Changes are saved
+immediately. To restore hidden items, enter edit mode and use each item's show
+button. Static elements (New Chat, Search, user menu) are not editable.
+
 ## API
 
 `PATCH /api/v1/app/sidebar_nav_order` accepts optional `order` and `hidden`

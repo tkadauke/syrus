@@ -358,8 +358,14 @@ are left out of the sidebar (expanded, collapsed, and the mobile drawer), while
 their pages stay reachable by URL. Because the list stores hidden items rather
 than enabled ones, newly added plugin pages show up by default. Dashboard can
 never be hidden. The sidebar-order API accepts `order` and `hidden`
-independently; omitting either leaves the saved value unchanged. There is no
-editing UI for hiding items yet.
+independently; omitting either leaves the saved value unchanged.
+
+To hide or restore items, click the pencil "Customize sidebar" button, which is
+always visible and can't be hidden. Edit mode shows an enabled list and a
+"Hidden" list; each item except Dashboard has a hide or show button that moves
+it between them, and enabled items can still be dragged to reorder. Click
+"Done" to exit. Items wiggle in edit mode unless your system prefers reduced
+motion. If the sidebar is collapsed, entering edit mode expands it.
 
 ## Terminal
 
