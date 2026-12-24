@@ -44,22 +44,39 @@ RSpec.describe RepositoryExecutionProbeRunner do
   end
 
   describe "missing executables and services" do
-    it "names the first word of a command that could not start, whatever its output says" do
+    it "reports only executables the preflight recorded, whatever the output says" do
       commands = [
-        { "command" => "bin/setup --quiet", "could_not_start" => true, "output_tail" => "other-tool: command not found" },
-        { "command" => "bin/specs", "output_tail" => "ghost: command not found" }
+        { "command" => "bin/setup --quiet", "could_not_start" => true, "missing_executable" => "bin/setup", "output_tail" => "other-tool: command not found" },
+        { "command" => "bin/specs", "could_not_start" => true, "output_tail" => "ghost: command not found" }
       ]
 
       expect(runner.send(:missing_executables, commands)).to eq([ "bin/setup" ])
     end
 
-    it "does not name an executable for compound commands or environment assignments" do
-      commands = [
-        "bundle check || missing-installer", "BUNDLE_PATH=vendor/bundle bundle check",
-        "cd app && ./run", "echo $(ghost)", "a | b", "'quoted tool' --x"
-      ].map { |command| { "command" => command, "could_not_start" => true } }
+    describe "preflight" do
+      before { FileUtils.mkdir_p(runner.send(:path)) }
 
-      expect(runner.send(:missing_executables, commands)).to eq([])
+      def entry_for(command)
+        runner.send(:run_command, command, timeout: 30, kind: "prepare", required: true)
+      end
+
+      it "names a plain command whose first word does not resolve" do
+        expect(entry_for("definitely-missing-tool --x")).to include("could_not_start" => true, "missing_executable" => "definitely-missing-tool")
+      end
+
+      it "does not name an executable for compound, multiline, wrapper, assignment or script-propagated 127s" do
+        FileUtils.mkdir_p(runner.send(:path).join("bin"))
+        File.write(runner.send(:path).join("bin/setup"), "#!/bin/sh\nghost-tool\n")
+        FileUtils.chmod(0o755, runner.send(:path).join("bin/setup"))
+        [
+          "false || missing-installer", "true\nmissing-installer", "sh -c missing-installer", "env missing-installer",
+          "FOO=1 missing-installer", "bin/setup"
+        ].each do |command|
+          entry = entry_for(command)
+          expect(entry["could_not_start"]).to eq(true), command
+          expect(entry).not_to have_key("missing_executable"), command
+        end
+      end
     end
 
     it "does not infer a missing service from output text" do
