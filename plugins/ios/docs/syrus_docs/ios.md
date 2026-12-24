@@ -161,7 +161,7 @@ The plugin registers the `ios_simulator` runtime session provider ("iOS
 Simulator"), so the Runtime panel and the `runtime_*` tools can drive a
 simulator on a Mac worker. `runtime_start` selects it automatically for a
 repository with an `.xcodeproj` or `.xcworkspace` (at the root or one level
-down) or a `Package.swift` that targets iOS; pass `provider: ios_simulator` to
+down) or a `Package.swift` declaring an `.iOSApplication` product (built by scheme, no container); pass `provider: ios_simulator` to
 choose it explicitly.
 
 Placement: the session runs on a connected runtime relay daemon whose worker
