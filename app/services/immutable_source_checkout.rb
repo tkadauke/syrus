@@ -551,7 +551,7 @@ class ImmutableSourceCheckout
   # guess from the grader's logs. The message stays as it was.
   def raise_prepare_failure!(command)
     message = "immutable source prepare command failed: #{command}"
-    problem = @last_prepare_failure && FailureProblems::Prepare.for(@last_prepare_failure)
+    problem = @last_prepare_failure && FailureProblems::Prepare.for(PrepareNetworkProbe.attach(@last_prepare_failure))
     raise Steps::Base::StepFailed, message unless problem
 
     raise Steps::Base::StepFailed.new(message, problem_code: problem.code, evidence: problem.evidence)
