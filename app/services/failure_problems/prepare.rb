@@ -23,7 +23,9 @@ module FailureProblems
   #                                network patterns because a failed build
   #                                prints download lines ("Fetching ...")
   #                                that can look like network activity.
-  #   7. registry network       -- prepare_network_transient
+  #   7. registry network       -- prepare_network_transient, only when the
+  #                                PrepareNetworkProbe preflight recorded on
+  #                                the failure found no registry reachable
   #   8. ambiguous "not found"  -- prepare_install_failed, unless (7) matched
   #   9. anything else          -- prepare_install_failed (unrecognized): a
   #                                command that failed twice in a row, with
@@ -82,45 +84,13 @@ module FailureProblems
 
     # Statements that a package could not be found that a registry outage can
     # also produce (pip prints "No matching distribution" when it is offline).
-    # Only deterministic once the network patterns have had their say.
+    # Only deterministic once the network probe has had its say.
     AMBIGUOUS_NOT_FOUND_PATTERNS = [
       [ "dependency_resolution", /Could not find gem '([^']+)'/ ],
       [ "dependency_resolution", /Could not find ([\w.-]+-[\d.]+\S*) in (?:any of the sources|locally installed gems)/ ],
       [ "dependency_resolution", /No matching distribution found for (\S+)/ ],
       [ "dependency_resolution", /No matching version found for (\S+)/ ]
     ].freeze
-
-    # The registry, the network or TLS between us and it -- the same command
-    # succeeds once the connection does. Anchored on error identifiers and
-    # client error classes rather than on words like "temporary" or
-    # "timeout", which appear in package names and backtraces.
-    NETWORK_PATTERN = %r{
-      \b(?:ECONNRESET|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNREFUSED|ECONNABORTED|EAI_AGAIN|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|EPIPE)\b|
-      socket\ hang\ up|
-      npm\ (?:ERR!|error)\ network|
-      npm\ (?:ERR!|error)\ code\ E5\d\d|
-      npm\ (?:ERR!|error)\ 5\d\d\b|
-      Gem::RemoteFetcher::(?:FetchError|UnknownHostError)|
-      Bundler::(?:HTTPError|Fetcher::(?:NetworkDownError|FallbackError|CertificateFailureError))|
-      Net::(?:OpenTimeout|ReadTimeout)|
-      Errno::(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH)|
-      Could\ not\ fetch\ specs\ from|
-      Retrying\ (?:fetcher|download\ gem\ from|dependency\ api)\ due\ to\ error|
-      Network\ error\ while\ fetching|
-      could\ not\ resolve\ host|
-      Temporary\ failure\ in\ name\ resolution|
-      getaddrinfo|
-      nodename\ nor\ servname\ provided|
-      connection\ (?:reset\ by\ peer|refused|timed\ out)|
-      SSL_connect\ returned|
-      SSL_ERROR_SYSCALL|
-      TLS\ handshake\ timeout|
-      (?:NewConnectionError|ConnectTimeoutError|ReadTimeoutError|ProtocolError|RemoteDisconnected)|
-      Bad\ response:\ 5\d\d|
-      (?:status\ code|HTTP\ status|returned\ error:?)\ 5\d\d|
-      \b5\d\d\ (?:Internal\ Server\ Error|Bad\ Gateway|Service\ Unavailable|Gateway\ Time-?out)\b|
-      error\ sending\ request\ for\ url
-    }ix
 
     # Bundler names the gem whose install failed on the line that ends the
     # run; npm names the package directory it was building.
@@ -171,8 +141,8 @@ module FailureProblems
         return install_failed(base, tail, *match)
       end
 
-      if (network = tail[NETWORK_PATTERN])
-        return FailureProblems.declare(:prepare_network_transient, base.merge(network_error: network.strip.truncate(200)), provenance: :text_fallback)
+      if network_unreachable?(failure)
+        return FailureProblems.declare(:prepare_network_transient, base.merge(network_probe: failure["network_probe"]))
       end
 
       if (match = first_match(AMBIGUOUS_NOT_FOUND_PATTERNS, tail))
@@ -191,6 +161,15 @@ module FailureProblems
       # No exit status or output named a cause: the failed command itself is
       # the only fact, and it is one.
       install_failed(base, tail, "unrecognized", nil, provenance: :structured)
+    end
+
+    # True when the preflight probe recorded on the failure (see
+    # PrepareNetworkProbe) found no registry reachable. The command's output
+    # is never consulted: a connection error printed by a failing build, or
+    # by a package's own name, is not evidence about the network.
+    def network_unreachable?(failure)
+      probe = failure["network_probe"]
+      probe.is_a?(Hash) && probe["reachable"] == false
     end
 
     # [failure_kind, missing_kind, name] for a missing worker dependency, or

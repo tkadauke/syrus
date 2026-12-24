@@ -121,19 +121,21 @@ class RepositoryExecutionProbeRunner
     })
   end
 
+  # A command the shell could not start (exit 126/127) names its program as
+  # its first word; the command's output is not consulted.
   def missing_executables(commands)
     commands.filter_map do |entry|
-      next unless entry["could_not_start"]
-
-      entry["output_tail"].to_s[/\b([A-Za-z0-9_.-]+): command not found\b/, 1] || entry["command"].to_s.split.first
+      entry["command"].to_s.split.first if entry["could_not_start"]
     end.uniq
   end
 
+  # Only worth reporting when a command failed: a needed service that is down
+  # is then a plausible cause. Needs and reachability are probed, not read
+  # from output (see ServiceProbe).
   def missing_services(commands)
-    text = commands.filter_map { |entry| entry["output_tail"] }.join("\n")
-    %w[postgresql mysql redis docker elasticsearch minio].select do |service|
-      text.match?(/(?:connection refused|could not connect|not running|cannot connect)[^\n]{0,120}\b#{Regexp.escape(service)}\b|\b#{Regexp.escape(service)}\b[^\n]{0,120}(?:connection refused|could not connect|not running|cannot connect)/i)
-    end
+    return [] if commands.all? { |entry| entry["success"] }
+
+    ServiceProbe.missing(path)
   end
 
   def cleanup!

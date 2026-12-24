@@ -251,6 +251,7 @@ RSpec.describe PreviewService do
       expect(env.reload.state).to eq("failed")
       expect(env.error_message).to eq("checkout failed")
       expect(env.error_reason).to be_nil
+      expect(env.failed_phase).to eq("prepare")
     end
 
     it "tags the failure with error_reason not_reachable when the proxy target can't reach the app" do
@@ -262,7 +263,28 @@ RSpec.describe PreviewService do
       service.send(:poll_starting_environments)
       expect(env.reload.state).to eq("failed")
       expect(env.error_reason).to eq("not_reachable")
+      expect(env.failed_phase).to eq("health_check")
       expect(env.error_message).to include("configure the preview start command to bind to 0.0.0.0")
+    end
+
+    it "records the phase of a failing seed command, not whatever its message says" do
+      env = create_env(workspace_path: "/nonexistent/path")
+      service = described_class.new
+      allow(ProcessRunner).to receive(:new).and_return(instance_double(ProcessRunner, run: process_result(exit_status: 1)))
+
+      expect {
+        service.send(:run_preview_command!, "seed", "bin/seed", "/tmp", "/tmp", env, {})
+      }.to raise_error(PreviewService::PhaseError) { |error| expect(error.failed_phase).to eq("seed") }
+    end
+
+    it "records the phase and leaves it unset for a failure that did not name one" do
+      env = create_env(workspace_path: "/nonexistent/path")
+      described_class.new.send(:mark_failed, env, "could not connect to seed database", phase: "boot")
+      expect(env.reload.failed_phase).to eq("boot")
+
+      other = create_env(workspace_path: "/nonexistent/path")
+      described_class.new.send(:mark_failed, other, "could not connect to seed database")
+      expect(other.reload.failed_phase).to be_nil
     end
 
     it "does not offer bind remediation when the proxy target returns an HTTP error" do

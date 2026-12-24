@@ -6,6 +6,11 @@ class PreviewEnvironment < ApplicationRecord
   ACTIVE_STATES = %w[ starting seeding running stopping ].freeze
   ACTIVE_OWNER_CONFLICT_MESSAGE = "already has an active preview environment"
 
+  # The launch phase a failed preview stopped in; set by PreviewService when
+  # it fails the environment, so readiness advice never has to read it back
+  # out of error_message.
+  FAILED_PHASES = %w[ prepare seed boot health_check runtime ].freeze
+
   DEFAULT_PORT_MIN = 20_000
   DEFAULT_PORT_MAX = 29_999
   DEFAULT_TTL_MINUTES = 10
@@ -14,6 +19,7 @@ class PreviewEnvironment < ApplicationRecord
   belongs_to :repository, optional: true
 
   validates :state, presence: true, inclusion: { in: STATES }
+  validates :failed_phase, inclusion: { in: FAILED_PHASES }, allow_nil: true
   validates :project_id, format: { with: /\A[A-Za-z0-9_-]+\z/ }, allow_blank: true
   validates :error_message, absence: true, unless: :failed?
   validates :active_owner_key, uniqueness: true, allow_nil: true

@@ -912,18 +912,17 @@ RSpec.describe RunFailureClassifier, :ci_only do
     grader_run
   end
 
-  it "classifies a dependency install that lost its registry connection as retryable network noise" do
+  # The step declares prepare_network_transient from a failed network probe
+  # (FailureProblems::Prepare); the log text of an undeclared failure no
+  # longer decides it.
+  it "does not classify an undeclared prepare failure as network noise from its log text" do
     grader_run = failed_prepare_grader_run(<<~LOG)
-      npm warn deprecated @github/webauthn-json@2.1.1: Deprecated: Modern browsers support built-in WebAuthn JSON methods.
       npm error code ECONNRESET
       npm error network aborted
       FAIL: Steps::Base::StepFailed: immutable source prepare command failed: npm ci
     LOG
 
-    result = described_class.persist!(grader_run)
-
-    expect(result.classification).to eq("prepare_network_transient")
-    expect(result.retryable).to eq(true)
+    expect(described_class.persist!(grader_run).classification).not_to eq("prepare_network_transient")
     expect(Steps::GraderCollect::INFRASTRUCTURE_FAILURE_CLASSIFICATIONS).to include("prepare_network_transient")
   end
 

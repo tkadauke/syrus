@@ -4,6 +4,9 @@ module App
 
     VERSION = 1
     MAX_RECOMMENDATIONS = 3
+    # Launch phases where better demo state or setup would plausibly have
+    # let the preview come up (PreviewEnvironment#failed_phase).
+    SEEDISH_PREVIEW_PHASES = %w[prepare seed health_check].freeze
     JOB_ACTIONS = {
       "visual_review" => {
         title: "Configure visual review",
@@ -407,7 +410,7 @@ module App
       env = repository.preview_environments.reorder(created_at: :desc, id: :desc).first
       return false unless env&.failed?
 
-      env.error_message.to_s.match?(/seed|setup|reach|health|timeout|connect|login/i)
+      env.failed_phase.in?(SEEDISH_PREVIEW_PHASES)
     end
 
     def browser_app?

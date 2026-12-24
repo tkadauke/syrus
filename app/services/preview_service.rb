@@ -39,6 +39,19 @@ class PreviewService
   # action in the UI instead of a plain failure message.
   class NotReachableError < RuntimeError
     def remediation_reason = "not_reachable"
+    def failed_phase = "health_check"
+  end
+
+  # A failure that knows which launch phase it happened in, so the phase is
+  # recorded on PreviewEnvironment#failed_phase as a fact rather than being
+  # inferred later from the message text.
+  class PhaseError < RuntimeError
+    attr_reader :failed_phase
+
+    def initialize(message, failed_phase)
+      super(message)
+      @failed_phase = failed_phase
+    end
   end
 
   class HttpStatusError < NotReachableError
@@ -100,7 +113,8 @@ class PreviewService
     rescue => e
       Rails.logger.error("[PreviewService] error starting environment #{env.id}: #{e.class}: #{e.message}")
       reason = e.is_a?(NotReachableError) ? e.remediation_reason : nil
-      with_connection { mark_failed(env, e.message, reason: reason) }
+      phase = e.respond_to?(:failed_phase) ? e.failed_phase : nil
+      with_connection { mark_failed(env, e.message, reason: reason, phase: phase) }
     end
   end
 
@@ -111,18 +125,24 @@ class PreviewService
   end
 
   def start_environment(env)
-    workspace_path = ensure_workspace!(env)
+    workspace_path = begin
+      ensure_workspace!(env)
+    rescue StandardError => e
+      raise if e.respond_to?(:failed_phase)
+
+      raise PhaseError.new(e.message, "prepare")
+    end
 
     source = PreviewCommandSource.new(workspace_path, project_id: env.project_id).resolve
     unless source
-      mark_failed(env, "no preview command configured for this repository")
+      mark_failed(env, "no preview command configured for this repository", phase: "boot")
       return
     end
     workdir = preview_workdir(env, workspace_path)
 
     port = allocate_port
     unless port
-      mark_failed(env, "no free preview port available")
+      mark_failed(env, "no free preview port available", phase: "boot")
       return
     end
 
@@ -179,7 +199,7 @@ class PreviewService
     else
       " exited non-zero"
     end
-    raise "preview #{label} command#{suffix}: #{command}"
+    raise PhaseError.new("preview #{label} command#{suffix}: #{command}", label == "seed" ? "seed" : "prepare")
   end
 
   def preview_command_stop_requested?(env)
@@ -261,15 +281,15 @@ class PreviewService
     deadline = Time.current + HEALTH_CHECK_TIMEOUT_SECONDS
     loop do
       break if @shutting_down
-      raise "health check timed out after #{HEALTH_CHECK_TIMEOUT_SECONDS}s" if Time.current > deadline
+      raise PhaseError.new("health check timed out after #{HEALTH_CHECK_TIMEOUT_SECONDS}s", "health_check") if Time.current > deadline
 
       child = @mutex.synchronize { @children[env.id] }
       unless child
-        raise "child process for environment #{env.id} disappeared before health check passed"
+        raise PhaseError.new("child process for environment #{env.id} disappeared before health check passed", "boot")
       end
       if child_exited?(child)
         @mutex.synchronize { @children.delete(env.id) }
-        raise "preview process exited before health check passed"
+        raise PhaseError.new("preview process exited before health check passed", "boot")
       end
 
       if http_ok?(local_health_check_url(port, health_check_path))
@@ -375,7 +395,7 @@ class PreviewService
           Rails.logger.info("[PreviewService] environment #{env_id} exited cleanly")
         else
           outcome = process&.outcome || "missing process record"
-          mark_failed(env, "preview process ended unexpectedly (#{outcome})")
+          mark_failed(env, "preview process ended unexpectedly (#{outcome})", phase: "runtime")
         end
       end
     end
@@ -394,11 +414,11 @@ class PreviewService
     end
   end
 
-  def mark_failed(env, message, reason: nil)
+  def mark_failed(env, message, reason: nil, phase: nil)
     child = @mutex.synchronize { @children.delete(env.id) }
     child&.managed_handle&.cancel!
 
-    env.update_columns(error_message: message, error_reason: reason) if env.persisted?
+    env.update_columns(error_message: message, error_reason: reason, failed_phase: phase) if env.persisted?
     env.fail! && env.save! if env.may_fail?
     cleanup_preview_database(env)
     PreviewWorkspace.cleanup_for(env)

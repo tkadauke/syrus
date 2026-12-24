@@ -362,10 +362,17 @@ RSpec.describe Steps::Prepare, requires_plugin: %w[ruby javascript python go] do
       expect(problem).not_to be_retryable
     end
 
-    it "declares a registry connection reset retryable" do
-      stub_command_output("npm error code ECONNRESET\nnpm error network aborted\n", exit_status: 1)
+    it "declares a failed command retryable when the registry probe finds no registry reachable" do
+      stub_command_output("npm error network aborted\n", exit_status: 1)
+      allow(PrepareNetworkProbe).to receive(:reachable?).and_return(false)
 
       expect(failure_problem.code).to eq("prepare_network_transient")
+    end
+
+    it "does not read a connection reset in the output as a network failure while the registries are reachable" do
+      stub_command_output("npm error code ECONNRESET\nnpm error network aborted\n", exit_status: 1)
+
+      expect(failure_problem.code).to eq("prepare_install_failed")
     end
 
     it "declares a timed-out command a retryable timeout" do
