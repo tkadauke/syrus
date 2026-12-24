@@ -43,6 +43,8 @@ module Ios
       def swipe(udid, from_x, from_y, to_x, to_y, duration: 0.3) = unsupported(__method__)
       def type_text(udid, text) = unsupported(__method__)
       def press_button(udid, button) = unsupported(__method__)
+      # Hardware keyboard key by USB HID usage code (e.g. 40 = Return).
+      def press_key(udid, key_code) = unsupported(__method__)
       # Yields Frame objects until the block stops consuming (break) or the
       # stream ends. Without a block returns an Enumerator.
       def video_stream(udid, codec: :mjpeg, fps: 15, &block) = unsupported(__method__)

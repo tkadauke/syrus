@@ -9,8 +9,13 @@ module Ios
   # booted the device, the installed app) are kept in RuntimeSession#metadata
   # and sent with each call.
   #
-  # `inspect` and `input` are deliberate stubs that answer with a structured
-  # `unsupported` error until they are implemented.
+  # `inspect` returns the accessibility tree with stable refs and the screen's
+  # point/pixel geometry; `input` translates tap/long_press/swipe/scroll/type/
+  # key/button events (see Ios::Simulator::InputEvent). Input is lease-gated
+  # exactly like the browser provider: an agent needs an active input lease
+  # (Syrus::Host::RuntimeControlLease.with_agent_input_control); events tagged
+  # `_runtime_control_owner: "user"` need the operator's input lease. Rejected
+  # input is audited, delivered input is recorded on the lease.
   #
   # Verified only with a fake relay and a fake driver; no real simulator.
   class RuntimeSessionProvider
@@ -27,7 +32,8 @@ module Ios
       Syrus::Host::RuntimeRelay::Overloaded
     ].freeze
     UNREACHABLE = [ *RELAY_ERRORS, Syrus::Host::RuntimeSessionRegistry::ConfigurationError ].freeze
-    UNSUPPORTED = { error: "unsupported", code: "unsupported" }.freeze
+    INPUT_DEADLINE = 30
+    INSPECT_OPTIONS = %w[wait_for_text wait_for_change after_generation quiet_ms timeout_ms].freeze
 
     class << self
       def provider_key = "ios_simulator"
@@ -42,8 +48,8 @@ module Ios
         {
           # `mjpeg` replaces `screenshot` once live video is wired up.
           stream: "screenshot",
-          input: %w[tap swipe type button],
-          inspect: %w[accessibility_tree stable_refs screenshot],
+          input: %w[tap click long_press swipe scroll type text key button],
+          inspect: %w[accessibility_tree stable_refs screenshot wait],
           build: %w[xcodebuild install],
           artifacts: %w[screenshots logs]
         }
@@ -124,18 +130,45 @@ module Ios
       structured_error(e)
     end
 
-    # Not implemented yet: answers with a structured `unsupported` error.
+    # The accessibility tree as a structural snapshot with stable refs (valid
+    # until the next inspect or input), plus screen geometry: size in points,
+    # device scale, pixel size and orientation. Options: wait_for_text,
+    # wait_for_change + after_generation, quiet_ms, timeout_ms (runtime_wait).
     # Arguments default to nil so a bare `#inspect` (RSpec output, pry) raises
     # NotImplementedError rather than ArgumentError, like the interface module.
-    def inspect(session_id = nil, _options = nil)
+    def inspect(session_id = nil, options = nil)
       raise NotImplementedError, "#{self.class}#inspect requires a session_id" if session_id.nil?
 
-      UNSUPPORTED.merge(message: I18n.t("runtime_sessions.ios_inspect_unsupported"))
+      runtime_session = find_runtime_session(session_id)
+      params = (options || {}).to_h.stringify_keys.slice(*INSPECT_OPTIONS).compact
+      call_handler(runtime_session, "inspect", params.symbolize_keys, deadline: CALL_DEADLINE).to_h.symbolize_keys
+    rescue Syrus::Host::RuntimeRelay::RemoteError => e
+      structured_error(e)
     end
 
-    # Not implemented yet: answers with a structured `unsupported` error.
-    def input(_session_id, _event)
-      UNSUPPORTED.merge(message: I18n.t("runtime_sessions.ios_input_unsupported"), delivered: false)
+    # The caller must hold an active input lease before any event reaches the
+    # device; core tags runtime_input payloads with the caller owner ("agent",
+    # or "user" for the operator's Runtime panel).
+    def input(session_id, event)
+      runtime_session = find_runtime_session(session_id)
+      event = event.respond_to?(:to_h) ? event.to_h.stringify_keys : {}
+      owner = event.delete("_runtime_control_owner").presence || "agent"
+      response = if owner == "user"
+        lease = user_input_lease_for(runtime_session)
+        deliver_input(runtime_session, event, lease) if lease
+      else
+        Syrus::Host::RuntimeControlLease.with_agent_input_control(runtime_session) do |lease|
+          deliver_input(runtime_session, event, lease)
+        end
+      end
+
+      unless response
+        Syrus::Host::RuntimeControlLease.audit_input_rejected!(runtime_session: runtime_session, event: event)
+        return { error: "lease_required", delivered: false,
+                 message: "the #{owner} must hold an active input lease before sending input events" }
+      end
+
+      response
     end
 
     # Build output (pushed live) and `log stream` output (pushed when the
@@ -178,6 +211,20 @@ module Ios
     end
 
     private
+
+    def user_input_lease_for(runtime_session)
+      runtime_session.runtime_control_leases.active.held_by("user").for_mode("input").first
+    end
+
+    # Evidence is recorded before delivery, so an event that fails on the
+    # worker (malformed, stale ref) is still on the lease's audit trail.
+    def deliver_input(runtime_session, event, lease)
+      lease.record_input!(event)
+      result = call_handler(runtime_session, "input", { event: event }, deadline: INPUT_DEADLINE)
+      result.to_h.symbolize_keys.merge(delivered: true)
+    rescue Syrus::Host::RuntimeRelay::RemoteError => e
+      structured_error(e).merge(delivered: false)
+    end
 
     def find_runtime_session(session_id)
       return session_id if session_id.is_a?(Syrus::Host::RuntimeSessionRecord)

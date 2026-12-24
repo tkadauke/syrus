@@ -19,7 +19,7 @@ module IosSimulatorFakes
     end
 
     attr_reader :calls, :devices, :companions
-    attr_accessor :screenshot_bytes, :terminate_error, :launch_error
+    attr_accessor :screenshot_bytes, :terminate_error, :launch_error, :elements, :on_describe
 
     def initialize(devices:)
       @devices = devices
@@ -61,12 +61,34 @@ module IosSimulatorFakes
 
     def screenshot(udid) = (@calls << [ :screenshot, udid ]) && @screenshot_bytes
 
+    # The accessibility tree; `on_describe` lets a spec change the screen between reads.
+    def describe_ui(udid)
+      @calls << [ :describe_ui, udid ]
+      on_describe&.call(self)
+      @elements || []
+    end
+
+    def tap(udid, x, y) = (@calls << [ :tap, udid, x, y ]) && true
+    def swipe(udid, fx, fy, tx, ty, duration: 0.3) = (@calls << [ :swipe, udid, fx, fy, tx, ty, duration ]) && true
+    def type_text(udid, text) = (@calls << [ :type_text, udid, text ]) && true
+    def press_button(udid, button) = (@calls << [ :press_button, udid, button ]) && true
+    def press_key(udid, code) = (@calls << [ :press_key, udid, code ]) && true
+
     private
 
     def set_state(udid, state)
       @devices = @devices.map { |d| d.udid == udid ? d.with(state: state) : d }
       true
     end
+  end
+
+  # A minimal PNG header (signature + IHDR) of the given pixel size.
+  def self.png(width, height)
+    "\x89PNG\r\n\x1a\n".b + [ 13 ].pack("N") + "IHDR".b + [ width, height ].pack("NN") + "\x08\x06\x00\x00\x00".b
+  end
+
+  def self.fixture_elements
+    Ios::Simulator::Parsers.idb_ui_elements(File.read(File.expand_path("../fixtures/simulator/idb_describe_all.json", __dir__)))
   end
 
   def self.device(udid, name: "iPhone 16", state: "Shutdown", runtime: "iOS 18.2", available: true)

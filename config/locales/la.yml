@@ -444,8 +444,6 @@ la:
       invalid_passkey: "Clavis transitus comprobari non potuit."
       updated: "Praesidia rationis renovata sunt."
     runtime_sessions:
-      ios_inspect_unsupported: "Actio inspiciendi simulatoris iOS nondum perfecta est."
-      ios_input_unsupported: "Actio inputandi simulatoris iOS nondum perfecta est."
       control_busy: "Operatio provisoris nunc agitur. Paulo post iterum potestatem accipere tenta."
       stream_unavailable: "Haec sessio runtime fluxum mediorum vivum non habet."
       stream_no_frames: "Fluxus mediorum vivus nondum imaginem edidit. Paulo post iterum tenta."

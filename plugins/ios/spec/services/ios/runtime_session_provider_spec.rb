@@ -48,8 +48,8 @@ RSpec.describe Ios::RuntimeSessionProvider do
 
     it "advertises the canonical capability shape, with screenshot streaming until video lands" do
       expect(described_class.capabilities(repository, {})).to eq(
-        stream: "screenshot", input: %w[tap swipe type button],
-        inspect: %w[accessibility_tree stable_refs screenshot], build: %w[xcodebuild install], artifacts: %w[screenshots logs]
+        stream: "screenshot", input: %w[tap click long_press swipe scroll type text key button],
+        inspect: %w[accessibility_tree stable_refs screenshot wait], build: %w[xcodebuild install], artifacts: %w[screenshots logs]
       )
     end
   end
@@ -228,14 +228,77 @@ RSpec.describe Ios::RuntimeSessionProvider do
   end
 
   describe "#inspect and #input" do
-    it "return a structured unsupported error and never reach the worker" do
-      expect(provider.inspect(runtime_session.id, {})).to include(error: "unsupported", code: "unsupported")
-      expect(provider.input(runtime_session.id, { "type" => "tap" })).to include(error: "unsupported", delivered: false)
-      expect(relay.calls).to be_empty
+    def start_booted!
+      driver.elements = IosSimulatorFakes.fixture_elements
+      start!
+    end
+
+    def acquire_agent_lease = RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "drive the app")
+
+    it "inspects without a lease and returns refs and screen geometry" do
+      start_booted!
+      result = provider.inspect(runtime_session.id, { "wait_for_text" => "bogus", "ignored" => 1, "timeout_ms" => 0 })
+      expect(result).to include(snapshot_token: a_string_starting_with("snapshot-"), element_count: 3)
+      expect(result[:screen]).to include("width" => 393.0)
+      expect(relay.calls.last[:params]).to include(wait_for_text: "bogus", timeout_ms: 0)
+      expect(relay.calls.last[:params]).not_to have_key(:ignored)
+    end
+
+    it "returns inspect failures as structured errors" do
+      start_booted!
+      driver.elements = []
+      expect(provider.inspect(runtime_session.id, {})).to include(error: "invalid_output")
     end
 
     it "raises NotImplementedError for a bare #inspect" do
       expect { provider.inspect }.to raise_error(NotImplementedError)
+    end
+
+    it "refuses agent input without an active input lease, audits it, and never reaches the worker" do
+      start_booted!
+      calls_before = relay.calls.size
+      expect(RuntimeControlLease).to receive(:audit_input_rejected!).with(runtime_session: runtime_session, event: { "type" => "tap", "x" => 1, "y" => 1 })
+      result = provider.input(runtime_session.id, { "type" => "tap", "x" => 1, "y" => 1 })
+      expect(result).to include(error: "lease_required", delivered: false)
+      expect(relay.calls.size).to eq(calls_before)
+      expect(driver.calls.map(&:first)).not_to include(:tap)
+    end
+
+    it "delivers agent input under the lease, records it on the lease, and strips the owner tag" do
+      start_booted!
+      acquire_agent_lease
+      result = provider.input(runtime_session.id, { "type" => "tap", "x" => 100, "y" => 200, "_runtime_control_owner" => "agent" })
+      expect(result).to include(delivered: true, action: "tap", clamped: false)
+      expect(driver.calls).to include([ :tap, udid, 100.0, 200.0 ])
+      expect(RuntimeControlLease.last.runtime_session_id).to eq(runtime_session.id)
+      expect(relay.calls.last[:params][:event]).not_to have_key("_runtime_control_owner")
+    end
+
+    it "round-trips inspect refs into taps" do
+      start_booted!
+      acquire_agent_lease
+      ref = provider.inspect(runtime_session.id, {})[:elements].last["ref"]
+      expect(provider.input(runtime_session.id, { "type" => "tap", "ref" => ref })).to include(delivered: true)
+      expect(provider.input(runtime_session.id, { "type" => "tap", "ref" => ref })).to include(delivered: false, error: "stale_ref")
+    end
+
+    it "returns malformed and unknown events as structured errors, still under the lease" do
+      start_booted!
+      acquire_agent_lease
+      expect(provider.input(runtime_session.id, { "type" => "tap", "x" => "nope", "y" => 1 })).to include(error: "invalid_input_event", delivered: false)
+      expect(provider.input(runtime_session.id, { "type" => "warp" })).to include(error: "unsupported_input_event", delivered: false)
+      expect(provider.input(runtime_session.id, nil)).to include(error: "invalid_input_event", delivered: false)
+    end
+
+    it "does not let user-tagged input ride an agent lease, and accepts it under the operator's lease" do
+      start_booted!
+      acquire_agent_lease
+      event = { "type" => "tap", "x" => 5, "y" => 6, "_runtime_control_owner" => "user" }
+      expect(provider.input(runtime_session.id, event)).to include(error: "lease_required")
+      RuntimeControlLease.abort_agent_control!(runtime_session: runtime_session)
+      RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "user", owner_ref: user.id.to_s, mode: "input", reason: "operator")
+      expect(provider.input(runtime_session.id, event)).to include(delivered: true)
+      expect(driver.calls).to include([ :tap, udid, 5.0, 6.0 ])
     end
   end
 
