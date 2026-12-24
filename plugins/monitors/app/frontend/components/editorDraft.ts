@@ -40,7 +40,12 @@ export type Draft = {
 }
 
 // Where a part of the draft that did not parse sits.
-export type LocalError = { phase: "steps" | "teardown" | "definition"; stepId?: string; part: "config" | "assertion" | "extracts" | "modules" | "variables" | "settings"; index?: number }
+export type LocalError = {
+  phase: "steps" | "teardown" | "definition"
+  stepId?: string
+  part: "config" | "assertion" | "extracts" | "modules" | "variables" | "settings"
+  index?: number
+}
 
 export type Built = { definition: MonitorDefinition; settings: MonitorEditSettings; errors: LocalError[] }
 
