@@ -1,0 +1,17 @@
+{
+  "area": "retries",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "AutoRetryAttempt ladder cursor (schedule_auto_retry!, advance_ladder_cursor!)",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "id": "ladder-bounded-waits",
+  "title": "Ladder waits (former budget-exempt skips) are bounded in count; total-time bound is model-only",
+  "done_by": "RepairLadder.wait_time_bound, composed_failure_bound, composed_failure_bound_le",
+  "notes": "Proved in the model: a rung may wait at most maxWaits times, and total waiting is bounded when every delay is clamped through waitSeconds. Real code: skip! converts exempt reasons to WAIT and the cursor counts them (count bound holds in production). OPEN: WAIT_CAP is not applied by the reconciler yet (see formal/mirrors/RepairLadder.yml), so the total-time bound is an assumption until the reconciler-execution child clamps delays."
+}

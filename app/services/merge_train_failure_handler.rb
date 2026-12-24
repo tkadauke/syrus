@@ -670,11 +670,11 @@ class MergeTrainFailureHandler
     run = failed_run
     return 1 unless run
 
-    AutoRetryAttempt.budget_scope_for(
+    RepairLadderCursor.next_attempt_number(
       job: run.job,
       agent_provider: run.agent_provider.presence || run.workflow&.agent_provider,
-      failure_classification: failure_policy_retry_classification
-    ).count + 1
+      problem_code: failure_policy_retry_classification
+    )
   end
 
   def failure_policy_retry_classification

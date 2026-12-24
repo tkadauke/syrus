@@ -14,14 +14,14 @@ class AutoRetryJob < ApplicationJob
     attempt = AutoRetryAttempt.includes(:job, :workflow, run: :provider_session).find(auto_retry_attempt_id)
     return if attempt.performed_at.present? || attempt.skipped_reason.present?
 
-    if (reason = attempt.stale_pending_reason)
-      attempt.skip_stale_pending!(reason)
-      log(attempt, "auto-retry skipped: #{reason}")
+    if (skip = attempt.stale_pending_skip)
+      attempt.skip_stale_pending!(skip.reason, disposition: skip.disposition)
+      log(attempt, "auto-retry skipped: #{skip.reason}")
       return
     end
 
     if stale_attempt?(attempt)
-      attempt.update!(skipped_reason: stale_attempt_reason(attempt))
+      attempt.skip!(stale_attempt_reason(attempt), disposition: AutoRetryAttempt::WAIT_DISPOSITION)
       WorkUnits::AutoRetryBackoff.clear!(attempt)
       log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
       return
@@ -47,7 +47,7 @@ class AutoRetryJob < ApplicationJob
     elsif retry_result_active_work_lock?(result)
       reschedule_for_active_work_lock_result(attempt, result)
     else
-      attempt.update!(skipped_reason: result.error.presence || "retry could not be started")
+      attempt.skip!(result.error.presence || "retry could not be started")
       WorkUnits::AutoRetryBackoff.clear!(attempt)
       log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
     end
@@ -55,7 +55,7 @@ class AutoRetryJob < ApplicationJob
     reschedule_for_active_work_unit(attempt, e)
   rescue StandardError => e
     if defined?(attempt) && attempt&.persisted? && attempt.performed_at.blank? && attempt.skipped_reason.blank?
-      attempt.update!(skipped_reason: "auto-retry execution failed: #{e.class}: #{e.message}".truncate(1_000))
+      attempt.skip!("auto-retry execution failed: #{e.class}: #{e.message}".truncate(1_000))
       WorkUnits::AutoRetryBackoff.clear!(attempt)
     end
     raise
@@ -185,7 +185,10 @@ class AutoRetryJob < ApplicationJob
     fresh = RunFailureClassifier.persist!(attempt.run)
     return false if fresh.classification == attempt.failure_classification
 
-    attempt.update!(skipped_reason: "failure classification changed from #{attempt.failure_classification} to #{fresh.classification} before retry")
+    attempt.skip!(
+      "failure classification changed from #{attempt.failure_classification} to #{fresh.classification} before retry",
+      disposition: AutoRetryAttempt::WAIT_DISPOSITION
+    )
     WorkUnits::AutoRetryBackoff.clear!(attempt)
     log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
     WorkEngine::Reconciler.request(source: self.class.name, job: attempt.job)
@@ -236,7 +239,7 @@ class AutoRetryJob < ApplicationJob
       fresh: fresh
     )
 
-    attempt.update!(skipped_reason: not_retryable_skip_reason(attempt, fresh))
+    attempt.skip!(not_retryable_skip_reason(attempt, fresh))
     WorkUnits::AutoRetryBackoff.clear!(attempt)
     log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
     true
@@ -260,7 +263,8 @@ class AutoRetryJob < ApplicationJob
     return false if desired_provider.blank? || desired_provider == attempt.agent_provider
 
     attempt.skip_stale_pending!(
-      "default provider changed from #{attempt.agent_provider} to #{desired_provider}; reconciler will retry with #{desired_provider}"
+      "default provider changed from #{attempt.agent_provider} to #{desired_provider}; reconciler will retry with #{desired_provider}",
+      disposition: AutoRetryAttempt::WAIT_DISPOSITION
     )
     log(attempt, "auto-retry skipped: #{attempt.skipped_reason}")
     WorkEngine::Reconciler.request(source: self.class.name, job: attempt.job)

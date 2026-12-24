@@ -4,11 +4,11 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: schedule_auto_retry!
-    sha: c620daaf1fef9931
+    sha: cdf65828e31660fa
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: retry_budget_limit
-    sha: ef6839fa97768b59
+    sha: 57d756776b2c04ab
   - path: app/services/runs/lifecycle_propagation.rb
     owner: LifecyclePropagation
     method: scheduled_in_place_step_retry?
@@ -16,7 +16,7 @@ models:
   - path: app/services/runs/lifecycle_propagation.rb
     owner: LifecyclePropagation
     method: prior_in_place_step_attempts
-    sha: 34a4207ec3b345ee
+    sha: 1477e82a414e87b6
   - path: app/services/runs/lifecycle_propagation.rb
     owner: LifecyclePropagation
     method: prior_in_place_step_failures
@@ -25,10 +25,6 @@ models:
     owner: LifecyclePropagation
     method: in_place_step_retry_limit
     sha: 7733091d45c3ab2e
-  - path: app/models/auto_retry_attempt.rb
-    owner: AutoRetryAttempt
-    method: self.retry_budget_limit_for
-    sha: 637cdcc6631a7d5f
   - path: app/services/runs/lifecycle_propagation.rb
     owner: LifecyclePropagation
     method: self.in_place_retry_classification?

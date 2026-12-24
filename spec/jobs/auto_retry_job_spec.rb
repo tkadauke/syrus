@@ -910,7 +910,7 @@ RSpec.describe AutoRetryJob do
       described_class.perform_now(attempt.id)
 
       attempt.reload
-      counted = AutoRetryAttempt.budget_scope_for(
+      counted = AutoRetryAttempt.charged_for(
         job: job,
         agent_provider: attempt.agent_provider,
         failure_classification: attempt.failure_classification

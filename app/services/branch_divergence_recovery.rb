@@ -230,7 +230,7 @@ class BranchDivergenceRecovery
     reason = "branch divergence recovered via #{action}"
 
     AutoRetryAttempt.where(job: job, failure_classification: "branch_diverged").retry_workflow.pending.find_each do |attempt|
-      attempt.skip_stale_pending!(reason)
+      attempt.skip_stale_pending!(reason, disposition: AutoRetryAttempt::WAIT_DISPOSITION)
     end
 
     WorkUnits::WorkflowCancellation.cancel_queued_retry_workflows_for_job!(job: job, reason: "branch_divergence_recovered")

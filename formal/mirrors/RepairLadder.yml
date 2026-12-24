@@ -1,0 +1,68 @@
+models:
+- model: RepairLadder.lean
+  conformance:
+    mode: fixture
+    oracle: repair_ladder
+    spec: spec/formal/repair_ladder_conformance_spec.rb
+    domain: 'The fixture compares the rung cursor against the model: a ladder of two
+      or three automatic rungs, a wait bound of one or two, and every sequence of up
+      to five attempt outcomes (fail, wait, success), replayed through the production
+      RepairLadderCursor and AutoRetryAttempt#skip! on one Job (one ladder scope per
+      case). It compares how many attempts the ladder admitted, the cursor''s rung
+      index and waits used, and whether the reconciler has no automatic rung left.
+      The declared table is not compared against Lean: its shape (a break-glass last
+      rung, automatic rungs before operator rungs, no repeated operation variant) is
+      checked by RepairLadder.new and spec/models/repair_ladder_spec.rb, and the model
+      proves those properties for any ladder of that shape. The reclassification alias merge (`alias_scope!`) is the model''s `merge`
+      (alias_merge_never_gives_back, alias_merge_conserves, alias_merge_frame,
+      merge_canonical) and is checked against it by
+      spec/models/repair_ladder_cursor_spec.rb. Actor and consent
+      (`mayRun`) and the composition with the in-place budget are proved in the model
+      and checked by spec/models/repair_ladder_spec.rb and spec/models/run_spec.rb; the
+      wait clamp (`wait_time_bound`) is a constant (RepairLadder::WAIT_CAP) the
+      reconciler does not yet apply, because probes and timed waits arrive with the
+      typed-probe work. The planner and the executor read the same cursor under the
+      Workflow''s ancestry lock; the fixture drives the cursor directly, one thread.
+
+      '
+  mirrors:
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: schedule_auto_retry!
+    sha: cdf65828e31660fa
+  - path: app/services/work_engine/repair_executor.rb
+    owner: Base
+    method: retry_budget_limit
+    sha: 57d756776b2c04ab
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: attempt_number_for_retryable_failure
+    sha: 56c056036df46026
+  - path: app/models/repair_ladder.rb
+    owner: RepairLadder
+    method: self.automatic_limit_for
+    sha: e78a3a3a2d4418f8
+  - path: app/models/repair_ladder.rb
+    owner: RepairLadder
+    method: automatic_limit
+    sha: 96dbfaba49d77d29
+  - path: app/models/repair_ladder.rb
+    owner: RepairLadder
+    method: self.merge_train_rung_name
+    sha: ed621de8feb49223
+  - path: app/models/repair_ladder_cursor.rb
+    owner: RepairLadderCursor
+    method: alias_scope!
+    sha: 767b242c229123b8
+  - path: app/models/repair_ladder_cursor.rb
+    owner: RepairLadderCursor
+    method: advance!
+    sha: d0d5c91f95b65293
+  - path: app/models/repair_ladder_cursor.rb
+    owner: RepairLadderCursor
+    method: settle_wait!
+    sha: 7fe8f6a8da2a8f86
+  - path: app/models/auto_retry_attempt.rb
+    owner: AutoRetryAttempt
+    method: skip!
+    sha: 18503e14c62e3a58

@@ -721,7 +721,7 @@ RSpec.describe Run, :ci_only do
       run.fail!
       run.save!
 
-      expect(AutoRetryAttempt.budget_scope_for(job: job, agent_provider: run.agent_provider.presence || job.agent_provider,
+      expect(AutoRetryAttempt.charged_for(job: job, agent_provider: run.agent_provider.presence || job.agent_provider,
                                                failure_classification: "git_transport_transient").count)
         .to eq(AutoRetryAttempt::MAX_ATTEMPTS + 1)
       expect(sibling.reload).to be_running
