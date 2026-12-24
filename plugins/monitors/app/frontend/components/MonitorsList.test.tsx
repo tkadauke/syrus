@@ -23,6 +23,17 @@ function mockMonitors(payload: ReturnType<typeof monitorsPayload>) {
 afterEach(() => vi.restoreAllMocks())
 
 describe("MonitorsList", () => {
+  it("shows the flake count of a monitor that has flaked", async () => {
+    mockMonitors(monitorsPayload({ monitors: [monitorRow({ state: "flaky", flake_count: 3 }), monitorRow({ id: 2, name: "login" })], total: 2 }))
+
+    renderList()
+
+    const rows = within(await screen.findByRole("table", { name: "Monitors" })).getAllByRole("row").slice(1)
+    expect(within(rows[0]).getByText("Flaky")).toBeInTheDocument()
+    expect(within(rows[0]).getByText("3 flakes")).toBeInTheDocument()
+    expect(within(rows[1]).queryByText(/flake/)).toBeNull()
+  })
+
   it("shows each monitor's state, last run, 30-day pass rate and duration sparkline", async () => {
     mockMonitors(
       monitorsPayload({
