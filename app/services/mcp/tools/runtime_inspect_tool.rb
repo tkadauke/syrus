@@ -13,6 +13,13 @@ module Mcp::Tools
       screen. Screen-oriented providers support screen/scrollback modes and bounded
       generation, visible-text, screen-change, and quiet-period waits. Defaults
       to the chat's primary active session when `session_id` is omitted.
+
+      iOS simulator sessions return the accessibility tree with a `ref` per
+      element (use it as `ref` in runtime_input; refs are invalidated by the
+      next inspect, any input, or a screen change), plus the screen size in
+      points, device scale, pixel size and orientation. wait_for_text,
+      wait_for_change/after_generation (a `generation` counter) and quiet_ms
+      also work there.
     DESC
 
     input_schema(
