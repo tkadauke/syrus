@@ -13,6 +13,28 @@ module CredentialStore
       def key = :credential_store
       def display_name = "Credential Store"
 
+      # Non-secret metadata for the active, non-expired credentials the acting
+      # operator can manage, for the admin plugin settings credential dropdown.
+      # Never returns payload material.
+      def list_credentials(context)
+        return nil if context.user.nil?
+
+        relation = ManagementAuthorization.new(context.user).visible_scope
+          .where(revoked_at: nil)
+          .where("expires_at IS NULL OR expires_at > ?", Time.current)
+        type = context.credential_type.to_s.strip.presence
+        relation = relation.where(credential_type: type) if type
+        relation.order(Arel.sql("LOWER(name) ASC"), :id).map do |credential|
+          {
+            id: credential.id,
+            name: credential.name,
+            credential_type: credential.credential_type,
+            scope: credential.scope_type,
+            description: credential.description
+          }
+        end
+      end
+
       def deploy_credential(context)
         handle = context.handle.to_s.strip
         return nil if handle.empty? || context.run.nil?

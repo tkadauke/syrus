@@ -144,7 +144,7 @@ module Admin
           health: health_payload(manifest, record),
           quarantine_clearable: clearable_quarantine_names.include?(manifest.name),
           recommendation: recommendation_payload(manifest),
-          **Admin::PluginConfigPayload.new(manifest, record).as_json
+          **Admin::PluginConfigPayload.new(manifest, record, user: detail ? @user : nil, history: detail).as_json
         }
         unless detail
           payload.except!(

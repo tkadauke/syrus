@@ -252,4 +252,24 @@ RSpec.describe "API: /api/v1/admin/plugins", type: :request do
     expect(record.config.to_h["settings"]).to eq("hostname" => "myhost")
     expect(record.config.to_h["settings"]).not_to have_key("auth_key")
   end
+
+  it "validates PATCH config with per-field 422 errors and audits the api source" do
+    admin_token
+    Syrus::PluginRegistry.reset!
+    Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+      name: "api-audit-plugin", version: "1.0.0",
+      provides: { agent_provider: AdminPluginsSpec::AvailableProvider },
+      config_schema: [ { key: "workers", label: "Workers", type: :integer } ])
+
+    patch "/api/v1/admin/plugins/api-audit-plugin/config", params: { config: { workers: "x" } }.to_json,
+          headers: auth.merge("Content-Type" => "application/json")
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "issues")).to include("workers")
+    expect(PluginConfigAuditEvent.count).to eq(0)
+
+    patch "/api/v1/admin/plugins/api-audit-plugin/config", params: { config: { workers: 3 } }.to_json,
+          headers: auth.merge("Content-Type" => "application/json")
+    expect(response).to have_http_status(:ok)
+    expect(PluginConfigAuditEvent.last).to have_attributes(source: "api", actor_user_id: admin.id, new_values: { "workers" => 3 })
+  end
 end

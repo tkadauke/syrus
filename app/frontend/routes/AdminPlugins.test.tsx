@@ -1682,6 +1682,140 @@ function renderRoute(children: ReactNode, initialEntry = "/admin/plugins") {
   )
 }
 
+describe("AdminPluginDetail config form", () => {
+  const basePlugin = {
+    name: "ios",
+    display_name: "iOS",
+    disable_blockers: [],
+    version: "1.0.0",
+    enabled: true,
+    disableable: true,
+    default_enabled: true,
+    category: "language",
+    category_label: "Language",
+    description: "iOS",
+    extension_points: [],
+    depends_on: [],
+    dependents: [],
+    config_schema: [
+      { key: "zealot_base_url", label: "Zealot base URL", type: "string", description: "Where Zealot lives." },
+      { key: "workers", label: "Workers", type: "integer" },
+      { key: "exit_node", label: "Exit node", type: "boolean" },
+      { key: "zealot_token_credential", label: "Zealot token", type: "credential" },
+      { key: "auth_key", label: "Auth key", type: "secret_env", env_var: "IOS_AUTH_KEY" }
+    ],
+    config: {
+      zealot_base_url: "https://apps.example.com",
+      workers: 2,
+      exit_node: false,
+      zealot_token_credential: "gone-token",
+      auth_key: { present: true }
+    },
+    credential_options: {
+      zealot_token_credential: [
+        { id: 7, name: "zealot-token", credential_type: "token", scope: "user", description: null },
+        { id: 8, name: "other-token", credential_type: "token", scope: "user", description: null }
+      ]
+    },
+    config_history: [
+      {
+        id: 1,
+        occurred_at: "2026-12-24T10:00:00Z",
+        actor: "Ada",
+        source: "ui",
+        changed_keys: ["workers"],
+        old_values: { workers: 1 },
+        new_values: { workers: 2 }
+      }
+    ]
+  }
+
+  function mockFetch(patchResponse?: Response) {
+    return vi.spyOn(window, "fetch").mockImplementation((input, init) => {
+      const url = String(input)
+      if (init?.method === "PATCH" && url.endsWith("/api/v1/app/admin/plugins/ios/config")) {
+        return Promise.resolve(patchResponse ?? jsonResponse({ config_schema: [], config: {} }))
+      }
+      return Promise.resolve(jsonResponse({ plugin: basePlugin }))
+    })
+  }
+
+  it("shows read-only values, secret_env state, missing credentials and the config history", async () => {
+    mockFetch()
+    renderDetailRoute("/admin/plugins/ios")
+
+    expect(await screen.findByText("https://apps.example.com")).toBeInTheDocument()
+    expect(screen.getByText("gone-token (missing)")).toBeInTheDocument()
+    expect(screen.getByText(/IOS_AUTH_KEY/)).toBeInTheDocument()
+    expect(screen.getByText("Config history")).toBeInTheDocument()
+    expect(screen.getByText(/Ada via UI/)).toBeInTheDocument()
+    expect(screen.getByText(/1 → 2/)).toBeInTheDocument()
+  })
+
+  it("edits typed fields, offers credentials in a dropdown, keeps secrets read-only, and saves", async () => {
+    const fetchMock = mockFetch()
+    renderDetailRoute("/admin/plugins/ios")
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }))
+
+    expect(screen.queryByLabelText("Auth key")).not.toBeInTheDocument()
+    const dropdown = screen.getByLabelText("Zealot token") as HTMLSelectElement
+    expect(within(dropdown).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "No credential",
+      "gone-token (missing)",
+      "zealot-token (token)",
+      "other-token (token)"
+    ])
+    expect(dropdown.value).toBe("gone-token")
+    expect(screen.getByLabelText("Workers")).toHaveAttribute("type", "number")
+
+    fireEvent.change(screen.getByLabelText("Zealot base URL"), { target: { value: "https://new.example.com" } })
+    fireEvent.change(screen.getByLabelText("Workers"), { target: { value: "5" } })
+    fireEvent.click(screen.getByLabelText("Exit node"))
+    fireEvent.change(dropdown, { target: { value: "zealot-token" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => {
+      const patch = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH")
+      expect(patch).toBeTruthy()
+      expect(JSON.parse(String(patch![1]!.body))).toEqual({
+        config: { zealot_base_url: "https://new.example.com", workers: "5", exit_node: true, zealot_token_credential: "zealot-token" }
+      })
+    })
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument())
+  })
+
+  it("shows server validation errors per field and stays in edit mode", async () => {
+    mockFetch(
+      jsonResponse(
+        { error: { code: "validation_failed", message: "not saved", issues: { workers: "must be a whole number", zealot_token_credential: "is not an active credential you can use" } } },
+        422
+      )
+    )
+    renderDetailRoute("/admin/plugins/ios")
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    expect(await screen.findByText("must be a whole number")).toBeInTheDocument()
+    expect(screen.getByText("is not an active credential you can use")).toBeInTheDocument()
+    expect(screen.getByLabelText("Workers")).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument()
+  })
+
+  it("discards edits on cancel", async () => {
+    mockFetch()
+    renderDetailRoute("/admin/plugins/ios")
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }))
+    fireEvent.change(screen.getByLabelText("Zealot base URL"), { target: { value: "changed" } })
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+
+    expect(screen.getByText("https://apps.example.com")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Zealot base URL")).not.toBeInTheDocument()
+  })
+})
+
 function renderDetailRoute(initialEntry = "/admin/plugins/terminal") {
   renderRoute(
     <Routes>

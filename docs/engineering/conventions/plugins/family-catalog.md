@@ -94,6 +94,7 @@ Shape: `facet`. Required core: `key`, `display_name`.
 | `grade_candidates` | `collect` | `[]` | `[]` | `stable` | `Syrus::Plugin::Context::RepoContext` | `Array` |
 | `grader_diagnostics` | `collect` | `[]` | `[]` | `stable` | `Syrus::Plugin::Context::GraderContext` | `Array or NilClass` |
 | `grader_types` | `keyed` | `:configuration_error` | `nil` | `stable` | `Syrus::Plugin::Context::GraderContext` | `Array` |
+| `list_credentials` | `collect` | `[]` | `nil` | `provisional` | `Syrus::Plugin::Context::CredentialListContext` | `Array or NilClass` |
 | `parse_ci_log` | `first_claim` | `nil` | `nil` | `provisional` | `Syrus::Plugin::Context::GraderContext` | `Hash with parser, error_summary, and error_block, or nil` |
 | `prompt_context` | `collect` | `[]` | `nil` | `stable` | `Syrus::Plugin::Context::JobContext` | `String or NilClass` |
 | `review_criteria` | `collect` | `[]` | `[]` | `stable` | `Syrus::Plugin::Context::RepoContext` | `Array` |
@@ -105,7 +106,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 
 | Plugin | Provider | Key | Stable capabilities | Provisional capabilities |
 |---|---|---|---|---|
-| `credential_store` | `CredentialStore::DeployCredentialEcosystem` | `credential_store` | - | `deploy_credential` |
+| `credential_store` | `CredentialStore::DeployCredentialEcosystem` | `credential_store` | - | `deploy_credential`, `list_credentials` |
 | `go` | `Go::Ecosystem` | - | `detect_prepare`, `review_criteria`, `autofix`, `dependency_audit`, `analyze_coverage` | - |
 | `go` | `Go::TestEcosystem` | `go-test` | `grader_types` | - |
 | `ios` | `Ios::Ecosystem` | - | `detect_prepare` | - |

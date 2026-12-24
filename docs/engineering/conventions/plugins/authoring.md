@@ -2158,7 +2158,10 @@ Resolution follows the schema entry's type:
 | Type | Source |
 |---|---|
 | `:secret_env` | `ENV[env_var]` only — never stored in or read from the database, so a secret cannot be exfiltrated through the settings API |
+| `:credential` | the saved credential name or id (optionally narrowed by `credential_type:`); the admin form offers a dropdown of active credentials, listed through the `list_credentials` ecosystem capability, and rejects values that do not match one |
 | anything else | the operator's saved value, else the schema's `:default` |
+
+The admin plugin page edits every non-`:secret_env` entry (`:string`, `:integer`, `:boolean`, `:credential`), coerces and validates by type and `required:`, and records each change that alters a value in `PluginConfigAuditEvent`.
 
 A key the schema does not declare returns `nil` rather than reading a raw
 column, so a typo fails at the call site instead of silently resolving to a

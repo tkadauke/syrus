@@ -16,17 +16,19 @@ module Api
           def show_config
             record = find_plugin_record
             manifest = Syrus::PluginRegistry.all_plugins.find { |m| m.name == record.name }
-            render json: ::Admin::PluginConfigPayload.new(manifest, record).as_json
+            render json: ::Admin::PluginConfigPayload.new(manifest, record, user: Current.user).as_json
           end
 
           def update_config
             record = find_plugin_record
             manifest = Syrus::PluginRegistry.all_plugins.find { |m| m.name == record.name }
-            new_settings = permitted_config_params(manifest)
-            current_settings = record.config.to_h["settings"].to_h
-            record.config = record.config.to_h.merge("settings" => current_settings.merge(new_settings))
-            record.save!
-            render json: ::Admin::PluginConfigPayload.new(manifest, record).as_json
+            result = ::Admin::PluginConfigUpdater.new(
+              manifest: manifest, record: record, params: submitted_config_params,
+              actor: Current.user, source: authenticated_bearer_token_request? ? "api" : "ui"
+            ).call
+            return render_config_errors(result) unless result.success?
+
+            render json: ::Admin::PluginConfigPayload.new(manifest, record, user: Current.user, history: true).as_json
           end
 
           def clear_quarantine
@@ -43,16 +45,18 @@ module Api
             PluginRecord.find_by!(name: params[:name])
           end
 
-          def permitted_config_params(manifest)
-            allowed_keys = Array(manifest&.config_schema)
-              .reject { |entry| entry[:type].to_s == "secret_env" }
-              .map { |entry| entry[:key].to_s }
-            return {} if allowed_keys.empty?
+          def submitted_config_params
+            (params[:config] || {}).to_unsafe_h
+          end
 
-            (params[:config] || {})
-              .to_unsafe_h
-              .slice(*allowed_keys)
-              .stringify_keys
+          def render_config_errors(result)
+            render json: {
+              error: {
+                code: "validation_failed",
+                message: I18n.t("api.plugins.config_invalid"),
+                issues: result.errors
+              }
+            }, status: :unprocessable_content
           end
         end
       end
