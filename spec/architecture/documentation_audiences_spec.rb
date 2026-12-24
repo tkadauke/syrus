@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../../app/models/retention_policy_registry"
+require "active_support/core_ext/string/filters"
 
 RSpec.describe "documentation audiences" do
   let(:root) { Pathname.new(File.expand_path("../..", __dir__)) }
