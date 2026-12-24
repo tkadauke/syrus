@@ -713,13 +713,14 @@ module WorkEngine
             # same storage key back onto the workflow while repair is running.
             # Dropping affinity then sends the replacement to the general queue
             # (the workspace is re-prepared, as it is for a dead queue).
+            keep_affinity = workspace_affinity_still_valid?(run)
             if plan.issue_kind.in?(%w[queued_run_on_dead_resume_queue queued_run_with_wedged_queue_claim queued_run_with_orphaned_queue_job queued_run_host_admission_deferral_budget_exhausted queued_run_in_healthy_reenqueue_loop])
               delete_stale_solid_queue_jobs! unless old_queue
-              clear_dead_resume_affinity!(run)
+              clear_dead_resume_affinity!(run) unless keep_affinity
             end
-            run.reenqueue!(ignore_workflow_affinity: old_queue.present?)
+            run.reenqueue!(ignore_workflow_affinity: old_queue.present? && !keep_affinity)
             message = "re-enqueued #{run_label(run)}"
-            message += " from #{old_queue} after clearing stale affinity" if old_queue
+            message += " from #{old_queue} #{keep_affinity ? 'keeping workspace affinity' : 'after clearing stale affinity'}" if old_queue
             success(message)
           end
         end
@@ -737,6 +738,27 @@ module WorkEngine
           return false if plan.issue_kind == "queued_run_without_queue_claim"
 
           run.step&.kind == "grader_collect" && GraderConclusionCache.failed_for_workflow?(run.workflow)
+        end
+
+        # Whether the Workflow's workspace routing should survive this repair.
+        #
+        # A distributed grader runs from an immutable source snapshot on any
+        # worker and never reads the Workflow's workspace, so a grader stranded
+        # on a dead pod's queue says nothing about that workspace. Clearing the
+        # affinity for one marked the intact workspace lost, and the next
+        # workspace step then ran wherever the last grader finished -- on a
+        # worker without the workspace, which rebuilt it and lost commits.
+        #
+        # Likewise a pod's own `worker-<host>` queue dies with the pod while
+        # the storage it served survives (node-local storage outlives a pod
+        # replacement). When the Workflow's storage-keyed resume queue is live
+        # again, the workspace is there: route back to it.
+        def workspace_affinity_still_valid?(run)
+          return true if run.distributed_parallel_run?
+          return false unless plan.issue_kind == "queued_run_on_dead_resume_queue"
+
+          storage_key = run.workflow&.worker_storage_key.presence
+          storage_key.present? && InstanceVersion.worker_queue_live?(Workflow.resume_queue_name(storage_key))
         end
 
         def clear_dead_resume_affinity!(run)
