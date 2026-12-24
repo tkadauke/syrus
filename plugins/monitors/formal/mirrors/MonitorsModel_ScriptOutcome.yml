@@ -1,0 +1,22 @@
+---
+models:
+- model: MonitorsModel/ScriptOutcome.lean
+  conformance:
+    mode: fixture
+    oracle: script_outcome
+    spec: spec/formal/script_conformance_spec.rb
+    domain: 'Every combination of the facts the runner observes of a script (the
+      deadline ran out, a ctx.expect failed, the function threw, the sandbox ended
+      without saying how) with each typed ctx.http failure or none, through the real
+      scriptOutcome. The model takes the facts as given. How each is observed is
+      the sandbox supervisor''s job (runner/lib/script/sandbox.mjs) and is covered
+      by spec/services/monitors/script_steps_spec.rb: a killed deadline, a heap cap
+      that aborts the process, a failed expectation reported before the script
+      sees it throw, a refused host. The error class and stack of a throw, the
+      fields of a failed expectation and the deadline carried by a timeout are fields
+      of the outcome, not part of the decision, so the fixture compares the outcome
+      name.'
+  mirrors:
+  - path: runner/lib/script/outcome.mjs
+    function: scriptOutcome
+    sha: abc89a029bb0c19d

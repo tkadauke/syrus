@@ -1,0 +1,34 @@
+---
+models:
+- model: MonitorsModel/Teardown.lean
+  conformance:
+    mode: fixture
+    oracle: teardown_guarantee
+    spec: spec/formal/script_conformance_spec.rb
+    domain: 'Two main steps, each passing or failing in one of three ways (assertion,
+      timeout, script error), zero to two teardown steps, passing or failing, and a
+      request to stop carried by no recording, the first or the second, through the
+      real executeRun with a step type that returns the outcome a case names. The
+      results it records are given to the real RunnerApi#finish, which decides the
+      run from the main phase alone. A main step that throws instead of returning
+      an outcome is caught by executeStep and is a script_error, which the fixture
+      covers; an unexpected throw outside any step runs through the try/finally of
+      executeRun, covered by script_steps_spec.rb with a crashing script. A teardown
+      step that is disabled is recorded as skipped and is not modelled. A worker
+      that is lost mid-run is not a teardown path: the run is interrupted (MonitorRuns).'
+  mirrors:
+  - path: runner/lib/execute_run.mjs
+    function: executeRun
+    sha: cedce009a781c45d
+  - path: app/services/monitors/runner_api.rb
+    owner: RunnerApi
+    method: finish
+    sha: 83431286cda73a97
+  - path: app/models/monitors/run.rb
+    owner: Run
+    method: no_failing_results?
+    sha: f9c4e3dc2b0e0bd6
+  - path: app/models/monitors/run.rb
+    owner: Run
+    method: any_failing_result?
+    sha: 130c5185d9af109b

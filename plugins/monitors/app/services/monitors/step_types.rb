@@ -37,6 +37,7 @@ module Monitors
       integer: ->(value, options) { value.is_a?(Integer) && (options[:min]..options[:max]).cover?(value) },
       enum: ->(value, options) { options[:values].include?(value) },
       string_map: ->(value, _options) { value.is_a?(Hash) && value.all? { |key, item| key.is_a?(String) && item.is_a?(String) } },
+      string_list: ->(value, _options) { value.is_a?(Array) && value.all? { |item| item.is_a?(String) && !item.strip.empty? } },
       body: ->(value, _options) { value.is_a?(String) || value.is_a?(Hash) || value.is_a?(Array) },
       hash: ->(value, _options) { value.is_a?(Hash) },
       path: ->(value, _options) { value.is_a?(String) && value.start_with?("/") }
@@ -362,9 +363,13 @@ module Monitors
           Field.build("source", :string),
           Field.build("module", :string),
           Field.build("export", :string),
+          # The target credentials the script may attach by name in ctx.http.
+          Field.build("credentials", :string_list),
           timeout_field
         ]
       end
+
+      def credential_refs(config) = Array(config["credentials"]).select { |name| name.is_a?(String) }
 
       def template_strings(config) = StepTypes.strings_in(config.except("source"))
 
@@ -379,6 +384,7 @@ module Monitors
           context.report.add(:config_field_exclusive, path, fields: %w[source module])
         elsif has_module
           context.report.add(:config_field_missing, path, field: "export") if config["export"].to_s.strip.empty?
+          context.report.add(:config_field_invalid, path + [ "export" ], field: "export", expected: "identifier") if config["export"].is_a?(String) && !config["export"].strip.empty? && !config["export"].match?(ScriptTypeCheck::EXPORT_PATTERN)
           context.module_use(config["module"], path + [ "module" ])
         elsif config["source"].is_a?(String) && config["source"].bytesize > SOURCE_MAX_BYTES
           context.report.add(:config_field_out_of_range, path + [ "source" ], field: "source", min: 1, max: SOURCE_MAX_BYTES)

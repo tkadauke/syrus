@@ -1,0 +1,17 @@
+{
+  "id": "monitors-teardown-guarantee",
+  "area": "monitors",
+  "title": "Teardown runs on every path out of a run and never changes the run's outcome",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "Teardown",
+  "notes": "teardown_always_runs, teardown_runs_after_cancel and teardown_runs_after_failure: every teardown step is recorded whether the main steps passed, failed or timed out, or the run was asked to stop. teardown_never_changes_outcome, failing_teardown_keeps_pass and passing_teardown_keeps_failure: the run is decided from its main results alone, so a failing teardown is recorded but never fails a passing run and a passing one never rescues a failed run. steps_after_failure_skipped: nothing after a failed main step runs. The fixture covers sixteen main sequences, four teardown sequences and three stop points through the real executeRun and RunnerApi#finish."
+}
