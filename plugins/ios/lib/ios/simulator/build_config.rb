@@ -19,7 +19,12 @@ module Ios
           options = (options || {}).to_h.stringify_keys
           config = grader_config(workspace_path).merge(options.slice(*OPTION_KEYS).compact_blank)
           config = autodetect_container(workspace_path, config)
+          package = swift_package?(workspace_path, config)
+          # A Swift package app has no Xcode container: xcodebuild builds the
+          # package in the working directory, so only the scheme is needed.
+          config = config.merge("project" => "Package.swift") if package
           build = XcodebuildGraderType.new(config: config, default_failures: nil).simulator_build
+          build = build.with(container_flags: []) if package
           destination = build.destination
           fields = destination_fields(destination)
 
@@ -70,12 +75,26 @@ module Ios
         def autodetect_container(workspace_path, config)
           return config if config["workspace"].present? || config["project"].present?
 
-          workspaces = Dir.glob(File.join(workspace_path.to_s, "*.xcworkspace")).map { |p| File.basename(p) }
-          projects = Dir.glob(File.join(workspace_path.to_s, "*.xcodeproj")).map { |p| File.basename(p) }
-          return config.merge("workspace" => workspaces.first) if workspaces.one?
-          return config.merge("project" => projects.first) if workspaces.empty? && projects.one?
+          root = workspace_path.to_s
+          [ "", "*/" ].each do |depth|
+            workspaces = relative_matches(root, "#{depth}*.xcworkspace")
+            projects = relative_matches(root, "#{depth}*.xcodeproj")
+            return config.merge("workspace" => workspaces.first) if workspaces.one?
+            return config.merge("project" => projects.first) if workspaces.empty? && projects.one?
+            return config if workspaces.any? || projects.any?
+          end
 
           config
+        end
+
+        def relative_matches(root, glob)
+          Dir.glob(File.join(root, glob)).map { |p| p.delete_prefix("#{root.chomp('/')}/") }
+        end
+
+        def swift_package?(workspace_path, config)
+          return false if config["workspace"].present? || config["project"].present?
+
+          File.file?(File.join(workspace_path.to_s, "Package.swift"))
         end
 
         def absolutize(workspace_path, flags)

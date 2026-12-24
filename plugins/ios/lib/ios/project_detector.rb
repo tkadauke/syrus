@@ -1,10 +1,11 @@
 module Ios
   # Whether a directory holds an iOS app the simulator runtime can build: an
   # Xcode project or workspace (at the root or one level down), or a Swift
-  # package that declares an iOS platform or app product.
+  # package that declares an iOS app product (a platform-only library
+  # package has nothing to install and launch).
   module ProjectDetector
     XCODE_GLOBS = %w[*.xcodeproj *.xcworkspace */*.xcodeproj */*.xcworkspace].freeze
-    PACKAGE_IOS = /\.iOS\b|\.iOSApplication\b|\biOSApplication\b|\.iOS\s*\(/
+    PACKAGE_IOS = /\.iOSApplication\b|\biOSApplication\s*\(/
 
     module_function
 
