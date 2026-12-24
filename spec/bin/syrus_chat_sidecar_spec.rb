@@ -19,7 +19,9 @@ RSpec.describe "bin/syrus-chat-sidecar", :ci_only do
 
   it "boots both chat MCP sidecar binaries against a persisted chat session" do
     records = create_persisted_chat_session!
-    config = direct_sidecar_config_for(records.fetch(:chat), records.fetch(:message))
+    config = with_env("DATABASE_URL" => "sqlite3:/tmp/unrelated-test.sqlite3") do
+      direct_sidecar_config_for(records.fetch(:chat), records.fetch(:message))
+    end
 
     essential = config.fetch("mcpServers").fetch("syrus-chat-sidecar")
     deferred = config.fetch("mcpServers").fetch("syrus-chat-deferred-sidecar")
@@ -28,6 +30,8 @@ RSpec.describe "bin/syrus-chat-sidecar", :ci_only do
     expect(deferred.fetch("command")).to eq(Rails.root.join("bin/syrus-chat-deferred-sidecar").to_s)
     expect(essential.fetch("env")).to include("PATH" => ENV.fetch("PATH"))
     expect(deferred.fetch("env")).to include("PATH" => ENV.fetch("PATH"))
+    expect(essential.fetch("env")).to include("DATABASE_URL" => current_test_database_url)
+    expect(deferred.fetch("env")).to include("DATABASE_URL" => current_test_database_url)
 
     # The child boots Rails against the same persisted SQLite database. Release
     # the parent's connection so a preceding non-transactional shard example
@@ -76,8 +80,16 @@ RSpec.describe "bin/syrus-chat-sidecar", :ci_only do
       "SYRUS_CHAT_SESSION_ID" => chat.id.to_s,
       "SYRUS_CHAT_CURRENT_MESSAGE_ID" => message.id.to_s,
       "SYRUS_CHAT_MCP_TOOL_TIER" => tier,
-      "SYRUS_CHAT_MCP_SERVER_NAME" => server_name
+      "SYRUS_CHAT_MCP_SERVER_NAME" => server_name,
+      # Pin the child to the connection that persisted these records. A CI
+      # shard may select its database outside the namespace variables below.
+      "DATABASE_URL" => current_test_database_url
     })
+  end
+
+  def current_test_database_url
+    database = ActiveRecord::Base.connection_db_config.database
+    "sqlite3:#{File.expand_path(database, Rails.root)}"
   end
 
   def list_tools_via_stdio(server_config)
