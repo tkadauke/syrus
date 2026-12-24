@@ -33,6 +33,24 @@ class McpInvocationContext
   class InvalidContext < StandardError; end
   class Malformed < InvalidContext; end
   class Expired < InvalidContext; end
+
+  # Artifact key recording that a tool call authenticated with this Run's token
+  # was rejected because the Run had already ended. The step relaying the
+  # agent's terminal error reads it to declare run_invocation_ended.
+  ENDED_REJECTION_ARTIFACT = "invocation_rejected_after_end".freeze
+
+  def self.rejected_after_end?(run)
+    run.reload.artifacts.to_h[ENDED_REJECTION_ARTIFACT].present?
+  end
+
+  def self.record_rejected_after_end!(run)
+    run.with_lock do
+      artifacts = run.artifacts.to_h
+      next if artifacts[ENDED_REJECTION_ARTIFACT].present?
+
+      run.update_columns(artifacts: artifacts.merge(ENDED_REJECTION_ARTIFACT => Time.current.utc.iso8601))
+    end
+  end
   class WrongWorker < InvalidContext; end
   class Unauthorized < InvalidContext; end
   class TurnEnded < InvalidContext; end
@@ -268,6 +286,7 @@ class McpInvocationContext
     def validate_run_expiry!(payload, run)
       if run.terminal?
         finished_at = run.finished_at&.utc || Time.current.utc
+        record_rejected_after_end!(run)
         raise Expired, "invocation token run #{run.id} ended at #{finished_at}"
       end
 

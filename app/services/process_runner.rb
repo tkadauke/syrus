@@ -1433,6 +1433,10 @@ class ProcessRunner
     return "timed_out" if result.timed_out?
     return "stopped" if result.stopped?
     return "succeeded" if result.success?
+    # Delivery fact observed here: the child failed after closing stdin before
+    # taking the whole payload (EPIPE on our write). The consumer decides
+    # whether that fact outranks a more specific declared outcome.
+    return "stdin_not_consumed" if @stdin_unconsumed && @stdin_data
 
     "failed"
   end
@@ -1465,6 +1469,7 @@ class ProcessRunner
     rescue Errno::EPIPE, IOError
       # Child closed stdin before consuming the whole payload (e.g. it exited
       # early or read only what it needed). It already has what it read.
+      @stdin_unconsumed = true
     ensure
       stdin.close unless stdin.closed?
     end
@@ -1476,6 +1481,7 @@ class ProcessRunner
     stdin.write(prefix)
     remaining
   rescue Errno::EPIPE, IOError
+    @stdin_unconsumed = true
     +""
   end
 
@@ -1498,6 +1504,7 @@ class ProcessRunner
 
       begin
         chunk = output.read_nonblock(READ_CHUNK_BYTES)
+        @output_seen = true
         last_chunk_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         heartbeat!
         @on_output_chunk&.call(chunk)
@@ -1522,6 +1529,7 @@ class ProcessRunner
   def drain_output(output, line_buffer, fragmented_line)
     loop do
       chunk = output.read_nonblock(READ_CHUNK_BYTES)
+      @output_seen = true
       @on_output_chunk&.call(chunk)
       fragmented_line = stream_lines(chunk, line_buffer, fragmented_line)
     rescue IO::WaitReadable

@@ -20,6 +20,8 @@ RSpec.describe Problem::Kind do
       classifier_source.scan(/result\(\s*"([a-z_]+)"/).flatten + classifier_constants +
         repair_executor_source.scan(/classification:\s*"([a-z_]+)"/).flatten +
         step_sources.flat_map { |path| File.read(path).scan(/(?:fail_with!\(|problem_code )[:\s]*:([a-z0-9_]+)/).flatten } +
+        # Codes declared at the agent-result boundary rather than by a Step raise.
+        step_sources.flat_map { |path| File.read(path).scan(/return "([a-z_]+)" if (?:McpInvocationContext|generic)/).flatten } +
         Dir[Rails.root.join("app/services/failure_problems/**/*.rb")].flat_map { |path| File.read(path).scan(/declare\(:([a-z0-9_]+)/).flatten } +
         described_class.entries.select { |entry| entry.origin == :workflow }.map(&:code) +
         # Agent outcomes each map to the problem code the step reports.
@@ -42,7 +44,11 @@ RSpec.describe Problem::Kind do
     it "registers no code the classifier cannot emit" do
       emitted = emitted_classifications
 
-      expect(described_class.values - emitted.uniq).to eq([])
+      # Retired: no longer emitted, but already-recorded failures (and the
+      # recovery matrix) still carry the code, so it stays registered.
+      retired = %w[pr_open_validated_head_lost]
+
+      expect(described_class.values - emitted.uniq - retired).to eq([])
     end
 
     it "registers every failure code a Step stamps for a Try branch" do

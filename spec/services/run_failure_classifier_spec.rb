@@ -8,8 +8,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
     described_class.persist!(run.reload)
   end
 
-  def diagnostic(error_class, message)
-    run.create_run_diagnostic!(error_class: error_class, error_message: message)
+  def diagnostic(error_class, message, problem_code: nil)
+    run.create_run_diagnostic!(error_class: error_class, error_message: message, problem_code: problem_code)
   end
 
   def process(outcome, kind: "agent", command: "agent")
@@ -345,10 +345,17 @@ RSpec.describe RunFailureClassifier, :ci_only do
   # every Job stacked on it for days.
   it "retries an agent process that exited non-zero without an outcome" do
     run.update!(state: "failed", agent_provider: "codex", agent_outcome: nil)
-    RunDiagnostic.create!(run: run, error_class: "Steps::Base::StepFailed", error_message: "agent exited 1")
+    RunDiagnostic.create!(run: run, error_class: "Steps::Base::StepFailed", error_message: "agent exited 1", problem_code: "provider_transient")
 
     expect(classification.classification).to eq("provider_transient")
     expect(classification.retryable).to eq(true)
+  end
+
+  it "does not read an undeclared 'agent exited N' message as a provider transient" do
+    run.update!(state: "failed", agent_provider: "codex", agent_outcome: nil)
+    RunDiagnostic.create!(run: run, error_class: "Steps::Base::StepFailed", error_message: "agent exited 1")
+
+    expect(classification.classification).to eq("application_error")
   end
 
   it "classifies Claude server_error outcomes as retryable provider transients" do
@@ -600,13 +607,9 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(false)
   end
 
-  it "classifies agent stdin delivery races as retryable infrastructure failures" do
+  it "classifies a declared stdin race as a retryable infrastructure failure" do
     run.update!(state: "failed", agent_provider: "claude", agent_outcome: "turn_failed")
-    JobLog.append!(
-      run: run,
-      chunk: "Warning: no stdin data received in 3s, proceeding without it.\nError: Input must be provided either through stdin or as a prompt argument when using --print",
-      kind: "system"
-    )
+    diagnostic("Steps::Base::StepFailed", "agent reported turn_failed", problem_code: "stdin_race_failed")
 
     result = classification
 
@@ -614,7 +617,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(true)
   end
 
-  it "classifies claude resume stdin races as retryable before generic resume failures" do
+  it "does not read stdin-race wording from system logs" do
     run.update!(state: "failed", agent_provider: "claude", agent_outcome: "turn_failed")
     JobLog.append!(
       run: run,
@@ -622,10 +625,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
       kind: "system"
     )
 
-    result = classification
-
-    expect(result.classification).to eq("stdin_race_failed")
-    expect(result.retryable).to eq(true)
+    expect(classification.classification).not_to eq("stdin_race_failed")
   end
 
   it "does not mislabel an E2BIG failure whose command echoes --mcp-config as auth/config (regression)" do
@@ -758,14 +758,14 @@ RSpec.describe RunFailureClassifier, :ci_only do
   it "still classifies a genuine grader failure as a grader failure" do
     run.update!(state: "failed")
     run.step.update!(kind: "grader")
-    diagnostic("Steps::Base::StepFailed", "grader rspec-ci failed (exit 1)")
+    diagnostic("Steps::Base::StepFailed", "grader rspec-ci failed (exit 1)", problem_code: "grader_failure")
 
     expect(classification.classification).not_to eq("timeout")
   end
 
   it "does not classify internal snake_case rate-limit action text as provider rate-limit evidence" do
     run.update!(state: "failed", agent_provider: "codex")
-    diagnostic("Steps::Base::StepFailed", "grader rspec failed (exit 1)")
+    diagnostic("Steps::Base::StepFailed", "grader rspec failed (exit 1)", problem_code: "grader_failure")
     JobLog.append!(
       run: run,
       chunk: "ActiveRecord::PendingMigrationError: Migrations are pending. To resolve this issue, run bin/rails db:migrate RAILS_ENV=test.",
@@ -891,7 +891,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
     RunDiagnostic.create!(
       run: grader_run,
       error_class: "Steps::Base::StepFailed",
-      error_message: "grader rspec failed (exit 1)"
+      error_message: "grader rspec failed (exit 1)",
+      problem_code: "grader_failure"
     )
     JobLog.append!(
       run: grader_run,
@@ -1022,7 +1023,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
       agent_provider: "codex",
       finished_at: Time.current
     )
-    RunDiagnostic.create!(run: grader_run, error_class: "Steps::Base::StepFailed", error_message: "grader react-tests failed (exit 2)")
+    RunDiagnostic.create!(run: grader_run, error_class: "Steps::Base::StepFailed", error_message: "grader react-tests failed (exit 2)", problem_code: "grader_failure")
     JobLog.append!(run: grader_run, chunk: "shows a red usage-limit warning in the job detail header", kind: "grade_log")
 
     result = described_class.persist!(grader_run)
@@ -1064,12 +1065,58 @@ RSpec.describe RunFailureClassifier, :ci_only do
       "execution expired" => "Faraday::ConnectionFailed: execution expired",
       "exit status 124" => "command exited 124"
     }.each do |signal, chunk|
-      it "still classifies #{signal} as a timeout" do
+      # An agent's own test output prints all of these; only the run's
+      # structured outcome, error class or spawned process decides.
+      it "does not read #{signal} in a non-grader step's text as a timeout" do
         failed_with_log("implement", "step failed", chunk)
 
-        expect(classification).to have_attributes(classification: "timeout", retryable: true)
+        expect(classification.classification).not_to eq("timeout")
       end
     end
+
+    it "still classifies a timeout error class as a timeout" do
+      run.update!(state: "failed")
+      diagnostic("Net::ReadTimeout", "Net::ReadTimeout with #<TCPSocket:(closed)>")
+
+      expect(classification).to have_attributes(classification: "timeout", retryable: true)
+    end
+
+    it "still classifies a timed_out agent outcome as a timeout" do
+      run.update!(state: "failed", agent_outcome: "timed_out")
+
+      expect(classification.classification).to eq("timeout")
+    end
+  end
+
+  describe "process death evidence" do
+    it "does not read 'killed' or 'terminated' prose as a dead worker" do
+      run.update!(state: "failed")
+      diagnostic("Steps::Base::StepFailed", "agent reported error")
+      JobLog.append!(run: run, kind: "system", chunk: "killed the dev server; process terminated by SIGKILL")
+
+      expect(classification.classification).to eq("application_error")
+    end
+
+    it "does not let death prose mask a structured outcome ordered after it" do
+      run.update!(state: "failed", agent_outcome: "error_max_turns")
+      JobLog.append!(run: run, kind: "system", chunk: "killed the dev server")
+
+      expect(classification.classification).to eq("agent_max_turns")
+    end
+
+    it "still classifies a recorded ProcessPrunedError as a dead worker" do
+      run.update!(state: "failed")
+      diagnostic("ProcessPrunedError", "process pruned")
+
+      expect(classification).to have_attributes(classification: "worker_died", retryable: true)
+    end
+  end
+
+  it "does not read non-fast-forward or branch-diverged prose as a diverged branch" do
+    run.update!(state: "failed")
+    diagnostic("Steps::Base::StepFailed", "agent saw a non-fast-forward and a branch diverged message")
+
+    expect(classification.classification).to eq("application_error")
   end
 
   it "classifies process timeouts from SpawnedProcess outcome" do
@@ -1093,7 +1140,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
   it "classifies failed grader steps before worker-death noise" do
     run.step.update!(kind: "preflight_grader")
     run.update!(state: "failed")
-    diagnostic("Steps::Base::StepFailed", "grader react-tests failed (exit 1)")
+    diagnostic("Steps::Base::StepFailed", "grader react-tests failed (exit 1)", problem_code: "grader_failure")
     JobLog.append!(
       run: run,
       chunk: "Run was cancelled after the workflow terminated downstream retries.",
@@ -1142,7 +1189,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
 
     expect(run.reload.run_failure_classification.classification).to eq("worker_died_under_resource_pressure")
 
-    diagnostic("Steps::Base::StepFailed", "grader react-tests-focused failed (exit 1)")
+    diagnostic("Steps::Base::StepFailed", "grader react-tests-focused failed (exit 1)", problem_code: "grader_failure")
 
     expect(run.reload.run_failure_classification).to have_attributes(
       classification: "grader_failure",
@@ -1161,7 +1208,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
       }
     )
     run.update!(state: "failed")
-    diagnostic("Steps::Base::StepFailed", "grader work-engine-simulations failed (exit 1)")
+    diagnostic("Steps::Base::StepFailed", "grader work-engine-simulations failed (exit 1)", problem_code: "grader_failure")
     JobLog.append!(run: run, chunk: "timeout appears in a scenario name, not as the process outcome", kind: "grade_log")
     process("failed")
 
@@ -1242,11 +1289,11 @@ RSpec.describe RunFailureClassifier, :ci_only do
   it "classifies a declared checkout-contention Problem as retryable, and ignores the same words in grade logs" do
     run.step.update!(kind: "grader")
     run.update!(state: "failed")
-    run_diagnostic = diagnostic("Steps::Base::StepFailed", "grader rspec failed (exit 1)")
+    run_diagnostic = diagnostic("Steps::Base::StepFailed", "grader rspec failed (exit 1)", problem_code: "grader_failure")
     JobLog.append!(
       run: run,
       chunk: "Another bin/rspec-fast run is already active in this checkout; refusing to share SQLite test databases.",
-      kind: "grade_log"
+      kind: "system"
     )
 
     expect(classification.classification).not_to eq("database_lock")
@@ -1272,48 +1319,54 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.reason).to include("connection exhaustion")
   end
 
-  it "classifies a MySQL ER_RECORD_FILE_FULL table-full error as retryable database capacity" do
+  it "classifies a declared table-full error as retryable database capacity" do
     run.update!(state: "failed")
-    diagnostic(
-      "ActiveRecord::StatementInvalid",
-      "Mysql2::Error: The table 'job_logs' is full: 'ER_RECORD_FILE_FULL'"
-    )
+    diagnostic("ActiveRecord::StatementInvalid", "Mysql2::Error: The table 'job_logs' is full", problem_code: "database_capacity")
 
     result = classification
 
     expect(result.classification).to eq("database_capacity")
     expect(result.retryable).to eq(true)
-    expect(result.reason).to include("storage capacity")
   end
 
   # Regression: a rollout renamed coverage_snapshots while Runs on the
   # previous release were still executing; both failed as a non-retryable
   # application_error and their Jobs went to failed.
-  it "classifies a missing table from old code after a migration as retryable schema skew" do
+  it "classifies a declared missing table or column from old code after a migration as retryable schema skew" do
     run.update!(state: "failed")
-    diagnostic("ActiveRecord::StatementInvalid", "Mysql2::Error: Table 'syrus_production.coverage_snapshots' doesn't exist")
+    diagnostic("ActiveRecord::StatementInvalid", "Mysql2::Error: Table 'x.coverage_snapshots' doesn't exist", problem_code: "schema_version_skew")
 
-    result = classification
-
-    expect(result.classification).to eq("schema_version_skew")
-    expect(result.retryable).to eq(true)
+    expect(classification).to have_attributes(classification: "schema_version_skew", retryable: true)
   end
 
-  it "classifies a missing column the same way" do
-    run.update!(state: "failed")
-    diagnostic("ActiveRecord::StatementInvalid", "Mysql2::Error: Unknown column 'jobs.retired_flag' in 'where clause'")
+  it "does not read database failure text from the message of an undeclared StatementInvalid" do
+    [
+      "SQLite3::SQLException: no such table: widgets",
+      "Mysql2::Error: Unknown column 'jobs.retired_flag' in 'where clause'",
+      "Mysql2::Error: record file full"
+    ].each do |message|
+      run.run_diagnostic&.destroy!
+      run.reload.update!(state: "failed")
+      diagnostic("ActiveRecord::StatementInvalid", message)
+      run.run_failure_classification&.destroy!
 
-    expect(classification.classification).to eq("schema_version_skew")
+      expect(described_class.classify(run.reload).classification).to eq("application_error"), message
+    end
   end
 
-  it "classifies a bare 'record file full' message as retryable database capacity" do
+  it "does not read an agent's SQLite 'database is locked' output as a database lock" do
     run.update!(state: "failed")
-    diagnostic("ActiveRecord::StatementInvalid", "Mysql2::Error: record file full")
+    diagnostic("Steps::Base::StepFailed", "agent reported error")
+    JobLog.append!(run: run, kind: "system", chunk: "SQLite3::BusyException: database is locked")
 
-    result = classification
+    expect(classification.classification).to eq("application_error")
+  end
 
-    expect(result.classification).to eq("database_capacity")
-    expect(result.retryable).to eq(true)
+  it "classifies a raw SQLite3::BusyException raised in Syrus's own process as a database lock" do
+    run.update!(state: "failed")
+    diagnostic("SQLite3::BusyException", "database is locked")
+
+    expect(classification).to have_attributes(classification: "database_lock", retryable: true)
   end
 
   it "classifies a full worker disk as retryable disk_full infrastructure" do
@@ -1344,89 +1397,32 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.classification).to eq("git_state_corrupt")
   end
 
-  it "classifies an existing workspace with no HEAD separately from generic git corruption" do
-    run.update!(state: "failed")
-    diagnostic(
-      "GitRunner::GitError",
-      "git rev-parse --verify HEAD exited 128\nexisting workflow workspace at /tmp/workflows/123 has no valid HEAD"
-    )
-
-    result = classification
-
-    expect(result.classification).to eq("workspace_checkout_invalid")
-    expect(result.retryable).to eq(true)
-  end
-
-  it "classifies merge-train workspace damage as rebuild-required" do
+  it "classifies a declared refused reclone of a merge-train workspace as rebuild-required" do
     run.workflow.update!(trigger_kind: "merge_train")
     run.update!(state: "failed")
-    diagnostic(
-      "GitRunner::GitError",
-      "git rev-parse --verify HEAD exited 128\nexisting workflow workspace at /tmp/workflows/123 has no valid HEAD"
-    )
+    diagnostic("WorkflowWorkspace::RecloneRefused", "git rev-parse --verify HEAD exited 128", problem_code: "merge_train_rebuild_required")
 
-    result = classification
-
-    expect(result.classification).to eq("merge_train_rebuild_required")
-    expect(result.retryable).to eq(false)
+    expect(classification).to have_attributes(classification: "merge_train_rebuild_required", retryable: false)
   end
 
-  # The reclone notice is routine -- 102 production runs emitted it in one day,
-  # across coverage_analyze, summarize, format and merge_train_land alike, and
-  # almost all then succeeded. Reading it as a broken checkout made every
-  # merge-train run that failed for an unrelated reason look like a corrupt
-  # train workspace, failing a two-hour train over a workspace that had already
-  # healed itself.
-  it "does not classify a workspace that recloned itself as an invalid checkout" do
+  it "classifies a declared refused reclone as non-retryable git state corruption" do
     run.update!(state: "failed")
-    diagnostic(
-      "Steps::Base::AgentReportedError",
-      "existing workflow workspace at /tmp/workflows/123 has no valid HEAD; " \
-      "recloning from refs/syrus/source-snapshots/runs/216474\nagent reported error"
-    )
+    diagnostic("WorkflowWorkspace::RecloneRefused", "git rev-parse --verify HEAD exited 128", problem_code: "git_state_corrupt")
 
-    expect(classification.classification).not_to eq("workspace_checkout_invalid")
+    expect(classification).to have_attributes(classification: "git_state_corrupt", retryable: false)
   end
 
-  it "does not fail a merge train over a workspace that recloned itself" do
+  # The reclone notice is routine and a failing run's prose can quote it; none
+  # of that wording decides a workspace classification any more.
+  it "does not read workspace no-HEAD wording from an undeclared failure" do
     run.workflow.update!(trigger_kind: "merge_train")
     run.update!(state: "failed")
     diagnostic(
       "Steps::Base::AgentReportedError",
-      "existing workflow workspace at /tmp/workflows/123 has no valid HEAD; " \
-      "recloning from refs/syrus/source-snapshots/runs/216474\nagent reported error"
+      "existing workflow workspace at /tmp/workflows/123 has no valid HEAD; refusing to discard possible agent work"
     )
 
-    expect(classification.classification).not_to eq("merge_train_rebuild_required")
-  end
-
-  # A run can carry a routine reclone from one step and a genuine refusal from
-  # another; the refusal is the real failure and must still win.
-  it "classifies a refusal that follows a routine reclone as git state corruption" do
-    run.update!(state: "failed")
-    diagnostic(
-      "GitRunner::GitError",
-      "existing workflow workspace at /tmp/workflows/122 has no valid HEAD; recloning from refs/heads/main\n" \
-      "existing workflow workspace at /tmp/workflows/123 has no valid HEAD; " \
-      "refusing to discard possible agent work"
-    )
-
-    expect(classification.classification).to eq("git_state_corrupt")
-  end
-
-  it "classifies a refused no-HEAD workspace reclone as non-retryable git state corruption" do
-    run.update!(state: "failed")
-    diagnostic(
-      "GitRunner::GitError",
-      "git rev-parse --verify HEAD exited 128\n" \
-      "existing workflow workspace at /tmp/workflows/123 has no valid HEAD; " \
-      "refusing to discard possible agent work"
-    )
-
-    result = classification
-
-    expect(result.classification).to eq("git_state_corrupt")
-    expect(result.retryable).to eq(false)
+    expect(classification.classification).to eq("application_error")
   end
 
   it "classifies an empty-commit amend as empty_commit, not git_state_corrupt (regression)" do
@@ -1610,15 +1606,19 @@ RSpec.describe RunFailureClassifier, :ci_only do
   # The agent was launched after its Run had already been ended elsewhere;
   # Syrus's MCP server then refused its calls with an "Unauthorized" that has
   # nothing to do with provider credentials.
-  it "classifies an MCP rejection for an already-ended run as run_invocation_ended, not an auth problem" do
+  it "classifies a declared ended-run rejection as run_invocation_ended, not an auth problem" do
     run.update!(state: "failed")
-    diagnostic(
-      "Steps::Base::StepFailed",
-      "agent reported error: Mcp error: -32001: Unauthorized: invocation context Expired: invocation token run 4242 ended at 2026-11-19 17:02:11 UTC"
-    )
+    diagnostic("Steps::Base::StepFailed", "agent reported error", problem_code: "run_invocation_ended")
 
     expect(classification.classification).to eq("run_invocation_ended")
     expect(classification.retryable).to eq(false)
+  end
+
+  it "does not read ended-run wording from an undeclared diagnostic message" do
+    run.update!(state: "failed")
+    diagnostic("Steps::Base::StepFailed", "Unauthorized: invocation token run 4242 ended at 2026-11-19 17:02:11 UTC")
+
+    expect(classification.classification).not_to eq("run_invocation_ended")
   end
 
   it "classifies unresolved merge-train rebase conflicts separately from generic git corruption" do
@@ -1653,17 +1653,29 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.retryable).to eq(false)
   end
 
-  it "prefers MCP sidecar failures over max-turns when the tool never registered" do
+  it "prefers the sidecar outcome over max-turns when the tool never registered" do
+    run.update!(state: "failed", agent_outcome: "mcp_sidecar_failed", agent_provider: "claude")
+
+    expect(classification.classification).to eq("mcp_sidecar_failure")
+    expect(classification.retryable).to eq(true)
+  end
+
+  it "does not read sidecar failure wording in log text as a sidecar failure" do
     run.update!(state: "failed", agent_outcome: "error_max_turns")
-    process("stopped")
     JobLog.append!(
       run: run,
       kind: "system",
       chunk: "[mcp_servers] syrus-mcp-sidecar=failed\nNo such tool available: mcp__syrus-mcp-sidecar__submit_summary"
     )
 
-    expect(classification.classification).to eq("mcp_sidecar_failure")
-    expect(classification.retryable).to eq(true)
+    expect(classification.classification).to eq("agent_max_turns")
+  end
+
+  it "does not read max-turns or turn-limit prose as agent_max_turns" do
+    run.update!(state: "failed")
+    diagnostic("NoMethodError", "the max turns setting and turn limit were mentioned")
+
+    expect(classification.classification).to eq("application_error")
   end
 
   it "classifies an agent that produced no changes as non-retryable" do
@@ -1706,11 +1718,11 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.classification).to eq("application_error")
   end
 
-  it "classifies an explicit initialize-response failure as an MCP sidecar failure" do
+  it "does not read an initialize-response failure message as an MCP sidecar failure" do
     run.update!(state: "failed")
     diagnostic("AgentInvocation::Error", "failed to decode initialize response")
 
-    expect(classification.classification).to eq("mcp_sidecar_failure")
+    expect(classification.classification).to eq("application_error")
   end
 
   it "classifies validation and user-input failures" do
@@ -1734,7 +1746,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(true)
   end
 
-  it "classifies the legacy lost validated-head PR publication failure as retryable" do
+  it "no longer reads the retired lost validated-head phrase" do
     run.step.update!(kind: "pr_open")
     run.update!(state: "failed")
     diagnostic(
@@ -1742,10 +1754,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
       "publication branch syrus/direct-100 has no changes against syrus/direct-99, but workspace HEAD does not contain the validated implementation head; validated_head=abc123, publication_head=def456"
     )
 
-    expect(classification).to have_attributes(
-      classification: "pr_open_validated_head_lost",
-      retryable: true
-    )
+    expect(classification.classification).to eq("application_error")
   end
 
   it "does not classify the currently unrecoverable validated-head diagnostic as publication recovery" do
@@ -1769,7 +1778,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
   it "classifies a missing submit_adversarial_review tool call as retryable" do
     run.step.update!(kind: "adversarial_review")
     run.update!(state: "failed")
-    diagnostic("Steps::Base::StepFailed", "agent didn't call submit_adversarial_review")
+    diagnostic("Steps::Base::StepFailed", "agent didn't call submit_adversarial_review", problem_code: "missing_required_tool_call")
 
     result = classification
 
@@ -1777,15 +1786,12 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(true)
   end
 
-  it "classifies a missing submit_adversarial_review tool call as retryable" do
+  it "does not infer a missing tool call from the message of an undeclared failure" do
     run.step.update!(kind: "adversarial_review")
     run.update!(state: "failed")
     diagnostic("Steps::Base::StepFailed", "agent didn't call submit_adversarial_review")
 
-    result = classification
-
-    expect(result.classification).to eq("missing_required_tool_call")
-    expect(result.retryable).to eq(true)
+    expect(classification.classification).to eq("application_error")
   end
 
   it "does not classify the same message shape on an unrelated step kind as missing_required_tool_call" do
@@ -1837,7 +1843,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     it "keeps a repair's verdict even when the Run carries text a branch would match" do
       authored!("workspace_recovery_failed", retryable: true, confidence: 1.0)
       run.step.update_columns(kind: "grader")
-      diagnostic("Steps::Base::StepFailed", "grader rspec failed (exit 1)")
+      diagnostic("Steps::Base::StepFailed", "grader rspec failed (exit 1)", problem_code: "grader_failure")
 
       expect(described_class.classify(run.reload)).to have_attributes(classification: "grader_failure", retryable: false)
       expect(classification).to have_attributes(
@@ -1860,7 +1866,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
       authored!("workspace_recovery_failed", retryable: true, confidence: 1.0,
                 inputs: { "workflow_id" => run.workflow.id, "workspace_lifecycle_state" => "storage_lost" })
       run.step.update_columns(kind: "grader")
-      diagnostic("Steps::Base::StepFailed", "grader rspec failed (exit 1)")
+      diagnostic("Steps::Base::StepFailed", "grader rspec failed (exit 1)", problem_code: "grader_failure")
 
       expect(classification).to have_attributes(classification: "workspace_recovery_failed", retryable: true)
     end
@@ -1871,7 +1877,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     it "replaces its own earlier verdict as soon as there is evidence to read" do
       authored!("timeout", retryable: true, confidence: 1.0, inputs: { "run_state" => "failed", "step_kind" => "implement" })
       run.step.update!(kind: "adversarial_review")
-      diagnostic("Steps::Base::StepFailed", "agent didn't call submit_adversarial_review")
+      diagnostic("Steps::Base::StepFailed", "agent didn't call submit_adversarial_review", problem_code: "missing_required_tool_call")
 
       expect(classification).to have_attributes(
         classification: "missing_required_tool_call", retryable: true
@@ -1899,6 +1905,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
 
     %w[assistant_text tool_result tool_use thinking result plugin_custom_kind].each do |kind|
       it "ignores #{kind} log text" do
+        run.run_diagnostic.update!(problem_code: "provider_transient")
         run.job_logs.create!(sequence: 900, kind: kind, chunk: <<~TEXT)
           nothing to commit, working tree clean
           resolved the merge conflict in x.rb

@@ -21,3 +21,16 @@ server even when a request does not come from the Profile page.
 Email changes take effect immediately; Syrus does not send a verification
 email. Changing an email address does not alter how an external sign-in
 provider identifies or matches accounts.
+
+## Agent-provider subscriptions
+
+After first-run setup, **Settings → Credentials** lists every agent-provider
+subscription by name. Use **Add subscription** to pick a provider and
+authentication method, then connect through OAuth/login or paste a manual
+credential. A provider can have several subscriptions. Names default to
+`<Provider> - <account email>` when the login supplies an email, otherwise
+`<Provider> - Subscription N`, and can be renamed at any time; routing rules
+reference accounts by ID, so a rename never breaks them. Accounts referenced by
+active workflows or provider sessions cannot be removed. Agent Settings keeps
+agent defaults and links to this list. The guided per-provider cards only appear
+during first-run onboarding.

@@ -16,6 +16,7 @@ import {
 import { errorMessage } from "../lib/errorMessage"
 import { openInNewTab } from "../lib/desktopShell"
 import { useT } from "../hooks/useT"
+import { Modal } from "./Modal"
 import { Form } from "./ui"
 import { Surface } from "./ui/Surface"
 import { TonePill } from "./StatusPill"
@@ -164,7 +165,7 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
           }}
           type="button"
         >
-          {t((payload.provider_accounts || []).length === 0 ? "provider_accounts.setup" : "provider_accounts.add")}
+          {t("provider_accounts.add")}
         </button>
       </div>
       {failure ? (
@@ -172,8 +173,15 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
           {errorMessage(failure, t("provider_accounts.error"))}
         </p>
       ) : null}
-      {adding ? (
-        <form className="mt-4 grid gap-3 sm:grid-cols-3" onSubmit={submit}>
+      <Modal
+        className="w-full max-w-2xl rounded-[var(--radius-panel)] bg-surface p-5 shadow-[var(--shadow-panel)]"
+        closeOnBackdropClick={false}
+        label={t(editingAccount ? "provider_accounts.replace_title" : "provider_accounts.add_title")}
+        onClose={closeEditor}
+        open={adding}
+      >
+        <h3 className="mb-3 font-semibold">{t(editingAccount ? "provider_accounts.replace_title" : "provider_accounts.add_title")}</h3>
+        <form className="grid gap-3 sm:grid-cols-3" onSubmit={submit}>
           <Form.Field>
             <Form.Label>{t("provider_accounts.provider")}</Form.Label>
             <Form.Select
@@ -207,11 +215,11 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
           ) : null}
           {!editingAccount ? (
             <Form.Field>
-              <Form.Label>{t("provider_accounts.label")}</Form.Label>
+              <Form.Label>{t("provider_accounts.name")}</Form.Label>
               <Form.Input
                 maxLength={100}
                 onChange={(event) => setLabel(event.target.value)}
-                placeholder={t("provider_accounts.label_optional")}
+                placeholder={t("provider_accounts.label_generated")}
                 value={label}
               />
             </Form.Field>
@@ -255,7 +263,7 @@ export function ProviderAccountsPanel({ payload, onNotice }: { payload: Credenti
             </div>
           )}
         </form>
-      ) : null}
+      </Modal>
       <div className="mt-4 space-y-3">
         {(payload.provider_accounts || []).map((account) => (
           <ProviderAccountRow
@@ -312,12 +320,12 @@ function ProviderAccountRow({
   const { t } = useT("settings")
   const [advanced, setAdvanced] = useState(false)
   const [renaming, setRenaming] = useState(false)
-  const [draftLabel, setDraftLabel] = useState(account.label || "")
+  const [draftLabel, setDraftLabel] = useState(account.name)
   const usage = account.availability?.usage
   return (
     <Surface padding="sm" variant="subtle">
       <div className="flex flex-wrap items-center gap-2">
-        <strong>{account.display_label}</strong>
+        <strong>{account.name}</strong>
         <TonePill tone={account.enabled ? "green" : "gray"}>{account.enabled ? t("provider_accounts.enabled") : t("provider_accounts.disabled")}</TonePill>
         <span className="text-xs text-text-secondary">{account.availability?.state || t("provider_accounts.unknown")}</span>
       </div>
@@ -352,13 +360,14 @@ function ProviderAccountRow({
       {renaming ? (
         <div className="mt-3 flex items-end gap-2">
           <Form.Field className="grow">
-            <Form.Label>{t("provider_accounts.label")}</Form.Label>
+            <Form.Label>{t("provider_accounts.name")}</Form.Label>
             <Form.Input autoFocus maxLength={100} onChange={(event) => setDraftLabel(event.target.value)} value={draftLabel} />
           </Form.Field>
           <button
-            className="rounded border px-3 py-2 text-sm"
+            className="rounded border px-3 py-2 text-sm disabled:opacity-50"
+            disabled={!draftLabel.trim()}
             onClick={() => {
-              onUpdate({ label: draftLabel })
+              onUpdate({ label: draftLabel.trim() })
               setRenaming(false)
             }}
             type="button"

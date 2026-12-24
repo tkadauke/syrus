@@ -1884,11 +1884,8 @@
   "provider_accounts": {
     "title": "Provider subscriptions",
     "description": "Manage the subscriptions available for new agent assignments.",
-    "add": "Add another subscription",
-    "setup": "Set up a subscription",
+    "add": "Add subscription",
     "provider": "Provider",
-    "label": "Account label",
-    "label_optional": "Optional label",
     "credential": "Credential",
     "connect": "Connect",
     "replace": "Reconnect / replace",
@@ -1915,7 +1912,13 @@
     "remove_guard": "Disable is available, but removal is blocked while active work can resume with this account.",
     "weight": "Routing weight",
     "threshold": "Exhaustion threshold (%)",
-    "error": "Unable to update the provider account."
+    "error": "Unable to update the provider account.",
+    "add_title": "Add subscription",
+    "replace_title": "Reconnect subscription",
+    "name": "Subscription name",
+    "label_generated": "Generated from the account email",
+    "manage_elsewhere": "Subscriptions for each provider, including multiple per provider, are managed in Credentials.",
+    "manage_link": "Manage subscriptions"
   },
   "credential_cards": {
     "connected": "Connected",

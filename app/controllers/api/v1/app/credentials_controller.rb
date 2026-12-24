@@ -17,8 +17,11 @@ module Api
         end
 
         def options
-          expires_in 1.day, public: false
-          return unless stale?(etag: [ "credentials-options", Current.user.cache_key_with_version ])
+          # Options embed provider-account names (routing candidate selectors), so
+          # the ETag must track account changes and clients must revalidate.
+          accounts = Current.user.provider_accounts
+          return unless stale?(etag: [ "credentials-options", Current.user.cache_key_with_version,
+                                       accounts.count, accounts.maximum(:updated_at)&.utc&.iso8601(6) ])
 
           render json: { options: credentials_options(Current.user) }
         end
@@ -158,7 +161,7 @@ module Api
             return
           end
 
-          token = oauth.exchange(
+          token, identity_email = oauth.exchange_with_identity(
             code: pasted,
             verifier: stash["verifier"],
             state: stash["state"],
@@ -169,7 +172,8 @@ module Api
               provider_key: "claude",
               authentication_kind: "claude_oauth_token",
               credential_payload: { "claude_oauth_token" => token },
-              target: stash
+              target: stash,
+              identity_email: identity_email
             )
             session.delete(:claude_oauth)
             return render_oauth_provider_account(account)
@@ -314,7 +318,7 @@ module Api
             ActiveModel::Type::Boolean.new.cast(target[:provider_account] || target["provider_account"])
         end
 
-        def save_oauth_provider_account!(provider_key:, authentication_kind:, credential_payload:, target:)
+        def save_oauth_provider_account!(provider_key:, authentication_kind:, credential_payload:, target:, identity_email: nil)
           public_id = target[:provider_account_id].presence || target["provider_account_id"].presence
           account = if public_id
             Current.user.provider_accounts.find_by!(public_id: public_id, provider_key: provider_key)
@@ -322,7 +326,10 @@ module Api
             position = (Current.user.provider_accounts.where(provider_key: provider_key).maximum(:position) || -1) + 1
             Current.user.provider_accounts.build(provider_key: provider_key, position: position)
           end
-          account.label = target[:label].presence || target["label"].presence if account.new_record?
+          if account.new_record?
+            account.label = target[:label].presence || target["label"].presence
+            account.identity_email = identity_email
+          end
           account.authentication_kind = authentication_kind
           account.credential_payload = credential_payload
           account.save!

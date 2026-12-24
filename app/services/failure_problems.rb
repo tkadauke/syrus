@@ -16,6 +16,7 @@
 #   FailureProblems::Git        -- a GitRunner::GitError (command, exit, stderr)
 #   FailureProblems::GithubApi  -- an Octokit error (HTTP status, class)
 #   FailureProblems::Workspace  -- an ENOENT on the workflow workspace root
+#   FailureProblems::Database   -- a StatementInvalid's driver error number
 #
 # Every function returns a Problem, or nil when the evidence is not specific
 # enough to commit to an answer; nil means "fall back to inference", never
@@ -37,11 +38,16 @@ module FailureProblems
   def for_exception(exception, depth: 0)
     return nil if exception.nil? || depth > MAX_CAUSE_DEPTH
 
+    # An error that carries its own declaration (WorkflowWorkspace::RecloneRefused)
+    # says so before any parsing of its output.
+    return exception.declared_problem if exception.respond_to?(:declared_problem)
+
     case exception
     when GitRunner::GitError then Git.for(exception)
     when Octokit::Error then GithubApi.for(exception)
     when *GithubApi::CONNECTION_ERRORS then GithubApi.for_connection(exception)
     when Errno::ENOENT then Workspace.for_enoent(exception)
+    when ActiveRecord::StatementInvalid then Database.for(exception)
     else for_exception(exception.cause, depth: depth + 1)
     end
   rescue StandardError => e

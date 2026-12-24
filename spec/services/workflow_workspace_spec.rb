@@ -690,6 +690,38 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         expect(ws.path.join("agent-output.tmp")).to exist
       end
 
+      it "declares the refusal as git_state_corrupt where it is raised" do
+        workflow.steps.create!(kind: "implement", position: 1, state: "succeeded")
+        ws = described_class.new(workflow)
+        FileUtils.mkdir_p(ws.path)
+        File.write(ws.path.join("agent-output.tmp"), "possibly unpushed agent output")
+
+        error = begin
+          ws.setup
+        rescue WorkflowWorkspace::RecloneRefused => e
+          e
+        end
+
+        expect(error).to be_a(WorkflowWorkspace::RecloneRefused)
+        expect(FailureProblems.for_exception(error)).to have_attributes(code: "git_state_corrupt", retryable?: false)
+      end
+
+      it "declares the refusal as merge_train_rebuild_required for a merge-train workflow" do
+        workflow.update!(trigger_kind: "merge_train")
+        workflow.steps.create!(kind: "implement", position: 1, state: "succeeded")
+        ws = described_class.new(workflow)
+        FileUtils.mkdir_p(ws.path)
+        File.write(ws.path.join("agent-output.tmp"), "possibly unpushed agent output")
+
+        error = begin
+          ws.setup
+        rescue WorkflowWorkspace::RecloneRefused => e
+          e
+        end
+
+        expect(FailureProblems.for_exception(error).code).to eq("merge_train_rebuild_required")
+      end
+
       it "reclones an invalid checkout from the published source snapshot after agentic work and green graders" do
         checkpoint_ref = "refs/syrus/checkpoints/runs/#{SecureRandom.hex(4)}"
         source_ref = "refs/syrus/source-snapshots/runs/#{SecureRandom.hex(4)}"

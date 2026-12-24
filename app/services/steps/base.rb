@@ -725,7 +725,9 @@ module Steps
 
       raise AgentTimedOut, "agent timed out"                         if result.timed_out
       raise agent_result_failure(result)                              if result.is_error
-      raise StepFailed, "agent exited #{result.exit_status}"          unless result.success?
+      unless result.success?
+        fail_with!(:provider_transient, "agent exited #{result.exit_status}", evidence: { exit_status: result.exit_status })
+      end
       raise CannotProceed, cannot_proceed_reason if cannot_proceed_reported?
       if enforce_required_mcp_tools && missing_required_tools.present?
         fail_for_missing_required_tools!(
@@ -802,8 +804,15 @@ module Steps
       text = [ result.outcome, result.final_text ].compact.join("\n")
       return "agent_resume_unavailable" if text.match?(AGENT_RESUME_UNAVAILABLE_PATTERN)
       return "provider_model_unsupported" if ProviderModelUnsupported.detect?(text)
+      # Structured facts recorded where Syrus observed them, never prose.
+      return "run_invocation_ended" if McpInvocationContext.rejected_after_end?(run)
+      declared = AGENT_RESULT_PROBLEM_CODES[result.outcome.to_s]
+      # A specific declared outcome (auth, refusal, usage limit...) is the real
+      # cause; the undelivered prompt only explains a generic failure.
+      generic = declared.nil? || declared == "provider_transient"
+      return "stdin_race_failed" if generic && run.spawned_processes.where(kind: "agent", outcome: "stdin_not_consumed").exists?
 
-      AGENT_RESULT_PROBLEM_CODES[result.outcome.to_s]
+      declared
     end
 
     def agent_provider

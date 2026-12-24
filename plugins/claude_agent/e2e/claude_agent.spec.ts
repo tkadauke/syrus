@@ -4,16 +4,15 @@ import { signInAsDemo } from "../../../e2e/support/auth"
 test("signed-in user can view Claude's credential status and select it as the agent provider", async ({ page }) => {
   await signInAsDemo(page)
 
-  // Credential-configured state: the demo user's default agent_provider is
-  // codex (see db/seeds.rb), so the Claude card should read as not connected.
+  // Agent-provider subscriptions are managed in the Credentials subscription
+  // list; Claude is offered as a provider in its "Add subscription" dialog.
   await page.goto("/credentials")
   await expect(page.getByRole("heading", { name: "Credentials" })).toBeVisible()
 
-  const claudeCard = page.getByTestId("credential-card-claude")
-  await expect(claudeCard).toBeVisible()
-  await expect(claudeCard.getByRole("heading", { name: "Claude" })).toBeVisible()
-  await expect(claudeCard.getByText("Not set")).toBeVisible()
-  await expect(claudeCard.getByRole("button", { name: "Connect Claude" })).toBeVisible()
+  const panel = page.getByTestId("provider-accounts-panel")
+  await expect(panel).toBeVisible()
+  await panel.getByRole("button", { name: "Add subscription" }).click()
+  await expect(page.getByRole("dialog").getByLabel("Provider").locator("option", { hasText: "Claude" })).toHaveCount(1)
 
   // Provider selection: the Agent Settings page lets the operator pick Claude
   // as their default agent provider.

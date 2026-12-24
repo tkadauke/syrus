@@ -414,7 +414,10 @@ export function JobDetailView({
 
     if (notificationAction === "approve" && payload.actions.can_approve) {
       void command.confirm({ message: t("confirm_approve_shortcut"), destructive: true }).then((confirmed) => {
-        if (confirmed) withPreviewStop(() => command.mutate({ method: "post", path: payload.paths.app_approve_path, body: { expected_revision: payload.job.entity_revision } }))
+        if (confirmed)
+          withPreviewStop(() =>
+            command.mutate({ method: "post", path: payload.paths.app_approve_path, body: { expected_revision: payload.job.entity_revision } })
+          )
       })
       return
     }
@@ -2779,7 +2782,10 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
   const trimmedEpicQuery = epicQuery.trim()
   const filteredEpicOptions =
     trimmedEpicQuery.length > 0
-      ? epicDependencyOptions.filter((option) => option.label.toLowerCase().includes(trimmedEpicQuery.toLowerCase()))
+      ? rankExactEpicSlugFirst(
+          epicDependencyOptions.filter((option) => option.label.toLowerCase().includes(trimmedEpicQuery.toLowerCase())),
+          trimmedEpicQuery
+        )
       : epicDependencyOptions
 
   useEffect(() => {
@@ -3082,4 +3088,13 @@ function AttachmentsTab({
       {remove.isError ? <PanelMessage tone="error">{errorMessage(remove.error, t("attachment_remove_error"))}</PanelMessage> : null}
     </section>
   )
+}
+
+// Epic option labels read "EPIC-<n> — <title>". An exact slug query (case-insensitive)
+// must outrank longer slugs that merely contain it as a prefix (a query ending in 1
+// also matches slugs ending in 10, 11, ...).
+export function rankExactEpicSlugFirst<T extends { label: string }>(options: T[], query: string): T[] {
+  const needle = query.trim().toLowerCase()
+  const isExact = (option: T) => option.label.split(" — ")[0].trim().toLowerCase() === needle
+  return [...options.filter(isExact), ...options.filter((option) => !isExact(option))]
 }

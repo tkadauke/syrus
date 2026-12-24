@@ -1884,11 +1884,8 @@
   "provider_accounts": {
     "title": "Subscriptiones praebitorum",
     "description": "Subscriptiones ad novas attributiones agentium administra.",
-    "add": "Aliam subscriptionem adde",
-    "setup": "Subscriptionem institue",
+    "add": "Subscriptionem adde",
     "provider": "Praebitor",
-    "label": "Titulus rationis",
-    "label_optional": "Titulus ad libitum",
     "credential": "Credentiale",
     "connect": "Coniunge",
     "replace": "Reconnecte / substitue",
@@ -1915,7 +1912,13 @@
     "remove_guard": "Inhabilitari potest, sed removeri non potest dum opus activum hac ratione resumere potest.",
     "weight": "Pondus itineris",
     "threshold": "Limen exhaustionis (%)",
-    "error": "Ratio praebitoris renovari non potuit."
+    "error": "Ratio praebitoris renovari non potuit.",
+    "add_title": "Subscriptionem adde",
+    "replace_title": "Subscriptionem renecte",
+    "name": "Nomen subscriptionis",
+    "label_generated": "Ex inscriptione electronica generatum",
+    "manage_elsewhere": "Subscriptiones per provisorem, etiam plures, in Credentialibus administrantur.",
+    "manage_link": "Subscriptiones administra"
   },
   "credential_cards": {
     "connected": "Coniunctum",

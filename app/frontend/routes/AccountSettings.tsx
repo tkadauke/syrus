@@ -17,7 +17,7 @@ import type { BootstrapPayload } from "../api/bootstrap"
 import { useT } from "../hooks/useT"
 import { usePageTitle } from "../hooks/usePageTitle"
 import { NoticeToast } from "../components/NoticeToast"
-import { OnboardingEmptyState, useSetupStatus } from "../components/OnboardingEmptyState"
+import { OnboardingEmptyState, useSetupStatusState } from "../components/OnboardingEmptyState"
 import {
   AgyCredentialCard,
   cacheCredentials,
@@ -115,7 +115,7 @@ function CredentialsAccountPanel({ onNotice, section }: { onNotice: (message: st
     queryKey,
     queryFn: fetchCredentials
   })
-  const options = useQuery({ queryKey: optionsQueryKey, queryFn: fetchCredentialOptions, staleTime: 24 * 60 * 60 * 1000 })
+  const options = useQuery({ queryKey: optionsQueryKey, queryFn: fetchCredentialOptions })
   const routing = useQuery({ queryKey: routingQueryKey, queryFn: fetchAccountProviderRoutingRules })
 
   useEffect(() => {
@@ -146,13 +146,17 @@ function CredentialsView({
 }) {
   const { t } = useT("settings")
   const location = useLocation()
-  const setupStatus = useSetupStatus()
+  const { setupStatus, loading: setupLoading } = useSetupStatusState()
   const prefix = routePrefix(location.pathname)
 
   if (section === "credentials") {
+    // The guided per-provider cards belong to first-run setup. Once setup is
+    // done (or its state is unknown) the subscription manager is the single
+    // place to manage agent-provider accounts.
+    const onboarding = Boolean(setupStatus && !setupStatus.first_successful_job_completed)
     return (
       <>
-        {setupStatus && !setupStatus.first_successful_job_completed ? (
+        {onboarding ? (
           <OnboardingEmptyState
             fallbackDescription={t("account_settings.setup_credentials_description")}
             fallbackTitle={t("account_settings.setup_title")}
@@ -160,14 +164,18 @@ function CredentialsView({
             setupStatus={setupStatus}
           />
         ) : null}
-        {/* One card per provider, each owning its own state, actions, and
-            errors — the same guided components the setup flow uses. */}
         <GithubCredentialCard onNotice={onNotice} payload={payload} />
-        <ClaudeCredentialCard onNotice={onNotice} payload={payload} />
-        <CodexCredentialCard onNotice={onNotice} payload={payload} />
-        <MuseCredentialCard onNotice={onNotice} payload={payload} />
-        <GeminiCredentialCard onNotice={onNotice} payload={payload} />
-        <AgyCredentialCard onNotice={onNotice} payload={payload} />
+        {onboarding ? (
+          <>
+            {/* Guided first-run cards, unchanged from the setup flow. */}
+            <ClaudeCredentialCard onNotice={onNotice} payload={payload} />
+            <CodexCredentialCard onNotice={onNotice} payload={payload} />
+            <MuseCredentialCard onNotice={onNotice} payload={payload} />
+            <GeminiCredentialCard onNotice={onNotice} payload={payload} />
+            <AgyCredentialCard onNotice={onNotice} payload={payload} />
+          </>
+        ) : null}
+        {onboarding || setupLoading ? null : <ProviderAccountsPanel onNotice={onNotice} payload={payload} />}
         <ProviderRoutingRulesEditor
           basePath="/api/v1/app/credentials/provider_routing_rules"
           description={t("provider_routing.account_description")}
@@ -186,7 +194,14 @@ function CredentialsView({
 
   return (
     <>
-      {section === "agent" ? <ProviderAccountsPanel onNotice={onNotice} payload={payload} /> : null}
+      {section === "agent" ? (
+        <p className="text-sm text-text-secondary" data-testid="agent-subscriptions-link">
+          {t("provider_accounts.manage_elsewhere")}{" "}
+          <Link className="text-brand underline hover:no-underline" to={withRoutePrefix("/credentials", prefix)}>
+            {t("provider_accounts.manage_link")}
+          </Link>
+        </p>
+      ) : null}
       <CredentialsForm key={`${payload.user.id}:${section}`} onNotice={onNotice} payload={payload} prefix={prefix} section={section} />
       {section === "profile" ? (
         <AccountSecurityPanel emailAddress={payload.user.email_address} identities={payload.sign_in_identities || []} onNotice={onNotice} />

@@ -39,6 +39,55 @@ RSpec.describe "Step problem emission" do
       )
       expect(RunFailureClassifier.classify(run.reload).classification).to eq("provider_transient")
     end
+
+    def failure_for(final_text, outcome: "turn_failed")
+      result = AgentInvocation::Result.new(
+        turns: nil, exit_status: 1, timed_out: false, is_error: true,
+        outcome: outcome, final_text: final_text, session_id: "s"
+      )
+      handler.send(:agent_result_failure, result)
+    end
+
+    it "declares run_invocation_ended from the recorded ended-run rejection" do
+      McpInvocationContext.record_rejected_after_end!(run)
+      error = failure_for("unrelated terminal text")
+      CaptureRunDiagnostic.capture(run, error)
+
+      expect(error.problem.code).to eq("run_invocation_ended")
+      expect(RunFailureClassifier.classify(run.reload).classification).to eq("run_invocation_ended")
+    end
+
+    it "ignores prose quoting the ended-run rejection when none was recorded" do
+      error = failure_for("Mcp error: invocation token run 4242 ended at 2026-11-19 17:02:11 UTC")
+
+      expect(error.problem.code).to eq("provider_transient")
+    end
+
+    it "declares stdin_race_failed from a stdin_not_consumed process outcome" do
+      SpawnedProcess.create!(run: run, kind: "agent", command: "claude", hostname: "h", started_at: Time.current, outcome: "stdin_not_consumed")
+      error = failure_for("unrelated terminal text")
+      CaptureRunDiagnostic.capture(run, error)
+
+      expect(error.problem.code).to eq("stdin_race_failed")
+      expect(RunFailureClassifier.classify(run.reload).retryable).to be(true)
+    end
+
+    it "lets a specific declared outcome outrank an unconsumed stdin" do
+      SpawnedProcess.create!(run: run, kind: "agent", command: "claude", hostname: "h", started_at: Time.current, outcome: "stdin_not_consumed")
+      error = failure_for("unauthorized", outcome: ProviderAuthFailure::OUTCOME)
+
+      expect(error.problem.code).to eq("provider_auth_expired")
+    end
+
+    it "ignores stdin prose when no process recorded the outcome" do
+      error = failure_for("Error: Input must be provided either through stdin or as a prompt argument when using --print")
+
+      expect(error.problem.code).to eq("provider_transient")
+    end
+
+    it "declares neither when the terminal error is unrelated" do
+      expect(failure_for("something else").problem.code).to eq("provider_transient")
+    end
   end
 
   describe Steps::Base::StepFailed do

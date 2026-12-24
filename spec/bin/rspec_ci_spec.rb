@@ -87,7 +87,7 @@ RSpec.describe "bin/rspec-ci" do
         unsetenv_others: true
       )
 
-      expect(status.exitstatus).to eq(1)
+      expect(status.exitstatus).to eq(75)
       expect(stderr).to include("Another bin/rspec-fast run is already active")
       expect(File.exist?(log_path)).to be(false)
     ensure

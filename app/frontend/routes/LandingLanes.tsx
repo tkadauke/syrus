@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useId, type ReactNode } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { fetchLandingLanes, landingLaneSections, type LandingLane, type LandingLanesPayload, type LandingLanesRepository } from "../api/landingLanes"
+import type { DashboardLandingQueueStatus } from "../api/dashboard"
 import { readInitialBootstrap, type BootstrapPayload } from "../api/bootstrap"
 import { PageHeading } from "../components/Heading"
 import { Notice, Page, PageHeading as UiPageHeading, Section, Surface, Text } from "../components/ui"
@@ -264,15 +266,57 @@ function phaseLabel(lane: LandingLane, t: (key: string, options?: Record<string,
   return t(`landing_lanes.phases.${lane.phase ?? "assemble"}`)
 }
 
-export function LandingLanesStrip({ prefix = "" }: { prefix?: string }) {
-  if (!useLandingLanesEnabled()) return null
-  return <EnabledLandingLanesStrip prefix={prefix} />
+type LandingLanesStripProps = {
+  prefix?: string
+  // Queue status details, shown in a "?" tooltip in the strip header.
+  status?: DashboardLandingQueueStatus | null
+  // Rendered instead of the strip when it has nothing to show (lanes disabled or no active lanes).
+  fallback?: ReactNode
 }
 
-function EnabledLandingLanesStrip({ prefix = "" }: { prefix?: string }) {
+export function LandingLanesStrip({ prefix = "", status = null, fallback = null }: LandingLanesStripProps) {
+  if (!useLandingLanesEnabled()) return <>{fallback}</>
+  return <EnabledLandingLanesStrip prefix={prefix} status={status} fallback={fallback} />
+}
+
+function LandingQueueStatusHelp({ status, prefix }: { status: DashboardLandingQueueStatus; prefix: string }) {
+  const { t } = useT("dashboard")
+  const tooltipId = useId()
+  return (
+    <span className="group relative inline-flex">
+      <button
+        aria-describedby={tooltipId}
+        aria-label={t("landing_lanes.status_details")}
+        className={classes("inline-flex h-4 w-4 items-center justify-center rounded-full border border-current", "text-[10px] font-semibold text-muted hover:text-default focus:text-default")}
+        type="button"
+      >
+        ?
+      </button>
+      <Surface
+        className={classes("invisible absolute left-0 top-full z-20 mt-1 w-72 max-w-[80vw] p-3", "text-xs font-normal text-default shadow-lg group-focus-within:visible group-hover:visible")}
+        id={tooltipId}
+        role="tooltip"
+      >
+        <span className="block font-semibold">{status.title}</span>
+        <span className="mt-1 block">{status.summary}</span>
+        {status.links && status.links.length > 0 ? (
+          <span className="mt-2 flex flex-wrap gap-2">
+            {status.links.map((link) => (
+              <Link className="font-semibold text-link hover:underline" key={`${link.label}-${link.path}`} to={withRoutePrefix(link.path, prefix)}>
+                {link.label}
+              </Link>
+            ))}
+          </span>
+        ) : null}
+      </Surface>
+    </span>
+  )
+}
+
+function EnabledLandingLanesStrip({ prefix = "", status = null, fallback = null }: LandingLanesStripProps) {
   const { t } = useT("dashboard")
   const query = useQuery({ queryKey: ["landing_lanes"], queryFn: ({ signal }) => fetchLandingLanes({ signal }) })
-  if (!query.data) return null
+  if (!query.data) return <>{fallback}</>
   const activeRepositories = query.data.repositories.flatMap((repository) => {
     const sections = landingLaneSections(repository).flatMap((section) => {
       const lanes = section.lanes.filter((lane) => !lane.empty)
@@ -280,12 +324,15 @@ function EnabledLandingLanesStrip({ prefix = "" }: { prefix?: string }) {
     })
     return sections.length > 0 ? [{ repository, sections }] : []
   })
-  if (activeRepositories.length === 0) return null
+  if (activeRepositories.length === 0) return <>{fallback}</>
 
   return (
     <Surface className="px-3 py-3 [container-type:inline-size]">
       <div className="mb-2 flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-default">{t("landing_lanes.title")}</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-default">{t("landing_lanes.title")}</h2>
+          {status ? <LandingQueueStatusHelp prefix={prefix} status={status} /> : null}
+        </div>
         <Link className="text-xs font-semibold text-link hover:underline" to={withRoutePrefix("/landing_lanes", prefix)}>
           {t("landing_lanes.view_all")}
         </Link>
