@@ -28,10 +28,12 @@ Dir.mktmpdir("syrus-plugin-test") do |temporary|
   FileUtils.mkdir_p(external_root)
   FileUtils.ln_s(plugin_root, external_root.join(plugin_root.basename))
   database = Pathname.new(temporary).join("plugin-test.sqlite3")
+  search_database = Pathname.new(temporary).join("plugin-test-search.sqlite3")
   environment = {
     "RAILS_ENV" => "test",
     "BUNDLE_GEMFILE" => host_root.join("Gemfile").to_s,
     "DATABASE_URL" => "sqlite3:#{database}",
+    "SEARCH_DATABASE_PATH" => search_database.to_s,
     "SYRUS_PLUGIN_PATH" => external_root.to_s,
     "SYRUS_VERSION" => ENV.fetch("SYRUS_VERSION", "0.0.0"),
     "SYRUS_HOST_ROOT" => host_root.to_s,

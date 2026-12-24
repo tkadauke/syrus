@@ -5,7 +5,12 @@ RSpec.describe "bin/plugin-test" do
   let(:fixture) { Rails.root.join("spec/fixtures/relocatable_plugin") }
 
   def run_plugin(path, mode: "test")
-    Open3.capture2e({ "SYRUS_PLUGIN_TEST_MODE" => mode, "SYRUS_PLUGIN_TEST_JSON" => "1", "SYRUS_VERSION" => "0.1.0" },
+    # The plugin runner must isolate every database from both its parent and
+    # parallel test workers. A directory is deliberately not a usable SQLite
+    # database path, so inheriting this value makes validation fail.
+    inherited_search_path = Rails.root.join("spec/fixtures")
+    Open3.capture2e({ "SYRUS_PLUGIN_TEST_MODE" => mode, "SYRUS_PLUGIN_TEST_JSON" => "1", "SYRUS_VERSION" => "0.1.0",
+      "SEARCH_DATABASE_PATH" => inherited_search_path.to_s },
       Rails.root.join("bin/plugin-test").to_s, path.to_s, chdir: Rails.root.to_s)
   end
 
