@@ -4494,6 +4494,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_194753) do
     t.string "problem_code", null: false
     t.integer "rung_index", default: 0, null: false
     t.integer "waits_used", default: 0, null: false
+    t.string "canonical_code"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["job_id", "agent_provider", "problem_code"], name: "idx_repair_ladder_cursors_scope", unique: true
