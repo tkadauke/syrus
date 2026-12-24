@@ -1,5 +1,4 @@
 require "digest"
-require "open3"
 
 module RuntimeRelay
   # A session's working tree as a deterministic manifest: tracked files at
@@ -194,10 +193,13 @@ module RuntimeRelay
     end
 
     def git(*args, ok_failure: false)
-      out, err, status = Open3.capture3({ "GIT_TERMINAL_PROMPT" => "0" }, "git", "-C", @root.to_s, *args, binmode: true)
-      return out.force_encoding(Encoding::UTF_8) if status.success?
+      captured = GitRunner.new.capture("-C", @root.to_s, *args, chdir: @root.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" }, limit: 64.megabytes)
+      raise Unreadable, "git #{args.first} output exceeded the capture limit" if captured.stdout_truncated
+
+      return captured.stdout.to_s.dup.force_encoding(Encoding::UTF_8) if captured.success?
       return "" if ok_failure
 
+      err = captured.stderr
       raise Unreadable, "git #{args.first} failed: #{err.to_s.strip.truncate(300)}"
     end
   end
