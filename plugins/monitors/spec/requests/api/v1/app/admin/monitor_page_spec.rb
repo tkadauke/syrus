@@ -45,13 +45,13 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       expect(parse_body.fetch("steps").sole).to include("enabled" => false, "disabled_reason" => "flaky upstream")
     end
 
-    it "carries an empty incidents panel until incident records exist" do
+    it "carries an empty incidents panel for a monitor with no incident" do
       monitor = create_monitor_with_version(name: "quiet")
       sign_in_as(admin)
 
       get "/api/v1/app/admin/monitors/#{monitor.id}"
 
-      expect(parse_body.fetch("incidents")).to eq("available" => false, "open" => [], "past" => [])
+      expect(parse_body.fetch("incidents")).to eq("available" => true, "open" => [], "past" => [])
     end
 
     it "counts the versions waiting for approval" do

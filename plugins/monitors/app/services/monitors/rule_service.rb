@@ -213,6 +213,24 @@ module Monitors
       end
     end
 
+    # --- incidents ---------------------------------------------------------
+
+    # Acknowledges an open incident: someone has seen it and says why. The
+    # reason is required, and an incident can be acknowledged once. It stays
+    # open until its monitor passes twice in a row.
+    def acknowledge_incident(incident, reason:, actor: nil)
+      incident.with_lock do
+        next Result.refused(Refusal.new(:incident_not_open, state: incident.state)) unless incident.open?
+        next Result.refused(Refusal.new(:incident_already_acknowledged)) if incident.acknowledged?
+
+        text = reason.to_s.strip
+        next Result.refused(Refusal.new(:acknowledgement_reason_required, path: [ "reason" ])) if text.empty?
+
+        incident.update!(acknowledged_at: Time.current, acknowledged_by_id: actor_id(actor), acknowledgement_reason: text)
+        Result.ok(incident)
+      end
+    end
+
     private
 
     # Saving the definition of a step's enabled state needs no dry run: it adds

@@ -1,3 +1,4 @@
+import MonitorsModel.Incidents
 import MonitorsModel.LooseningApproval
 import MonitorsModel.MonitorRuns
 import MonitorsModel.MonitorLaunch
@@ -290,7 +291,70 @@ def teardownCases : List TeardownInput :=
 def teardownGuarantee : Model :=
   Model.ofPartial "teardown_guarantee" .fixture teardownAnswer teardownCases
 
-def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee]
+/-! ## `monitor_incidents`: `Confirmation#call` over the runs of one monitor -/
+
+/-- What happens to a monitor, in order: `pass` (a first run passes), `flake` (a
+first run fails and its repeat passes), `confirm_a` and `confirm_b` (a first
+run fails and both repeats fail, with fingerprint a or b) and `ignored` (an
+interrupted run). -/
+structure IncidentsInput where
+  events : List String
+  deriving ToJson, FromJson, BEq
+
+structure IncidentOut where
+  fingerprint : String
+  state : String
+  consecutive_passes : Nat
+  failure_count : Nat
+  deriving ToJson, FromJson
+
+structure IncidentsOutput where
+  /-- The monitor's incidents, oldest first. -/
+  incidents : List IncidentOut
+  /-- `Monitor#flake_count`. -/
+  flake_count : Nat
+  deriving ToJson, FromJson
+
+/-- What each event the specs name does, as model events. A failed first run
+breaks the streak of every open incident before its repeats decide it. -/
+def incidentEventTable : List (List Incidents.Event × String) :=
+  [([.passedRun], "pass"), ([.failedRun, .flake], "flake"),
+   ([.failedRun, .confirmedFailure 0], "confirm_a"), ([.failedRun, .confirmedFailure 1], "confirm_b"),
+   ([.ignored], "ignored")]
+
+def fingerprintName (n : Nat) : String := if n == 0 then "a" else "b"
+
+def incidentsAnswer (i : IncidentsInput) : Except String IncidentsOutput := do
+  let groups ← i.events.mapM fun name => enumFromJson "event" incidentEventTable (toJson name)
+  let es := groups.flatten
+  let world := Incidents.run [] es
+  pure {
+    incidents := world.reverse.map fun inc => {
+      fingerprint := fingerprintName inc.fingerprint
+      state := if inc.isOpen then "open" else "closed"
+      consecutive_passes := inc.passes
+      failure_count := inc.failures }
+    flake_count := Incidents.flakeCount es
+  }
+
+/-- Every sequence of up to three events, and longer ones that reopen, close
+and interleave. -/
+def incidentsCases : List IncidentsInput :=
+  let names := incidentEventTable.map (·.2)
+  let one := names.map fun a => [a]
+  let two := names.flatMap fun a => names.map fun b => [a, b]
+  let three := names.flatMap fun a => names.flatMap fun b => names.map fun c => [a, b, c]
+  let longer : List (List String) :=
+    [["confirm_a", "pass", "pass", "confirm_a"], ["confirm_a", "pass", "flake", "pass"],
+     ["confirm_a", "confirm_b", "pass", "pass", "pass"], ["confirm_a", "pass", "ignored", "pass"],
+     ["confirm_a", "confirm_a", "pass", "pass"], ["confirm_a", "pass", "confirm_a", "pass", "pass"],
+     ["confirm_a", "pass", "pass", "confirm_a", "confirm_a", "pass", "pass"]]
+  ([] :: one ++ two ++ three ++ longer).map fun es => ⟨es⟩
+
+def monitorIncidents : Model :=
+  Model.ofPartial "monitor_incidents" .fixture incidentsAnswer incidentsCases
+
+def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents]
 
 end Conformance
 end MonitorsModel
