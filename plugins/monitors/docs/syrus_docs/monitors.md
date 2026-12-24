@@ -217,7 +217,7 @@ path out of a run: every step passed, one failed or timed out, a script crashed,
 or the run was cancelled. They run in order with the variables the steps had
 set, and their results are recorded in their own phase, shown apart from the
 steps'. A teardown step fails like any step, and that failure is recorded and
-available for alerting (`teardown_failed?`), but only the main steps decide
+flagged on the run (`teardown_failed?`) so alerting can use it in a later release, but only the main steps decide
 whether a run passed or failed. A run whose worker is lost is `interrupted` and
 is not a teardown path.
 
