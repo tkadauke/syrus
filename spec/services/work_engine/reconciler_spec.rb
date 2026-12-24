@@ -930,6 +930,60 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(enqueued_jobs.count { |queued| queued[:job] == RunJob && queued[:args] == [ run.id ] }).to eq(1)
   end
 
+  # Regression: a grader Run routed to two worker queues whose pods both died
+  # was detected every minute for nine hours, but the repair re-checked only
+  # the first stranded job against the one queue RunQueueDiagnosis named (the
+  # other one), skipped as "no longer stranded", and the Run never started.
+  it "reroutes a queued Run stranded on several dead worker queues" do
+    run.update_columns(state: "queued", created_at: 5.minutes.ago, updated_at: 5.minutes.ago)
+    workflow.update_columns(state: "running", started_at: 5.minutes.ago, worker_hostname: "gone-a")
+    first_job = solid_queue_run_job(run, ready: true, queue_name: "worker-gone-a", created_at: 6.minutes.ago)
+    second_job = solid_queue_run_job(run, ready: true, queue_name: "worker-gone-b", created_at: 5.minutes.ago)
+    live_worker_queue!("runs")
+    clear_enqueued_jobs
+
+    planned = reconcile(run_id: run.id)
+    expect(kind(planned, :queued_run_on_dead_resume_queue).affected_ids[:solid_queue_job_ids])
+      .to contain_exactly(first_job.id, second_job.id)
+
+    result = nil
+    expect {
+      result = reconcile_and_execute(run_id: run.id)
+    }.to have_enqueued_job(RunJob).with(run.id).once
+
+    expect(result.repair_executions).to include(
+      have_attributes(action: "reenqueue_run", status: "applied", target_id: run.id)
+    )
+    expect(SolidQueue::Job.where(id: [ first_job.id, second_job.id ])).not_to exist
+    expect(workflow.reload.worker_hostname).to be_nil
+  end
+
+  it "skips a multi-queue dead-affinity repair while one planned job is still alive" do
+    run.update_columns(state: "queued", created_at: 5.minutes.ago, updated_at: 5.minutes.ago)
+    workflow.update_columns(state: "running", started_at: 5.minutes.ago, worker_hostname: "gone-a")
+    dead_job = solid_queue_run_job(run, ready: true, queue_name: "worker-gone-a", created_at: 6.minutes.ago)
+    revived_job = solid_queue_run_job(run, ready: true, queue_name: "worker-revived", created_at: 5.minutes.ago)
+    stale_plan = WorkEngine::RepairPlanner::Plan.new(
+      issue_kind: "queued_run_on_dead_resume_queue",
+      action: "reenqueue_run",
+      auto_executable: true,
+      target_type: "Run",
+      target_id: run.id,
+      affected_ids: { run_ids: [ run.id ], solid_queue_job_ids: [ dead_job.id, revived_job.id ] },
+      execution_steps: [ "Run#reenqueue!" ],
+      preconditions: {},
+      reason: "both queues were dead when planned"
+    )
+    live_worker_queue!("worker-revived")
+    clear_enqueued_jobs
+
+    execution = WorkEngine::RepairExecutor::Policies::ReenqueueRun.new(plan: stale_plan, now: Time.current).execute
+
+    expect(execution).to have_attributes(status: "skipped", message: "affinity queue is no longer stranded")
+    expect(SolidQueue::Job.where(id: revived_job.id)).to exist
+    expect(enqueued_jobs).to be_empty
+  end
+
   it "skips a planned dead-affinity repair when the queue regains a live consumer" do
     run.update_columns(state: "queued", created_at: 5.minutes.ago, updated_at: 5.minutes.ago)
     workflow.update_columns(state: "running", started_at: 5.minutes.ago, worker_storage_key: "storage-recovered")

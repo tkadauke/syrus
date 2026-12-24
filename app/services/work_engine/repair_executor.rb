@@ -701,7 +701,7 @@ module WorkEngine
 
             old_queue = nil
             if plan.issue_kind == "queued_run_on_dead_resume_queue"
-              old_queue = remove_stranded_affinity_queue(run)
+              old_queue = remove_stranded_affinity_queues(run).first
               return skipped("affinity queue is no longer stranded") unless old_queue
             end
 
@@ -753,30 +753,51 @@ module WorkEngine
           run.association(:job).reset
         end
 
-        # The plan is based on a point-in-time queue snapshot. Re-read the
-        # exact affected execution immediately before deleting it: a worker may
-        # have resumed heartbeating, or another repair may already have removed
-        # or claimed the row. Either race makes this repair a no-op.
-        def remove_stranded_affinity_queue(run)
-          old_queue = nil
-          job_ids = Array(plan.affected_ids["solid_queue_job_ids"])
-          return unless job_ids.one?
+        # The plan is based on a point-in-time queue snapshot. Re-read each
+        # affected execution immediately before deleting it: a worker may have
+        # resumed heartbeating, or another repair may already have removed or
+        # claimed the row. Either race makes this repair a no-op.
+        #
+        # A Run can be stranded on several dead queues at once (one ready
+        # RunJob per worker it was routed to). The diagnosis names only one of
+        # them, so each job is checked against "the diagnosis says nothing can
+        # consume this Run, and this job's own queue is dead" rather than
+        # against the one queue the diagnosis happened to name. Matching that
+        # name exactly skipped the repair on every pass while the Run waited.
+        #
+        # Returns the queues removed, or [] when the repair must not proceed:
+        # nothing was removed, or a planned job is still alive (claimed, or
+        # its queue regained a consumer) and owns the Run.
+        def remove_stranded_affinity_queues(run)
+          job_ids = Array(plan.affected_ids["solid_queue_job_ids"]).map(&:to_i).select(&:positive?).uniq
+          return [] if job_ids.empty?
 
-          deleted = SolidQueueRunJobPruner.delete_ready_job_if!(job_ids.first) do |queue_job|
-            next false unless queue_job.class_name == "RunJob"
-            next false unless SolidQueueRunJobQuery.matching(scope: SolidQueue::Job.where(id: queue_job.id), run_id: run.id).any?
-            next false unless queue_job.queue_name.to_s.start_with?("resume-", "worker-")
+          removed = job_ids.filter_map do |job_id|
+            old_queue = nil
+            deleted = SolidQueueRunJobPruner.delete_ready_job_if!(job_id) do |queue_job|
+              next false unless queue_job.class_name == "RunJob"
+              next false unless SolidQueueRunJobQuery.matching(scope: SolidQueue::Job.where(id: queue_job.id), run_id: run.id).any?
+              next false unless queue_job.queue_name.to_s.start_with?("resume-", "worker-")
+              next false if InstanceVersion.worker_queue_live?(queue_job.queue_name)
 
-            diagnosis = RunQueueDiagnosis.call(run)
-            next false unless diagnosis&.dig(:kind).in?(%w[ready_no_consumer no_live_workers])
-            next false unless diagnosis.dig(:details, :queue_name) == queue_job.queue_name
+              diagnosis = RunQueueDiagnosis.call(run)
+              next false unless diagnosis&.dig(:kind).in?(%w[ready_no_consumer no_live_workers])
 
-            old_queue = queue_job.queue_name
-            true
+              diagnosed_queue = diagnosis.dig(:details, :queue_name).to_s
+              next false unless diagnosed_queue.start_with?("resume-", "worker-")
+              next false if InstanceVersion.worker_queue_live?(diagnosed_queue)
+
+              old_queue = queue_job.queue_name
+              true
+            end
+            old_queue if deleted
           end
-          old_queue if deleted
+          return [] if removed.empty?
+          return [] if SolidQueue::Job.where(id: job_ids, finished_at: nil).exists?
+
+          removed
         rescue NameError, ActiveRecord::StatementInvalid
-          nil
+          []
         end
 
         def delete_stale_solid_queue_jobs!
