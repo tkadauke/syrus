@@ -1,6 +1,12 @@
 module Monitors
   extend Syrus::Host::PluginApi
 
+  FILTER_CHIPS = {
+    "name" => "Filters::Chips::Monitors::Name",
+    "state" => "Filters::Chips::Monitors::State",
+    "alert_policy" => "Filters::Chips::Monitors::AlertPolicy"
+  }.freeze
+
   syrus_plugin "monitors" do
     requires_syrus nil
     experimental true
@@ -20,6 +26,21 @@ module Monitors
     tick_interval 1.minute
     home_queue :control_plane
     lifecycle callback_providers: "Monitors::Callbacks"
+    provides admin_pages: "Monitors::AdminPages"
+    surface filter_subjects: { monitors: { model: "Monitors::Monitor", chips: FILTER_CHIPS } }
+
+    route :get, "/api/v1/app/admin/monitors", to: "api/v1/app/admin/monitors#index"
+    route :get, "/api/v1/app/admin/monitors/in_flight", to: "api/v1/app/admin/monitors#in_flight"
+    route :get, "/api/v1/app/admin/monitors/runs/:id", to: "api/v1/app/admin/monitor_runs#show"
+    route :post, "/api/v1/app/admin/monitors/runs/:id/run_again", to: "api/v1/app/admin/monitor_runs#run_again"
+    route :get, "/api/v1/app/admin/monitors/runs/:run_id/artifacts/:id", to: "api/v1/app/admin/monitor_runs#artifact"
+    # The admin pages are single-page-app shells: declaring the browser paths
+    # lets the plugin route resolver serve them.
+    route :get, "/admin/monitors", to: "spa#show"
+    route :get, "/admin/monitors/runs/:id", to: "spa#show"
+
+    frontend routes: { "monitors/MonitorsPage" => "app/frontend/routes/MonitorsPage.tsx" },
+             i18n: [ "app/frontend/i18n/locales/*/monitors.json" ]
     config_schema [
         {
           key: "runner_pool_size",
