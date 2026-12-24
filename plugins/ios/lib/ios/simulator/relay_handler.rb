@@ -263,31 +263,48 @@ module Ios
 
       def run_build(argv, context, ref, workspace)
         tail = []
-        buffer = +""
+        # Output is redacted one complete line at a time: a secret split across
+        # runner chunks is reassembled in +carry+ before it is matched, and
+        # neither the byte channel nor the structured-error tail sees raw text.
+        carry = +""
+        pending = +""
+        take_line = lambda do |line|
+          clean = redact(line)
+          tail << clean.chomp
+          tail.shift if tail.size > BUILD_TAIL_LINES
+          pending << clean
+        end
         flush = lambda do
-          emit_text(context, buffer, "build") unless buffer.empty?
-          buffer = +""
+          emit_text(context, pending, "build") unless pending.empty?
+          pending = +""
         end
         cancelled = false
         begin
           @runner.stream(argv, idle_timeout: BUILD_IDLE_TIMEOUT, timeout: context_remaining(context, BUILD_IDLE_TIMEOUT), workdir: workspace) do |chunk|
-            text = chunk.to_s.dup.force_encoding("UTF-8").scrub
-            text.each_line { |line| tail << line.chomp; tail.shift if tail.size > BUILD_TAIL_LINES }
-            buffer << text
-            flush.call if buffer.bytesize >= MAX_CHUNK_BYTES || text.include?("\n")
+            carry << chunk.to_s.dup.force_encoding("UTF-8").scrub
+            while (index = carry.index("\n"))
+              take_line.call(carry.slice!(0..index))
+            end
+            # A line with no newline yet is held back, except it must not grow without bound.
+            take_line.call(carry.slice!(0..)) if carry.bytesize >= MAX_CHUNK_BYTES
+            flush.call
             if context.respond_to?(:cancelled?) && context.cancelled?
               cancelled = true
               break
             end
           end
         rescue CommandFailed => e
+          take_line.call(carry.slice!(0..)) unless carry.empty?
           flush.call
           raise BuildFailed.new("xcodebuild failed (exit #{e.details[:exit_status]})", exit_status: e.details[:exit_status], output_tail: tail.join("\n"))
         ensure
+          take_line.call(carry.slice!(0..)) unless carry.empty?
           flush.call
         end
         raise BuildFailed.new("build cancelled: the call's deadline passed", output_tail: tail.join("\n")) if cancelled
       end
+
+      def redact(text) = Syrus::Host::CommandRedactor.redact(text.to_s)
 
       def find_app(derived_data)
         Dir.glob(File.join(derived_data, "Build", "Products", "*-iphonesimulator", "*.app"))
@@ -323,11 +340,11 @@ module Ios
           @runner.stream(argv, idle_timeout: LOG_STREAM_IDLE_TIMEOUT) do |chunk|
             carry << chunk.to_s.dup.force_encoding("UTF-8").scrub
             while (index = carry.index("\n"))
-              state.append(carry.slice!(0..index).chomp)
+              state.append(redact(carry.slice!(0..index).chomp))
             end
           end
         rescue Error => e
-          state.append("[log stream ended: #{e.message}]")
+          state.append(redact("[log stream ended: #{e.message}]"))
         end
       end
 
