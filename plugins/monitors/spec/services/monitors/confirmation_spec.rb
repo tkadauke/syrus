@@ -10,18 +10,31 @@ RSpec.describe Monitors::Confirmation, :monitors do
   def incidents = Monitors::Incident.where(monitor_id: monitor.id)
 
   describe "a failed run" do
-    it "is repeated after 30 seconds, and again after 2 minutes when the first repeat fails" do
+    it "schedules the repeats 30 seconds and 2 minutes after the failed run" do
       now = Time.current
-      root = nil
-      expect { root = finish_run(monitor, "assertion_failed") }.to have_enqueued_job(Monitors::ConfirmationRepeatJob).with(root_id_of(monitor))
-      expect(root.confirmation_state).to eq("pending")
-      expect(enqueued_jobs.last[:at]).to be_within(5).of((now + 30.seconds).to_f)
+      root = finish_run(monitor, "assertion_failed")
 
-      clear_enqueued_jobs
+      ats = enqueued_jobs.select { |job| job["job_class"] == "Monitors::ConfirmationRepeatJob" }.map { |job| job[:at] }
+      expect(ats.size).to eq(2)
+      expect(ats.first).to be_within(5).of((now + 30.seconds).to_f)
+      expect(ats.last).to be_within(5).of((now + 2.minutes).to_f)
+      expect(root.confirmation_state).to eq("pending")
+
+      finish_repeat(root, "assertion_failed")
+      expect(incidents).to be_empty
+      expect(enqueued_jobs.count { |job| job["job_class"] == "Monitors::ConfirmationRepeatJob" }).to eq(2)
+    end
+
+    it "still makes the 2 minute attempt when the first repeat was cancelled" do
+      root = finish_run(monitor, "assertion_failed")
+      Monitors::ConfirmationRepeatJob.perform_now(root.id)
+      Monitors::Run.in_flight.find_by(monitor_id: monitor.id).record_cancellation!
+
+      expect(root.reload.confirmation_state).to eq("pending")
       finish_repeat(root, "assertion_failed")
 
-      expect(enqueued_jobs.select { |job| job["job_class"] == "Monitors::ConfirmationRepeatJob" }.last[:at]).to be_within(5).of((now + 2.minutes).to_f)
-      expect(incidents).to be_empty
+      expect(root.reload.confirmation_state).to eq("confirmed")
+      expect(incidents.sole.fingerprint).to eq("health:assertion_failed")
     end
 
     it "records a flake and nothing else when a repeat passes" do
@@ -89,10 +102,8 @@ RSpec.describe Monitors::Confirmation, :monitors do
       root = finish_run(monitor, "assertion_failed")
       Monitors::ConfirmationRepeatJob.perform_now(root.id)
       Monitors::Run.in_flight.find_by(monitor_id: monitor.id).record_cancellation!
-      clear_enqueued_jobs
 
       expect(root.reload.confirmation_state).to eq("pending")
-      expect(enqueued_jobs.select { |job| job["job_class"] == "Monitors::ConfirmationRepeatJob" }).to be_empty
       expect(incidents).to be_empty
       expect(monitor.reload.flake_count).to eq(0)
     end
@@ -213,7 +224,7 @@ RSpec.describe Monitors::Confirmation, :monitors do
     api.start
     api.record_step_result(step_id: "health", outcome: "assertion_failed", fields: MonitorRuns::FAILING_FIELDS.fetch("assertion_failed"), duration_ms: 3, position: 0)
 
-    expect { api.finish(outcome: "completed") }.to have_enqueued_job(Monitors::ConfirmationRepeatJob).with(run.id)
+    expect { api.finish(outcome: "completed") }.to have_enqueued_job(Monitors::ConfirmationRepeatJob).with(run.id).exactly(2).times
     expect(run.reload).to have_attributes(state: "failed", confirmation_state: "pending")
   end
 
