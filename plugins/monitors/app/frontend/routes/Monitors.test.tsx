@@ -14,7 +14,15 @@ function mockFetch() {
     if (url === "/api/v1/app/monitors/in_flight") return Promise.resolve(jsonResponse({ runs: [], server_time: "2026-01-01T00:00:00Z" }))
     if (url.startsWith("/api/v1/app/monitors/runs/")) return Promise.resolve(jsonResponse({ run: runDetail() }))
     if (url.startsWith("/api/v1/app/monitors")) {
-      return Promise.resolve(jsonResponse({ monitors: [monitorRow()], filter: { and: [] }, filter_schema: [], states: [], pagination: { page: 1, per_page: 25, total: 1, total_pages: 1 } }))
+      return Promise.resolve(
+        jsonResponse({
+          monitors: [monitorRow()],
+          filter: { and: [] },
+          filter_schema: [],
+          states: [],
+          pagination: { page: 1, per_page: 25, total: 1, total_pages: 1 }
+        })
+      )
     }
     return Promise.reject(new Error(`Unexpected fetch: ${url}`))
   }) as typeof window.fetch)

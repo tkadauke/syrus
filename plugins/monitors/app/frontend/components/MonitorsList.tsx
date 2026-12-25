@@ -56,7 +56,10 @@ function MonitorRowView({ monitor, prefix }: { monitor: MonitorRow; prefix: stri
         <span title={t("list_pass_rate_runs", { count: monitor.runs_30d })}>{formatPercent(monitor.pass_rate_30d)}</span>
       </DataTable.Cell>
       <DataTable.Cell>
-        <Sparkline label={t("list_sparkline_label", { latest: formatMilliseconds(latestDuration), count: monitor.durations_ms.length })} values={monitor.durations_ms} />
+        <Sparkline
+          label={t("list_sparkline_label", { latest: formatMilliseconds(latestDuration), count: monitor.durations_ms.length })}
+          values={monitor.durations_ms}
+        />
       </DataTable.Cell>
     </DataTable.Row>
   )
@@ -104,9 +107,17 @@ export function MonitorsList() {
         ) : null}
         {payload && payload.pagination.total_pages > 1 ? (
           <nav aria-label={t("pagination_label")} className="mt-3 flex items-center justify-between text-sm">
-            {payload.pagination.page > 1 ? <Link to={{ search: pageSearch(location.search, payload.pagination.page - 1) }}>{t("pagination_previous")}</Link> : <span />}
+            {payload.pagination.page > 1 ? (
+              <Link to={{ search: pageSearch(location.search, payload.pagination.page - 1) }}>{t("pagination_previous")}</Link>
+            ) : (
+              <span />
+            )}
             <Text muted>{t("pagination_status", { page: payload.pagination.page, pages: payload.pagination.total_pages })}</Text>
-            {payload.pagination.page < payload.pagination.total_pages ? <Link to={{ search: pageSearch(location.search, payload.pagination.page + 1) }}>{t("pagination_next")}</Link> : <span />}
+            {payload.pagination.page < payload.pagination.total_pages ? (
+              <Link to={{ search: pageSearch(location.search, payload.pagination.page + 1) }}>{t("pagination_next")}</Link>
+            ) : (
+              <span />
+            )}
           </nav>
         ) : null}
       </Section.Body>

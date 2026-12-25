@@ -43,7 +43,13 @@ function Progress({ elapsed, deadline, label }: { elapsed: number; deadline: num
       <Text as="span" tone={over ? "danger" : undefined}>
         {label}
       </Text>
-      <div aria-valuemax={Math.round(deadline)} aria-valuemin={0} aria-valuenow={Math.min(Math.round(elapsed), Math.round(deadline))} className="h-1.5 w-full rounded bg-surface-subtle" role="progressbar">
+      <div
+        aria-valuemax={Math.round(deadline)}
+        aria-valuemin={0}
+        aria-valuenow={Math.min(Math.round(elapsed), Math.round(deadline))}
+        className="h-1.5 w-full rounded bg-surface-subtle"
+        role="progressbar"
+      >
         <div className={`h-full rounded ${over ? "bg-danger-text" : "bg-brand"}`} style={{ width: `${percent}%` }} />
       </div>
     </div>
@@ -113,10 +119,22 @@ export function InFlightRuns() {
                       <TonePill tone={RUN_STATE_TONES[run.state]}>{t(`run_state_${run.state}`)}</TonePill>
                     </DataTable.Cell>
                     <DataTable.Cell>
-                      {run.current_step ? t("in_flight_step", { number: run.current_step.number, total: run.steps_total, step: run.current_step.id }) : run.state === "queued" ? t("in_flight_waiting") : t("in_flight_finishing")}
+                      {run.current_step
+                        ? t("in_flight_step", { number: run.current_step.number, total: run.steps_total, step: run.current_step.id })
+                        : run.state === "queued"
+                          ? t("in_flight_waiting")
+                          : t("in_flight_finishing")}
                     </DataTable.Cell>
                     <DataTable.Cell>
-                      <Progress deadline={run.deadline_seconds} elapsed={elapsed} label={run.deadline_seconds == null ? "" : t("in_flight_elapsed", { elapsed: formatDuration(elapsed), deadline: formatDuration(run.deadline_seconds) })} />
+                      <Progress
+                        deadline={run.deadline_seconds}
+                        elapsed={elapsed}
+                        label={
+                          run.deadline_seconds == null
+                            ? ""
+                            : t("in_flight_elapsed", { elapsed: formatDuration(elapsed), deadline: formatDuration(run.deadline_seconds) })
+                        }
+                      />
                     </DataTable.Cell>
                   </DataTable.Row>
                 )

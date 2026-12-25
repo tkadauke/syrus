@@ -86,7 +86,10 @@ describe("InFlightRuns", () => {
     await screen.findByTestId("in-flight-run-21")
 
     act(() => {
-      subscriptions[0].received({ type: "run", run: inFlightRun({ id: 22, state: "queued", monitor: { id: 2, name: "login" }, current_step: null, steps_done: 0 }) })
+      subscriptions[0].received({
+        type: "run",
+        run: inFlightRun({ id: 22, state: "queued", monitor: { id: 2, name: "login" }, current_step: null, steps_done: 0 })
+      })
     })
     expect(await screen.findByTestId("in-flight-run-22")).toBeInTheDocument()
     expect(screen.getByText("Waiting for a runner")).toBeInTheDocument()

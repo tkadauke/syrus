@@ -19,7 +19,15 @@ const failedStep = step({
     { id: 1, kind: "request_body", content_type: "text/plain", byte_size: 9, content: "GET /ping", truncated: false, content_path: null },
     { id: 2, kind: "response_body", content_type: "text/plain", byte_size: 4, content: "boom", truncated: false, content_path: null },
     { id: 3, kind: "script_log", content_type: null, byte_size: 8, content: "log line", truncated: false, content_path: null },
-    { id: 4, kind: "screenshot", content_type: "image/png", byte_size: 3, content: null, truncated: false, content_path: "/api/v1/app/monitors/artifacts/4/content" }
+    {
+      id: 4,
+      kind: "screenshot",
+      content_type: "image/png",
+      byte_size: 3,
+      content: null,
+      truncated: false,
+      content_path: "/api/v1/app/monitors/artifacts/4/content"
+    }
   ]
 })
 
@@ -28,7 +36,8 @@ function mockFetch(run: RunDetail, onRunAgain?: () => Response) {
   vi.spyOn(window, "fetch").mockImplementation(((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     calls.push({ url, method: init?.method ?? "GET" })
-    if (url === "/api/v1/app/monitors/runs/7/run_again" && init?.method === "POST") return Promise.resolve(onRunAgain?.() ?? jsonResponse({ run: inFlightRun({ id: 30, state: "queued" }) }, 201))
+    if (url === "/api/v1/app/monitors/runs/7/run_again" && init?.method === "POST")
+      return Promise.resolve(onRunAgain?.() ?? jsonResponse({ run: inFlightRun({ id: 30, state: "queued" }) }, 201))
     if (url === `/api/v1/app/monitors/runs/${run.id}`) return Promise.resolve(jsonResponse({ run }))
     if (url === "/api/v1/app/monitors/runs/30") return Promise.resolve(jsonResponse({ run: runDetail({ id: 30, state: "queued" }) }))
     return Promise.reject(new Error(`Unexpected fetch: ${url}`))
@@ -100,7 +109,10 @@ describe("RunInspector", () => {
   it("renders skipped, pending and teardown results", async () => {
     mockFetch(
       runDetail({
-        steps: [step({ step_id: "one", outcome: "skipped", fields: { reason: "earlier_step_failed" } }), step({ step_id: "two", outcome: null, duration_ms: null, fields: {}, assertions: [] })],
+        steps: [
+          step({ step_id: "one", outcome: "skipped", fields: { reason: "earlier_step_failed" } }),
+          step({ step_id: "two", outcome: null, duration_ms: null, fields: {}, assertions: [] })
+        ],
         teardown: [step({ step_id: "cleanup", phase: "teardown", outcome: "script_error", failing: true, fields: { error_class: "TypeError", stack: "at x" } })]
       })
     )
@@ -136,7 +148,9 @@ describe("RunInspector", () => {
   })
 
   it("shows the typed refusal when another run is in the way", async () => {
-    mockFetch(runDetail(), () => jsonResponse({ error: { code: "run_in_flight", message: "Another run of this monitor is already in flight (run 9).", fields: { run_id: 9 } } }, 422))
+    mockFetch(runDetail(), () =>
+      jsonResponse({ error: { code: "run_in_flight", message: "Another run of this monitor is already in flight (run 9).", fields: { run_id: 9 } } }, 422)
+    )
     renderInspector()
 
     fireEvent.click(await screen.findByRole("button", { name: "Run again" }))
@@ -174,7 +188,8 @@ describe("RunInspector", () => {
   })
 
   it("reports a run that cannot be loaded", async () => {
-    vi.spyOn(window, "fetch").mockImplementation((() => Promise.resolve(jsonResponse({ error: { code: "not_found", message: "That run or artifact does not exist." } }, 404))) as typeof window.fetch)
+    vi.spyOn(window, "fetch").mockImplementation((() =>
+      Promise.resolve(jsonResponse({ error: { code: "not_found", message: "That run or artifact does not exist." } }, 404))) as typeof window.fetch)
     renderInspector()
 
     expect(await screen.findByText(/Unable to load this run/)).toBeInTheDocument()

@@ -109,7 +109,8 @@ describe("MonitorsList", () => {
   })
 
   it("shows the error when the list cannot be loaded", async () => {
-    vi.spyOn(window, "fetch").mockImplementation((() => Promise.resolve(jsonResponse({ error: { code: "boom", message: "Broken" } }, 500))) as typeof window.fetch)
+    vi.spyOn(window, "fetch").mockImplementation((() =>
+      Promise.resolve(jsonResponse({ error: { code: "boom", message: "Broken" } }, 500))) as typeof window.fetch)
     renderWithProviders(<MonitorsList />)
 
     expect(await screen.findByText(/Unable to load monitors/)).toBeInTheDocument()

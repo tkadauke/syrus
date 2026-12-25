@@ -69,7 +69,11 @@ function StepFields({ step }: { step: StepResult }) {
     <DescriptionList.Root density="compact">
       {entries.map(([key, value]) => (
         <DescriptionList.Item key={key} label={t(`field_${key}`, { defaultValue: key })}>
-          {key === "reason" ? t(`skip_reason_${String(value)}`, { defaultValue: String(value) }) : <span className="whitespace-pre-wrap break-words font-mono text-xs">{displayValue(value)}</span>}
+          {key === "reason" ? (
+            t(`skip_reason_${String(value)}`, { defaultValue: String(value) })
+          ) : (
+            <span className="whitespace-pre-wrap break-words font-mono text-xs">{displayValue(value)}</span>
+          )}
         </DescriptionList.Item>
       ))}
     </DescriptionList.Root>
@@ -84,8 +88,16 @@ function StepCard({ step }: { step: StepResult }) {
     <li className="rounded-[var(--radius-panel)] border border-border p-3" data-testid={`step-${step.phase}-${step.step_id}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-sm font-medium">{step.step_id}</span>
-        {step.type ? <Text as="span" muted variant="caption">{step.type}</Text> : null}
-        {pending ? <TonePill tone="gray">{t("step_pending")}</TonePill> : <TonePill tone={OUTCOME_TONES[step.outcome!]}>{t(`outcome_${step.outcome}`)}</TonePill>}
+        {step.type ? (
+          <Text as="span" muted variant="caption">
+            {step.type}
+          </Text>
+        ) : null}
+        {pending ? (
+          <TonePill tone="gray">{t("step_pending")}</TonePill>
+        ) : (
+          <TonePill tone={OUTCOME_TONES[step.outcome!]}>{t(`outcome_${step.outcome}`)}</TonePill>
+        )}
         {!pending ? (
           <Text as="span" muted variant="caption">
             {formatMilliseconds(step.duration_ms)}
@@ -119,7 +131,11 @@ function StepCard({ step }: { step: StepResult }) {
 export function applyStepEvent(run: RunDetail, step: StepResult): RunDetail {
   const key = step.phase === "teardown" ? "teardown" : "steps"
   const steps = run[key].some((candidate) => candidate.step_id === step.step_id)
-    ? run[key].map((candidate) => (candidate.step_id === step.step_id ? { ...candidate, ...step, type: step.type ?? candidate.type, assertions: step.assertions.length ? step.assertions : candidate.assertions } : candidate))
+    ? run[key].map((candidate) =>
+        candidate.step_id === step.step_id
+          ? { ...candidate, ...step, type: step.type ?? candidate.type, assertions: step.assertions.length ? step.assertions : candidate.assertions }
+          : candidate
+      )
     : [...run[key], step]
   return { ...run, [key]: steps }
 }
@@ -133,7 +149,9 @@ export function RunInspector({ runId }: { runId: number }) {
   const [actionError, setActionError] = useState<string | null>(null)
   const query = useQuery({ queryKey: runQueryKey(runId), queryFn: () => fetchRun(runId) })
   const run = query.data
-  usePageTitle(run ? t("inspector_title", { name: run.monitor?.name ?? t("dry_run_name", { target: run.target?.name ?? "" }), id: run.id }) : t("inspector_heading"))
+  usePageTitle(
+    run ? t("inspector_title", { name: run.monitor?.name ?? t("dry_run_name", { target: run.target?.name ?? "" }), id: run.id }) : t("inspector_heading")
+  )
 
   const onEvent = useCallback(
     (event: LiveEvent) => {

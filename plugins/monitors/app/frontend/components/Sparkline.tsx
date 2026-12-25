@@ -13,7 +13,11 @@ export function Sparkline({ values, label }: { values: number[]; label: string }
 
   return (
     <svg aria-label={label} className="text-brand" data-testid="duration-sparkline" height={height} role="img" viewBox={`0 0 ${width} ${height}`} width={width}>
-      {values.length === 1 ? <circle cx={width / 2} cy={height / 2} fill="currentColor" r={2} /> : <polyline fill="none" points={points} stroke="currentColor" strokeLinejoin="round" strokeWidth={1.5} />}
+      {values.length === 1 ? (
+        <circle cx={width / 2} cy={height / 2} fill="currentColor" r={2} />
+      ) : (
+        <polyline fill="none" points={points} stroke="currentColor" strokeLinejoin="round" strokeWidth={1.5} />
+      )}
     </svg>
   )
 }

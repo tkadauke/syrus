@@ -4,7 +4,14 @@ export type Tone = "red" | "green" | "blue" | "gray" | "amber"
 
 export const MONITOR_STATE_TONES: Record<MonitorState, Tone> = { passing: "green", failing: "red", flaky: "amber", disabled: "gray", unknown: "gray" }
 
-export const RUN_STATE_TONES: Record<RunState, Tone> = { queued: "gray", running: "blue", passed: "green", failed: "red", cancelled: "gray", interrupted: "amber" }
+export const RUN_STATE_TONES: Record<RunState, Tone> = {
+  queued: "gray",
+  running: "blue",
+  passed: "green",
+  failed: "red",
+  cancelled: "gray",
+  interrupted: "amber"
+}
 
 export function formatDuration(totalSeconds: number | null | undefined) {
   if (totalSeconds == null) return "–"
