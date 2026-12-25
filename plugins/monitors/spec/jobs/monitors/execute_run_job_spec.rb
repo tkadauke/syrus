@@ -37,7 +37,7 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
   end
 
   it "offers the run again when this worker lacks a needed capability" do
-    needy = create_run(create_monitor_with_version(name: "needy"), required_capabilities: { "feature" => [ "browser" ] })
+    needy = create_run(create_monitor_with_version(name: "needy"), required_capabilities: { "runtime" => [ "browser" ] })
 
     expect { perform(needy) }.to have_enqueued_job(described_class).with(needy.id)
     expect(channel).not_to have_received(:call)
@@ -45,8 +45,8 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
   end
 
   it "runs a run on a worker that has the capability" do
-    InstanceVersion.where(hostname: "worker-1").update_all(capabilities: { "feature" => [ "browser" ] }.to_json)
-    needy = create_run(create_monitor_with_version(name: "needy"), required_capabilities: { "feature" => [ "browser" ] })
+    InstanceVersion.where(hostname: "worker-1").update_all(capabilities: { "runtime" => [ "browser" ] }.to_json)
+    needy = create_run(create_monitor_with_version(name: "needy"), required_capabilities: { "runtime" => [ "browser" ] })
 
     perform(needy)
 

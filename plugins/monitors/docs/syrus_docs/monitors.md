@@ -74,6 +74,51 @@ Assertions: `status`, `header`, `json`, `json_schema`, `body_contains`,
 `latency`, `element`, `url`, `cert_expiry`, `script`. Each applies only to the
 step types it fits; the rule service refuses an assertion that does not.
 
+**Browser steps.** A `browser` step drives a headless Chromium (Playwright) in
+the run's own Node process. Its `actions` run in order:
+
+| Action | Fields | What it does |
+| --- | --- | --- |
+| `visit` | `path` or `url` | Opens a page on the target's base URL, or an absolute URL on an allowed host |
+| `fill` | `selector`, `value` | Types into the first matching field |
+| `select` | `selector`, `value` | Chooses an option of a `<select>` by value |
+| `click` | `selector` | Clicks the first matching element |
+| `wait_for` | `selector` | Waits until the element is visible |
+| `screenshot` | `name` | Keeps a screenshot as evidence |
+
+`{{variable}}` templates are filled in every action. One browser, one page and
+its cookies last for the whole run, so a later browser step, a script's
+`ctx.page` and teardown continue where an earlier step left the page. A step's
+optional `credential` attaches the named credential's headers to its requests.
+`timeout_ms` (default 60000) is the step's deadline; an action that overruns it
+ends the step with `timeout` and the action it was in. `extract` can save the
+final `url` or the `text` of an element (its `path` is the selector).
+
+The `element` assertion looks at the first element matching its `selector`:
+`visible`, `hidden`, `text` (`equals` or `contains`) or `count` (the numeric
+comparisons). A missing element is not visible, has no text and counts zero. The
+`url` assertion compares the `path` or the `full` URL with `equals` or
+`contains`. Selectors are CSS or Playwright selectors, evaluated by the browser,
+not by Syrus. There is no regular-expression operator.
+
+Every request the page makes is held to the target's allow-list, including the
+hops of a redirect, sub-requests and WebSockets. A navigation to a host outside
+it ends the step with `setup_failed` naming the host; a blocked sub-request
+(an image, a script) is kept in the network log marked `blocked`. A navigation
+the network refuses ends the step with `unreachable` naming the host.
+
+Each browser step keeps its **console log** and **network log** (method, URL
+and status or failure of each request; no headers or bodies, capped at 500
+entries each) and a **screenshot** of the page as the step left it, whether the
+step passed or failed. They appear in the run inspector and never decide an
+outcome.
+
+For a script, `ctx.page` offers `goto(target)` (a path or an allowed absolute
+URL), `fill`, `select`, `click`, `waitFor`, `text(selector)`,
+`count(selector)`, `isVisible(selector)`, `url()` and `screenshot()`. Each is
+held to the same allow-list and fails the script step with the same typed
+outcomes.
+
 `json` assertions compare with `equals`, `not_equals`, `exists`, `missing`,
 `contains`, the length comparisons (`length_equals`, `length_at_least`,
 `length_at_most`, `length_greater_than`, `length_less_than`) and the numeric
@@ -186,8 +231,9 @@ credential references the script may attach. The script receives `ctx`:
   actual values and fails the step with `assertion_failed`, even if the script
   catches the error it throws.
 - `ctx.log(...)` keeps lines as a `script_log` artifact. `ctx.sleep(ms)` waits.
-  `ctx.run` and `ctx.target` describe the run. `ctx.page` is null until browser
-  steps exist.
+  `ctx.run` and `ctx.target` describe the run. `ctx.page` is the run's browser
+  page when the monitor has a browser step, and null otherwise (see Browser
+  steps).
 
 A script step passes when its function returns. It ends with `assertion_failed`
 when an expectation fails, `timeout` when it overruns its deadline,
@@ -262,8 +308,11 @@ outcome. Secrets are redacted from every stored value.
 **The runner.** A run is executed by one Node process on a worker, start to
 finish, from its version's definition. Each worker runs at most
 `runner_pool_size` runs at once. A run goes only to a worker whose capabilities
-satisfy it: once browser steps exist, a run with a browser step needs a worker
-with the `browser` feature. The runner reports through four operations only:
+satisfy it: a run with a browser step (also one a poll repeats, or one in
+teardown) needs a worker with the `browser` runtime capability. A worker
+advertises it when the worker image's Chromium (`/opt/syrus-browser/chromium`,
+or the path in `MONITORS_BROWSER_PATH`) runs. A run needing a browser waits for
+such a worker, and is interrupted with `no_capable_worker` when none is live. The runner reports through four operations only:
 start the run, record a step result, attach an artifact, finish the run.
 
 **Cancelling.** Cancelling a queued run ends it at once. A running run is asked
@@ -415,7 +464,7 @@ The **run inspector** (`/admin/monitors/runs/<id>`) shows one run:
   and so on. Each step also shows its timing, its assertions and its request
   (the step's configuration and the request body, if one was kept), the
   response body, **script log** lines (numbered), browser console and network
-  logs, and screenshots, once steps that produce them are available. Text
+  logs, and screenshots. Text
   evidence is shown redacted, and cut after 64 KB with a link to download the
   rest. Failed and pending steps open by default;
 - the **teardown** results, kept apart from the steps; a failed teardown is
