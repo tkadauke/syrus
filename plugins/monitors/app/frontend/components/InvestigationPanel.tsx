@@ -20,11 +20,19 @@ export function InvestigationPanel({ incident, monitorId }: { incident: Incident
 
   if (!investigation) {
     if (incident.state !== "open") return null
-    return incident.can_investigate ? <StartInvestigation incidentId={incident.id} monitorId={monitorId} /> : <p className="text-text-muted">{t("investigation_unlinked")}</p>
+    return incident.can_investigate ? (
+      <StartInvestigation incidentId={incident.id} monitorId={monitorId} />
+    ) : (
+      <p className="text-text-muted">{t("investigation_unlinked")}</p>
+    )
   }
 
   return (
-    <section aria-label={t("investigation_aria")} className="space-y-2 rounded-[var(--radius-panel)] border border-border p-3" data-investigation-id={investigation.id}>
+    <section
+      aria-label={t("investigation_aria")}
+      className="space-y-2 rounded-[var(--radius-panel)] border border-border p-3"
+      data-investigation-id={investigation.id}
+    >
       <InvestigationHeader investigation={investigation} />
       {investigation.needs_decision ? (
         <p className="text-warning-text" role="alert">
@@ -62,7 +70,9 @@ function InvestigationHeader({ investigation }: { investigation: InvestigationEn
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="font-medium">{t("investigation_heading")}</span>
-      <TonePill tone={investigation.state === "failed" ? "red" : investigation.state === "started" ? "blue" : "gray"}>{t(`investigation_state_${investigation.state}`)}</TonePill>
+      <TonePill tone={investigation.state === "failed" ? "red" : investigation.state === "started" ? "blue" : "gray"}>
+        {t(`investigation_state_${investigation.state}`)}
+      </TonePill>
       {investigation.verdict ? <TonePill tone={VERDICT_TONES[investigation.verdict]}>{t(`verdict_${investigation.verdict}`)}</TonePill> : null}
       <span className="text-text-muted">{t(`investigation_started_by_${investigation.started_by}`)}</span>
       {investigation.job_id ? (
@@ -115,7 +125,11 @@ function Proposal({ proposal }: { proposal: InvestigationProposal }) {
         </>
       ) : null}
       {proposal.kind === "monitor_change" ? (
-        <p className="text-text-muted">{[proposal.definition ? t("proposal_changes_definition") : null, proposal.settings ? t("proposal_changes_settings") : null].filter(Boolean).join(", ")}</p>
+        <p className="text-text-muted">
+          {[proposal.definition ? t("proposal_changes_definition") : null, proposal.settings ? t("proposal_changes_settings") : null]
+            .filter(Boolean)
+            .join(", ")}
+        </p>
       ) : null}
       {proposal.kind === "rollback" ? <p className="text-text-muted">{t("proposal_rollback_revision", { revision: proposal.revision })}</p> : null}
     </div>
