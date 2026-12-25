@@ -110,7 +110,19 @@ RSpec.describe "AppApiInvocationScope model conformance" do
     expect(cases.map { |row| row.slice("api_namespace", "resource", "scope_rule") }.uniq.size).to eq(15)
   end
 
-  it "generates and exercises scope cases for every live app API route" do
+  # The route-wide proof never changes plugin enablement, but the test default
+  # (a zero TTL) re-reads every PluginRecord row on each provider lookup, which
+  # a controller walk over all routes repeats thousands of times. Hold the
+  # production-style cache for the example; it is cleared on the way out.
+  around do |example|
+    if example.metadata[:cache_plugin_records]
+      Syrus::PluginRegistry.with_plugin_record_cache_ttl(60) { example.run }
+    else
+      example.run
+    end
+  end
+
+  it "generates and exercises scope cases for every live app API route", :cache_plugin_records do
     routes = Rails.application.routes.routes.select do |route|
       route.defaults[:controller].to_s.start_with?("api/v1/app/")
     end
