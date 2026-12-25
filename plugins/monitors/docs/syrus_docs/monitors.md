@@ -1312,7 +1312,7 @@ on the code, never on the message.
 | `monitor_pause`, `monitor_resume` | Disable or enable a monitor, or one step with `step_id`; a pause needs a `reason` and may carry an ISO 8601 `until`. |
 | `monitor_run_now` | Start a run outside the schedule. |
 | `monitor_acknowledge` | Mark an open incident as known, with a `reason`. |
-| `monitor_investigate` | Refuses with `investigation_unavailable` until investigations exist. |
+| `monitor_investigate` | Starts the investigation of an open incident (`incident_id`) after a confirmation card. Refuses with `incident_not_open`, `investigation_already_started` or `target_repository_unlinked`. |
 
 Every write tool checks the change first, exactly as the editor does (the
 definition is valid, scripts type-check, variables and credentials resolve and
@@ -1326,6 +1326,11 @@ the UI; the answer says `held_for_approval`. Pausing a monitor also asks its
 in-flight runs to stop. Nothing a tool does creates a Job, Workflow, Step or
 Run.
 
+
+Two further tools exist only for the agent of an investigation Job:
+`read_monitor_investigation_input` (the failing run's input by section, or one
+artifact by `artifact_id`) and `submit_monitor_investigation` (see
+[Investigations](#investigations)).
 
 ## Retention
 
