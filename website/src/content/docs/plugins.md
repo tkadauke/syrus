@@ -958,6 +958,11 @@ that incident. An incident closes itself after two passing runs in a row, and an
 operator can **acknowledge** it with a reason. Interrupted, cancelled and dry
 runs never count towards confirmation or incidents.
 
+Each incident that opens sends one alert, and so does each failed teardown; a
+flake sends none. The alert is an in-app notification and goes out on the
+notification channels the monitor lists. While an open incident is
+unacknowledged, an alarm banner links to the incidents page.
+
  Everyone signed in sees monitors under **Monitors** in the main navigation. The **Monitors** tab lists
 each monitor's state (passing, failing, flaky or disabled), its last run, its
 30-day pass rate and a sparkline of recent durations, and the shared filter bar
@@ -972,6 +977,9 @@ policy and enabled state, a timeline of its runs as passes, flakes and
 failures, the duration of each step over time, an incidents panel with its open and past
 incidents and an Acknowledge action, and its saved versions with a structured diff between any
 two of them, where a loosening version waiting for approval is marked pending.
+
+The **Incidents** page lists the open, acknowledged and recently closed incidents
+of every monitor, each linked to its runs.
 
 Signed-in users also create and change monitors there. The **editor** covers
 steps, assertions, extracts, TypeScript scripts, teardown, schedule, alert
