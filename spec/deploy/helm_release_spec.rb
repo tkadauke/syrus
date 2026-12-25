@@ -124,6 +124,26 @@ RSpec.describe Deploy::HelmRelease do
     expect(fake.writes).to be_empty
   end
 
+  # Regression: a commit SHA of digits around one "e" was written bare, and
+  # Helm's YAML 1.2 parser read it as a float, so every workload's image
+  # became ...:6.9948637e+15 and new pods failed with InvalidImageName.
+  it "writes the image tag as a quoted string so Helm cannot read a SHA as a number" do
+    fake = DeploySpec::FakeKubectl.new(namespace: "syrus-production",
+      resources: { "helmrelease syrus" => release, "configmap syrus-image-tag" => tag_map("old") })
+    context = DeploySpec.context(kubectl: fake, config: Deploy::Config.new(env: {}), reporter: reporter,
+      controls: controls, sha: "69948637e8")
+    helm = described_class.new(context)
+
+    helm.suspend!(ttl: 600)
+    helm.pin_image_tag!
+
+    text = fake.get_json("configmap", "syrus-image-tag").dig("data", "values.yaml")
+    tag_node = Psych.parse(text).root.children.last.children.last
+    expect(tag_node.value).to eq("69948637e8")
+    expect(tag_node.quoted).to be(true)
+    expect(helm.current_tag).to eq("69948637e8")
+  end
+
   it "pins the tag without claiming or resuming an operator-suspended release" do
     helm, fake = build({ "helmrelease syrus" => release(suspend: true), "configmap syrus-image-tag" => tag_map("old") })
 
