@@ -45,7 +45,7 @@ models:
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: write_tag
-    sha: dd1d44cf6ca21210
+    sha: 92d6e008c5ed601c
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: patch_suspend
@@ -65,7 +65,7 @@ models:
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: watchdog_tag_patch
-    sha: 5cef9334b5b9ff2e
+    sha: 1d03f937369c748e
   - path: lib/deploy/helm_release.rb
     owner: HelmRelease
     method: watchdog_resume_patch
