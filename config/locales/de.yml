@@ -352,6 +352,11 @@ de:
       accept_link: "dieser Anmeldeseite"
       expires: "Diese Einladung läuft am %{date} ab."
 
+  notification_channel_mailer:
+    notice:
+      subject: "[Syrus] %{body}"
+      open_syrus: "Syrus öffnen"
+
   system_alert_mailer:
     alarm:
       subject: "[Syrus-Alarm] %{title}"

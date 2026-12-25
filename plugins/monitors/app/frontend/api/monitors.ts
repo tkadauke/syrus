@@ -177,6 +177,17 @@ export type IncidentEntry = {
 
 export type IncidentsPanel = { available: boolean; open: IncidentEntry[]; past: IncidentEntry[] }
 
+export type IncidentStatus = "open" | "acknowledged" | "closed"
+
+export type IncidentListEntry = IncidentEntry & { status: IncidentStatus; monitor: { id: number; name: string } }
+
+export type IncidentsPagePayload = {
+  open: IncidentListEntry[]
+  acknowledged: IncidentListEntry[]
+  closed: IncidentListEntry[]
+  closed_limit: number
+}
+
 export type MonitorDetail = {
   monitor: MonitorSettings
   steps: MonitorStepDefinition[]
@@ -239,6 +250,7 @@ export type VersionDiff = { from: VersionEntry; to: VersionEntry; loosening: boo
 export type MonitorRunEvent = { type: "run"; run: RunSummary }
 
 const BASE = "/api/v1/app/admin/monitors"
+const INCIDENTS_BASE = "/api/v1/app/monitors"
 
 export function fetchMonitors(search = "") {
   return getJson<MonitorsPayload>(`${BASE}${search}`)
@@ -392,8 +404,12 @@ export function enableStep(monitorId: number | string, stepId: string) {
   return postJson<SaveOutcome>(`${BASE}/${monitorId}/steps/${stepId}/enable`)
 }
 
+export function fetchIncidents() {
+  return getJson<IncidentsPagePayload>(`${INCIDENTS_BASE}/incidents`)
+}
+
 export function acknowledgeIncident(monitorId: number | string, incidentId: number, reason: string) {
-  return postJson<{ incident: IncidentEntry }>(`${BASE}/${monitorId}/incidents/${incidentId}/acknowledge`, { reason })
+  return postJson<{ incident: IncidentEntry }>(`${INCIDENTS_BASE}/${monitorId}/incidents/${incidentId}/acknowledge`, { reason })
 }
 
 export function approveVersion(monitorId: number | string, number: number) {

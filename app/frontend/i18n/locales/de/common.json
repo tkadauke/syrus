@@ -658,7 +658,9 @@
     "main_recovered": "Main-Branch wiederhergestellt",
     "upstream_pr_closed": "Upstream-PR geschlossen",
     "external_pr_feedback": "Feedback zum externen PR",
-    "investigation_escalated": "Untersuchung eskaliert"
+    "investigation_escalated": "Untersuchung eskaliert",
+    "monitor_incident_opened": "Monitor-Vorfall eröffnet",
+    "monitor_teardown_failed": "Monitor-Aufräumen fehlgeschlagen"
   },
   "timeline_axis": {
     "timezone_hint": "Zeiten werden in deiner Ortszeit angezeigt ({{offset}})"

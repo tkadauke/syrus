@@ -384,6 +384,11 @@ en:
       accept_link: "this signup page"
       expires: "This invitation expires on %{date}."
 
+  notification_channel_mailer:
+    notice:
+      subject: "[Syrus] %{body}"
+      open_syrus: "Open Syrus"
+
   system_alert_mailer:
     alarm:
       subject: "[Syrus alarm] %{title}"

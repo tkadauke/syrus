@@ -1,5 +1,6 @@
 {
   "nav_monitors": "Monitore",
+  "nav_incidents": "Monitor-Vorfälle",
   "heading": "Monitore",
   "description": "Deterministische End-to-End-Prüfungen deiner ausgelieferten Apps: der Zustand jedes Monitors, die gerade laufenden Läufe und jeder Lauf im Detail.",
   "aria_page": "Monitore",
@@ -362,5 +363,19 @@
   "incident_acknowledge_confirm": "Vorfall quittieren",
   "incident_acknowledge_error": "Der Vorfall konnte nicht quittiert werden.",
   "monitor_flakes_one": "{{count}} Flake",
-  "monitor_flakes_other": "{{count}} Flakes"
+  "monitor_flakes_other": "{{count}} Flakes",
+  "manage_incidents": "Vorfälle",
+  "incident_first_run": "Erster Lauf",
+  "incident_last_run": "Letzter Lauf",
+  "incidents_heading": "Vorfälle",
+  "incidents_page_aria": "Monitor-Vorfälle",
+  "incidents_description": "Bestätigte Fehler aller Monitore. Ein Vorfall bleibt offen, bis ihn zwei erfolgreiche Läufe in Folge schließen; wer ihn quittiert, zeigt den anderen, dass er sich darum kümmert.",
+  "incidents_error_loading": "Die Vorfälle konnten nicht geladen werden.",
+  "incidents_section_open": "Offen",
+  "incidents_section_acknowledged": "Quittiert",
+  "incidents_section_closed": "Zuletzt geschlossen (letzte {{limit}})",
+  "incidents_section_empty": "Keine.",
+  "incidents_list_open": "Offen, nicht quittiert",
+  "incidents_list_acknowledged": "Quittierte Vorfälle",
+  "incidents_list_closed": "Geschlossene Vorfälle"
 }

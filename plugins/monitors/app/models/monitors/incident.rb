@@ -21,6 +21,9 @@ module Monitors
     validates :consecutive_passes, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
 
     before_validation :track_open_fingerprint
+    # An incident opens on a confirmed failure only, so this is the one alert.
+    # A failure to send never undoes the incident.
+    after_create_commit :alert_opened
 
     scope :opened, -> { where(state: "open") }
     scope :closed, -> { where(state: "closed") }
@@ -61,6 +64,12 @@ module Monitors
     end
 
     private
+
+    def alert_opened
+      Alerts.incident_opened(self)
+    rescue StandardError => error
+      Rails.logger.error("[Monitors::Alerts] incident #{id}: #{error.class}: #{error.message}")
+    end
 
     def track_open_fingerprint
       self.open_fingerprint = open? ? fingerprint : nil
