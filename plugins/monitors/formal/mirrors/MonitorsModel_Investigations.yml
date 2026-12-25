@@ -1,0 +1,54 @@
+---
+models:
+- model: MonitorsModel/Investigations.lean
+  conformance:
+    mode: fixture
+    oracle: monitor_investigations
+    spec: spec/formal/monitor_investigations_conformance_spec.rb
+    domain: 'Every sequence of up to three events of one incident''s investigation
+      over start, report_regression, report_inconclusive, job_failed, accept and
+      reject, with the monitor''s product regression handling at offer_fix and, for
+      the sequences that report a regression, at file_automatically, and six longer
+      ones that start again after a failure, decide twice and fail after a report,
+      through the real Starter, Report, JobOutcome and Decision. The model leaves out
+      a Job that cannot be created, which starter_spec.rb covers, the refusal reasons
+      of each refused event, which the specs of each service cover, and the carrying
+      out of an accepted monitor change or rollback, which
+      decision_spec.rb cover: the model counts a proposal of any kind as one fix.'
+  mirrors:
+  - path: app/services/monitors/investigations/starter.rb
+    owner: Starter
+    method: call
+    sha: ce8040cf0c63e036
+  - path: app/services/monitors/investigations/report.rb
+    owner: Report
+    method: call
+    sha: a2c8cba6bda0e126
+  - path: app/services/monitors/investigations/report.rb
+    owner: Report
+    method: follow_up
+    sha: b40f684f00f82c1f
+  - path: app/services/monitors/investigations/job_outcome.rb
+    owner: JobOutcome
+    method: call
+    sha: c50a549c28f53533
+  - path: app/services/monitors/investigations/decision.rb
+    owner: Decision
+    method: accept
+    sha: be194555e365e4d1
+  - path: app/services/monitors/investigations/decision.rb
+    owner: Decision
+    method: reject
+    sha: cf49a47297461151
+  - path: app/services/monitors/investigations/decision.rb
+    owner: Decision
+    method: file_automatically
+    sha: b980cd5a2cfade65
+  - path: app/models/monitors/investigation.rb
+    owner: Investigation
+    method: record_report!
+    sha: 4281d36b5947dfdc
+  - path: app/models/monitors/investigation.rb
+    owner: Investigation
+    method: record_failure!
+    sha: 039827d9c4046836

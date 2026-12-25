@@ -35,7 +35,9 @@ module Monitors
         acknowledged_at: incident.acknowledged_at&.iso8601,
         acknowledged_by_id: incident.acknowledged_by_id,
         acknowledgement_reason: incident.acknowledgement_reason,
-        deploys: DeploysBetween.for_incident(incident)
+        deploys: DeploysBetween.for_incident(incident),
+        investigation: Investigations::View.call(incident),
+        can_investigate: Investigations::View.can_start?(incident)
       }
     end
 

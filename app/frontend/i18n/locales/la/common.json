@@ -660,7 +660,9 @@
     "external_pr_feedback": "Responsum PR externi",
     "investigation_escalated": "Investigatio escalata",
     "monitor_incident_opened": "Eventus monitoris apertus",
-    "monitor_teardown_failed": "Purgatio monitoris defecit"
+    "monitor_teardown_failed": "Purgatio monitoris defecit",
+    "monitor_investigation_escalated": "Inquisitio monitoris decretum requirit",
+    "monitor_rollback_accepted": "Retrorsio monitoris accepta"
   },
   "timeline_axis": {
     "timezone_hint": "Tempora in hora tua locali monstrantur ({{offset}})"

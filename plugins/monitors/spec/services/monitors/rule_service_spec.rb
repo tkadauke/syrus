@@ -53,6 +53,21 @@ RSpec.describe Monitors::RuleService, :monitors do
       expect(saved.allowed_hosts).to include("api.example.com")
     end
 
+    it "links a target to the repository its fix Jobs are filed on, and refuses one that does not exist" do
+      repository = Factories.repository(user: actor)
+      saved = rules.create_target(attributes.merge(repository_id: repository.id)).value
+
+      expect(saved.reload.repository).to eq(repository)
+      expect(Monitors::TargetView.call(saved)).to include(repository_id: repository.id, repository: repository.slug)
+      expect(Monitors::TargetView.repositories).to include(id: repository.id, slug: repository.slug)
+
+      refused = rules.update_target(saved, repository_id: 0)
+      expect(refused.codes).to eq([ :record_invalid ])
+      expect(refused.refusals.first.fields).to include(attribute: "repository_id", reason: "repository_unknown")
+      expect(rules.update_target(saved, repository_id: nil)).to be_ok
+      expect(saved.reload.repository).to be_nil
+    end
+
     it "checks credentials against the real credential store by default" do
       owner = Factories.user
       CredentialStore::Credential.create!(

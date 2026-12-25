@@ -11,12 +11,19 @@ module Monitors
         credential_refs: target.credential_refs,
         revision_source: target.revision_source,
         observed_revision: target.observed_revision,
+        repository_id: target.repository_id,
+        repository: target.repository&.slug,
         monitors_count: target.monitors.size
       }
     end
 
     def self.all
       Target.includes(:monitors).order(:name).map { |target| call(target) }
+    end
+
+    # The repositories a target can be linked to for filing fix Jobs.
+    def self.repositories
+      Syrus::Host::Repositories.active.order(:owner, :name).map { |repository| { id: repository.id, slug: repository.slug } }
     end
 
     # The credential names a target may reference: names and types only.

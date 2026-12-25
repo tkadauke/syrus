@@ -9,8 +9,11 @@ module Monitors
     include Syrus::Host::PermissionProvider
 
     ROLES = Syrus::Host::AgentRole::CHAT_ROLES
+    # An investigation agent reads the monitor behind its Job and reports.
+    INVESTIGATION_ROLES = [ Syrus::Host::AgentRole::WORKFLOW_IMPLEMENT ].freeze
     OBSERVE = "monitors.observe@v1".freeze
     MANAGE = "monitors.manage@v1".freeze
+    REPORT = "monitors.report@v1".freeze
 
     INVOCATION = %i[invocation].freeze
 
@@ -27,12 +30,12 @@ module Monitors
         normalize_arguments(arguments).transform_values { |value| value.is_a?(Hash) || value.is_a?(Array) ? "[REDACTED DEFINITION]" : value }
       end
 
-      def define(capability:, name:, effects:, risk:, default:, maximum_autonomy:, durations:, essential: false)
+      def define(capability:, name:, effects:, risk:, default:, maximum_autonomy:, durations:, essential: false, roles: ROLES)
         operation = "monitors/#{name}@v1"
         register_capability(
           capability: capability, operation: operation, effects: effects, risk: risk, essential: essential,
           presentation: Syrus::Host::CapabilityPresentation.for(capability: capability, operation: operation),
-          requestable_roles: ROLES, defaults: ROLES.index_with { default },
+          requestable_roles: roles, defaults: roles.index_with { default },
           maximum_autonomy: maximum_autonomy, authority_durations: durations,
           resource_scope: { type: :none },
           classifier: ->(_arguments) { { operation: operation, effects: effects, risk: risk, confidence: :certain } },
@@ -43,10 +46,16 @@ module Monitors
 
     READ = Syrus::Host::CapabilityDescriptor::AUTHORITY_DURATIONS
 
-    %w[list show runs targets].each do |name|
+    %w[list targets].each do |name|
       define(capability: OBSERVE, name: name, effects: %i[confidential_read], risk: :low, essential: true,
              default: :allow, maximum_autonomy: :permanent, durations: READ)
     end
+    %w[show runs].each do |name|
+      define(capability: OBSERVE, name: name, effects: %i[confidential_read], risk: :low, essential: true,
+             default: :allow, maximum_autonomy: :permanent, durations: READ, roles: ROLES + INVESTIGATION_ROLES)
+    end
+    define(capability: REPORT, name: "submit_investigation", effects: %i[internal_write], risk: :low, essential: true,
+           default: :allow, maximum_autonomy: :permanent, durations: READ, roles: INVESTIGATION_ROLES)
     define(capability: MANAGE, name: "dry_run", effects: %i[external_write], risk: :medium,
            default: :ask, maximum_autonomy: :invocation, durations: INVOCATION)
     %w[create update pause resume acknowledge].each do |name|

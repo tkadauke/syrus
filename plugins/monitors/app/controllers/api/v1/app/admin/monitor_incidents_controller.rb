@@ -15,6 +15,45 @@ module Api
 
             render json: { incident: ::Monitors::MonitorIncidents.entry(result.value) }
           end
+
+          # Starts the incident's investigation; the operations behind the
+          # `monitor_investigate` tool are the same.
+          def investigate
+            incident = find_incident
+            return refuse(::Monitors::Refusal.new(:incident_unknown), status: :not_found) unless incident
+
+            result = ::Monitors::Operations::Investigate.new({ "incident_id" => incident.id }, actor: actor).execute
+            return refuse(result.refusals) unless result.ok?
+
+            render json: { incident: ::Monitors::MonitorIncidents.entry(incident.reload) }
+          end
+
+          def accept_investigation
+            decide { |investigation| decision.accept(investigation, actor: actor) }
+          end
+
+          def reject_investigation
+            decide { |investigation| decision.reject(investigation, actor: actor, reason: body["reason"]) }
+          end
+
+          private
+
+          def find_incident = ::Monitors::Incident.find_by(id: params[:id], monitor_id: params[:monitor_id])
+
+          def decision = ::Monitors::Investigations::Decision.new(rules: rules)
+
+          def decide
+            incident = find_incident
+            return refuse(::Monitors::Refusal.new(:incident_unknown), status: :not_found) unless incident
+
+            investigation = incident.investigation
+            return refuse(::Monitors::Refusal.new(:investigation_unknown), status: :not_found) unless investigation
+
+            result = yield investigation
+            return refuse(result.refusals) unless result.ok?
+
+            render json: { incident: ::Monitors::MonitorIncidents.entry(incident.reload) }
+          end
         end
       end
     end

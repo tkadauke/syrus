@@ -1,4 +1,5 @@
 import MonitorsModel.Incidents
+import MonitorsModel.Investigations
 import MonitorsModel.LooseningApproval
 import MonitorsModel.MonitorRuns
 import MonitorsModel.MonitorLaunch
@@ -354,7 +355,72 @@ def incidentsCases : List IncidentsInput :=
 def monitorIncidents : Model :=
   Model.ofPartial "monitor_incidents" .fixture incidentsAnswer incidentsCases
 
-def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents]
+/-! ## `monitor_investigations`: the one investigation of an incident -/
+
+/-- What reaches the investigation of one incident, in order: `start`,
+`report_regression` and `report_inconclusive` (the agent's report),
+`job_failed` (its Job ended without one), `accept` and `reject` (the operator's
+decision about a waiting proposal). `file_automatically` is the monitor's
+`product_regression_handling`. -/
+structure InvestigationsInput where
+  file_automatically : Bool
+  events : List String
+  deriving ToJson, FromJson, BEq
+
+structure InvestigationsOutput where
+  /-- Investigations the incident has (`Monitors::Investigation` rows). -/
+  investigations : Nat
+  /-- `none` before one starts, then running, reported or failed. -/
+  state : String
+  escalated : Bool
+  /-- `none` when nothing was proposed. -/
+  proposal_state : String
+  /-- Whether a fix Job was filed. -/
+  fix_filed : Bool
+  deriving ToJson, FromJson
+
+def investigationEventTable : List (Investigations.Event × String) :=
+  [(.start, "start"), (.report .productRegression, "report_regression"),
+   (.report .inconclusive, "report_inconclusive"), (.jobFailed, "job_failed"),
+   (.accept, "accept"), (.reject, "reject")]
+
+def investigationPhaseName : Investigations.Phase → String
+  | .absent => "none" | .running => "running" | .reported => "reported" | .failed => "failed"
+
+def investigationProposalName : Investigations.Proposal → String
+  | .unset => "none" | .proposed => "proposed" | .accepted => "accepted"
+  | .rejected => "rejected" | .filedAutomatically => "filed_automatically"
+
+def investigationsAnswer (i : InvestigationsInput) : Except String InvestigationsOutput := do
+  let es ← i.events.mapM fun name => enumFromJson "event" investigationEventTable (toJson name)
+  let s := Investigations.run i.file_automatically es
+  pure {
+    investigations := s.started
+    state := investigationPhaseName s.phase
+    escalated := s.escalated
+    proposal_state := investigationProposalName s.proposal
+    fix_filed := s.proposal == .accepted || s.proposal == .filedAutomatically
+  }
+
+/-- Every sequence of up to three events, with each policy that can matter,
+and longer ones that retry, decide twice and fail after a report. -/
+def investigationsCases : List InvestigationsInput :=
+  let names := investigationEventTable.map (·.2)
+  let one := names.map fun a => [a]
+  let two := names.flatMap fun a => names.map fun b => [a, b]
+  let three := names.flatMap fun a => names.flatMap fun b => names.map fun c => [a, b, c]
+  let longer : List (List String) :=
+    [["start", "report_regression", "accept", "accept"], ["start", "report_regression", "reject", "accept"],
+     ["start", "job_failed", "start", "report_regression"], ["start", "report_inconclusive", "start", "job_failed"],
+     ["start", "report_regression", "job_failed", "reject"], ["start", "start", "report_regression", "report_inconclusive", "accept"]]
+  let all := [] :: one ++ two ++ three ++ longer
+  all.map (fun es => (⟨false, es⟩ : InvestigationsInput)) ++
+    (all.filter fun es => es.contains "report_regression").map fun es => ⟨true, es⟩
+
+def monitorInvestigations : Model :=
+  Model.ofPartial "monitor_investigations" .fixture investigationsAnswer investigationsCases
+
+def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, monitorInvestigations]
 
 end Conformance
 end MonitorsModel

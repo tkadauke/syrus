@@ -660,7 +660,9 @@
     "external_pr_feedback": "Feedback zum externen PR",
     "investigation_escalated": "Untersuchung eskaliert",
     "monitor_incident_opened": "Monitor-Vorfall eröffnet",
-    "monitor_teardown_failed": "Monitor-Aufräumen fehlgeschlagen"
+    "monitor_teardown_failed": "Monitor-Aufräumen fehlgeschlagen",
+    "monitor_investigation_escalated": "Monitor-Untersuchung braucht eine Entscheidung",
+    "monitor_rollback_accepted": "Monitor-Rollback akzeptiert"
   },
   "timeline_axis": {
     "timezone_hint": "Zeiten werden in deiner Ortszeit angezeigt ({{offset}})"

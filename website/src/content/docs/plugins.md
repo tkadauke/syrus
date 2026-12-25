@@ -928,7 +928,7 @@ needs investigating. It is disabled by default and depends on Credential Store.
 
 This part provides the records, the rule service, the runner, the scheduler, retention and the monitors list, in-flight, run-inspector and monitor-page views. A **target** names a
 base URL, the hosts steps may reach, credential references that point at
-Credential Store credentials by name, and an optional revision source. A
+Credential Store credentials by name, an optional revision source, and an optional repository where fix Jobs are filed. A
 **monitor** has a schedule of 1 to 60 minutes, an optional run after each
 deploy, an alert policy (investigate automatically or alert only) and a
 `product_regression` handling (offer a fix Job, or file it automatically).
@@ -1086,10 +1086,29 @@ a pass, a failure, a timeout, a crashed script or a cancellation. Their results
 are kept apart from the steps' and show the variables the steps had set. A
 teardown failure is recorded but never changes the outcome of the run.
 
+An **investigation** is the only part of Monitors that is a Job. When an
+incident opens and the monitor's alert policy is `investigate`, or when an
+administrator starts one from the incident, one investigation-only Job is given
+the whole failing run: the version that ran with its steps, assertions and
+scripts, every step's result, requests and responses, screenshots, console and
+network logs, script logs, variables with secrets redacted, the confirmation
+repeats, the last passing run, the flake history, and the revisions and deploys
+in between. It reports a verdict (`product_regression`, `environment`,
+`provider_outage`, `monitor_defect` or `inconclusive`), the step results and
+artifacts it relied on, and exactly one proposed fix: a fix Job, a monitor
+change or a rollback of a named deploy. It never makes the fix. The incident
+shows the verdict and proposal with **Accept** and **Reject**: a fix Job is
+filed on the repository linked to the target, a monitor change is saved through
+the same rules as the editor (a change that loosens a check still waits for
+approval), and a rollback is recorded and sent to you to perform. A monitor can
+instead file `product_regression` fix Jobs by itself. An incident is
+investigated at most once; an `inconclusive` verdict or a failed investigation
+is sent to you as a decision and never retried.
+
 Administrators can also work with monitors from chat. Twelve typed tools read
 monitors, runs and targets, dry-run a definition, create and update monitors,
 pause and resume a monitor or one step, run one now, acknowledge an incident
-and ask for an investigation (which is refused until investigations exist).
+and start an investigation of one.
 The tools use the same rules as the editor: a change is checked first, a
 change that cannot be saved or run is refused with a typed reason before any
 confirmation is offered, and one that loosens a check is held as a pending

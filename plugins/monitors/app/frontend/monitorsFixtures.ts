@@ -6,6 +6,7 @@ import type {
   HistoryRun,
   IncidentEntry,
   IncidentListEntry,
+  InvestigationEntry,
   InFlightPayload,
   MonitorDetail,
   MonitorHistory,
@@ -241,6 +242,30 @@ export function incidentEntry(overrides: Partial<IncidentEntry> = {}): IncidentE
     acknowledged_by_id: null,
     acknowledgement_reason: null,
     deploys: [],
+    investigation: null,
+    can_investigate: true,
+    ...overrides
+  }
+}
+
+export function investigationEntry(overrides: Partial<InvestigationEntry> = {}): InvestigationEntry {
+  return {
+    id: 5,
+    state: "reported",
+    started_by: "policy",
+    job_id: 321,
+    verdict: "product_regression",
+    summary: "The health endpoint answers 500 since the last deploy.",
+    evidence: [{ type: "step_result", id: 90 }],
+    proposal: { kind: "fix_job", title: "Fix the health endpoint", description: "Restore the 200 answer of /health." },
+    proposal_state: "proposed",
+    proposal_decided_at: null,
+    proposal_decision_reason: null,
+    filed_job_id: null,
+    failure_reason: null,
+    needs_decision: false,
+    escalation_reason: null,
+    reported_at: "2026-12-23T11:30:00Z",
     ...overrides
   }
 }
@@ -357,6 +382,8 @@ export function targetRecord(overrides: Partial<TargetRecord> = {}): TargetRecor
     allowed_hosts: ["staging.example.com", "api.example.com"],
     credential_refs: [{ name: "api", credential: "staging-api-token" }],
     revision_source: null,
+    repository_id: null,
+    repository: null,
     monitors_count: 2,
     ...overrides
   }

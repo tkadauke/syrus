@@ -7,7 +7,7 @@ module Monitors
   # operator approves it. It refuses with typed Refusals, never free text.
   class RuleService
     SETTING_KEYS = %i[interval_minutes after_deploy alert_policy notification_channels product_regression_handling].freeze
-    TARGET_KEYS = %i[name base_url allowed_hosts credential_refs revision_source].freeze
+    TARGET_KEYS = %i[name base_url allowed_hosts credential_refs revision_source repository_id].freeze
 
     # Record errors that have a code of their own; any other becomes
     # record_invalid with the attribute and the error type.

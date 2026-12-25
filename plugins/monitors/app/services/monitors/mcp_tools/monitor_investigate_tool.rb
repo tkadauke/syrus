@@ -3,13 +3,15 @@ require "mcp"
 module Monitors
   module McpTools
     class MonitorInvestigateTool < MCP::Tool
-      extend ToolSupport
+      extend Syrus::Host::ProposalToolSupport
+      extend WriteToolSupport
 
       tool_name "monitor_investigate"
 
       description <<~DESC
-        Start an investigation for an open incident. Investigations are not available yet, so this refuses with
-        the typed reason investigation_unavailable once the incident is known to be open.
+        Start an investigation of an open incident: one investigation-only Job given the whole failing run. It reports a
+        typed verdict with one proposed fix, which an operator accepts or rejects on the incident; it never makes the
+        fix. An incident has at most one investigation, and a failed one is not started again.
       DESC
 
       input_schema(
@@ -19,10 +21,8 @@ module Monitors
 
       class << self
         def call(incident_id:, server_context:)
-          guarded(server_context) do |chat_session|
-            outcome = Operations::Investigate.new({ "incident_id" => incident_id }, actor: chat_session.user).check
-            refusal_response(outcome.refusals)
-          end
+          request_change(server_context, tool: "monitor_investigate", summary: "Investigate incident #{incident_id}?",
+                         arguments: { "incident_id" => incident_id })
         end
       end
     end

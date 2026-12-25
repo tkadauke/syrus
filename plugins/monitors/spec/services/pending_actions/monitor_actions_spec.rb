@@ -9,7 +9,7 @@ RSpec.describe "Monitor pending actions", :monitors do
   let(:target) { create_target }
   let(:monitor) { create_monitor_with_version(name: "pending", target: target, definition: Monitors::DefinitionValidator.new(target: target).call(definition).definition) }
 
-  KEYS = %w[monitor_create monitor_update monitor_pause monitor_resume monitor_run_now monitor_acknowledge].freeze
+  KEYS = %w[monitor_create monitor_update monitor_pause monitor_resume monitor_run_now monitor_acknowledge monitor_investigate].freeze
 
   def action_for(key, arguments, user: admin)
     ChatPendingAction.create!(chat_session: ChatSession.create!(user: user), action: key, requested_by: "agent",

@@ -25,8 +25,8 @@ module Monitors
     # the host's recurring.yml so removing the plugin removes the schedule.
     tick_interval 1.minute
     home_queue :control_plane
-    lifecycle callback_providers: "Monitors::Callbacks"
-    toolkit chat_tools: "Monitors::ChatToolSet", permissions: "Monitors::PermissionProvider"
+    lifecycle callback_providers: "Monitors::Callbacks", domain_subscribers: "Monitors::Subscribers"
+    toolkit chat_tools: "Monitors::ChatToolSet", workflow_tools: "Monitors::WorkflowToolSet", permissions: "Monitors::PermissionProvider"
     provides admin_pages: "Monitors::AdminPages",
              sidebar_pages: "Monitors::SidebarPages",
              system_alert_provider: "Monitors::IncidentAlertProvider"
@@ -60,6 +60,9 @@ module Monitors
     route :post, "/api/v1/app/admin/monitors/:id/steps/:step_id/disable", to: "api/v1/app/admin/monitor_edits#disable_step"
     route :post, "/api/v1/app/admin/monitors/:id/steps/:step_id/enable", to: "api/v1/app/admin/monitor_edits#enable_step"
     route :post, "/api/v1/app/admin/monitors/:monitor_id/incidents/:id/acknowledge", to: "api/v1/app/admin/monitor_incidents#acknowledge"
+    route :post, "/api/v1/app/admin/monitors/:monitor_id/incidents/:id/investigate", to: "api/v1/app/admin/monitor_incidents#investigate"
+    route :post, "/api/v1/app/admin/monitors/:monitor_id/incidents/:id/investigation/accept", to: "api/v1/app/admin/monitor_incidents#accept_investigation"
+    route :post, "/api/v1/app/admin/monitors/:monitor_id/incidents/:id/investigation/reject", to: "api/v1/app/admin/monitor_incidents#reject_investigation"
     route :post, "/api/v1/app/admin/monitors/:id/versions/:number/approve", to: "api/v1/app/admin/monitor_versions#approve"
     route :post, "/api/v1/app/admin/monitors/:id/versions/:number/reject", to: "api/v1/app/admin/monitor_versions#reject"
     route :get, "/api/v1/app/admin/monitors/runs/:id", to: "api/v1/app/admin/monitor_runs#show"

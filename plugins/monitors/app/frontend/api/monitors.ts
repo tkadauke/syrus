@@ -165,6 +165,37 @@ export type DeployEntry = {
   occurred_at: string
 }
 
+export type InvestigationVerdict = "product_regression" | "environment" | "provider_outage" | "monitor_defect" | "inconclusive"
+export type InvestigationState = "starting" | "running" | "reported" | "failed"
+export type ProposalState = "proposed" | "accepted" | "rejected" | "filed_automatically"
+export type EvidenceReference = { type: "step_result" | "artifact"; id: number }
+
+// The one proposed fix: a fix Job with a drafted description, a monitor change
+// or a rollback of a named deploy.
+export type InvestigationProposal =
+  | { kind: "fix_job"; title: string; description: string }
+  | { kind: "monitor_change"; definition?: unknown; settings?: Record<string, unknown>; reason: string }
+  | { kind: "rollback"; deploy_event_id: number; old_revision: string | null; new_revision: string; reason: string }
+
+export type InvestigationEntry = {
+  id: number
+  state: InvestigationState
+  started_by: "policy" | "operator"
+  job_id: number | null
+  verdict: InvestigationVerdict | null
+  summary: string | null
+  evidence: EvidenceReference[]
+  proposal: InvestigationProposal | null
+  proposal_state: ProposalState | null
+  proposal_decided_at: string | null
+  proposal_decision_reason: string | null
+  filed_job_id: number | null
+  failure_reason: string | null
+  needs_decision: boolean
+  escalation_reason: "inconclusive" | "failed" | null
+  reported_at: string | null
+}
+
 export type IncidentEntry = {
   id: number
   state: "open" | "closed"
@@ -183,6 +214,8 @@ export type IncidentEntry = {
   acknowledged_by_id: number | null
   acknowledgement_reason: string | null
   deploys: DeployEntry[]
+  investigation: InvestigationEntry | null
+  can_investigate: boolean
 }
 
 export type IncidentsPanel = { available: boolean; open: IncidentEntry[]; past: IncidentEntry[] }
@@ -336,8 +369,12 @@ export type TargetRecord = {
   allowed_hosts: string[]
   credential_refs: Array<{ name: string; credential: string }>
   revision_source: { method?: string; path?: string; json_path?: string; credential?: string } | null
+  repository_id: number | null
+  repository: string | null
   monitors_count: number
 }
+
+export type RepositoryOption = { id: number; slug: string }
 
 export type CredentialOption = { name: string; credential_type: string }
 
@@ -424,6 +461,18 @@ export function acknowledgeIncident(monitorId: number | string, incidentId: numb
   return postJson<{ incident: IncidentEntry }>(`${INCIDENTS_BASE}/${monitorId}/incidents/${incidentId}/acknowledge`, { reason })
 }
 
+export function investigateIncident(monitorId: number | string, incidentId: number) {
+  return postJson<{ incident: IncidentEntry }>(`${INCIDENTS_BASE}/${monitorId}/incidents/${incidentId}/investigate`)
+}
+
+export function acceptInvestigation(monitorId: number | string, incidentId: number) {
+  return postJson<{ incident: IncidentEntry }>(`${INCIDENTS_BASE}/${monitorId}/incidents/${incidentId}/investigation/accept`)
+}
+
+export function rejectInvestigation(monitorId: number | string, incidentId: number, reason: string) {
+  return postJson<{ incident: IncidentEntry }>(`${INCIDENTS_BASE}/${monitorId}/incidents/${incidentId}/investigation/reject`, { reason })
+}
+
 export function approveVersion(monitorId: number | string, number: number) {
   return postJson<{ monitor_id: number; version: SavedVersion }>(`${BASE}/${monitorId}/versions/${number}/approve`)
 }
@@ -432,8 +481,8 @@ export function rejectVersion(monitorId: number | string, number: number, reason
   return postJson<{ monitor_id: number; version: SavedVersion }>(`${BASE}/${monitorId}/versions/${number}/reject`, { reason })
 }
 
-export type TargetsPayload = { targets: TargetRecord[]; credentials: CredentialOption[] }
-export type TargetInput = Pick<TargetRecord, "name" | "base_url" | "allowed_hosts" | "credential_refs" | "revision_source">
+export type TargetsPayload = { targets: TargetRecord[]; credentials: CredentialOption[]; repositories: RepositoryOption[] }
+export type TargetInput = Pick<TargetRecord, "name" | "base_url" | "allowed_hosts" | "credential_refs" | "revision_source" | "repository_id">
 
 export function fetchTargets() {
   return getJson<TargetsPayload>(`${BASE}/targets`)

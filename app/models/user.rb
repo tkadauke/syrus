@@ -190,7 +190,9 @@ class User < ApplicationRecord
     "chat_mention" => true,
     "approval_request" => true,
     "monitor_incident_opened" => true,
-    "monitor_teardown_failed" => true
+    "monitor_teardown_failed" => true,
+    "monitor_investigation_escalated" => true,
+    "monitor_rollback_accepted" => true
   }.freeze
   APPROVAL_DELIVERY_DEFAULTS = {
     "enabled" => true,

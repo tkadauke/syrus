@@ -56,7 +56,9 @@ const KIND_LABEL_KEYS: Record<string, string> = {
   investigation_escalated: "investigation_escalated",
   agent_question_asked: "agent_question_asked",
   monitor_incident_opened: "monitor_incident_opened",
-  monitor_teardown_failed: "monitor_teardown_failed"
+  monitor_teardown_failed: "monitor_teardown_failed",
+  monitor_investigation_escalated: "monitor_investigation_escalated",
+  monitor_rollback_accepted: "monitor_rollback_accepted"
 }
 
 export function nativeNotificationTitle(kind: string) {

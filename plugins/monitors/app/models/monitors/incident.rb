@@ -14,6 +14,7 @@ module Monitors
     belongs_to :monitor, class_name: "Monitors::Monitor", inverse_of: :incidents
     belongs_to :first_run, class_name: "Monitors::Run"
     belongs_to :last_run, class_name: "Monitors::Run"
+    has_one :investigation, class_name: "Monitors::Investigation", foreign_key: :incident_id, inverse_of: :incident, dependent: :destroy
 
     validates :state, inclusion: { in: STATES }
     validates :step_id, :outcome_code, :fingerprint, presence: true
@@ -24,6 +25,8 @@ module Monitors
     # An incident opens on a confirmed failure only, so this is the one alert.
     # A failure to send never undoes the incident.
     after_create_commit :alert_opened
+    # The alert policy decides whether the same failure is also investigated.
+    after_create_commit :start_investigation
 
     scope :opened, -> { where(state: "open") }
     scope :closed, -> { where(state: "closed") }
@@ -35,6 +38,10 @@ module Monitors
     def self.open_with(monitor, fingerprint)
       opened.find_by(monitor_id: monitor.id, open_fingerprint: fingerprint)
     end
+
+    # The first failed run of the confirmation that opened the incident:
+    # `first_run` is the repeat that confirmed it, which repeats this run.
+    def failing_root_run = first_run.repeat_of_run || first_run
 
     def open? = state == "open"
     def closed? = state == "closed"
@@ -64,6 +71,12 @@ module Monitors
     end
 
     private
+
+    def start_investigation
+      Investigations::Starter.for_policy(self)
+    rescue StandardError => error
+      Rails.logger.error("[Monitors::Investigations] incident #{id}: #{error.class}: #{error.message}")
+    end
 
     def alert_opened
       Alerts.incident_opened(self)

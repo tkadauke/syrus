@@ -11,11 +11,22 @@ module Monitors
 
       def chat_session_of(server_context) = server_context.fetch(:chat_session)
 
-      # The refusal to return when the caller may not use monitors, else nil.
+      # The refusal to return when the caller may not use monitors, else nil. A
+      # chat caller must be an administrator; an agent run may read monitors
+      # only while it is the investigation of one (a run is never an
+      # administrator's own request).
       def administrator_refusal(server_context)
+        return investigation_refusal(server_context) unless server_context.key?(:chat_session)
         return nil if chat_session_of(server_context).user.admin?
 
         refusal_response([ Refusal.new(:administrator_required) ])
+      end
+
+      def investigation_refusal(server_context)
+        job = Syrus::Host::ToolContext.from_server_context(server_context).job
+        return nil if job && Investigation.for_job(job.id)
+
+        refusal_response([ Refusal.new(:not_a_monitor_investigation) ])
       end
 
       def refusal_response(refusals)
@@ -34,7 +45,7 @@ module Monitors
         refusal = administrator_refusal(server_context)
         return refusal if refusal
 
-        yield chat_session_of(server_context)
+        yield server_context[:chat_session]
       end
     end
 

@@ -28,7 +28,8 @@ function mockApi(write?: (url: string, init: RequestInit) => Response | undefine
         credentials: [
           { name: "staging-api-token", credential_type: "api_token" },
           { name: "prod-token", credential_type: "api_token" }
-        ]
+        ],
+        repositories: [{ id: 12, slug: "acme/widgets" }]
       })
     )
   })
@@ -76,8 +77,35 @@ describe("MonitorTargetsPage", () => {
       base_url: "https://canary.example.com",
       allowed_hosts: ["cdn.example.com", "api.example.com"],
       credential_refs: [{ name: "api", credential: "prod-token" }],
+      repository_id: null,
       revision_source: { method: "GET", path: "/version", json_path: "$.revision", credential: "api" }
     })
+  })
+
+  it("links a target to the repository its fix Jobs are filed on", async () => {
+    const spy = mockApi()
+    renderPage()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit target prod" }))
+    const form = screen.getByRole("form", { name: "Edit target prod" })
+    fireEvent.change(within(form).getByLabelText("Repository for fix Jobs"), { target: { value: "12" } })
+    fireEvent.click(within(form).getByRole("button", { name: "Save target" }))
+
+    await waitFor(() => expect(spy.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(true))
+    const [, init] = spy.mock.calls.find(([, call]) => call?.method === "PATCH") as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toMatchObject({ repository_id: 12 })
+  })
+
+  it("says which repository a target files fix Jobs on, or that it has none", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(() =>
+      Promise.resolve(
+        jsonResponse({ targets: [targetRecord({ repository_id: 12, repository: "acme/widgets" }), targetRecord({ id: 2, name: "prod" })], credentials: [], repositories: [] })
+      )
+    )
+    renderPage()
+
+    expect(await screen.findByText("Fix Jobs go to acme/widgets")).toBeInTheDocument()
+    expect(screen.getByText("No repository linked")).toBeInTheDocument()
   })
 
   it("edits an existing target with PATCH", async () => {

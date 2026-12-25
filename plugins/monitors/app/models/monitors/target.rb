@@ -4,7 +4,9 @@ module Monitors
   # What a monitor checks: a named base URL, the hosts steps may reach, named
   # references to credential-store credentials and an optional revision
   # source (an HTTP request plus a JSON path that reports the deployed
-  # revision). Secrets never live here, only the names of credentials.
+  # revision). Secrets never live here, only the names of credentials. A target
+  # may be linked to the repository its app is built from; that is where an
+  # investigation's fix Jobs are filed.
   class Target < Syrus::Host::Record
     self.table_name = "monitors_targets"
 
@@ -37,6 +39,14 @@ module Monitors
     validate :allowed_hosts_are_hosts
     validate :credential_refs_are_valid
     validate :revision_source_is_valid
+    validate :repository_exists
+
+    # The repository fix Jobs for this target are filed on, if one is linked.
+    def repository
+      return nil if repository_id.nil?
+
+      Syrus::Host::RepositoryRecord.find_by(id: repository_id)
+    end
 
     # The names a step may use for `credential`.
     def credential_ref_names = credential_refs.map { |ref| ref["name"] }
@@ -98,6 +108,10 @@ module Monitors
         errors.add(:credential_refs, :credential_missing, name: ref["name"]) if ref["credential"].to_s.strip.empty?
       end
       errors.add(:credential_refs, :reference_name_duplicate) if names.uniq.size != names.size
+    end
+
+    def repository_exists
+      errors.add(:repository_id, :repository_unknown) if repository_id.present? && repository.nil?
     end
 
     def revision_source_is_valid

@@ -15,6 +15,8 @@ module Monitors
 
     def self.incident_opened(incident) = new.incident_opened(incident)
     def self.teardown_failed(run) = new.teardown_failed(run)
+    def self.investigation_escalated(investigation) = new.investigation_escalated(investigation)
+    def self.rollback_accepted(investigation) = new.rollback_accepted(investigation)
 
     def incident_opened(incident)
       return unless claim(Incident.where(id: incident.id, opened_alerted_at: nil), :opened_alerted_at)
@@ -33,6 +35,27 @@ module Monitors
 
       notify(run.monitor, kind: "monitor_teardown_failed", path: "/admin/monitors/runs/#{run.id}",
         key: "teardown_failed", monitor: run.monitor.name, step: failing.map(&:step_id).join(", "), outcome: nil)
+    end
+
+    # An investigation that could not name a cause, or failed, goes to the
+    # operator as a decision. It goes out once and nothing is retried.
+    def investigation_escalated(investigation)
+      return unless investigation.escalated?
+      return unless claim(Investigation.where(id: investigation.id, escalated_at: nil), :escalated_at)
+
+      incident = investigation.incident
+      notify(incident.monitor, kind: "monitor_investigation_escalated", path: INCIDENTS_PATH,
+        key: "investigation_#{investigation.escalation_reason}", monitor: incident.monitor.name, step: incident.step_id, outcome: incident.outcome_code)
+    end
+
+    # Syrus does not roll a deploy back: an accepted rollback tells the operator
+    # which deploy to undo.
+    def rollback_accepted(investigation)
+      proposal = investigation.proposal
+      incident = investigation.incident
+      notify(incident.monitor, kind: "monitor_rollback_accepted", path: INCIDENTS_PATH,
+        key: "rollback_accepted", monitor: incident.monitor.name, step: incident.step_id, outcome: nil,
+        revision: proposal["new_revision"], previous: proposal["old_revision"].presence || "-")
     end
 
     private

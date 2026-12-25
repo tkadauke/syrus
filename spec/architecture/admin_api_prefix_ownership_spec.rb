@@ -263,6 +263,9 @@ RSpec.describe "admin API prefix ownership" do
     monitors POST /api/v1/app/admin/monitors/:id/versions/:number/approve api/v1/app/admin/monitor_versions#approve
     monitors POST /api/v1/app/admin/monitors/:id/versions/:number/reject api/v1/app/admin/monitor_versions#reject
     monitors POST /api/v1/app/admin/monitors/:monitor_id/incidents/:id/acknowledge api/v1/app/admin/monitor_incidents#acknowledge
+    monitors POST /api/v1/app/admin/monitors/:monitor_id/incidents/:id/investigate api/v1/app/admin/monitor_incidents#investigate
+    monitors POST /api/v1/app/admin/monitors/:monitor_id/incidents/:id/investigation/accept api/v1/app/admin/monitor_incidents#accept_investigation
+    monitors POST /api/v1/app/admin/monitors/:monitor_id/incidents/:id/investigation/reject api/v1/app/admin/monitor_incidents#reject_investigation
     k8s_cluster GET /api/v1/app/admin/kubernetes_clusters/:id/pods/:name/logs api/v1/app/admin/kubernetes_resources#pod_logs
     k8s_cluster GET /api/v1/app/admin/kubernetes_clusters/:id/pvcs api/v1/app/admin/kubernetes_resources#pvcs
     k8s_cluster GET /api/v1/app/admin/kubernetes_clusters/:id/secrets api/v1/app/admin/kubernetes_resources#secrets

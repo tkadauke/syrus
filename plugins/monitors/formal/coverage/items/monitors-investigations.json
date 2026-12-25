@@ -1,0 +1,17 @@
+{
+  "id": "monitors-investigations",
+  "area": "monitors",
+  "title": "An incident has at most one investigation, an inconclusive or failed investigation goes to the operator and is never retried, and no fix is applied without an acceptance unless the monitor's policy files it",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "Investigations",
+  "notes": "at_most_one_investigation and ended_is_never_restarted: whatever the events, an incident has at most one investigation, and one that was started is never started again. inconclusive_escalates, failed_escalates, failed_stays_failed and escalation_is_kept: an inconclusive verdict (which carries no proposal) and a failed investigation are escalated to the operator, a failed one stays failed, and an escalation is never taken back. filed_needs_policy: a fix filed without an acceptance needs the monitor to file product_regression fix Jobs and a product_regression verdict; the only other way to an applied fix is the operator's accept. The fixture covers every sequence of up to three events and six longer ones through the real Starter, Report, JobOutcome and Decision."
+}

@@ -351,16 +351,57 @@ RSpec.describe "Monitors MCP tools", :monitors do
   end
 
   describe "monitor_investigate" do
-    it "refuses with a typed reason until investigations exist, after checking the incident" do
+    let(:repository) { Factories.repository(user: admin) }
+
+    before { target.update!(repository_id: repository.id) }
+
+    it "offers a confirmation card for an open incident and starts the investigation only when it is confirmed" do
       incident = open_incident
 
       response, body = call_tool("monitor_investigate", { incident_id: incident.id })
-      _, unknown = call_tool("monitor_investigate", { incident_id: 0 })
+
+      expect(response.error?).to be(false)
+      expect(body).to include("operation" => "investigate", "state" => "pending", "pending_action_id" => be_present)
+      expect(body["incident"]).to include("id" => incident.id, "step_id" => "health")
+      expect(Monitors::Investigation.count).to eq(0)
+
+      PendingActions::MonitorInvestigate.new(ChatPendingAction.find(body["pending_action_id"])).execute
+
+      investigation = incident.reload.investigation
+      expect(investigation).to have_attributes(state: "running", started_by: "operator", started_by_user_id: admin.id)
+      expect(Syrus::Host::Jobs.find(investigation.job_id)).to have_attributes(investigation: true, repository_id: repository.id)
+    end
+
+    it "refuses with a typed reason before any card exists" do
+      incident = open_incident
+      closed = open_incident(step_id: "other", outcome: "timeout", state: "closed", closed_at: Time.current)
+      unlinked = open_incident(step_id: "third", outcome: "script_error")
+      target.update!(repository_id: nil)
+      investigated = open_incident(step_id: "fourth", outcome: "assertion_failed")
+      Monitors::Investigation.create!(incident: investigated, started_by: "policy")
+
+      cases = [
+        [ 0, "incident_unknown" ], [ closed.id, "incident_not_open" ], [ investigated.id, "investigation_exists" ], [ unlinked.id, "target_repository_missing" ],
+        [ incident.id, "target_repository_missing" ]
+      ]
+      cases.each do |incident_id, code|
+        response, body = call_tool("monitor_investigate", { incident_id: incident_id })
+
+        expect(response.error?).to be(true), code
+        expect(refusal_of(body)["code"]).to eq(code)
+      end
+      expect(ChatPendingAction.count).to eq(0)
+    end
+
+    it "refuses a second start after the first was confirmed" do
+      incident = open_incident
+      _, body = call_tool("monitor_investigate", { incident_id: incident.id })
+      PendingActions::MonitorInvestigate.new(ChatPendingAction.find(body["pending_action_id"])).execute
+
+      response, again = call_tool("monitor_investigate", { incident_id: incident.id })
 
       expect(response.error?).to be(true)
-      expect(refusal_of(body)["code"]).to eq("investigation_unavailable")
-      expect(refusal_of(unknown)["code"]).to eq("incident_unknown")
-      expect(ChatPendingAction.count).to eq(0)
+      expect(refusal_of(again)["code"]).to eq("investigation_exists")
     end
   end
 

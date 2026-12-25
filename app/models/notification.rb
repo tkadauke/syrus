@@ -5,7 +5,7 @@ class Notification < ApplicationRecord
     job_failed job_implemented pr_comment_addressed pr_merged epic_completed upstream_pr_closed
     main_broken main_inconclusive main_recovered external_pr_feedback investigation_escalated
     chat_mention approval_request agent_question_asked
-    monitor_incident_opened monitor_teardown_failed
+    monitor_incident_opened monitor_teardown_failed monitor_investigation_escalated monitor_rollback_accepted
   ].freeze
 
   belongs_to :user
