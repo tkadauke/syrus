@@ -9,6 +9,7 @@ import { useT } from "@app/hooks/useT"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
 import { acknowledgeIncident, type IncidentEntry, type IncidentsPanel as IncidentsPanelData } from "../api/monitors"
 import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
+import { DeploysList } from "./DeploysList"
 import { RefusalList } from "./RefusalList"
 
 // Open and past incidents of a monitor. An incident opens on a confirmed
@@ -78,6 +79,7 @@ export function IncidentRow({ incident, monitorId, monitorName }: { incident: In
           </Link>
         ) : null}
       </p>
+      <DeploysList deploys={incident.deploys} label={t("deploys_before_incident")} />
       {open ? <p className="text-text-muted">{t("incident_passes", { count: incident.consecutive_passes, needed: incident.close_after_passes })}</p> : null}
       {incident.acknowledged ? (
         <p>

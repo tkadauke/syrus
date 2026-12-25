@@ -34,7 +34,8 @@ module Monitors
         acknowledged: incident.acknowledged?,
         acknowledged_at: incident.acknowledged_at&.iso8601,
         acknowledged_by_id: incident.acknowledged_by_id,
-        acknowledgement_reason: incident.acknowledgement_reason
+        acknowledgement_reason: incident.acknowledgement_reason,
+        deploys: DeploysBetween.for_incident(incident)
       }
     end
 

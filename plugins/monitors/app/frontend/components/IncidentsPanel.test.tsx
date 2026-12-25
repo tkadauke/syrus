@@ -34,6 +34,21 @@ describe("IncidentsPanel", () => {
     expect(within(open).getByText("1 of 2 passing runs in a row needed to close")).toBeInTheDocument()
   })
 
+  it("shows the deploys between the last pass and the first failure", () => {
+    const deploy = { id: 1, old_revision: "abc", new_revision: "def", source: "announced" as const, occurred_at: "2026-12-23T09:00:00Z" }
+    renderPanel({ available: true, open: [incidentEntry({ deploys: [deploy] })], past: [] })
+
+    const list = screen.getByRole("list", { name: "Deploys before the first failure" })
+    expect(within(list).getByText("abc → def")).toBeInTheDocument()
+    expect(within(list).getByText("announced")).toBeInTheDocument()
+  })
+
+  it("shows no deploys list for an incident without deploys", () => {
+    renderPanel({ available: true, open: [incidentEntry()], past: [] })
+
+    expect(screen.queryByTestId("deploys-list")).not.toBeInTheDocument()
+  })
+
   it("lists closed incidents without a way to acknowledge them", () => {
     renderPanel({ available: true, open: [], past: [incidentEntry({ state: "closed", closed_at: "2026-12-23T12:00:00Z" })] })
 

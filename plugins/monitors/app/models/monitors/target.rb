@@ -20,6 +20,12 @@ module Monitors
       inverse_of: :target,
       dependent: :restrict_with_error
 
+    has_many :deploy_events,
+      class_name: "Monitors::DeployEvent",
+      foreign_key: :target_id,
+      inverse_of: :target,
+      dependent: :delete_all
+
     attribute :allowed_hosts, :json, default: -> { [] }
     attribute :credential_refs, :json, default: -> { [] }
     attribute :revision_source, :json

@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_110000) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -3054,6 +3054,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_100000) do
     t.index ["step_result_id"], name: "index_monitors_artifacts_on_step_result_id"
   end
 
+  create_table "monitors_deploy_events", force: :cascade do |t|
+    t.integer "target_id", null: false
+    t.string "old_revision"
+    t.string "new_revision", null: false
+    t.string "source", null: false
+    t.datetime "occurred_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["target_id", "occurred_at"], name: "idx_monitors_deploy_events_by_target"
+  end
+
   create_table "monitors_incidents", force: :cascade do |t|
     t.integer "monitor_id", null: false
     t.string "fingerprint", null: false
@@ -3192,6 +3203,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_100000) do
     t.json "revision_source"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "observed_revision"
+    t.datetime "observed_revision_at"
     t.index ["name"], name: "index_monitors_targets_on_name", unique: true
   end
 

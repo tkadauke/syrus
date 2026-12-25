@@ -109,6 +109,7 @@ export type RunInspection = {
     version_number: number | null
     repeat_of_run_id: number | null
     target_revision: string | null
+    deploys: DeployEntry[]
     worker_hostname: string | null
     interruption_reason: string | null
     cancellation_reason: string | null
@@ -156,6 +157,14 @@ export type MonitorSettings = {
   last_run: MonitorLastRun | null
 }
 
+export type DeployEntry = {
+  id: number
+  old_revision: string | null
+  new_revision: string
+  source: "detected" | "announced"
+  occurred_at: string
+}
+
 export type IncidentEntry = {
   id: number
   state: "open" | "closed"
@@ -173,6 +182,7 @@ export type IncidentEntry = {
   acknowledged_at: string | null
   acknowledged_by_id: number | null
   acknowledgement_reason: string | null
+  deploys: DeployEntry[]
 }
 
 export type IncidentsPanel = { available: boolean; open: IncidentEntry[]; past: IncidentEntry[] }
@@ -193,6 +203,8 @@ export type MonitorDetail = {
   steps: MonitorStepDefinition[]
   teardown: MonitorStepDefinition[]
   pending_versions: number
+  deploys: DeployEntry[]
+  deploys_since_last_pass: DeployEntry[]
   incidents: IncidentsPanel
 }
 

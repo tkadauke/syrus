@@ -42,6 +42,8 @@ module Monitors
     route :get, "/api/v1/app/admin/monitors/targets", to: "api/v1/app/admin/monitor_targets#index"
     route :post, "/api/v1/app/admin/monitors/targets", to: "api/v1/app/admin/monitor_targets#create"
     route :patch, "/api/v1/app/admin/monitors/targets/:id", to: "api/v1/app/admin/monitor_targets#update"
+    # Operator API, token only: a deploy pipeline announces a deploy here.
+    route :post, "/api/v1/admin/monitors/targets/:id/deploys", to: "api/v1/admin/monitor_deploys#create"
     route :get, "/api/v1/app/admin/monitors/modules", to: "api/v1/app/admin/monitor_modules#index"
     route :post, "/api/v1/app/admin/monitors/modules", to: "api/v1/app/admin/monitor_modules#create"
     route :patch, "/api/v1/app/admin/monitors/modules/:id", to: "api/v1/app/admin/monitor_modules#update"
