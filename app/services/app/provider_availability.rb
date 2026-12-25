@@ -566,6 +566,11 @@ module App
         model = ProviderUsageLimit.extract_model(text, run: run)
         observed_at = run.finished_at || run.updated_at || now
         next if agent_provider_class&.suppress_usage_limit_run?(run, model: model, observed_at: observed_at)
+        # A failed Run is evidence of exhaustion only until a later positive
+        # reading for the same account, as with recorded evidence. Without
+        # this, one usage-limit failure with no reset time held the provider
+        # for the full window while every usage probe since said it was fine.
+        next if positive_evidence_after?(account_id: run.provider_account&.public_id, model: model, observed_at: observed_at)
 
         UsageLimitSignal.new(
           run: run,
@@ -632,7 +637,10 @@ module App
 
     def positive_suppression_evidence
       @positive_suppression_evidence ||= begin
-        oldest_candidate_at = usage_limit_evidence_candidates.filter_map(&:observed_at).min
+        oldest_candidate_at = [
+          *usage_limit_evidence_candidates.filter_map(&:observed_at),
+          *usage_limit_failed_runs.filter_map { |run| run.finished_at || run.updated_at }
+        ].min
         if oldest_candidate_at
           if batch
             batch.evidence_for(provider, provider_account: provider_account).select do |evidence|
@@ -734,9 +742,9 @@ module App
     def usage_limit_failed_runs
       return batch.usage_limit_runs_for(provider, provider_account: provider_account).first(50) if batch
 
-      provider_run_scope.left_outer_joins(:run_failure_classification)
+      @usage_limit_failed_runs ||= provider_run_scope.left_outer_joins(:run_failure_classification)
          .select(:id, :job_id, :step_id, :user_id, :provider_account_id, :agent_provider, :state, :agent_outcome, :finished_at, :updated_at, :model)
-         .includes(:run_diagnostic, :run_failure_classification, :step)
+         .includes(:run_diagnostic, :run_failure_classification, :step, :provider_account)
          .where(state: "failed")
          .where("runs.finished_at >= ?", now - ProviderCircuitBreaker::USAGE_LIMIT_WINDOW)
          .where(
@@ -746,6 +754,7 @@ module App
          )
          .order(finished_at: :desc, updated_at: :desc)
          .limit(50)
+         .to_a
     end
 
     def provider_run_scope
