@@ -109,7 +109,7 @@ module Monitors
 
       # The worker capabilities a step of this type needs, as dimension =>
       # tokens (the shape workers advertise). Most steps need none.
-      def required_capabilities = {}
+      def required_capabilities(_config = {}) = {}
 
       private
 
@@ -178,7 +178,7 @@ module Monitors
     end
 
     class Browser < Base
-      def required_capabilities = { "feature" => [ "browser" ] }
+      def required_capabilities(_config = {}) = { "runtime" => [ "browser" ] }
 
       ACTIONS = %w[visit fill select click wait_for screenshot].freeze
       ACTION_KEYS = %w[action selector value path url name].freeze
@@ -242,6 +242,11 @@ module Monitors
       end
 
       def pollable? = false
+
+      # A poll needs what the step it repeats needs.
+      def required_capabilities(config = {})
+        inner(config)&.required_capabilities(config.dig("step", "config") || {}) || {}
+      end
 
       def result_type(config)
         inner_type = StepTypes.fetch(config.dig("step", "type"))

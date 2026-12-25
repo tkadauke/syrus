@@ -30,6 +30,7 @@ module Monitors
     provides admin_pages: "Monitors::AdminPages",
              sidebar_pages: "Monitors::SidebarPages",
              system_alert_provider: "Monitors::IncidentAlertProvider"
+    worker_capability_probe dimension: "runtime", token: "browser", probe: "Monitors::BrowserProbe"
     surface filter_subjects: { monitors: { model: "Monitors::Monitor", chips: FILTER_CHIPS } }
 
     route :get, "/api/v1/app/admin/monitors", to: "api/v1/app/admin/monitors#index"
