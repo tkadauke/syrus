@@ -72,4 +72,17 @@ describe("monitor tool cards", () => {
     expect(monitorToolCard("monitor_show").renderExpanded(context("monitor_show"))).toBeNull()
     expect(monitorToolCard("monitor_show").collapsedSummary?.(context("monitor_show"))).toBeNull()
   })
+
+  it("shows the investigation confirmation for an incident, and refusals of a start", () => {
+    const parsedResult = { operation: "investigate", incident: { id: 9 }, repository: "acme/app", pending_action_id: 507, state: "pending" }
+    const card = monitorToolCard("monitor_investigate")
+
+    expect(card.readOnly).toBe(false)
+    expect(card.collapsedSummary?.(context("monitor_investigate", { parsedResult }))).toBe("Investigate incident (pending)")
+    render(<>{card.renderExpanded(context("monitor_investigate", { parsedResult }))}</>)
+    expect(screen.getByText("Investigate incident (pending)")).toBeInTheDocument()
+
+    const refused = { error: { code: "investigation_already_started", message: "Incident already has an investigation (5).", issues: [] } }
+    expect(card.collapsedSummary?.(context("monitor_investigate", { parsedResult: refused, resultError: true }))).toBe("Refused: investigation_already_started")
+  })
 })
