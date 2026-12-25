@@ -66,16 +66,31 @@ class WorkflowPhaseAdmissionJob < ApplicationJob
     Rails.logger.warn("[WorkflowPhaseAdmissionJob] dedupe release unavailable: #{e.class}: #{e.message}")
   end
 
+  # Suppresses a request only when an admission check already queued runs no
+  # later than it would. A delayed recheck (a provider hold's retry time, hours
+  # out) used to hold the key for its whole delay, so every wakeup in between
+  # -- the provider recovering, an operator nudge -- was silently dropped and
+  # the workflow sat out the rest of the stale hold.
   def self.duplicate_suppressed?(workflow_id, step_id, wait:, wait_until:)
     key = dedupe_key(workflow_id, step_id)
-    return true if Rails.cache.read(key)
+    run_at = requested_run_at(wait: wait, wait_until: wait_until)
+    pending_run_at = Rails.cache.read(key)
+    return true if pending_run_at.is_a?(Numeric) && pending_run_at <= run_at.to_f
 
-    Rails.cache.write(key, true, expires_in: dedupe_ttl(wait: wait, wait_until: wait_until))
+    Rails.cache.write(key, run_at.to_f, expires_in: dedupe_ttl(wait: wait, wait_until: wait_until))
     false
   rescue StandardError => e
     Rails.logger.warn("[WorkflowPhaseAdmissionJob] dedupe unavailable: #{e.class}: #{e.message}")
     false
   end
+
+  def self.requested_run_at(wait:, wait_until:)
+    return wait_until if wait_until.present?
+    return Time.current + wait if wait.present?
+
+    Time.current
+  end
+  private_class_method :requested_run_at
   private_class_method :duplicate_suppressed?
 
   def self.dedupe_key(workflow_id, step_id)
