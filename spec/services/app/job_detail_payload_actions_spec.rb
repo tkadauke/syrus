@@ -14,6 +14,18 @@ RSpec.describe App::JobDetailPayload, :ci_only do
     described_class.workflows(job: job, user: user)
   end
 
+  # Regression: the payload resolved preview projects inline through
+  # RepositoryContent, so a slow content provider stalled the review view.
+  it "never reads repository content for preview projects on the request path" do
+    job = Factories.job_record(repository: repo, user: user, branch_name: "feature", state: "implemented")
+    expect(App::PreviewProjects).not_to receive(:for_job)
+
+    payload = payload_for(job)
+
+    expect(payload[:preview_unavailable_reason]).to eq("refresh_pending")
+    expect(payload.dig(:actions, :can_start_preview)).to be(false)
+  end
+
   def capture_sql
     queries = []
     callback = lambda do |_name, _started, _finished, _id, payload|
