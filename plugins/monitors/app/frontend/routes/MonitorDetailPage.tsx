@@ -14,10 +14,7 @@ import { MONITORS_QUERY_KEY, useMonitorRunEvents } from "../api/monitorsLive"
 import { DeploysList } from "../components/DeploysList"
 import { IncidentsPanel } from "../components/IncidentsPanel"
 import { formatPercent } from "../components/format"
-<<<<<<< HEAD
 import { MonitorControls } from "../components/MonitorControls"
-=======
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 import { MonitorSteps } from "../components/MonitorSteps"
 import { MonitorStatePill } from "../components/RunStatePill"
 import { RunTimeline } from "../components/RunTimeline"
@@ -35,11 +32,7 @@ export function MonitorDetailPage({ monitorId }: { monitorId: number }) {
   return (
     <Page.Root aria-label={t("monitor_page_aria")} gutter="responsive" size="wide">
       <Page.Header>
-<<<<<<< HEAD
         <Link className="text-sm text-brand hover:underline" to={withRoutePrefix("/monitors", prefix)}>
-=======
-        <Link className="text-sm text-brand hover:underline" to={withRoutePrefix("/admin/monitors", prefix)}>
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
           {t("back_to_monitors")}
         </Link>
         <PageHeading>{query.data?.monitor.name ?? t("monitor_page_heading")}</PageHeading>
@@ -93,10 +86,7 @@ function MonitorBody({ detail, monitorId }: { detail: MonitorDetail; monitorId: 
             ) : null}
           </Notice>
         ) : null}
-<<<<<<< HEAD
         <MonitorControls monitor={monitor} />
-=======
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
         <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
           <Fact label={t("fact_target")}>{monitor.target.name}</Fact>
           <Fact label={t("fact_schedule")}>
@@ -118,21 +108,13 @@ function MonitorBody({ detail, monitorId }: { detail: MonitorDetail; monitorId: 
       </Section>
 
       <Section title={t("section_steps")}>
-<<<<<<< HEAD
         <MonitorSteps monitorId={monitorId} steps={detail.steps} teardown={detail.teardown} />
-=======
-        <MonitorSteps steps={detail.steps} teardown={detail.teardown} />
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
       </Section>
 
       <HistorySections monitorId={monitorId} />
 
       <Section title={t("section_incidents")}>
-<<<<<<< HEAD
         <IncidentsPanel incidents={detail.incidents} monitorId={monitorId} />
-=======
-        <IncidentsPanel incidents={detail.incidents} />
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
       </Section>
 
       <Section title={t("section_versions")}>
