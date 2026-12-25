@@ -15,6 +15,8 @@ module Monitors
 
     def self.incident_opened(incident) = new.incident_opened(incident)
     def self.teardown_failed(run) = new.teardown_failed(run)
+    def self.investigation_escalated(investigation) = new.investigation_escalated(investigation)
+    def self.rollback_accepted(investigation) = new.rollback_accepted(investigation)
 
     def incident_opened(incident)
       return unless claim(Incident.where(id: incident.id, opened_alerted_at: nil), :opened_alerted_at)
@@ -33,6 +35,24 @@ module Monitors
 
       notify(run.monitor, kind: "monitor_teardown_failed", path: "/admin/monitors/runs/#{run.id}",
         key: "teardown_failed", monitor: run.monitor.name, step: failing.map(&:step_id).join(", "), outcome: nil)
+    end
+
+    # An investigation that was inconclusive or failed is the operator's
+    # decision. The investigation's escalation stamp is the claim, so this is
+    # only called for the one escalation.
+    def investigation_escalated(investigation)
+      incident = investigation.incident
+      notify(incident.monitor, kind: "monitor_investigation_escalated", path: INCIDENTS_PATH,
+        key: "investigation_#{investigation.escalation_reason}", monitor: incident.monitor.name, step: incident.step_id, outcome: incident.outcome_code)
+    end
+
+    # A rollback is never performed by Syrus: accepting one records the
+    # decision and this tells the operator to do it.
+    def rollback_accepted(investigation)
+      incident = investigation.incident
+      notify(incident.monitor, kind: "monitor_investigation_escalated", path: INCIDENTS_PATH,
+        key: "rollback_accepted", monitor: incident.monitor.name, step: incident.step_id, outcome: incident.outcome_code,
+        revision: investigation.proposal["revision"].to_s)
     end
 
     private

@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_110000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_120000) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -3089,6 +3089,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_110000) do
     t.index ["monitor_id", "state", "opened_at"], name: "idx_monitors_incidents_by_monitor"
   end
 
+  create_table "monitors_investigations", force: :cascade do |t|
+    t.integer "incident_id", null: false
+    t.bigint "job_id"
+    t.string "state", default: "started", null: false
+    t.string "verdict"
+    t.text "summary"
+    t.json "evidence"
+    t.json "proposal"
+    t.string "decision"
+    t.bigint "decided_by_id"
+    t.datetime "decided_at"
+    t.bigint "fix_job_id"
+    t.string "escalation_reason"
+    t.datetime "escalated_at"
+    t.string "started_by", default: "alert_policy", null: false
+    t.string "failure_code"
+    t.datetime "reported_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["incident_id"], name: "idx_monitors_investigations_one_per_incident", unique: true
+    t.index ["job_id"], name: "idx_monitors_investigations_by_job"
+  end
+
   create_table "monitors_monitor_versions", force: :cascade do |t|
     t.integer "monitor_id", null: false
     t.integer "number", null: false
@@ -3205,6 +3228,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_110000) do
     t.datetime "updated_at", null: false
     t.string "observed_revision"
     t.datetime "observed_revision_at"
+    t.bigint "repository_id"
     t.index ["name"], name: "index_monitors_targets_on_name", unique: true
   end
 

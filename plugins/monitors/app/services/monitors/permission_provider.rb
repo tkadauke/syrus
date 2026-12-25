@@ -14,6 +14,16 @@ module Monitors
 
     INVOCATION = %i[invocation].freeze
 
+    # The two tools of an investigation Job's agent. Both act only on the
+    # investigation of the agent's own Job, and the only thing reporting a
+    # verdict changes is that record, so both are allowed.
+    INVESTIGATION_ROLES = [ Syrus::Host::AgentRole::WORKFLOW_IMPLEMENT ].freeze
+    INVESTIGATE_CAPABILITY = "monitors.investigate@v1".freeze
+    INVESTIGATION_OPERATIONS = {
+      "read_monitor_investigation_input" => "monitors/read_investigation_input@v1",
+      "submit_monitor_investigation" => "monitors/submit_investigation@v1"
+    }.freeze
+
     class << self
       # Exact arguments, key-sorted, with omitted optionals dropped so an
       # omitted argument and an explicit nil fingerprint identically.
@@ -57,5 +67,18 @@ module Monitors
            default: :ask, maximum_autonomy: :invocation, durations: INVOCATION)
     define(capability: MANAGE, name: "investigate", effects: %i[internal_write persistent_autonomy], risk: :medium,
            default: :ask, maximum_autonomy: :invocation, durations: INVOCATION)
+
+    INVESTIGATION_OPERATIONS.each do |tool, operation|
+      effects = tool.start_with?("read") ? %i[confidential_read] : %i[internal_write]
+      register_capability(
+        capability: INVESTIGATE_CAPABILITY, operation: operation, effects: effects, risk: :low, essential: true,
+        presentation: Syrus::Host::CapabilityPresentation.for(capability: INVESTIGATE_CAPABILITY, operation: operation),
+        requestable_roles: INVESTIGATION_ROLES, defaults: INVESTIGATION_ROLES.index_with { :allow },
+        maximum_autonomy: :permanent, authority_durations: READ,
+        resource_scope: { type: :none },
+        classifier: ->(_arguments) { { operation: operation, effects: effects, risk: :low, confidence: :certain } },
+        fingerprint_normalizer: method(:normalize_arguments), redactor: method(:redact_arguments)
+      )
+    end
   end
 end

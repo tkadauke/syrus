@@ -30,6 +30,7 @@ class ChatPendingAction < ApplicationRecord
     monitor_resume
     monitor_run_now
     monitor_acknowledge
+    monitor_investigate
     create_repo_document
     create_coworker
     escalate_coworker_grants

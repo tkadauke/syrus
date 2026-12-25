@@ -983,6 +983,26 @@ two of them, where a loosening version waiting for approval is marked pending.
 The **Incidents** page lists the open, acknowledged and recently closed incidents
 of every monitor, each linked to its runs.
 
+**Investigations.** A target can be linked to a repository (the target's
+editor offers the repositories you can write to). When an incident opens and the
+monitor's alert policy is `investigate`, Syrus starts one investigation-only Job
+on that repository; otherwise an operator can start it from the incident or with
+the `monitor_investigate` tool. An incident has at most one investigation. The
+agent reads the whole failing run (steps, assertions, requests and responses,
+screenshots, console and network logs, script logs, redacted variables, the
+confirmation repeats, the last passing run, the flake history and the deploys in
+between) and reports a verdict (`product_regression`, `environment`,
+`provider_outage`, `monitor_defect` or `inconclusive`) with evidence and one
+proposed fix: a fix Job, a monitor change, or a rollback of a named deploy. It
+never makes the fix. The incident shows the verdict and the proposal with
+**Accept** and **Reject**: accepting a fix Job files it on the target's
+repository, accepting a monitor change saves it through the rule service (a
+loosening change still waits for approval), and accepting a rollback records the
+decision and notifies the operator. A monitor whose `product_regression`
+handling is to file automatically files that fix Job without the accept step.
+An `inconclusive` verdict and an investigation that fails go to the operator as
+a notification and are never retried.
+
 Administrators also create and change monitors there. The **editor** covers
 steps, assertions, extracts, TypeScript scripts, teardown, schedule, alert
 policy, target and credentials, and every save goes through the same rule

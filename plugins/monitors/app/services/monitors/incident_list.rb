@@ -7,8 +7,8 @@ module Monitors
     CLOSED_LIMIT = 50
 
     def call
-      open = Incident.opened.includes(:monitor).order(opened_at: :desc, id: :desc).to_a
-      closed = Incident.closed.includes(:monitor).order(closed_at: :desc, id: :desc).limit(CLOSED_LIMIT).to_a
+      open = Incident.opened.includes(:investigation, monitor: :target).order(opened_at: :desc, id: :desc).to_a
+      closed = Incident.closed.includes(:investigation, monitor: :target).order(closed_at: :desc, id: :desc).limit(CLOSED_LIMIT).to_a
       {
         open: open.reject(&:acknowledged?).map { |incident| entry(incident) },
         acknowledged: open.select(&:acknowledged?).map { |incident| entry(incident) },

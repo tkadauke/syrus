@@ -21,7 +21,15 @@ export type MonitorToolName =
   | "monitor_acknowledge"
   | "monitor_investigate"
 
-const CONFIRMED_TOOLS: MonitorToolName[] = ["monitor_create", "monitor_update", "monitor_pause", "monitor_resume", "monitor_run_now", "monitor_acknowledge"]
+const CONFIRMED_TOOLS: MonitorToolName[] = [
+  "monitor_create",
+  "monitor_update",
+  "monitor_pause",
+  "monitor_resume",
+  "monitor_run_now",
+  "monitor_acknowledge",
+  "monitor_investigate"
+]
 
 function t(key: string, options?: Record<string, unknown>) {
   return i18n.t(`monitors:${key}`, options)
@@ -161,7 +169,7 @@ const EXAMPLE_RESULTS: Record<MonitorToolName, Record<string, unknown>> = {
   monitor_resume: { operation: "resume", monitor: { id: 1, name: "Staging health" }, pending_action_id: 504, state: "pending" },
   monitor_run_now: { operation: "run_now", monitor: { id: 1, name: "Staging health" }, version_number: 2, pending_action_id: 505, state: "pending" },
   monitor_acknowledge: { operation: "acknowledge", incident: { id: 9 }, reason: "Known deploy window", pending_action_id: 506, state: "pending" },
-  monitor_investigate: {}
+  monitor_investigate: { operation: "investigate", incident: { id: 9 }, repository: "acme/app", pending_action_id: 507, state: "pending" }
 }
 
 export function monitorToolCardExamples(toolName: MonitorToolName): ToolCardExample[] {
@@ -169,6 +177,6 @@ export function monitorToolCardExamples(toolName: MonitorToolName): ToolCardExam
     error: { code: "dry_run_required", message: "A definition must pass a dry run against this target before it is saved (latest dry run: none).", issues: [] }
   }
   const examples: ToolCardExample[] = [{ id: "refused", label: "Refused with a typed reason", parsedResult: refusal, resultError: true }]
-  if (toolName !== "monitor_investigate") examples.unshift({ id: "answer", label: "Answer", parsedResult: EXAMPLE_RESULTS[toolName] })
+  examples.unshift({ id: "answer", label: "Answer", parsedResult: EXAMPLE_RESULTS[toolName] })
   return examples
 }
