@@ -1891,7 +1891,9 @@ module App
     end
 
     def preview_project_selection
-      @preview_project_selection ||= App::PreviewProjects.for_job(@job)
+      @preview_project_selection ||= PerformanceLogging.phase("job_detail.preview_projects", job_id: @job.id) do
+        App::PreviewProjectsSnapshot.for_job(@job)
+      end
     end
 
     def latest_preview_environment
