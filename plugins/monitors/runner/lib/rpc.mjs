@@ -40,7 +40,7 @@ export function openRpc({ input = process.stdin, output = process.stdout } = {})
 
   return {
     start: () => call("start"),
-    leaseCredential: (args) => call("lease_credential", args),
+    credentialedRequest: (args) => call("credentialed_request", args),
     recordStepResult: (args) => call("record_step_result", args),
     attachArtifact: (args) => call("attach_artifact", args),
     finish: (args) => call("finish", args),

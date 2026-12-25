@@ -57,14 +57,9 @@ export async function executeRun(api, executors, runtime = {}) {
     target: run.target,
     run: { id: run.run_id, trigger: run.trigger, targetRevision: run.target_revision },
     vars: { ...(definition.variables ?? {}) },
-    // A credential is leased for one request and never kept; its secrets are
-    // added to what the run redacts.
-    leaseCredential: async (ref) => {
-      const lease = await api.leaseCredential({ ref });
-      secrets.push(...(lease.secrets ?? []));
-      context.redact = makeRedactor(secrets);
-      return lease;
-    },
+    // A request that carries a credential is made by the supervisor inside the
+    // credential's lease; the credential never reaches the runner.
+    credentialedRequest: (args) => api.credentialedRequest(args),
     modules: run.modules ?? {},
     redact: makeRedactor(secrets),
     fetch: runtime.fetch ?? globalThis.fetch,
