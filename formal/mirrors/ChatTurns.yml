@@ -1,9 +1,9 @@
 models:
 - model: ChatTurns.lean
   conformance:
-    mode: interleaving
+    mode: fixture
     oracle: chat_turns
-    spec: spec/jobs/chat_turn_job_spec.rb
+    spec: spec/formal/chat_turns_conformance_spec.rb
     domain: >-
       One chat with one recorded current turn and one candidate turn; the
       current turn is triggered by a user message, wakeup, pending action,
