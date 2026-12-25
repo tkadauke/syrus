@@ -1,5 +1,24 @@
 de:
   monitors:
+    alert:
+      title:
+        one: "Ein Monitor hat einen offenen Vorfall."
+        other: "%{count} Monitore haben offene Vorfälle."
+      message:
+        one: "Ein bestätigter Fehler von %{monitors} wurde nicht quittiert."
+        other: "%{count} bestätigte Fehler (%{monitors}) wurden nicht quittiert."
+      action: "Öffne die Vorfälle, sieh dir die fehlgeschlagenen Läufe an und quittiere jeden Vorfall, den du bearbeitest."
+      cta: "Vorfälle öffnen"
+    alerts:
+      incident_opened: "Monitor %{monitor} hat einen bestätigten Fehler bei Schritt %{step}: %{outcome}."
+      teardown_failed: "Aufräumen fehlgeschlagen für Monitor %{monitor} (%{step}). Das Ergebnis des Laufs bleibt unverändert."
+      outcomes:
+        assertion_failed: "Prüfung fehlgeschlagen"
+        timeout: "Zeitüberschreitung"
+        unreachable: "nicht erreichbar"
+        auth_failed: "Authentifizierung fehlgeschlagen"
+        script_error: "Skriptfehler"
+        setup_failed: "Einrichtung fehlgeschlagen"
     refusals:
       definition_not_object: "Die Definition muss ein Objekt sein."
       definition_key_unknown: "%{path}: „%{key}“ ist kein Definitionsschlüssel."
