@@ -552,6 +552,19 @@ page's incidents panel.
 | --- | --- |
 | `GET /api/v1/app/monitors/incidents` | `open`, `acknowledged` and `closed` incidents of all monitors, each with its `status`, its `monitor` and its `first_run_id` and `last_run_id`, and `closed_limit`. |
 
+The **incidents page** (`/admin/monitors/incidents`, linked from the Monitors
+page) lists the incidents of every monitor in three groups: **open** (not yet
+acknowledged), **acknowledged** (still open, with the reason) and the 50 most
+recently **closed**. Each row names its monitor, its failing step and outcome
+code, how many confirmed failures it has and when it opened or closed, links to
+its first and latest run, and offers **Acknowledge** while it is open and
+unacknowledged. The same links and Acknowledge action are in the monitor
+page's incidents panel.
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/v1/app/admin/monitors/incidents` | `open`, `acknowledged` and `closed` incidents of all monitors, each with its `status`, its `monitor` and its `first_run_id` and `last_run_id`, and `closed_limit`. |
+
 Live updates arrive on the `MonitorsChannel` Action Cable channel, which only
 signed-in users can subscribe to.
 
