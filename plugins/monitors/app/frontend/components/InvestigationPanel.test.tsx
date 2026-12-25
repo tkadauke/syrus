@@ -39,7 +39,9 @@ describe("InvestigationPanel", () => {
           error: {
             code: "investigation_already_started",
             message: "Incident already has an investigation (5).",
-            issues: [{ code: "investigation_already_started", path: [], fields: { investigation_id: 5 }, message: "Incident already has an investigation (5)." }]
+            issues: [
+              { code: "investigation_already_started", path: [], fields: { investigation_id: 5 }, message: "Incident already has an investigation (5)." }
+            ]
           }
         },
         422
@@ -67,7 +69,9 @@ describe("InvestigationPanel", () => {
   })
 
   it("shows a running investigation with its Job", () => {
-    renderPanel(incidentEntry({ investigation: investigationEntry({ state: "started", verdict: null, proposal: null, evidence: [], decision: null, can_decide: false }) }))
+    renderPanel(
+      incidentEntry({ investigation: investigationEntry({ state: "started", verdict: null, proposal: null, evidence: [], decision: null, can_decide: false }) })
+    )
 
     const region = screen.getByRole("region", { name: "Investigation" })
     expect(within(region).getByText("Investigating")).toBeInTheDocument()
@@ -103,14 +107,20 @@ describe("InvestigationPanel", () => {
   })
 
   it("shows a rollback proposal as something the operator performs", () => {
-    renderPanel(incidentEntry({ investigation: investigationEntry({ verdict: "environment", proposal: { kind: "rollback", deploy_event_id: 3, revision: "rev-2" } }) }))
+    renderPanel(
+      incidentEntry({ investigation: investigationEntry({ verdict: "environment", proposal: { kind: "rollback", deploy_event_id: 3, revision: "rev-2" } }) })
+    )
 
     expect(screen.getByText("Proposed fix: roll back a deploy")).toBeInTheDocument()
     expect(screen.getByText(/Roll back the deploy to revision rev-2/)).toBeInTheDocument()
   })
 
   it("shows a monitor change proposal", () => {
-    renderPanel(incidentEntry({ investigation: investigationEntry({ verdict: "monitor_defect", proposal: { kind: "monitor_change", settings: { interval_minutes: 5 } } }) }))
+    renderPanel(
+      incidentEntry({
+        investigation: investigationEntry({ verdict: "monitor_defect", proposal: { kind: "monitor_change", settings: { interval_minutes: 5 } } })
+      })
+    )
 
     expect(screen.getByText("Proposed fix: change the monitor")).toBeInTheDocument()
     expect(screen.getByText("changes the settings")).toBeInTheDocument()
@@ -127,7 +137,14 @@ describe("InvestigationPanel", () => {
   it("hands an inconclusive verdict and a failed investigation to the operator as a decision", () => {
     renderPanel(
       incidentEntry({
-        investigation: investigationEntry({ verdict: "inconclusive", proposal: null, decision: null, can_decide: false, escalation_reason: "inconclusive", needs_decision: true })
+        investigation: investigationEntry({
+          verdict: "inconclusive",
+          proposal: null,
+          decision: null,
+          can_decide: false,
+          escalation_reason: "inconclusive",
+          needs_decision: true
+        })
       })
     )
 
@@ -139,7 +156,14 @@ describe("InvestigationPanel", () => {
     renderPanel(
       incidentEntry({
         investigation: investigationEntry({
-          state: "failed", verdict: null, proposal: null, decision: null, can_decide: false, failure_code: "job_failed", escalation_reason: "failed", needs_decision: true
+          state: "failed",
+          verdict: null,
+          proposal: null,
+          decision: null,
+          can_decide: false,
+          failure_code: "job_failed",
+          escalation_reason: "failed",
+          needs_decision: true
         })
       })
     )

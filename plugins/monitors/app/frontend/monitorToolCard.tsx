@@ -21,7 +21,15 @@ export type MonitorToolName =
   | "monitor_acknowledge"
   | "monitor_investigate"
 
-const CONFIRMED_TOOLS: MonitorToolName[] = ["monitor_create", "monitor_update", "monitor_pause", "monitor_resume", "monitor_run_now", "monitor_acknowledge", "monitor_investigate"]
+const CONFIRMED_TOOLS: MonitorToolName[] = [
+  "monitor_create",
+  "monitor_update",
+  "monitor_pause",
+  "monitor_resume",
+  "monitor_run_now",
+  "monitor_acknowledge",
+  "monitor_investigate"
+]
 
 function t(key: string, options?: Record<string, unknown>) {
   return i18n.t(`monitors:${key}`, options)
