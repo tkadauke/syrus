@@ -69,9 +69,9 @@ describe("MonitorIncidentsPage", () => {
   })
 
   it("acknowledges an open incident of its own monitor with a reason", async () => {
-    const spy = vi.spyOn(window, "fetch").mockImplementation((_input, init) =>
-      Promise.resolve(init?.method === "POST" ? jsonResponse({ incident: PAYLOAD.open[0] }) : jsonResponse(PAYLOAD))
-    )
+    const spy = vi
+      .spyOn(window, "fetch")
+      .mockImplementation((_input, init) => Promise.resolve(init?.method === "POST" ? jsonResponse({ incident: PAYLOAD.open[0] }) : jsonResponse(PAYLOAD)))
     renderPage()
 
     const open = await screen.findByRole("list", { name: "Open, not acknowledged" })
