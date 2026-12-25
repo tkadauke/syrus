@@ -1054,7 +1054,7 @@ revision of every target that has a monitor set to run after each deploy; the
 first revision read is only a baseline, and a later, different one records a
 deploy (old revision, new revision, time) and starts those monitors. A deploy
 pipeline can announce a deploy instead with
-`POST /api/v1/app/admin/monitors/targets/<id>/deploys` and the body
+`POST /api/v1/admin/monitors/targets/<id>/deploys` and the body
 `{"revision": "<revision>"}`, authenticated with an administrator's API token;
 it records the same deploy, and announcing the revision the target is already at
 records nothing. A failed run, an incident and the monitor page show the deploys

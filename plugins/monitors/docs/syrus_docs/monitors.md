@@ -422,7 +422,7 @@ recorded.
   and the new revision. A monitor with a run in flight is skipped and counted,
   as for any due run. Reading the same revision again records nothing.
 - **Announcing a deploy.** A deploy pipeline can announce a deploy instead of
-  waiting for the next tick: `POST /api/v1/app/admin/monitors/targets/<id>/deploys`
+  waiting for the next tick: `POST /api/v1/admin/monitors/targets/<id>/deploys`
   with the JSON body `{"revision": "<revision>"}` and an administrator's API
   token (`Authorization: Bearer <token>`). It records the same event and starts
   the same monitors. The answer is `201` with `recorded: true`, the `deploy`
