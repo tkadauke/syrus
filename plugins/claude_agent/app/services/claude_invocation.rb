@@ -84,7 +84,7 @@ class ClaudeInvocation
                      stop_requested: -> { false }, process_started: ->(_process) { },
                      on_session_id: ->(_session_id) { }, workload_policy: nil)
     env = agent_env(oauth_token: oauth_token, workspace_path: workspace_path).merge(env || {})
-    ensure_session_on_disk(resume_session_id, workspace_path, log_sink) if resume_session_id.present?
+    resume_session_missing = resume_session_id.present? && !ensure_session_on_disk(resume_session_id, workspace_path, log_sink)
     cmd = [ "claude", "--print" ]
     # The prompt is fed to claude over stdin (`stdin_data:` below), NOT as a
     # positional arg. A large prompt on argv — e.g. an adversarial_review step
@@ -161,6 +161,16 @@ class ClaudeInvocation
       metadata[:is_error] = true
       metadata[:outcome] = "mcp_sidecar_failed"
       metadata[:final_text] = nil
+    end
+    # A resume of a session that was not on disk, ended by the CLI before it
+    # ever started a session, is a missing session. This is the structural
+    # fact (resume requested, no session file, no init event), not the CLI's
+    # "No conversation found" wording.
+    if resume_session_missing && metadata[:session_id].blank? &&
+        (metadata[:is_error] || !runner_result.success?) &&
+        !PROVIDER_OUTCOMES.include?(metadata[:outcome].to_s) && !mcp_server_failed
+      metadata[:is_error] = true
+      metadata[:outcome] = Syrus::Host::ProviderResumeUnavailable::OUTCOME
     end
     if metadata[:outcome].blank? && !runner_result.success?
       metadata[:is_error] = true
@@ -242,16 +252,18 @@ class ClaudeInvocation
       cwd: workspace_path,
       session_id: session_id
     )
-    return if File.exist?(path)
+    return true if File.exist?(path)
 
     session = Syrus::Host::ProviderSession.find_by(session_id: session_id)
-    return unless session&.transcript_jsonl.present?
+    return false unless session&.transcript_jsonl.present?
 
     FileUtils.mkdir_p(File.dirname(path))
     File.write(path, session.transcript_jsonl)
     log_sink.call("[ClaudeInvocation] restored session #{session_id} from DB to #{path}", kind: "system")
+    true
   rescue StandardError => e
     log_sink.call("[ClaudeInvocation] session restore failed for #{session_id}: #{e.message}", kind: "system")
+    false
   end
 
   def agent_env(oauth_token:, workspace_path:)
@@ -468,13 +480,26 @@ class ClaudeInvocation
   # Never reads the agent's text. The one message comparison is the
   # provider's own error string: the API reports an over-long prompt only as a
   # generic invalid_request_error, so it is told apart by that error's message.
+  SERVER_ERROR_CODES = %w[server_error overloaded overloaded_error api_error].freeze
+  # Outcomes the provider itself reported; a missing-session guess never
+  # replaces one of these.
+  PROVIDER_OUTCOMES = [
+    Syrus::Host::ProviderAuthFailure::OUTCOME,
+    Syrus::Host::ProviderUsageLimit::OUTCOME,
+    Syrus::Host::ProviderModelUnsupported::OUTCOME,
+    Syrus::Host::ProviderPolicyRefusal::OUTCOME,
+    Syrus::Host::ProviderPromptTooLong::OUTCOME,
+    "server_error"
+  ].freeze
+
   def api_error_outcome(event)
     error = event["error"].to_s
     status = event["apiErrorStatus"].to_i
     return Syrus::Host::ProviderAuthFailure::OUTCOME if error == "authentication_failed" || status == 401
-    return Syrus::Host::ProviderModelUnsupported::OUTCOME if error == "model_not_found" || error == "invalid_model"
+    return Syrus::Host::ProviderModelUnsupported::OUTCOME if error == "model_not_found" || error == "invalid_model" || (error == "not_found_error" && status == 404)
     return Syrus::Host::ProviderPromptTooLong::OUTCOME if %w[invalid_request invalid_request_error].include?(error) && provider_error_message(event).match?(/prompt is too long/i)
     return Syrus::Host::ProviderPolicyRefusal::OUTCOME if event.dig("message", "stop_reason").to_s == "refusal"
+    return "server_error" if SERVER_ERROR_CODES.include?(error) || status >= 500
 
     error.presence || "api_error"
   end

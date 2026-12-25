@@ -50,8 +50,8 @@ with no required-tools list configured is treated the same way.
 **API errors and usage limits.** Assistant events carrying
 `isApiErrorMessage`/`apiErrorStatus`/`error` are classified before anything
 else: a 401 or `authentication_failed` becomes a clear
-"refresh your Claude OAuth token" message; anything matching
-`ProviderUsageLimit.detect?` is tagged with `ProviderUsageLimit::OUTCOME` so
+"refresh your Claude OAuth token" message; a rejected quota-window
+`rate_limit_event` is tagged with `ProviderUsageLimit::OUTCOME` so
 downstream admission/retry logic can back off instead of retrying a doomed
 run.
 

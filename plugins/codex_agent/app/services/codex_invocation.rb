@@ -140,6 +140,16 @@ class CodexInvocation
 
   private
 
+  # Outcomes Codex's own structured error reported; a missing-thread guess
+  # never replaces one of these.
+  PROVIDER_OUTCOMES = [
+    Syrus::Host::ProviderAuthFailure::OUTCOME,
+    Syrus::Host::ProviderUsageLimit::OUTCOME,
+    Syrus::Host::ProviderModelUnsupported::OUTCOME,
+    Syrus::Host::ProviderContentRefusals.outcome,
+    Syrus::Host::ProviderPromptTooLong::OUTCOME
+  ].freeze
+
   def default_runner(workspace_path:, prompt:, api_key:, log_sink:, timeout:,
                      codex_home:, mcp_server: nil, mcp_servers: nil, model: nil, effort_level: nil,
                      env: nil,
@@ -234,6 +244,13 @@ class CodexInvocation
       metadata[:is_error] = true
       metadata[:outcome] = "error"
       metadata[:final_text] = metadata[:startup_output]
+    end
+    # A `codex exec resume` that failed before it started a thread names a
+    # session Codex could not load. Resume requested, no thread.started, and
+    # no provider outcome of its own: the structural fact, not the wording.
+    if effective_resume_session_id.present? && metadata[:is_error] && metadata[:session_id].blank? &&
+        !PROVIDER_OUTCOMES.include?(metadata[:outcome].to_s)
+      metadata[:outcome] = Syrus::Host::ProviderResumeUnavailable::OUTCOME
     end
     log_codex_resume_failure(effective_resume_session_id, runner_result, metadata, log_sink)
     record_mcp_startup_outcome(startup_timing, mcp_server_names, metadata, output_start_requested_at)

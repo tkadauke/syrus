@@ -609,8 +609,8 @@ RSpec.describe Steps::Base, :ci_only do
         exit_status: 1,
         timed_out: false,
         is_error: true,
-        outcome: "error",
-        final_text: "resume session is stale and unavailable",
+        outcome: ProviderResumeUnavailable::OUTCOME,
+        final_text: "provider detail",
         session_id: nil
       )
       fake_adapter = instance_double(AgentProviders::Base)
@@ -624,6 +624,41 @@ RSpec.describe Steps::Base, :ci_only do
         expect(error.problem.code).to eq("agent_resume_unavailable")
         expect(error.problem.retryable?).to be(true)
       }
+    end
+
+    it "does not declare resume unavailable or model unsupported from the failed result's text" do
+      result = AgentInvocation::Result.new(
+        turns: 0,
+        exit_status: 1,
+        timed_out: false,
+        is_error: true,
+        outcome: "error",
+        final_text: "resume upload test is missing; the 'x' model is not supported by this widget",
+        session_id: nil
+      )
+      fake_adapter = instance_double(AgentProviders::Base)
+      allow(handler).to receive(:agent_adapter).and_return(fake_adapter)
+      allow(fake_adapter).to receive(:run).and_return(result)
+      allow(fake_adapter).to receive(:record_result!).and_return(result)
+
+      expect {
+        handler.send(:run_agent, prompt: "continue")
+      }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem&.code).not_to eq("agent_resume_unavailable")
+        expect(error.problem&.code).not_to eq("provider_model_unsupported")
+      }
+    end
+
+    it "declares provider_model_unsupported and provider_prompt_too_long from the adapter's outcome" do
+      {
+        ProviderModelUnsupported::OUTCOME => "provider_model_unsupported",
+        ProviderPromptTooLong::OUTCOME => "provider_prompt_too_long"
+      }.each do |outcome, code|
+        result = AgentInvocation::Result.new(turns: 0, exit_status: 1, timed_out: false, is_error: true,
+                                             outcome: outcome, final_text: "detail", session_id: nil)
+
+        expect(handler.send(:agent_result_failure, result).problem.code).to eq(code)
+      end
     end
 
     it "logs required MCP tool health as ok when Codex only records completed tool_result items" do

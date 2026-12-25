@@ -326,10 +326,12 @@ module Steps
       ProviderContentRefusal::OUTCOME => "provider_content_refused",
       ProviderModelUnsupported::OUTCOME => "provider_model_unsupported",
       ProviderUsageLimit::OUTCOME => "provider_usage_limit",
-      ProviderPolicyRefusal::OUTCOME => "provider_policy_refusal"
+      ProviderPolicyRefusal::OUTCOME => "provider_policy_refusal",
+      ProviderPromptTooLong::OUTCOME => "provider_prompt_too_long",
+      ProviderResumeUnavailable::OUTCOME => "agent_resume_unavailable",
+      # Muse reports a missing session by this structured error code.
+      "session_not_found" => "agent_resume_unavailable"
     }.freeze
-    AGENT_RESUME_UNAVAILABLE_PATTERN =
-      /no stored rollout JSONL|no rollout found|thread\/resume failed|No conversation found|does not have a canonical rollout filename|resume.+(?:not found|missing|unavailable|expired|stale)/i
     DISK_FULL_PATTERN =
       /\bENOSPC\b|No space left on device|Disk quota exceeded|database or disk is full|insufficient (?:disk|storage|space)|not enough (?:disk|storage|space)/i
     DEFAULT_AGENT_RESUME = Object.new.freeze
@@ -790,9 +792,6 @@ module Steps
     end
 
     def agent_result_problem_code(result)
-      text = [ result.outcome, result.final_text ].compact.join("\n")
-      return "agent_resume_unavailable" if text.match?(AGENT_RESUME_UNAVAILABLE_PATTERN)
-      return "provider_model_unsupported" if ProviderModelUnsupported.detect?(text)
       # Structured facts recorded where Syrus observed them, never prose.
       return "run_invocation_ended" if McpInvocationContext.rejected_after_end?(run)
       declared = AGENT_RESULT_PROBLEM_CODES[result.outcome.to_s]
@@ -969,12 +968,10 @@ module Steps
       run.parent_session_id == DISABLE_AGENT_RESUME
     end
 
-    def codex_resume_unavailable_failure?
-      run.job_logs
-        .reorder(sequence: :desc)
-        .limit(25)
-        .pluck(:chunk)
-        .any? { |chunk| chunk.to_s.match?(AGENT_RESUME_UNAVAILABLE_PATTERN) }
+    # The adapter's structured outcome, carried on the Problem the failed
+    # agent result declared; never the text of the run's log.
+    def agent_resume_unavailable_failure?(exception)
+      exception.respond_to?(:problem) && exception.problem&.code == "agent_resume_unavailable"
     end
 
     # Disk exhaustion is decided from the filesystem, not from what a process

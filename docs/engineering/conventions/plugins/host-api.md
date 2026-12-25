@@ -3682,12 +3682,11 @@ Mixin for MCP tools that draft proposals; proposal storage is not promised. Only
 
 Since: `0.1.16`
 
-Detects provider authentication failures in output text and names the OUTCOME a run records for one; the detection patterns may grow. Provider outcome classes are promised together. Only the listed members are supported.
+Names the OUTCOME a run records when the provider reports an authentication failure in its structured error. Provider outcome classes are promised together. Only the listed members are supported.
 
 Supported members:
 
 - `OUTCOME`
-- `detect?`
 
 ### `Syrus::Host::ProviderAvailability`
 
@@ -3719,23 +3718,21 @@ Supported members:
 
 Since: `0.1.16`
 
-Recognizes a provider's safety-filter refusal of the content it was given and names the outcome to report for it; how core retries it is not promised.
+Names the outcome an adapter reports when the provider's structured error says it refused the content it was given on safety grounds; how core retries it is not promised.
 
 Supported members:
 
-- `detect?`
 - `outcome`
 
 ### `Syrus::Host::ProviderModelUnsupported`
 
 Since: `0.1.16`
 
-Detects a provider rejecting the requested model and names the OUTCOME a run records for it; the detection patterns may grow. Only the listed members are supported.
+Names the OUTCOME a run records when the provider rejects the requested model in its structured error. Only the listed members are supported.
 
 Supported members:
 
 - `OUTCOME`
-- `detect?`
 
 ### `Syrus::Host::ProviderPolicyRefusal`
 
@@ -3779,6 +3776,17 @@ Supported members:
 
 - `text_match?`
 
+### `Syrus::Host::ProviderResumeUnavailable`
+
+Since: `0.1.16`
+
+Names the OUTCOME a run records when a provider session Syrus asked to resume no longer exists, so the step restarts without resume. Only the listed members are supported.
+
+Supported members:
+
+- `OUTCOME`
+- `outcome?`
+
 ### `Syrus::Host::ProviderSession`
 
 Since: `0.1.16`
@@ -3795,12 +3803,11 @@ Supported members:
 
 Since: `0.1.16`
 
-Detects provider usage-limit failures in output text, names the OUTCOME a run records for one, and flags suspicious model names; the detection patterns may grow. Only the listed members are supported.
+Names the OUTCOME a run records when the provider reports a usage-limit failure, and flags suspicious model names. Only the listed members are supported.
 
 Supported members:
 
 - `OUTCOME`
-- `detect?`
 - `suspicious_model?`
 
 ### `Syrus::Host::PurgeContributor`

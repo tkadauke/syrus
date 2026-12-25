@@ -255,13 +255,7 @@ class RunFailureClassifier
   end
 
   def provider_usage_limit?
-    return true if run.agent_outcome.to_s == ProviderUsageLimit::OUTCOME
-    return false unless ProviderUsageLimit.run_can_exhaust_provider?(run)
-
-    text = provider_terminal_log_text
-    return false if text.blank? || ProviderUsageLimit.inconclusive?(text)
-
-    ProviderUsageLimit::LegacyText.detect?(text)
+    run.agent_outcome.to_s == ProviderUsageLimit::OUTCOME
   end
 
   def timeout?
@@ -305,8 +299,7 @@ class RunFailureClassifier
   end
 
   def provider_prompt_too_long?
-    ProviderPromptTooLong.outcome?(run.agent_outcome) ||
-      text_match?(/prompt is too long|context.*too long|maximum context|context length|ran out of room in the model's context window/i)
+    ProviderPromptTooLong.outcome?(run.agent_outcome)
   end
 
   def provider_policy_refusal?
@@ -314,23 +307,15 @@ class RunFailureClassifier
   end
 
   def provider_auth_expired?
-    return false if run.agent_provider.blank?
-
-    ProviderAuthFailure.detect?(provider_failure_text)
+    run.agent_outcome.to_s == ProviderAuthFailure::OUTCOME
   end
 
   def provider_content_refused?
-    return false if run.agent_provider.blank?
-
-    run.agent_outcome == ProviderContentRefusal::OUTCOME ||
-      ProviderContentRefusal.detect?(provider_failure_text)
+    run.agent_outcome.to_s == ProviderContentRefusal::OUTCOME
   end
 
   def provider_model_unsupported?
-    return false if run.agent_provider.blank?
-
-    run.agent_outcome == ProviderModelUnsupported::OUTCOME ||
-      ProviderModelUnsupported.detect?(provider_failure_text)
+    run.agent_outcome.to_s == ProviderModelUnsupported::OUTCOME
   end
 
   def process_died?
@@ -479,7 +464,7 @@ class RunFailureClassifier
   end
 
   def agent_resume_unavailable?
-    text_match?(/no stored rollout JSONL|no rollout found|thread\/resume failed|No conversation found|does not have a canonical rollout filename/i)
+    ProviderResumeUnavailable.outcome?(run.agent_outcome)
   end
 
   # Declared at the raise site by FailureProblems::Git for new rows. Rows
@@ -545,27 +530,8 @@ class RunFailureClassifier
   def provider_transient?
     return true if diagnostic&.error_class.to_s.match?(OCTOKIT_TRANSIENT_ERROR_CLASS)
     return false if run.agent_provider.blank?
-    return true if run.agent_outcome.to_s == "server_error"
 
-    provider_transient_text.match?(%r{
-      overloaded|
-      temporar(?:y|ily)|
-      transient|
-      retry\ later|
-      serviceunavailable|
-      service\ unavailable|
-      bad[\s_]*gateway|
-      gateway\ timeout|
-      connection\ reset|
-      connection\ refused|
-      network\ error|
-      failed\ to\ refresh\ available\ models|
-      failed\ to\ decode\ models\ response|
-      unknown\ variant\ [`'"]?max[`'"]?|
-      (?:status|http|code)\s*[:=]?\s*5\d\d|
-      :\s+5\d\d\s+-|
-      5xx
-    }ix)
+    run.agent_outcome.to_s == "server_error"
   end
 
   # Decided from the exception Syrus's own process raised, never from log or
@@ -617,34 +583,12 @@ class RunFailureClassifier
     ].flatten.compact.join("\n")
   end
 
-  def rate_limit_searchable_text
-    provider_terminal_log_text
-  end
-
-  def provider_failure_text
-    [
-      run.agent_outcome,
-      diagnostic&.error_class,
-      diagnostic&.error_message,
-      diagnostic&.error_backtrace,
-      system_logs.map(&:chunk)
-    ].flatten.compact.join("\n")
-  end
-
   # Only Syrus's own `system` log lines are classifier input. Every other kind
   # carries text the agent or a tool wrote ("resolved the merge conflict", a
   # `git status` "nothing to commit", a curl "403 Forbidden"), so an allowlist
   # keeps legacy, plugin-provided and future kinds out by default.
   def system_logs
     recent_logs.select { |log| log.kind.to_s == "system" }
-  end
-
-  def provider_terminal_log_text
-    provider_terminal_log_chunks.join("\n")
-  end
-
-  def provider_terminal_log_chunks
-    recent_logs.map(&:chunk).select { |chunk| ProviderUsageLimit::LegacyText.provider_terminal_text?(chunk) }
   end
 
   def diagnostic_summary
@@ -684,28 +628,6 @@ class RunFailureClassifier
 
   def diagnostic
     @diagnostic ||= run.run_diagnostic
-  end
-
-  # The text provider_transient? reads: the outcome and Syrus's own recorded
-  # exception, minus Ruby backtrace frames (no log lines at all). A deterministic `mysql2` build
-  # failure in prepare was classified transient, and retried a dozen times
-  # an hour, because the log held "Bundler::Settings#temporary" (a backtrace
-  # frame) and Syrus's own "deferred landing after a transient failure" --
-  # which, once written, made every later failure of the Job look transient.
-  BACKTRACE_FRAME = /\.rb:\d+:in\b/
-  # Output tails wrap frames, putting the method label on its own line:
-  # ".../settings.rb:159:in" then "'Bundler::Settings#temporary'".
-  WRAPPED_BACKTRACE_FRAME = /\.rb:\d+:in\s*['`][^'`\n]*'/
-
-  def provider_transient_text
-    @provider_transient_text ||= [
-      run.agent_outcome,
-      diagnostic&.error_class,
-      diagnostic&.error_message,
-      []
-    ].flatten.compact.join("\n")
-      .gsub(WRAPPED_BACKTRACE_FRAME, "")
-      .lines.grep_v(BACKTRACE_FRAME).join
   end
 
   def recent_logs

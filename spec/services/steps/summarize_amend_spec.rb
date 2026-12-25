@@ -345,12 +345,7 @@ RSpec.describe Steps::SummarizeAmend, :ci_only do
       allow(handler).to receive(:run_agent) do |**kwargs|
         calls << kwargs
         if calls.one?
-          JobLog.append!(
-            run: run,
-            chunk: "[codex resume] resume for session 019f-missing did not complete successfully: thread/resume failed: rollout-restored-019f-missing.jsonl does not have a canonical rollout filename",
-            kind: "system"
-          )
-          raise Steps::Base::StepFailed, "agent reported error"
+          raise Steps::Base::StepFailed.new("agent reported agent_resume_unavailable", problem_code: "agent_resume_unavailable")
         end
 
         run.update!(

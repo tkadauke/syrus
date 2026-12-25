@@ -1,5 +1,8 @@
-# Detects a provider declining to work on this particular content -- a
+# A provider declining to work on this particular content -- a
 # safety-filter refusal -- as opposed to a provider fault.
+#
+# Only the provider adapter names this, from its structured error; it is
+# never inferred from output text.
 #
 # Observed shape, from a reviewer working on container-build isolation code:
 #
@@ -15,15 +18,4 @@
 class ProviderContentRefusal
   OUTCOME = "provider_content_refused".freeze
   CLASSIFICATION = "provider_content_refused".freeze
-
-  PATTERNS = [
-    /\bcontent was flagged for possible\b/i,
-    /\bflagged for possible (?:cybersecurity|security) risk\b/i,
-    /\bappears to violate (?:our|the) usage polic(?:y|ies)\b/i,
-    /\bunable to respond to this request\b.{0,120}\busage polic(?:y|ies)\b/i
-  ].freeze
-
-  def self.detect?(text)
-    PATTERNS.any? { |pattern| text.to_s.match?(pattern) }
-  end
 end

@@ -196,6 +196,52 @@ RSpec.describe ClaudeInvocation do
     end
   end
 
+  describe "resuming a session that is not on disk" do
+    let(:runner_result) do
+      ProcessRunner::Result.new(
+        exit_status: 1, timed_out: false, stopped: false, silent_timed_out: false,
+        operator_killed: false, aliveness_failed: false, duration_s: 1.0, spawned_process_id: 44
+      )
+    end
+
+    def run_resume(lines, session_id: "missing-session")
+      allow(ProcessRunner).to receive(:new) do |**kwargs|
+        lines.each { |line| kwargs[:on_output_line].call(line.to_json) }
+        instance_double(ProcessRunner, run: runner_result)
+      end
+      Dir.mktmpdir do |workspace|
+        Dir.mktmpdir do |home|
+          described_class.new(workspace, prompt: "x", oauth_token: "x", env: { "HOME" => home }).send(
+            :default_runner, workspace_path: workspace, prompt: "x", oauth_token: "x", env: { "HOME" => home },
+            log_sink: ->(_line, **_) { }, timeout: 60, max_turns: nil, resume_session_id: session_id
+          )
+        end
+      end
+    end
+
+    it "reports agent_resume_unavailable from the missing session and the absent init event, not the CLI wording" do
+      result = run_resume([ { type: "result", subtype: "error_during_execution", is_error: true, result: "boom" } ])
+
+      expect(result.outcome).to eq("agent_resume_unavailable")
+      expect(result.is_error).to eq(true)
+    end
+
+    it "keeps the CLI's wording from deciding the outcome when a session did start" do
+      result = run_resume([
+        { type: "system", subtype: "init", session_id: "s-1", tools: [], mcp_servers: [] },
+        { type: "result", subtype: "error_during_execution", is_error: true, result: "No conversation found with session ID" }
+      ])
+
+      expect(result.outcome).to eq("error_during_execution")
+    end
+
+    it "does not replace a provider-reported outcome" do
+      result = run_resume([ { type: "assistant", isApiErrorMessage: true, apiErrorStatus: 401, message: { content: [ { type: "text", text: "x" } ] } } ])
+
+      expect(result.outcome).to eq("provider_auth_expired")
+    end
+  end
+
   describe AgentInvocation::Result do
     it "is success when not timed out, exit_status 0, and not is_error" do
       r = described_class.new(turns: 1, exit_status: 0, timed_out: false, is_error: false, outcome: "success", final_text: nil, session_id: nil)
@@ -396,7 +442,21 @@ RSpec.describe ClaudeInvocation do
       it "maps authentication errors by status or type, not text" do
         expect(invocation.send(:process_event, api_error(apiErrorStatus: 401), sink)).to include(outcome: "provider_auth_expired")
         expect(invocation.send(:process_event, api_error(error: "authentication_failed"), sink)).to include(outcome: "provider_auth_expired")
-        expect(invocation.send(:process_event, api_error(text: "401 unauthorized sign in again", apiErrorStatus: 500), sink))
+        expect(invocation.send(:process_event, api_error(text: "401 unauthorized sign in again", apiErrorStatus: 400), sink))
+          .to include(outcome: "api_error")
+      end
+
+      it "maps overloaded and 5xx API errors to server_error by type or status, not text" do
+        expect(invocation.send(:process_event, api_error(error: "overloaded_error"), sink)).to include(outcome: "server_error")
+        expect(invocation.send(:process_event, api_error(apiErrorStatus: 529), sink)).to include(outcome: "server_error")
+        expect(invocation.send(:process_event, api_error(text: "the API is overloaded, temporary 503"), sink))
+          .to include(outcome: "api_error")
+      end
+
+      it "maps a not_found_error 404 to provider_model_unsupported but not a model-wording 400" do
+        expect(invocation.send(:process_event, api_error(error: "not_found_error", apiErrorStatus: 404), sink))
+          .to include(outcome: "provider_model_unsupported")
+        expect(invocation.send(:process_event, api_error(text: "The 'x' model is not supported", apiErrorStatus: 400), sink))
           .to include(outcome: "api_error")
       end
 

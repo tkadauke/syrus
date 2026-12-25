@@ -59,25 +59,10 @@ class ProviderUsageLimit
     "Syrus halted work for #{scope}: usage limit or quota exhausted. #{message.to_s.strip}"
   end
 
-  # Compatibility for pre-evidence runs and provider adapters that can only
-  # report their terminal event as prose. Current circuit, availability, and
-  # lifecycle decisions should prefer agent_outcome, RunFailureClassification,
-  # ProviderAvailabilityEvidence, and Run#model instead of calling this module.
+  # Model-name extraction for runs recorded before adapters reported the model
+  # structurally. It only labels which model an already-classified usage limit
+  # applied to; it never decides whether a run hit a usage limit.
   module LegacyText
-    LIMIT_PATTERNS = [
-      /\byou(?:'|’)re\s+out\s+of\s+extra\s+usage\b/i,
-      /\busage(?:\s|-)?limit(?:s)?\b/i,
-      /\binsufficient[_ -]?quota\b/i,
-      /\b(?:monthly|weekly|daily|hourly)\s+(?:usage\s+)?limit(?:s)?\b/i,
-      /\b(?:quota|credits?|billing|balance)\s+(?:is\s+)?(?:exhausted|depleted|expired|insufficient|exceeded|used up|empty)\b/i,
-      /\b(?:exhausted|depleted|used up|exceeded)\s+(?:your\s+)?(?:quota|credits?|balance|usage)\b/i,
-      /\bout of (?:extra )?usage\b/i,
-      /\b(?:model|token|message|request)\s+(?:usage\s+)?limit(?:s)?\s+(?:exhausted|reached|exceeded)\b/i,
-      /\b(?:model|token|message|request)?\s*(?:usage\s+)?limit(?:s)?\s+for\s+(?:model\s+)?[A-Za-z0-9._:-]+\s+(?:has\s+been\s+)?(?:exhausted|reached|exceeded)\b/i,
-      /\b(?:limit|quota)\s+(?:for|on)\s+(?:model\s+)?[A-Za-z0-9._:-]+\s+(?:exhausted|reached|exceeded)\b/i,
-      /\b(?:upgrade|add credits|check billing|billing plan)\b.*\b(?:usage|quota|credits?|limit)\b/i
-    ].freeze
-
     MODEL_PATTERNS = [
       /\bmodel(?:\s+name)?\s*[:=]\s*["']?([A-Za-z0-9._:-]+)["']?/i,
       /\bmodel\s+["']([A-Za-z0-9._:-]+)["']/i,
@@ -89,18 +74,6 @@ class ProviderUsageLimit
       /\b(?:exhausted|reached|exceeded)\s+for\s+model\s+["']?([A-Za-z0-9._:-]+)["']?/i
     ].freeze
 
-    PROVIDER_TERMINAL_PREFIX = /\A\s*(?:\[(?:codex|claude|muse|agy)\s+error\]|(?:Claude|Muse|Agy)\s+API\s+error:)/i.freeze
-
-    def self.provider_terminal_text?(text)
-      text.to_s.match?(PROVIDER_TERMINAL_PREFIX)
-    end
-
-    def self.detect?(text)
-      return false if ProviderUsageLimit.inconclusive?(text)
-
-      LIMIT_PATTERNS.any? { |pattern| text.to_s.match?(pattern) }
-    end
-
     def self.extract_model(text)
       MODEL_PATTERNS.each do |pattern|
         match = text.to_s.match(pattern)
@@ -111,6 +84,4 @@ class ProviderUsageLimit
       nil
     end
   end
-
-  def self.detect?(text) = LegacyText.detect?(text)
 end

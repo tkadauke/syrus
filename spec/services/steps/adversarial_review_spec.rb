@@ -270,7 +270,10 @@ RSpec.describe Steps::AdversarialReview do
   end
 
   it "skips review and records a warning when the provider rejects the prompt as too long" do
-    allow(handler).to receive(:run_agent).and_raise(StandardError, "Claude API error: Prompt is too long")
+    allow(handler).to receive(:run_agent).and_raise(
+      Steps::Base::StepFailed.new("agent reported provider_prompt_too_long: Claude API error: Prompt is too long",
+                                  problem_code: "provider_prompt_too_long")
+    )
     expect(ReviewFindingEvents).to receive(:record).with(
       workflow: workflow,
       step: review_step,
@@ -317,13 +320,26 @@ RSpec.describe Steps::AdversarialReview do
         target_graph: nil, scripts: {}
       )
     )
-    allow(handler).to receive(:run_agent).and_raise(StandardError, "Claude API error: Prompt is too long")
+    allow(handler).to receive(:run_agent).and_raise(
+      Steps::Base::StepFailed.new("agent reported provider_prompt_too_long", problem_code: "provider_prompt_too_long")
+    )
     allow(ReviewFindingEvents).to receive(:record)
 
     expect {
       handler.call
     }.to raise_error(Steps::Base::StepFailed, /adversarial_review review could not execute/)
 
+    expect(workflow.reload.workflow_warnings).to be_empty
+  end
+
+  it "does not skip a review whose failure text merely mentions a context length" do
+    allow(handler).to receive(:run_agent).and_raise(
+      Steps::Base::StepFailed.new("reviewer cannot proceed: the prompt is too long and the context length maximum context is unclear",
+                                  problem_code: "agent_start_failed")
+    )
+    allow(ReviewFindingEvents).to receive(:record)
+
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
     expect(workflow.reload.workflow_warnings).to be_empty
   end
 

@@ -143,10 +143,10 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
     expect(evidence.source).to eq("codex_invocation_model_unsupported")
   end
 
-  it "records refused-model evidence from the classification alone" do
+  it "records refused-model evidence for the adapter's outcome without guessing a model from text" do
     job = Factories.job(agent_provider: "codex")
     run = job.initial_run
-    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed", step: nil, finished_at: Time.current)
+    run.update!(state: "failed", agent_provider: "codex", agent_outcome: ProviderModelUnsupported::OUTCOME, step: nil, finished_at: Time.current)
     record = run.run_failure_classification || run.build_run_failure_classification
     record.update!(
       classification: ProviderModelUnsupported::CLASSIFICATION,
@@ -162,7 +162,9 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
 
     described_class.failed!(run.reload)
 
-    expect(ProviderAvailabilityEvidence.find_by!(run: run, status: "model_unsupported").model).to eq("gpt-5.2-codex")
+    # The model name is never pulled out of the message text; a run that chose
+    # no model records the provider default (blank) rather than a guess.
+    expect(ProviderAvailabilityEvidence.find_by!(run: run, status: "model_unsupported").model).to be_blank
   end
 
   it "does not record refused-model evidence for an ordinary agent failure" do

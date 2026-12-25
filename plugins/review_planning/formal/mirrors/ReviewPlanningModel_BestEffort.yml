@@ -26,7 +26,7 @@ models:
   - path: app/services/review_planning/step.rb
     owner: Step
     method: call
-    sha: 4edaa5e7bb82e7d5
+    sha: 1025df1401fa32d1
   - path: app/services/review_planning/step.rb
     owner: Step
     method: upsert_review_plan_comment

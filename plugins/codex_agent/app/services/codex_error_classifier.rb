@@ -12,6 +12,7 @@ class CodexErrorClassifier
   USAGE_LIMIT_CODES = %w[usage_limit_reached insufficient_quota usage_not_included].freeze
   AUTH_CODES = %w[token_expired token_invalidated invalid_api_key authentication_error unauthorized].freeze
   MODEL_CODES = %w[model_not_found unsupported_model model_not_supported].freeze
+  PROMPT_TOO_LONG_CODES = %w[context_length_exceeded context_window_exceeded].freeze
   CONTENT_CODES = %w[cyber_policy content_policy_violation content_filter].freeze
 
   # Returns a provider outcome string, or nil when no structured signal matches.
@@ -32,6 +33,7 @@ class CodexErrorClassifier
     return Syrus::Host::ProviderAuthFailure::OUTCOME if (identifiers & AUTH_CODES).any? || statuses.include?("401")
     return Syrus::Host::ProviderModelUnsupported::OUTCOME if (identifiers & MODEL_CODES).any?
     return Syrus::Host::ProviderContentRefusals.outcome if (identifiers & CONTENT_CODES).any?
+    return Syrus::Host::ProviderPromptTooLong::OUTCOME if (identifiers & PROMPT_TOO_LONG_CODES).any?
 
     nil
   end

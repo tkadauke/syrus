@@ -376,6 +376,49 @@ RSpec.describe CodexInvocation do
       end
     end
 
+    it "reports agent_resume_unavailable when a resume fails before any thread starts" do
+      Dir.mktmpdir do |home|
+        write_native_rollout(home, "019e-gone")
+        invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test",
+                                         codex_home: home, resume_session_id: "019e-gone")
+
+        _, result = capture_popen(
+          invocation,
+          lines: [ { type: "error", message: "thread/resume failed: no rollout found for thread id 019e-gone" } ],
+          exitstatus: 1
+        )
+
+        expect(result).not_to be_success
+        expect(result.outcome).to eq("agent_resume_unavailable")
+      end
+    end
+
+    it "does not read resume wording as unavailable once a thread started or a typed outcome exists" do
+      Dir.mktmpdir do |home|
+        write_native_rollout(home, "019e-gone")
+        started = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test",
+                                      codex_home: home, resume_session_id: "019e-gone")
+        _, result = capture_popen(
+          started,
+          lines: [
+            { type: "thread.started", thread_id: "019e-gone" },
+            { type: "error", message: "thread/resume failed: no rollout found" }
+          ],
+          exitstatus: 1
+        )
+        expect(result.outcome).to eq("error")
+
+        typed = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test",
+                                    codex_home: home, resume_session_id: "019e-gone")
+        _, result = capture_popen(
+          typed,
+          lines: [ { type: "error", message: { error: { code: "token_expired" } }.to_json } ],
+          exitstatus: 1
+        )
+        expect(result.outcome).to eq("provider_auth_expired")
+      end
+    end
+
     it "logs when a Codex resume turn fails" do
       Dir.mktmpdir do |home|
         events = []
