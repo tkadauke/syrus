@@ -23,7 +23,7 @@ RSpec.describe Monitors::AdminPages, :monitors do
     expect(described_class.admin_pages).to contain_exactly(
       include(
         id: "monitors.index", path: "/admin/monitors", component: "monitors/MonitorsPage",
-        paths: [ "/admin/monitors", "/admin/monitors/runs/:id", "/admin/monitors/new", "/admin/monitors/targets", "/admin/monitors/modules", "/admin/monitors/:id/edit", "/admin/monitors/:id" ], group_id: "operations"
+        paths: [ "/admin/monitors", "/admin/monitors/runs/:id", "/admin/monitors/new", "/admin/monitors/incidents", "/admin/monitors/targets", "/admin/monitors/modules", "/admin/monitors/:id/edit", "/admin/monitors/:id" ], group_id: "operations"
       )
     )
   end
