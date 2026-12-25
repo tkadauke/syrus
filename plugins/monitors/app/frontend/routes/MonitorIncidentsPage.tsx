@@ -10,7 +10,7 @@ import { IncidentRow } from "../components/IncidentsPanel"
 // the acknowledged ones, and the most recent closed ones. Each row links to
 // its runs and, while open, acknowledges through the same rule service as the
 // monitor page.
-export function MonitorIncidentsPage() {
+export default function MonitorIncidentsPage() {
   const { t } = useT("monitors")
   usePageTitle(t("incidents_heading"))
   const query = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "incidents"], queryFn: fetchIncidents, staleTime: 10_000, refetchInterval: 30_000 })
