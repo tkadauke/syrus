@@ -51,8 +51,28 @@ interface ScriptExpectation {
   missing(): void;
 }
 
-/** The browser page of a monitor that uses a browser. Available with browser steps. */
-interface ScriptPage {}
+/**
+ * The browser page of a monitor that has a browser step. It is the same page
+ * the browser steps use, so cookies and the current URL carry over. Requests
+ * are held to the target's allow-list, and a refused host fails the step with
+ * `setup_failed`.
+ */
+interface ScriptPage {
+  /** Opens a path on the target's base URL, or an absolute URL on an allowed host. */
+  goto(target: string): Promise<void>;
+  fill(selector: string, value: string): Promise<void>;
+  select(selector: string, value: string): Promise<void>;
+  click(selector: string): Promise<void>;
+  /** Waits until the element is visible. */
+  waitFor(selector: string): Promise<void>;
+  /** The trimmed text of the first matching element, or null when there is none. */
+  text(selector: string): Promise<string | null>;
+  count(selector: string): Promise<number>;
+  isVisible(selector: string): Promise<boolean>;
+  url(): Promise<string>;
+  /** Keeps a screenshot of the page as evidence. */
+  screenshot(): Promise<void>;
+}
 
 interface ScriptContext {
   /** Requests to hosts on the target's allow-list. Credentials attach by name. */
@@ -65,7 +85,7 @@ interface ScriptContext {
   sleep(ms: number): Promise<void>;
   run: { id: number; trigger: string; targetRevision: string | null };
   target: { name: string; base_url: string };
-  /** Null until the monitor uses a browser step. */
+  /** Null unless the monitor has a browser step. */
   page: ScriptPage | null;
 }
 

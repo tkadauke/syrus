@@ -29,6 +29,7 @@ module Monitors
     toolkit chat_tools: "Monitors::ChatToolSet", permissions: "Monitors::PermissionProvider"
     provides sidebar_pages: "Monitors::SidebarPages",
              system_alert_provider: "Monitors::IncidentAlertProvider"
+    worker_capability_probe dimension: "runtime", token: "browser", probe: "Monitors::BrowserProbe"
     surface filter_subjects: { monitors: { model: "Monitors::Monitor", chips: FILTER_CHIPS } }
 
 <<<<<<< HEAD
