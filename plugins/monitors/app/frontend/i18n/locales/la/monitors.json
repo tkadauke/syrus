@@ -1,6 +1,5 @@
 {
   "nav_monitors": "Monitores",
-  "nav_incidents": "Eventus Monitorum",
   "heading": "Monitores",
   "description": "Probationes certae ab initio ad finem de applicationibus tuis editis: status cuiusque monitoris, cursus qui nunc aguntur, et omnis cursus singillatim.",
   "aria_page": "Monitores",
@@ -199,7 +198,6 @@
   "change_step_enabled": "Gradus activatus",
   "change_extracts_changed": "Valores extracti mutati",
   "change_modules_changed": "Moduli communes mutati",
-<<<<<<< HEAD
   "change_variables_changed": "Variabiles mutatae",
   "approval_explainer": "Probationem laxat, itaque monitor versionem priorem agit donec operator approbet.",
   "approvals_aria": "Versiones approbationem exspectantes",
