@@ -1,6 +1,7 @@
 require "rails_helper"
 require_relative "../support/monitor_definitions"
 require_relative "../support/monitor_ui"
+require_relative "../support/monitor_tools"
 
 # Conformance (formal/ORACLE.md): plugins/monitors/formal/fixtures/
 # loosening_approval.json is LooseningApproval over every combination of the
@@ -134,6 +135,47 @@ RSpec.describe "LooseningApproval model conformance through the UI controllers",
 
       example["decisions"].each do |decision|
         send_json(:post, "#{base}/versions/2/#{decision == 'approve' ? 'approve' : 'reject'}")
+      end
+
+      expect(version.reload.loosening).to eq(example["loosening"])
+      expect(monitor.reload.current_version_id == version.id).to eq(example["current"])
+    end
+  end
+end
+
+# The same cases through the MCP tools, the third entry point: monitor_update
+# checks the edit, the confirmation card it creates saves it when executed, and
+# a loosening edit is held as a pending version exactly as through the rule
+# service and the UI. The decisions are then made through the rule service, as
+# an operator makes them. A tool that saved a loosening change as current, or
+# skipped the hold, would fail here.
+RSpec.describe "LooseningApproval model conformance through the MCP tools", :monitors do
+  include LooseningConformanceDefinitions
+
+  let(:rules) { service }
+  let(:target) { create_target }
+
+  before do
+    enable_monitors_plugin
+    allow(Monitors::DryRunProof).to receive(:call).and_return(nil)
+  end
+
+  FormalConformance.cases("loosening_approval").each_with_index do |example, index|
+    change = example["change"]
+    kinds = change.select { |_kind, set| set }.keys
+
+    it "case #{index}: #{kinds.empty? ? 'no loosening kind' : kinds.join(' + ')}, decisions #{example['decisions'].inspect}" do
+      monitor = rules.create_monitor(name: "tool#{index}", target: target, definition: base_definition).value.monitor
+
+      response, body = call_tool("monitor_update", { monitor_id: monitor.id, definition: changed_definition(change) })
+      expect(response.error?).to be(false), body.inspect
+      expect(body["held_for_approval"]).to eq(example["initial"] == "pending")
+      expect(monitor.versions.count).to eq(1)
+
+      PendingActions::MonitorUpdate.new(ChatPendingAction.find(body["pending_action_id"])).execute
+      version = monitor.versions.find_by!(number: 2)
+      example["decisions"].each do |decision|
+        decision == "approve" ? rules.approve(version.reload, actor: nil) : rules.reject(version.reload, actor: nil)
       end
 
       expect(version.reload.loosening).to eq(example["loosening"])
