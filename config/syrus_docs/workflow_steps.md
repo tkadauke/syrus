@@ -181,7 +181,12 @@ Workflow keeps its own provider. The pause holds the Step only when routing has
 nowhere else to send it: a single-provider route, every candidate unavailable,
 an explicit provider choice for the Workflow, or a routing hold. Codex and
 Claude rechecks refresh the usage snapshot when stale so Workflows resume
-automatically once usage is above threshold; providers without a usage probe,
+automatically once usage is above threshold. A Run that failed on a usage limit
+holds its provider only until newer evidence for the same account (a usage probe
+or a successful Run) shows it available again, not for the whole usage window.
+A held Workflow that routing deliberately sent to another provider is not
+relaunched while it waits: relaunching would route it the same way again.
+Providers without a usage probe,
 including Muse, still participate in credential/configuration checks and in
 circuits opened by invocation failures. Operators can force a recheck or
 "Resume anyway" from Agent Settings or the usage banner; the override is
