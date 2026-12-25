@@ -1,6 +1,5 @@
 {
   "nav_monitors": "Monitors",
-  "nav_incidents": "Monitor Incidents",
   "heading": "Monitors",
   "description": "Deterministic end-to-end checks against your deployed apps: each monitor's state, the runs executing now, and every run in detail.",
   "aria_page": "Monitors",
@@ -199,7 +198,6 @@
   "change_step_enabled": "Step enabled",
   "change_extracts_changed": "Extracted values changed",
   "change_modules_changed": "Shared modules changed",
-<<<<<<< HEAD
   "change_variables_changed": "Variables changed",
   "approval_explainer": "It loosens a check, so the monitor keeps running its previous version until an operator approves it.",
   "approvals_aria": "Versions awaiting approval",

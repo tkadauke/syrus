@@ -948,7 +948,7 @@ The experimental Monitors plugin checks deployed apps with deterministic
 steps and typed assertions, and starts an agent only when a confirmed failure
 needs investigating. It is disabled by default and depends on Credential Store.
 
-This part provides the records, the rule service, the runner, the scheduler, retention and the monitors list, in-flight, run-inspector and monitor-page views. A **target** names a
+This part provides the records, the rule service, the runner, the scheduler, retention and the monitors list, in-flight and run-inspector views. A **target** names a
 base URL, the hosts steps may reach, credential references that point at
 Credential Store credentials by name, and an optional revision source. A
 **monitor** has a schedule of 1 to 60 minutes, an optional run after each
@@ -971,7 +971,6 @@ Each execution of a monitor is a **run**: `queued`, then `running`, then
 exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
 counts as a failure; a run interrupted by a lost worker or runner never does.
 
-<<<<<<< HEAD
  A failed run is repeated before it counts. A repeat that passes records a
  **flake**; repeats that fail confirm the failure and open or update an incident
  for the failing step and outcome. Incidents close after consecutive passing
@@ -1014,22 +1013,6 @@ references and revision source, and a **Shared modules** page saves new
 versions of shared script modules. On the monitor page, **Run now**, **Disable
 monitor** and **Disable step** (each with a reason and an optional expiry) and
 their enable counterparts are available.
-=======
-Administrators see monitors at **Admin → Monitors**. The **Monitors** tab lists
-each monitor's state (passing, failing, flaky or disabled), its last run, its
-30-day pass rate and a sparkline of recent durations, and the shared filter bar
-filters it by name, state and alert policy. The **In flight** tab shows the runs
-executing now, the step each is on, and the elapsed time of the run and of the
-step against their deadlines, updating live as steps finish. Opening a run shows
-the **run inspector**: every step's outcome with the expected and actual values,
-timings, the request and response, script log lines, teardown results and any
-screenshots or browser logs, with a **Run again** button. Opening a monitor
-shows its **monitor page**: the steps with their assertions, the schedule, alert
-policy and enabled state, a timeline of its runs as passes, flakes and
-failures, the duration of each step over time, an incidents panel (empty until
-incidents arrive), and its saved versions with a structured diff between any
-two of them, where a loosening version waiting for approval is marked pending.
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 A monitor has at most one run in flight, so a scheduled run that is due
 meanwhile is skipped and counted on the monitor. Every run keeps a typed
 result per step (passed, assertion failed, timeout, unreachable, auth failed,
@@ -1086,7 +1069,7 @@ revision of every target that has a monitor set to run after each deploy; the
 first revision read is only a baseline, and a later, different one records a
 deploy (old revision, new revision, time) and starts those monitors. A deploy
 pipeline can announce a deploy instead with
-`POST /api/v1/app/admin/monitors/targets/<id>/deploys` and the body
+`POST /api/v1/admin/monitors/targets/<id>/deploys` and the body
 `{"revision": "<revision>"}`, authenticated with an administrator's API token;
 it records the same deploy, and announcing the revision the target is already at
 records nothing. A failed run, an incident and the monitor page show the deploys

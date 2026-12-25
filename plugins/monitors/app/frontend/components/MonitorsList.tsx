@@ -83,7 +83,6 @@ function MonitorRowView({ monitor }: { monitor: MonitorRow }) {
   const lastRun = monitor.last_run
 
   return (
-<<<<<<< HEAD
     <DataTable.Row className={RESPONSIVE_ROW_CLASS}>
       <ResponsiveCell label={t("column_monitor")}>
         <div>
@@ -101,21 +100,6 @@ function MonitorRowView({ monitor }: { monitor: MonitorRow }) {
         </div>
       </ResponsiveCell>
       <ResponsiveCell label={t("column_last_run")}>
-=======
-    <DataTable.Row>
-      <DataTable.Cell>
-        <Link className="font-medium text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/${monitor.id}`, prefix)}>
-          {monitor.name}
-        </Link>
-        <div className="text-xs text-text-muted">{t("target_and_interval", { target: monitor.target.name, minutes: monitor.interval_minutes })}</div>
-      </DataTable.Cell>
-      <DataTable.Cell>
-        <MonitorStatePill state={monitor.state} />
-        {monitor.flake_count > 0 ? <div className="mt-1 text-xs text-text-muted">{t("monitor_flakes", { count: monitor.flake_count })}</div> : null}
-        {!monitor.enabled && monitor.disabled_reason ? <div className="mt-1 text-xs text-text-muted">{monitor.disabled_reason}</div> : null}
-      </DataTable.Cell>
-      <DataTable.Cell>
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
         {lastRun ? (
           <div className="flex flex-wrap items-center gap-2">
             <RunStatePill state={lastRun.state} />

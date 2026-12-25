@@ -1,6 +1,5 @@
 {
   "nav_monitors": "Monitore",
-  "nav_incidents": "Monitor-Vorfälle",
   "heading": "Monitore",
   "description": "Deterministische End-to-End-Prüfungen deiner ausgelieferten Apps: der Zustand jedes Monitors, die gerade laufenden Läufe und jeder Lauf im Detail.",
   "aria_page": "Monitore",
@@ -199,7 +198,6 @@
   "change_step_enabled": "Schritt aktiviert",
   "change_extracts_changed": "Extrahierte Werte geändert",
   "change_modules_changed": "Gemeinsame Module geändert",
-<<<<<<< HEAD
   "change_variables_changed": "Variablen geändert",
   "approval_explainer": "Sie lockert eine Prüfung, daher läuft der Monitor mit seiner vorherigen Version weiter, bis ein Operator sie freigibt.",
   "approvals_aria": "Versionen, die auf Freigabe warten",
