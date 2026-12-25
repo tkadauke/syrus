@@ -24,7 +24,7 @@ for (const example of cases) {
     teardown: example.teardown.map((outcome, index) => step(outcome, index, "t")),
   };
   const api = {
-    start: async () => ({ run_id: 1, trigger: "schedule", definition, target: {}, credentials: {}, secrets: [] }),
+    start: async () => ({ run_id: 1, trigger: "schedule", definition, target: {} }),
     recordStepResult: async (result) => {
       (result.phase === "teardown" ? recorded.teardown : recorded.steps).push(result.outcome);
       return { cancel_requested: result.phase === "steps" && example.cancel_at === result.position };

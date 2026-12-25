@@ -6,7 +6,7 @@ module Monitors
   # runner can only ever write to the run it was started for, and it has no
   # other public operation. Every value it stores is redacted first.
   class RunnerApi
-    OPERATIONS = %w[start record_step_result attach_artifact finish].freeze
+    OPERATIONS = %w[start lease_credential record_step_result attach_artifact finish].freeze
     FINISH_OUTCOMES = %w[completed cancelled].freeze
 
     def initialize(run, worker_hostname: nil, redactor: Redactor.new)
@@ -22,6 +22,27 @@ module Monitors
         run.worker_hostname = @worker_hostname
         run.begin_execution!
         Result.ok(start_payload(run))
+      end
+    end
+
+    # Leases one of the credentials the definition names, for one request. The
+    # broker authorizes and audits this lease against the run's acting user and
+    # every host the target reaches, with a short lifetime; the runner holds
+    # the headers only for the request it is about to send and asks again for
+    # the next one, so revocation, expiry and a finished run stop further use.
+    # The secrets are added to what this API redacts from then on.
+    def lease_credential(ref:)
+      with_run(expected: "running") do |run|
+        name = ref.to_s
+        next Result.refused(Refusal.new(:credential_unavailable, ref: name)) unless credential_refs(run).include?(name)
+
+        credential_name = run.execution_target.credential_name_for(name)
+        resolved = credential_name && CredentialLookup.resolve(credential_name, user: acting_user(run), target: run.execution_target)
+        next Result.refused(Refusal.new(:credential_unavailable, ref: name)) unless resolved
+
+        @redactor = @redactor.with_secrets(resolved.secrets)
+        heartbeat(run)
+        Result.ok(headers: resolved.headers, secrets: resolved.secrets)
       end
     end
 
@@ -82,6 +103,14 @@ module Monitors
 
     private
 
+    # The reference names the enabled steps use.
+    def credential_refs(run)
+      version = run.execution_version
+      (version.steps + version.teardown_steps).flat_map do |step|
+        StepTypes.fetch(step["type"])&.credential_refs(step["config"].to_h) || []
+      end.uniq
+    end
+
     def with_run(expected:)
       @run.with_lock do
         unless @run.state == expected
@@ -92,15 +121,11 @@ module Monitors
       end
     end
 
-    # Credentials the steps use are resolved here and handed to the runner as
-    # request headers, with the secrets they contain. From then on every value
-    # this API stores is redacted against those secrets as well.
+    # No credential material is part of the start payload: the runner leases
+    # each credential at the moment a request needs it (`lease_credential`).
     def start_payload(run)
       version = run.execution_version
       target = run.execution_target
-      credentials = resolve_credentials(version, target, run)
-      secrets = credentials.values.flat_map(&:secrets)
-      @redactor = @redactor.with_secrets(secrets)
       {
         run_id: run.id,
         monitor: run.monitor&.name,
@@ -108,8 +133,6 @@ module Monitors
         target_revision: run.target_revision,
         version_number: run.monitor_version&.number,
         target: { name: target.name, base_url: target.base_url, allowed_hosts: target.allowed_hosts },
-        credentials: credentials.transform_values { |resolved| { headers: resolved.headers } },
-        secrets: secrets,
         modules: module_sources(version),
         definition: version.definition
       }
@@ -128,20 +151,6 @@ module Monitors
         shared_module = modules[reference["name"]]
         shared = shared_module && versions[[shared_module.id, reference["version"]]]
         sources[reference["name"]] = { version: shared.number, source: shared.source } if shared
-      end
-    end
-
-    # The credentials the enabled steps name, by the reference name a step
-    # uses. One that cannot be resolved is left out, and the step that names it
-    # is reported as a setup failure by the runner.
-    def resolve_credentials(version, target, run)
-      refs = (version.steps + version.teardown_steps).flat_map do |step|
-        StepTypes.fetch(step["type"])&.credential_refs(step["config"].to_h) || []
-      end
-      refs.uniq.each_with_object({}) do |ref, resolved|
-        credential_name = target.credential_name_for(ref)
-        found = credential_name && CredentialLookup.resolve(credential_name, user: acting_user(run), target: target)
-        resolved[ref] = found if found
       end
     end
 

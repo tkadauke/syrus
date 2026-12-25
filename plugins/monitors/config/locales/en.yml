@@ -81,6 +81,7 @@ en:
       run_not_cancellable: "A run that is %{state} cannot be cancelled."
       operation_unknown: "\"%{operation}\" is not a runner operation."
       step_unknown: "The run has no %{phase} step \"%{step_id}\"."
+      credential_unavailable: "A credential \"%{ref}\" is not available to this run."
       step_result_duplicate: "The step \"%{step_id}\" already has a result."
       outcome_invalid: "\"%{outcome}\" is not a valid outcome here."
       outcome_fields_invalid: "The fields do not match the \"%{outcome}\" outcome."

@@ -26,14 +26,19 @@ export function resolveUrl(config, target) {
   return url;
 }
 
-function credentialHeaders(config, context) {
+async function credentialHeaders(config, context) {
   if (!config.credential) return {};
-  const credential = context.credentials?.[config.credential];
-  if (!credential) throw new SetupError(`credential:${config.credential}`);
-  return credential.headers;
+  let lease;
+  try {
+    lease = await context.leaseCredential?.(config.credential);
+  } catch {
+    lease = null;
+  }
+  if (!lease) throw new SetupError(`credential:${config.credential}`);
+  return lease.headers;
 }
 
-function buildRequest(config, context, templates) {
+async function buildRequest(config, context, templates) {
   const resolved = templates ? substitute(config, context.vars) : config;
   const url = resolveUrl(resolved, context.target);
   const method = String(resolved.method ?? "GET").toUpperCase();
@@ -47,7 +52,7 @@ function buildRequest(config, context, templates) {
       if (!Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) headers["content-type"] = "application/json";
     }
   }
-  Object.assign(headers, credentialHeaders(resolved, context));
+  Object.assign(headers, await credentialHeaders(resolved, context));
   return { url, method, headers, body, timeoutMs: Math.min(resolved.timeout_ms ?? 30_000, context.budgetMs ?? Infinity) };
 }
 
@@ -109,7 +114,7 @@ const responseArtifact = (result) => ({
 // itself (`authFailure: false`). Templates in the config are filled from the
 // run's variables for a step, never for a script, which builds its own values.
 async function perform(config, context, { templates, authFailure }) {
-  const request = buildRequest(config, context, templates);
+  const request = await buildRequest(config, context, templates);
   const artifacts = [requestArtifact(request)];
   const startedAt = performance.now();
   let response;

@@ -23,8 +23,8 @@ RSpec.describe Monitors::RunnerApi, :monitors do
     api
   end
 
-  it "has exactly the four operations of the runner API" do
-    expect(described_class::OPERATIONS).to eq(%w[start record_step_result attach_artifact finish])
+  it "has exactly the five operations of the runner API" do
+    expect(described_class::OPERATIONS).to eq(%w[start lease_credential record_step_result attach_artifact finish])
     expect(described_class.public_instance_methods(false).map(&:to_s)).to match_array(described_class::OPERATIONS)
   end
 
@@ -82,19 +82,68 @@ RSpec.describe Monitors::RunnerApi, :monitors do
         CredentialStore::Credential.create!({ name: name, credential_type: "api_token", scope_type: "instance", payload: payload, created_by: author }.merge(attributes))
       end
 
-      it "resolves only the credentials the steps use, as request headers, with their secrets" do
+      def lease(ref = "api")
+        api.start
+        api.lease_credential(ref: ref)
+      end
+
+      it "puts no credential material in the start payload" do
         credential("staging-api-token", "tok-abcdef123")
-        credential("other", "tok-unused-999")
 
         value = api.start.value
 
-        expect(value[:credentials]).to eq("api" => { headers: { "authorization" => "Bearer tok-abcdef123" } })
-        expect(value[:secrets]).to eq([ "tok-abcdef123" ])
+        expect(value).not_to include(:credentials, :secrets)
+        expect(value.to_s).not_to include("tok-abcdef123")
+        expect(CredentialStore::CredentialAccessEvent.where(tool_name: "monitors")).to be_empty
       end
 
-      it "redacts what it stores against the secrets it handed out" do
+      it "leases a credential a step names as request headers, with its secrets, only while running" do
+        credential("staging-api-token", "tok-abcdef123")
+
+        expect(api.lease_credential(ref: "api").refusals.map(&:code)).to eq([ :run_state_invalid ])
+        value = lease.value
+
+        expect(value).to eq(headers: { "authorization" => "Bearer tok-abcdef123" }, secrets: [ "tok-abcdef123" ])
+      end
+
+      it "refuses a reference no step uses" do
+        credential("other", "tok-unused-999")
+
+        result = lease("unused")
+
+        expect(result.refusals.map(&:code)).to eq([ :credential_unavailable ])
+        expect(CredentialStore::CredentialAccessEvent.where(tool_name: "monitors")).to be_empty
+      end
+
+      it "refuses once the run is no longer running, so the secret is not usable after the run ends" do
         credential("staging-api-token", "tok-abcdef123")
         api.start
+        run.update_columns(state: "passed")
+
+        expect(api.lease_credential(ref: "api").refusals.map(&:code)).to eq([ :run_state_invalid ])
+      end
+
+      it "leases afresh for every request, so a revocation takes effect at the next one" do
+        record = credential("staging-api-token", "tok-abcdef123")
+        api.start
+        expect(api.lease_credential(ref: "api")).to be_ok
+
+        record.update!(revoked_at: Time.current)
+
+        expect(api.lease_credential(ref: "api").refusals.map(&:code)).to eq([ :credential_unavailable ])
+      end
+
+      it "uses a lease that expires within a minute" do
+        credential("staging-api-token", "tok-abcdef123")
+        expect(CredentialStore::Broker).to receive(:with_credential_payload)
+          .with(hash_including(expires_in: Monitors::CredentialLookup::LEASE_TTL)).at_least(:once).and_call_original
+
+        lease
+      end
+
+      it "redacts what it stores against the secrets it leased" do
+        credential("staging-api-token", "tok-abcdef123")
+        lease
 
         api.record_step_result(step_id: "one", outcome: "assertion_failed", duration_ms: 1, position: 0,
           fields: { "assertion" => "a", "expected" => "x", "actual" => "echo tok-abcdef123", "observed_at" => "body" })
@@ -102,14 +151,14 @@ RSpec.describe Monitors::RunnerApi, :monitors do
         expect(run.step_results.first.fields["actual"]).to eq("echo [REDACTED]")
       end
 
-      it "leaves out a credential that is missing" do
-        expect(api.start.value[:credentials]).to eq({})
+      it "refuses a credential that is missing" do
+        expect(lease.refusals.map(&:code)).to eq([ :credential_unavailable ])
       end
 
       it "audits each lease it takes" do
         credential("staging-api-token", "tok-abcdef123")
 
-        api.start
+        lease
 
         events = CredentialStore::CredentialAccessEvent.where(tool_name: "monitors", user: author)
         expect(events.pluck(:action, :result)).to include([ "lease", "allowed" ])
@@ -119,16 +168,13 @@ RSpec.describe Monitors::RunnerApi, :monitors do
         other = user
         credential("staging-api-token", "tok-someone-else", scope_type: "user", scope_id: other.id, created_by: other)
 
-        value = api.start.value
-
-        expect(value[:credentials]).to eq({})
-        expect(value[:secrets]).to eq([])
+        expect(lease.refusals.map(&:code)).to eq([ :credential_unavailable ])
       end
 
       it "refuses a credential whose destination constraints exclude the target host" do
         credential("staging-api-token", "tok-abcdef123", target_constraints: { "allowed_hosts" => [ "elsewhere.example.com" ] })
 
-        expect(api.start.value[:credentials]).to eq({})
+        expect(lease.refusals.map(&:code)).to eq([ :credential_unavailable ])
         denied = CredentialStore::CredentialAccessEvent.where(tool_name: "monitors", result: "denied")
         expect(denied.pluck(:denial_reason)).to include("host not allowed")
       end
@@ -137,13 +183,13 @@ RSpec.describe Monitors::RunnerApi, :monitors do
         credential("staging-api-token", "tok-abcdef123")
         run.monitor_version.update_columns(created_by_user_id: nil)
 
-        expect(api.start.value[:credentials]).to eq({})
+        expect(lease.refusals.map(&:code)).to eq([ :credential_unavailable ])
       end
 
       it "reads basic and header payloads" do
         credential("staging-api-token", { username: "bot", password: "pw-123456" }.to_json)
 
-        expect(api.start.value[:credentials]["api"][:headers]["authorization"]).to eq("Basic #{Base64.strict_encode64('bot:pw-123456')}")
+        expect(lease.value[:headers]["authorization"]).to eq("Basic #{Base64.strict_encode64('bot:pw-123456')}")
       end
     end
 

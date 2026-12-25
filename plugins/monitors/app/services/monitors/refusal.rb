@@ -85,6 +85,7 @@ module Monitors
       run_not_cancellable: %i[state],
       operation_unknown: %i[operation],
       step_unknown: %i[step_id phase],
+      credential_unavailable: %i[ref],
       step_result_duplicate: %i[step_id],
       outcome_invalid: %i[outcome],
       outcome_fields_invalid: %i[outcome],
