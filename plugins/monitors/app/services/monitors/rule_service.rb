@@ -138,6 +138,8 @@ module Monitors
     # Disables or enables a whole monitor. This is a state of the monitor, not
     # of a definition, so it creates no version.
     def set_monitor_enabled(monitor, enabled:, reason: nil, until_time: nil)
+      return Result.refused([ Refusal.new(:monitor_not_disabled) ]) if enabled && monitor.enabled?
+
       monitor.assign_attributes(
         enabled: enabled,
         disabled_reason: enabled ? nil : reason,
@@ -148,6 +150,43 @@ module Monitors
 
       monitor.save!
       Result.ok(monitor)
+    end
+
+    # --- checks ------------------------------------------------------------
+
+    # Each check answers what the matching operation would answer, without
+    # saving or starting anything: the tools ask before they offer a
+    # confirmation, so a card is never shown for a change that cannot be made.
+    # A check that mutates runs the real operation inside a transaction that is
+    # rolled back, so it cannot disagree with the operation it stands for. The
+    # value of an accepted check is what the operation would have returned.
+
+    def check_create_monitor(...) = rehearse { create_monitor(...) }
+
+    def check_update_monitor(monitor, ...)
+      rehearse { update_monitor(monitor, ...) }
+    ensure
+      monitor.reload
+    end
+
+    def check_set_step_enabled(monitor, ...)
+      rehearse { set_step_enabled(monitor, ...) }
+    ensure
+      monitor.reload
+    end
+
+    def check_set_monitor_enabled(monitor, ...)
+      rehearse { set_monitor_enabled(monitor, ...) }
+    ensure
+      monitor.reload
+    end
+
+    def check_run_now(monitor) = @run_launcher.check(monitor, trigger: "manual")
+
+    def check_acknowledge_incident(incident, ...)
+      rehearse { acknowledge_incident(incident, ...) }
+    ensure
+      incident.reload
     end
 
     # --- shared modules ----------------------------------------------------
@@ -233,6 +272,15 @@ module Monitors
 
     private
 
+    def rehearse
+      result = nil
+      Monitor.transaction(requires_new: true) do
+        result = yield
+        raise ActiveRecord::Rollback
+      end
+      result
+    end
+
     # Saving the definition of a step's enabled state needs no dry run: it adds
     # nothing a run has not already tried, so `proof_required` is false there.
     def apply_update(monitor, definition:, settings:, actor:, proof_required:)
@@ -242,6 +290,7 @@ module Monitors
         validated = definition.nil? ? nil : validate_definition(definition, target: monitor.target)
         refusals += validated.refusals if validated
         next Result.refused(refusals) if refusals.any?
+        next Result.refused([ Refusal.new(:no_change) ]) if validated.nil? && !monitor.changed?
 
         version = nil
         diff = nil
