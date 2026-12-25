@@ -682,6 +682,16 @@ RSpec.describe "Syrus grader configuration" do
     )
   end
 
+  # Regression: the coworkers plugin's RSpec grader ran at the default
+  # 15-minute limit, which its suite now reaches on one CPU, so passing runs
+  # timed out and failed merge trains.
+  it "gives the coworkers plugin's RSpec grader room for its suite" do
+    %w[ruby javascript].each { |plugin_name| PluginRecord.find_by!(name: plugin_name).update!(enabled: true) }
+    Syrus::PluginRegistry.clear_plugin_record_cache!
+
+    expect(root_graph.target("//plugins/coworkers:grade/rspec").timeout_minutes).to be >= 30
+  end
+
   it "declares every bundled plugin as an individual plugin project with a local grader" do
     # Typed graders are resolved through enabled plugin providers. Establish
     # that prerequisite here instead of inheriting mutable suite-wide plugin

@@ -5,6 +5,10 @@ project:
 
 grade:
   - type: rspec
+    # The suite takes 5-15 minutes on the one CPU a plugin grader is granted,
+    # and runs that passed every example were killed at the default
+    # 15-minute limit, failing merge trains.
+    timeout_minutes: 30
     deps:
       - "//:plugin-api"
   - type: vitest
