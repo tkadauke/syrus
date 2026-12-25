@@ -26,18 +26,23 @@ module Monitors
     tick_interval 1.minute
     home_queue :control_plane
     lifecycle callback_providers: "Monitors::Callbacks"
-    provides admin_pages: "Monitors::AdminPages"
+    provides sidebar_pages: "Monitors::SidebarPages"
     surface filter_subjects: { monitors: { model: "Monitors::Monitor", chips: FILTER_CHIPS } }
 
-    route :get, "/api/v1/app/admin/monitors", to: "api/v1/app/admin/monitors#index"
-    route :get, "/api/v1/app/admin/monitors/in_flight", to: "api/v1/app/admin/monitors#in_flight"
-    route :get, "/api/v1/app/admin/monitors/runs/:id", to: "api/v1/app/admin/monitor_runs#show"
-    route :post, "/api/v1/app/admin/monitors/runs/:id/run_again", to: "api/v1/app/admin/monitor_runs#run_again"
-    route :get, "/api/v1/app/admin/monitors/runs/:run_id/artifacts/:id", to: "api/v1/app/admin/monitor_runs#artifact"
-    # The admin pages are single-page-app shells: declaring the browser paths
+    route :get, "/api/v1/app/monitors", to: "api/v1/app/monitors#index"
+    route :get, "/api/v1/app/monitors/in_flight", to: "api/v1/app/monitors#in_flight"
+    route :get, "/api/v1/app/monitors/:id", to: "api/v1/app/monitors#show"
+    route :get, "/api/v1/app/monitors/:id/history", to: "api/v1/app/monitors#history"
+    route :get, "/api/v1/app/monitors/:id/versions", to: "api/v1/app/monitors#versions"
+    route :get, "/api/v1/app/monitors/:id/diff", to: "api/v1/app/monitors#diff"
+    route :get, "/api/v1/app/monitors/runs/:id", to: "api/v1/app/monitor_runs#show"
+    route :post, "/api/v1/app/monitors/runs/:id/run_again", to: "api/v1/app/monitor_runs#run_again"
+    route :get, "/api/v1/app/monitors/runs/:run_id/artifacts/:id", to: "api/v1/app/monitor_runs#artifact"
+    # The Monitors pages are single-page-app shells: declaring the browser paths
     # lets the plugin route resolver serve them.
-    route :get, "/admin/monitors", to: "spa#show"
-    route :get, "/admin/monitors/runs/:id", to: "spa#show"
+    route :get, "/monitors", to: "spa#show"
+    route :get, "/monitors/runs/:id", to: "spa#show"
+    route :get, "/monitors/:id", to: "spa#show"
 
     frontend routes: { "monitors/MonitorsPage" => "app/frontend/routes/MonitorsPage.tsx" },
              i18n: [ "app/frontend/i18n/locales/*/monitors.json" ]

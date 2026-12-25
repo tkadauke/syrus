@@ -11,7 +11,7 @@ RSpec.describe MonitorsChannel, :monitors, type: :channel do
 
   before { enable_monitors_plugin }
 
-  it "streams run progress to administrators" do
+  it "streams run progress to any signed-in user" do
     stub_connection current_user: admin
 
     subscribe
@@ -20,12 +20,12 @@ RSpec.describe MonitorsChannel, :monitors, type: :channel do
     expect(subscription).to have_stream_from(Monitors::RunBroadcaster::STREAM)
   end
 
-  it "rejects members" do
+  it "streams run progress to a non-admin member" do
     stub_connection current_user: Factories.user(admin: false)
 
     subscribe
 
-    expect(subscription).to be_rejected
+    expect(subscription).to be_confirmed
   end
 
   it "rejects subscriptions while the plugin is disabled" do

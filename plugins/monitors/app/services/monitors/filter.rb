@@ -3,7 +3,7 @@ module Monitors
   # :monitors Filters subject.
   #
   # The monitors list deliberately has no SmartFolder persistence. Monitors are
-  # a small, instance-wide set that administrators manage, so there is no
+  # a small, instance-wide set, so there is no
   # unbounded list to carve saved views from, and the state and name chips are
   # cheap to re-enter. Saved views would add a per-user store for little gain;
   # revisit if the set of monitors outgrows a single page.

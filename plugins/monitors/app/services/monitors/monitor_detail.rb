@@ -1,0 +1,64 @@
+module Monitors
+  # What the monitor page shows about one monitor: its current steps with
+  # their assertions, schedule, alert policy, enabled state and the incidents
+  # panel. History and versions are separate reads (RunHistory, VersionList).
+  class MonitorDetail
+    def initialize(monitor, now: Time.current)
+      @monitor = monitor
+      @now = now
+    end
+
+    def call
+      summary = MonitorSummaries.new([ @monitor ], now: @now).call.fetch(@monitor.id)
+      {
+        monitor: settings(summary),
+        steps: steps(definition["steps"]),
+        teardown: steps(definition["teardown"]),
+        pending_versions: @monitor.versions.pending.count,
+        incidents: MonitorIncidents.new(@monitor).call
+      }
+    end
+
+    private
+
+    def definition = @monitor.definition || {}
+
+    def settings(summary)
+      version = @monitor.current_version
+      {
+        id: @monitor.id,
+        name: @monitor.name,
+        state: summary.state,
+        enabled: @monitor.enabled?(@now),
+        disabled_reason: @monitor.enabled?(@now) ? nil : @monitor.disabled_reason,
+        disabled_until: @monitor.enabled?(@now) ? nil : @monitor.disabled_until&.iso8601,
+        target: { id: @monitor.target_id, name: @monitor.target.name, base_url: @monitor.target.base_url },
+        interval_minutes: @monitor.interval_minutes,
+        after_deploy: @monitor.after_deploy,
+        alert_policy: @monitor.alert_policy,
+        notification_channels: Array(@monitor.notification_channels),
+        product_regression_handling: @monitor.product_regression_handling,
+        version_number: version&.number,
+        pass_rate: summary.pass_rate,
+        decided_runs: summary.decided_runs,
+        last_run: RunSummary.last_run(summary.last_run)
+      }
+    end
+
+    def steps(list)
+      Array(list).each_with_index.map do |step, position|
+        {
+          id: step["id"],
+          type: step["type"],
+          position: position,
+          enabled: StepState.enabled?(step, now: @now),
+          disabled_reason: step["disabled_reason"],
+          disabled_until: step["disabled_until"],
+          config: step["config"],
+          assertions: Array(step["assertions"]),
+          extracts: Array(step["extracts"])
+        }
+      end
+    end
+  end
+end

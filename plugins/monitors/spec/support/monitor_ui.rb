@@ -6,11 +6,11 @@ module MonitorUi
   end
 
   # A run that ended in `state`, `ago` before now, lasting `duration` seconds.
-  def finished_run(monitor, state, ago: 1.hour, duration: 2, trigger: "schedule")
+  def finished_run(monitor, state, ago: 1.hour, duration: 2, trigger: "schedule", repeat_of: nil)
     started = Time.current - ago
     run = Monitors::Run.create!(
       monitor: monitor, monitor_version: monitor.current_version, trigger: trigger,
-      required_capabilities: {}, queued_at: started
+      required_capabilities: {}, queued_at: started, repeat_of_run: repeat_of
     )
     run.update_columns(state: state, started_at: started, finished_at: started + duration, in_flight_monitor_id: nil)
     run.reload
