@@ -15,11 +15,26 @@ module Monitors
         steps: steps(definition["steps"]),
         teardown: steps(definition["teardown"]),
         pending_versions: @monitor.versions.pending.count,
+        deploys: recent_deploys,
+        deploys_since_last_pass: deploys_since_last_pass,
         incidents: MonitorIncidents.new(@monitor).call
       }
     end
 
+    RECENT_DEPLOYS = 10
+
     private
+
+    def recent_deploys
+      DeployEvent.where(target_id: @monitor.target_id).order(occurred_at: :desc, id: :desc).limit(RECENT_DEPLOYS).map(&:to_entry)
+    end
+
+    # The deploys after the monitor's last passing run, shown while it is not
+    # passing: what changed since the check last agreed with the app.
+    def deploys_since_last_pass
+      last_pass = Run.history.where(monitor_id: @monitor.id, state: "passed").order(started_at: :desc, id: :desc).first
+      DeploysBetween.events(@monitor.target_id, last_pass&.started_at, @now)
+    end
 
     def definition = @monitor.definition || {}
 

@@ -39,6 +39,7 @@ module Monitors
         version_number: @run.monitor_version&.number,
         repeat_of_run_id: @run.repeat_of_run_id,
         target_revision: @run.target_revision,
+        deploys: @run.counts_as_failure? ? DeploysBetween.for_run(@run) : [],
         worker_hostname: @run.worker_hostname,
         interruption_reason: @run.interruption_reason,
         cancellation_reason: @run.cancellation_reason,
