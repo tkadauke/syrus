@@ -64,7 +64,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       expect(parse_body.fetch("pending_versions")).to eq(1)
     end
 
-    it "answers 404 for an unknown monitor and 403 for a non-admin" do
+    it "answers 404 for an unknown monitor and serves a non-admin user" do
       monitor = create_monitor_with_version(name: "secret")
       sign_in_as(admin)
       get "/api/v1/app/monitors/0"
@@ -72,7 +72,11 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
 
       sign_in_as(member)
       get "/api/v1/app/monitors/#{monitor.id}"
+<<<<<<<< HEAD:plugins/monitors/spec/requests/api/v1/app/monitor_page_spec.rb
       expect(response).to have_http_status(:forbidden)
+========
+      expect(response).to have_http_status(:ok)
+>>>>>>>> 9643038886 (Serve Monitors from top-level routes and main nav):plugins/monitors/spec/requests/api/v1/app/monitors/monitor_page_spec.rb
     end
 
     it "is not found while the plugin is disabled" do
@@ -186,7 +190,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       count = lambda do
         queries = []
         callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM ["`]?monitors_monitor_versions["`]?/) }
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/api/v1/app/admin/monitors/#{monitor.id}/versions" }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/api/v1/app/monitors/#{monitor.id}/versions" }
         queries.size
       end
       baseline = count.call
@@ -238,12 +242,12 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       expect(response).to have_http_status(:not_found)
     end
 
-    it "requires an administrator" do
+    it "is reachable by a non-admin user" do
       sign_in_as(member)
 
       get "/api/v1/app/monitors/#{monitor.id}/versions"
 
-      expect(response).to have_http_status(:forbidden)
+      expect(response).to have_http_status(:ok)
     end
   end
 end
