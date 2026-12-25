@@ -112,6 +112,24 @@ RSpec.describe RetryWorkflowEligibility do
       expect(result.code).to eq("landing_failed")
     end
 
+    # Regression: a Job whose landing failed and that runaway protection then
+    # failed kept its landing failure reason. Reapproval needs an implemented
+    # Job and every retry pointed at reapproval, leaving no recovery action.
+    it "lets a base refresh recover a failed job that still carries a landing failure reason" do
+      job = make_job(landing_failure_reason: "merge_train cancelled")
+      make_started_workflow(job)
+
+      expect(described_class.call(job: job, failed_landing_recovery: true)).to be_eligible
+      expect(described_class.call(job: job).code).to eq("landing_failed")
+    end
+
+    it "still sends an implemented job with a landing failure to reapproval for a base refresh" do
+      job = make_job(state: "implemented", landing_failure_reason: "merge conflict")
+      make_started_workflow(job)
+
+      expect(described_class.call(job: job, failed_landing_recovery: true).code).to eq("landing_failed")
+    end
+
     it "is ineligible when there is another active run on the job" do
       job = make_job
       make_started_workflow(job)
