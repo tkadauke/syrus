@@ -131,8 +131,7 @@ module Mcp::Tools
         result = operation.call(on_superseded: ->(_value) { provider_class.new.stop_session(runtime_session.id) }) do
           ensure_runtime_job_active!(owner)
           source = refresh_runtime_source(chat_session, repository, owner)
-          previous_revision = runtime_session.metadata["source_revision"]
-          source_changed = previous_revision.present? && previous_revision != source.fetch(:source_revision)
+          source_changed = runtime_source_changed?(runtime_session.metadata, source)
           provider = provider_class.new
           if abandoned_operation
             stop_stale_provider_resource(provider, runtime_session)
@@ -144,7 +143,8 @@ module Mcp::Tools
             stop_stale_provider_resource(provider, runtime_session) if liveness.dead? || source_changed
           end
 
-          provider_result = provider.start_session(workspace_path, config.merge(runtime_session: runtime_session))
+          start_config = assign_relay_worker!(runtime_session, provider_class, repository, config)
+          provider_result = provider.start_session(workspace_path, start_config.merge(runtime_session: runtime_session))
           unless runtime_job_active?(owner)
             provider.stop_session(runtime_session.id)
             raise RuntimeSessionProviders::ConfigurationError, "the owning Job became terminal during Runtime startup"
@@ -214,6 +214,30 @@ module Mcp::Tools
         end
       end
 
+      # A provider that declares `worker_requirements` runs its resource on a
+      # remote worker through the runtime relay. Pick a connected daemon whose
+      # worker satisfies the requirement (keeping the session's current worker
+      # when it still qualifies), record the owner on the session, and hand it
+      # to the provider as config[:relay_worker_key].
+      def assign_relay_worker!(runtime_session, provider_class, repository, config)
+        requirement = provider_class.worker_requirements(repository, config)
+        return config if requirement.blank?
+
+        daemon = RuntimeRelay.select_worker(requirement, prefer: runtime_session.relay_worker_key)
+        unless daemon
+          raise RuntimeSessionProviders::ConfigurationError,
+            "no connected runtime relay worker satisfies #{requirement.to_json} for #{provider_class.provider_key}; " \
+            "start the relay daemon on a matching worker (rake runtime_relay:daemon)"
+        end
+
+        # The startup Operation keeps its own bookkeeping in metadata; merge into
+        # the fresh row so a stale in-memory copy cannot overwrite it (which
+        # would read as the operation being superseded).
+        runtime_session.reload
+        runtime_session.update!(metadata: runtime_session.metadata.merge(RuntimeSession::RELAY_WORKER_METADATA_KEY => daemon.worker_key))
+        config.merge(relay_worker_key: daemon.worker_key)
+      end
+
       # "Not live" also means "could not reach it": a terminal relay refusing
       # a connection, a dev server missing the connect timeout. The old
       # resource may still be running and owned by this session, and starting
@@ -254,6 +278,18 @@ module Mcp::Tools
         return ChatWorkspace.runtime_workspace_path_for(chat_session, repository) unless owner.is_a?(Job)
 
         ChatWorkspace.runtime_workspace_path_for(chat_session, repository, ownership_scope: owner)
+      end
+
+      # The fingerprint covers uncommitted and untracked edits that leave
+      # `source_revision` (HEAD) unchanged; sessions started before it existed,
+      # or trees too large to fingerprint, fall back to the revision.
+      def runtime_source_changed?(metadata, source)
+        previous_fingerprint = metadata["source_fingerprint"]
+        current_fingerprint = source[:source_fingerprint]
+        return previous_fingerprint != current_fingerprint if previous_fingerprint.present? && current_fingerprint.present?
+
+        previous_revision = metadata["source_revision"]
+        previous_revision.present? && previous_revision != source.fetch(:source_revision)
       end
 
       def refresh_runtime_source(chat_session, repository, owner)

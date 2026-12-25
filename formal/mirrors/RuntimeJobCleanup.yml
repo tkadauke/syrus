@@ -55,7 +55,7 @@ models:
   - path: app/services/mcp/tools/runtime_start_tool.rb
     owner: RuntimeStartTool
     method: call
-    sha: 4ce333a615fdb7c8
+    sha: 5f7cb1ff11a111f7
   - path: app/services/mcp/tools/runtime_start_tool.rb
     owner: RuntimeStartTool
     method: ensure_runtime_job_active!

@@ -44,6 +44,13 @@ la:
   coworkers:
     environment_unavailable: "Environmentum collegae non praesto aut incompatibile est. Administratorem roga ut imaginem et congruentiam runtime inspiciat."
   server:
+    runtime_relay:
+      lease_required: "%{owner} locationem inputus activam tenere debet antequam eventa inputus mittat"
+      liveness:
+        never_connected: "Nullus daemon relay runtime umquam cum operario %{worker} coniunctus est"
+        revoked: "Testimonium relay runtime operarii %{worker} revocatum est"
+        dead: "Daemon relay runtime operarii %{worker} ab %{since} disiunctus est"
+        disconnected: "Daemon relay runtime operarii %{worker} disiunctus est (ultimo visus: %{since}); sponte se iterum coniungit"
     detach_job:
       confirmation: "%{job} a Job superiore deducto separare et PR #%{pr_number} super %{destination_base} denuo ordinare?"
     permissions:
@@ -439,6 +446,10 @@ la:
       updated: "Praesidia rationis renovata sunt."
     runtime_sessions:
       control_busy: "Operatio provisoris nunc agitur. Paulo post iterum potestatem accipere tenta."
+      stream_unavailable: "Haec sessio runtime fluxum mediorum vivum non habet."
+      stream_no_frames: "Fluxus mediorum vivus nondum imaginem edidit. Paulo post iterum tenta."
+      stream_unsupported_codec: "Codec fluxus vivi %{codec} ab hoc servo non sustinetur."
+      stream_viewer_limit: "Nimis multi hunc fluxum vivum spectant."
     runtime_terminal:
       input_lease_required: "Agens locationem activam initus tenere debet antequam eventus initus mittat."
     workflow_outcome_overrides:

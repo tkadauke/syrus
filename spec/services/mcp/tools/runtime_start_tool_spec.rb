@@ -63,6 +63,50 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
     end
   end
 
+  describe "worker placement through the runtime relay" do
+    let(:requirement) { { "os" => "macos", "runtime" => "ios_simulator" } }
+
+    before do
+      reqs = requirement
+      allow(stub_runtime_provider_class).to receive(:worker_requirements).and_return(reqs)
+    end
+
+    def connect_worker(key, capabilities)
+      link = RuntimeRelay::Hub::Link.new(authorized_key: key, transmit: ->(_json) { }, closer: ->(_reason) { })
+      link.receive(RuntimeRelay::Protocol.encode(:ctl, :hello, worker_key: key, capabilities: capabilities))
+      link
+    end
+
+    it "starts on a connected worker satisfying the requirement and records it as the owner" do
+      connect_worker("linux-1", { "os" => [ "linux" ] })
+      connect_worker("mac-1", { "os" => [ "macos" ], "runtime" => [ "ios_simulator" ] })
+      received = nil
+      allow_any_instance_of(stub_runtime_provider_class).to receive(:start_session) do |_provider, _workspace, config|
+        received = config[:relay_worker_key]
+        { pid: 123, port: 4000 }
+      end
+
+      with_workspace do
+        body = payload(call(provider: "stub"))
+
+        expect(body).to include(state: "running")
+        expect(received).to eq("mac-1")
+        expect(RuntimeSession.find(body[:id]).relay_worker_key).to eq("mac-1")
+      end
+    end
+
+    it "fails clearly when no connected worker satisfies the requirement" do
+      connect_worker("linux-1", { "os" => [ "linux" ] })
+
+      with_workspace do
+        response = call(provider: "stub")
+
+        expect(response).to be_error
+        expect(response.content.first[:text]).to include("no connected runtime relay worker satisfies")
+      end
+    end
+  end
+
   it "auto-detects a provider when none is given" do
     with_workspace do
       body = payload(call)
@@ -423,6 +467,66 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       expect(body).to include(id: session.id, state: "running")
       expect(body[:control_lease]).to include(mode: "lifecycle", state: "released")
       expect(body[:metadata]).to include(source_revision: "current-sha", pid: 456)
+    end
+  end
+
+  describe "source fingerprint change detection" do
+    def stub_fingerprint(workspace, fingerprint)
+      allow(ChatWorkspace).to receive(:refresh_runtime_source!).with(chat_session, repository).and_return(
+        workspace_path: workspace, source_revision: "current-sha", source_fingerprint: fingerprint,
+        source_target_ref: "main", source_target_revision: "current-sha"
+      )
+    end
+
+    def live_session(workspace, metadata)
+      RuntimeSession.create!(
+        repository: repository, chat_session: chat_session, workspace_ref: workspace,
+        provider_key: "stub", display_name: "Stub Provider", state: "running", metadata: metadata
+      ).tap { |session| acquire_lifecycle(session) }
+    end
+
+    it "restarts a live provider when only the fingerprint changed (an uncommitted edit; HEAD is the same)" do
+      with_workspace do |workspace|
+        stub_fingerprint(workspace, "fp-after-edit")
+        session = live_session(workspace, "source_revision" => "current-sha", "source_fingerprint" => "fp-before-edit")
+        provider = instance_double(stub_runtime_provider_class)
+        allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+        expect(provider).to receive(:session_live?).with(session.id).and_return(true)
+        expect(provider).to receive(:stop_session).with(session.id).ordered
+        expect(provider).to receive(:start_session).ordered.and_return(pid: 456, port: 4001)
+
+        body = payload(call(provider: "stub"))
+
+        expect(body[:metadata]).to include(source_fingerprint: "fp-after-edit", source_revision: "current-sha")
+      end
+    end
+
+    it "keeps a live provider running when the fingerprint is unchanged" do
+      with_workspace do |workspace|
+        stub_fingerprint(workspace, "fp-same")
+        live_session(workspace, "source_revision" => "current-sha", "source_fingerprint" => "fp-same")
+        provider = instance_double(stub_runtime_provider_class)
+        allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+        allow(provider).to receive(:session_live?).and_return(true)
+        expect(provider).not_to receive(:stop_session)
+        expect(provider).not_to receive(:start_session)
+
+        expect(payload(call(provider: "stub"))).to include(state: "running")
+      end
+    end
+
+    it "falls back to the revision for a session started before fingerprints existed" do
+      with_workspace do |workspace|
+        stub_fingerprint(workspace, "fp-new")
+        live_session(workspace, "source_revision" => "old-sha")
+        provider = instance_double(stub_runtime_provider_class)
+        allow(stub_runtime_provider_class).to receive(:new).and_return(provider)
+        allow(provider).to receive(:session_live?).and_return(true)
+        expect(provider).to receive(:stop_session).ordered
+        expect(provider).to receive(:start_session).ordered.and_return(pid: 1)
+
+        payload(call(provider: "stub"))
+      end
     end
   end
 

@@ -72,6 +72,18 @@ module Syrus
         def visual_review_start_required?
           false
         end
+
+        # The worker capabilities this provider needs the session to run on
+        # (WorkerCapabilities vocabulary, e.g. { "os" => "macos", "runtime" =>
+        # "ios_simulator" }), or nil when it runs in the calling process.
+        # When present, runtime start picks a connected relay daemon whose
+        # worker satisfies it, records the worker on the session
+        # (RuntimeSession#relay_worker_key) and hands it to the provider as
+        # config[:relay_worker_key]; the provider then reaches the worker with
+        # Syrus::Host::RuntimeRelay.for_worker(key).
+        def worker_requirements(_repository = nil, _config = nil)
+          nil
+        end
       end
 
       # -- Interface methods providers must implement --
@@ -133,6 +145,18 @@ module Syrus
       # Tears down the underlying process/device/VM lease for the session.
       def stop_session(_session_id)
         raise NotImplementedError, "#{self.class}#stop_session is required"
+      end
+
+      # Optional. Called by core while at least one viewer is attached to the
+      # session's live stream: once when the first viewer attaches, then about
+      # every LiveStream::KEEPALIVE_INTERVAL seconds until the last viewer
+      # leaves. A provider whose media producer runs lazily (e.g. a video
+      # encoder on a worker) starts or renews it here and lets it lapse when
+      # the calls stop, so producers stop without an explicit "last viewer
+      # left" signal and survive a web-process restart. Must be quick and
+      # idempotent; errors are logged and ignored.
+      def stream_keepalive(_session_id)
+        nil
       end
 
       # Returns an ephemeral environment for a provider-owned terminal. Values

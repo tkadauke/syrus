@@ -44,6 +44,13 @@ de:
   coworkers:
     environment_unavailable: "Die Coworker-Umgebung ist nicht verfügbar oder inkompatibel. Bitte einen Administrator, das Image und seine Runtime-Kompatibilität zu prüfen."
   server:
+    runtime_relay:
+      lease_required: "%{owner} muss ein aktives Eingabe-Lease halten, bevor Eingabeereignisse gesendet werden"
+      liveness:
+        never_connected: "Für Worker %{worker} hat sich noch nie ein Runtime-Relay-Daemon verbunden"
+        revoked: "Die Runtime-Relay-Zugangsdaten für Worker %{worker} wurden widerrufen"
+        dead: "Der Runtime-Relay-Daemon für Worker %{worker} ist seit %{since} getrennt"
+        disconnected: "Der Runtime-Relay-Daemon für Worker %{worker} ist getrennt (zuletzt gesehen: %{since}); er verbindet sich automatisch neu"
     detach_job:
       confirmation: "%{job} vom abgeleiteten übergeordneten Job lösen und PR #%{pr_number} auf %{destination_base} neu stapeln?"
     permissions:
@@ -439,6 +446,10 @@ de:
       updated: "Kontosicherheitseinstellungen aktualisiert."
     runtime_sessions:
       control_busy: "Ein Provider-Vorgang läuft gerade. Versuche gleich noch einmal, die Kontrolle zu übernehmen."
+      stream_unavailable: "Diese Runtime-Sitzung hat keinen Live-Medienstream."
+      stream_no_frames: "Der Live-Medienstream hat noch kein Bild geliefert. Versuche es gleich noch einmal."
+      stream_unsupported_codec: "Der Live-Stream-Codec %{codec} wird von diesem Server nicht unterstützt."
+      stream_viewer_limit: "Zu viele Personen sehen sich diesen Live-Stream an."
     runtime_terminal:
       input_lease_required: "Der Agent benötigt eine aktive Eingabelease, bevor er Eingabeereignisse senden kann."
     workflow_outcome_overrides:

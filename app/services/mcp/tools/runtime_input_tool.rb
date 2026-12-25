@@ -20,6 +20,14 @@ module Mcp::Tools
       Browser sessions accept { "type": "resize", "width": 390,
       "height": 844 } and { "type": "emulate", ... } when those operations
       appear in the session's `capabilities.viewport` list.
+
+      iOS simulator sessions take touch events: { "type": "tap", "ref": "s1e7" }
+      (refs from runtime_inspect, valid until the next inspect or input),
+      { "type": "tap", "x": 120, "y": 340 } (points; "space": "pixels" or
+      normalized_x/normalized_y also work), { "type": "long_press", "ref": "s1e7" },
+      { "type": "swipe", "direction": "up", "distance": 300 },
+      { "type": "scroll", "direction": "down" }, { "type": "type", "text": "hello" },
+      { "type": "button", "button": "home" } and { "type": "key", "key": "return" }.
     DESC
 
     input_schema(
@@ -33,7 +41,10 @@ module Mcp::Tools
                        "or { \"type\": \"key\", \"key\": \"Enter\" }. Terminal sessions may use " \
                        "{ \"type\": \"key\", \"key\": \"Ctrl+C\" }. Browser viewport mutations use " \
                        "{ \"type\": \"resize\", \"width\": 390, \"height\": 844 } or " \
-                       "{ \"type\": \"emulate\", \"preset\": \"iphone-15-pro\" }."
+                       "{ \"type\": \"emulate\", \"preset\": \"iphone-15-pro\" }. iOS simulator sessions use " \
+                       "{ \"type\": \"tap\", \"ref\": \"s1e7\" } or { \"type\": \"tap\", \"x\": 120, \"y\": 340 }, " \
+                       "{ \"type\": \"swipe\", \"direction\": \"up\" }, { \"type\": \"type\", \"text\": \"hello\" } " \
+                       "and { \"type\": \"button\", \"button\": \"home\" }."
         }
       },
       required: %w[event]

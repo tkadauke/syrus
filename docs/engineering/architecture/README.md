@@ -70,6 +70,7 @@ system-wide overview and routes here for detail.
 - [Input sources](input_sources.md)
 - [Repository feature recommendations](repository_feature_recommendations.md)
 - [Coding workspace relay](coding_workspace_relay.md)
+- [Runtime relay](runtime-relay.md) — generic worker-dialed daemon with RPC, media and byte channels
 - [Preview panels](preview-panels.md) — storage, proxy authentication, panel
   payloads, export, and viewer extension internals.
 - [Preview environments](preview-environments.md) — proxy, control-server,

@@ -238,6 +238,49 @@ describe("RuntimePanel session detail", () => {
     expect(await screen.findByText("Live frame")).toBeInTheDocument()
   })
 
+  it("renders an mjpeg live stream as an image with no extra frontend wiring", async () => {
+    mockFetch((url) => {
+      if (url.includes("/logs")) return jsonResponse({ entries: [], cursor: 0 })
+      return jsonResponse({
+        runtime_sessions: [
+          sessionFixture({
+            capabilities: { stream: "mjpeg" },
+            stream_url: "/api/v1/app/chats/8/runtime_sessions/101/stream"
+          })
+        ]
+      })
+    })
+
+    renderPanel()
+
+    const image = await screen.findByAltText("Latest screenshot")
+    expect(image).toHaveAttribute("src", "/api/v1/app/chats/8/runtime_sessions/101/stream")
+  })
+
+  it("fits a portrait iOS simulator stream inside the frame instead of clipping or stretching it", async () => {
+    mockFetch((url) => {
+      if (url.includes("/logs")) return jsonResponse({ entries: [], cursor: 0 })
+      return jsonResponse({
+        runtime_sessions: [
+          sessionFixture({
+            provider_key: "ios_simulator",
+            display_name: "iOS Simulator",
+            capabilities: { stream: "mjpeg", input: ["tap", "swipe"] },
+            stream_url: "/api/v1/app/chats/8/runtime_sessions/101/stream",
+            metadata: { video: { state: "live", fps: 10 } }
+          })
+        ]
+      })
+    })
+
+    renderPanel()
+
+    const image = await screen.findByAltText("Latest screenshot")
+    expect(image).toHaveAttribute("src", "/api/v1/app/chats/8/runtime_sessions/101/stream")
+    // object-contain letterboxes any aspect ratio (portrait phone, rotated landscape) within the width and max height.
+    expect(image).toHaveClass("object-contain", "w-full", "max-h-64")
+  })
+
   it("falls back to the latest captured frame when a visual stream fails", async () => {
     mockFetch((url) => {
       if (url.includes("/logs")) return jsonResponse({ entries: [], cursor: 0 })
