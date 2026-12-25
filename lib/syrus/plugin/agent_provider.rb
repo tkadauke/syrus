@@ -44,8 +44,12 @@ module Syrus
           false
         end
 
-        def suppress_usage_limit_run?(_run, model:, observed_at:)
-          false
+        # Defers to the host's provider base when there is one: it clears a
+        # failed Run's usage limit once newer positive evidence exists. This
+        # module sits ahead of that base in a provider's lookup, so a plain
+        # `false` here would shadow it for every provider.
+        def suppress_usage_limit_run?(run, model:, observed_at:)
+          defined?(super) ? super : false
         end
 
         def ignore_model_for_positive_evidence?(_model)
