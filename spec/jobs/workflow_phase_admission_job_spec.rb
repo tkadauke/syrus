@@ -22,6 +22,23 @@ RSpec.describe WorkflowPhaseAdmissionJob do
     }.to have_enqueued_job(described_class).twice
   end
 
+  # Regression: a provider hold's recheck, hours out, held the debounce key
+  # for its whole delay, so the wakeup sent when the provider recovered was
+  # dropped and the workflow sat out the rest of a stale hold.
+  it "lets an earlier recheck through while a later one is pending" do
+    expect {
+      described_class.enqueue_once(123, wait_until: 3.hours.from_now)
+      described_class.enqueue_once(123)
+    }.to have_enqueued_job(described_class).twice
+  end
+
+  it "still suppresses a recheck that would run after one already pending" do
+    expect {
+      described_class.enqueue_once(123, wait: 1.minute)
+      described_class.enqueue_once(123, wait_until: 3.hours.from_now)
+    }.to have_enqueued_job(described_class).once
+  end
+
   it "keeps workflow-level and step-level rechecks separate" do
     expect {
       described_class.enqueue_once(123)
