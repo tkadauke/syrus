@@ -170,6 +170,7 @@ per-user/private:
   - app/controllers/api/v1/app/preview_panels_controller.rb
   - app/controllers/api/v1/app/preview_capabilities_controller.rb
   - app/controllers/api/v1/app/repository_preview_preferences_controller.rb
+  - app/controllers/api/v1/app/repository_deploys_controller.rb
   - app/controllers/api/v1/app/filters_controller.rb
   - app/controllers/api/v1/app/input_sources_controller.rb
   - app/controllers/api/v1/app/job_attachments_controller.rb
