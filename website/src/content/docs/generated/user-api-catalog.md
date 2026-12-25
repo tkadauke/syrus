@@ -410,6 +410,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | POST | `/api/v1/app/repositories/:id/archive` | `api/v1/app/repositories#archive` |
 | core | GET | `/api/v1/app/repositories/:id/cognitive_debt` | `api/v1/app/repositories#cognitive_debt` |
 | core | GET | `/api/v1/app/repositories/:id/delivery` | `api/v1/app/repositories#delivery` |
+| core | POST | `/api/v1/app/repositories/:id/deploy` | `api/v1/app/repository_deploys#create` |
 | core | GET | `/api/v1/app/repositories/:id/edit` | `api/v1/app/repositories#edit` |
 | core | GET | `/api/v1/app/repositories/:id/jobs` | `api/v1/app/repositories#jobs` |
 | core | POST | `/api/v1/app/repositories/:id/override_readiness_probe` | `api/v1/app/repositories#override_readiness_probe` |
