@@ -157,18 +157,24 @@ module Deploy
       @tag_snapshot = nil
     end
 
+    # The tag is always written as a double-quoted scalar. Psych leaves a SHA
+    # like 69948637e8 bare (Ruby's YAML only reads a float with a dot), but
+    # Helm's YAML 1.2 parser reads it as 6.9948637e+15, so every workload got
+    # an invalid image reference. A JSON string is a valid YAML quoted scalar.
+    def image_values(tag) = "---\nimage:\n  tag: #{JSON.generate(tag.to_s)}\n"
+
     def write_tag(tag)
       if @operator_suspended
         return kubectl.apply(
           "apiVersion" => "v1", "kind" => "ConfigMap",
           "metadata" => { "name" => configmap, "namespace" => kubectl.namespace },
-          "data" => { VALUES_KEY => YAML.dump("image" => { "tag" => tag.to_s }) }
+          "data" => { VALUES_KEY => image_values(tag) }
         )
       end
 
       kubectl.patch(
         "configmap", configmap,
-        patch: config_guarded_patch("/data/#{escape_json_pointer(VALUES_KEY)}", YAML.dump("image" => { "tag" => tag.to_s })),
+        patch: config_guarded_patch("/data/#{escape_json_pointer(VALUES_KEY)}", image_values(tag)),
         type: "json"
       )
     end
@@ -259,7 +265,7 @@ module Deploy
 
     def watchdog_tag_patch = config_guarded_patch(
       "/data/#{escape_json_pointer(VALUES_KEY)}",
-      YAML.dump("image" => { "tag" => @tag_snapshot.to_s })
+      image_values(@tag_snapshot)
     )
 
     def watchdog_resume_patch
