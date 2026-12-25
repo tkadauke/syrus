@@ -26,7 +26,7 @@ export function resolveUrl(config, target) {
   return url;
 }
 
-function credentialHeaders(config, context) {
+export function credentialHeaders(config, context) {
   if (!config.credential) return {};
   const credential = context.credentials?.[config.credential];
   if (!credential) throw new SetupError(`credential:${config.credential}`);

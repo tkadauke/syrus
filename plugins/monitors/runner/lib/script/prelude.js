@@ -77,10 +77,24 @@
     sleep: (ms) => call("sleep", { ms: Number(ms) }),
     run: init.run,
     target: init.target,
-    // Wired to the browser when browser steps land; until then a script that
-    // needs a page finds none.
+    // The run's browser page when the monitor has a browser step.
     page: null,
   };
+  if (init.page) {
+    const pageCall = (op, args) => call("page", Object.assign({ op }, args));
+    ctx.page = {
+      goto: (target) => pageCall("goto", typeof target === "string" && target.startsWith("/") ? { path: target } : { url: String(target) }),
+      fill: (selector, value) => pageCall("fill", { selector, value }),
+      select: (selector, value) => pageCall("select", { selector, value }),
+      click: (selector) => pageCall("click", { selector }),
+      waitFor: (selector) => pageCall("waitFor", { selector }),
+      text: (selector) => pageCall("text", { selector }),
+      count: (selector) => pageCall("count", { selector }),
+      isVisible: (selector) => pageCall("isVisible", { selector }),
+      url: () => pageCall("url", {}),
+      screenshot: () => pageCall("screenshot", {}),
+    };
+  }
   if (init.http) {
     ctx.http = {
       request: async (options) => {

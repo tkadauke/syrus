@@ -11,7 +11,7 @@ module Monitors
         type = StepTypes.fetch(step["type"])
         next unless type
 
-        type.required_capabilities.each { |dimension, tokens| needs[dimension] = (needs[dimension] || []) | tokens }
+        type.required_capabilities(step["config"].to_h).each { |dimension, tokens| needs[dimension] = (needs[dimension] || []) | tokens }
       end
     end
 
