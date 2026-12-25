@@ -40,6 +40,7 @@ module Monitors
     validate :version_belongs_to_monitor
 
     before_validation :track_in_flight
+    after_commit :broadcast_progress
 
     scope :in_flight, -> { where(state: %w[queued running]) }
     scope :terminal, -> { where(state: TERMINAL_STATES) }
@@ -97,6 +98,9 @@ module Monitors
     def teardown_failed? = failing_teardown_results.any?
 
     private
+
+    # Tells the clients watching the in-flight view and this run.
+    def broadcast_progress = LiveEvents.run_changed(self)
 
     def stamp_started
       self.started_at = Time.current

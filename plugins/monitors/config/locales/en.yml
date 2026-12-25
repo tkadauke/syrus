@@ -88,6 +88,11 @@ en:
       artifact_content_invalid: "The content does not fit a \"%{kind}\" artifact."
       results_incomplete: "The run cannot finish: no result for %{missing}."
       record_invalid: "%{record} %{attribute}: %{reason}."
+    api:
+      admin_required: "Only an administrator can start a monitor run."
+      run_not_repeatable: "A dry run does not belong to a monitor and cannot be run again."
+      not_found: "That run or artifact does not exist."
+      plugin_disabled: "The Monitors plugin is not enabled."
     record_errors:
       present: "must be empty"
       not_for_outcome: "does not match the outcome"

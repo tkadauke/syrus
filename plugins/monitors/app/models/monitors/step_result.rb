@@ -23,6 +23,7 @@ module Monitors
     validate :fields_match_outcome
 
     before_update { throw :abort }
+    after_commit(on: :create) { LiveEvents.step_recorded(self) }
 
     def failing? = Outcomes.failing?(outcome)
 

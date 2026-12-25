@@ -88,6 +88,11 @@ la:
       artifact_content_invalid: "Contentum artefacto \"%{kind}\" non congruit."
       results_incomplete: "Cursus finiri non potest: nullum eventum pro %{missing}."
       record_invalid: "%{record} %{attribute}: %{reason}."
+    api:
+      admin_required: "Solus administrator cursum monitoris incipere potest."
+      run_not_repeatable: "Cursus probationis ad nullum monitorem pertinet nec repeti potest."
+      not_found: "Hic cursus vel haec res non exstat."
+      plugin_disabled: "Instrumentum Monitors non est activum."
     record_errors:
       present: "vacuum esse debet"
       not_for_outcome: "eventui non congruit"

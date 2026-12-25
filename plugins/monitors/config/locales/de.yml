@@ -88,6 +88,11 @@ de:
       artifact_content_invalid: "Der Inhalt passt nicht zu einem Artefakt „%{kind}“."
       results_incomplete: "Der Lauf kann nicht enden: kein Ergebnis für %{missing}."
       record_invalid: "%{record} %{attribute}: %{reason}."
+    api:
+      admin_required: "Nur ein Administrator kann einen Monitor-Lauf starten."
+      run_not_repeatable: "Ein Probelauf gehört zu keinem Monitor und kann nicht wiederholt werden."
+      not_found: "Dieser Lauf oder dieses Artefakt existiert nicht."
+      plugin_disabled: "Das Monitors-Plugin ist nicht aktiviert."
     record_errors:
       present: "muss leer sein"
       not_for_outcome: "passt nicht zum Ergebnis"

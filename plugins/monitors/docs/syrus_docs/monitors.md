@@ -6,8 +6,9 @@ experimental and disabled by default, depends on Credential Store, and an admin
 enables instance beta mode before opting into it from **Admin → Plugins**.
 
 This part of the plugin holds the records, the rule service, the runner that
-executes monitor runs, the scheduler, manual and dry runs, and retention. The
-UI arrives in a later part.
+executes monitor runs, the scheduler, manual and dry runs, and retention, and
+the first part of the UI: the monitors list, the runs in flight and the run
+inspector (see [The Monitors page](#the-monitors-page)).
 
 ## Settings
 
@@ -318,3 +319,75 @@ enforces two instance settings: step results are kept
 and logs) `artifact_retention_days` (default 14). A run stays after its step
 results are purged, so history and pass rates survive. A dry-run record that is
 older than the step result retention is deleted with its results.
+
+## The Monitors page
+
+**Monitors** in the sidebar opens the monitors page for every signed-in user.
+It shows the runs in flight above the monitors list.
+
+**In flight** lists each run that is queued or running: the monitor, its
+state, the step it is on (`Step 2 of 3: pay`) and the time elapsed against the
+run's deadline, which is the sum of the deadlines and timeouts of its enabled
+steps. A run past that total is marked in red. The list updates live over
+Action Cable as steps are recorded and as runs start and end, so it needs no
+refresh. A dry run appears here too, labelled with its target.
+
+**Monitors** lists every monitor with:
+
+- its **state**: *passing*, *failing*, *flaky*, *disabled* or *no result yet*.
+  A monitor is failing when its latest run that passed or failed failed; flaky
+  when that run passed but one of the last ten such runs failed; disabled while
+  it is switched off (an expired disable reads as enabled). Interrupted and
+  cancelled runs never count either way, and neither do dry runs;
+- its **last run** of any state, linking to the run inspector;
+- its **30-day pass rate** over passed and failed runs, with the run count as a
+  tooltip;
+- a **duration sparkline** of its last 30 passed or failed runs, oldest first.
+
+The list uses the shared filter bar: filter by `name`, `state` or
+`alert_policy`. It does not use smart folders. A monitors list is short, and
+the `state` chip already answers the one question a saved folder would, so
+persisted folders would add navigation without adding reach.
+
+### Run inspector
+
+Open a run from either list, or at `/monitors/runs/<id>`. It shows the run's
+state, trigger, timings, the version and target revision it ran, and why it
+ended when it was interrupted or cancelled. Then, for every step in order:
+
+- its **outcome** (`passed`, `assertion_failed`, `timeout`, `unreachable`,
+  `auth_failed`, `script_error`, `setup_failed` or `skipped`) and duration;
+- the outcome's typed fields, for example the failing assertion with its
+  **expected** and **actual** values and where it was observed, the deadline of
+  a timeout, or the error class and stack of a script error;
+- the step's **assertions**;
+- its evidence: **request** and **response** bodies, the **script log**, and
+  screenshots. A step also shows a **browser console** and **network log** once
+  a step type that records them exists. Text longer than 64 KiB is shortened
+  with a note; the stored artifact is whole until retention removes it.
+
+A step the run has not reached yet is listed as *not run yet*. The
+**teardown** steps follow in their own section; a failed teardown step is shown
+but never decides the run. While a run is executing, the inspector updates live
+as each step result arrives.
+
+**Run again** starts a new `manual` run of the same monitor and opens it. It
+needs an administrator, is refused with `run_in_flight` (naming the run in the
+way) while the monitor has a run in flight, and is not offered for a dry run.
+
+### JSON API
+
+All endpoints are under `/api/v1/app/monitors` and answer `plugin_disabled`
+while the plugin is off.
+
+| Method | Path | Returns |
+| --- | --- | --- |
+| `GET` | `/api/v1/app/monitors` | The monitors list with `filter`, `filter_schema` and `pagination`. Accepts the shared filter query `q` and `page`. |
+| `GET` | `/api/v1/app/monitors/in_flight` | The runs queued or running, each with `current_step`, `steps_done`, `steps_total` and `deadline_seconds`. |
+| `GET` | `/api/v1/app/monitors/runs/:id` | One run with every step, teardown step and artifact. |
+| `POST` | `/api/v1/app/monitors/runs/:id/run_again` | Starts a manual run (administrators). Refusals are `{ error: { code, message, fields } }`. |
+| `GET` | `/api/v1/app/monitors/artifacts/:id/content` | A screenshot, served inline as `image/png`, `image/jpeg` or `image/webp` only. |
+
+Live updates use the `MonitorsChannel` Action Cable channel: without a
+`run_id` it streams every run executing now; with one it streams that run's
+state and step results.

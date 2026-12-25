@@ -948,7 +948,7 @@ The experimental Monitors plugin checks deployed apps with deterministic
 steps and typed assertions, and starts an agent only when a confirmed failure
 needs investigating. It is disabled by default and depends on Credential Store.
 
-This part provides the records, the rule service, the runner, the scheduler and retention. A **target** names a
+This part provides the records, the rule service, the runner, the scheduler, retention and the first views of the UI. A **target** names a
 base URL, the hosts steps may reach, credential references that point at
 Credential Store credentials by name, and an optional revision source. A
 **monitor** has a schedule of 1 to 60 minutes, an optional run after each
@@ -1032,3 +1032,18 @@ exports directly. A definition runs the module version it was saved with.
 a pass, a failure, a timeout, a crashed script or a cancellation. Their results
 are kept apart from the steps' and show the variables the steps had set. A
 teardown failure is recorded but never changes the outcome of the run.
+
+### The Monitors page
+
+**Monitors** in the sidebar shows what is running and what is healthy. **In
+flight** lists the runs executing now with the step each is on and its elapsed
+time against its deadline, and updates live as steps finish. The monitors list
+shows each monitor's state (passing, failing, flaky, disabled or no result
+yet), its last run, its 30-day pass rate and a sparkline of recent durations,
+and uses the shared filter bar to filter by name, state or alert policy.
+
+Open any run to see its **run inspector**: every step's outcome, the expected
+and actual values of a failed assertion, request and response bodies, the
+script log, timings, the teardown results and screenshots, with a **Run again**
+button for administrators. A step shows its browser console and network log
+once browser steps exist. Dry runs can be inspected but not run again.

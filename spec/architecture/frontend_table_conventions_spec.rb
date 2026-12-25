@@ -72,6 +72,8 @@ RSpec.describe "frontend table conventions" do
     "plugins/k8s_cluster/app/frontend/kubernetesToolCard.tsx#root1" => "compact chat tool-card result summary",
     "plugins/local_backups/app/frontend/routes/AdminLocalBackups.tsx#root1" => "backup inventory has fixed recovery-safety and action columns",
     "plugins/metrics_dashboard/app/frontend/routes/MetricsDashboard.tsx#root1" => "plugin-provided dashboard summary with a fixed schema",
+    "plugins/monitors/app/frontend/components/InFlightRuns.tsx#root1" => "live in-flight run table with fixed columns, ordered by run id",
+    "plugins/monitors/app/frontend/components/MonitorsList.tsx#root1" => "monitors list with fixed columns, ordered by name and filtered by FilterBar",
     "plugins/mysql_db_browser/app/frontend/routes/MysqlConnections.tsx#root1" => "schema-detail column table has database-defined columns",
     "plugins/plugin_runtime/app/frontend/routes/AdminPluginServices.tsx#root1" => "service-detail diagnostic table is shaped by the selected service",
     "plugins/scheduled_tasks/app/frontend/routes/CronTemplates.tsx#root1" => "cron template detail applied-tasks subtable",

@@ -380,6 +380,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `main_branch_health` | `MainBranchHealth::Surface` | - | `repo_page_tabs`, `ui_slots` | - |
 | `metrics_dashboard` | `MetricsDashboard::Surface` | - | `sidebar_pages` | - |
 | `mockups` | `Mockups::Surface` | - | `sidebar_pages`, `filter_subjects` | - |
+| `monitors` | `Monitors::Surface` | - | `sidebar_pages`, `filter_subjects` | - |
 | `muse_agent` | `SyrusMuseAgent::Surface` | - | `filter_chips` | - |
 | `mysql_db_browser` | `MysqlDbBrowser::Surface` | - | `sidebar_pages` | - |
 | `operator_briefing` | `OperatorBriefing::Surface` | - | `sidebar_pages` | - |

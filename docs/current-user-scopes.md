@@ -238,6 +238,7 @@ per-user/private:
   - app/views/spa/show.html.erb
   - plugins/agent_activity/app/controllers/api/v1/app/agent_activity_controller.rb
   - plugins/agent_memory/app/controllers/api/v1/app/memories_controller.rb
+  - plugins/monitors/app/controllers/api/v1/app/monitors_controller.rb
   - plugins/calendar/app/controllers/api/v1/app/calendar/events_controller.rb
   - plugins/agent_insights/app/controllers/api/v1/app/insight_schedule_configs_controller.rb
   - plugins/agent_insights/app/controllers/api/v1/app/insight_suggestions_controller.rb
@@ -573,4 +574,5 @@ behind `require_admin` unless a replacement admin authorization layer is added.
 | `plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_schema_controller.rb` | admin-only | Schema browsing is gated on `Current.user.admin?`; `Current.user` is passed to credential-store lease auditing for admin schema reads. |
 | `plugins/agent_activity/app/controllers/api/v1/app/agent_activity_controller.rb` | per-user/private | Sessions are scoped to repositories the current user belongs to plus Jobs they effectively own (`AgentActivity::SessionsQuery`, scope: `:mine`). |
 | `plugins/agent_activity/app/controllers/api/v1/app/admin/agent_activity_controller.rb` | admin-only | Inherits `Api::V1::App::Admin::BaseController`'s `require_admin`; lists sessions and transcripts across every repository, not just ones the admin belongs to. |
+| `plugins/monitors/app/controllers/api/v1/app/monitors_controller.rb` | shared (instance-wide) with admin gate | Monitors, runs and artifacts belong to the instance, not to a user, so every signed-in user may read them. Starting a run again checks `Current.user.admin?`; the user otherwise only feeds the filter compiler. |
 | `plugins/agent_insights/app/controllers/api/v1/app/admin/insights_controller.rb` | admin-only | Requires admin access before listing insight suggestions across repositories; `Current.user` scopes admin smart-folder/filter state and navigation. |
