@@ -20,6 +20,23 @@ RSpec.describe Coworkers::ReviewPlan do
     )
   end
 
+  # Regression: Job detail rendered the coworker-review configuration from an
+  # inline .syrus.yml read on every poll.
+  it "renders Job detail fields from the host's cached snapshot, not an inline read" do
+    job = Factories.job_record(user: Factories.user, repository: Factories.repository)
+    expect(Syrus::Host::RepoDefaultBranchSyrusYml).not_to receive(:for_job)
+    allow(Syrus::Host::RepoDefaultBranchSyrusYml).to receive(:cached_for_job).with(job).and_return(loaded(<<~YAML))
+      coworker_review:
+        enabled: true
+        rounds: 2
+    YAML
+
+    fields = Coworkers::ReviewGate.job_detail_fields(job)
+
+    expect(fields.dig(:coworker_review_configuration, :enabled)).to be(true)
+    expect(fields.dig(:coworker_review_configuration, :rounds)).to eq(2)
+  end
+
   it "enables only an explicitly enabled configuration" do
     result = described_class.from_syrus_yml(loaded(<<~YAML))
       coworker_review:

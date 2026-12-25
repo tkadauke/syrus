@@ -12,6 +12,12 @@ module Coworkers
       from_syrus_yml(Syrus::Host::RepoDefaultBranchSyrusYml.for_job(job))
     end
 
+    # Display only: the host's cached snapshot, never an inline repository
+    # read. Workflow construction keeps using for_job.
+    def self.cached_for_job(job)
+      from_syrus_yml(Syrus::Host::RepoDefaultBranchSyrusYml.cached_for_job(job))
+    end
+
     def self.from_syrus_yml(loaded)
       return disabled(source: loaded.source, note: loaded.note) unless loaded.config
 

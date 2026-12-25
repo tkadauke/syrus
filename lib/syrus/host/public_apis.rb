@@ -943,7 +943,7 @@ module Syrus
         RepositoryPolicy: [ "Answers repository authorization questions through the standard policy interface; the rules themselves are not promised.", %w[new] ],
         RepositoryBareClone: [ "Resolves the on-disk path of a repository's shared bare clone; clone management is not promised.", %w[path_for] ],
         RepositorySummarySerialization: [ "Controller concern that renders the repository detail header payload (repository_detail_json); other payload members are not promised.", %w[repository_detail_json] ],
-        RepoDefaultBranchSyrusYml: [ "Reads a repository's .syrus.yml at its default branch, directly or for a job; caching is not promised.", %w[new for_job] ],
+        RepoDefaultBranchSyrusYml: [ "Reads a repository's .syrus.yml at its default branch, directly or for a job; cached_for_job serves the last snapshot without reading the repository and answers unavailable while one is pending.", %w[new for_job cached_for_job] ],
         RepoDeploymentStagesReader: [ "Reads a repository's configured deployment stages.", %w[for_repository] ],
         SyrusYmlConfig: [ "Loads a repository's .syrus.yml and exposes the config file name and the environment keys visual review forbids; parsing internals are not promised.", %w[load_repo CONFIG_FILE VISUAL_REVIEW_FORBIDDEN_ENV] ],
         PrReviewComment: [ "Queries synced pull-request review comments; columns beyond those used by filters are not promised.", %w[joins where arel_table] ],
