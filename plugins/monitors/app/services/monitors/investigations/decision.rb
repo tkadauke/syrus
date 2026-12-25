@@ -23,7 +23,7 @@ module Monitors
           case investigation.proposal_kind
           when "fix_job" then accept_fix_job(investigation, actor)
           when "monitor_change" then accept_monitor_change(investigation, actor)
-          else accept_rollback(investigation)
+          else accept_rollback(investigation, actor)
           end
         end
       end
@@ -66,8 +66,8 @@ module Monitors
         Result.ok(investigation)
       end
 
-      def accept_rollback(investigation)
-        investigation.update!(decision: "accepted", decided_by_id: nil, decided_at: Time.current)
+      def accept_rollback(investigation, actor)
+        investigation.update!(decision: "accepted", decided_by_id: actor_id(actor), decided_at: Time.current)
         Alerts.rollback_accepted(investigation)
         Result.ok(investigation)
       end
