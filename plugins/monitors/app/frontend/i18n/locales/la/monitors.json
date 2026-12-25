@@ -1,5 +1,6 @@
 {
   "nav_monitors": "Monitores",
+  "nav_incidents": "Eventus Monitorum",
   "heading": "Monitores",
   "description": "Probationes certae ab initio ad finem de applicationibus tuis editis: status cuiusque monitoris, cursus qui nunc aguntur, et omnis cursus singillatim.",
   "aria_page": "Monitores",
