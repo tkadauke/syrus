@@ -30,7 +30,7 @@ export function MonitorDetailPage({ monitorId }: { monitorId: number }) {
   return (
     <Page.Root aria-label={t("monitor_page_aria")} gutter="responsive" size="wide">
       <Page.Header>
-        <Link className="text-sm text-brand hover:underline" to={withRoutePrefix("/admin/monitors", prefix)}>
+        <Link className="text-sm text-brand hover:underline" to={withRoutePrefix("/monitors", prefix)}>
           {t("back_to_monitors")}
         </Link>
         <PageHeading>{query.data?.monitor.name ?? t("monitor_page_heading")}</PageHeading>

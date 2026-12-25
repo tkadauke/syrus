@@ -949,7 +949,7 @@ Each execution of a monitor is a **run**: `queued`, then `running`, then
 exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
 counts as a failure; a run interrupted by a lost worker or runner never does.
 
-Administrators see monitors at **Admin → Monitors**. The **Monitors** tab lists
+Everyone signed in sees monitors under **Monitors** in the main navigation. The **Monitors** tab lists
 each monitor's state (passing, failing, flaky or disabled), its last run, its
 30-day pass rate and a sparkline of recent durations, and the shared filter bar
 filters it by name, state and alert policy. The **In flight** tab shows the runs

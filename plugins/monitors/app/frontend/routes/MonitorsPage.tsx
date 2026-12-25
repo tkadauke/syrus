@@ -3,8 +3,8 @@ import { MonitorDetailPage } from "./MonitorDetailPage"
 import { MonitorRunInspector } from "./MonitorRunInspector"
 import { MonitorsOverview } from "./MonitorsOverview"
 
-const RUN_PATH = /^\/admin\/monitors\/runs\/(\d+)\/?$/
-const MONITOR_PATH = /^\/admin\/monitors\/(\d+)\/?$/
+const RUN_PATH = /^\/monitors\/runs\/(\d+)\/?$/
+const MONITOR_PATH = /^\/monitors\/(\d+)\/?$/
 
 // Single entry point for every page this plugin owns. The plugin page loader
 // renders one component per registered path set without props, so the run id

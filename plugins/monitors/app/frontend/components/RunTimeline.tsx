@@ -39,7 +39,7 @@ export function RunTimeline({ runs }: { runs: HistoryRun[] }) {
               className={`block h-6 w-2.5 rounded-sm ${KIND_CLASSES[run.kind]}`}
               data-kind={run.kind}
               title={`#${run.id} · ${t(`history_kind_${run.kind}`)} · ${formatDuration(run.duration_ms)}`}
-              to={withRoutePrefix(`/admin/monitors/runs/${run.id}`, prefix)}
+              to={withRoutePrefix(`/monitors/runs/${run.id}`, prefix)}
             />
           </li>
         ))}

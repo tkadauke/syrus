@@ -3,7 +3,7 @@ require_relative "../../../../../support/monitor_definitions"
 require_relative "../../../../../support/monitor_runs"
 require_relative "../../../../../support/monitor_ui"
 
-RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
+RSpec.describe "API: /api/v1/app/monitors", :monitors, type: :request do
   let!(:admin) { Factories.user(admin: true) }
   let(:member) { Factories.user(admin: false) }
 
@@ -25,7 +25,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
       latest = finished_run(healthy, "passed", ago: 1.hour, duration: 2)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors"
+      get "/api/v1/app/monitors"
 
       expect(response).to have_http_status(:ok)
       row = rows.fetch("healthy")
@@ -48,7 +48,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
       create_monitor_with_version(name: "fresh")
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors"
+      get "/api/v1/app/monitors"
 
       expect(rows.transform_values { |row| row.fetch("state") })
         .to eq("failing" => "failing", "flaky" => "flaky", "disabled" => "disabled", "fresh" => "unknown")
@@ -63,7 +63,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
       finished_run(monitor, "cancelled", ago: 1.hour)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors"
+      get "/api/v1/app/monitors"
 
       expect(rows.fetch("steady")).to include("state" => "passing", "decided_runs" => 1)
       expect(rows.fetch("steady").fetch("last_run")).to include("state" => "cancelled")
@@ -75,7 +75,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
       finished_run(monitor, "passed", ago: 1.day)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors"
+      get "/api/v1/app/monitors"
 
       expect(rows.fetch("old")).to include("pass_rate" => 1.0, "decided_runs" => 1)
     end
@@ -87,13 +87,13 @@ RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
       finished_run(passing, "passed")
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors", params: query({ "field" => "state", "op" => "is", "value" => "failing" })
+      get "/api/v1/app/monitors", params: query({ "field" => "state", "op" => "is", "value" => "failing" })
       expect(parse_body.fetch("monitors").map { |row| row.fetch("name") }).to eq([ "checkout" ])
 
-      get "/api/v1/app/admin/monitors", params: query({ "field" => "state", "op" => "is_none_of", "value" => [ "failing" ] })
+      get "/api/v1/app/monitors", params: query({ "field" => "state", "op" => "is_none_of", "value" => [ "failing" ] })
       expect(parse_body.fetch("monitors").map { |row| row.fetch("name") }).to eq([ "login" ])
 
-      get "/api/v1/app/admin/monitors", params: query({ "field" => "name", "op" => "contains", "value" => "log" })
+      get "/api/v1/app/monitors", params: query({ "field" => "name", "op" => "contains", "value" => "log" })
       expect(parse_body.fetch("monitors").map { |row| row.fetch("name") }).to eq([ "login" ])
       expect(parse_body.fetch("total")).to eq(2)
     end
@@ -101,25 +101,30 @@ RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
     it "describes the filter chips for the filter bar" do
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors"
+      get "/api/v1/app/monitors"
 
       fields = parse_body.fetch("filter_schema").map { |field| field.fetch("field") }
       expect(fields).to include("name", "state", "alert_policy")
     end
 
-    it "is for administrators only" do
+    it "is reachable by a non-admin user and is not served under /admin" do
+      create_monitor_with_version(name: "visible")
       sign_in_as(member)
 
-      get "/api/v1/app/admin/monitors"
+      get "/api/v1/app/monitors"
 
-      expect(response).to have_http_status(:forbidden)
+      expect(response).to have_http_status(:ok)
+      expect(parse_body.fetch("monitors").map { |m| m["name"] }).to include("visible")
+
+      get "/api/v1/app/admin/monitors"
+      expect(response).to have_http_status(:not_found)
     end
 
     it "is not found while the plugin is disabled" do
       PluginRecord.find_by!(name: "monitors").update!(enabled: false)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors"
+      get "/api/v1/app/monitors"
 
       expect(response).to have_http_status(:not_found)
     end
@@ -137,7 +142,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
       record_result(run, "first", position: 0, duration_ms: 4_000).update_columns(started_at: 15.seconds.ago)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/in_flight"
+      get "/api/v1/app/monitors/in_flight"
 
       expect(response).to have_http_status(:ok)
       entry = parse_body.fetch("runs").sole
@@ -155,7 +160,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
       Monitors::RunLauncher.new.dry_run(target: create_target(name: "dry-target"), definition: definition)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/in_flight"
+      get "/api/v1/app/monitors/in_flight"
 
       entry = parse_body.fetch("runs").sole
       expect(entry).to include("id" => queued.id, "state" => "queued", "elapsed_ms" => nil, "current_step" => nil)
@@ -167,7 +172,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
       count_target_queries = lambda do
         queries = []
         callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM ["`]?monitors_targets["`]?/) }
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/api/v1/app/admin/monitors/in_flight" }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/api/v1/app/monitors/in_flight" }
         queries.size
       end
       baseline = count_target_queries.call
@@ -183,7 +188,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
       create_run(create_monitor_with_version(name: "busy"), state: "running")
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors"
+      get "/api/v1/app/monitors"
 
       expect(parse_body.fetch("in_flight_count")).to eq(1)
     end
@@ -193,8 +198,8 @@ RSpec.describe "API: /api/v1/app/admin/monitors", :monitors, type: :request do
       sign_in_as(admin)
       before = core_work_counts
 
-      get "/api/v1/app/admin/monitors"
-      get "/api/v1/app/admin/monitors/in_flight"
+      get "/api/v1/app/monitors"
+      get "/api/v1/app/monitors/in_flight"
 
       expect(core_work_counts).to eq(before)
     end

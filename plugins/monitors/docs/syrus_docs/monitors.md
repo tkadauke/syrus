@@ -313,9 +313,9 @@ enabling a step, need no dry run.
 
 ## The Monitors page
 
-Administrators open **Admin → Monitors**. The page needs the plugin to be
-enabled and is for administrators only, because monitors are configuration of
-the whole instance. It has two tabs and a run inspector.
+Open **Monitors** in the main navigation (`/monitors`, not under Admin). The
+page needs the plugin to be enabled and is available to every signed-in user.
+It has two tabs and a run inspector.
 
 **Monitors** lists every monitor with:
 
@@ -332,7 +332,7 @@ the whole instance. It has two tabs and a run inspector.
 The shared filter bar filters by `name`, `state` and `alert policy`. The filter
 lives in the page's `q` URL parameter, so a filtered list can be shared by
 link. The list has no saved views (smart folders): monitors are a small,
-instance-wide set that administrators manage, so there is no long list to
+instance-wide set, so there is no long list to
 carve views from.
 
 **In flight** shows the runs queued or running now, the step each is on
@@ -344,7 +344,7 @@ time passes it. The view updates live as runs start, record each step result
 and end, so it needs no refresh. Dry runs belong to no monitor and are not
 listed.
 
-The **run inspector** (`/admin/monitors/runs/<id>`) shows one run:
+The **run inspector** (`/monitors/runs/<id>`) shows one run:
 
 - the summary: state, trigger, version, target, target revision, worker,
   start time and duration. An interrupted run says why and that this is not a
@@ -364,7 +364,7 @@ The **run inspector** (`/admin/monitors/runs/<id>`) shows one run:
   is unavailable while another run of the monitor is in flight (it links to
   that run) and for a dry run.
 
-The **monitor page** (`/admin/monitors/<id>`, opened from a monitor's name in
+The **monitor page** (`/monitors/<id>`, opened from a monitor's name in
 the list) shows one monitor:
 
 - its state, whether it is enabled (with the reason and expiry of a disable),
@@ -391,23 +391,23 @@ the list) shows one monitor:
   added or removed, deadline or latency budget widened, a step disabled and so
   on) with its before and after, and flags the changes that loosen a check.
 
-The page and the live updates use these admin endpoints, which are for
-administrators and return a typed error `code` and a translated `message`:
+The page and the live updates use these endpoints, which are available to every
+signed-in user and return a typed error `code` and a translated `message`:
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/v1/app/admin/monitors` | The list rows, the filter and its schema. Accepts the filter bar's `q`. |
-| `GET /api/v1/app/admin/monitors/in_flight` | The runs queued or running, with progress. |
-| `GET /api/v1/app/admin/monitors/:id` | One monitor: settings, current steps with assertions, teardown, pending version count and the incidents panel. `404` for an unknown monitor. |
-| `GET /api/v1/app/admin/monitors/:id/history` | The timeline (`runs`, each with `kind` of `passed`, `flaked`, `failed`, `cancelled`, `interrupted`, `queued` or `running`) and `step_durations` per step. Accepts `limit` (up to 200) and `before_id`; `next_before_id` is the cursor for older runs. |
-| `GET /api/v1/app/admin/monitors/:id/versions` | The versions, newest first, with approval state and change counts. |
-| `GET /api/v1/app/admin/monitors/:id/diff?from=<n>&to=<m>` | The structured diff between two version numbers, each change marked `loosening` or not. `404 version_not_found` when either version does not exist. |
-| `GET /api/v1/app/admin/monitors/runs/:id` | One run with every step and teardown result. |
-| `POST /api/v1/app/admin/monitors/runs/:id/run_again` | Queues a manual run (`201`), or `409 run_in_flight` / `422 run_again_unavailable`. |
-| `GET /api/v1/app/admin/monitors/runs/:run_id/artifacts/:id` | One artifact: a screenshot inline, any text as a plain-text download. |
+| `GET /api/v1/app/monitors` | The list rows, the filter and its schema. Accepts the filter bar's `q`. |
+| `GET /api/v1/app/monitors/in_flight` | The runs queued or running, with progress. |
+| `GET /api/v1/app/monitors/:id` | One monitor: settings, current steps with assertions, teardown, pending version count and the incidents panel. `404` for an unknown monitor. |
+| `GET /api/v1/app/monitors/:id/history` | The timeline (`runs`, each with `kind` of `passed`, `flaked`, `failed`, `cancelled`, `interrupted`, `queued` or `running`) and `step_durations` per step. Accepts `limit` (up to 200) and `before_id`; `next_before_id` is the cursor for older runs. |
+| `GET /api/v1/app/monitors/:id/versions` | The versions, newest first, with approval state and change counts. |
+| `GET /api/v1/app/monitors/:id/diff?from=<n>&to=<m>` | The structured diff between two version numbers, each change marked `loosening` or not. `404 version_not_found` when either version does not exist. |
+| `GET /api/v1/app/monitors/runs/:id` | One run with every step and teardown result. |
+| `POST /api/v1/app/monitors/runs/:id/run_again` | Queues a manual run (`201`), or `409 run_in_flight` / `422 run_again_unavailable`. |
+| `GET /api/v1/app/monitors/runs/:run_id/artifacts/:id` | One artifact: a screenshot inline, any text as a plain-text download. |
 
 Live updates arrive on the `MonitorsChannel` Action Cable channel, which only
-administrators can subscribe to.
+signed-in users can subscribe to.
 
 ## Retention
 

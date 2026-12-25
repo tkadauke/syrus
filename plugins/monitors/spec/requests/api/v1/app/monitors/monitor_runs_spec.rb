@@ -3,7 +3,7 @@ require_relative "../../../../../support/monitor_definitions"
 require_relative "../../../../../support/monitor_runs"
 require_relative "../../../../../support/monitor_ui"
 
-RSpec.describe "API: /api/v1/app/admin/monitors/runs", :monitors, type: :request do
+RSpec.describe "API: /api/v1/app/monitors/runs", :monitors, type: :request do
   include ActiveJob::TestHelper
 
   let!(:admin) { Factories.user(admin: true) }
@@ -29,7 +29,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors/runs", :monitors, type: :request
       record_result(run, "cleanup", "passed", position: 0, phase: "teardown", duration_ms: 10)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/runs/#{run.id}"
+      get "/api/v1/app/monitors/runs/#{run.id}"
 
       expect(response).to have_http_status(:ok)
       expect(parse_body.fetch("run")).to include(
@@ -50,7 +50,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors/runs", :monitors, type: :request
       record_result(running, "health")
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/runs/#{running.id}"
+      get "/api/v1/app/monitors/runs/#{running.id}"
 
       expect(parse_body.fetch("steps").map { |step| step["outcome"] }).to eq([ "passed", nil ])
       expect(parse_body.fetch("progress")).to include("completed_steps" => 1, "total_steps" => 3)
@@ -65,7 +65,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors/runs", :monitors, type: :request
       shot = result.artifacts.create!(kind: "screenshot", payload_blob: "PNG", content_type: "image/png", byte_size: 3)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/runs/#{run.id}"
+      get "/api/v1/app/monitors/runs/#{run.id}"
 
       artifacts = parse_body.fetch("steps").first.fetch("artifacts").index_by { |artifact| artifact.fetch("kind") }
       expect(artifacts.fetch("request_body")).to include("content" => "{\"a\":1}", "truncated" => false)
@@ -80,7 +80,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors/runs", :monitors, type: :request
       record_result(run, "cleanup", "unreachable", phase: "teardown", fields: { "host" => "x.example.com", "error_class" => "Timeout" })
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/runs/#{run.id}"
+      get "/api/v1/app/monitors/runs/#{run.id}"
 
       expect(parse_body.fetch("run")).to include("state" => "failed", "teardown_failed" => true)
       expect(parse_body.fetch("teardown").sole).to include("outcome" => "unreachable")
@@ -90,30 +90,30 @@ RSpec.describe "API: /api/v1/app/admin/monitors/runs", :monitors, type: :request
       run
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/runs/#{run.id}"
+      get "/api/v1/app/monitors/runs/#{run.id}"
       expect(parse_body.fetch("run_again")).to eq("available" => true, "reason" => nil, "blocked_by_run_id" => nil)
 
       in_flight = create_run(monitor)
-      get "/api/v1/app/admin/monitors/runs/#{run.id}"
+      get "/api/v1/app/monitors/runs/#{run.id}"
       expect(parse_body.fetch("run_again")).to eq("available" => false, "reason" => "run_in_flight", "blocked_by_run_id" => in_flight.id)
     end
 
-    it "answers not found for an unknown run and forbids non-administrators" do
+    it "answers not found for an unknown run and is open to a non-admin user" do
       sign_in_as(admin)
-      get "/api/v1/app/admin/monitors/runs/0"
+      get "/api/v1/app/monitors/runs/0"
       expect(response).to have_http_status(:not_found)
       expect(parse_body.dig("error", "code")).to eq("not_found")
 
       sign_in_as(member)
-      get "/api/v1/app/admin/monitors/runs/#{run.id}"
-      expect(response).to have_http_status(:forbidden)
+      get "/api/v1/app/monitors/runs/#{run.id}"
+      expect(response).to have_http_status(:ok)
     end
 
     it "shows a dry run without a monitor and cannot run it again" do
       dry = Monitors::RunLauncher.new.dry_run(target: create_target(name: "dry"), definition: definition).value
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/runs/#{dry.id}"
+      get "/api/v1/app/monitors/runs/#{dry.id}"
 
       expect(parse_body.fetch("run")).to include("dry_run" => true, "monitor" => nil)
       expect(parse_body.fetch("run_again")).to include("available" => false, "reason" => "no_monitor")
@@ -125,7 +125,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors/runs", :monitors, type: :request
       sign_in_as(admin)
       before = core_work_counts
 
-      expect { post "/api/v1/app/admin/monitors/runs/#{run.id}/run_again" }.to have_enqueued_job(Monitors::ExecuteRunJob)
+      expect { post "/api/v1/app/monitors/runs/#{run.id}/run_again" }.to have_enqueued_job(Monitors::ExecuteRunJob)
 
       expect(response).to have_http_status(:created)
       queued = Monitors::Run.find(parse_body.dig("run", "id"))
@@ -138,7 +138,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors/runs", :monitors, type: :request
       blocker = create_run(monitor)
       sign_in_as(admin)
 
-      post "/api/v1/app/admin/monitors/runs/#{run.id}/run_again"
+      post "/api/v1/app/monitors/runs/#{run.id}/run_again"
 
       expect(response).to have_http_status(:conflict)
       expect(parse_body.fetch("error")).to include("code" => "run_in_flight")
@@ -149,18 +149,19 @@ RSpec.describe "API: /api/v1/app/admin/monitors/runs", :monitors, type: :request
       dry = Monitors::RunLauncher.new.dry_run(target: create_target(name: "dry"), definition: definition).value
       sign_in_as(admin)
 
-      post "/api/v1/app/admin/monitors/runs/#{dry.id}/run_again"
+      post "/api/v1/app/monitors/runs/#{dry.id}/run_again"
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(parse_body.fetch("error")).to include("code" => "run_again_unavailable")
     end
 
-    it "is for administrators only" do
+    it "is available to a non-admin user" do
       sign_in_as(member)
 
-      post "/api/v1/app/admin/monitors/runs/#{run.id}/run_again"
+      post "/api/v1/app/monitors/runs/#{run.id}/run_again"
 
-      expect(response).to have_http_status(:forbidden)
+      expect(response).not_to have_http_status(:forbidden)
+      expect(response).not_to have_http_status(:unauthorized)
     end
   end
 
@@ -171,7 +172,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors/runs", :monitors, type: :request
       shot = result.artifacts.create!(kind: "screenshot", payload_blob: "PNGDATA", content_type: "image/png", byte_size: 7)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/runs/#{run.id}/artifacts/#{shot.id}"
+      get "/api/v1/app/monitors/runs/#{run.id}/artifacts/#{shot.id}"
 
       expect(response).to have_http_status(:ok)
       expect(response.media_type).to eq("image/png")
@@ -183,7 +184,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors/runs", :monitors, type: :request
       body = result.artifacts.create!(kind: "response_body", content: "<script>alert(1)</script>", content_type: "text/html", byte_size: 25)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/runs/#{run.id}/artifacts/#{body.id}"
+      get "/api/v1/app/monitors/runs/#{run.id}/artifacts/#{body.id}"
 
       expect(response.media_type).to eq("text/plain")
       expect(response.headers["Content-Disposition"]).to start_with("attachment")
@@ -195,7 +196,7 @@ RSpec.describe "API: /api/v1/app/admin/monitors/runs", :monitors, type: :request
       foreign = record_result(other, "health").artifacts.create!(kind: "script_log", content: "x", byte_size: 1)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/runs/#{run.id}/artifacts/#{foreign.id}"
+      get "/api/v1/app/monitors/runs/#{run.id}/artifacts/#{foreign.id}"
 
       expect(response).to have_http_status(:not_found)
     end
