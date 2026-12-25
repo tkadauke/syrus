@@ -209,15 +209,20 @@ module App
       end.uniq
       return if names.empty?
 
-      ranked = GraderConclusion.where(repository_id:, grader_name: names, status: "passed")
-        .where.not(duration_s: nil)
-        .select(
-          :grader_name,
-          :duration_s,
-          Arel.sql("ROW_NUMBER() OVER (PARTITION BY grader_name ORDER BY checked_at DESC) AS runtime_rank")
-        )
-      rows = GraderConclusion.from(ranked, :grader_conclusions)
-        .where("runtime_rank <= ?", HISTORY_LIMIT)
+      # One statement, but each grader's rows come from its own bounded,
+      # index-ordered read on idx_grader_conclusions_history_lookup
+      # (repository_id, grader_name, status, created_at). The ROW_NUMBER()
+      # window this replaced ranked every passed conclusion each grader ever
+      # had before keeping 20, which took ~4s on production per page load.
+      latest = names.map do |name|
+        recent = GraderConclusion.where(repository_id:, grader_name: name, status: "passed")
+          .where.not(duration_s: nil)
+          .order(created_at: :desc, id: :desc)
+          .limit(HISTORY_LIMIT)
+          .select(:grader_name, :duration_s)
+        "SELECT * FROM (#{recent.to_sql}) AS recent_grader_conclusions"
+      end
+      rows = GraderConclusion.from("(#{latest.join(" UNION ALL ")}) AS grader_conclusions")
         .pluck(:grader_name, :duration_s)
 
       @runtime_history ||= {}
