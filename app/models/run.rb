@@ -178,7 +178,12 @@ class Run < ApplicationRecord
     state :running, :awaiting_answer, :succeeded, :failed, :cancelled, :skipped, :blocked
 
     event :start do
-      transitions from: :queued, to: :running, after: -> { self.started_at = Time.current }
+      transitions from: :queued, to: :running, after: -> {
+        self.started_at = Time.current
+        # The revision that executed this Run, so a failure can later be told
+        # apart from one the current code already fixed.
+        self.app_revision ||= SyrusVersion.current
+      }
     end
 
     event :succeed do

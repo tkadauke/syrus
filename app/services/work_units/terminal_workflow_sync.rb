@@ -117,6 +117,9 @@ module WorkUnits
           )
         when "failed"
           workflow.finished_at = Time.current
+          workflow.declare_problem_from_last_failed_run(
+            evidence: { source: "terminal_work_unit", work_unit_id: unit.id }
+          ) if workflow.problem_code.blank?
           workflow.fail! if workflow.may_fail?
         when "succeeded"
           if workflow.queued? && workflow.may_start?

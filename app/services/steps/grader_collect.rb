@@ -19,6 +19,9 @@ module Steps
     recovers :grader_timeout_repeated, with: :repair_with, automatic: false, session: :fresh,
              target: :loop_start, guidance: :required
 
+    recovers :grader_fanout_empty, with: :restart_grade_loop, automatic: true, session: :fresh,
+             target: :loop_start, guidance: :none
+
     def self.recovery_loop_role = :collector
     # Set on this Step's `details` when every failing required grader this
     # iteration was classified transient/infrastructure (worker_died, a full
@@ -320,7 +323,7 @@ module Steps
       return if outcome.in?(%w[no_graders_configured all_graders_skipped cached_conclusion])
 
       fail_with!(
-        :worker_died,
+        :grader_fanout_empty,
         "grader fanout completed without graders or explicit skip evidence",
         evidence: { fanout_step_id: current_iteration_fanout&.id, fanout_outcome: outcome }
       )

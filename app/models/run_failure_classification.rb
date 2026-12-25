@@ -11,6 +11,7 @@ class RunFailureClassification < ApplicationRecord
   validates :run_id, uniqueness: true
   validates :retryable, inclusion: { in: [ true, false ] }
   validates :confidence, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 1 }, allow_nil: true
+  validates :provenance, inclusion: { in: Problem::PROVENANCES }, allow_nil: true
   validates :repair_status, inclusion: { in: CIRCUIT_REPAIR_STATUSES }, allow_nil: true
 
   scope :unrepaired_for_circuit, -> { where(repair_status: nil) }
@@ -37,6 +38,13 @@ class RunFailureClassification < ApplicationRecord
     return false if inputs.empty?
 
     CLASSIFIER_INPUT_KEYS.none? { |key| inputs.key?(key) }
+  end
+
+  # A code a failing site or a repair decided, as opposed to one a consumer
+  # inferred later. Nil provenance (a row from before the column) is not a
+  # claim of structure.
+  def declared?
+    provenance.in?(%w[structured text_fallback])
   end
 
   def repaired_for_circuit? = repair_status.present?

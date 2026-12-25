@@ -48,7 +48,9 @@ class CodexAuth
         quoted_name = connection.quote(lock_name)
         result = connection.select_value("SELECT GET_LOCK(#{quoted_name}, #{Integer(timeout)})")
         unless result.to_i == 1
-          raise Error, "Timed out waiting for another Codex ChatGPT login refresh to finish"
+          raise Error.new("Timed out waiting for another Codex ChatGPT login refresh to finish",
+                          problem_code: :codex_login_refresh_busy,
+                          evidence: { lock_wait_seconds: Integer(timeout) })
         end
 
         begin

@@ -665,6 +665,7 @@ class StepDispatcher
     artifacts["start_blocked_next_check_at"] = next_check_at.iso8601 if next_check_at.present?
     workflow.artifacts = artifacts
     workflow.failure_reason = reason
+    workflow.declare_problem_for_reason(failure_code, evidence: { reason: reason })
     workflow.fail! if workflow.may_fail?
     workflow.save!
     nil
@@ -2431,6 +2432,17 @@ class StepDispatcher
       @workflow.artifacts = (@workflow.artifacts || {}).merge("failure_reason" => reason)
     end
     return unless @workflow.may_fail?
+
+    # `reason` is a code this dispatcher chose, so it is the Problem; with no
+    # reason the failed Step's Run explains the failure.
+    evidence = @from_step ? { step_id: @from_step.id } : {}
+    if reason
+      @workflow.declare_problem_for_reason(reason, evidence: evidence)
+    else
+      @workflow.declare_problem(Problem.from_run(
+        @from_step&.runs&.where(state: "failed")&.reorder(id: :desc)&.first, evidence: evidence
+      ))
+    end
 
     @workflow.fail!
     @workflow.save!

@@ -1,0 +1,17 @@
+{
+  "id": "landing-reclassification-safety",
+  "area": "failure-classification",
+  "title": "A repair-owned failure reclassification re-drives landing without clobbering a concurrent landing or releasing a pause another Job of the owner still holds",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "FailureReclassification#reevaluate_landing!, LandingFailureHandler",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "done_by": "LandingReclassification.lean",
+  "notes": "reclassify_landing_untouched, reclassify_no_new_pause, reclassify_release_sound and reclassify_idempotent prove the guarded rewrite of the stored landing code and the owner's landing pause as one locked section (owner then Job). reclassify_keeps_other_pause proves a reclassification never clears the owner's pause while a second Job of the same owner holds a pausing code (releases_pause?, read under the owner lock). step_pause_attributable and run_pause_origin prove, over every interleaving with landing restarts, this Job's failures, and a second Job's pausing failure and clearing, that a pause appears only from a failing pausing landing and clears only through a reclassification that replaced a pausing code with no other pausing Job. Limit: the pause is not stamped with its cause, so a pause whose causing Job has since cleared its code is treated as releasable. withdraw_makes_undispatchable, withdraw_keeps_retryable, withdraw_landing_untouched and withdraw_never_approves prove a deferred (approved) Job whose old code deferred and new one does not is failed back to implemented and so leaves the landing queue, a still-retryable verdict keeps its approval, and a landing Job is never touched. Conformance is pending: the Ruby spec covers each guard on one connection; no two-connection interleaving spec or oracle fixture exists yet."
+}

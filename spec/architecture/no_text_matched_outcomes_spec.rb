@@ -12,6 +12,14 @@ require "rails_helper"
 # sites are allowlisted per file with the number of sites and a reason. The
 # allowlist is a ratchet: new sites fail, and removing a site without lowering
 # its count fails too, so the list only shrinks.
+#
+# Text may be matched in one place: a registered source parser. A module under
+# app/services/failure_problems/ that `extend`s FailureProblems::SourceParser is
+# the code that ran the command and holds its output; it may read that text as a
+# last resort, and it must declare what it found with provenance `text_fallback`.
+# Everything downstream reads the Problem it emitted. Consumers of
+# `failure_reason`, `reason` and `execution_error` may not match them at all
+# (CONSUMER_ALLOWLIST holds only sites that predate the rule and only shrinks).
 RSpec.describe "text-matched outcomes" do
   TEXT_PARSING = "parses, formats or filters text (or a prefixed code); no free-text outcome, kept until the detector can tell it apart".freeze
   TEXT_OUTCOME = "decides its outcome from error/output text; replace with a structured error class, exit status or code".freeze
@@ -32,11 +40,23 @@ RSpec.describe "text-matched outcomes" do
     /#{TEXT_JOINED}&?\.#{TEXT_MATCH_OPS}(?![a-z_])/,
     /#{TEXT_JOINED}\s*=~/
   )
-  TEXT_GLOBS = "{app/services,app/jobs,plugins/*/app}/**/*.rb".freeze
+  TEXT_GLOBS = "{app/services,app/jobs,app/models,app/controllers,lib,plugins/*/app}/**/*.rb".freeze
+  PARSER_GLOB = "app/services/failure_problems/*.rb".freeze
+  PARSER_REGISTRY_FILE = "app/services/failure_problems/source_parser.rb".freeze
+
+  # A consumer reading the stored reason of a failure instead of its Problem.
+  # `reason` also matches `failure_reason`, `landing_failure_reason` and the like.
+  CONSUMER_RECEIVER = /(?:failure_reason|execution_error|(?<![\w])reason)/
+  CONSUMER_MATCH = Regexp.union(
+    /#{CONSUMER_RECEIVER}#{TEXT_CHAIN}&?\.#{TEXT_MATCH_OPS}(?![a-z_])/,
+    /#{CONSUMER_RECEIVER}#{TEXT_CHAIN}\s*=~/
+  )
 
   TEXT_ALLOWLIST = {
     "app/jobs/classify_issue_job.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/admin/overview_payload.rb" => { count: 1, reason: TEXT_PARSING },
+    "app/models/auto_retry_attempt.rb" => { count: 2, reason: TEXT_PARSING },
+    "app/models/user.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/agentic_waiting_no_diff_detector.rb" => { count: 3, reason: TEXT_OUTCOME },
     "app/services/app/repository_feature_recommendations.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/app/dashboard_payload.rb" => { count: 1, reason: TEXT_PARSING },
@@ -51,14 +71,11 @@ RSpec.describe "text-matched outcomes" do
     "app/services/claude_transcript.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/cognitive_engagement_events/human_author_classifier.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/cognitive_engagement_events/human_commit_source.rb" => { count: 2, reason: TEXT_PARSING },
-    "app/services/failure_problems/git.rb" => { count: 2, reason: TEXT_OUTCOME },
-    "app/services/failure_problems/github_api.rb" => { count: 2, reason: TEXT_OUTCOME },
-    "app/services/failure_problems/workspace.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/github_client.rb" => { count: 3, reason: TEXT_OUTCOME },
     "app/services/github_push_protection.rb" => { count: 2, reason: TEXT_OUTCOME },
-    "app/services/ingestion_classifier.rb" => { count: 2, reason: TEXT_OUTCOME },
     "app/services/immutable_source_checkout_overlay.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/job_coding_mode/takeover.rb" => { count: 1, reason: TEXT_PARSING },
+    "app/services/ingestion_classifier.rb" => { count: 2, reason: TEXT_OUTCOME },
     "app/services/landing_queue_reentry.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/manual_agentic_run/github_access.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/mcp/tools/search_repository_code_tool.rb" => { count: 1, reason: TEXT_PARSING },
@@ -91,8 +108,11 @@ RSpec.describe "text-matched outcomes" do
     "app/services/work_engine/repair_executor.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/worker_capabilities.rb" => { count: 2, reason: TEXT_PARSING },
     "app/services/workflow_admission_capacity_wakeup.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/workflow_source_snapshots/ref_publisher.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/workflows/cancellation_attribution.rb" => { count: 1, reason: TEXT_PARSING },
+    "lib/deploy/duration.rb" => { count: 1, reason: TEXT_PARSING },
+    "lib/failure_corpus/replay.rb" => { count: 1, reason: TEXT_PARSING },
+    "lib/syrus/formal_mirrors.rb" => { count: 4, reason: TEXT_PARSING },
+    "lib/syrus/host.rb" => { count: 1, reason: TEXT_OUTCOME },
     "plugins/admin_mysql/app/services/admin_mysql/inspector.rb" => { count: 3, reason: TEXT_OUTCOME },
     "plugins/alertmanager_investigations/app/services/alertmanager_investigations/runbook_resolver.rb" => { count: 1, reason: TEXT_PARSING },
     "plugins/build_cache/app/services/build_cache/cache_mismatch_detector.rb" => { count: 1, reason: TEXT_PARSING },
@@ -117,16 +137,68 @@ RSpec.describe "text-matched outcomes" do
     "plugins/video_walkthroughs/app/services/video_walkthroughs/gemini/client.rb" => { count: 1, reason: TEXT_OUTCOME }
   }.freeze
 
+  # Sites that read a stored reason or execution error as text and predate the
+  # rule. They are decided from a Problem where one exists; the list only shrinks.
+  CONSUMER_ALLOWLIST = {
+    "app/jobs/poll_pull_request_job.rb" => 1,
+    "app/models/chat_pending_action.rb" => 1,
+    "app/services/admin/stuck_job_explainer.rb" => 1,
+    "app/services/landing_queue_processor.rb" => 1,
+    "app/services/landing_queue_reentry.rb" => 1,
+    "app/services/work_engine/reconciler.rb" => 1,
+    "app/services/work_engine/repair_executor.rb" => 1,
+    "app/services/workflow_admission_capacity_wakeup.rb" => 1,
+    "app/services/workflows/cancellation_attribution.rb" => 1,
+    "lib/failure_corpus/replay.rb" => 1
+  }.freeze
+
   def self.text_match?(line)
     !line.match?(/\A\s*#/) && line.match?(TEXT_MATCH)
   end
 
-  def actual_counts
-    Dir.glob(Rails.root.join(TEXT_GLOBS)).each_with_object({}) do |path, counts|
+  def self.consumer_match?(line)
+    !line.match?(/\A\s*#/) && line.match?(CONSUMER_MATCH)
+  end
+
+  # Every module under failure_problems/ is a source parser and registers.
+  # Loading them here makes registration the single source of truth: a new
+  # handler needs no edit to this spec, and one that forgets to register fails
+  # `registers every handler` below.
+  def registered_parser_files
+    Dir.glob(Rails.root.join(PARSER_GLOB)).each do |path|
       relative = Pathname(path).relative_path_from(Rails.root).to_s
-      n = File.readlines(path).count { |line| self.class.text_match?(line) }
-      counts[relative] = n if n.positive?
+      next if relative == PARSER_REGISTRY_FILE
+
+      "FailureProblems::#{File.basename(path, ".rb").camelize}".constantize
     end
+    FailureProblems::SourceParser.source_files
+  end
+
+  # { path => source } -> [text sites per path, consumer sites per path].
+  # Registered parsers are exempt from both: reading text is their job.
+  def count_sites(sources, parser_files)
+    text = {}
+    consumers = {}
+    sources.each do |path, source|
+      next if parser_files.include?(path)
+
+      lines = source.lines
+      text_sites = lines.count { |line| self.class.text_match?(line) }
+      consumer_sites = lines.count { |line| self.class.consumer_match?(line) }
+      text[path] = text_sites if text_sites.positive?
+      consumers[path] = consumer_sites if consumer_sites.positive?
+    end
+    [ text, consumers ]
+  end
+
+  def repository_sources
+    Dir.glob(Rails.root.join(TEXT_GLOBS)).to_h do |path|
+      [ Pathname(path).relative_path_from(Rails.root).to_s, File.read(path) ]
+    end
+  end
+
+  def actual_counts
+    count_sites(repository_sources, registered_parser_files).first
   end
 
   describe "detector" do
@@ -155,12 +227,96 @@ RSpec.describe "text-matched outcomes" do
     end
   end
 
+  describe "source parsers" do
+    it "registers every handler under failure_problems/ and finds its file" do
+      files = registered_parser_files
+      expected = Dir.glob(Rails.root.join(PARSER_GLOB)).map { |path| Pathname(path).relative_path_from(Rails.root).to_s } - [ PARSER_REGISTRY_FILE ]
+
+      expect(files).to match_array(expected)
+    end
+
+    it "marks a diagnosed git failure and a vendor error number structured" do
+      git = GitRunner::GitError.new([ "git", "push" ], 1, "opaque", kind: :conflict)
+      driver = Class.new(StandardError) { def error_number = 1146 }.new("no such table")
+      statement = ActiveRecord::StatementInvalid.new("boom")
+      allow(statement).to receive(:cause).and_return(driver)
+
+      expect(FailureProblems::Git.for(git).provenance).to eq("structured")
+      expect(FailureProblems::Database.for(statement).provenance).to eq("structured")
+    end
+  end
+
+  describe "fixtures" do
+    TEXT_PARSER_FIXTURE = <<~RUBY.freeze
+      module FailureProblems::Fixture
+        extend FailureProblems::SourceParser
+        def self.for(error)
+          return FailureProblems.declare(:git_conflict, {}, provenance: :text_fallback) if error.message.match?(/CONFLICT/)
+        end
+      end
+    RUBY
+    TEXT_CONSUMER_FIXTURE = <<~RUBY.freeze
+      class Downstream
+        def retry?(run)
+          return true if run.failure_reason.include?("rate limit")
+          execution_error.match?(/timeout/)
+        end
+      end
+    RUBY
+
+    it "allows a text match inside a registered source parser" do
+      path = "app/services/failure_problems/fixture.rb"
+
+      text, consumers = count_sites({ path => TEXT_PARSER_FIXTURE }, [ path ])
+
+      expect(text).to be_empty
+      expect(consumers).to be_empty
+    end
+
+    it "forbids the same match anywhere else, and a consumer of a stored reason" do
+      path = "app/services/downstream.rb"
+
+      text, consumers = count_sites({ path => TEXT_PARSER_FIXTURE.sub("FailureProblems::Fixture", "Downstream") + TEXT_CONSUMER_FIXTURE }, [])
+
+      expect(text.fetch(path)).to be >= 1
+      expect(consumers.fetch(path)).to eq(2)
+    end
+
+    it "scans models, controllers and lib" do
+      expect(TEXT_GLOBS).to include("app/models").and include("app/controllers").and include("lib")
+    end
+  end
+
   it "gives every allowlisted site a count and a one-line reason" do
     TEXT_ALLOWLIST.each do |path, entry|
       expect(entry[:count]).to be_a(Integer).and(be_positive), path
       expect(entry[:reason]).to be_present, path
       expect(entry[:reason]).not_to include("\n"), path
     end
+  end
+
+  it "has no new consumer of a stored reason or execution error, and no stale entry" do
+    consumers = count_sites(repository_sources, registered_parser_files).last
+
+    added = consumers.filter_map do |path, n|
+      allowed = CONSUMER_ALLOWLIST.fetch(path, 0)
+      "#{path}: #{n} site(s), #{allowed} allowed" if n > allowed
+    end
+    stale = CONSUMER_ALLOWLIST.filter_map do |path, allowed|
+      n = consumers.fetch(path, 0)
+      "#{path}: #{n} site(s) left, #{allowed} allowed" if n < allowed
+    end
+
+    expect(added).to be_empty, <<~MESSAGE
+      A failure's reason or execution error is text. Decide from the Problem the
+      failure carries (code, evidence, provenance) instead of matching it. If the
+      failure's source only reports text, match it in a FailureProblems parser
+      (extend FailureProblems::SourceParser) and declare provenance :text_fallback.
+      Do not add to CONSUMER_ALLOWLIST.
+
+      #{added.join("\n")}
+    MESSAGE
+    expect(stale).to be_empty, "Lower or delete these CONSUMER_ALLOWLIST entries:\n#{stale.join("\n")}"
   end
 
   it "has no new text-matched outcome and no stale allowlist entry" do

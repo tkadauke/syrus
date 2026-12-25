@@ -286,6 +286,7 @@ class RunCompletionReconciler
     return if workflow.active_descendants?
     if workflow.uncleared_retry_until_barrier?
       workflow.failure_reason = "uncleared_retry_until_barrier_after_success"
+      workflow.declare_problem_for_reason(workflow.failure_reason, evidence: { source: "run_completion_reconciler" })
       workflow.artifacts = workflow.artifacts.to_h.merge("failure_reason" => workflow.failure_reason)
       workflow.fail!
       workflow.save!

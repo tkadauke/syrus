@@ -51,4 +51,9 @@ RSpec.describe FailureProblems::Database do
   it "is what FailureProblems.for_exception returns for a StatementInvalid" do
     expect(FailureProblems.for_exception(wrapped(number: 1146)).code).to eq("schema_version_skew")
   end
+
+  it "declares from the vendor error number, so the Problem is structured" do
+    expect(described_class.for(wrapped(number: 1146)).provenance).to eq("structured")
+    expect(described_class.for(wrapped(number: 1114)).provenance).to eq("structured")
+  end
 end

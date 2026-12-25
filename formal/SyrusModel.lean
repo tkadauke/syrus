@@ -53,6 +53,7 @@ import SyrusModel.ExecutionFence
 import SyrusModel.ExecutionOwnership
 import SyrusModel.ExecutionRouting
 import SyrusModel.ExistingKindDefinition
+import SyrusModel.FailureEvidence
 import SyrusModel.FluxDeploy
 import SyrusModel.FollowUpFailure
 import SyrusModel.ForcePushLease
@@ -87,6 +88,7 @@ import SyrusModel.LandingBase
 import SyrusModel.LandingLaneRecipients
 import SyrusModel.LandingOrder
 import SyrusModel.LandingOverride
+import SyrusModel.LandingReclassification
 import SyrusModel.LandingSlot
 import SyrusModel.LandingUnitCycle
 import SyrusModel.LeaseScope

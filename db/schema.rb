@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_200000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_232814) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -4257,6 +4257,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_200000) do
     t.datetime "updated_at", null: false
     t.string "problem_code"
     t.json "problem_evidence"
+    t.string "problem_provenance", limit: 32
     t.index ["created_at"], name: "index_run_diagnostics_on_created_at"
     t.index ["problem_code"], name: "index_run_diagnostics_on_problem_code"
     t.index ["run_id"], name: "index_run_diagnostics_on_run_id", unique: true
@@ -4286,6 +4287,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_200000) do
     t.text "repair_reason"
     t.datetime "repaired_at"
     t.integer "repaired_by_user_id"
+    t.string "provenance", limit: 32
+    t.json "problem_evidence"
     t.index ["classification", "repair_status", "classified_at"], name: "idx_run_failure_circuit_repair"
     t.index ["classification"], name: "index_run_failure_classifications_on_classification"
     t.index ["classified_at"], name: "index_run_failure_classifications_on_classified_at"
@@ -4429,6 +4432,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_200000) do
     t.integer "provider_account_id"
     t.json "artifacts"
     t.integer "execution_attempt", default: 0, null: false
+    t.string "app_revision", limit: 255
     t.index ["agent_provider", "cost_usd"], name: "idx_runs_spending_provider_cost"
     t.index ["agent_provider", "created_at", "cost_usd"], name: "idx_runs_spending_provider_window"
     t.index ["agent_provider", "state", "finished_at"], name: "idx_runs_provider_state_finished"
@@ -5981,6 +5985,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_200000) do
     t.string "last_workspace_hostname"
     t.string "last_workspace_storage_key"
     t.integer "provider_account_id"
+    t.string "problem_code", limit: 100
+    t.json "problem_evidence"
+    t.string "problem_provenance", limit: 32
     t.index ["cleaned_up_at"], name: "index_workflows_on_cleaned_up_at"
     t.index ["job_id", "created_at"], name: "index_workflows_on_job_id_and_created_at"
     t.index ["job_id", "finished_at", "id"], name: "idx_workflows_job_finished_latest"

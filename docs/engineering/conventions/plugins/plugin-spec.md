@@ -179,7 +179,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::AgentProvider` (since 0.1.16) — Supplies the optional agent-provider class hooks that plugins may override; invocation orchestration and undeclared provider methods are not promised. Only the listed members are supported. Supported members: `availability_evidence_observed_at`, `available_models`, `configured_for_user?`, `credential_attributes`, `evidence_reset_at`, `false_positive_evidence?`, `ignore_model_for_positive_evidence?`, `mcp_tool_name`, `suppress_usage_limit_run?`, `usage_observed_at`, `usage_signal_account_id`, `usage_snapshot`, `usage_status`, `usage_windows`.
 - `Syrus::Host::AgentProviderBase` (since 0.1.16) — Bases agent-provider classes plugins contribute; only subclassing is promised, with the hooks AgentProvider documents. Only the listed members are supported. Supported members: `new`.
 - `Syrus::Host::AgentProviderCatalogOptions` (since 0.1.16) — Lists the agent-provider options offered to users; catalog contents are not promised. Only the listed members are supported.
-- `Syrus::Host::AgentProviderConfigurationError` (since 0.1.16) — Raised by a provider when it is not configured for the requesting user; callers treat it as unavailable rather than failed. Only the listed members are supported. Supported members: `message`, `new`.
+- `Syrus::Host::AgentProviderConfigurationError` (since 0.1.16) — Raised by a provider when it is not configured for the requesting user; callers treat it as unavailable rather than failed. A provider may pass problem_code: to declare why, from a closed set the host lists. Only the listed members are supported. Supported members: `message`, `new`, `problem_code`.
 - `Syrus::Host::AgentProviderRegistry` (since 0.1.16) — Resolves an agent provider class by key (for) and runs a one-shot prompt through one (run_one_shot); provider selection and availability policy are not promised. Only the listed members are supported. Supported members: `for`, `run_one_shot`.
 - `Syrus::Host::AgentProviders` (since 0.1.16) — Resolves agent providers and raises ConfigurationError; provider registration is not promised. Only the listed members are supported. Supported members: `ConfigurationError`, `for`.
 - `Syrus::Host::AgentRecord` (since 0.1.16) — The durable identity of an agent session; find_or_create_for! resolves it for a run, chat session or design doc. Columns and other associations are not promised. Only the listed members are supported. Supported members: `find_or_create_for!`, `where`.
@@ -682,4 +682,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 157319 bytes (UTF-8, including this line).
+Size: 157419 bytes (UTF-8, including this line).

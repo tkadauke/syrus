@@ -1,5 +1,20 @@
 module AgentProviders
-  class ConfigurationError < StandardError; end
+  # A provider that knows why it is unavailable says so with `problem_code:`
+  # (see FailureProblems::Provider for the codes it may name); everything else
+  # stays an undeclared configuration failure.
+  class ConfigurationError < StandardError
+    attr_reader :problem_code, :evidence
+
+    def initialize(message = nil, problem_code: nil, evidence: {})
+      super(message)
+      @problem_code = problem_code&.to_s.presence
+      @evidence = evidence.to_h
+    end
+
+    def declared_problem
+      FailureProblems::Provider.for_code(problem_code, evidence) if problem_code
+    end
+  end
 
   def self.for(provider)
     klass = PerformanceLogging.phase("agent_providers.lookup", provider: provider) do

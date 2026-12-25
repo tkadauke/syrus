@@ -216,6 +216,22 @@ combined with `job_ids`. The remaining strong-tier-adjacent tools --
 `restack_epic`, and `submit_chat_feedback` -- intentionally do not wire into
 this infrastructure and stay single-confirm.
 
+`repair_provider_circuit_evidence` also takes an optional `reclassify_as`: a
+known failure code (for example `provider_transient`) the failed Run should
+have been classified as. It applies only to `run_failure_classification`
+evidence and requires the `reason`; an unknown code is rejected, and because it
+is validated inside the same transaction as the evidence repair, a code that
+turns invalid before confirmation leaves nothing half-repaired. On
+confirmation the verdict is rewritten as a repair-owned classification that the
+classifier never re-derives (it also survives diagnostic pruning), and the
+consequences of the old verdict are re-evaluated: the reconciler re-decides
+retry, the Job's landing failure code is recomputed, and a landing pause the old
+code caused is released unless another of the owner's Jobs still holds it, and a
+deferred landing (an approved Job waiting to retry) whose new verdict is no
+longer retryable fails back to implemented with its approval cleared, as a
+non-retryable landing failure would have. This is the repair for a failure wrongly recorded as, say, a
+usage limit.
+
 `cancel_stale_work` uses a `targets` array rather than a flat `job_ids` array
 because each of its members can select different `workflow_ids` and `run_ids`.
 Each target contains one distinct `job_id` and its optional selections. The

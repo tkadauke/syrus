@@ -51,7 +51,7 @@ models:
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: finish_remote_clone_checkout!
-    sha: 16a61d24601c887f
+    sha: 02c6926dc04a606a
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: clone_checkout_branch
@@ -83,7 +83,7 @@ models:
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: restore_required_branch_expected_sha!
-    sha: a0062a24fe93f3ff
+    sha: ceed4642d48999da
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: git_object_present?

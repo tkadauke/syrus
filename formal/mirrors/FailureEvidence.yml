@@ -1,0 +1,88 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: FailureEvidence.lean
+  conformance:
+    mode: pending
+    note: The claim is structural, so no oracle comparison exists yet. Held on
+      the Ruby side only in part. spec/architecture/no_text_matched_outcomes_spec.rb
+      limits text matching to registered FailureProblems::SourceParser files and
+      keeps a shrinking allowlist (11 files) of consumers of failure_reason,
+      reason or execution_error. It does not restrict reads of Problem#evidence,
+      which source parsers fill with text. spec/models/problem_spec.rb covers
+      provenance names and refusal of an unknown one.
+  mirrors:
+  - path: app/models/problem.rb
+    owner: Problem
+    method: initialize
+    sha: 4b128c94197d3f7a
+  - path: app/models/problem.rb
+    owner: Problem
+    method: self.provenance_name
+    sha: de2415feb2da5fe9
+  - path: app/services/failure_problems.rb
+    owner: FailureProblems
+    method: declare
+    sha: 3961232a2ae87767
+  - path: app/services/failure_problems/source_parser.rb
+    owner: SourceParser
+    method: self.extended
+    sha: 63a6e181d697f883
+  - path: app/models/workflow/failure_carrier.rb
+    owner: FailureCarrier
+    method: ensure_failure_problem
+    sha: 3c1ff00c1fd7a6ec
+  - path: app/models/step/failure_carrier.rb
+    owner: FailureCarrier
+    method: ensure_failure_problem
+    sha: 794327b5ba552364
+  - path: app/services/steps/base.rb
+    owner: Base
+    method: fail_with!
+    sha: 91b0f4ddbc1d0789
+  - path: app/services/steps/merge_train_step.rb
+    owner: MergeTrainStep
+    method: rebuild_required!
+    sha: 65577b2df9fc0ea8
+  - path: app/services/failure_problems/provider.rb
+    owner: Provider
+    method: for_code
+    sha: b283f289b86457bf
+  - path: app/services/workflow_workspace.rb
+    owner: RequiredBranchUnavailable
+    method: declared_problem
+    sha: d16f6901c5faef0c
+  - path: app/services/git_runner.rb
+    owner: GitError
+    method: initialize
+    sha: f291d074997fbc1c
+  - path: app/services/failure_problems/git.rb
+    owner: Git
+    method: for
+    sha: b62a50ec9a08371e
+  - path: app/services/failure_problems/prepare.rb
+    owner: Prepare
+    method: for
+    sha: 962a75fc1b8361ce
+  - path: app/services/tool_probe.rb
+    owner: ToolProbe
+    method: first_missing
+    sha: db79552176345369
+  - path: app/services/tool_probe.rb
+    owner: ToolProbe
+    method: on_target
+    sha: 1b34e46c8c8eafdb
+  - path: app/services/tool_probe.rb
+    owner: ToolProbe
+    method: missing_for
+    sha: 344122dd9afeb3cf
+  - path: app/services/run_failure_classifier.rb
+    owner: RunFailureClassifier
+    method: self.persist!
+    sha: 74fed94d65a5c574
+  - path: app/services/run_failure_classifier.rb
+    owner: RunFailureClassifier
+    method: self.declared_survives_pruned_diagnostic?
+    sha: ea9129f208928641

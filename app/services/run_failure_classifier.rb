@@ -4,9 +4,20 @@ class RunFailureClassifier
   # has always emitted and every consumer still reads; `#problem` is the same
   # value resolved through the registry, which is what lets a Try branch, a
   # reconciler issue and this classification be checked against each other.
-  Result = Data.define(:classification, :confidence, :retryable, :reason, :diagnostic_summary, :classifier_inputs) do
-    def problem(evidence: {})
-      Problem.resolve(classification, evidence: evidence)
+  #
+  # `provenance` is how the classification was found (Problem::PROVENANCES):
+  # the provenance the failing step's declared Problem carried, or `inferred`
+  # for every branch that worked the code out from the run's own evidence.
+  #
+  # `problem_evidence` is the declared Problem's evidence, copied onto the
+  # classification row so the verdict survives RunDiagnostic retention.
+  Result = Data.define(:classification, :confidence, :retryable, :reason, :diagnostic_summary, :classifier_inputs, :provenance, :problem_evidence) do
+    def initialize(provenance: "inferred", problem_evidence: nil, **members)
+      super(provenance: provenance.to_s, problem_evidence: problem_evidence, **members)
+    end
+
+    def problem(evidence: nil)
+      Problem.resolve(classification, evidence: evidence || problem_evidence || {}, provenance: provenance)
     end
   end
 
@@ -38,6 +49,7 @@ class RunFailureClassifier
 
     result ||= classify(run)
     return record if record.persisted? && superseded_by_unclassified?(record, result)
+    return record if record.persisted? && declared_survives_pruned_diagnostic?(record, result, run)
 
     record.assign_attributes(
       classification: result.classification,
@@ -46,10 +58,22 @@ class RunFailureClassifier
       reason: result.reason,
       diagnostic_summary: result.diagnostic_summary,
       classifier_inputs: result.classifier_inputs,
+      provenance: result.provenance,
+      problem_evidence: result.problem_evidence,
       classified_at: Time.current
     )
     record.save!
     record
+  end
+
+  # A declared code (structured, or a registered source adapter's) is a fact
+  # the failing site decided; a re-derivation is only a guess. Once the
+  # diagnostic that carried the declaration is pruned, every branch of #classify
+  # can only infer, and an inferred answer must not replace the declared one
+  # (formal/SyrusModel/FailureEvidence.lean, declared_never_downgraded). While
+  # the diagnostic still exists, a re-derivation that declares again still wins.
+  def self.declared_survives_pruned_diagnostic?(record, result, run)
+    record.declared? && result.provenance == "inferred" && run.run_diagnostic.nil?
   end
 
   # Writing "I could not classify this" over a definite answer loses
@@ -83,7 +107,8 @@ class RunFailureClassifier
     # to regex-match Syrus's own messages back into a code the step had
     # already computed --- and missed most of them when the wording drifted.
     if (declared = declared_problem)
-      return result(declared.code, 1.0, declared.retryable?, "The step reported this failure as #{declared.label}.")
+      return result(declared.code, 1.0, declared.retryable?, "The step reported this failure as #{declared.label}.",
+                    provenance: declared.provenance, problem_evidence: declared.evidence)
     end
 
     case
@@ -200,8 +225,10 @@ class RunFailureClassifier
 
   attr_reader :run
 
-  def result(classification, confidence, retryable, reason)
+  def result(classification, confidence, retryable, reason, provenance: :inferred, problem_evidence: nil)
     Result.new(
+      provenance: provenance,
+      problem_evidence: problem_evidence.presence,
       classification: classification,
       confidence: confidence,
       retryable: retryable,
@@ -218,7 +245,10 @@ class RunFailureClassifier
     code = diagnostic&.problem_code
     return nil if code.blank?
 
-    Problem.resolve(code, evidence: (diagnostic.problem_evidence || {}).to_h.symbolize_keys)
+    # A row written before provenance was recorded does not know how its code
+    # was found, and must not be read as structured.
+    provenance = Problem.provenance_name(diagnostic.problem_provenance) || "inferred"
+    Problem.resolve(code, evidence: (diagnostic.problem_evidence || {}).to_h.symbolize_keys, provenance: provenance)
   end
 
   def rate_limited?

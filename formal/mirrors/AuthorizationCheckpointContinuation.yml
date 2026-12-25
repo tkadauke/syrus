@@ -63,7 +63,7 @@ models:
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: perform_step
-    sha: c1ec6c24fd1ad57e
+    sha: e53427441bb0120b
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: pending_authorization_continuation?

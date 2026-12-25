@@ -24,6 +24,19 @@ RSpec.describe CaptureRunDiagnostic, :ci_only do
     expect(diag.git_snapshot).to include("note" => /no workspace/)
   end
 
+  it "records structured provenance for declared step and git failure codes" do
+    declared = Steps::Base::StepFailed.new("nope", problem_code: :timeout)
+    diagnosed = GitRunner::GitError.new([ "git", "push" ], 1, "opaque", kind: :conflict)
+
+    expect(described_class.capture(run, declared, workspace: nil).problem_provenance).to eq("structured")
+    run.run_diagnostic.destroy!
+    expect(described_class.capture(run.reload, diagnosed, workspace: nil).problem_provenance).to eq("structured")
+  end
+
+  it "records no provenance when the exception names no Problem" do
+    expect(described_class.capture(run, exception, workspace: nil).problem_provenance).to be_nil
+  end
+
   it "records the vendor error number from the cause chain in the problem evidence" do
     lost = begin
       begin

@@ -133,6 +133,17 @@ RSpec.describe FailureProblems::Prepare do
     expect(problem.evidence).to include(failure_kind: "missing_executable", missing_kind: "executable", missing_name: "pnpm")
   end
 
+  it "names a missing tool from the probe, structured, even when the output names a different one" do
+    problem = described_class.for(
+      failure("sh: 1: oddly worded failure", exit_status: 127).merge("command" => "xcodegen generate && bundle install"),
+      missing_tool: "xcodegen"
+    )
+
+    expect(problem.code).to eq("worker_environment_missing")
+    expect(problem.provenance).to eq("structured")
+    expect(problem.evidence).to include(missing_kind: "executable", missing_name: "xcodegen")
+  end
+
   it "declares a bare exit 127 the missing program the prepare line starts with" do
     problem = described_class.for(failure("", exit_status: 127).merge("command" => "gh auth setup-git"))
 
@@ -249,5 +260,17 @@ RSpec.describe FailureProblems::Prepare do
     problem = classify(tail)
     expect(problem.code).to eq("prepare_install_failed")
     expect(problem.evidence).to include(failed_package: "broken (1.0)")
+  end
+
+  describe "provenance" do
+    it "is structured when a flag or exit status decided it and text_fallback when the output did" do
+      expect(classify("", timed_out: true).provenance).to eq("structured")
+      expect(classify("", aliveness_failed: true).provenance).to eq("structured")
+      expect(classify("", exit_status: 127).provenance).to eq("structured")
+      expect(classify("some opaque failure").provenance).to eq("structured")
+
+      expect(classify("npm error network aborted\nnpm error network ECONNRESET").provenance).to eq("text_fallback")
+      expect(classify(mysql2_zstd_tail).provenance).to eq("text_fallback")
+    end
   end
 end

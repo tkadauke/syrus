@@ -11,6 +11,7 @@ module FailureProblems
   # (a file the change deleted, a script it forgot to add) is exactly the
   # kind of failure the change can cause, so it makes no claim.
   module Workspace
+    extend FailureProblems::SourceParser
     module_function
 
     ROOT_PATTERN = %r{No such file or directory(?: @ \w+)? - (\S*/workflows/(\d+))/?\z}
@@ -22,7 +23,7 @@ module FailureProblems
       # is either there or not.
       return nil if File.directory?(root)
 
-      FailureProblems.declare(:workspace_lost, workflow_id: workflow_id.to_i, workspace_path: root)
+      FailureProblems.declare(:workspace_lost, { workflow_id: workflow_id.to_i, workspace_path: root }, provenance: :text_fallback)
     end
 
     # The kernel refused the workspace preparation lock (macOS flock with
@@ -30,7 +31,20 @@ module FailureProblems
     # and the next attempt takes it. WorkflowWorkspace raises this after its
     # own short retries are spent.
     def lock_refused(lock_path:, errno:)
-      FailureProblems.declare(:workspace_lock_unavailable, lock_path: lock_path, errno: errno)
+      FailureProblems.declare(:workspace_lock_unavailable, { lock_path: lock_path, errno: errno })
+    end
+
+    # The workspace was asked for a branch the remote does not have. Declared
+    # by the workspace code that checked, from its own answer (the branch is
+    # absent from the remote's heads), so nothing reads a git message.
+    def base_branch_missing(branch:, repository: nil)
+      FailureProblems.declare(:base_branch_missing, { branch: branch, repository: repository })
+    end
+
+    # The workflow requires `branch` at `expected_sha`, and neither the branch
+    # nor any checkpoint can supply that commit.
+    def required_commit_unavailable(branch:, expected_sha:)
+      FailureProblems.declare(:required_commit_unavailable, { branch: branch, expected_sha: expected_sha })
     end
 
     # [root, workflow_id] when an ENOENT message names a workflow workspace

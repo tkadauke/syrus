@@ -71,4 +71,25 @@ RSpec.describe FailureProblems::Git do
     expect(classify(%w[commit -m x], 1, "nothing to commit, working tree clean")).to be_nil
     expect(classify(%w[commit --amend], 1, "The previous cherry-pick is now empty... would make it empty")).to be_nil
   end
+
+  describe "GitError#kind" do
+    it "carries the kind decided where the command failed" do
+      expect(git_error(%w[fetch], 128, "opaque", kind: :transport_transient).kind).to eq(:transport_transient)
+      expect(git_error(%w[push], 1, "opaque", kind: :auth_denied).kind).to eq(:auth_denied)
+      expect(git_error(%w[show], 128, "opaque", kind: :ref_missing).kind).to eq(:ref_missing)
+      expect(git_error(%w[show], 1, "weird").kind).to be_nil
+    end
+
+    it "declares from the carried kind, structured when the raising site declared it" do
+      error = GitRunner::GitError.new(%w[ls-remote], 2, "no head", kind: :ref_missing)
+      problem = described_class.for(error)
+
+      expect(problem.code).to eq("git_ref_missing")
+      expect(problem.provenance).to eq("structured")
+    end
+
+    it "declares nothing when no structured diagnosis was established" do
+      expect(classify(%w[show], 1, "weird")).to be_nil
+    end
+  end
 end

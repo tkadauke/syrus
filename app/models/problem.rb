@@ -10,27 +10,64 @@
 # currently remediates. The existing classifiers keep writing the strings they
 # always wrote -- those strings are now declared as aliases of a code here, so
 # the translations are checkable.
+#
+# Provenance records how the code was identified, so a reader can tell a fact
+# from a guess without re-reading any text:
+#
+#   structured    -- an exit status, exception class, vendor error field or a
+#                    code the raising step declared itself
+#   text_fallback -- a registered source adapter (FailureProblems) had only
+#                    text to read and matched it as a last resort
+#   inferred      -- a consumer worked the code out after the fact
+#
+# Provenance describes the evidence, not the failure, so it does not take part
+# in equality: the same failure is the same Problem however it was found.
 class Problem
-  attr_reader :evidence
+  PROVENANCES = %w[structured text_fallback inferred].freeze
 
-  def self.[](code, evidence: {})
-    new(code, evidence: evidence)
+  attr_reader :evidence, :provenance
+
+  def self.[](code, evidence: {}, provenance: :structured)
+    new(code, evidence: evidence, provenance: provenance)
+  end
+
+  def self.provenance_name(value)
+    name = value.to_s
+    PROVENANCES.include?(name) ? name : nil
   end
 
   # Builds from whatever name a plane happens to use -- a run classification,
   # a Step `failure_code`, or a reconciler issue kind. Returns nil for a name
   # no plane has declared, so callers can fall back instead of raising.
-  def self.resolve(name, evidence: {})
+  def self.resolve(name, evidence: {}, provenance: :structured)
     entry = Kind.resolve(name)
     return nil unless entry
 
-    new(entry.code, evidence: evidence)
+    new(entry.code, evidence: evidence, provenance: provenance)
   end
 
-  def initialize(code, evidence: {})
+  # The Problem a failed Run carries: its diagnostic's declared code, else the
+  # code its own `agent_outcome` names (a structured field the failing side
+  # wrote, looked up exactly). With neither, or no Run at all, the failure is
+  # an `application_error` marked `inferred`, because nothing classified it.
+  def self.from_run(run, evidence: {})
+    diagnostic = run&.run_diagnostic
+    evidence = evidence.merge(run_id: run.id) if run
+    declared = resolve(diagnostic.problem_code, evidence: evidence, provenance: diagnostic.problem_provenance || :inferred) if diagnostic&.problem_code.present?
+    declared ||= resolve(run.agent_outcome, evidence: evidence) if run&.agent_outcome.present?
+    declared || new("application_error", evidence: evidence, provenance: :inferred)
+  end
+
+  def initialize(code, evidence: {}, provenance: :structured)
     @entry = Kind.fetch(code)
     @evidence = evidence.to_h.freeze
+    @provenance = self.class.provenance_name(provenance) or
+      raise ArgumentError, "unknown provenance #{provenance.inspect}; expected one of #{PROVENANCES.join(", ")}"
     freeze
+  end
+
+  PROVENANCES.each do |name|
+    define_method(:"#{name}?") { provenance == name }
   end
 
   def code = @entry.code
@@ -44,5 +81,5 @@ class Problem
   alias eql? ==
   def hash = [ code, evidence ].hash
 
-  def inspect = "#<Problem #{code}#{evidence.any? ? " #{evidence.inspect}" : ""}>"
+  def inspect = "#<Problem #{code}#{evidence.any? ? " #{evidence.inspect}" : ""} #{provenance}>"
 end
