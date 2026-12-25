@@ -1,5 +1,6 @@
 {
   "nav_monitors": "Monitors",
+  "nav_incidents": "Monitor Incidents",
   "heading": "Monitors",
   "description": "Deterministic end-to-end checks against your deployed apps: each monitor's state, the runs executing now, and every run in detail.",
   "aria_page": "Monitors",

@@ -41,7 +41,7 @@ RSpec.describe Monitors::Alerts, :monitors do
       expect(delivered["discord"].size).to eq(1)
       expect(mails.size).to eq(1)
       expect(delivered["telegram"].first.last).to eq("Monitor checkout has a confirmed failure at step health: assertion failed.")
-      expect(notifications("monitor_incident_opened").sole.target_path).to eq("/admin/monitors/incidents")
+      expect(notifications("monitor_incident_opened").sole.target_path).to eq("/monitors/incidents")
     end
 
     it "uses only the channels the alert policy chose" do

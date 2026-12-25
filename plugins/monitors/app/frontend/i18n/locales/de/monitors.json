@@ -1,5 +1,6 @@
 {
   "nav_monitors": "Monitore",
+  "nav_incidents": "Monitor-Vorfälle",
   "heading": "Monitore",
   "description": "Deterministische End-to-End-Prüfungen deiner ausgelieferten Apps: der Zustand jedes Monitors, die gerade laufenden Läufe und jeder Lauf im Detail.",
   "aria_page": "Monitore",

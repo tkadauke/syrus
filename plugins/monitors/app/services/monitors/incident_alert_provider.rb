@@ -23,7 +23,7 @@ module Monitors
         title: I18n.t("monitors.alert.title", count: incidents.size),
         message: ERB::Util.html_escape(I18n.t("monitors.alert.message", count: incidents.size, monitors: names.first(5).join(", "))),
         action_steps: [ ERB::Util.html_escape(I18n.t("monitors.alert.action")) ],
-        cta: { text: I18n.t("monitors.alert.cta"), path: "/admin/monitors/incidents" }
+        cta: { text: I18n.t("monitors.alert.cta"), path: "/monitors/incidents" }
       )
     end
   end
