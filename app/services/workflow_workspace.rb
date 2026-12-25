@@ -1082,7 +1082,13 @@ class WorkflowWorkspace
   # every later Workflow. The initial Workflow creates its branch from the
   # base, but a follow-up must never do that when GitHub no longer exposes the
   # branch: it would silently review or repair a different tree.
+  # A fresh implementation retry deliberately skips the published branch
+  # (skip_existing_branch_checkout) and rebuilds from the base, so it does not
+  # require that branch. Requiring it anyway refused every implementation
+  # retry on a Job with an open pull request at prepare.
   def published_job_branch_required?
+    return false if skip_existing_branch_checkout?
+
     @job.pr_number.present? && @job.branch_name.present? && @branch_name == @job.branch_name
   end
 

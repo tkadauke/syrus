@@ -63,7 +63,7 @@ models:
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: published_job_branch_required?
-    sha: b6f7f3e37cf45079
+    sha: 3c66b68178824d8f
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: restore_durable_workflow_progress!
