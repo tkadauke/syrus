@@ -5,6 +5,7 @@ import type {
   TargetRecord,
   HistoryRun,
   IncidentEntry,
+  IncidentListEntry,
   InFlightPayload,
   MonitorDetail,
   MonitorHistory,
@@ -238,6 +239,10 @@ export function incidentEntry(overrides: Partial<IncidentEntry> = {}): IncidentE
     acknowledgement_reason: null,
     ...overrides
   }
+}
+
+export function incidentListEntry(overrides: Partial<IncidentListEntry> = {}): IncidentListEntry {
+  return { ...incidentEntry(), status: "open", monitor: { id: 3, name: "Staging health" }, ...overrides }
 }
 
 export function historyRun(overrides: Partial<HistoryRun> = {}): HistoryRun {
