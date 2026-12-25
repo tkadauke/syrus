@@ -27,6 +27,17 @@ module Monitors
       Result.ok(Launch.new(run: run, skipped: false))
     end
 
+    # The refusal #call would return for this request, without queueing a run:
+    # an ok Result when it would start one.
+    def check(monitor, trigger:)
+      trigger = trigger.to_s
+      return Result.refused(Refusal.new(:run_trigger_invalid, trigger: trigger)) unless LAUNCH_TRIGGERS.include?(trigger)
+      return Result.refused(Refusal.new(:monitor_has_no_version)) if monitor.current_version.nil?
+
+      in_the_way = Run.in_flight.find_by(monitor_id: monitor.id)
+      in_the_way ? Result.refused(Refusal.new(:run_in_flight, run_id: in_the_way.id)) : Result.ok(monitor)
+    end
+
     # Queues a dry run: an unsaved definition executed against a target. It
     # belongs to no monitor and no version, takes no monitor's in-flight slot,
     # and stays out of history and incidents.
