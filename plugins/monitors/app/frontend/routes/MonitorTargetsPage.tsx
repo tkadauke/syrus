@@ -10,7 +10,7 @@ import { Notice, Page, PageHeading } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
-import { createTarget, fetchTargets, updateTarget, type CredentialOption, type TargetInput, type TargetRecord } from "../api/monitors"
+import { createTarget, fetchTargets, updateTarget, type CredentialOption, type RepositoryOption, type TargetInput, type TargetRecord } from "../api/monitors"
 import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
 import { RefusalList } from "../components/RefusalList"
 
@@ -25,6 +25,7 @@ type TargetDraft = {
   revisionPath: string
   revisionJsonPath: string
   revisionCredential: string
+  repositoryId: string
 }
 
 const EMPTY: TargetDraft = {
@@ -36,7 +37,8 @@ const EMPTY: TargetDraft = {
   revisionMethod: "GET",
   revisionPath: "/",
   revisionJsonPath: "$.revision",
-  revisionCredential: ""
+  revisionCredential: "",
+  repositoryId: ""
 }
 
 function draftOf(target: TargetRecord): TargetDraft {
@@ -50,7 +52,8 @@ function draftOf(target: TargetRecord): TargetDraft {
     revisionMethod: source?.method ?? "GET",
     revisionPath: source?.path ?? "/",
     revisionJsonPath: source?.json_path ?? "$.revision",
-    revisionCredential: source?.credential ?? ""
+    revisionCredential: source?.credential ?? "",
+    repositoryId: target.repository_id == null ? "" : String(target.repository_id)
   }
 }
 
@@ -63,6 +66,7 @@ function inputOf(draft: TargetDraft): TargetInput {
       .map((host) => host.trim())
       .filter(Boolean),
     credential_refs: draft.refs,
+    repository_id: draft.repositoryId === "" ? null : Number(draft.repositoryId),
     revision_source: draft.revisionEnabled
       ? {
           method: draft.revisionMethod,
@@ -103,6 +107,7 @@ export function MonitorTargetsPage() {
           {editing !== null ? (
             <TargetForm
               credentials={query.data.credentials}
+              repositories={query.data.repositories}
               key={editing === "new" ? "new" : editing.id}
               onDone={() => setEditing(null)}
               target={editing === "new" ? null : editing}
@@ -118,6 +123,9 @@ export function MonitorTargetsPage() {
                   <div className="text-xs text-text-muted">{t("target_hosts", { hosts: target.allowed_hosts.join(", ") })}</div>
                   <div className="text-xs text-text-muted">
                     {t("target_credentials", { credentials: target.credential_refs.map((ref) => `${ref.name} → ${ref.credential}`).join(", ") || "—" })}
+                  </div>
+                  <div className="text-xs text-text-muted">
+                    {target.repository ? t("target_repository_linked", { repository: target.repository.slug }) : t("target_no_repository")}
                   </div>
                   <div className="text-xs text-text-muted">
                     {target.revision_source
@@ -140,7 +148,17 @@ export function MonitorTargetsPage() {
   )
 }
 
-function TargetForm({ credentials, onDone, target }: { credentials: CredentialOption[]; onDone: () => void; target: TargetRecord | null }) {
+function TargetForm({
+  credentials,
+  onDone,
+  repositories,
+  target
+}: {
+  credentials: CredentialOption[]
+  onDone: () => void
+  repositories: RepositoryOption[]
+  target: TargetRecord | null
+}) {
   const { t } = useT("monitors")
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<TargetDraft>(target ? draftOf(target) : EMPTY)
@@ -185,6 +203,21 @@ function TargetForm({ credentials, onDone, target }: { credentials: CredentialOp
           />
         </label>
         <p className="text-xs text-text-muted">{t("target_allow_list_hint")}</p>
+      </div>
+
+      <div className="space-y-1 text-sm">
+        <label className="block space-y-1">
+          <span className="text-text-muted">{t("target_repository")}</span>
+          <Select onChange={(event) => patch({ repositoryId: event.target.value })} value={draft.repositoryId}>
+            <option value="">—</option>
+            {repositories.map((repository) => (
+              <option key={repository.id} value={String(repository.id)}>
+                {repository.slug}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <p className="text-xs text-text-muted">{t("target_repository_hint")}</p>
       </div>
 
       <fieldset className="space-y-2">

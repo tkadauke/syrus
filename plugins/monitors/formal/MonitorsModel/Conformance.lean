@@ -1,4 +1,5 @@
 import MonitorsModel.Incidents
+import MonitorsModel.InvestigationEscalation
 import MonitorsModel.LooseningApproval
 import MonitorsModel.MonitorRuns
 import MonitorsModel.MonitorLaunch
@@ -354,7 +355,80 @@ def incidentsCases : List IncidentsInput :=
 def monitorIncidents : Model :=
   Model.ofPartial "monitor_incidents" .fixture incidentsAnswer incidentsCases
 
-def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents]
+/-! ## `investigation_escalation`: `Starter`, `Submission`, `Decision` and `Escalation` over one incident -/
+
+/-- What happens to one incident's investigation, in order. -/
+structure EscalationInput where
+  events : List String
+  deriving ToJson, FromJson, BEq
+
+structure EscalationOutput where
+  /-- How many `Monitors::Investigation` rows the incident has. -/
+  investigations : Nat
+  /-- `Investigation#state`, or `none` before one exists. -/
+  phase : String
+  /-- `Investigation#decision`, or `none`. -/
+  decision : String
+  /-- Whether `escalated_at` is set. -/
+  escalated : Bool
+  /-- Operator notifications of kind `monitor_investigation_escalated`. -/
+  notices : Nat
+  /-- Fixes applied: a filed fix Job or a saved monitor change. -/
+  applied : Nat
+  deriving ToJson, FromJson
+
+def escalationEventTable : List (List InvestigationEscalation.Event × String) :=
+  [([.policyStart true], "policy_start"), ([.policyStart false], "policy_start_unlinked"),
+   ([.operatorStart], "operator_start"),
+   ([.report .productRegression (some .fixJob) false], "report_regression_fix"),
+   ([.report .productRegression (some .fixJob) true], "report_regression_fix_auto"),
+   ([.report .monitorDefect (some .monitorChange) false], "report_monitor_change"),
+   ([.report .environment (some .rollback) false], "report_rollback"),
+   ([.report .inconclusive Option.none false], "report_inconclusive"),
+   ([.jobFailed], "job_failed"), ([.accept], "accept"), ([.reject], "reject")]
+
+def invPhaseName : InvestigationEscalation.Phase → String
+  | .none => "none" | .started => "started" | .reported => "reported" | .failed => "failed"
+
+def invDecisionName : InvestigationEscalation.Decision → String
+  | .none => "none" | .pending => "pending" | .accepted => "accepted" | .rejected => "rejected"
+  | .filedAutomatically => "filed_automatically"
+
+def escalationAnswer (i : EscalationInput) : Except String EscalationOutput := do
+  let groups ← i.events.mapM fun name => enumFromJson "event" escalationEventTable (toJson name)
+  let w := InvestigationEscalation.run InvestigationEscalation.initial groups.flatten
+  pure {
+    investigations := w.investigations
+    phase := invPhaseName w.phase
+    decision := invDecisionName w.decision
+    escalated := w.escalated
+    notices := w.notices
+    applied := w.applied }
+
+/-- Every sequence of up to two events, and longer ones that start, report,
+decide and fail in every order that matters. -/
+def escalationCases : List EscalationInput :=
+  let names := escalationEventTable.map (·.2)
+  let one := names.map fun a => [a]
+  let two := names.flatMap fun a => names.map fun b => [a, b]
+  let longer : List (List String) :=
+    [["policy_start", "report_regression_fix", "accept"], ["policy_start", "report_regression_fix", "reject", "accept"],
+     ["policy_start", "report_regression_fix_auto", "accept"], ["operator_start", "report_regression_fix_auto", "reject"],
+     ["policy_start", "report_monitor_change", "accept", "accept"], ["policy_start", "report_rollback", "accept"],
+     ["policy_start", "report_rollback", "accept", "accept"], ["policy_start", "report_rollback", "reject"],
+     ["policy_start", "report_inconclusive", "accept"], ["policy_start", "report_inconclusive", "operator_start"],
+     ["policy_start", "job_failed", "report_regression_fix"], ["policy_start", "job_failed", "policy_start", "operator_start"],
+     ["policy_start_unlinked", "operator_start", "report_regression_fix"], ["policy_start_unlinked", "job_failed", "policy_start"],
+     ["policy_start", "report_inconclusive", "report_regression_fix", "accept"],
+     ["policy_start", "report_regression_fix", "report_inconclusive", "job_failed"],
+     ["operator_start", "policy_start", "policy_start_unlinked", "job_failed", "job_failed"],
+     ["policy_start", "report_rollback", "report_regression_fix", "reject"]]
+  ([] :: one ++ two ++ longer).map fun es => ⟨es⟩
+
+def investigationEscalation : Model :=
+  Model.ofPartial "investigation_escalation" .fixture escalationAnswer escalationCases
+
+def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation]
 
 end Conformance
 end MonitorsModel
