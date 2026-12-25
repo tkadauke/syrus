@@ -54,8 +54,8 @@ module Monitors
       headers = source["headers"].to_h.transform_keys { |name| name.to_s.downcase }.transform_values(&:to_s)
       return headers if source["credential"].blank?
 
-      credential_name = target.credential_name_for(source["credential"])
-      resolved = credential_name && CredentialLookup.resolve(credential_name)
+      credential_id = target.credential_id_for(source["credential"])
+      resolved = credential_id && CredentialLookup.resolve(credential_id, target: target)
       resolved && headers.merge(resolved.headers)
     end
 

@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import type {
   DefinitionChange,
   EditorOptions,
@@ -18,9 +17,6 @@ import type {
   RunSummary,
   StepEntry
 } from "./api/monitors"
-=======
-import type { DefinitionChange, HistoryRun, InFlightPayload, MonitorDetail, MonitorHistory, MonitorRow, VersionDiff, VersionEntry, MonitorsPayload, RunInspection, RunSummary, StepEntry } from "./api/monitors"
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 
 // Shared builders for the Monitors view specs.
 export function monitorRow(overrides: Partial<MonitorRow> = {}): MonitorRow {
@@ -187,10 +183,7 @@ export function monitorDetail(overrides: Partial<MonitorDetail> = {}): MonitorDe
       version_number: 3,
       pass_rate: 0.975,
       decided_runs: 40,
-<<<<<<< HEAD
       flake_count: 0,
-=======
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
       last_run: null
     },
     steps: [
@@ -229,7 +222,6 @@ export function monitorDetail(overrides: Partial<MonitorDetail> = {}): MonitorDe
   }
 }
 
-<<<<<<< HEAD
 export function incidentEntry(overrides: Partial<IncidentEntry> = {}): IncidentEntry {
   return {
     id: 7,
@@ -257,8 +249,6 @@ export function incidentListEntry(overrides: Partial<IncidentListEntry> = {}): I
   return { ...incidentEntry(), status: "open", monitor: { id: 3, name: "Staging health" }, ...overrides }
 }
 
-=======
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 export function historyRun(overrides: Partial<HistoryRun> = {}): HistoryRun {
   return {
     id: 50,
@@ -347,7 +337,6 @@ export function diffPayload(overrides: Partial<VersionDiff> = {}): VersionDiff {
     loosening: true,
     changes: [
       diffChange(),
-<<<<<<< HEAD
       diffChange({
         kind: "assertion_added",
         assertion_id: "has_body",
@@ -355,14 +344,10 @@ export function diffPayload(overrides: Partial<VersionDiff> = {}): VersionDiff {
         before: null,
         after: { id: "has_body", type: "body_contains", value: "ok" }
       })
-=======
-      diffChange({ kind: "assertion_added", assertion_id: "has_body", loosening: false, before: null, after: { id: "has_body", type: "body_contains", value: "ok" } })
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
     ],
     ...overrides
   }
 }
-<<<<<<< HEAD
 
 export function targetRecord(overrides: Partial<TargetRecord> = {}): TargetRecord {
   return {
@@ -424,5 +409,3 @@ export function editorState(overrides: Partial<EditorState> = {}): EditorState {
     ...overrides
   }
 }
-=======
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)

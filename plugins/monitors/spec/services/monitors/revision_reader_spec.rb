@@ -36,8 +36,8 @@ RSpec.describe Monitors::RevisionReader, :monitors do
   end
 
   it "sends the credential the source names" do
-    CredentialStore::Credential.create!(name: "version-token", credential_type: "api_token", scope_type: "instance", payload: "tok-1", created_by: Factories.user)
-    target.update!(credential_refs: [ { "name" => "version", "credential" => "version-token" } ], revision_source: source.merge("credential" => "version"))
+    credential = CredentialStore::Credential.create!(name: "version-token", credential_type: "api_token", scope_type: "instance", payload: "tok-1", created_by: Factories.user)
+    target.update!(credential_refs: [ { "name" => "version", "credential" => "version-token", "credential_id" => credential.id } ], revision_source: source.merge("credential" => "version"))
 
     described_class.new.call(target)
 

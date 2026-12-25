@@ -9,11 +9,7 @@ module Monitors
     end
 
     def call
-<<<<<<< HEAD
       { versions: @monitor.versions.includes(:base_version).order(number: :desc).map { |version| entry(version) } }
-=======
-      { versions: @monitor.versions.order(number: :desc).map { |version| entry(version) } }
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
     end
 
     # nil when either number is not a version of the monitor.
