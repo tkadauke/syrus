@@ -126,7 +126,12 @@ function StepControls({ monitorId, step }: { monitorId: number; step: MonitorSte
         </Button>
       )}
       {disabling ? (
-        <DisableForm idPrefix={`step-${step.id}-disable`} onCancel={() => setDisabling(false)} onSubmit={(input) => disable.mutate(input)} pending={disable.isPending} />
+        <DisableForm
+          idPrefix={`step-${step.id}-disable`}
+          onCancel={() => setDisabling(false)}
+          onSubmit={(input) => disable.mutate(input)}
+          pending={disable.isPending}
+        />
       ) : null}
       <RefusalList refusals={refusals} />
       {outcome?.held_for_approval ? <Notice tone="warning">{t("controls_step_pending", { number: outcome.version?.number })}</Notice> : null}

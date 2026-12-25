@@ -262,7 +262,6 @@ export function isInFlight(state: RunState) {
   return !TERMINAL_RUN_STATES.includes(state)
 }
 
-
 // --- editing -----------------------------------------------------------------
 
 export type StepType = "http" | "browser" | "poll" | "email" | "tcp" | "tls" | "wait" | "script"

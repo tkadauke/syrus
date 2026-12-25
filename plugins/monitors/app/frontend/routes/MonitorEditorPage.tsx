@@ -28,8 +28,24 @@ import { emptyStep, toDefinition, toDraft, type DefinitionDraft, type StepDraft 
 import { ProblemList, RefusalList } from "../components/editor/RefusalList"
 import { StepEditor } from "../components/editor/StepEditor"
 
-const NEW_DEFINITION: MonitorDefinition = { steps: [{ id: "health", type: "http", config: { method: "GET", path: "/health", timeout_ms: 5000 }, assertions: [{ id: "status_ok", type: "status", op: "equals", value: 200 }] }], teardown: [] }
-const DEFAULT_SETTINGS: SettingsInput = { interval_minutes: 5, after_deploy: false, alert_policy: "investigate", notification_channels: [], product_regression_handling: "offer_fix" }
+const NEW_DEFINITION: MonitorDefinition = {
+  steps: [
+    {
+      id: "health",
+      type: "http",
+      config: { method: "GET", path: "/health", timeout_ms: 5000 },
+      assertions: [{ id: "status_ok", type: "status", op: "equals", value: 200 }]
+    }
+  ],
+  teardown: []
+}
+const DEFAULT_SETTINGS: SettingsInput = {
+  interval_minutes: 5,
+  after_deploy: false,
+  alert_policy: "investigate",
+  notification_channels: [],
+  product_regression_handling: "offer_fix"
+}
 
 // Create a monitor, or change one. Everything goes through the rule service:
 // a dry run against the target is required before a changed definition can be
@@ -39,7 +55,11 @@ export function MonitorEditorPage({ monitorId }: { monitorId: number | null }) {
   const { t } = useT("monitors")
   const creating = monitorId === null
   usePageTitle(creating ? t("editor_heading_new") : t("editor_heading_edit"))
-  const editor = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "editor", monitorId], queryFn: () => fetchMonitorEditor(monitorId as number), enabled: !creating })
+  const editor = useQuery({
+    queryKey: [...MONITORS_QUERY_KEY, "editor", monitorId],
+    queryFn: () => fetchMonitorEditor(monitorId as number),
+    enabled: !creating
+  })
   const targets = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "targets"], queryFn: fetchTargets })
   const modules = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "shared_modules"], queryFn: fetchSharedModules })
 
@@ -234,7 +254,10 @@ function EditorForm({ monitorId, initial, targets, moduleNames, canChange }: For
           </Form.Field>
           <Form.Field controlId="monitor-product-regression">
             <Form.Label>{t("fact_product_regression")}</Form.Label>
-            <Form.Select onChange={(event) => setSettings({ ...settings, product_regression_handling: event.target.value })} value={settings.product_regression_handling}>
+            <Form.Select
+              onChange={(event) => setSettings({ ...settings, product_regression_handling: event.target.value })}
+              value={settings.product_regression_handling}
+            >
               {PRODUCT_REGRESSION_HANDLING.map((handling) => (
                 <option key={handling} value={handling}>
                   {t(`product_regression_${handling}`)}
@@ -245,7 +268,15 @@ function EditorForm({ monitorId, initial, targets, moduleNames, canChange }: For
           <Form.Field controlId="monitor-channels">
             <Form.Label>{t("fact_channels")}</Form.Label>
             <Form.Input
-              onChange={(event) => setSettings({ ...settings, notification_channels: event.target.value.split(",").map((entry) => entry.trim()).filter(Boolean) })}
+              onChange={(event) =>
+                setSettings({
+                  ...settings,
+                  notification_channels: event.target.value
+                    .split(",")
+                    .map((entry) => entry.trim())
+                    .filter(Boolean)
+                })
+              }
               value={settings.notification_channels.join(", ")}
             />
             <Form.HelpText>{t("editor_channels_help")}</Form.HelpText>
@@ -257,7 +288,12 @@ function EditorForm({ monitorId, initial, targets, moduleNames, canChange }: For
         <h2 className="text-base font-medium text-text-primary">{t("editor_section_definition")}</h2>
         <Form.Field controlId="monitor-variables">
           <Form.Label>{t("editor_variables")}</Form.Label>
-          <Form.Textarea className="font-mono text-xs" onChange={(event) => setDraft({ ...draft, variablesText: event.target.value })} rows={3} value={draft.variablesText} />
+          <Form.Textarea
+            className="font-mono text-xs"
+            onChange={(event) => setDraft({ ...draft, variablesText: event.target.value })}
+            rows={3}
+            value={draft.variablesText}
+          />
           <Form.HelpText>{t("editor_variables_help")}</Form.HelpText>
         </Form.Field>
         {moduleNames.length > 0 ? (
@@ -310,7 +346,10 @@ function EditorForm({ monitorId, initial, targets, moduleNames, canChange }: For
             {saveMutation.isPending ? t("editor_saving") : t("editor_save")}
           </Button>
           {definitionChanged && !dryRunPassed ? (
-            <span className="text-sm text-text-muted" data-dry-run-status={dryRunStale ? "stale" : dryRunKey === null ? "required" : (dryRun.data?.run.state ?? "pending")}>
+            <span
+              className="text-sm text-text-muted"
+              data-dry-run-status={dryRunStale ? "stale" : dryRunKey === null ? "required" : (dryRun.data?.run.state ?? "pending")}
+            >
               {dryRunStale ? t("editor_dry_run_stale") : dryRunKey === null ? t("editor_dry_run_required") : t("editor_dry_run_not_passed")}
             </span>
           ) : null}

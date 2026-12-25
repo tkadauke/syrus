@@ -52,7 +52,8 @@ describe("MonitorEditorPage", () => {
   const editHandlers = () => ({
     "GET /monitors/1/definition": () => jsonResponse(editorPayload()),
     "GET /monitors/targets": () => jsonResponse(targetsPayload()),
-    "GET /monitors/shared_modules": () => jsonResponse({ shared_modules: [{ id: 1, name: "helpers", description: null, version_number: 1, source: "" }], can_change: true })
+    "GET /monitors/shared_modules": () =>
+      jsonResponse({ shared_modules: [{ id: 1, name: "helpers", description: null, version_number: 1, source: "" }], can_change: true })
   })
 
   it("loads the saved definition into steps, assertions and settings", async () => {
@@ -65,7 +66,11 @@ describe("MonitorEditorPage", () => {
     expect(screen.getByLabelText("Interval (minutes)")).toHaveValue(5)
     const steps = screen.getByRole("list", { name: "Steps being edited" })
     expect(within(steps).getByLabelText("Step id")).toHaveValue("health")
-    expect(within(steps).getAllByLabelText("Assertion id").map((input) => (input as HTMLInputElement).value)).toEqual(["status_ok", "fast"])
+    expect(
+      within(steps)
+        .getAllByLabelText("Assertion id")
+        .map((input) => (input as HTMLInputElement).value)
+    ).toEqual(["status_ok", "fast"])
     expect(screen.getByLabelText("helpers")).not.toBeChecked()
   })
 
@@ -74,7 +79,13 @@ describe("MonitorEditorPage", () => {
       ...editHandlers(),
       "POST /monitors/dry_run": dryRunQueued,
       "GET /monitors/runs/77": () => jsonResponse(dryRunInspection("passed")),
-      "PATCH /monitors/1": () => jsonResponse({ monitor: editorPayload().monitor, version: { number: 3, approval_state: "not_required", pending: false, loosening: false, current: true, decision_reason: null }, held_for_approval: false, changes: [] })
+      "PATCH /monitors/1": () =>
+        jsonResponse({
+          monitor: editorPayload().monitor,
+          version: { number: 3, approval_state: "not_required", pending: false, loosening: false, current: true, decision_reason: null },
+          held_for_approval: false,
+          changes: []
+        })
     })
     renderAt("/monitors/1/edit")
     await screen.findByLabelText("Name")
@@ -141,7 +152,11 @@ describe("MonitorEditorPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
 
     const list = await screen.findByRole("list", { name: "Reasons the change was refused" })
-    expect(within(list).getAllByRole("listitem").map((item) => item.getAttribute("data-refusal-code"))).toEqual(["dry_run_required", "host_not_allowed"])
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.getAttribute("data-refusal-code"))
+    ).toEqual(["dry_run_required", "host_not_allowed"])
     expect(within(list).getByText("steps.0.config.path")).toBeInTheDocument()
     expect(within(list).getByText(/Host not allowed/)).toBeInTheDocument()
   })
@@ -177,7 +192,9 @@ describe("MonitorEditorPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dry run against the target" }))
 
     await waitFor(() => expect(calls.some((call) => call.url.endsWith("/dry_run"))).toBe(true))
-    const body = calls.find((call) => call.url.endsWith("/dry_run"))?.body as { definition: { steps: Array<{ config: Record<string, unknown> }>; modules: unknown } }
+    const body = calls.find((call) => call.url.endsWith("/dry_run"))?.body as {
+      definition: { steps: Array<{ config: Record<string, unknown> }>; modules: unknown }
+    }
     expect(body.definition.steps[0].config).toEqual({ timeout_ms: 5000, source: "export default async () => 1" })
     expect(body.definition.modules).toEqual([{ name: "helpers" }])
   })
@@ -189,7 +206,15 @@ describe("MonitorEditorPage", () => {
       "POST /monitors/dry_run": dryRunQueued,
       "GET /monitors/runs/77": () => jsonResponse(dryRunInspection("passed")),
       "POST /api/v1/app/monitors": () =>
-        jsonResponse({ monitor: { ...editorPayload().monitor, id: 9 }, version: { number: 1, approval_state: "not_required", pending: false, loosening: false, current: true, decision_reason: null }, held_for_approval: false, changes: [] }, 201)
+        jsonResponse(
+          {
+            monitor: { ...editorPayload().monitor, id: 9 },
+            version: { number: 1, approval_state: "not_required", pending: false, loosening: false, current: true, decision_reason: null },
+            held_for_approval: false,
+            changes: []
+          },
+          201
+        )
     })
     renderAt("/monitors/new")
     expect(await screen.findByLabelText("Name")).toBeInTheDocument()

@@ -36,8 +36,10 @@ function renderPage() {
   )
 }
 
-const modules = (can_change = true) => () =>
-  jsonResponse({ shared_modules: [{ id: 4, name: "helpers", description: "Shared", version_number: 2, source: "export const a = 1" }], can_change })
+const modules =
+  (can_change = true) =>
+  () =>
+    jsonResponse({ shared_modules: [{ id: 4, name: "helpers", description: "Shared", version_number: 2, source: "export const a = 1" }], can_change })
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -69,7 +71,11 @@ describe("MonitorTargetsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add credential reference" }))
     fireEvent.change(screen.getByLabelText("Reference name"), { target: { value: "api" } })
     const credential = screen.getByLabelText("Credential", { selector: "select" })
-    expect(within(credential).getAllByRole("option").map((option) => option.textContent)).toEqual(["Choose a credential", "staging-api-token", "other-token"])
+    expect(
+      within(credential)
+        .getAllByRole("option")
+        .map((option) => option.textContent)
+    ).toEqual(["Choose a credential", "staging-api-token", "other-token"])
     fireEvent.change(credential, { target: { value: "staging-api-token" } })
     fireEvent.click(screen.getByLabelText("The target reports its deployed revision"))
     fireEvent.change(screen.getByLabelText("Path"), { target: { value: "/version" } })
@@ -101,11 +107,16 @@ describe("MonitorTargetsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save target" }))
 
     await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true))
-    expect(calls.find((call) => call.method === "PATCH")?.body).toMatchObject({ revision_source: null, credential_refs: [{ name: "api", credential: "staging-api-token" }] })
+    expect(calls.find((call) => call.method === "PATCH")?.body).toMatchObject({
+      revision_source: null,
+      credential_refs: [{ name: "api", credential: "staging-api-token" }]
+    })
   })
 
   it("shows the rule service's refusals for an unknown credential and keeps the form open", async () => {
-    const refused = refusalPayload([{ code: "credential_unresolved", path: ["credential_refs", "0", "credential"], message: "Credential ghost was not found." }])
+    const refused = refusalPayload([
+      { code: "credential_unresolved", path: ["credential_refs", "0", "credential"], message: "Credential ghost was not found." }
+    ])
     mockServer({
       "GET /monitors/targets": () => jsonResponse(targetsPayload()),
       "GET /monitors/shared_modules": modules(),
@@ -138,7 +149,10 @@ describe("MonitorTargetsPage", () => {
     const calls = mockServer({
       "GET /monitors/targets": () => jsonResponse(targetsPayload()),
       "GET /monitors/shared_modules": modules(),
-      "PATCH /monitors/shared_modules/4": () => (attempts++ === 0 ? jsonResponse(refused.body, refused.status) : jsonResponse({ shared_module: { id: 4, name: "helpers", description: "Shared", version_number: 3, source: "export const a = 2" } }))
+      "PATCH /monitors/shared_modules/4": () =>
+        attempts++ === 0
+          ? jsonResponse(refused.body, refused.status)
+          : jsonResponse({ shared_module: { id: 4, name: "helpers", description: "Shared", version_number: 3, source: "export const a = 2" } })
     })
     renderPage()
     const list = await screen.findByRole("list", { name: "Shared modules" })
@@ -151,6 +165,9 @@ describe("MonitorTargetsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save module" }))
 
     await waitFor(() => expect(screen.queryByRole("form", { name: "Edit module helpers" })).not.toBeInTheDocument())
-    expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([{ source: "export const a: string = 1" }, { source: "export const a = 2" }])
+    expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
+      { source: "export const a: string = 1" },
+      { source: "export const a = 2" }
+    ])
   })
 })

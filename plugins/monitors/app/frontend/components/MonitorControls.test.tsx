@@ -44,7 +44,17 @@ function renderMonitor() {
 const settings = monitorDetail().monitor
 const changeOutcome = (held: boolean) =>
   jsonResponse({
-    monitor: { id: 1, name: "checkout", target_id: 1, enabled: true, interval_minutes: 5, after_deploy: false, alert_policy: "investigate", notification_channels: [], product_regression_handling: "offer_fix" },
+    monitor: {
+      id: 1,
+      name: "checkout",
+      target_id: 1,
+      enabled: true,
+      interval_minutes: 5,
+      after_deploy: false,
+      alert_policy: "investigate",
+      notification_channels: [],
+      product_regression_handling: "offer_fix"
+    },
     version: { number: 4, approval_state: held ? "pending" : "not_required", pending: held, loosening: held, current: !held, decision_reason: null },
     held_for_approval: held,
     changes: []
@@ -138,7 +148,10 @@ describe("monitor controls", () => {
 
 describe("loosening approval controls", () => {
   it("shows the pending version with approve and reject, and approves it", async () => {
-    const calls = mockServer({ "POST /monitors/1/versions/3/approve": () => jsonResponse({ version: { number: 3, approval_state: "approved", pending: false, loosening: true, current: true, decision_reason: null } }) })
+    const calls = mockServer({
+      "POST /monitors/1/versions/3/approve": () =>
+        jsonResponse({ version: { number: 3, approval_state: "approved", pending: false, loosening: true, current: true, decision_reason: null } })
+    })
     renderMonitor()
 
     const list = await screen.findByRole("list", { name: "Versions" })
@@ -151,7 +164,10 @@ describe("loosening approval controls", () => {
   })
 
   it("rejects a pending version with a reason", async () => {
-    const calls = mockServer({ "POST /monitors/1/versions/3/reject": () => jsonResponse({ version: { number: 3, approval_state: "rejected", pending: false, loosening: true, current: false, decision_reason: "keep it" } }) })
+    const calls = mockServer({
+      "POST /monitors/1/versions/3/reject": () =>
+        jsonResponse({ version: { number: 3, approval_state: "rejected", pending: false, loosening: true, current: false, decision_reason: "keep it" } })
+    })
     renderMonitor()
     const list = await screen.findByRole("list", { name: "Versions" })
     const pending = within(list).getByText("Version 3").closest("li") as HTMLElement

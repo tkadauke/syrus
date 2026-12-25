@@ -68,7 +68,15 @@ type TargetDraft = {
 }
 
 function blankTarget(): TargetDraft {
-  return { id: null, name: "", baseUrl: "", hostsText: "", refs: [], revisionOn: false, revision: { method: "GET", path: "/", json_path: "$.revision", credential: "" } }
+  return {
+    id: null,
+    name: "",
+    baseUrl: "",
+    hostsText: "",
+    refs: [],
+    revisionOn: false,
+    revision: { method: "GET", path: "/", json_path: "$.revision", credential: "" }
+  }
 }
 
 function draftOf(target: TargetEntry): TargetDraft {
@@ -93,7 +101,10 @@ function inputOf(draft: TargetDraft): TargetInput {
   return {
     name: draft.name,
     base_url: draft.baseUrl,
-    allowed_hosts: draft.hostsText.split("\n").map((host) => host.trim()).filter(Boolean),
+    allowed_hosts: draft.hostsText
+      .split("\n")
+      .map((host) => host.trim())
+      .filter(Boolean),
     credential_refs: draft.refs,
     revision_source: draft.revisionOn
       ? { method: revision.method, path: revision.path, json_path: revision.json_path, ...(revision.credential ? { credential: revision.credential } : {}) }
@@ -212,11 +223,15 @@ function TargetForm({ draft: initial, credentials, onClose }: { draft: TargetDra
             <Form.Field className="w-64" controlId={`target-ref-${index}-credential`}>
               <Form.Label>{t("targets_ref_credential")}</Form.Label>
               <Form.Select
-                onChange={(event) => set({ refs: draft.refs.map((entry, position) => (position === index ? { ...entry, credential: event.target.value } : entry)) })}
+                onChange={(event) =>
+                  set({ refs: draft.refs.map((entry, position) => (position === index ? { ...entry, credential: event.target.value } : entry)) })
+                }
                 value={ref.credential}
               >
                 <option value="">{t("targets_choose_credential")}</option>
-                {ref.credential && !credentials.some((choice) => choice.name === ref.credential) ? <option value={ref.credential}>{ref.credential}</option> : null}
+                {ref.credential && !credentials.some((choice) => choice.name === ref.credential) ? (
+                  <option value={ref.credential}>{ref.credential}</option>
+                ) : null}
                 {credentials.map((choice) => (
                   <option key={choice.name} value={choice.name}>
                     {choice.name}
@@ -250,11 +265,19 @@ function TargetForm({ draft: initial, credentials, onClose }: { draft: TargetDra
             </Form.Field>
             <Form.Field className="w-48" controlId="target-revision-path">
               <Form.Label>{t("targets_revision_path")}</Form.Label>
-              <Form.Input className="font-mono" onChange={(event) => set({ revision: { ...draft.revision, path: event.target.value } })} value={draft.revision.path} />
+              <Form.Input
+                className="font-mono"
+                onChange={(event) => set({ revision: { ...draft.revision, path: event.target.value } })}
+                value={draft.revision.path}
+              />
             </Form.Field>
             <Form.Field className="w-48" controlId="target-revision-json-path">
               <Form.Label>{t("targets_revision_json_path")}</Form.Label>
-              <Form.Input className="font-mono" onChange={(event) => set({ revision: { ...draft.revision, json_path: event.target.value } })} value={draft.revision.json_path} />
+              <Form.Input
+                className="font-mono"
+                onChange={(event) => set({ revision: { ...draft.revision, json_path: event.target.value } })}
+                value={draft.revision.json_path}
+              />
             </Form.Field>
             <Form.Field className="w-44" controlId="target-revision-credential">
               <Form.Label>{t("targets_revision_credential")}</Form.Label>
@@ -307,7 +330,12 @@ function ModulesSection({ modules, canChange }: { modules: SharedModuleEntry[]; 
             <span className="text-xs text-text-muted">{t("version_label", { number: entry.version_number ?? 0 })}</span>
             {entry.description ? <span className="text-xs text-text-muted">{entry.description}</span> : null}
             {canChange ? (
-              <Button className="ml-auto" onClick={() => setEditing({ id: entry.id, name: entry.name, description: entry.description ?? "", source: entry.source })} size="sm" variant="secondary">
+              <Button
+                className="ml-auto"
+                onClick={() => setEditing({ id: entry.id, name: entry.name, description: entry.description ?? "", source: entry.source })}
+                size="sm"
+                variant="secondary"
+              >
                 {t("targets_edit")}
               </Button>
             ) : null}
@@ -349,7 +377,12 @@ function ModuleForm({ draft: initial, onClose }: { draft: { id: number | null; n
       <div className="grid gap-3 sm:grid-cols-2">
         <Form.Field controlId="module-name">
           <Form.Label>{t("modules_name")}</Form.Label>
-          <Form.Input className="font-mono" disabled={draft.id !== null} onChange={(event) => setDraft({ ...draft, name: event.target.value })} value={draft.name} />
+          <Form.Input
+            className="font-mono"
+            disabled={draft.id !== null}
+            onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+            value={draft.name}
+          />
         </Form.Field>
         <Form.Field controlId="module-description">
           <Form.Label>{t("modules_description_label")}</Form.Label>

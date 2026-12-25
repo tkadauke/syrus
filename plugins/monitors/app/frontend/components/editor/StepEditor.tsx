@@ -88,7 +88,11 @@ export function StepEditor({ step, index, phase, count, onChange, onMove, onRemo
             <div className="flex flex-wrap items-end gap-3">
               <Form.Field className="w-44" controlId={`${id}-${assertion.key}-id`}>
                 <Form.Label>{t("editor_assertion_id")}</Form.Label>
-                <Form.Input className="font-mono" onChange={(event) => setAssertion(assertion.key, { ...assertion, id: event.target.value })} value={assertion.id} />
+                <Form.Input
+                  className="font-mono"
+                  onChange={(event) => setAssertion(assertion.key, { ...assertion, id: event.target.value })}
+                  value={assertion.id}
+                />
               </Form.Field>
               <Form.Field className="w-44" controlId={`${id}-${assertion.key}-type`}>
                 <Form.Label>{t("editor_assertion_type")}</Form.Label>

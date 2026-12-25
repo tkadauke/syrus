@@ -66,7 +66,9 @@ export function MonitorControls({ monitor }: { monitor: MonitorSettings }) {
           </Button>
         )}
       </div>
-      {disabling ? <DisableForm idPrefix="monitor-disable" onCancel={() => setDisabling(false)} onSubmit={(input) => disable.mutate(input)} pending={disable.isPending} /> : null}
+      {disabling ? (
+        <DisableForm idPrefix="monitor-disable" onCancel={() => setDisabling(false)} onSubmit={(input) => disable.mutate(input)} pending={disable.isPending} />
+      ) : null}
       <RefusalList refusals={refusals} />
     </div>
   )
