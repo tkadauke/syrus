@@ -20,7 +20,7 @@ RSpec.describe Syrus::Host::PublicApis do
     2.times { described_class.install! }
 
     expect(Syrus::Host.apis.size).to eq(510)
-    expect(Syrus::Host.apis.map(&:name).uniq.size).to eq(509)
+    expect(Syrus::Host.apis.map(&:name).uniq.size).to eq(510)
     expect(Syrus::Host::Record).to equal(ApplicationRecord)
     expect(Syrus::Host::BackgroundJob).to equal(ApplicationJob)
     expect(Syrus::Host::PluginInvocation).to equal(Syrus::PluginInvocation)
