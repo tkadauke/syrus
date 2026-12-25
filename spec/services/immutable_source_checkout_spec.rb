@@ -1162,6 +1162,38 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     )
   end
 
+  it "discards a failed archive restore before materializing the complete snapshot tree" do
+    update_remote_config(<<~YAML)
+      prepare:
+        - mkdir -p "$BUNDLE_PATH" && printf 'ready\\n' > "$BUNDLE_PATH/prepared.txt"
+      grade:
+        - name: backend
+          run: bin/test
+    YAML
+    second_step.update!(details: second_step.details.merge("target_label" => "//:grade/backend"))
+    described_class.new(step).setup
+    File.write(File.join(@data_root, WorkerStorageIdentity::FILE_NAME), "storage-b\n")
+    enable_grader_fanout_overlay!
+    failed_once = false
+    allow(GitInfoExclude).to receive(:ensure_entry!).and_wrap_original do |original, checkout_path, entry|
+      if Pathname.new(checkout_path) == described_class.path_for(second_step) && !failed_once
+        failed_once = true
+        raise Errno::ENOENT, File.join(checkout_path, ".git/info/exclude")
+      end
+      original.call(checkout_path, entry)
+    end
+
+    second_checkout = described_class.new(second_step, run: second_run)
+    second_checkout.setup
+
+    expect(failed_once).to be(true)
+    expect(sh("git -C #{second_checkout.path} rev-parse HEAD").strip).to eq(main_sha)
+    expect(second_checkout.path.join("README.md")).to be_file
+    expect(second_checkout.path.join("AGENTS.md")).to be_symlink
+    expect(second_checkout.path.join(".syrus/deps/bundle/prepared.txt").read).to eq("ready\n")
+    expect(second_step.reload.details.fetch("target_fingerprints")).to include("command_fingerprint")
+  end
+
   it "rejects a prepared archive from a different worker capability environment" do
     allow(WorkerCapabilities).to receive(:environment_fingerprint_metadata).and_return(worker_environment("macos"))
     described_class.new(step).setup
@@ -1216,7 +1248,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     expect(refreshed.fetch("environment_fingerprint")).to match(/\A[0-9a-f]{64}\z/)
   end
 
-  it "uses an overlay lower restored from the prepared archive on a fresh worker when enabled" do
+  it "uses a complete host-visible tree while restoring a prepared archive on a fresh worker" do
     described_class.new(step).setup
     expect(snapshot.reload.prepared_workspace_archive).to be_attached
 
@@ -1241,7 +1273,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
 
     workspace_details = second_step.reload.details.fetch("immutable_source_workspace")
     expect(workspace_details).to include(
-      "strategy" => "overlay",
+      "strategy" => "hardlink",
       "mount_path" => second_checkout.path.to_s
     )
     expect(workspace_details.fetch("lower_path")).to include("/prepared-layers/storage-b/")

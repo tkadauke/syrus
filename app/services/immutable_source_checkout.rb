@@ -878,7 +878,11 @@ class ImmutableSourceCheckout
       PreparedLayerCache.evict_over_budget!(keep: lower_path, log: ->(message) { log(message) })
 
       FileUtils.rm_rf(path.to_s)
-      copy_tree!(lower_path, path)
+      # This checkout is about to be fetched and checked out at the snapshot
+      # revision. A user-namespace overlay is only visible to ProcessRunner;
+      # direct Ruby filesystem operations would otherwise mutate the empty
+      # host mount point and leave a partial tree behind on fallback.
+      copy_tree!(lower_path, path, allow_overlay: false)
     end
     move_checkout_to_snapshot!(snapshot)
     verify_head!(snapshot)
@@ -1075,16 +1079,23 @@ class ImmutableSourceCheckout
     raise "tar failed: #{capture.stderr.presence || capture.result.exit_status}" unless capture.success?
   end
 
-  def copy_tree!(source, destination)
+  def copy_tree!(source, destination, allow_overlay: true)
     materialization_started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    fallback_reason = if !allow_overlay
+      "mutable archive restore requires a host-visible checkout"
+    elsif overlay_restore_enabled?
+      "overlay disabled after support check failed"
+    else
+      "grader_fanout_overlay feature disabled"
+    end
     materialization_details = {
       "strategy" => "copy",
-      "fallback_reason" => overlay_restore_enabled? ? "overlay disabled after support check failed" : "grader_fanout_overlay feature disabled",
+      "fallback_reason" => fallback_reason,
       "lower_path" => source.to_s,
       "mount_path" => destination.to_s
     }
 
-    if overlay_restore_enabled?
+    if allow_overlay && overlay_restore_enabled?
       overlay = ImmutableSourceCheckoutOverlay.mount(
         lower_path: source,
         mount_path: destination,

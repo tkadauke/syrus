@@ -273,7 +273,7 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
 
       expect(command.first(8)).to eq(%w[unshare --user --map-root-user --mount --propagation unchanged sh -c])
       expect(command).to include(
-        "lowerdir=#{mount}:#{lower},upperdir=#{mount.dirname.join(".mount.overlay", 'upper')},workdir=#{mount.dirname.join(".mount.overlay", 'work')}"
+        "lowerdir=#{mount}:#{overlay.lower_path},upperdir=#{mount.dirname.join(".mount.overlay", 'upper')},workdir=#{mount.dirname.join(".mount.overlay", 'work')}"
       )
       expect(command.last(3)).to eq(%w[bundle exec rspec])
       expect(command).to include(mount.to_s, mount.join("sub").to_s)
@@ -334,6 +334,47 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       runner.run
 
       expect(checkout.join("out.xml").read).to eq("<x/>")
+    end
+
+    it "pins the lower tree for the lifetime of each concurrent grader overlay" do
+      File.write(lower.join("source.rb"), "source")
+      mounts = 20.times.map { |index| @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", index.to_s) }
+
+      results = mounts.map do |checkout|
+        Thread.new { described_class.mount(lower_path: lower, mount_path: checkout) }
+      end.map(&:value)
+      FileUtils.rm_rf(lower)
+
+      expect(results).to all(be_mounted)
+      expect(results.map { |result| Pathname.new(result.lower_path).join("source.rb").read }).to all(eq("source"))
+    end
+
+    it "retries from a copy when the per-command namespace mount is refused" do
+      File.write(lower.join("source.rb"), "source")
+      checkout = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "11")
+      described_class.mount(lower_path: lower, mount_path: checkout)
+      calls = 0
+      backend = double("Backend")
+      allow(backend).to receive(:run) do |request|
+        calls += 1
+        if calls == 1
+          overlay = described_class::NamespaceMount.for(checkout)
+          FileUtils.touch(overlay.mount_failure_path)
+          capture(success: false, exit_status: 126).result
+        else
+          expect(request.command).to eq(%w[echo ok])
+          expect(checkout.join("source.rb").read).to eq("source")
+          capture(success: true).result
+        end
+      end
+      runner = ProcessRunner.new(
+        env: {}, command: %w[echo ok], mounts: ProcessRunner.mounts(checkout),
+        network: "grader", timeout: 5, backend: backend
+      )
+
+      expect(runner.run).to be_success
+      expect(calls).to eq(2)
+      expect(described_class::NamespaceMount.for(checkout)).to be_nil
     end
 
     it "wraps commands run in the checkout through ProcessRunner, starting at the mount point" do

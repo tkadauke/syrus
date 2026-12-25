@@ -692,7 +692,10 @@ class ProcessRunner
     # the wrapper that mounts it, started from the (host-visible) mount point.
     # One seam for every backend and call site; see NamespaceMount.
     if (@namespace_mount = ImmutableSourceCheckoutOverlay::NamespaceMount.for(@mounts.workdir))
-      @command = @namespace_mount.wrap(command, chdir: @mounts.workdir)
+      @namespace_original_command = command
+      @namespace_original_chdir = @mounts.workdir
+      @namespace_wrapped_command = @namespace_mount.wrap(command, chdir: @mounts.workdir)
+      @command = @namespace_wrapped_command
       @chdir = @namespace_mount.mount_path
     end
     @stall_diagnostic = stall_diagnostic
@@ -745,6 +748,22 @@ class ProcessRunner
   end
 
   def run
+    result = @backend.run(execution_request)
+    return result unless @namespace_mount&.mount_failed?
+
+    # A successful capability probe does not guarantee that every later
+    # per-command namespace mount succeeds. The wrapper records mount refusal
+    # as structured state, so retry from a host-visible copy without matching
+    # command output or mistaking an application exit status for this case.
+    @namespace_mount.materialize_copy!
+    @namespace_mount = nil
+    prefix_length = @command.length - @namespace_wrapped_command.length
+    @command = if prefix_length >= 0 && @command.last(@namespace_wrapped_command.length) == @namespace_wrapped_command
+      @command.first(prefix_length) + @namespace_original_command
+    else
+      @namespace_original_command
+    end
+    @chdir = @namespace_original_chdir
     @backend.run(execution_request)
   ensure
     # The command's overlay died with its namespace; surface what it wrote.

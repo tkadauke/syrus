@@ -2,6 +2,7 @@ require "rbconfig"
 require "tmpdir"
 require "find"
 require "fileutils"
+require "securerandom"
 
 class ImmutableSourceCheckoutOverlay
   # `mode` says how a mounted overlay exists: :direct (a real mount in the
@@ -44,8 +45,8 @@ class ImmutableSourceCheckoutOverlay
     MAX_DEPTH = 12
     # sh -c script. $1 overlay options, $2 mount point, $3 working directory,
     # remaining arguments the command. 126 = could not set the namespace up.
-    SCRIPT = "opts=$1; mnt=$2; dir=$3; shift 3; " \
-             'mount -t overlay overlay -o "$opts" "$mnt" || exit 126; ' \
+    SCRIPT = "opts=$1; mnt=$2; dir=$3; failed=$4; shift 4; " \
+             'mount -t overlay overlay -o "$opts" "$mnt" || { : > "$failed"; exit 126; }; ' \
              'cd "$dir" || exit 126; exec "$@"'.freeze
 
     def self.marker_path_for(mount_path)
@@ -106,6 +107,27 @@ class ImmutableSourceCheckoutOverlay
     # profiles) are visible inside the namespace.
     def options = "lowerdir=#{mount_path}:#{lower_path},upperdir=#{upper_path},workdir=#{work_path}"
 
+    def mount_failure_path = Pathname.new(work_path).dirname.join("mount-failed")
+
+    def mount_failed? = mount_failure_path.file?
+
+    def materialize_copy!
+      lower = Pathname.new(lower_path)
+      mount = Pathname.new(mount_path)
+      raise Errno::ENOENT, lower.to_s unless lower.directory?
+
+      saved = mount.dirname.join(".#{mount.basename}.overlay-inputs-#{Process.pid}-#{SecureRandom.hex(6)}")
+      FileUtils.mv(mount, saved)
+      FileUtils.mkdir_p(mount)
+      FileUtils.cp_r(lower.children.map(&:to_s), mount.to_s, preserve: true, dereference_root: false)
+      merge_tree!(saved, mount)
+      merge_tree!(Pathname.new(upper_path), mount)
+      FileUtils.rm_rf(Pathname.new(work_path).dirname.to_s)
+      true
+    ensure
+      FileUtils.rm_rf(saved.to_s) if defined?(saved) && saved
+    end
+
     # Makes what a command wrote visible on the host. The overlay is gone once
     # the command's namespace exits, but host-side readers (coverage and test
     # output collection) look at the mount directory, so each file in the
@@ -150,8 +172,18 @@ class ImmutableSourceCheckoutOverlay
     def wrap(command, chdir:)
       [
         "unshare", "--user", "--map-root-user", "--mount", "--propagation", "unchanged",
-        "sh", "-c", SCRIPT, "syrus-overlay", options, mount_path.to_s, chdir.to_s, *command
+        "sh", "-c", SCRIPT, "syrus-overlay", options, mount_path.to_s, chdir.to_s,
+        mount_failure_path.to_s, *command
       ]
+    end
+
+    private
+
+    def merge_tree!(source, destination)
+      return unless source.directory?
+
+      FileUtils.cp_r(source.children.map(&:to_s), destination.to_s,
+                     preserve: true, dereference_root: false)
     end
   end
 
@@ -487,9 +519,16 @@ class ImmutableSourceCheckoutOverlay
       return fallback("user-namespace overlay paths must not contain commas, colons or whitespace")
     end
 
-    NamespaceMount.new(lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s).write_marker!
-    log&.call("[immutable_source_checkout] user-namespace overlay workspace prepared at #{mount_path} with lower #{lower_path}")
-    Result.new(true, nil, lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s, :user_namespace)
+    pinned_lower = overlay_root.join("lower")
+    pin = ImmutableSourceCheckoutLinkTree.link(source: lower_path, destination: pinned_lower, log: log)
+    unless pin.linked?
+      FileUtils.mkdir_p(pinned_lower)
+      FileUtils.cp_r(lower_path.children.map(&:to_s), pinned_lower.to_s,
+                     preserve: true, dereference_root: false)
+    end
+    NamespaceMount.new(pinned_lower.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s).write_marker!
+    log&.call("[immutable_source_checkout] user-namespace overlay workspace prepared at #{mount_path} with pinned lower #{pinned_lower}")
+    Result.new(true, nil, pinned_lower.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s, :user_namespace)
   end
 
   def mount_options
