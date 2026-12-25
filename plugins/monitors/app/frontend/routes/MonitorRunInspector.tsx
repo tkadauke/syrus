@@ -38,7 +38,7 @@ function BackLink() {
   const location = useLocation()
   const prefix = routePrefix(location.pathname)
   return (
-    <Link className="text-sm text-brand hover:underline" to={withRoutePrefix("/admin/monitors", prefix)}>
+    <Link className="text-sm text-brand hover:underline" to={withRoutePrefix("/monitors", prefix)}>
       {t("back_to_monitors")}
     </Link>
   )
@@ -135,7 +135,7 @@ function RunAgain({ inspection }: { inspection: RunInspection }) {
     mutationFn: () => runMonitorRunAgain(inspection.run.id),
     onSuccess: async ({ run }) => {
       await queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY })
-      navigate(withRoutePrefix(`/admin/monitors/runs/${run.id}`, prefix))
+      navigate(withRoutePrefix(`/monitors/runs/${run.id}`, prefix))
     }
   })
   const blocked = !runAgain.available || isInFlight(inspection.run.state)
@@ -147,7 +147,7 @@ function RunAgain({ inspection }: { inspection: RunInspection }) {
       </Button>
       {runAgain.reason === "no_monitor" ? <span className="text-xs text-text-muted">{t("run_again_no_monitor")}</span> : null}
       {runAgain.reason === "run_in_flight" ? (
-        <Link className="text-xs text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/runs/${runAgain.blocked_by_run_id}`, prefix)}>
+        <Link className="text-xs text-brand hover:underline" to={withRoutePrefix(`/monitors/runs/${runAgain.blocked_by_run_id}`, prefix)}>
           {t("run_again_in_flight", { id: runAgain.blocked_by_run_id })}
         </Link>
       ) : null}

@@ -18,7 +18,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       finished_run(monitor, "passed")
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}"
+      get "/api/v1/app/monitors/#{monitor.id}"
 
       expect(response).to have_http_status(:ok)
       expect(parse_body.fetch("monitor")).to include(
@@ -39,7 +39,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       monitor.update!(enabled: false, disabled_reason: "maintenance")
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}"
+      get "/api/v1/app/monitors/#{monitor.id}"
 
       expect(parse_body.fetch("monitor")).to include("enabled" => false, "state" => "disabled", "disabled_reason" => "maintenance")
       expect(parse_body.fetch("steps").sole).to include("enabled" => false, "disabled_reason" => "flaky upstream")
@@ -49,7 +49,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       monitor = create_monitor_with_version(name: "quiet")
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}"
+      get "/api/v1/app/monitors/#{monitor.id}"
 
       expect(parse_body.fetch("incidents")).to eq("available" => false, "open" => [], "past" => [])
     end
@@ -59,20 +59,20 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       monitor.versions.create!(number: 2, base_version: monitor.current_version, definition: definition, loosening: true, approval_state: "pending")
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}"
+      get "/api/v1/app/monitors/#{monitor.id}"
 
       expect(parse_body.fetch("pending_versions")).to eq(1)
     end
 
-    it "answers 404 for an unknown monitor and 403 for a non-admin" do
+    it "answers 404 for an unknown monitor and serves a non-admin user" do
       monitor = create_monitor_with_version(name: "secret")
       sign_in_as(admin)
-      get "/api/v1/app/admin/monitors/0"
+      get "/api/v1/app/monitors/0"
       expect(response).to have_http_status(:not_found)
 
       sign_in_as(member)
-      get "/api/v1/app/admin/monitors/#{monitor.id}"
-      expect(response).to have_http_status(:forbidden)
+      get "/api/v1/app/monitors/#{monitor.id}"
+      expect(response).to have_http_status(:ok)
     end
 
     it "is not found while the plugin is disabled" do
@@ -80,7 +80,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       PluginRecord.find_by!(name: "monitors").update!(enabled: false)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}"
+      get "/api/v1/app/monitors/#{monitor.id}"
 
       expect(response).to have_http_status(:not_found)
     end
@@ -98,7 +98,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       record_result(failed, "health", "assertion_failed", fields: { "assertion" => "status_ok", "expected" => 200, "actual" => 500, "observed_at" => "response" })
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}/history"
+      get "/api/v1/app/monitors/#{monitor.id}/history"
 
       expect(response).to have_http_status(:ok)
       kinds = parse_body.fetch("runs").to_h { |run| [ run.fetch("id"), run.fetch("kind") ] }
@@ -117,7 +117,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       record_result(newer, "second", "skipped", fields: { "reason" => "earlier_step_failed" }, position: 1, duration_ms: 0)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}/history"
+      get "/api/v1/app/monitors/#{monitor.id}/history"
 
       series = parse_body.fetch("step_durations")
       expect(series.map { |entry| entry["step_id"] }).to eq([ "health" ])
@@ -133,9 +133,9 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       Monitors::RunLauncher.new.dry_run(target: create_target(name: "dry-target"), definition: definition)
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}/history", params: { limit: 2 }
+      get "/api/v1/app/monitors/#{monitor.id}/history", params: { limit: 2 }
       first_page = parse_body
-      get "/api/v1/app/admin/monitors/#{monitor.id}/history", params: { limit: 2, before_id: first_page.fetch("next_before_id") }
+      get "/api/v1/app/monitors/#{monitor.id}/history", params: { limit: 2, before_id: first_page.fetch("next_before_id") }
 
       expect(first_page.fetch("runs").map { |run| run["id"] }).to eq([ runs[2].id, runs[1].id ])
       expect(first_page.fetch("next_before_id")).to eq(runs[1].id)
@@ -150,7 +150,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       count = lambda do
         queries = []
         callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM ["`]?monitors_step_results["`]?/) }
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/api/v1/app/admin/monitors/#{monitor.id}/history" }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/api/v1/app/monitors/#{monitor.id}/history" }
         queries.size
       end
       baseline = count.call
@@ -172,7 +172,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       add_version(2, definition: loosened, loosening: true, approval_state: "pending", changes_summary: [ { "kind" => "assertion_removed", "loosening" => true } ])
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}/versions"
+      get "/api/v1/app/monitors/#{monitor.id}/versions"
 
       versions = parse_body.fetch("versions")
       expect(versions.map { |version| version["number"] }).to eq([ 2, 1 ])
@@ -186,7 +186,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       count = lambda do
         queries = []
         callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM ["`]?monitors_monitor_versions["`]?/) }
-        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/api/v1/app/admin/monitors/#{monitor.id}/versions" }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/api/v1/app/monitors/#{monitor.id}/versions" }
         queries.size
       end
       baseline = count.call
@@ -201,7 +201,7 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       add_version(3, definition: definition(health_step("assertions" => health_step["assertions"].first(2), "config" => { "method" => "GET", "path" => "/healthz", "timeout_ms" => 5_000 })))
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}/diff", params: { from: 1, to: 3 }
+      get "/api/v1/app/monitors/#{monitor.id}/diff", params: { from: 1, to: 3 }
 
       expect(response).to have_http_status(:ok)
       expect(parse_body).to include("loosening" => true)
@@ -219,31 +219,31 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       add_version(2, definition: definition(health_step("assertions" => health_step["assertions"] + [ extra ])))
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}/diff", params: { from: 1, to: 2 }
+      get "/api/v1/app/monitors/#{monitor.id}/diff", params: { from: 1, to: 2 }
       expect(parse_body).to include("loosening" => false)
       expect(parse_body.fetch("changes").sole).to include("kind" => "assertion_added", "assertion_id" => "has_body")
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}/diff", params: { from: 2, to: 1 }
+      get "/api/v1/app/monitors/#{monitor.id}/diff", params: { from: 2, to: 1 }
       expect(parse_body).to include("loosening" => true)
     end
 
     it "answers 404 for a version the monitor does not have and for a missing parameter" do
       sign_in_as(admin)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}/diff", params: { from: 1, to: 9 }
+      get "/api/v1/app/monitors/#{monitor.id}/diff", params: { from: 1, to: 9 }
       expect(response).to have_http_status(:not_found)
       expect(parse_body.dig("error", "code") || parse_body["code"]).to eq("version_not_found")
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}/diff", params: { from: 1 }
+      get "/api/v1/app/monitors/#{monitor.id}/diff", params: { from: 1 }
       expect(response).to have_http_status(:not_found)
     end
 
-    it "requires an administrator" do
+    it "is reachable by a non-admin user" do
       sign_in_as(member)
 
-      get "/api/v1/app/admin/monitors/#{monitor.id}/versions"
+      get "/api/v1/app/monitors/#{monitor.id}/versions"
 
-      expect(response).to have_http_status(:forbidden)
+      expect(response).to have_http_status(:ok)
     end
   end
 end

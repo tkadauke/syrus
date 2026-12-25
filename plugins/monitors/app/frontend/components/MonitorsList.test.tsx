@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { monitorRow, monitorsPayload } from "../monitorsFixtures"
 import { MonitorsList, listSearch } from "./MonitorsList"
 
-function renderList(path = "/admin/monitors") {
+function renderList(path = "/monitors") {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[path]}>
@@ -65,8 +65,8 @@ describe("MonitorsList", () => {
     expect(within(passing).getByText("Passing")).toBeInTheDocument()
     expect(within(passing).getByText("97.5%")).toHaveAttribute("title", "40 runs in 30 days")
     expect(within(passing).getByRole("img", { name: "Duration of the last 4 runs of checkout" })).toBeInTheDocument()
-    expect(within(passing).getByRole("link", { name: "checkout" })).toHaveAttribute("href", "/admin/monitors/1")
-    expect(within(passing).getAllByRole("link")[1]).toHaveAttribute("href", "/admin/monitors/runs/11")
+    expect(within(passing).getByRole("link", { name: "checkout" })).toHaveAttribute("href", "/monitors/1")
+    expect(within(passing).getAllByRole("link")[1]).toHaveAttribute("href", "/monitors/runs/11")
 
     expect(within(failing).getByText("Failing")).toBeInTheDocument()
     expect(within(failing).getByText("50%")).toBeInTheDocument()
@@ -92,10 +92,10 @@ describe("MonitorsList", () => {
   it("sends the filter query to the API but never the page's tab parameter", async () => {
     const fetchMock = mockMonitors(monitorsPayload())
 
-    renderList("/admin/monitors?tab=monitors&q=abc")
+    renderList("/monitors?tab=monitors&q=abc")
 
     await screen.findByRole("table", { name: "Monitors" })
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/admin/monitors?q=abc", expect.anything())
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/monitors?q=abc", expect.anything())
     expect(listSearch("?tab=in_flight")).toBe("")
   })
 
@@ -106,7 +106,7 @@ describe("MonitorsList", () => {
     vi.restoreAllMocks()
 
     mockMonitors(monitorsPayload({ monitors: [], total: 3 }))
-    renderList("/admin/monitors?q=x")
+    renderList("/monitors?q=x")
     expect(await screen.findByText("No monitors match this filter.")).toBeInTheDocument()
   })
 

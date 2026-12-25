@@ -75,7 +75,7 @@ function MonitorRowView({ monitor }: { monitor: MonitorRow }) {
   return (
     <DataTable.Row>
       <DataTable.Cell>
-        <Link className="font-medium text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/${monitor.id}`, prefix)}>
+        <Link className="font-medium text-brand hover:underline" to={withRoutePrefix(`/monitors/${monitor.id}`, prefix)}>
           {monitor.name}
         </Link>
         <div className="text-xs text-text-muted">{t("target_and_interval", { target: monitor.target.name, minutes: monitor.interval_minutes })}</div>
@@ -88,7 +88,7 @@ function MonitorRowView({ monitor }: { monitor: MonitorRow }) {
         {lastRun ? (
           <div className="flex flex-wrap items-center gap-2">
             <RunStatePill state={lastRun.state} />
-            <Link className="text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/runs/${lastRun.id}`, prefix)}>
+            <Link className="text-brand hover:underline" to={withRoutePrefix(`/monitors/runs/${lastRun.id}`, prefix)}>
               <RelativeTimestamp value={lastRun.finished_at ?? lastRun.started_at} fallback={t("not_started")} />
             </Link>
           </div>
