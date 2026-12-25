@@ -53,7 +53,7 @@ models:
   - path: app/services/monitors/investigations/decision.rb
     owner: Decision
     method: accept
-    sha: 20a2934914691867
+    sha: 8b834298f5a36bb2
   - path: app/services/monitors/investigations/decision.rb
     owner: Decision
     method: reject
@@ -73,7 +73,7 @@ models:
   - path: app/services/monitors/investigations/decision.rb
     owner: Decision
     method: accept_rollback
-    sha: 246b24e4a1fc4483
+    sha: 88adfc0fb7a29cb7
   - path: app/services/monitors/investigations/escalation.rb
     owner: Escalation
     method: call
