@@ -114,7 +114,7 @@ RSpec.describe Monitors::Investigations::Decision, :monitors do
       result = described_class.new.accept(investigation, actor: admin)
 
       expect(result).to be_ok
-      expect(investigation.reload).to have_attributes(decision: "accepted", fix_job_id: nil)
+      expect(investigation.reload).to have_attributes(decision: "accepted", decided_by_id: admin.id, fix_job_id: nil)
       notification = Notification.where(kind: "monitor_investigation_escalated", user: admin).sole
       expect(notification.body).to include("rev-2", monitor.name)
       expect(Monitors::DeployEvent.count).to eq(1)
