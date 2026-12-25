@@ -68,6 +68,40 @@ const ASSERTIONS = {
     return runScriptAssertion(assertion, result, context);
   },
 
+  // Looks at the page as the step left it. The first element matching the
+  // selector is the one checked, and a missing element is not visible, has no
+  // text and counts zero.
+  async element(assertion, result) {
+    if (!result.page) throw new SetupError(`assertion:${assertion.id ?? assertion.type}`);
+    const locator = result.page.locator(assertion.selector);
+    const observedAt = `element:${assertion.selector}`;
+    switch (assertion.check) {
+      case "visible": {
+        const visible = await locator.first().isVisible();
+        return visible ? null : failure(assertion, "visible", "not_visible", observedAt);
+      }
+      case "hidden": {
+        const visible = await locator.first().isVisible();
+        return visible ? failure(assertion, "hidden", "visible", observedAt) : null;
+      }
+      case "text": {
+        const present = (await locator.count()) > 0;
+        return compare(assertion, { found: present, value: present ? (await locator.first().innerText()).trim() : undefined }, `${observedAt}:text`);
+      }
+      case "count":
+        return compare(assertion, { found: true, value: await locator.count() }, `${observedAt}:count`);
+      default:
+        throw new SetupError(`assertion:${assertion.id ?? assertion.type}`);
+    }
+  },
+
+  url(assertion, result) {
+    requireResult(assertion, result, "url");
+    if (assertion.part !== "path" && assertion.part !== "full") throw new SetupError(`assertion:${assertion.id ?? assertion.type}`);
+    const value = assertion.part === "path" ? result.path : result.url;
+    return compare(assertion, { found: true, value }, `url:${assertion.part}`);
+  },
+
   latency(assertion, result) {
     if (result.latency_ms <= assertion.max_ms) return null;
     return failure(assertion, { max_ms: assertion.max_ms }, result.latency_ms, "latency");

@@ -30,7 +30,7 @@ export function stripTypes(source) {
 // and `host.sleep(ms)`, and keeps the allow-list, the credentials and the
 // redaction. Returns the typed outcome with its fields, the script's log
 // lines, the variables it wrote and the request evidence it caused.
-export async function runInSandbox({ files, entry, args = [], context, host, deadlineMs, memoryMb = DEFAULT_MEMORY_MB, http = true, spawnChild = spawn }) {
+export async function runInSandbox({ files, entry, args = [], context, host, deadlineMs, memoryMb = DEFAULT_MEMORY_MB, http = true, page = false, spawnChild = spawn }) {
   const termination = { deadlineExceeded: false, deadlineMs, expectation: null, thrown: null, hostFailure: null, exit: null, lastState: { state: "script_running" } };
   const logs = [];
   const vars = {};
@@ -76,13 +76,14 @@ export async function runInSandbox({ files, entry, args = [], context, host, dea
         await host.sleep(ms);
         return write({ t: "reply", id: message.id, ok: true, value: null });
       }
-      const outcome = await host.http(message.args, { budgetMs: remaining() });
+      const outcome = message.op === "page" ? await host.page(message.args, { budgetMs: remaining() }) : await host.http(message.args, { budgetMs: remaining() });
+      if (outcome.failure && evidence.length < EVIDENCE_CALL_LIMIT * 2) evidence.push(...outcome.artifacts);
       if (outcome.failure) {
         termination.hostFailure ??= outcome.failure;
         return write({ t: "reply", id: message.id, ok: false, subject: failureSubject(outcome.failure) });
       }
       if (evidence.length < EVIDENCE_CALL_LIMIT * 2) evidence.push(...outcome.artifacts);
-      write({ t: "reply", id: message.id, ok: true, value: outcome.response });
+      write({ t: "reply", id: message.id, ok: true, value: message.op === "page" ? outcome.value : outcome.response });
     } catch (error) {
       const subject = error?.subject ?? "http_request";
       termination.hostFailure ??= { outcome: "setup_failed", fields: { subject } };
@@ -119,7 +120,7 @@ export async function runInSandbox({ files, entry, args = [], context, host, dea
 
   write({
     t: "init", prelude: await prelude(), files: sources, entry,
-    context: { vars: context.vars, run: context.run, target: context.target, operators: OPERATORS, logLimit: LOG_LINE_LIMIT, http, args },
+    context: { vars: context.vars, run: context.run, target: context.target, operators: OPERATORS, logLimit: LOG_LINE_LIMIT, http, page, args },
   });
 
   const exit = await exited;
