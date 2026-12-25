@@ -154,6 +154,45 @@ RSpec.describe App::ProviderAvailability do
     expect(after_reset).to be_nil
   end
 
+  # Regression: a Claude Run that failed on its usage limit kept Claude
+  # exhausted for the full usage window, and every Workflow behind it held,
+  # although each usage probe since read the account as available.
+  it "lets a later available Claude probe clear a failed Run's usage limit" do
+    failed_run(provider: "claude", outcome: "provider_usage_limit", message: "agent reported provider_usage_limit")
+
+    expect(described_class.for_user(user, "claude", now: now, cached: false)).to include(state: "exhausted")
+
+    ProviderAvailabilityEvidence.record_claude_probe!(
+      user: user,
+      status: "available",
+      snapshot: { "weekly_pct" => 0.0, "weekly_reset_minutes" => 2145 },
+      message: "Claude usage snapshot refreshed (weekly 0% used).",
+      http_status: 200,
+      observed_at: now + 5.minutes
+    )
+    described_class.clear_cache!
+
+    status = described_class.for_user(user, "claude", now: now + 10.minutes, cached: false)
+
+    expect(status).to include(state: "available", usage_exhausted: false)
+  end
+
+  it "keeps a Claude usage limit that no later probe has contradicted" do
+    failed_run(provider: "claude", outcome: "provider_usage_limit", message: "agent reported provider_usage_limit")
+    ProviderAvailabilityEvidence.record_claude_probe!(
+      user: user,
+      status: "available",
+      snapshot: { "weekly_pct" => 0.0 },
+      message: "Claude usage snapshot refreshed (weekly 0% used).",
+      http_status: 200,
+      observed_at: now - 10.minutes
+    )
+
+    status = described_class.for_user(user, "claude", now: now, cached: false)
+
+    expect(status).to include(state: "exhausted", usage_exhausted: true)
+  end
+
   it "shows exhausted Claude usage from structured probe evidence" do
     ProviderAvailabilityEvidence.record_claude_probe!(
       user: user,

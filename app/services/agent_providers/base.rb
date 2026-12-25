@@ -63,8 +63,20 @@ module AgentProviders
       false
     end
 
-    def self.suppress_usage_limit_run?(_run, model:, observed_at:)
-      false
+    # A Run that failed on a usage limit holds its provider for the whole
+    # usage window unless something newer proves the account can run again.
+    # Newer positive evidence for the same account (a usage probe or a
+    # success) is that proof. Without it one failed Claude Run kept Claude
+    # exhausted for 24 hours while every probe since read 0% used. Providers
+    # with their own account scoping (Codex) override this.
+    def self.suppress_usage_limit_run?(run, model:, observed_at:)
+      ProviderAvailabilityEvidence.suppressed_by_positive_after?(
+        user: run.user,
+        provider: provider_key,
+        account_id: run.provider_account&.public_id,
+        model: model,
+        observed_at: observed_at
+      )
     end
 
     def self.ignore_model_for_positive_evidence?(model)
