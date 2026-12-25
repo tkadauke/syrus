@@ -3,6 +3,10 @@ module Api
     module App
       # Acknowledging an incident of a monitor. One rule-service call.
       class MonitorIncidentsController < MonitorsApiController
+          def index
+            render json: ::Monitors::IncidentList.new.call
+          end
+
           def acknowledge
             incident = ::Monitors::Incident.find_by(id: params[:id], monitor_id: params[:monitor_id])
             return refuse(::Monitors::Refusal.new(:incident_unknown), status: :not_found) unless incident

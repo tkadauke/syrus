@@ -1,5 +1,6 @@
 import { useLocation } from "react-router-dom"
 import { MonitorEditorPage } from "./MonitorEditorPage"
+import { MonitorIncidentsPage } from "./MonitorIncidentsPage"
 import { MonitorDetailPage } from "./MonitorDetailPage"
 import { MonitorModulesPage } from "./MonitorModulesPage"
 import { MonitorRunInspector } from "./MonitorRunInspector"
@@ -20,6 +21,7 @@ export default function MonitorsPage() {
   if (run) return <MonitorRunInspector runId={Number(run[1])} />
 
   if (/^\/monitors\/new\/?$/.test(path)) return <MonitorEditorPage />
+  if (/^\/monitors\/incidents\/?$/.test(path)) return <MonitorIncidentsPage />
   if (/^\/monitors\/targets\/?$/.test(path)) return <MonitorTargetsPage />
   if (/^\/monitors\/modules\/?$/.test(path)) return <MonitorModulesPage />
   const edit = EDIT_PATH.exec(path)

@@ -976,6 +976,11 @@ counts as a failure; a run interrupted by a lost worker or runner never does.
  for the failing step and outcome. Incidents close after consecutive passing
  runs and can be acknowledged with a reason.
 
+Each incident that opens sends one alert, as does each failed teardown; a flake
+sends none. Alerts appear in-app and use the monitor's notification channels.
+While an open incident is unacknowledged, an alarm banner links to the incidents
+page.
+
 Signed-in operators open **Monitors** from the main navigation. The
 **Monitors** tab lists each monitor's state (passing, failing, flaky or
 disabled), its last run, its 30-day pass rate and a sparkline of recent
@@ -989,6 +994,9 @@ logs, with a **Run again** button.
 Opening a monitor shows its **monitor page**: the steps and assertions,
 schedule, alert policy and enabled state, run history, per-step durations,
 incidents, and saved versions with structured diffs that flag loosened checks.
+
+The **Incidents** page lists the open, acknowledged and recently closed incidents
+of every monitor, each linked to its runs.
 
 Signed-in users also create and change monitors there. The **editor** covers
 steps, assertions, extracts, TypeScript scripts, teardown, schedule, alert

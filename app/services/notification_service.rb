@@ -11,7 +11,8 @@ class NotificationService
     body:,
     target_path: nil,
     dedupe_key: nil,
-    chat_work_event_dedupe_key: nil
+    chat_work_event_dedupe_key: nil,
+    channels: []
   )
     raise ArgumentError, "unknown notification kind: #{kind}" unless Notification::KINDS.include?(kind)
     return nil unless user&.id && User.exists?(user.id)
@@ -56,6 +57,7 @@ class NotificationService
     )
 
     enqueue_mobile_push(notification)
+    NotificationChannels.deliver(user: user, body: body, channels: channels, target_path: target_path) if channels.present?
 
     notification
   end

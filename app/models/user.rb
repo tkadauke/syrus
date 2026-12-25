@@ -188,7 +188,9 @@ class User < ApplicationRecord
     "external_pr_feedback" => true,
     "investigation_escalated" => true,
     "chat_mention" => true,
-    "approval_request" => true
+    "approval_request" => true,
+    "monitor_incident_opened" => true,
+    "monitor_teardown_failed" => true
   }.freeze
   APPROVAL_DELIVERY_DEFAULTS = {
     "enabled" => true,
