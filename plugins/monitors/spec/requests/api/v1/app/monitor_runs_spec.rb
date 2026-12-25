@@ -98,7 +98,11 @@ RSpec.describe "API: /api/v1/app/monitors/runs", :monitors, type: :request do
       expect(parse_body.fetch("run_again")).to eq("available" => false, "reason" => "run_in_flight", "blocked_by_run_id" => in_flight.id)
     end
 
+<<<<<<<< HEAD:plugins/monitors/spec/requests/api/v1/app/monitor_runs_spec.rb
     it "answers not found for an unknown run and lets a member inspect it" do
+========
+    it "answers not found for an unknown run and is open to a non-admin user" do
+>>>>>>>> 9643038886 (Serve Monitors from top-level routes and main nav):plugins/monitors/spec/requests/api/v1/app/monitors/monitor_runs_spec.rb
       sign_in_as(admin)
       get "/api/v1/app/monitors/runs/0"
       expect(response).to have_http_status(:not_found)
@@ -155,12 +159,21 @@ RSpec.describe "API: /api/v1/app/monitors/runs", :monitors, type: :request do
       expect(parse_body.fetch("error")).to include("code" => "run_again_unavailable")
     end
 
+<<<<<<<< HEAD:plugins/monitors/spec/requests/api/v1/app/monitor_runs_spec.rb
     it "is available to signed-in members" do
+========
+    it "is available to a non-admin user" do
+>>>>>>>> 9643038886 (Serve Monitors from top-level routes and main nav):plugins/monitors/spec/requests/api/v1/app/monitors/monitor_runs_spec.rb
       sign_in_as(member)
 
       post "/api/v1/app/monitors/runs/#{run.id}/run_again"
 
+<<<<<<<< HEAD:plugins/monitors/spec/requests/api/v1/app/monitor_runs_spec.rb
       expect(response).to have_http_status(:created)
+========
+      expect(response).not_to have_http_status(:forbidden)
+      expect(response).not_to have_http_status(:unauthorized)
+>>>>>>>> 9643038886 (Serve Monitors from top-level routes and main nav):plugins/monitors/spec/requests/api/v1/app/monitors/monitor_runs_spec.rb
     end
   end
 
