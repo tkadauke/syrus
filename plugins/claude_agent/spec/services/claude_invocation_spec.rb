@@ -159,6 +159,51 @@ RSpec.describe ClaudeInvocation do
       end
     end
 
+    describe "resume that cannot load" do
+      def run_with(resume_session_id:, lines:, exit_status: 1)
+        runner_result = ProcessRunner::Result.new(
+          exit_status: exit_status, timed_out: false, stopped: false, silent_timed_out: false,
+          operator_killed: false, aliveness_failed: false, duration_s: 1.0, spawned_process_id: 44
+        )
+        allow(ProcessRunner).to receive(:new) do |**kwargs|
+          lines.each { |line| kwargs[:on_output_line].call(line.is_a?(String) ? line : line.to_json) }
+          instance_double(ProcessRunner, run: runner_result)
+        end
+        Dir.mktmpdir do |workspace|
+          described_class.new(workspace, prompt: "x", oauth_token: "x").send(
+            :default_runner, workspace_path: workspace, prompt: "x", oauth_token: "x",
+            log_sink: ->(_line, **_) { }, timeout: 60, max_turns: nil, resume_session_id: resume_session_id
+          )
+        end
+      end
+
+      let(:failed_result) do
+        { type: "result", subtype: "error_during_execution", is_error: true, num_turns: 0,
+          result: "irrelevant wording" }
+      end
+
+      it "reports agent_resume_unavailable when a resumed session fails before init" do
+        result = run_with(resume_session_id: "gone", lines: [ failed_result ])
+
+        expect(result).to have_attributes(is_error: true, outcome: "agent_resume_unavailable")
+      end
+
+      it "reports agent_resume_unavailable when the resumed process dies with no events" do
+        result = run_with(resume_session_id: "gone", lines: [])
+
+        expect(result.outcome).to eq("agent_resume_unavailable")
+      end
+
+      it "does not report it for a fresh session, or once the session initialised" do
+        fresh = run_with(resume_session_id: nil, lines: [ failed_result.merge(result: "No conversation found with session ID: x") ])
+        expect(fresh.outcome).to eq("error_during_execution")
+
+        init = { type: "system", subtype: "init", session_id: "s1", tools: [] }
+        started = run_with(resume_session_id: "s1", lines: [ init, failed_result ])
+        expect(started.outcome).to eq("error_during_execution")
+      end
+    end
+
     it "preserves nonzero subprocess exit diagnostics when no Claude result event appears" do
       runner_result = ProcessRunner::Result.new(
         exit_status: 7,
@@ -398,6 +443,12 @@ RSpec.describe ClaudeInvocation do
         expect(invocation.send(:process_event, api_error(error: "authentication_failed"), sink)).to include(outcome: "provider_auth_expired")
         expect(invocation.send(:process_event, api_error(text: "401 unauthorized sign in again", apiErrorStatus: 500), sink))
           .to include(outcome: "api_error")
+      end
+
+      it "maps overloaded and 5xx API errors to server_error, by type or status only" do
+        expect(invocation.send(:process_event, api_error(error: "overloaded_error", apiErrorStatus: 529), sink)).to include(outcome: "server_error")
+        expect(invocation.send(:process_event, api_error(error: "server_error", apiErrorStatus: 500), sink)).to include(outcome: "server_error")
+        expect(invocation.send(:process_event, api_error(text: "overloaded, temporary, status 503"), sink)).to include(outcome: "api_error")
       end
 
       it "maps an invalid model error to provider_model_unsupported" do

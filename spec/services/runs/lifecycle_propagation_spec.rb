@@ -162,7 +162,9 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
 
     described_class.failed!(run.reload)
 
-    expect(ProviderAvailabilityEvidence.find_by!(run: run, status: "model_unsupported").model).to eq("gpt-5.2-codex")
+    # The model is never pulled out of the message: a blank run model means the
+    # provider CLI chose its default, which is recorded as no model.
+    expect(ProviderAvailabilityEvidence.find_by!(run: run, status: "model_unsupported").model).to be_nil
   end
 
   it "does not record refused-model evidence for an ordinary agent failure" do

@@ -404,6 +404,31 @@ RSpec.describe Steps::Base, :ci_only do
       expect(log.chunk).to include("boot exploded")
     end
 
+    describe "problem codes for failed agent results" do
+      def failure_code(outcome:, final_text: nil)
+        result = AgentInvocation::Result.new(turns: nil, exit_status: 1, timed_out: false, is_error: true,
+                                             outcome: outcome, final_text: final_text, session_id: nil)
+        handler.send(:agent_result_failure, result).problem.code
+      end
+
+      it "declares resume-unavailable and prompt-too-long only from the structured outcome" do
+        expect(failure_code(outcome: "agent_resume_unavailable")).to eq("agent_resume_unavailable")
+        expect(failure_code(outcome: "provider_prompt_too_long")).to eq("provider_prompt_too_long")
+      end
+
+      it "does not read provider or agent text for resume, model or prompt-size problems" do
+        text = "No conversation found; thread/resume failed; resume upload test is missing; " \
+               "The 'x' model is not supported; prompt is too long"
+
+        expect(failure_code(outcome: "error_during_execution", final_text: text)).to eq("provider_transient")
+        expect(failure_code(outcome: "turn_failed", final_text: text)).to eq("provider_transient")
+      end
+
+      it "declares model-unsupported from the structured outcome" do
+        expect(failure_code(outcome: ProviderModelUnsupported::OUTCOME)).to eq("provider_model_unsupported")
+      end
+    end
+
     it "logs required MCP tool health and stderr for required-tool steps even when the provider reports success" do
       result = AgentInvocation::Result.new(
         turns: 1,

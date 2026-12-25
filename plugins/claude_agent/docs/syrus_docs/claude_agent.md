@@ -50,10 +50,14 @@ with no required-tools list configured is treated the same way.
 **API errors and usage limits.** Assistant events carrying
 `isApiErrorMessage`/`apiErrorStatus`/`error` are classified before anything
 else: a 401 or `authentication_failed` becomes a clear
-"refresh your Claude OAuth token" message; anything matching
-`ProviderUsageLimit.detect?` is tagged with `ProviderUsageLimit::OUTCOME` so
-downstream admission/retry logic can back off instead of retrying a doomed
-run.
+"refresh your Claude OAuth token" message and the `ProviderAuthFailure`
+outcome; `model_not_found` / `invalid_model` map to
+`ProviderModelUnsupported::OUTCOME`; `overloaded_error` / `server_error` /
+5xx statuses map to `server_error`; a rejected `rate_limit_event` for a quota
+window maps to `ProviderUsageLimit::OUTCOME`. Message wording is never
+matched (the one exception is the API's generic `invalid_request_error`
+reporting an over-long prompt, which maps to `provider_prompt_too_long`).
+A `--resume` that fails before the `init` event reports `agent_resume_unavailable`.
 
 ## Agent provider (`AgentProviders::Claude`)
 

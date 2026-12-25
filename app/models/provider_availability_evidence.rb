@@ -220,7 +220,7 @@ class ProviderAvailabilityEvidence < ApplicationRecord
       run: run,
       provider: provider,
       account_id: invocation_account_id(run),
-      model: model.presence || ProviderModelUnsupported.extract_model(message),
+      model: model.presence,
       status: "model_unsupported",
       source: "#{provider}_invocation_model_unsupported",
       observed_at: observed_at,

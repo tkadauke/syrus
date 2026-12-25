@@ -352,9 +352,9 @@ RSpec.describe AutoRetryFailureClassifier do
   # Detected from the provider's own diagnostics rather than a persisted
   # classification: the same decision either way, or the two could disagree
   # about whether the same expiry is worth retrying.
-  it "classifies Codex token refresh diagnostics as retryable when another provider is available" do
+  it "classifies a structured auth outcome as retryable when another provider is available" do
     fail_run!(
-      agent_outcome: "turn_failed",
+      agent_outcome: ProviderAuthFailure::OUTCOME,
       error_class: "CodexInvocation::Error",
       error_message: "Failed to refresh token: auth error code: token_expired"
     )
@@ -365,6 +365,17 @@ RSpec.describe AutoRetryFailureClassifier do
     expect(result).to be_retryable
     expect(result.classification).to eq("provider_auth_expired")
     expect(result.reason).to include("another provider")
+  end
+
+  it "does not read token-expiry wording in the diagnostics as provider auth without the outcome" do
+    fail_run!(
+      agent_outcome: "turn_failed",
+      error_class: "CodexInvocation::Error",
+      error_message: "Failed to refresh token: auth error code: token_expired"
+    )
+    run.update!(agent_provider: "codex")
+
+    expect(described_class.call(workflow: workflow).classification).not_to eq("provider_auth_expired")
   end
 
   it "does not treat unrelated PR text as provider auth evidence" do

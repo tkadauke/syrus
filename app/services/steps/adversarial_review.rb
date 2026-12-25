@@ -33,6 +33,7 @@ module Steps
     # required MCP tool. See #skippable_review_failure? and
     # #prior_failed_missing_tool_call_runs.
     MISSING_TOOL_CALL_PROBLEM_CODE = "missing_required_tool_call".freeze
+    PROMPT_TOO_LONG_PROBLEM_CODE = "provider_prompt_too_long".freeze
 
     def call
       return if materialize_review_panel!
@@ -411,12 +412,8 @@ module Steps
     # run_agent) must keep failing the step for real, not get papered
     # over just because the same problem code showed up twice in a row.
     def skippable_review_failure?(exception)
-      prompt_too_long?(exception) ||
+      problem_code_for(exception) == PROMPT_TOO_LONG_PROBLEM_CODE ||
         (problem_code_for(exception) == MISSING_TOOL_CALL_PROBLEM_CODE && repeated_missing_tool_call_failures?)
-    end
-
-    def prompt_too_long?(exception)
-      "#{exception.class}: #{exception.message}".match?(/prompt is too long|context.*too long|maximum context|context length/i)
     end
 
     def problem_code_for(exception)

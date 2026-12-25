@@ -97,12 +97,7 @@ RSpec.describe Steps::TestPlan do
     allow(handler).to receive(:run_agent) do |**kwargs|
       calls << kwargs
       if calls.one?
-        JobLog.append!(
-          run: run,
-          chunk: "[codex resume] resume for session 019f-missing did not complete successfully: thread/resume failed: no rollout found for thread id 019f-missing",
-          kind: "system"
-        )
-        raise Steps::Base::StepFailed, "agent reported error"
+        raise Steps::Base::StepFailed.new("agent reported agent_resume_unavailable", problem_code: "agent_resume_unavailable")
       end
 
       workflow.set_artifact!("test_plan", { steps: [ "Run bin/rspec" ], notes: nil })
@@ -126,6 +121,18 @@ RSpec.describe Steps::TestPlan do
     handler.singleton_class.send(:public, :parent_session_id)
 
     expect(handler.parent_session_id).to eq("implement-thread")
+  end
+
+  it "does not retry without resume when only prose in the logs mentions a missing resume" do
+    calls = []
+    allow(handler).to receive(:run_agent) do |**kwargs|
+      calls << kwargs
+      JobLog.append!(run: run, chunk: "resume upload test is missing; thread/resume failed: no rollout found", kind: "assistant_text")
+      raise Steps::Base::StepFailed, "agent reported error"
+    end
+
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed, /agent reported error/)
+    expect(calls.size).to eq(1)
   end
 
   it "honors the no-resume retry marker instead of falling back to the implement session" do

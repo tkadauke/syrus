@@ -279,7 +279,9 @@ module Runs
           agent_outcome.to_s == ProviderModelUnsupported::OUTCOME
         ProviderAvailabilityEvidence.record_invocation_model_unsupported!(
           run: run,
-          model: run.model.presence || ProviderModelUnsupported.extract_model(text),
+          # A blank model means the provider CLI chose its default; that is
+          # recorded as no model, never guessed from the message text.
+          model: run.model.presence,
           message: text,
           observed_at: finished_at || Time.current
         )

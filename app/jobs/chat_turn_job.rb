@@ -1335,7 +1335,7 @@ class ChatTurnJob < ApplicationJob
     provider_name = provider&.provider.to_s.presence || active_chat.effective_chat_provider.to_s.presence
     model = ProviderUsageLimit.extract_model(detail, fallback: active_chat.chat_model)
 
-    if result&.outcome.to_s == ProviderUsageLimit::OUTCOME || ProviderUsageLimit.detect?(detail)
+    if result&.outcome.to_s == ProviderUsageLimit::OUTCOME
       message = ProviderUsageLimit.detail(provider: provider_name, model: model, message: detail)
       return {
         text: message,

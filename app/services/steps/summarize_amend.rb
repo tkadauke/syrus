@@ -37,10 +37,10 @@ module Steps
             required_mcp_tools: %w[submit_summary],
             disallowed_tools: METADATA_ONLY_DISALLOWED_TOOLS
           )
-        rescue StepFailed
-          raise unless codex_resume_unavailable_failure?
+        rescue StepFailed => e
+          raise unless agent_resume_unavailable_failure?(e)
 
-          log("summarize_amend Codex resume state was unavailable; retrying without --resume")
+          log("summarize_amend resume state was unavailable; retrying without --resume")
           run_agent(
             prompt: [ fallback_prompt, warning.presence ].compact.join("\n\n"),
             max_turns: SUMMARIZE_TURN_BUDGET,

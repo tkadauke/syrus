@@ -162,10 +162,18 @@ class ClaudeInvocation
       metadata[:outcome] = "mcp_sidecar_failed"
       metadata[:final_text] = nil
     end
+    # A resume of a session Claude cannot find fails before the init event, so
+    # no session id was ever reported. That structural fact, not the CLI's
+    # "No conversation found" wording, names the failure.
+    if resume_session_id.present? && metadata[:is_error] && metadata[:session_id].blank? &&
+        metadata[:outcome].to_s.in?(%w[error_during_execution process_failed]) && metadata[:turns].to_i.zero?
+      metadata[:outcome] = RESUME_UNAVAILABLE_OUTCOME
+    end
     if metadata[:outcome].blank? && !runner_result.success?
       metadata[:is_error] = true
       metadata[:outcome] = process_failure_outcome(runner_result)
       metadata[:final_text] = process_failure_message(runner_result)
+      metadata[:outcome] = RESUME_UNAVAILABLE_OUTCOME if resume_session_id.present? && metadata[:session_id].blank? && metadata[:outcome] == "process_failed"
     end
 
     # If the provider already emitted a successful result event, any
@@ -440,6 +448,8 @@ class ClaudeInvocation
   #
   # Only the known quota-window types count; a rejected event of any other
   # (or missing) type is treated as transient and stays a rate_limit.
+  RESUME_UNAVAILABLE_OUTCOME = "agent_resume_unavailable".freeze
+  TRANSIENT_API_ERRORS = %w[overloaded_error server_error api_error overloaded].freeze
   USAGE_WINDOW_TYPES = %w[five_hour seven_day seven_day_opus seven_day_sonnet overage].freeze
 
   def usage_window_exhausted?
@@ -475,6 +485,8 @@ class ClaudeInvocation
     return Syrus::Host::ProviderModelUnsupported::OUTCOME if error == "model_not_found" || error == "invalid_model"
     return Syrus::Host::ProviderPromptTooLong::OUTCOME if %w[invalid_request invalid_request_error].include?(error) && provider_error_message(event).match?(/prompt is too long/i)
     return Syrus::Host::ProviderPolicyRefusal::OUTCOME if event.dig("message", "stop_reason").to_s == "refusal"
+    return "server_error" if TRANSIENT_API_ERRORS.include?(error) && status >= 500
+    return "server_error" if %w[overloaded_error overloaded server_error].include?(error)
 
     error.presence || "api_error"
   end

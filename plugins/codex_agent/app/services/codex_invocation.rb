@@ -11,6 +11,7 @@ class CodexInvocation
   MCP_STARTUP_TIMEOUT_SECONDS = 60
   MCP_TOOL_TIMEOUT_SECONDS = 120
   STARTUP_ERROR_MAX_BYTES = 4.kilobytes
+  RESUME_UNAVAILABLE_OUTCOME = "agent_resume_unavailable".freeze
 
   def self.configured_model
     ENV.fetch("SYRUS_CODEX_MODEL", DEFAULT_MODEL).presence
@@ -234,6 +235,13 @@ class CodexInvocation
       metadata[:is_error] = true
       metadata[:outcome] = "error"
       metadata[:final_text] = metadata[:startup_output]
+    end
+    # `codex exec resume` that never reached `thread.started` did not load the
+    # session (no rollout found, thread/resume failed). The missing event, not
+    # the CLI's wording, is what names it.
+    if effective_resume_session_id.present? && !runner_result.success? && metadata[:session_id].blank?
+      metadata[:is_error] = true
+      metadata[:outcome] = RESUME_UNAVAILABLE_OUTCOME
     end
     log_codex_resume_failure(effective_resume_session_id, runner_result, metadata, log_sink)
     record_mcp_startup_outcome(startup_timing, mcp_server_names, metadata, output_start_requested_at)

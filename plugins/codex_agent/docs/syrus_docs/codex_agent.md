@@ -107,10 +107,12 @@ handles the outcome-determining events:
   on another provider. Anything without a structured signal falls back to a
   generic `turn_failed`/`error` outcome.
 
+  A `codex exec resume` that exits without ever emitting `thread.started`
+  reports `agent_resume_unavailable`, so the step retries without resume.
+
   `ProviderModelUnsupported` covers the provider refusing the model it was
-  asked for on an otherwise-healthy account — a 400 whose message says the
-  model "is not supported" for this account, or that it does not exist / is
-  not accessible. This is a permanent fault, so it is deliberately not
+  asked for on an otherwise-healthy account — a structured `model_not_found`
+  / `unsupported_model` error code. This is a permanent fault, so it is deliberately not
   treated as transient: it classifies non-retryable, records a
   `model_unsupported` `ProviderAvailabilityEvidence` row scoped to the
   refused model, and that makes `App::ProviderAvailability` report the

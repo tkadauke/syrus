@@ -191,6 +191,38 @@ RSpec.describe CodexInvocation do
       end
     end
 
+    it "reports agent_resume_unavailable when a resume never reaches thread.started" do
+      Dir.mktmpdir do |home|
+        write_native_rollout(home, "019e-test")
+        invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test",
+                                         codex_home: home, resume_session_id: "019e-test")
+        _, result = capture_popen(invocation, lines: [ "Error: thread/resume: no rollout found" ], exitstatus: 1)
+
+        expect(result).to have_attributes(is_error: true, outcome: "agent_resume_unavailable")
+      end
+    end
+
+    it "does not report agent_resume_unavailable when the resumed thread started and then failed" do
+      Dir.mktmpdir do |home|
+        write_native_rollout(home, "019e-test")
+        invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test",
+                                         codex_home: home, resume_session_id: "019e-test")
+        lines = [ { type: "thread.started", thread_id: "019e-test" }, { type: "turn.failed", error: { message: "resume upload test is missing" } } ]
+        _, result = capture_popen(invocation, lines: lines, exitstatus: 1)
+
+        expect(result.outcome).to eq("turn_failed")
+      end
+    end
+
+    it "does not report agent_resume_unavailable for a fresh session whose process failed" do
+      Dir.mktmpdir do |home|
+        invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test", codex_home: home)
+        _, result = capture_popen(invocation, lines: [ "boom" ], exitstatus: 1)
+
+        expect(result.outcome).not_to eq("agent_resume_unavailable")
+      end
+    end
+
     it "restores a captured rollout JSONL to Codex's canonical filename before resume" do
       Dir.mktmpdir do |home|
         jsonl = { type: "session_meta", payload: { id: "019e-test" } }.to_json + "\n"
@@ -1071,6 +1103,15 @@ RSpec.describe CodexInvocation do
       update = invocation.send(:process_event, event, ->(*, **) { })
 
       expect(update).to include(is_error: true, outcome: ProviderContentRefusal::OUTCOME)
+    end
+
+    it "captures a context-window error code as provider_prompt_too_long, not from the message" do
+      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
+      coded = { type: "turn.failed", error: { "code" => "context_length_exceeded", "message" => "boom" }.to_json }.to_json
+      prose = { type: "turn.failed", error: { "message" => "Codex ran out of room in the model's context window." }.to_json }.to_json
+
+      expect(invocation.send(:process_event, coded, ->(*, **) { })).to include(outcome: "provider_prompt_too_long")
+      expect(invocation.send(:process_event, prose, ->(*, **) { })).to include(outcome: "turn_failed")
     end
 
     it "captures Codex expired auth turn failures as a distinct outcome" do

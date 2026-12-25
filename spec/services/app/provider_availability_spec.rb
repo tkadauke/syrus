@@ -304,6 +304,7 @@ RSpec.describe App::ProviderAvailability do
     )
     ProviderAvailabilityEvidence.record_invocation_model_unsupported!(
       run: run,
+      model: "gpt-5.5",
       message: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.",
       http_status: 400,
       observed_at: now - 1.minute
@@ -465,7 +466,8 @@ RSpec.describe App::ProviderAvailability do
   it "does not extract generic prose words as exhausted Codex models" do
     expect(ProviderUsageLimit.extract_model("invoking agent for direct job failed")).to be_nil
     expect(ProviderUsageLimit.extract_model("provider usage limit exhausted for model for")).to be_nil
-    expect(ProviderUsageLimit.extract_model("provider usage limit exhausted for model gpt-5.5", legacy: true)).to eq("gpt-5.5")
+    expect(ProviderUsageLimit.extract_model("provider usage limit exhausted for model gpt-5.5")).to be_nil
+    expect(ProviderUsageLimit.extract_model("anything", run: Struct.new(:model).new("gpt-5.5"))).to eq("gpt-5.5")
   end
 
   it "does not show exhausted Codex availability for model metadata decode failures" do

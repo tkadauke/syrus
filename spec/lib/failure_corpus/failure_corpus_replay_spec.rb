@@ -47,7 +47,7 @@ RSpec.describe FailureCorpus::Replay do
     end
 
     it "fails on an unacknowledged retryability flip" do
-      flipped = kase(id: "exited", error_message: "service unavailable", recorded: "application_error", retryable: false)
+      flipped = kase(id: "exited", error_class: "Octokit::ServiceUnavailable", error_message: "service unavailable", recorded: "application_error", retryable: false)
 
       report = described_class.new(cases: [ flipped ]).call
 
@@ -57,7 +57,7 @@ RSpec.describe FailureCorpus::Replay do
     end
 
     it "accepts a flip the allowlist acknowledges with the same verdict" do
-      flipped = kase(id: "exited", error_message: "service unavailable", recorded: "application_error", retryable: false)
+      flipped = kase(id: "exited", error_class: "Octokit::ServiceUnavailable", error_message: "service unavailable", recorded: "application_error", retryable: false)
       allowlist = [ { "status" => "intentional", "reason" => "bare agent exits are transient", "to" => "provider_transient/retryable", "cases" => [ "exited" ] } ]
 
       report = described_class.new(cases: [ flipped ], allowlist: allowlist).call
@@ -67,7 +67,7 @@ RSpec.describe FailureCorpus::Replay do
     end
 
     it "does not let an acknowledgement for a different verdict cover a flip" do
-      flipped = kase(id: "exited", error_message: "service unavailable", recorded: "application_error", retryable: false)
+      flipped = kase(id: "exited", error_class: "Octokit::ServiceUnavailable", error_message: "service unavailable", recorded: "application_error", retryable: false)
       allowlist = [ { "status" => "intentional", "reason" => "something else", "to" => "worker_died/retryable", "cases" => [ "exited" ] } ]
 
       report = described_class.new(cases: [ flipped ], allowlist: allowlist).call
@@ -77,7 +77,7 @@ RSpec.describe FailureCorpus::Replay do
     end
 
     it "flags an acknowledgement whose case no longer changes" do
-      unchanged = kase(id: "same", error_message: "service unavailable", recorded: "provider_transient", retryable: true)
+      unchanged = kase(id: "same", error_class: "Octokit::ServiceUnavailable", error_message: "service unavailable", recorded: "provider_transient", retryable: true)
       allowlist = [
         { "status" => "intentional", "reason" => "already matches", "to" => "provider_transient/retryable", "cases" => [ "same" ] },
         { "status" => "intentional", "reason" => "gone", "to" => "timeout/retryable", "cases" => [ "missing" ] }
@@ -93,7 +93,7 @@ RSpec.describe FailureCorpus::Replay do
     end
 
     it "reports a classification change that keeps retryability without failing" do
-      relabeled = kase(id: "relabel", error_message: "service unavailable", recorded: "worker_died", retryable: true)
+      relabeled = kase(id: "relabel", error_class: "Octokit::ServiceUnavailable", error_message: "service unavailable", recorded: "worker_died", retryable: true)
 
       report = described_class.new(cases: [ relabeled ]).call
 
@@ -133,7 +133,7 @@ RSpec.describe FailureCorpus::Replay do
     end
 
     it "keeps a suspected regression visible in the report while acknowledging it" do
-      flipped = kase(id: "exited", error_message: "service unavailable", recorded: "application_error", retryable: false)
+      flipped = kase(id: "exited", error_class: "Octokit::ServiceUnavailable", error_message: "service unavailable", recorded: "application_error", retryable: false)
       allowlist = [ { "status" => "suspected_regression", "reason" => "looks wrong", "to" => "provider_transient/retryable", "cases" => [ "exited" ] } ]
 
       report = described_class.new(cases: [ flipped ], allowlist: allowlist).call

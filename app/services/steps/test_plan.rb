@@ -29,10 +29,10 @@ module Steps
           max_turns: TEST_PLAN_TURN_BUDGET,
           required_mcp_tools: %w[submit_test_plan]
         )
-      rescue StepFailed
-        raise unless codex_resume_unavailable_failure?
+      rescue StepFailed => e
+        raise unless agent_resume_unavailable_failure?(e)
 
-        log("test_plan Codex resume state was unavailable; retrying without --resume")
+        log("test_plan resume state was unavailable; retrying without --resume")
         run_agent(
           prompt: fresh_prompt,
           max_turns: TEST_PLAN_TURN_BUDGET,

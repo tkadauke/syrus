@@ -35,10 +35,10 @@ module ReviewPlanning
 
       begin
         run_agent(prompt: run.prompt, max_turns: REVIEW_PLAN_TURN_BUDGET, required_mcp_tools: %w[submit_review_plan])
-      rescue StepFailed
-        raise unless codex_resume_unavailable_failure?
+      rescue StepFailed => e
+        raise unless agent_resume_unavailable_failure?(e)
 
-        log("review_plan Codex resume state was unavailable; retrying without --resume")
+        log("review_plan resume state was unavailable; retrying without --resume")
         run_agent(
           prompt: run.prompt,
           max_turns: REVIEW_PLAN_TURN_BUDGET,

@@ -4,8 +4,8 @@
 `ReviewPlanning::Step#call` runs after `pr_open` when the repository opts in
 with `review_plan: true`. It skips when this workflow opened no PR, when the
 repository has not opted in, or when a plan is already recorded. Otherwise it
-runs the resumed agent (once more without `--resume` if Codex resume state is
-gone), requires a `submit_review_plan` call, and upserts one PR comment found
+runs the resumed agent (once more without `--resume` if the agent reports
+`agent_resume_unavailable`), requires a `submit_review_plan` call, and upserts one PR comment found
 by its marker. Every `StepFailed` is caught and logged; anything else fails
 the step, and the step kind's `fail_policy: :advance` makes the dispatcher
 advance past it (`StepDispatcher#fail!`, checked against the Ruby by the core
