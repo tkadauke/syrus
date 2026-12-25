@@ -83,6 +83,35 @@ RSpec.describe App::LandingLanesPayload do
     expect(rebase).to be_running
   end
 
+  # Regression: runtime history ranked every passed conclusion with a
+  # ROW_NUMBER() window, ~4s per landing-lanes load on production. It now reads
+  # only each grader's most recent HISTORY_LIMIT rows through the index.
+  it "estimates from only the most recent passed runs of each grader, read through bounded queries" do
+    job = approved_job(1)
+    LandingQueueProcessor.call
+    workflow = job.workflows.last
+    workflow.steps.update_all(state: "succeeded")
+    now = Time.current
+    step = Step.create!(workflow:, kind: "grader", state: "running", position: 100, started_at: now - 10,
+      details: { "name" => "slow", "timeout_minutes" => 10 })
+    GraderConclusion.create!(repository:, job:, workflow:, step:, commit_sha: "old", grader_fingerprint: "old",
+      grader_name: "slow", status: "passed", duration_s: 9_000.0, checked_at: now - 1.day, created_at: now - 1.day)
+    described_class::HISTORY_LIMIT.times do |index|
+      GraderConclusion.create!(repository:, job:, workflow:, step:, commit_sha: "c#{index}", grader_fingerprint: "f#{index}",
+        grader_name: "slow", status: "passed", duration_s: 100.0, checked_at: now - index.minutes, created_at: now - index.minutes)
+    end
+
+    queries = []
+    callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("grader_conclusions") }
+    lane = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      payload(now:).fetch(:repositories).sole.fetch(:lanes).first
+    end
+
+    expect(lane.fetch(:graders).index_by { |grader| grader.fetch(:name) }.dig("slow", :expected_seconds)).to eq(100.0)
+    expect(queries.grep(/FROM \(SELECT .*grader_conclusions/im).sole).to include("LIMIT")
+    expect(queries.join).not_to include("ROW_NUMBER")
+  end
+
   it "weights grading by expected runtime and uses history before the timeout fallback" do
     job = approved_job(1)
     LandingQueueProcessor.call
