@@ -548,6 +548,39 @@ typed error `code` and an `issues` list of `{ code, path, fields, message }`:
 | `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/modules` | Lists, creates and saves new versions of shared modules. |
 
 
+## MCP tools
+
+Chat agents that are administrators get twelve typed tools, all calling the
+same rule service as the UI, so a change the UI accepts is a change a tool
+accepts and the reverse. A refused call returns an error whose `code` and
+`issues` list (`{ code, path, fields, message }`) are the typed reasons; branch
+on the code, never on the message.
+
+| Tool | Does |
+| --- | --- |
+| `monitor_list`, `monitor_show` | Read monitors (optional `query` and `state` filters) and one monitor with its current definition, incidents and the number of versions waiting for approval. |
+| `monitor_runs` | With `monitor_id`: run history with step durations. With `run_id`: one run, dry runs included, with every step's typed outcome. |
+| `monitor_targets` | Read targets; credentials appear by name only. |
+| `monitor_dry_run` | Validates a `definition` for a `target_id` and queues a dry run. Read the result with `monitor_runs`. |
+| `monitor_create`, `monitor_update` | Save a monitor or a new version. |
+| `monitor_pause`, `monitor_resume` | Disable or enable a monitor, or one step with `step_id`; a pause needs a `reason` and may carry an ISO 8601 `until`. |
+| `monitor_run_now` | Start a run outside the schedule. |
+| `monitor_acknowledge` | Mark an open incident as known, with a `reason`. |
+| `monitor_investigate` | Refuses with `investigation_unavailable` until investigations exist. |
+
+Every write tool checks the change first, exactly as the editor does (the
+definition is valid, scripts type-check, variables and credentials resolve and
+a passing dry run of that definition exists), and refuses with a typed reason
+before any confirmation card is shown. Only a change that passes gets a
+confirmation card, and confirming it runs the same rule service again. A change
+that loosens a check (removes an assertion or step, widens a deadline or
+latency budget, relaxes a comparison, or disables a step without an expiry) is
+saved as a pending version that needs operator approval, from the tool as from
+the UI; the answer says `held_for_approval`. Pausing a monitor also asks its
+in-flight runs to stop. Nothing a tool does creates a Job, Workflow, Step or
+Run.
+
+
 ## Retention
 
 A recurring purge, checked on the scheduler tick and run at most once an hour,

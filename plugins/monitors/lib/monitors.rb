@@ -26,6 +26,7 @@ module Monitors
     tick_interval 1.minute
     home_queue :control_plane
     lifecycle callback_providers: "Monitors::Callbacks"
+    toolkit chat_tools: "Monitors::ChatToolSet", permissions: "Monitors::PermissionProvider"
     provides admin_pages: "Monitors::AdminPages",
              sidebar_pages: "Monitors::SidebarPages",
              system_alert_provider: "Monitors::IncidentAlertProvider"

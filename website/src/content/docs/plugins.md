@@ -1060,3 +1060,12 @@ exports directly. A definition runs the module version it was saved with.
 a pass, a failure, a timeout, a crashed script or a cancellation. Their results
 are kept apart from the steps' and show the variables the steps had set. A
 teardown failure is recorded but never changes the outcome of the run.
+
+Administrators can also work with monitors from chat. Twelve typed tools read
+monitors, runs and targets, dry-run a definition, create and update monitors,
+pause and resume a monitor or one step, run one now, acknowledge an incident
+and ask for an investigation (which is refused until investigations exist).
+The tools use the same rules as the editor: a change is checked first, a
+change that cannot be saved or run is refused with a typed reason before any
+confirmation is offered, and one that loosens a check is held as a pending
+version until an operator approves it, exactly as in the UI.
