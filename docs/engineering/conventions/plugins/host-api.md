@@ -3911,10 +3911,11 @@ Supported members:
 
 Since: `0.1.16`
 
-Reads a repository's .syrus.yml at its default branch, directly or for a job; caching is not promised.
+Reads a repository's .syrus.yml at its default branch, directly or for a job; cached_for_job serves the last snapshot without reading the repository and answers unavailable while one is pending.
 
 Supported members:
 
+- `cached_for_job`
 - `for_job`
 - `new`
 

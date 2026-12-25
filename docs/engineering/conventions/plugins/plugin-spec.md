@@ -504,7 +504,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::Record` (since 0.1.16) — Bases plugin-owned records in the primary database; private core helpers are not promised. Only the listed members are supported. Supported members: `belongs_to`, `connection`, `has_many`, `sanitize_sql_like`, `transaction`.
 - `Syrus::Host::RepairClassifier` (since 0.1.16) — Core constant used by the main-branch health plugin; the value itself is the supported contract. Only the listed members are supported.
 - `Syrus::Host::RepairIneligible` (since 0.1.16) — Raised when a repair is not eligible for the target. Supported members: `message`, `new`.
-- `Syrus::Host::RepoDefaultBranchSyrusYml` (since 0.1.16) — Reads a repository's .syrus.yml at its default branch, directly or for a job; caching is not promised. Supported members: `for_job`, `new`.
+- `Syrus::Host::RepoDefaultBranchSyrusYml` (since 0.1.16) — Reads a repository's .syrus.yml at its default branch, directly or for a job; cached_for_job serves the last snapshot without reading the repository and answers unavailable while one is pending. Supported members: `cached_for_job`, `for_job`, `new`.
 - `Syrus::Host::RepoDeploymentStagesReader` (since 0.1.16) — Reads a repository's configured deployment stages. Supported members: `for_repository`.
 - `Syrus::Host::RepoPageTab` (since 0.1.16) — Marks a provider of repository-page tabs computed per repository and user; SPA routing and navigation are not promised. Only the listed members are supported. Supported members: `repo_page_tabs`.
 - `Syrus::Host::Repositories` (since 0.1.16) — Queries repositories by access and archival state and creates them; credentials, synchronization, and persistence are not promised. Supported members: `accessible_repository_ids_for`, `accessible_to`, `active`, `arel_table`, `build`, `create!`, `find`, `find_by`, `find_by!`, `where`, `writable_by`.
@@ -682,4 +682,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 157419 bytes (UTF-8, including this line).
+Size: 157529 bytes (UTF-8, including this line).
