@@ -81,6 +81,7 @@ la:
       run_not_cancellable: "Cursus in statu %{state} cancellari non potest."
       operation_unknown: "\"%{operation}\" non est operatio cursoris."
       step_unknown: "Cursus gradum \"%{step_id}\" in %{phase} non habet."
+      credential_unavailable: "Credentiales \"%{ref}\" huic cursui praesto non sunt."
       step_result_duplicate: "Gradus \"%{step_id}\" iam eventum habet."
       outcome_invalid: "\"%{outcome}\" hic eventus validus non est."
       outcome_fields_invalid: "Campi eventui \"%{outcome}\" non congruunt."

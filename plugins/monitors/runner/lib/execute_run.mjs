@@ -52,13 +52,21 @@ const skipped = (reason) => ({ outcome: "skipped", fields: { reason }, artifacts
 export async function executeRun(api, executors, runtime = {}) {
   const run = await api.start();
   const definition = run.definition;
+  const secrets = [];
   const context = {
     target: run.target,
     run: { id: run.run_id, trigger: run.trigger, targetRevision: run.target_revision },
     vars: { ...(definition.variables ?? {}) },
-    credentials: run.credentials ?? {},
+    // A credential is leased for one request and never kept; its secrets are
+    // added to what the run redacts.
+    leaseCredential: async (ref) => {
+      const lease = await api.leaseCredential({ ref });
+      secrets.push(...(lease.secrets ?? []));
+      context.redact = makeRedactor(secrets);
+      return lease;
+    },
     modules: run.modules ?? {},
-    redact: makeRedactor(run.secrets ?? []),
+    redact: makeRedactor(secrets),
     fetch: runtime.fetch ?? globalThis.fetch,
     sleep: runtime.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
   };

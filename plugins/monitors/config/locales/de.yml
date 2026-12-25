@@ -81,6 +81,7 @@ de:
       run_not_cancellable: "Ein Lauf im Zustand %{state} kann nicht abgebrochen werden."
       operation_unknown: "„%{operation}“ ist keine Runner-Operation."
       step_unknown: "Der Lauf hat keinen Schritt „%{step_id}“ in %{phase}."
+      credential_unavailable: "Die Zugangsdaten „%{ref}“ stehen diesem Lauf nicht zur Verfügung."
       step_result_duplicate: "Der Schritt „%{step_id}“ hat bereits ein Ergebnis."
       outcome_invalid: "„%{outcome}“ ist hier kein gültiges Ergebnis."
       outcome_fields_invalid: "Die Felder passen nicht zum Ergebnis „%{outcome}“."

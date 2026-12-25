@@ -36,6 +36,8 @@ module Monitors
     end
 
     PURPOSE = "monitor run".freeze
+    # One lease covers one request; the runner leases again for the next.
+    LEASE_TTL = 60.seconds
     TOOL_NAME = "monitors".freeze
 
     # Leases the credential through the Credential Store broker, which enforces
@@ -50,10 +52,11 @@ module Monitors
       leased = nil
       destinations(target).each do |destination|
         # The broker scrubs what the block returns, so the payload is kept
-        # outside it and nothing is returned.
+        # outside it. It reaches the runner only through a one-request lease
+        # (RunnerApi#lease_credential), never as part of the run's start.
         ::CredentialStore::Broker.with_credential_payload(
           context: context, credential: credential.id, type: credential.credential_type,
-          purpose: PURPOSE, tool_name: TOOL_NAME, target: destination
+          purpose: PURPOSE, tool_name: TOOL_NAME, target: destination, expires_in: LEASE_TTL
         ) { |payload, _lease| (leased ||= payload.dup) && nil }
       end
       headers_for(leased.to_s)
