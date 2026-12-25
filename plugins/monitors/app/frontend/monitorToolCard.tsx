@@ -58,7 +58,9 @@ function summaryOf(toolName: MonitorToolName, context: ToolCardContext, parsed: 
       return t("tool_show_summary", { name: displayValue(monitor.name) ?? "", state: displayValue(monitor.state) ?? "" })
     }
     case "monitor_runs":
-      return Array.isArray(parsed.runs) ? t("tool_runs_summary", { count: parsed.runs.length }) : t("tool_run_summary", { id: displayValue((isPlainObject(parsed.run) ? parsed.run : {}).id) ?? "" })
+      return Array.isArray(parsed.runs)
+        ? t("tool_runs_summary", { count: parsed.runs.length })
+        : t("tool_run_summary", { id: displayValue((isPlainObject(parsed.run) ? parsed.run : {}).id) ?? "" })
     case "monitor_targets":
       return t("tool_targets_summary", { count: count(parsed.targets) })
     case "monitor_dry_run":
@@ -130,9 +132,32 @@ const EXAMPLE_RESULTS: Record<MonitorToolName, Record<string, unknown>> = {
   monitor_runs: { runs: [{ id: 41, state: "passed" }], limit: 50 },
   monitor_targets: { targets: [{ id: 1, name: "staging" }] },
   monitor_dry_run: { operation: "dry_run", target: { id: 1, name: "staging" }, run_id: 77, state: "queued" },
-  monitor_create: { operation: "create", name: "Staging health", target: { id: 1, name: "staging" }, version_number: 1, held_for_approval: false, pending_action_id: 501, state: "pending" },
-  monitor_update: { operation: "update", monitor: { id: 1, name: "Staging health" }, version_number: 2, held_for_approval: true, changes: [{ kind: "assertion_removed" }], pending_action_id: 502, state: "pending" },
-  monitor_pause: { operation: "pause", monitor: { id: 1, name: "Staging health" }, step_id: "health", until: "2026-12-31T00:00:00Z", pending_action_id: 503, state: "pending" },
+  monitor_create: {
+    operation: "create",
+    name: "Staging health",
+    target: { id: 1, name: "staging" },
+    version_number: 1,
+    held_for_approval: false,
+    pending_action_id: 501,
+    state: "pending"
+  },
+  monitor_update: {
+    operation: "update",
+    monitor: { id: 1, name: "Staging health" },
+    version_number: 2,
+    held_for_approval: true,
+    changes: [{ kind: "assertion_removed" }],
+    pending_action_id: 502,
+    state: "pending"
+  },
+  monitor_pause: {
+    operation: "pause",
+    monitor: { id: 1, name: "Staging health" },
+    step_id: "health",
+    until: "2026-12-31T00:00:00Z",
+    pending_action_id: 503,
+    state: "pending"
+  },
   monitor_resume: { operation: "resume", monitor: { id: 1, name: "Staging health" }, pending_action_id: 504, state: "pending" },
   monitor_run_now: { operation: "run_now", monitor: { id: 1, name: "Staging health" }, version_number: 2, pending_action_id: 505, state: "pending" },
   monitor_acknowledge: { operation: "acknowledge", incident: { id: 9 }, reason: "Known deploy window", pending_action_id: 506, state: "pending" },
@@ -140,7 +165,9 @@ const EXAMPLE_RESULTS: Record<MonitorToolName, Record<string, unknown>> = {
 }
 
 export function monitorToolCardExamples(toolName: MonitorToolName): ToolCardExample[] {
-  const refusal = { error: { code: "dry_run_required", message: "A definition must pass a dry run against this target before it is saved (latest dry run: none).", issues: [] } }
+  const refusal = {
+    error: { code: "dry_run_required", message: "A definition must pass a dry run against this target before it is saved (latest dry run: none).", issues: [] }
+  }
   const examples: ToolCardExample[] = [{ id: "refused", label: "Refused with a typed reason", parsedResult: refusal, resultError: true }]
   if (toolName !== "monitor_investigate") examples.unshift({ id: "answer", label: "Answer", parsedResult: EXAMPLE_RESULTS[toolName] })
   return examples
