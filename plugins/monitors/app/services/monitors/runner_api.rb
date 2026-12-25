@@ -9,8 +9,9 @@ module Monitors
     OPERATIONS = %w[start record_step_result attach_artifact finish].freeze
     FINISH_OUTCOMES = %w[completed cancelled].freeze
 
-    def initialize(run, worker_hostname: nil, redactor: Redactor.new)
+    def initialize(run, worker_hostname: nil, redactor: Redactor.new, revision_reader: RevisionReader.new)
       @run = run
+      @revision_reader = revision_reader
       @worker_hostname = worker_hostname
       @redactor = redactor
     end
@@ -18,7 +19,9 @@ module Monitors
     # Moves the run from queued to running and returns what the runner needs
     # to execute it: the version's definition and the target.
     def start
+      revision = revision_to_record
       with_run(expected: "queued") do |run|
+        run.target_revision ||= revision
         run.worker_hostname = @worker_hostname
         run.begin_execution!
         Result.ok(start_payload(run))
@@ -81,6 +84,23 @@ module Monitors
     end
 
     private
+
+    # The revision the target is at as this run starts. Read before the run is
+    # locked, because it is a network call. A run started by a deploy already
+    # carries the revision that deploy was seen at; a revision that cannot be
+    # read leaves the run without one.
+    def revision_to_record
+      return nil if @run.target_revision.present?
+
+      target = @run.execution_target
+      return nil if target.nil? || target.revision_source.blank?
+
+      read = @revision_reader.call(target)
+      read.ok? ? read.value : nil
+    rescue StandardError => error
+      Rails.logger.error("[Monitors::RunnerApi] run #{@run.id}: revision: #{error.class}: #{error.message}")
+      nil
+    end
 
     def with_run(expected:)
       @run.with_lock do

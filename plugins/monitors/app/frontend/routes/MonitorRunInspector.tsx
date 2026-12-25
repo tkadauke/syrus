@@ -7,6 +7,7 @@ import { Notice, Page, PageHeading } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
+import { DeploysList } from "../components/DeploysList"
 import { fetchMonitorRun, isInFlight, runMonitorRunAgain, type RunInspection } from "../api/monitors"
 import { MONITORS_QUERY_KEY, useMonitorRunEvents } from "../api/monitorsLive"
 import { ElapsedBar } from "../components/ElapsedBar"
@@ -75,6 +76,7 @@ export function Inspection({ inspection, embedded = false }: { inspection: RunIn
           {run.target_revision ? <Fact label={t("fact_revision")}>{run.target_revision}</Fact> : null}
           {run.repeat_of_run_id ? <Fact label={t("fact_repeat_of")}>#{run.repeat_of_run_id}</Fact> : null}
         </dl>
+        <DeploysList deploys={run.deploys} label={t("deploys_since_last_pass")} />
         {run.interruption_reason ? (
           <Notice tone="warning">{t(`interruption_${run.interruption_reason}`, { defaultValue: run.interruption_reason })}</Notice>
         ) : null}

@@ -405,8 +405,13 @@
   "tool_row_version": "Version",
   "tool_row_run": "Lauf",
   "tool_row_changes": "Änderungen",
-  "tool_held_for_approval": "Diese Änderung lockert eine Prüfung und braucht die Freigabe eines Operators, bevor sie wirkt."
-=======
-  "change_variables_changed": "Variablen geändert"
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
+  "tool_held_for_approval": "Diese Änderung lockert eine Prüfung und braucht die Freigabe eines Operators, bevor sie wirkt.",
+  "section_deploys": "Deployments",
+  "deploys_since_last_pass": "Deployments seit dem letzten erfolgreichen Lauf",
+  "deploys_before_incident": "Deployments vor dem ersten Fehlschlag",
+  "deploys_recent": "Letzte Deployments des Ziels",
+  "deploys_empty": "Für dieses Ziel wurde noch kein Deployment erfasst.",
+  "deploy_revision_change": "{{from}} → {{to}}",
+  "deploy_source_detected": "erkannt",
+  "deploy_source_announced": "gemeldet"
 }

@@ -10,6 +10,7 @@ module Monitors
         allowed_hosts: target.allowed_hosts,
         credential_refs: target.credential_refs,
         revision_source: target.revision_source,
+        observed_revision: target.observed_revision,
         monitors_count: target.monitors.size
       }
     end
