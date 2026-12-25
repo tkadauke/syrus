@@ -49,11 +49,11 @@ module Monitors
     # Runs an unsaved definition against its target without creating a version.
     # The result is a queued dry-run record, kept apart from history and
     # incidents; a passing one is what lets the same definition be saved.
-    def dry_run(definition, target:)
+    def dry_run(definition, target:, actor: nil)
       validated = validate_definition(definition, target: target)
       return Result.refused(validated.refusals) unless validated.ok?
 
-      @run_launcher.dry_run(target: target, definition: validated.value.definition)
+      @run_launcher.dry_run(target: target, definition: validated.value.definition, actor: actor)
     end
 
     # The structural diff of two saved versions, or of two definitions.

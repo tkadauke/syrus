@@ -72,11 +72,14 @@ RSpec.describe Monitors::RunnerApi, :monitors do
       let(:target) { create_target(name: "t-#{SecureRandom.hex(3)}", credential_refs: [ { "name" => "api", "credential" => "staging-api-token" }, { "name" => "unused", "credential" => "other" } ]) }
       let(:monitor) do
         step = { "id" => "one", "type" => "http", "config" => { "method" => "GET", "path" => "/", "credential" => "api" }, "assertions" => [] }
-        create_monitor_with_version(target: target, definition: definition(step))
+        create_monitor_with_version(target: target, definition: definition(step)).tap do |created|
+          created.current_version.update_columns(created_by_user_id: author.id)
+        end
       end
+      let(:author) { user }
 
-      def credential(name, payload)
-        CredentialStore::Credential.create!(name: name, credential_type: "api_token", scope_type: "instance", payload: payload, created_by: user)
+      def credential(name, payload, **attributes)
+        CredentialStore::Credential.create!({ name: name, credential_type: "api_token", scope_type: "instance", payload: payload, created_by: author }.merge(attributes))
       end
 
       it "resolves only the credentials the steps use, as request headers, with their secrets" do
@@ -100,6 +103,40 @@ RSpec.describe Monitors::RunnerApi, :monitors do
       end
 
       it "leaves out a credential that is missing" do
+        expect(api.start.value[:credentials]).to eq({})
+      end
+
+      it "audits each lease it takes" do
+        credential("staging-api-token", "tok-abcdef123")
+
+        api.start
+
+        events = CredentialStore::CredentialAccessEvent.where(tool_name: "monitors", user: author)
+        expect(events.pluck(:action, :result)).to include([ "lease", "allowed" ])
+      end
+
+      it "refuses another user's credential" do
+        other = user
+        credential("staging-api-token", "tok-someone-else", scope_type: "user", scope_id: other.id, created_by: other)
+
+        value = api.start.value
+
+        expect(value[:credentials]).to eq({})
+        expect(value[:secrets]).to eq([])
+      end
+
+      it "refuses a credential whose destination constraints exclude the target host" do
+        credential("staging-api-token", "tok-abcdef123", target_constraints: { "allowed_hosts" => [ "elsewhere.example.com" ] })
+
+        expect(api.start.value[:credentials]).to eq({})
+        denied = CredentialStore::CredentialAccessEvent.where(tool_name: "monitors", result: "denied")
+        expect(denied.pluck(:denial_reason)).to include("host not allowed")
+      end
+
+      it "leases nothing when no user is known to act" do
+        credential("staging-api-token", "tok-abcdef123")
+        run.monitor_version.update_columns(created_by_user_id: nil)
+
         expect(api.start.value[:credentials]).to eq({})
       end
 

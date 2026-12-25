@@ -3,7 +3,7 @@ module MonitorRuns
   def create_monitor_with_version(name: "m-#{SecureRandom.hex(3)}", target: nil, definition: self.definition)
     target ||= create_target(name: "target-#{name}-#{SecureRandom.hex(3)}")
     monitor = Monitors::Monitor.create!(name: name, target: target)
-    version = monitor.versions.create!(number: 1, definition: definition)
+    version = monitor.versions.create!(number: 1, definition: definition, created_by_user_id: user.id)
     monitor.update!(current_version: version)
     monitor
   end
