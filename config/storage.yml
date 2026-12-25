@@ -1,6 +1,6 @@
 test:
   service: Disk
-  root: <%= Rails.root.join("tmp/storage") %>
+  root: <%= File.join(ENV.fetch("SYRUS_DATA_ROOT", Rails.root.join("tmp").to_s), "storage") %>
 
 local:
   service: Disk

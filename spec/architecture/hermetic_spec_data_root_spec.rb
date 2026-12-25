@@ -13,6 +13,10 @@ RSpec.describe "Hermetic spec data root" do
     expect(Syrus::PluginBootSafety.default.path.dirname.to_s).to eq(SPEC_DATA_ROOT.to_s)
   end
 
+  it "stores test attachments under the per-process spec data root" do
+    expect(ActiveStorage::Blob.service.root.to_s).to eq(SPEC_DATA_ROOT.join("storage").to_s)
+  end
+
   it "is assigned before rails_helper boots the application" do
     rails_helper = Rails.root.join("spec/rails_helper.rb").read
 
