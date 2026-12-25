@@ -31,7 +31,8 @@ A target is a named place to check. It has:
   in step data or results. Saving a target checks that each credential exists
   and is usable;
 - an optional **revision source**: an HTTP request (`method`, `path`) plus a
-  `json_path` into the response that reports the deployed revision.
+  `json_path` into the response that reports the deployed revision (see
+  [Deploys and revisions](#deploys-and-revisions)).
 
 ## Monitors and versions
 
@@ -393,6 +394,49 @@ counted; because the skip also restarts the interval, a run that stays in flight
 is counted once per interval, not on every tick. A manual run does not move the
 schedule. A disabled monitor is never started; when its disable has expired the
 tick turns it back on first and starts it if it is due.
+
+A tick also reads the revision of every target that has an enabled monitor with
+`after_deploy` set (see below).
+
+## Deploys and revisions
+
+A target with a **revision source** can tell the plugin when it was deployed.
+The source is an HTTP request (`method`, `path`, optional `headers` and a
+`credential` named on the target) and a `json_path` into the response, for
+example `GET /version` and `$.build.sha`. The request goes only to a host on the
+target's allow-list. The revision is a non-empty string or an integer; any
+other value, a response that is not JSON, a non-success status, a missing path
+or a connection failure means the revision could not be read, and nothing is
+recorded.
+
+- **Every run records the revision** its target is at when it starts (the run
+  inspector and the run history show it, and scripts see it as
+  `ctx.run.targetRevision`). A run started by a deploy keeps the revision that
+  deploy was seen at. A run whose revision cannot be read starts without one.
+- **Detection.** On each scheduler tick the revision of every target with an
+  enabled `after_deploy` monitor is read. The target remembers the revision it
+  was last seen at. The first revision ever read is a baseline and records no
+  deploy. A later, different revision records a **deploy event** (old revision,
+  new revision, time and whether it was `detected` or `announced`) and starts
+  every enabled `after_deploy` monitor of the target, with the trigger `deploy`
+  and the new revision. A monitor with a run in flight is skipped and counted,
+  as for any due run. Reading the same revision again records nothing.
+- **Announcing a deploy.** A deploy pipeline can announce a deploy instead of
+  waiting for the next tick: `POST /api/v1/app/admin/monitors/targets/<id>/deploys`
+  with the JSON body `{"revision": "<revision>"}` and an administrator's API
+  token (`Authorization: Bearer <token>`). It records the same event and starts
+  the same monitors. The answer is `201` with `recorded: true`, the `deploy`
+  and the started `runs`; announcing the revision the target is already at
+  records nothing and answers `200` with `recorded: false`. A blank or
+  non-string revision is refused with the code `revision_invalid`; without a
+  valid token the request is `401`, and for a non-administrator `403`.
+- **Where deploys show.** A failed run in the run inspector, an incident and
+  the monitor page list the deploys of the target between the monitor's last
+  passing run and the failure (the most recent 20). The monitor page also lists
+  the target's recent deploys.
+
+Deploy events are never edited and monitor runs still create no Jobs, Workflows,
+Steps or Runs.
 
 ## Running a monitor now
 

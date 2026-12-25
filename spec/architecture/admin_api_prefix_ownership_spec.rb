@@ -320,6 +320,7 @@ RSpec.describe "admin API prefix ownership" do
     design_docs GET /api/v1/admin/design_docs/:id/versions api/v1/admin/design_docs#versions
     design_docs PATCH /api/v1/admin/design_docs/:id api/v1/admin/design_docs#update
     design_docs POST /api/v1/admin/design_docs api/v1/admin/design_docs#create
+    monitors POST /api/v1/admin/monitors/targets/:id/deploys api/v1/admin/monitor_deploys#create
     scheduled_tasks GET /api/v1/admin/cron_templates api/v1/admin/cron_templates#index
     scheduled_tasks GET /api/v1/admin/cron_templates/:id api/v1/admin/cron_templates#show
     scheduled_tasks GET /api/v1/admin/scheduled_tasks api/v1/admin/scheduled_tasks#index

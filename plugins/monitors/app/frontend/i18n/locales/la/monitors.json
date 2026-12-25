@@ -403,5 +403,13 @@
   "tool_row_version": "Versio",
   "tool_row_run": "Cursus",
   "tool_row_changes": "Mutationes",
-  "tool_held_for_approval": "Haec mutatio probationem laxat et approbationem operatoris requirit antequam valeat."
+  "tool_held_for_approval": "Haec mutatio probationem laxat et approbationem operatoris requirit antequam valeat.",
+  "section_deploys": "Impositiones",
+  "deploys_since_last_pass": "Impositiones post ultimum cursum prosperum",
+  "deploys_before_incident": "Impositiones ante primum defectum",
+  "deploys_recent": "Impositiones recentes scopi",
+  "deploys_empty": "Nulla impositio huius scopi adhuc notata est.",
+  "deploy_revision_change": "{{from}} → {{to}}",
+  "deploy_source_detected": "deprehensa",
+  "deploy_source_announced": "nuntiata"
 }

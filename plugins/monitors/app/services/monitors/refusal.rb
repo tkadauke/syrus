@@ -102,6 +102,9 @@ module Monitors
       artifact_too_large: %i[max_bytes],
       artifact_content_invalid: %i[kind],
       results_incomplete: %i[missing],
+      revision_source_missing: [],
+      revision_unreadable: %i[reason],
+      revision_invalid: %i[reason],
       record_invalid: %i[record attribute reason]
     }.freeze
 

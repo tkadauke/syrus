@@ -403,5 +403,13 @@
   "tool_row_version": "Version",
   "tool_row_run": "Run",
   "tool_row_changes": "Changes",
-  "tool_held_for_approval": "This change loosens a check and needs operator approval before it takes effect."
+  "tool_held_for_approval": "This change loosens a check and needs operator approval before it takes effect.",
+  "section_deploys": "Deploys",
+  "deploys_since_last_pass": "Deploys since the last passing run",
+  "deploys_before_incident": "Deploys before the first failure",
+  "deploys_recent": "Recent deploys of the target",
+  "deploys_empty": "No deploys recorded for this target yet.",
+  "deploy_revision_change": "{{from}} → {{to}}",
+  "deploy_source_detected": "detected",
+  "deploy_source_announced": "announced"
 }
