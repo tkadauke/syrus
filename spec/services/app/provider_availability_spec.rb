@@ -366,6 +366,39 @@ RSpec.describe App::ProviderAvailability do
     expect(described_class.for_user(user, "claude", now: now, cached: false)).to be_nil
   end
 
+  # Regression: one Claude usage-limit failure with no reset time in its text
+  # held Claude "exhausted" for the whole usage-limit window, while every usage
+  # probe since reported 0% used, so routing could not fail over to it.
+  it "lets a later available Claude usage probe clear an older usage-limit run failure" do
+    failed_run(provider: "claude", message: "Claude usage limit reached")
+    ProviderAvailabilityEvidence.record_claude_probe!(
+      user: user,
+      status: "available",
+      snapshot: { "weekly_pct" => 0.0, "weekly_reset_minutes" => 600 },
+      message: "Claude usage snapshot refreshed (weekly 0% used).",
+      http_status: 200,
+      observed_at: now
+    )
+
+    status = described_class.for_user(user, "claude", now: now + 1.minute, cached: false)
+
+    expect(status).to include(state: "available", open: false, usage_exhausted: false)
+  end
+
+  it "keeps a Claude usage-limit run failure that is newer than the last available probe" do
+    ProviderAvailabilityEvidence.record_claude_probe!(
+      user: user,
+      status: "available",
+      snapshot: { "weekly_pct" => 0.0, "weekly_reset_minutes" => 600 },
+      message: "Claude usage snapshot refreshed (weekly 0% used).",
+      http_status: 200,
+      observed_at: now - 10.minutes
+    )
+    failed_run(provider: "claude", message: "Claude usage limit reached")
+
+    expect(described_class.for_user(user, "claude", now: now, cached: false)).to include(state: "exhausted")
+  end
+
   it "treats newer Codex run success evidence as superseding older matching usage-limit failures" do
     failed_run(provider: "codex", message: "Codex API error: model gpt-5.5 weekly usage limit exhausted")
 
