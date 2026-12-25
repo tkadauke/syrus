@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { incidentListEntry } from "../monitorsFixtures"
-import { MonitorIncidentsPage } from "./MonitorIncidentsPage"
+import MonitorIncidentsPage from "./MonitorIncidentsPage"
 
 vi.mock("@app/lib/actionCable", () => ({ getAppConsumer: () => ({ subscriptions: { create: () => ({ unsubscribe: () => undefined }) } }) }))
 
