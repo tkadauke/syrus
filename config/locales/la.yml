@@ -352,6 +352,11 @@ la:
       accept_link: "hac pagina inscriptionis"
       expires: "Haec invitatio die %{date} exspirat."
 
+  notification_channel_mailer:
+    notice:
+      subject: "[Syrus] %{body}"
+      open_syrus: "Syrus aperi"
+
   system_alert_mailer:
     alarm:
       subject: "[Syrus monitum] %{title}"

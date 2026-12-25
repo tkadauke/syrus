@@ -1,5 +1,24 @@
 en:
   monitors:
+    alert:
+      title:
+        one: "A monitor has an open incident."
+        other: "%{count} monitors have open incidents."
+      message:
+        one: "A confirmed failure of %{monitors} has not been acknowledged."
+        other: "%{count} confirmed failures (%{monitors}) have not been acknowledged."
+      action: "Open the incidents, look at the failing runs and acknowledge each incident you are handling."
+      cta: "Open incidents"
+    alerts:
+      incident_opened: "Monitor %{monitor} has a confirmed failure at step %{step}: %{outcome}."
+      teardown_failed: "Teardown failed for monitor %{monitor} (%{step}). The run's result is unchanged."
+      outcomes:
+        assertion_failed: "assertion failed"
+        timeout: "timed out"
+        unreachable: "unreachable"
+        auth_failed: "authentication failed"
+        script_error: "script error"
+        setup_failed: "setup failed"
     refusals:
       definition_not_object: "The definition must be an object."
       definition_key_unknown: "%{path}: \"%{key}\" is not a definition key."

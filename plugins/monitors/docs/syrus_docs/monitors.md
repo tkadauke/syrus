@@ -306,6 +306,32 @@ cancelled the confirmation stops there, with no flake and no incident; the next
 failed run starts a new confirmation. A repeat that finds another run of the
 monitor in flight is offered again a few times and then dropped.
 
+## Alerts and the operator surface
+
+A confirmed failure is told to the operators once, and a flake never is.
+
+- **An incident that opens sends exactly one alert**, when it is created. A
+  further confirmed failure that extends the open incident sends none, and a
+  failed run whose repeat passed (a flake) opens no incident and sends none.
+  Once the incident has closed, a new confirmed failure opens a new incident
+  and alerts again.
+- **A failed teardown sends one alert for its run**, whatever the steps
+  decided: the run keeps its result, and the alert links to the run inspector.
+- **The channels are the monitor's notification channels.** Every alert is
+  created as an in-app notification for each administrator (kinds
+  `monitor_incident_opened` and `monitor_teardown_failed`, which an operator can
+  switch off in their notification preferences) and, beside it, goes out on
+  each channel the monitor lists: `telegram` and `discord` to the
+  administrator's linked account on that platform, and `mail` to their email
+  address. A channel that is not installed, or that an administrator has not
+  linked, is skipped, and one failing never keeps the others from being tried.
+  The text is in the administrator's language.
+- **Open incidents show on the operator surface.** While an open incident has
+  not been acknowledged, an alarm banner on the admin pages names the affected
+  monitors and links to the incidents page, beside other alerts such as
+  invariant violations. Acknowledging the incident (or its closing) takes it
+  off the banner.
+
 ## The scheduler
 
 One recurring tick, about once a minute, starts the runs that are due and
@@ -420,12 +446,25 @@ return a typed error `code` and a translated `message`:
 | `POST /api/v1/app/monitors/runs/:id/run_again` | Queues a manual run (`201`), or `409 run_in_flight` / `422 run_again_unavailable`. |
 | `GET /api/v1/app/monitors/runs/:run_id/artifacts/:id` | One artifact: a screenshot inline, any text as a plain-text download. |
 
-Live updates arrive on the `MonitorsChannel` Action Cable channel for signed-in
-operators.
+The **incidents page** (`/monitors/incidents`, linked from the Monitors
+page) lists the incidents of every monitor in three groups: **open** (not yet
+acknowledged), **acknowledged** (still open, with the reason) and the 50 most
+recently **closed**. Each row names its monitor, its failing step and outcome
+code, how many confirmed failures it has and when it opened or closed, links to
+its first and latest run, and offers **Acknowledge** while it is open and
+unacknowledged. The same links and Acknowledge action are in the monitor
+page's incidents panel.
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/v1/app/monitors/incidents` | `open`, `acknowledged` and `closed` incidents of all monitors, each with its `status`, its `monitor` and its `first_run_id` and `last_run_id`, and `closed_limit`. |
+
+Live updates arrive on the `MonitorsChannel` Action Cable channel, which only
+signed-in users can subscribe to.
 
 ## Creating and editing monitors
 
-Administrators create and change monitors in the UI. Every action goes to the
+Signed-in users create and change monitors in the UI. Every action goes to the
 same rule service the MCP tools use, so the UI accepts exactly what a tool
 would accept and refuses exactly what it would refuse. A refusal is shown as a
 list of typed reasons, each at its place in the definition; a part of the
