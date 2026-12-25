@@ -27,6 +27,32 @@ RSpec.describe RepoDefaultBranchSyrusYmlCache do
     expect(lookup.result.config.visual_review.enabled).to be(false)
   end
 
+  describe "RepoDefaultBranchSyrusYml.cached_for_job" do
+    include ActiveJob::TestHelper
+
+    let(:job) { Factories.job_record(user: user, repository: repository) }
+
+    # Regression: the Coworkers review gate read .syrus.yml inline for every
+    # Job detail render, 2-4s per review-view load.
+    it "answers from the snapshot without reading the repository" do
+      result = RepoDefaultBranchSyrusYml::Result.new(config: SyrusYml.new("{}").parse, source: ".syrus.yml", note: nil, outcome: :loaded)
+      cache.write(result: result, revision: "abc123")
+      expect(RepositoryContent).not_to receive(:for)
+
+      expect(RepoDefaultBranchSyrusYml.cached_for_job(job)).to be_loaded
+    end
+
+    it "schedules a refresh and answers unavailable on a miss" do
+      expect(RepositoryContent).not_to receive(:for)
+
+      result = nil
+      expect { result = RepoDefaultBranchSyrusYml.cached_for_job(job) }
+        .to have_enqueued_job(RefreshRepoDefaultBranchSyrusYmlJob).with(repository.id, user.id)
+      expect(result.outcome).to eq(:unavailable)
+      expect(result).not_to be_determined
+    end
+  end
+
   it "does not turn an unavailable refresh into an authoritative snapshot" do
     unavailable = RepoDefaultBranchSyrusYml::Result.new(
       config: nil, source: "none", note: "timed out", outcome: :unavailable

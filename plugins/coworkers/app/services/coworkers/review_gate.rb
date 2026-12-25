@@ -18,8 +18,10 @@ module Coworkers
       ]
     end
 
+    # Rendered on every Job detail poll, so it reads the cached .syrus.yml
+    # snapshot; the inline read cost 2-4s per review-view load.
     def self.job_detail_fields(job)
-      plan = Coworkers::ReviewPlan.for_job(job)
+      plan = Coworkers::ReviewPlan.cached_for_job(job)
       {
         coworker_review_configuration: {
           enabled: plan.enabled?, rounds: plan.rounds, required: plan.required,

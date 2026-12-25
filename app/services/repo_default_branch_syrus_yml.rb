@@ -54,6 +54,19 @@ class RepoDefaultBranchSyrusYml
     new(repository: job.repository, user: job.user).resolve
   end
 
+  # For display on latency-sensitive request paths such as Job detail: the
+  # last snapshot RepoDefaultBranchSyrusYmlCache holds, never an inline read.
+  # On a miss it schedules a refresh and answers :unavailable, so nothing may
+  # make a safety decision from it (see Result#determined?).
+  def self.cached_for_job(job)
+    cache = RepoDefaultBranchSyrusYmlCache.new(repository: job.repository, user: job.user)
+    lookup = cache.lookup
+    return lookup.result if lookup.result
+
+    cache.enqueue_refresh
+    Result.new(config: nil, source: "none", note: "refresh pending", outcome: :unavailable)
+  end
+
   def initialize(repository:, user:)
     @repository = repository
     @user = user
