@@ -26,19 +26,7 @@ export function resolveUrl(config, target) {
   return url;
 }
 
-async function credentialHeaders(config, context) {
-  if (!config.credential) return {};
-  let lease;
-  try {
-    lease = await context.leaseCredential?.(config.credential);
-  } catch {
-    lease = null;
-  }
-  if (!lease) throw new SetupError(`credential:${config.credential}`);
-  return lease.headers;
-}
-
-async function buildRequest(config, context, templates) {
+function buildRequest(config, context, templates) {
   const resolved = templates ? substitute(config, context.vars) : config;
   const url = resolveUrl(resolved, context.target);
   const method = String(resolved.method ?? "GET").toUpperCase();
@@ -52,8 +40,7 @@ async function buildRequest(config, context, templates) {
       if (!Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) headers["content-type"] = "application/json";
     }
   }
-  Object.assign(headers, await credentialHeaders(resolved, context));
-  return { url, method, headers, body, timeoutMs: Math.min(resolved.timeout_ms ?? 30_000, context.budgetMs ?? Infinity) };
+  return { url, method, headers, body, credential: resolved.credential, timeoutMs: Math.min(resolved.timeout_ms ?? 30_000, context.budgetMs ?? Infinity) };
 }
 
 // Reads the body incrementally and cancels the stream once the cap is
@@ -107,6 +94,48 @@ const responseArtifact = (result) => ({
   content: JSON.stringify({ status: result.status, headers: result.headers, body: result.body.slice(0, ARTIFACT_BODY_LIMIT) }, null, 2),
 });
 
+// A request with no credential is sent from here.
+async function plainResponse(request, context) {
+  const response = await context.fetch(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: request.body,
+    redirect: "manual",
+    signal: AbortSignal.timeout(request.timeoutMs),
+  });
+  const body = await readBody(response);
+  return {
+    status: response.status,
+    headers: Object.fromEntries([...response.headers].map(([name, value]) => [name.toLowerCase(), value])),
+    body,
+  };
+}
+
+// A request that carries a credential is made by the supervisor, inside the
+// credential's lease: the credential never reaches this process.
+async function credentialedResponse(request, context) {
+  let response;
+  try {
+    response = await context.credentialedRequest?.({
+      ref: request.credential,
+      url: request.url.toString(),
+      method: request.method,
+      headers: request.headers,
+      body: request.body,
+      timeout_ms: request.timeoutMs,
+    });
+  } catch {
+    response = null;
+  }
+  if (!response) throw new SetupError(`credential:${request.credential}`);
+  return response;
+}
+
+function structuredTransportFailure(error, request) {
+  if (error.kind === "timeout") return { outcome: "timeout", fields: { deadline: request.timeoutMs, last_state: { state: "no_response" } } };
+  return { outcome: "unreachable", fields: { host: hostKey(request.url), error_class: String(error.error_class ?? "Error") } };
+}
+
 // Sends the request once. Returns { failure } for a step that could not
 // observe a response, or { result, artifacts } for one that did. A 401 or 403
 // on a request that carried a credential is an `auth_failed`, decided by the
@@ -114,27 +143,22 @@ const responseArtifact = (result) => ({
 // itself (`authFailure: false`). Templates in the config are filled from the
 // run's variables for a step, never for a script, which builds its own values.
 async function perform(config, context, { templates, authFailure }) {
-  const request = await buildRequest(config, context, templates);
+  const request = buildRequest(config, context, templates);
   const artifacts = [requestArtifact(request)];
   const startedAt = performance.now();
   let response;
-  let body;
   try {
-    response = await context.fetch(request.url, {
-      method: request.method,
-      headers: request.headers,
-      body: request.body,
-      redirect: "manual",
-      signal: AbortSignal.timeout(request.timeoutMs),
-    });
-    body = await readBody(response);
+    response = request.credential ? await credentialedResponse(request, context) : await plainResponse(request, context);
   } catch (error) {
+    if (error instanceof SetupError) throw error;
     return { failure: transportFailure(error, request), artifacts };
   }
+  if (response.transport_error) return { failure: structuredTransportFailure(response.transport_error, request), artifacts };
+  const body = response.body;
   const result = {
     type: "http",
     status: response.status,
-    headers: Object.fromEntries([...response.headers].map(([name, value]) => [name.toLowerCase(), value])),
+    headers: response.headers,
     body,
     latency_ms: Math.round(performance.now() - startedAt),
     ...parseJson(body),

@@ -55,3 +55,7 @@ class HttpStub
     Request.new(method: method, path: path, headers: headers, body: body)
   end
 end
+
+# The credentialed requests of a run are made from Ruby, so VCR would otherwise
+# refuse them against the local stub.
+VCR.configure { |config| config.ignore_localhost = true } if defined?(VCR)

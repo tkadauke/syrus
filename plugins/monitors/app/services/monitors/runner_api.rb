@@ -6,7 +6,7 @@ module Monitors
   # runner can only ever write to the run it was started for, and it has no
   # other public operation. Every value it stores is redacted first.
   class RunnerApi
-    OPERATIONS = %w[start lease_credential record_step_result attach_artifact finish].freeze
+    OPERATIONS = %w[start credentialed_request record_step_result attach_artifact finish].freeze
     FINISH_OUTCOMES = %w[completed cancelled].freeze
 
     def initialize(run, worker_hostname: nil, redactor: Redactor.new)
@@ -25,24 +25,30 @@ module Monitors
       end
     end
 
-    # Leases one of the credentials the definition names, for one request. The
-    # broker authorizes and audits this lease against the run's acting user and
-    # every host the target reaches, with a short lifetime; the runner holds
-    # the headers only for the request it is about to send and asks again for
-    # the next one, so revocation, expiry and a finished run stop further use.
-    # The secrets are added to what this API redacts from then on.
-    def lease_credential(ref:)
+    # Performs one HTTP request that carries one of the credentials the
+    # definition names. The request runs here, inside the broker's lease, which
+    # authorizes and audits it against the run's acting user and the request's
+    # host and is released when the response is in. The credential material
+    # never reaches the runner, so revocation or expiry stops further use, and
+    # a finished run refuses. Its secrets are added to what this API redacts.
+    def credentialed_request(ref:, url:, method: "GET", headers: {}, body: nil, timeout_ms: 30_000)
       with_run(expected: "running") do |run|
         name = ref.to_s
         next Result.refused(Refusal.new(:credential_unavailable, ref: name)) unless credential_refs(run).include?(name)
 
         credential_name = run.execution_target.credential_name_for(name)
-        resolved = credential_name && CredentialLookup.resolve(credential_name, user: acting_user(run), target: run.execution_target)
-        next Result.refused(Refusal.new(:credential_unavailable, ref: name)) unless resolved
+        uri = CredentialedRequest.allowed_uri(url, run.execution_target.allowed_hosts)
+        next Result.refused(Refusal.new(:credential_unavailable, ref: name)) unless credential_name && uri
 
-        @redactor = @redactor.with_secrets(resolved.secrets)
+        request = CredentialedRequest.new(uri: uri, method: method, headers: headers.to_h, body: body, timeout_ms: timeout_ms)
+        response = CredentialLookup.with_request(credential_name, user: acting_user(run), host: uri.host, url: uri.to_s) do |resolved|
+          @redactor = @redactor.with_secrets(resolved.secrets)
+          request.with_headers(resolved.headers).call
+        end
         heartbeat(run)
-        Result.ok(headers: resolved.headers, secrets: resolved.secrets)
+        Result.ok(response)
+      rescue CredentialLookup::Unavailable
+        Result.refused(Refusal.new(:credential_unavailable, ref: name))
       end
     end
 
@@ -121,8 +127,8 @@ module Monitors
       end
     end
 
-    # No credential material is part of the start payload: the runner leases
-    # each credential at the moment a request needs it (`lease_credential`).
+    # No credential material is part of the start payload: the runner asks
+    # for credentialed requests to be made for it (`credentialed_request`).
     def start_payload(run)
       version = run.execution_version
       target = run.execution_target

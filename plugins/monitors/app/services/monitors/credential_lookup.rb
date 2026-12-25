@@ -36,42 +36,37 @@ module Monitors
     end
 
     PURPOSE = "monitor run".freeze
-    # One lease covers one request; the runner leases again for the next.
-    LEASE_TTL = 60.seconds
+    # One lease covers one request, including its response. The request's own
+    # timeout is capped so it always ends inside the lease.
+    LEASE_TTL = 120.seconds
     TOOL_NAME = "monitors".freeze
 
-    # Leases the credential through the Credential Store broker, which enforces
-    # scope, expiry, allowed tools and the credential's destination constraints
-    # against every host the target lets a step reach, and audits each lease.
-    # Returns nil when the user is unknown or the broker refuses.
-    def self.resolve(name, user:, target:)
-      return nil unless user
+    # The broker refused the lease, or the credential has no usable shape.
+    class Unavailable < StandardError; end
+
+    # Leases the credential through the Credential Store broker for one
+    # destination and yields what it attaches to a request while the lease is
+    # active. The broker enforces scope, expiry, allowed tools and the
+    # credential's destination constraints for that host and audits the lease,
+    # which is released when the block returns. The credential material never
+    # leaves the block: the caller performs the request inside it and returns
+    # only what the request produced (which the broker scrubs).
+    def self.with_request(name, user:, host:, url:)
+      raise Unavailable unless user
 
       context = Context.new(user: user)
       credential = ::CredentialStore::Broker.resolve_credential!(context: context, credential_ref: name.to_s)
-      leased = nil
-      destinations(target).each do |destination|
-        # The broker scrubs what the block returns, so the payload is kept
-        # outside it. It reaches the runner only through a one-request lease
-        # (RunnerApi#lease_credential), never as part of the run's start.
-        ::CredentialStore::Broker.with_credential_payload(
-          context: context, credential: credential.id, type: credential.credential_type,
-          purpose: PURPOSE, tool_name: TOOL_NAME, target: destination, expires_in: LEASE_TTL
-        ) { |payload, _lease| (leased ||= payload.dup) && nil }
-      end
-      headers_for(leased.to_s)
-    rescue ::CredentialStore::Broker::Error
-      nil
-    end
+      ::CredentialStore::Broker.with_credential_payload(
+        context: context, credential: credential.id, type: credential.credential_type,
+        purpose: PURPOSE, tool_name: TOOL_NAME, target: { host: host, url: url }, expires_in: LEASE_TTL
+      ) do |payload, _lease|
+        resolved = headers_for(payload.to_s)
+        raise Unavailable unless resolved
 
-    # One broker target per host the target allows steps to reach.
-    def self.destinations(target)
-      base = URI.parse(target.base_url.to_s)
-      urls = [ { host: base.host.to_s, url: target.base_url.to_s } ]
-      Array(target.allowed_hosts).each do |entry|
-        urls << { host: entry.to_s, url: "#{base.scheme}://#{entry}/" }
+        yield resolved
       end
-      urls.uniq
+    rescue ::CredentialStore::Broker::Error
+      raise Unavailable
     end
 
     def self.headers_for(payload)
@@ -98,6 +93,6 @@ module Monitors
       payload
     end
 
-    private_class_method :headers_for, :bearer, :parse, :destinations
+    private_class_method :headers_for, :bearer, :parse
   end
 end

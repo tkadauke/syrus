@@ -473,7 +473,7 @@ RSpec.describe "Monitors built-in steps", :monitors do
 
       stored = stored_text(run)
       expect(stored).not_to include(secret)
-      expect(stored).to include("[REDACTED]")
+      expect(stored).to match(/\[REDACTED\]|\[credential redacted\]/)
       expect(result_of(run, "one").outcome).to eq("assertion_failed")
       expect(stored).not_to include("Bearer #{secret}")
     end
