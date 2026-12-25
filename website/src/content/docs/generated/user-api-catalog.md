@@ -52,6 +52,7 @@ Generated catalog of core `/api/v1/app/*` endpoints, excluding the UI-serving `/
 | core | GET | `/api/v1/app/chats/:chat_id/runtime_sessions/:id/logs` | `api/v1/app/runtime_sessions#logs` |
 | core | POST | `/api/v1/app/chats/:chat_id/runtime_sessions/:id/release_control` | `api/v1/app/runtime_sessions#release_control` |
 | core | POST | `/api/v1/app/chats/:chat_id/runtime_sessions/:id/renew_control` | `api/v1/app/runtime_sessions#renew_control` |
+| core | GET | `/api/v1/app/chats/:chat_id/runtime_sessions/:id/stream` | `api/v1/app/runtime_sessions#stream` |
 | core | POST | `/api/v1/app/chats/:chat_id/runtime_sessions/:id/take_control` | `api/v1/app/runtime_sessions#take_control` |
 | core | GET | `/api/v1/app/chats/:chat_id/share_candidates` | `api/v1/app/chat_shares#candidates` |
 | core | GET | `/api/v1/app/chats/:chat_id/shares` | `api/v1/app/chat_shares#index` |
