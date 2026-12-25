@@ -163,6 +163,11 @@ class ImmutableSourceCheckout
   end
 
   def materialize!(snapshot)
+    # A user-namespace overlay is armed by state beside +path+, not by a host
+    # mount at +path+ itself. If a restore failed after creating that state,
+    # deleting only the checkout leaves subsequent Git commands routed through
+    # the failed overlay. Disarm it before building the independent checkout.
+    release_step_state!
     FileUtils.rm_rf(path.to_s)
     FileUtils.mkdir_p(path.dirname)
 
@@ -1085,14 +1090,30 @@ class ImmutableSourceCheckout
     }
 
     if overlay_restore_enabled?
-      overlay = ImmutableSourceCheckoutOverlay.mount(
-        lower_path: source,
-        mount_path: destination,
-        log: ->(message) { log(message) }
-      )
-      if overlay.mounted
-        record_workspace_materialization!(overlay, started_at: materialization_started_at)
-        return
+      capability = ImmutableSourceCheckoutOverlay.capability
+      if capability.user_namespace?
+        # A namespace overlay is visible only to wrapped subprocesses, while
+        # setup still compiles prepare plans and target graphs by reading the
+        # checkout on the host. Treat that capability as a structured fallback
+        # and build a complete private tree for this step.
+        overlay = ImmutableSourceCheckoutOverlay::Result.new(
+          mounted: false,
+          reason: "user-namespace overlays cannot provide a host-visible immutable checkout",
+          lower_path: source.to_s,
+          upper_path: nil,
+          work_path: nil,
+          mount_path: destination.to_s
+        )
+      else
+        overlay = ImmutableSourceCheckoutOverlay.mount(
+          lower_path: source,
+          mount_path: destination,
+          log: ->(message) { log(message) }
+        )
+        if overlay.mounted
+          record_workspace_materialization!(overlay, started_at: materialization_started_at)
+          return
+        end
       end
 
       # Deliberately not recorded yet: the Result's own strategy for an
@@ -1100,7 +1121,6 @@ class ImmutableSourceCheckout
       # before the fallback had chosen one. One record per materialization,
       # naming what actually happened.
       materialization_details["fallback_reason"] = overlay.reason
-      capability = ImmutableSourceCheckoutOverlay.capability
       materialization_details["overlay_capability"] = capability.strategy.to_s
       materialization_details["overlay_diagnostics"] = capability.diagnostics
     end

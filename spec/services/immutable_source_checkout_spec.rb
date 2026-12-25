@@ -671,24 +671,43 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
         .and_return(ImmutableSourceCheckoutOverlay::Capability.new(:user_namespace, "direct mount denied", {}))
     end
 
-    it "records the strategy actually used and frees per-step state when the step finishes" do
+    it "uses a complete host-visible tree instead of arming a namespace overlay" do
+      File.write(lower.join("src", "a.rb"), "a")
       checkout = described_class.new(step, run: run)
       checkout.send(:copy_tree!, lower, checkout.path)
 
       expect(step.reload.details.fetch("immutable_source_workspace")).to include(
-        "strategy" => "overlay", "overlay_mode" => "user_namespace", "mount_path" => checkout.path.to_s
+        "strategy" => "hardlink",
+        "fallback_reason" => "user-namespace overlays cannot provide a host-visible immutable checkout",
+        "overlay_capability" => "user_namespace",
+        "mount_path" => checkout.path.to_s
       )
-      expect(checkout).to be_namespace_overlay
-      upper = Pathname.new(step.details.dig("immutable_source_workspace", "upper_path"))
-      expect(upper).to be_directory
-      expect(WorkspaceReuseOutcome.where(step: step, kind: "grader_fanout").last).to have_attributes(outcome: "overlay")
-
-      File.write(checkout.path.join("grade.log"), "kept")
-      checkout.release_step_state!
-
-      expect(upper).not_to exist
       expect(checkout).not_to be_namespace_overlay
-      expect(checkout.path.join("grade.log").read).to eq("kept")
+      expect(checkout.path.join("src", "a.rb").read).to eq("a")
+      expect(WorkspaceReuseOutcome.where(step: step, kind: "grader_fanout").last)
+        .to have_attributes(outcome: "hardlink")
+    end
+
+    it "restores a complete tree whose target graph compiles on a namespace-only worker" do
+      update_remote_config(<<~YAML)
+        prepare:
+          - mkdir -p "$BUNDLE_PATH" && printf 'ready\\n' > "$BUNDLE_PATH/prepared.txt"
+        grade:
+          - name: backend
+            run: bin/test
+      YAML
+      step.update!(details: step.details.merge("target_label" => "//:grade/backend"))
+      second_step.update!(details: second_step.details.merge("target_label" => "//:grade/backend"))
+
+      described_class.new(step, run: run).setup
+      checkout = described_class.new(second_step, run: second_run)
+      checkout.setup
+
+      expect(checkout.path.join(".syrus.yml")).to be_file
+      expect(second_step.reload.details.fetch("target_fingerprints")).to include("command_fingerprint")
+      expect(second_step.details.fetch("immutable_source_workspace")).to include(
+        "strategy" => "hardlink", "overlay_capability" => "user_namespace"
+      )
     end
 
     it "falls back to a hardlink tree with the reason when the capability is unavailable" do
@@ -704,6 +723,43 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
         "strategy" => "hardlink", "fallback_reason" => "no overlay here"
       )
       expect(checkout).not_to be_namespace_overlay
+    end
+
+    it "disarms stale namespace state before source-fetch materialization" do
+      checkout = described_class.new(step, run: run)
+      FileUtils.mkdir_p(lower.join(".git"))
+      namespace = ImmutableSourceCheckoutOverlay::NamespaceMount.new(
+        lower.to_s,
+        checkout.path.dirname.join(".#{checkout.path.basename}.overlay", "upper").to_s,
+        checkout.path.dirname.join(".#{checkout.path.basename}.overlay", "work").to_s,
+        checkout.path.to_s
+      )
+      FileUtils.mkdir_p(checkout.path)
+      FileUtils.mkdir_p(namespace.upper_path)
+      FileUtils.mkdir_p(namespace.work_path)
+      namespace.write_marker!
+
+      checkout.send(:materialize!, snapshot)
+
+      expect(checkout).not_to be_namespace_overlay
+      expect(checkout.path.join("README.md")).to be_file
+      expect(sh("git -C #{checkout.path} rev-parse HEAD").strip).to eq(main_sha)
+    end
+
+    it "materializes many complete private trees concurrently from one lower" do
+      12.times { |index| File.write(lower.join("src", "#{index}.rb"), index.to_s) }
+      destinations = 12.times.map { |index| Pathname.new(@data_root).join("concurrent-#{index}") }
+
+      results = destinations.map do |destination|
+        Thread.new do
+          ImmutableSourceCheckoutLinkTree.link(source: lower, destination: destination)
+        end
+      end.map(&:value)
+
+      expect(results).to all(be_linked)
+      expect(destinations).to all(satisfy { |destination| destination.join("src", "11.rb").read == "11" })
+    ensure
+      destinations&.each { |destination| FileUtils.rm_rf(destination) }
     end
   end
 
