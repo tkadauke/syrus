@@ -28,7 +28,7 @@ class BaseRefreshRetryEligibility
       return failure(blocked_failure)
     end
 
-    retry_eligibility = RetryWorkflowEligibility.call(job: job)
+    retry_eligibility = RetryWorkflowEligibility.call(job: job, failed_landing_recovery: true)
     return failure(retry_eligibility.message) unless retry_eligibility.eligible?
 
     checkpoint = RunCheckpoint.published.where(workflow_id: workflow.id).recent.first

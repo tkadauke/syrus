@@ -10,15 +10,21 @@ class RetryWorkflowEligibility
 
   def self.call(...) = new(...).call
 
-  def initialize(job:, workflow: nil)
+  # failed_landing_recovery: the caller rebuilds from the Job's published
+  # checkpoint (a base refresh), which keeps the implemented work. A Job that
+  # failed after its landing failed -- runaway protection, say -- cannot be
+  # reapproved (that needs an implemented Job), so refusing this retry too
+  # left it with no recovery action at all.
+  def initialize(job:, workflow: nil, failed_landing_recovery: false)
     @job = job
     @workflow = workflow
+    @failed_landing_recovery = failed_landing_recovery
   end
 
   def call
     return failure("closed", closed_job_message) if CLOSED_JOB_STATES.include?(job.state)
     return failure("approved", "Job is already approved for landing - unapprove it before retrying.") if APPROVAL_JOB_STATES.include?(job.state)
-    if job.landing_failure_reason.present?
+    if job.landing_failure_reason.present? && !(@failed_landing_recovery && job.failed?)
       return failure("landing_failed", "Landing failed - reapprove the Job or retry the failed landing workflow instead of retrying implementation.")
     end
     return failure("pr_ready", "PR is already current and checks are passing.") if pr_ready?
