@@ -43,6 +43,19 @@ RSpec.describe BaseRefreshRetryEnqueuer do
     expect(source.reload).to be_failed
   end
 
+  # Regression: a failed Job that still carried an earlier landing failure
+  # reason was rebuilt, then RunJob's start-time eligibility check cancelled
+  # the queued retry as landing_failed.
+  it "clears an earlier landing failure so the queued retry stays eligible to start" do
+    job.update!(landing_failure_reason: "merge_train cancelled")
+
+    result = described_class.call(job: job, source_workflow: source, reason: "runaway guard failed an approved Job")
+
+    expect(result).to be_success
+    expect(job.reload.landing_failure_reason).to be_nil
+    expect(RetryWorkflowEligibility.call(job: job, workflow: result.workflow)).to be_eligible
+  end
+
   it "fails safely without a checkpoint" do
     run.run_checkpoint.destroy!
     result = described_class.call(job: job, source_workflow: source, reason: "base repaired")

@@ -79,6 +79,11 @@ class BaseRefreshRetryEnqueuer
       raise ArgumentError, "Job is not ready to retry after failure." unless job.may_retry_after_failure?
 
       job.retry_after_failure!
+      # The rebuild is a new attempt, so an earlier failed landing no longer
+      # describes the Job. Left set, RunJob's start-time retry eligibility
+      # check refused the queued retry as landing_failed and cancelled it.
+      job.landing_failure_reason = nil
+      job.landing_failure_code = nil
       job.save!
       workflow = WorkUnits::Launcher.instantiate(
         kind: "base_refresh_retry", job: job, agent_provider: agent_provider,
