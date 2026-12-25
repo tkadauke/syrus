@@ -470,6 +470,14 @@ export function decideInvestigation(monitorId: number | string, incidentId: numb
   return postJson<{ incident: IncidentEntry }>(`${BASE}/${monitorId}/incidents/${incidentId}/investigation/${decision}`)
 }
 
+export function investigateIncident(monitorId: number | string, incidentId: number) {
+  return postJson<{ incident: IncidentEntry }>(`${BASE}/${monitorId}/incidents/${incidentId}/investigate`)
+}
+
+export function decideInvestigation(monitorId: number | string, incidentId: number, decision: "accept" | "reject") {
+  return postJson<{ incident: IncidentEntry }>(`${BASE}/${monitorId}/incidents/${incidentId}/investigation/${decision}`)
+}
+
 export function approveVersion(monitorId: number | string, number: number) {
   return postJson<{ monitor_id: number; version: SavedVersion }>(`${BASE}/${monitorId}/versions/${number}/approve`)
 }
