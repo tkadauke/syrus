@@ -210,6 +210,15 @@ root. Synced sets live under `$SYRUS_DATA_ROOT/plugin-sync`; activation changes
 the `current` symlink atomically, and the previous set remains available as
 `last-good`.
 
+With the Helm chart, set `plugins.sync.enabled=true` and
+`plugins.sync.manifestPublicKey` instead of the raw variables; the chart fails
+to render when enabled without a key, and `plugins.sync.strict=true` sets
+`SYRUS_PLUGIN_SYNC_STRICT=1`. The chart applies these to every Rails container,
+including the `db-prepare` init container, so plugin migrations run during
+setup. To pass plugin configuration such as a base URL or token, list Secret
+names in `plugins.envFromSecrets`; their keys become environment variables on
+every Rails container.
+
 Sync failures do not block boot by default. An unreachable store, invalid
 signature, malformed manifest, unsafe archive, or artifact size/digest mismatch
 prints one error and retains the active set. Set `SYRUS_PLUGIN_SYNC_STRICT=1`
@@ -543,6 +552,19 @@ Provider copy on the homepage and FAQ should use the adapter display names
 from `plugins/*/lib/*.rb` and `AgentProviders::*#display_name`, not hand-rolled
 model names. As of this release, the provider adapters are Claude Code, Codex,
 Antigravity, and Muse Code.
+
+## Editing plugin settings
+
+Administrators can edit a plugin's settings from its page under
+**Admin → Plugins**. The Config section renders a form from the plugin's
+declared settings: text, number and checkbox inputs, plus a dropdown of active
+credentials for settings that reference a credential (a stored credential that
+no longer exists is shown as missing rather than cleared). Settings backed by an
+environment variable are read-only and only show whether they are set. Invalid
+values are reported per field and nothing is saved until every field is valid;
+required settings must always have a value. Each change is recorded in the
+plugin's **Config history** (who, when, which settings, old and new values;
+environment-backed secrets are never recorded).
 
 ## Installed vs Enabled
 

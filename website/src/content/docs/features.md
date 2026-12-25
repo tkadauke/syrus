@@ -853,7 +853,7 @@ deploy:
   mode: manual # or continuous — default manual
   run: "bin/deploy" # required
   allow_unapproved: false # default false
-  min_interval_minutes: 15 # optional, continuous-only
+  min_interval_minutes: 15 # optional; throttles continuous and repository-level deploys
   timeout_minutes: 15 # optional, default 15
   capabilities: # optional, where the deploy runs
     os: macos
@@ -877,6 +877,37 @@ deploy is already running, it doesn't pile up. `min_interval_minutes`
 optionally throttles how often auto-triggered deploys can happen — a burst of
 several merges inside the throttle window still results in exactly one
 deploy of the latest code once the window opens, never a dropped deploy.
+
+### Deploying changes that don't land through Syrus
+
+Repositories with their own landing automation (for example a script that
+rebases and pushes straight to the default branch, with no pull request and no
+Job) can opt in to push-triggered deploys:
+
+```yaml
+deploy:
+  run: "bin/deploy"
+  mode: continuous
+  trigger: [syrus_landing, push] # default: [syrus_landing]
+```
+
+With `push` enabled, an advance of the default branch starts the same deploy
+admission as a landing — one deploy in flight, the `min_interval_minutes`
+throttle, and a burst of pushes producing one deploy of the latest head. Syrus
+notices pushes through GitHub's `push` webhook (`POST /webhooks/github`, signed
+with `SYRUS_GITHUB_WEBHOOK_SECRET`) or, for repositories that send none, by
+polling the default-branch head every five minutes. A Syrus landing in such a
+repository still produces exactly one deploy.
+
+A script can also request a deploy explicitly, with no Job needed — for example
+at the end of a land script:
+
+```bash
+syrus deploy OWNER/REPO [--sha <commit>]
+```
+
+(`POST /api/v1/app/repositories/:id/deploy`, optional `sha`, defaults to the
+default-branch head.) It goes through the same admission as a continuous deploy.
 
 `deploy.timeout_minutes` (a positive integer, default 15) sets how long the
 deploy command may run before it is killed and the deploy fails as timed out —

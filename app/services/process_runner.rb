@@ -687,6 +687,14 @@ class ProcessRunner
     @env = RuntimeImages::OciRegistry::WorkloadEnvironment.scrub(env, inherit: !unsetenv_others)
     @command = command
     @mounts = self.class.normalize_mounts(mounts)
+    @chdir = @mounts.workdir
+    # A checkout whose overlay exists only in a user namespace: run through
+    # the wrapper that mounts it, started from the (host-visible) mount point.
+    # One seam for every backend and call site; see NamespaceMount.
+    if (@namespace_mount = ImmutableSourceCheckoutOverlay::NamespaceMount.for(@mounts.workdir))
+      @command = @namespace_mount.wrap(command, chdir: @mounts.workdir)
+      @chdir = @namespace_mount.mount_path
+    end
     @stall_diagnostic = stall_diagnostic
     if @stall_diagnostic
       @env = @env.merge(@stall_diagnostic.env)
@@ -695,7 +703,6 @@ class ProcessRunner
     end
     @network_name = network.to_s
     @network = NetworkProfile.for(network)
-    @chdir = @mounts.workdir
     @timeout = timeout
     @stdin_data = stdin_data
     @unsetenv_others = unsetenv_others
@@ -739,6 +746,9 @@ class ProcessRunner
 
   def run
     @backend.run(execution_request)
+  ensure
+    # The command's overlay died with its namespace; surface what it wrote.
+    @namespace_mount&.export_outputs!
   end
 
   def run_with_local_backend(on_spawned_process: @on_spawned_process)

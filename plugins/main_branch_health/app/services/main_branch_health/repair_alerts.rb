@@ -15,6 +15,7 @@ module MainBranchHealth
         repository = repositories_by_id.fetch(repository_id)
         next unless job.state.in?(MainHealthChangedService::NON_PROGRESSING_FIX_JOB_STATES)
         next unless job.updated_at && job.updated_at <= MainHealthChangedService::STUCK_REPAIR_ALERT_AFTER.ago
+        next if MainHealthChangedService.repair_workflow_progressing?(job)
 
         sha = repository.last_health_checked_sha.to_s.presence || "unknown"
         sha_short = sha.length > 8 ? sha[0, 8] : sha
@@ -24,8 +25,8 @@ module MainBranchHealth
           severity: :alarm,
           title: "Main branch repair is stuck.",
           message: "Main remains broken on <code>#{ERB::Util.html_escape(repository.slug)}</code> at <code>#{ERB::Util.html_escape(sha_short)}</code>, " \
-                   "but repair <code>#{ERB::Util.html_escape(job.slug)}</code> has been <code>#{ERB::Util.html_escape(job.state)}</code> since " \
-                   "<code>#{ERB::Util.html_escape(job.updated_at&.iso8601)}</code>.",
+                   "but repair <code>#{ERB::Util.html_escape(job.slug)}</code> has been <code>#{ERB::Util.html_escape(job.state)}</code> " \
+                   "#{Syrus::Host::SystemAlert.relative_time(job.updated_at)}.",
           action_steps: [
             "Open the stuck-items page to inspect the repair Job and its reconciler evidence.",
             "Retry or force-fail the stuck repair Job so Syrus can spawn a replacement if main is still broken."

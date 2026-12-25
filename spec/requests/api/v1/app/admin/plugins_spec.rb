@@ -828,6 +828,113 @@ RSpec.describe "API: /api/v1/app/admin/plugins", type: :request do
     end
   end
 
+  describe "PATCH /api/v1/app/admin/plugins/:name/config validation and audit" do
+    let(:schema) do
+      [
+        { key: "hostname", label: "Hostname", type: :string, required: true },
+        { key: "workers", label: "Workers", type: :integer },
+        { key: "exit_node", label: "Exit node", type: :boolean, default: false },
+        { key: "token_credential", label: "Token", type: :credential, credential_type: "token" },
+        { key: "auth_key", label: "Auth key", type: :secret_env, env_var: "AUDIT_TEST_AUTHKEY" }
+      ]
+    end
+
+    before do
+      sign_in_as(admin)
+      Syrus::PluginRegistry.reset!
+      Syrus::PluginRegistry.register(default_enabled: true, disableable: true, experimental: false, requires_syrus: nil,
+        name: "audited-plugin", version: "1.0.0",
+        provides: { agent_provider: AdminPluginsSpec::AvailableProvider }, config_schema: schema)
+      allow(Admin::PluginCredentialOptions).to receive(:for)
+        .and_return([ { id: 7, name: "zealot-token", credential_type: "token", scope: "user", description: nil } ])
+    end
+
+    def patch_config(config)
+      patch "/api/v1/app/admin/plugins/audited-plugin/config", params: { config: config }.to_json,
+            headers: { "Content-Type" => "application/json" }
+    end
+
+    it "coerces values by schema type" do
+      patch_config(hostname: " box ", workers: "4", exit_node: "true", token_credential: "zealot-token")
+
+      expect(response).to have_http_status(:ok)
+      expect(PluginRecord.find_by!(name: "audited-plugin").config["settings"])
+        .to eq("hostname" => "box", "workers" => 4, "exit_node" => true, "token_credential" => "zealot-token")
+    end
+
+    it "rejects a partial update that leaves a required field unset" do
+      patch_config(workers: 4)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(parse_body.dig("error", "issues")).to eq("hostname" => "is required")
+      expect(PluginConfigAuditEvent.count).to eq(0)
+    end
+
+    it "accepts a credential by id" do
+      patch_config(hostname: "box", token_credential: "7")
+
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "returns 422 with per-field errors and saves nothing" do
+      patch_config(hostname: "", workers: "many", exit_node: "maybe", token_credential: "nope")
+
+      expect(response).to have_http_status(:unprocessable_content)
+      error = parse_body.fetch("error")
+      expect(error["code"]).to eq("validation_failed")
+      expect(error["issues"].keys).to contain_exactly("hostname", "workers", "exit_node", "token_credential")
+      expect(PluginRecord.find_by(name: "audited-plugin")&.config.to_h["settings"]).to be_blank
+      expect(PluginConfigAuditEvent.count).to eq(0)
+    end
+
+    it "writes exactly one audit event per change and none for a no-op" do
+      patch_config(hostname: "box", workers: 2)
+      expect(PluginConfigAuditEvent.count).to eq(1)
+      event = PluginConfigAuditEvent.last
+      expect(event).to have_attributes(plugin_name: "audited-plugin", actor_user_id: admin.id, source: "ui",
+        changed_keys: %w[hostname workers], old_values: { "hostname" => nil, "workers" => nil },
+        new_values: { "hostname" => "box", "workers" => 2 })
+
+      patch_config(hostname: "box", workers: 2)
+      expect(response).to have_http_status(:ok)
+      expect(PluginConfigAuditEvent.count).to eq(1)
+
+      patch_config(hostname: "other")
+      expect(PluginConfigAuditEvent.count).to eq(2)
+      expect(PluginConfigAuditEvent.recent_first.first).to have_attributes(
+        changed_keys: [ "hostname" ], old_values: { "hostname" => "box" }, new_values: { "hostname" => "other" })
+    end
+
+    it "never records secret_env values" do
+      patch_config(hostname: "box", auth_key: "super-secret-value")
+
+      event = PluginConfigAuditEvent.last
+      expect(event.changed_keys).to eq([ "hostname" ])
+      expect(event.to_json).not_to include("super-secret-value")
+      expect(event.to_json).not_to include("auth_key")
+    end
+
+    it "does not re-validate an unchanged stored credential that is no longer listed" do
+      record = PluginRecord.find_or_initialize_by(name: "audited-plugin")
+      record.config = { "settings" => { "hostname" => "box", "token_credential" => "revoked-one" } }
+      record.save!
+
+      patch_config(hostname: "renamed", token_credential: "revoked-one")
+
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "returns credential options and config history in the plugin detail payload" do
+      patch_config(hostname: "box")
+
+      get "/api/v1/app/admin/plugins/audited-plugin"
+
+      plugin = parse_body.fetch("plugin")
+      expect(plugin.dig("credential_options", "token_credential", 0)).to include("name" => "zealot-token", "id" => 7)
+      expect(plugin.fetch("config_history").first).to include("changed_keys" => [ "hostname" ], "source" => "ui")
+    end
+  end
+
   describe "plugin health" do
     it "reports an open runtime circuit" do
       provider = Class.new { include Syrus::Plugin::Callbacks }

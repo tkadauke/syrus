@@ -81,6 +81,31 @@ boots with. Order is kept stable so a render diffs cleanly.
   value: {{ printf "%s/search.sqlite3" .Values.search.mountPath | quote }}
 - name: SYRUS_ROLLOUT_RESTART_TOKEN
   value: {{ .Values.app.rolloutRestartToken | quote }}
+{{- if .Values.plugins.sync.enabled }}
+- name: SYRUS_PLUGIN_SYNC_ENABLED
+  value: "1"
+- name: SYRUS_PLUGIN_MANIFEST_PUBLIC_KEY
+  value: {{ required "plugins.sync.manifestPublicKey is required when plugins.sync.enabled" .Values.plugins.sync.manifestPublicKey | quote }}
+{{- if .Values.plugins.sync.strict }}
+- name: SYRUS_PLUGIN_SYNC_STRICT
+  value: "1"
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Plugin configuration Secrets, exposed as environment variables on every Rails
+process (the same five containers as syrus.railsEnv). Renders nothing, not an
+empty envFrom, when none are configured.
+*/}}
+{{- define "syrus.railsEnvFrom" -}}
+{{- with .Values.plugins.envFromSecrets }}
+envFrom:
+{{- range . }}
+- secretRef:
+    name: {{ . }}
+{{- end }}
+{{- end }}
 {{- end -}}
 
 {{/* What a worker-image process (home, compute, preview) adds. Takes (dict "ctx" $ "role" "worker"). */}}
@@ -212,4 +237,17 @@ it), and the image graders run in.
   secret:
     secretName: {{ .Values.secrets.containerExecution }}
 {{- end }}
+{{- end -}}
+
+{{/*
+Worker container securityContext: workers.securityContext, plus the opt-in
+workers.appArmorProfile when one is set. Left unset, the container keeps the
+runtime's default AppArmor profile.
+*/}}
+{{- define "syrus.workerSecurityContext" -}}
+{{- $context := deepCopy .Values.workers.securityContext -}}
+{{- with .Values.workers.appArmorProfile -}}
+{{- $_ := set $context "appArmorProfile" . -}}
+{{- end -}}
+{{- toYaml $context -}}
 {{- end -}}

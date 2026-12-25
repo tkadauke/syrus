@@ -136,6 +136,85 @@ RSpec.describe Ios::BetaDeployType do
     end
   end
 
+  describe "build options" do
+    it "archives the configured configuration and scheme" do
+      archive = command(plan("scheme" => "SoundFinderDev", "configuration" => "Beta"), "archive")
+      expect(archive).to include("-scheme SoundFinderDev", "-configuration Beta")
+    end
+
+    it "defaults the configuration to Release" do
+      expect(command(plan, "archive")).to include("-configuration Release")
+    end
+
+    it "passes extra build settings, shell-quoted so $(inherited) reaches xcodebuild literally" do
+      archive = command(plan("build_settings" => { "SWIFT_ACTIVE_COMPILATION_CONDITIONS" => "$(inherited) TESTFLIGHT_BETA" }), "archive")
+      expect(archive).to include('SWIFT_ACTIVE_COMPILATION_CONDITIONS=\\$\\(inherited\\)\\ TESTFLIGHT_BETA')
+    end
+
+    it "reads the build number from the project and passes nothing when build_number is project" do
+      plan = plan("build_number" => "project")
+      expect(command(plan, "build number")).to include("-showBuildSettings", "CURRENT_PROJECT_VERSION = ")
+      expect(command(plan, "archive")).not_to include("CURRENT_PROJECT_VERSION")
+    end
+
+    it "lets build_settings set CURRENT_PROJECT_VERSION only when the project owns the number" do
+      plan = plan("build_number" => "project", "build_settings" => { "CURRENT_PROJECT_VERSION" => "9" })
+      expect(command(plan, "archive")).to include("CURRENT_PROJECT_VERSION=9")
+    end
+
+    it "runs before commands after project generation and before the build number and archive" do
+      plan = plan("before" => [ "Scripts/check-pack-pins.sh", "Scripts/other.sh" ])
+      expect(plan.commands.map(&:name)).to eq([ "preflight", "xcodegen", "before", "build number", "archive", "export", "upload to Zealot" ])
+      expect(command(plan, "before")).to eq("Scripts/check-pack-pins.sh\nScripts/other.sh\n")
+      expect(plan.script).to start_with("set -euo pipefail")
+    end
+
+    it "fails a before command's non-zero exit before anything else runs" do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "deploy.sh"), "set -euo pipefail\n#{command(plan("before" => [ "false" ]), "before")}\necho reached\n")
+        out = IO.popen([ "bash", File.join(dir, "deploy.sh") ], err: [ :child, :out ], &:read)
+        expect(out).not_to include("reached")
+      end
+    end
+
+    it "verifies the resolved bundle ID before archiving" do
+      plan = plan("expected_bundle_id" => "com.example.designwall", "configuration" => "Release")
+      expect(plan.commands.map(&:name)).to eq([ "preflight", "xcodegen", "build number", "verify bundle ID", "archive", "export", "upload to Zealot" ])
+      check = command(plan, "verify bundle ID")
+      expect(check).to include("-showBuildSettings", "-scheme SoundFinder", "-configuration Release", "-sdk iphoneos",
+        "PRODUCT_BUNDLE_IDENTIFIER", "!= com.example.designwall", "exit 1")
+    end
+
+    it "resolves the bundle ID and project build number with the archive's suffix and build settings" do
+      plan = plan("build_number" => "project", "bundle_id_suffix" => ".dev", "expected_bundle_id" => "com.example.designwall.dev",
+        "build_settings" => { "FOO" => "bar" })
+      [ "verify bundle ID", "build number" ].each do |name|
+        expect(command(plan, name)).to include("-sdk iphoneos", "BUNDLE_ID_SUFFIX=.dev", "FOO=bar")
+      end
+    end
+
+    it "does not verify the bundle ID unless asked" do
+      expect(plan.commands.map(&:name)).not_to include("verify bundle ID")
+    end
+
+    it "rejects invalid option values" do
+      expect { plan("build_number" => "random") }.to raise_error(ArgumentError, /build_number must be one of/)
+      expect { plan("configuration" => "Rel; ls") }.to raise_error(ArgumentError, /configuration/)
+      expect { plan("expected_bundle_id" => "a b") }.to raise_error(ArgumentError, /expected_bundle_id/)
+      expect { plan("build_settings" => "X=1") }.to raise_error(ArgumentError, /mapping/)
+      expect { plan("build_settings" => { "A B" => "1" }) }.to raise_error(ArgumentError, /valid build setting name/)
+      expect { plan("build_settings" => { "A" => "1\n2" }) }.to raise_error(ArgumentError, /single line/)
+      expect { plan("before" => "x.sh") }.to raise_error(ArgumentError, /list of commands/)
+      expect { plan("before" => [ "" ]) }.to raise_error(ArgumentError, /non-empty single-line/)
+    end
+
+    it "treats a build_settings collision with a plugin-owned setting as a parse error" do
+      %w[DEVELOPMENT_TEAM CODE_SIGN_STYLE CURRENT_PROJECT_VERSION BUNDLE_ID_SUFFIX].each do |name|
+        expect { plan("build_settings" => { name => "x" }) }.to raise_error(ArgumentError, /may not set #{name}/)
+      end
+    end
+  end
+
   describe "validation" do
     it "requires a scheme" do
       expect { plan("scheme" => "") }.to raise_error(ArgumentError, /scheme is required/)

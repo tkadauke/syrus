@@ -415,71 +415,68 @@ RSpec.describe ClaudeInvocation do
       end
     end
 
-    it "captures Claude usage-limit API errors as a distinct outcome" do
-      events = []
-      invocation = described_class.new(
-        "/tmp",
-        prompt: "x",
-        oauth_token: "x",
-        model: "claude-sonnet-4",
-        log_sink: ->(_l, **_) { }
-      )
-      event = {
-        type: "assistant",
-        isApiErrorMessage: true,
-        apiErrorStatus: 429,
-        message: {
-          content: [
-            { type: "text", text: "Your monthly usage limit for model claude-sonnet-4 has been exhausted. Add credits to continue." }
-          ]
-        }
-      }.to_json
+    context "usage-window exhaustion vs transient rate limits" do
+      let(:sink) { ->(_line, **_kwargs) { } }
+      let(:invocation) do
+        described_class.new("/tmp", prompt: "x", oauth_token: "x", model: "claude-sonnet-4", log_sink: sink)
+      end
+      let(:reset_epoch) { 1_785_000_000 }
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+      def rate_limit_event(status:, type: "five_hour")
+        { type: "rate_limit_event", rate_limit_info: { status: status, resetsAt: reset_epoch, rateLimitType: type } }.to_json
+      end
 
-      expect(update).to include(
-        is_error: true,
-        outcome: "provider_usage_limit",
-        final_text: a_string_including("Claude API error", "monthly usage limit")
-      )
-      expect(events).to include([
-        a_string_including("Claude API error", "monthly usage limit"),
-        { kind: "system" }
-      ])
-    end
+      def limit_error(text)
+        {
+          type: "assistant", error: "rate_limit", isApiErrorMessage: true, apiErrorStatus: 429,
+          message: { content: [ { type: "text", text: text } ] }
+        }.to_json
+      end
 
-    it "captures Claude extra-usage exhaustion API errors as a usage-limit outcome" do
-      events = []
-      invocation = described_class.new(
-        "/tmp",
-        prompt: "x",
-        oauth_token: "x",
-        model: "claude-sonnet-4",
-        log_sink: ->(_l, **_) { }
-      )
-      event = {
-        type: "assistant",
-        error: "rate_limit_error",
-        isApiErrorMessage: true,
-        apiErrorStatus: 429,
-        message: {
-          content: [
-            { type: "text", text: "You're out of extra usage · resets 7am (America/New_York)" }
-          ]
-        }
-      }.to_json
+      it "maps a 429 after a rejected rate_limit_event to a usage-limit outcome with the reset time" do
+        expect(invocation.send(:process_event, rate_limit_event(status: "rejected"), sink)).to be_nil
 
-      update = invocation.send(:process_event, event, ->(line, **kwargs) { events << [ line, kwargs ] })
+        update = invocation.send(:process_event, limit_error("You're out of extra usage · resets 7am"), sink)
 
-      expect(update).to include(
-        is_error: true,
-        outcome: "provider_usage_limit",
-        final_text: a_string_including("Claude API error", "out of extra usage", "resets 7am")
-      )
-      expect(events).to include([
-        a_string_including("Claude API error", "out of extra usage", "resets 7am"),
-        { kind: "system" }
-      ])
+        expect(update).to include(
+          is_error: true,
+          outcome: "provider_usage_limit",
+          quota_reset_at: Time.at(reset_epoch).utc.iso8601
+        )
+      end
+
+      it "keeps a transient 429 as rate_limit even when its text sounds like a usage limit" do
+        invocation.send(:process_event, rate_limit_event(status: "allowed"), sink)
+
+        update = invocation.send(:process_event, limit_error("Your monthly usage limit has been exhausted. Add credits."), sink)
+
+        expect(update).to include(is_error: true, outcome: "rate_limit")
+        expect(update).not_to have_key(:quota_reset_at)
+      end
+
+      it "keeps a 429 as rate_limit when no rate_limit_event was seen" do
+        update = invocation.send(:process_event, limit_error("You're out of extra usage · resets 7am"), sink)
+
+        expect(update).to include(outcome: "rate_limit")
+      end
+
+      it "keeps a 429 as rate_limit when a rejected event has an unknown or missing rateLimitType" do
+        ["burst_limit", nil].each do |type|
+          invocation.send(:process_event, rate_limit_event(status: "rejected", type: type), sink)
+          update = invocation.send(:process_event, limit_error("slow down"), sink)
+
+          expect(update).to include(outcome: "rate_limit")
+        end
+      end
+
+      it "stops treating the window as exhausted once a later event reports allowed" do
+        invocation.send(:process_event, rate_limit_event(status: "rejected"), sink)
+        invocation.send(:process_event, rate_limit_event(status: "allowed"), sink)
+
+        update = invocation.send(:process_event, limit_error("slow down"), sink)
+
+        expect(update).to include(outcome: "rate_limit")
+      end
     end
 
     it "captures num_turns + is_error + outcome from the result event" do

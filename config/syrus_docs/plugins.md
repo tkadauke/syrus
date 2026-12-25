@@ -405,7 +405,7 @@ The selected repository must be attached to the current chat and accessible to i
 Status, session lists, the operator Runtime panel, direct browser tools, and generic provider actions verify provider liveness before reporting or using a session that claims to be live. A definitively missing process, registry entry, port, or relay durably changes the session to `failed` and directs the caller to `runtime_start` for recovery. Liveness probes use two bounded one-second attempts; exceptions and timeouts are recorded as retryable diagnostics without changing the session to a terminal state. Stopped and failed history is never probed, and list probes use brief caching plus bounded concurrency.
 
 Plugins may declare `:secret_env` configuration whose value is read from the
-process environment and is never stored in the database.
+process environment and is never stored in the database. Admins edit the other plugin settings (text, number, checkbox, credential dropdown) from the plugin's Config section; values are validated per field, and each change is recorded in "Config history". Secret values are never shown or recorded.
 
 ## Bundled plugins
 

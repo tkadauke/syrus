@@ -98,6 +98,15 @@ module Steps
     DISK_FULL_FREE_BYTES_THRESHOLD = 64.megabytes
 
     def call
+      call_grader
+    ensure
+      # Upper/work state of a per-step overlay is only needed while the
+      # grader runs; collect, retry and rematerialize read the recorded
+      # results and rebuild the workspace themselves.
+      workspace.release_step_state! if workspace.respond_to?(:release_step_state!)
+    end
+
+    def call_grader
       definition = step.details || {}
       name = definition.fetch("name") { raise StepFailed, "grader Step missing details[name]" }
       command = definition.fetch("command") { raise StepFailed, "grader Step missing details[command]" }
@@ -432,6 +441,10 @@ module Steps
     end
 
     def first_missing_tracked_file
+      # A user-namespace overlay is invisible from the host; the tree was
+      # built from a validated prepared layer.
+      return nil if workspace.respond_to?(:namespace_overlay?) && workspace.namespace_overlay?
+
       output = begin
         GitRunner.new(workflow: workflow).run("ls-files", "-s", "-z", chdir: workspace.path.to_s)
       rescue GitRunner::GitError => e
@@ -675,6 +688,10 @@ module Steps
     # .syrus.yml's formatters:/generated: section instead of grade:. See
     # config/syrus_docs/workflow_warnings.md.
     def capture_git_status(name:)
+      # The host sees only inputs and outputs of a user-namespace overlay, not
+      # the tracked tree, so there is nothing to compare.
+      return nil if workspace.respond_to?(:namespace_overlay?) && workspace.namespace_overlay?
+
       GitRunner.new(env: GIT_READ_ONLY_ENV, workflow: workflow)
         .run("status", "--porcelain", chdir: workspace.path.to_s)
     rescue StandardError => e
@@ -695,6 +712,8 @@ module Steps
     # so the configuration can be fixed; GIT_READ_ONLY_ENV below removes the
     # accidental cause in the meantime.
     def capture_git_metadata_digest
+      return nil if workspace.respond_to?(:namespace_overlay?) && workspace.namespace_overlay?
+
       git_dir = workspace.path.join(".git")
       return nil unless git_dir.directory?
 

@@ -135,6 +135,10 @@ en:
         credentials_forbidden: "must not contain credentials"
         host_not_permitted: "host is not permitted"
         invalid_url: "is invalid"
+      repository_deploys:
+        invalid_sha: "sha must be a hexadecimal commit id."
+        not_configured: "No deploy: block is configured in %{slug}'s .syrus.yml on its default branch."
+        requested: "Deploy requested; it launches once the concurrency and throttle checks pass."
       chat_attachments:
         default_name: "Attachment"
         must_be_array: "Attachments must be an array."
@@ -1203,6 +1207,7 @@ en:
       disabled: "The %{plugin} plugin is disabled."
       route_not_found: "Plugin route not found."
       quarantine_not_locally_clearable: "This quarantine must be cleared at its source."
+      config_invalid: "Plugin settings were not saved. Fix the highlighted fields."
       route_failed: "The %{plugin} plugin could not complete this request."
       host_surface:
         scan_failed: "Host API scan failed: %{error}"

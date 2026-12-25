@@ -41,7 +41,7 @@ module CredentialStore
     ]
     step_environment credential_leases: "CredentialStore::StepCredentials"
     data_policy purge_contributors: "CredentialStore::PurgeContributor"
-    provides ecosystem: "CredentialStore::DeployCredentialEcosystem", key: :credential_store, provisional: %i[deploy_credential]
+    provides ecosystem: "CredentialStore::DeployCredentialEcosystem", key: :credential_store, provisional: %i[deploy_credential list_credentials]
     provides admin_pages: "CredentialStore::AdminPages",
              sidebar_pages: "CredentialStore::SidebarPages"
     toolkit workflow_tools: "CredentialStore::WorkflowToolSet", chat_tools: "CredentialStore::ChatToolSet", permissions: "CredentialStore::PermissionProvider"

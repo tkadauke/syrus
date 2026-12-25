@@ -338,8 +338,28 @@ class MainHealthChangedService
     return unless job
     return unless job.state.in?(NON_PROGRESSING_FIX_JOB_STATES)
     return unless job.updated_at && job.updated_at <= STUCK_REPAIR_ALERT_AFTER.ago(now)
+    return if self.class.repair_workflow_progressing?(job, now: now)
 
     job
+  end
+
+  # A repair Job stays `queued` for the whole life of its lifecycle-managing
+  # main_branch_repair workflow, so the Job row alone cannot show progress.
+  # The repair is progressing when its latest repair workflow is non-terminal
+  # and a Run or Step moved within Syrus::Host::Runs.stale_heartbeat_threshold, the same
+  # staleness window the reconciler uses for running Runs. Shared by the
+  # reconciler path and RepairAlerts so the two cannot disagree.
+  def self.repair_workflow_progressing?(job, now: Time.current)
+    workflow = job.workflows.where(trigger_kind: "main_branch_repair").reorder(:created_at, :id).last
+    return false unless workflow && workflow.state.in?(%w[queued running])
+
+    since = Syrus::Host::Runs.stale_heartbeat_threshold.ago(now)
+    step_ids = workflow.steps.select(:id)
+    return true if Syrus::Host::Runs.where(step_id: step_ids, state: %w[queued running])
+                      .where("COALESCE(runs.last_heartbeat_at, runs.started_at, runs.updated_at) > ?", since).exists?
+
+    Syrus::Host::Runs.where(step_id: step_ids).where("runs.updated_at > ?", since).exists? ||
+      workflow.steps.where("steps.updated_at > ?", since).exists?
   end
 
   private

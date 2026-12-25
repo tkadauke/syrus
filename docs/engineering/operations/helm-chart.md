@@ -27,6 +27,16 @@ The chart owns **how Syrus runs**. An environment owns **where and how big**.
 | The slow-log rotation CronJob (it exists because the Admin UI reads `mysql.slow_log`) | Image repositories and `image.tag` |
 | `SYS_ADMIN` for agent sandboxing, `fsGroup`, `ndots:1` DNS | Timezone, S3 and sccache endpoints and buckets |
 
+**Worker AppArmor profile.** Workers run under the container runtime's default
+AppArmor profile. Grader overlay checkouts mount overlayfs inside a user
+namespace; if the profile refuses that `mount` (EACCES in the worker's overlay
+diagnostics, as opposed to EINVAL), set `workers.appArmorProfile` -- rendered
+as the worker containers' `securityContext.appArmorProfile`, so Kubernetes 1.30
+or newer -- to a profile that allows it, for example
+`{type: Localhost, localhostProfile: syrus-worker}`. The default is empty
+(unchanged); `{type: Unconfined}` works but drops confinement. It never grants
+real root.
+
 The chart also refuses some configurations. A compute pool whose
 `shutdownTimeoutSeconds` is not below its `terminationGracePeriodSeconds`
 fails to render, because Kubernetes would kill the graders the pod is still
@@ -77,6 +87,28 @@ default, so no additional plugin list or feature flag is required.
 There is exactly one revision value, `image.tag`: the commit SHA every Syrus
 image is tagged with (app, worker, git mirror). Continuous deploy changes
 nothing else.
+
+## External plugins
+
+`plugins.sync.enabled` turns on the pre-boot desired-plugin-set sync
+(`SYRUS_PLUGIN_SYNC_ENABLED=1`) on every Rails container: web's `db-prepare`
+init container, `syrus-web`, worker-home, every worker-compute pool and
+preview. It requires `plugins.sync.manifestPublicKey`; `plugins.sync.strict`
+adds `SYRUS_PLUGIN_SYNC_STRICT=1`. The sync reads the S3 variables the chart
+already sets. `plugins.envFromSecrets` lists Secrets whose keys become
+environment variables on the same containers (plugin configuration).
+
+- Synced sets go to `$SYRUS_DATA_ROOT/plugin-sync`. Web containers use the
+  image's `/home/rails/.syrus` (rails-owned, in the container's writable layer,
+  so `db-prepare` and `syrus-web` each sync their own copy). Worker-image
+  containers use `~/.syrus` with `HOME=/syrus-home`, i.e. the node's worker home
+  hostPath, which `chown-home` makes writable.
+- `db-prepare` runs through `/rails/bin/docker-entrypoint`, so the sync runs
+  before `db:prepare` and a synced plugin's migrations apply there. Workers
+  stop at boot while a migration is pending.
+- **Apply changes** exits the processes and relies on the container restart
+  policy. Deployments, DaemonSets and their pods restart containers
+  (`restartPolicy: Always`), so compute DaemonSet pods re-sync the same way.
 
 ## Install and upgrade with the Helm CLI
 

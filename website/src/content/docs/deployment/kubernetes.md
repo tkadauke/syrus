@@ -292,6 +292,14 @@ matters most for active runs and operational smoothness. Restoring the
 database without the PVC should still leave historical Jobs visible, but
 running Workflows and cached clone state may need cleanup or retry.
 
+## External plugins
+
+Set `plugins.sync.enabled=true` and `plugins.sync.manifestPublicKey` in Helm
+values to load external plugins installed through Admin → Plugins on every web,
+worker, and preview container. Use `plugins.sync.strict` to fail boot when sync
+fails and `plugins.envFromSecrets` to inject plugin configuration from existing
+Secrets. See [Plugins](/docs/plugins) for details.
+
 ## Monitoring
 
 The immediate operational signals are Rails logs, worker logs, queue

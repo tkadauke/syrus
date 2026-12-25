@@ -81,6 +81,23 @@ secrets:
   containerExecution: syrus-exec-broker-token
   oidc: ""
 
+plugins:
+  sync:
+    # -- [environment] Pre-boot sync of the signed desired plugin set
+    # (SYRUS_PLUGIN_SYNC_ENABLED=1) on every Rails process. Synced sets land
+    # in $SYRUS_DATA_ROOT/plugin-sync.
+    enabled: false
+    # -- [environment] Base64 Ed25519 public key printed by
+    # `bin/rails plugin_manifest:keygen`. Required when enabled.
+    manifestPublicKey: ""
+    # -- [environment] Fail boot instead of keeping the active set when sync
+    # fails (SYRUS_PLUGIN_SYNC_STRICT=1).
+    strict: false
+  # -- [environment] Names of Secrets whose keys become environment variables
+  # on every Rails process (plugin configuration such as SITEHOST_BASE_URL /
+  # SITEHOST_TOKEN).
+  envFromSecrets: []
+
 # -- [environment] Attachment storage (S3-compatible).
 s3:
   bucket: ""
@@ -162,6 +179,15 @@ workers:
     allowPrivilegeEscalation: true
     capabilities:
       add: [SYS_ADMIN]
+  # -- [chart] Opt-in AppArmor profile for worker containers (Kubernetes 1.30+
+  # `securityContext.appArmorProfile`). Empty keeps the runtime default
+  # (`cri-containerd.apparmor.d`). Grader overlay checkouts mount overlayfs
+  # inside a user namespace; if that profile refuses `mount` there (EACCES in
+  # the worker's overlay diagnostics, rather than EINVAL), set e.g.
+  # `{type: Localhost, localhostProfile: syrus-worker}` to a profile that
+  # allows it. `{type: Unconfined}` also works but drops AppArmor confinement
+  # entirely. Neither grants real root.
+  appArmorProfile: {}
   # -- [chart]
   livenessProbe:
     exec:

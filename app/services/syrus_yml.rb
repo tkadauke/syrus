@@ -34,6 +34,10 @@ class SyrusYml
 
 
   DEPLOY_MODES = %w[manual continuous].freeze
+  # What may start a `continuous` deploy: Syrus's own landings, and/or a
+  # default-branch push made outside Syrus.
+  DEPLOY_TRIGGERS = %w[syrus_landing push].freeze
+  DEFAULT_DEPLOY_TRIGGERS = %w[syrus_landing].freeze
   DEFAULT_DEPLOY_MODE = "manual".freeze
 
   DELIVERY_NAME_PATTERN = /\A[A-Za-z0-9_]+\z/
@@ -96,8 +100,8 @@ class SyrusYml
   # auto-detected fallback for a deploy command. `mode` is `"manual"`
   # (default, launched on demand via the Job's Deploy action) or
   # `"continuous"` (auto-triggered after a landing Workflow succeeds).
-  # `min_interval_minutes` only matters in continuous mode (throttles
-  # auto-triggered deploys); parsed here as a plain positive integer, not a
+  # `min_interval_minutes` throttles continuous-mode and repository-level
+  # deploy admission (not the Job-level manual Deploy action); parsed here as a plain positive integer, not a
   # duration string, matching `timeout_minutes`/`hitmap_ttl_days` elsewhere
   # in this file.
   DEFAULT_DEPLOY_TIMEOUT_MINUTES = 15
@@ -111,10 +115,12 @@ class SyrusYml
   # type's expansion and `plan` is that expansion's data (placement,
   # timeout, credential handles, outputs) for the layers that apply it.
   # Untyped deploys have `type` and `plan` nil.
-  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes, :timeout_minutes, :capabilities, :type, :plan, :credentials) do
-    def initialize(capabilities: nil, type: nil, plan: nil, credentials: [], **rest)
-      super(capabilities: capabilities, type: type, plan: plan, credentials: credentials, **rest)
+  DeployConfig = Data.define(:mode, :run, :allow_unapproved, :min_interval_minutes, :timeout_minutes, :capabilities, :type, :plan, :credentials, :triggers) do
+    def initialize(capabilities: nil, type: nil, plan: nil, credentials: [], triggers: DEFAULT_DEPLOY_TRIGGERS, **rest)
+      super(capabilities: capabilities, type: type, plan: plan, credentials: credentials, triggers: triggers, **rest)
     end
+
+    def trigger?(name) = mode == "continuous" && triggers.include?(name.to_s)
   end
   # One credential-store handle leased for the deploy command. Same
   # declaration shape as a script's credential, with exactly one
@@ -1379,8 +1385,21 @@ class SyrusYml
       capabilities: parse_capabilities(raw["capabilities"], "deploy.capabilities"),
       type: type,
       plan: plan,
-      credentials: parse_deploy_credentials(raw["credentials"])
+      credentials: parse_deploy_credentials(raw["credentials"]),
+      triggers: parse_deploy_triggers(raw["trigger"])
     )
+  end
+
+  def parse_deploy_triggers(raw)
+    return DEFAULT_DEPLOY_TRIGGERS if raw.nil?
+
+    values = Array(raw).map { |value| value.to_s.strip }
+    unknown = values - DEPLOY_TRIGGERS
+    if values.empty? || unknown.any?
+      raise ParseError, "deploy.trigger: must be one or more of #{DEPLOY_TRIGGERS.join(', ')}"
+    end
+
+    values.uniq
   end
 
   # Typed deploys mirror typed graders: the `ecosystem` family's

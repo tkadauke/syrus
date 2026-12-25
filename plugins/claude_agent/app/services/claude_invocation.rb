@@ -115,7 +115,8 @@ class ClaudeInvocation
     metadata = {
       turns: nil, is_error: false, outcome: nil, final_text: nil, session_id: nil,
       cost_usd: nil, input_tokens: nil, output_tokens: nil,
-      cache_creation_input_tokens: nil, cache_read_input_tokens: nil
+      cache_creation_input_tokens: nil, cache_read_input_tokens: nil,
+      quota_reset_at: nil
     }
     mcp_server_failed = false
     current_run = Thread.current[:syrus_current_run]
@@ -187,6 +188,7 @@ class ClaudeInvocation
       output_tokens: metadata[:output_tokens],
       cache_creation_input_tokens: metadata[:cache_creation_input_tokens],
       cache_read_input_tokens: metadata[:cache_read_input_tokens],
+      quota_reset_at: metadata[:quota_reset_at],
       process_outcome: process_outcome(runner_result),
       spawned_process_id: runner_result.spawned_process_id,
       silent_timed_out: !cleanup_timeout && runner_result.silent_timed_out,
@@ -290,11 +292,12 @@ class ClaudeInvocation
         message = assistant_text_for(event).presence || "Claude returned an API error."
         detail = api_error_message(event, message)
         log_sink.call(detail, kind: "system")
-        if Syrus::Host::ProviderUsageLimit.detect?(detail)
+        if usage_window_exhausted?
           return {
             is_error: true,
             outcome: Syrus::Host::ProviderUsageLimit::OUTCOME,
-            final_text: detail
+            final_text: detail,
+            quota_reset_at: usage_window_reset_at
           }
         end
 
@@ -331,6 +334,13 @@ class ClaudeInvocation
           )
         end
       end
+      nil
+    when "rate_limit_event"
+      # Claude's structured quota signal: status/resetsAt/rateLimitType.
+      # Only the latest event matters; it is consulted when an API error
+      # follows, to tell an exhausted usage window from a transient 429.
+      info = event["rate_limit_info"]
+      @rate_limit_info = info.is_a?(Hash) ? info : nil
       nil
     when "user"
       # User events in the JSONL include tool_result blocks (the
@@ -422,6 +432,29 @@ class ClaudeInvocation
   rescue JSON::ParserError
     log_sink.call(line.chomp)
     nil
+  end
+
+  # A rate_limit_event with status "rejected" means the subscription window
+  # (rateLimitType five_hour, seven_day, overage, ...) is exhausted; a 429
+  # without one is a transient rate limit and keeps its own outcome.
+  #
+  # Only the known quota-window types count; a rejected event of any other
+  # (or missing) type is treated as transient and stays a rate_limit.
+  USAGE_WINDOW_TYPES = %w[five_hour seven_day seven_day_opus seven_day_sonnet overage].freeze
+
+  def usage_window_exhausted?
+    @rate_limit_info.is_a?(Hash) &&
+      @rate_limit_info["status"].to_s == "rejected" &&
+      USAGE_WINDOW_TYPES.include?(@rate_limit_info["rateLimitType"].to_s)
+  end
+
+  # resetsAt is epoch seconds; returned as an ISO8601 string so it survives
+  # JSON persistence on the run.
+  def usage_window_reset_at
+    value = @rate_limit_info&.dig("resetsAt")
+    return unless value.is_a?(Numeric) && value.positive?
+
+    Time.at(value).utc.iso8601
   end
 
   # Claude's structured terminal signal for a policy refusal.

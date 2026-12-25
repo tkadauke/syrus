@@ -1,12 +1,158 @@
 require "rbconfig"
 require "tmpdir"
+require "find"
 require "fileutils"
 
 class ImmutableSourceCheckoutOverlay
-  Result = Data.define(:mounted, :reason, :lower_path, :upper_path, :work_path, :mount_path) do
+  # `mode` says how a mounted overlay exists: :direct (a real mount in the
+  # worker's own mount namespace) or :user_namespace (no host mount at all; the
+  # overlay is mounted by a wrapper around each command that runs in the
+  # workspace, see NamespaceMount). Unmounted results have no mode.
+  Result = Data.define(:mounted, :reason, :lower_path, :upper_path, :work_path, :mount_path, :mode) do
+    def initialize(mounted:, reason:, lower_path:, upper_path:, work_path:, mount_path:, mode: nil)
+      super(mounted: mounted, reason: reason, lower_path: lower_path, upper_path: upper_path,
+            work_path: work_path, mount_path: mount_path, mode: mounted ? (mode || :direct) : nil)
+    end
+
     def mounted? = mounted
 
+    def user_namespace? = mode == :user_namespace
+
     def strategy = mounted ? "overlay" : "copy"
+
+    # Recorded as `overlay_mode` so a step says which mount strategy ran.
+    def to_h
+      super.merge(mode: mode&.to_s).compact
+    end
+  end
+
+  # An overlay that exists only inside a user and mount namespace. Nothing is
+  # mounted on the host: the host path is an empty directory, and every
+  # command run with a working directory inside it (ProcessRunner asks
+  # NamespaceMount.for) is wrapped so that it first mounts the overlay in a
+  # fresh namespace and then execs the command there as the mapped user. The
+  # namespace, and with it the mount, vanishes when the command exits; the
+  # only state is the upperdir and workdir beside the mount path, which
+  # .release_namespace_state! removes when the step finishes.
+  #
+  # The wrapper is described by a marker file next to the upper/work
+  # directories, so a command spawned from any process finds it without shared
+  # memory, and deleting that state also disarms the wrapper.
+  NamespaceMount = Data.define(:lower_path, :upper_path, :work_path, :mount_path) do
+    MARKER = "namespace.json".freeze
+    CHECKOUT_MARKER_SEGMENT = "/immutable-checkouts/steps/".freeze
+    MAX_DEPTH = 12
+    # sh -c script. $1 overlay options, $2 mount point, $3 working directory,
+    # remaining arguments the command. 126 = could not set the namespace up.
+    SCRIPT = "opts=$1; mnt=$2; dir=$3; shift 3; " \
+             'mount -t overlay overlay -o "$opts" "$mnt" || exit 126; ' \
+             'cd "$dir" || exit 126; exec "$@"'.freeze
+
+    def self.marker_path_for(mount_path)
+      mount_path = Pathname.new(mount_path)
+      mount_path.dirname.join(".#{mount_path.basename}.overlay", MARKER)
+    end
+
+    # The namespace mount whose tree contains +path+, or nil.
+    def self.for(path)
+      candidate = Pathname.new(path.to_s).expand_path
+      return nil unless "#{candidate}/".include?(CHECKOUT_MARKER_SEGMENT)
+
+      MAX_DEPTH.times do
+        marker = marker_path_for(candidate)
+        return from_marker(marker, candidate) if marker.file?
+
+        parent = candidate.dirname
+        return nil if parent == candidate || !"#{parent}/".include?(CHECKOUT_MARKER_SEGMENT)
+
+        candidate = parent
+      end
+      nil
+    rescue SystemCallError, JSON::ParserError
+      nil
+    end
+
+    # The marker sits where the graded command can write, so nothing in it is
+    # trusted for the paths the host acts on: the mount point is the validated
+    # checkout path and the upper/work directories are derived from it. Only
+    # the lower directory is read back, and it is checked to be a plain,
+    # delimiter-free absolute directory. A marker that fails any check is
+    # treated as absent (the command then runs unwrapped, in the empty mount
+    # point, and fails rather than touching anything else).
+    def self.from_marker(marker, mount_path)
+      mount_path = Pathname.new(mount_path.to_s)
+      root = mount_path.dirname.join(".#{mount_path.basename}.overlay")
+      lower = JSON.parse(marker.read)["lower_path"].to_s
+      return nil unless safe_dir?(lower) && safe_dir?(mount_path.to_s)
+
+      new(lower_path: lower, upper_path: root.join("upper").to_s,
+          work_path: root.join("work").to_s, mount_path: mount_path.to_s)
+    end
+
+    def self.safe_dir?(path)
+      pn = Pathname.new(path)
+      pn.absolute? && !path.match?(/[,:\s\0]/) && pn.cleanpath.to_s == path &&
+        pn.directory? && !pn.symlink?
+    end
+
+    def write_marker!
+      marker = self.class.marker_path_for(mount_path)
+      FileUtils.mkdir_p(marker.dirname)
+      marker.write(JSON.generate(to_h.stringify_keys))
+    end
+
+    # The host-side mount directory is layered on top of the lower tree, so
+    # files written there before a command runs (grader inputs, runtime
+    # profiles) are visible inside the namespace.
+    def options = "lowerdir=#{mount_path}:#{lower_path},upperdir=#{upper_path},workdir=#{work_path}"
+
+    # Makes what a command wrote visible on the host. The overlay is gone once
+    # the command's namespace exits, but host-side readers (coverage and test
+    # output collection) look at the mount directory, so each file in the
+    # upperdir is hardlinked (copied across filesystems) into it. Whiteouts
+    # (deletions) are not propagated, and the untouched lower tree is not
+    # mirrored: the host sees only inputs and outputs, never the whole tree.
+    def export_outputs!
+      upper = Pathname.new(upper_path)
+      return 0 unless upper.directory? && !upper.symlink? && !Pathname.new(mount_path).symlink?
+
+      count = 0
+      Find.find(upper.to_s) do |entry|
+        next if entry == upper.to_s
+
+        stat = File.lstat(entry)
+        dest = Pathname.new(mount_path).join(Pathname.new(entry).relative_path_from(upper))
+        next if dest.dirname.exist? && !dest.dirname.realpath.to_s.start_with?("#{Pathname.new(mount_path).realpath}")
+        if stat.directory?
+          FileUtils.mkdir_p(dest)
+        elsif stat.symlink?
+          FileUtils.rm_f(dest)
+          File.symlink(File.readlink(entry), dest)
+          count += 1
+        elsif stat.file?
+          FileUtils.mkdir_p(dest.dirname)
+          FileUtils.rm_f(dest)
+          begin
+            File.link(entry, dest)
+          rescue SystemCallError
+            FileUtils.cp(entry, dest)
+          end
+          count += 1
+        end
+      end
+      count
+    end
+
+    # The command that runs +command+ inside the overlay, as an argv. It must
+    # be spawned with +mount_path+ as its working directory (the only part of
+    # the tree that exists on the host); +chdir+ is where the command itself
+    # should start inside the overlay.
+    def wrap(command, chdir:)
+      [
+        "unshare", "--user", "--map-root-user", "--mount", "--propagation", "unchanged",
+        "sh", "-c", SCRIPT, "syrus-overlay", options, mount_path.to_s, chdir.to_s, *command
+      ]
+    end
   end
 
   # What this worker can actually do, probed once per process.
@@ -21,10 +167,14 @@ class ImmutableSourceCheckoutOverlay
   # The probe also records whether a mount inside a user namespace would work
   # (kernels 5.11+ allow unprivileged overlayfs there; `unshare` needs
   # --propagation unchanged, since remounting / private is itself privileged).
-  # Nothing uses that strategy yet: the mount would live in the namespace, so
-  # the graded command has to execute inside it, which is a change to how
-  # commands are run rather than to how workspaces are materialized. Recording
-  # it says whether the fleet is ready for that work.
+  # That strategy is used end to end (see NamespaceMount): the mount lives in
+  # the namespace, so ProcessRunner wraps every command run in the checkout.
+  #
+  # The probe runs under the data root's scratch directory, where real
+  # checkouts live, not under /tmp: on a worker whose root filesystem is
+  # itself overlayfs, an overlay whose upper/work dirs are on overlayfs fails
+  # with EINVAL ("wrong fs type"), which made the probe report "user
+  # namespace unavailable" for hosts where the real mount would work.
   #
   # `diagnostics` is a bounded, string-keyed hash explaining the outcome: the
   # command, exit status and trimmed stderr of both mount attempts plus the
@@ -40,7 +190,9 @@ class ImmutableSourceCheckoutOverlay
 
     def user_namespace? = strategy == :user_namespace
 
-    def available? = direct?
+    # A user-namespace mount is real, but only for commands wrapped in the
+    # namespace (see NamespaceMount), which the workspace arranges.
+    def available? = direct? || user_namespace?
 
     def to_h
       { "strategy" => strategy.to_s, "reason" => reason, "diagnostics" => diagnostics }
@@ -66,9 +218,11 @@ class ImmutableSourceCheckoutOverlay
     end
     diagnostics["overlay_in_proc_filesystems"] = true
 
-    Dir.mktmpdir("syrus-overlay-probe-") do |dir|
+    FileUtils.mkdir_p(probe_root)
+    Dir.mktmpdir("syrus-overlay-probe-", probe_root.to_s) do |dir|
       probe = Pathname.new(dir)
       diagnostics["probe_dir_filesystem"] = filesystem_type(probe)
+      diagnostics["probe_dir"] = probe.to_s
       %w[lower upper work mount].each { |name| FileUtils.mkdir_p(probe.join(name)) }
       options = "lowerdir=#{probe.join('lower')},upperdir=#{probe.join('upper')},workdir=#{probe.join('work')}"
       mount_point = probe.join("mount").to_s
@@ -80,6 +234,7 @@ class ImmutableSourceCheckoutOverlay
         unmount(mount_point)
         next build_capability(:direct, nil, diagnostics)
       end
+      unmount(mount_point) if mountpoints_under(probe).any?
 
       namespace_command = [
         "unshare", "--user", "--map-root-user", "--mount", "--propagation", "unchanged",
@@ -94,6 +249,12 @@ class ImmutableSourceCheckoutOverlay
     end
   rescue StandardError => e
     build_capability(:unavailable, "overlay support probe failed: #{e.class}: #{e.message}", diagnostics || {})
+  end
+
+  # Beside the per-workflow scratch directories, so the probe sees the same
+  # filesystem as a real checkout.
+  def self.probe_root
+    WorkflowWorkspace.data_root.join(WorkflowWorkspace::SCRATCH_DIR, ".overlay-probes")
   end
 
   def self.build_capability(strategy, reason, diagnostics)
@@ -222,6 +383,23 @@ class ImmutableSourceCheckoutOverlay
     new(...).mount
   end
 
+  # Frees what a step's overlay held on disk -- the upperdir, workdir and the
+  # namespace marker -- once the step is done. A namespace mount needs no
+  # unmount (it died with its process). The mount directory itself is kept:
+  # it holds the step's grade log, which is written from the host side.
+  def self.release_namespace_state!(mount_path, log: nil)
+    mount_path = Pathname.new(mount_path)
+    root = mount_path.dirname.join(".#{mount_path.basename}.overlay")
+    return false unless NamespaceMount.marker_path_for(mount_path).file?
+
+    FileUtils.rm_rf(root.to_s)
+    log&.call("[immutable_source_checkout] released overlay upper/work state for #{mount_path}")
+    true
+  rescue SystemCallError => e
+    log&.call("[immutable_source_checkout] could not release overlay state for #{mount_path}: #{e.class}: #{e.message}")
+    false
+  end
+
   def self.unmounts_under(root, log: nil)
     root = Pathname.new(root)
     return [] unless root.directory?
@@ -271,9 +449,11 @@ class ImmutableSourceCheckoutOverlay
     return fallback(unsupported) if unsupported
 
     FileUtils.rm_rf(mount_path.to_s)
+    FileUtils.rm_rf(overlay_root.to_s)
     FileUtils.mkdir_p(upper_path)
     FileUtils.mkdir_p(work_path)
     FileUtils.mkdir_p(mount_path)
+    return mount_in_namespace if self.class.capability.user_namespace?
 
     capture = self.class.capture(
       [ "mount", "-t", "overlay", "overlay", "-o", mount_options, mount_path.to_s ],
@@ -300,6 +480,18 @@ class ImmutableSourceCheckoutOverlay
     nil
   end
 
+  # Nothing is mounted now; the marker arms the command wrapper.
+  def mount_in_namespace
+    unless [ lower_path, upper_path, work_path, mount_path ].none? { |path| path.to_s.match?(/[,:\s]/) }
+      FileUtils.rm_rf(overlay_root.to_s)
+      return fallback("user-namespace overlay paths must not contain commas, colons or whitespace")
+    end
+
+    NamespaceMount.new(lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s).write_marker!
+    log&.call("[immutable_source_checkout] user-namespace overlay workspace prepared at #{mount_path} with lower #{lower_path}")
+    Result.new(true, nil, lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s, :user_namespace)
+  end
+
   def mount_options
     "lowerdir=#{lower_path},upperdir=#{upper_path},workdir=#{work_path}"
   end
@@ -322,9 +514,7 @@ class ImmutableSourceCheckoutOverlay
   end
 
   def fallback(reason)
-    capability = self.class.capability
-    note = capability.user_namespace? ? " (a user-namespace mount is available on this host; wrapping graded commands in one is not implemented yet)" : ""
-    log&.call("[immutable_source_checkout] overlay workspace unavailable; falling back without it: #{reason}#{note}")
+    log&.call("[immutable_source_checkout] overlay workspace unavailable; falling back without it: #{reason}")
     Result.new(false, reason, lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s)
   end
 end

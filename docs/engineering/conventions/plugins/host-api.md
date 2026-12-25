@@ -2393,6 +2393,7 @@ Supported members:
 - `new`
 - `outcome`
 - `output_tokens`
+- `quota_reset_at`
 - `session_id`
 - `success?`
 - `timed_out`
@@ -4415,6 +4416,7 @@ Supported members:
 
 - `find`
 - `joins`
+- `stale_heartbeat_threshold`
 - `where`
 
 ### `Syrus::Host::RuntimeControlLease`
@@ -4943,11 +4945,12 @@ Supported members:
 
 Since: `0.1.16`
 
-Builds a host-compatible system alert value; aggregation, persistence, and delivery are not promised.
+Builds a host-compatible system alert value; aggregation, persistence, and delivery are not promised; relative_time renders a past/future instant as a relative phrase inside a <time> element.
 
 Supported members:
 
 - `build`
+- `relative_time`
 
 ### `Syrus::Host::SystemAlertProvider`
 

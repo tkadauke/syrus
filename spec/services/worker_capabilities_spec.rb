@@ -394,6 +394,15 @@ RSpec.describe WorkerCapabilities do
       )
     end
 
+    it "reports the user-namespace strategy when that is what the worker can do" do
+      capability = ImmutableSourceCheckoutOverlay::Capability.new(:user_namespace, "direct mount denied", { "effective_uid" => 1000 })
+      allow(ImmutableSourceCheckoutOverlay).to receive(:capability).and_return(capability)
+
+      expect(described_class.current.dig(:diagnostics, "overlayfs")).to eq(
+        "strategy" => "user_namespace", "reason" => "direct mount denied", "diagnostics" => { "effective_uid" => 1000 }
+      )
+    end
+
     it "omits overlayfs diagnostics rather than failing when the probe raises" do
       allow(described_class).to receive(:command_result).and_return(probe_result(success: false))
       allow(ImmutableSourceCheckoutOverlay).to receive(:capability).and_raise("boom")

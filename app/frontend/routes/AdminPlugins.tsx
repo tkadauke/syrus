@@ -38,6 +38,7 @@ import { Markdown } from "../lib/Markdown"
 import * as pageReload from "../lib/pageReload"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
 import { DataTable, Input, Page, Select, Surface } from "../components/ui"
+import { PluginConfigHistory, PluginConfigSection } from "./PluginConfigSection"
 import { UnderlineTabs } from "../components/Tabs"
 
 type PluginsTab = "bundled" | "external" | "convergence"
@@ -68,11 +69,13 @@ export function AdminPlugins() {
       <UnderlineTabs
         activeKey={activeTab}
         ariaLabel={t("plugins.tabs_aria")}
-        items={([
-          { key: "bundled", label: t("plugins.tabs.bundled") },
-          { key: "external", label: t("plugins.tabs.external") },
-          { key: "convergence", label: t("plugins.tabs.convergence") }
-        ] satisfies { key: PluginsTab; label: string }[])}
+        items={
+          [
+            { key: "bundled", label: t("plugins.tabs.bundled") },
+            { key: "external", label: t("plugins.tabs.external") },
+            { key: "convergence", label: t("plugins.tabs.convergence") }
+          ] satisfies { key: PluginsTab; label: string }[]
+        }
         onSelect={setActiveTab}
       />
 
@@ -865,17 +868,14 @@ function PluginDetailView({ plugin, betaModeEnabled }: { plugin: AdminPlugin; be
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0 space-y-6">
           <DetailSection title={t("plugins.config_heading")}>
-            {(plugin.config_schema || []).length > 0 ? (
-              <div className="space-y-2">
-                {(plugin.config_schema || []).map((entry) => {
-                  const key = String(entry["key"])
-                  return <KeyValueLine key={key} label={String(entry["label"] || key)} value={formatConfigValue(plugin.config?.[key])} />
-                })}
-              </div>
-            ) : (
-              <EmptyText>{t("plugins.no_config")}</EmptyText>
-            )}
+            <PluginConfigSection plugin={plugin} />
           </DetailSection>
+
+          {(plugin.config_schema || []).length > 0 ? (
+            <DetailSection title={t("plugins.config_history_heading")}>
+              <PluginConfigHistory history={plugin.config_history || []} />
+            </DetailSection>
+          ) : null}
 
           <DetailSection title={t("plugins.docs_heading")}>
             {(plugin.docs || []).length > 0 ? (
@@ -1128,12 +1128,6 @@ function CapabilitiesTable({ capabilities }: { capabilities: AdminPluginCapabili
       </DataTable.Root>
     </div>
   )
-}
-
-function formatConfigValue(value: unknown) {
-  if (value === null || typeof value === "undefined") return "-"
-  if (typeof value === "object") return JSON.stringify(value)
-  return String(value)
 }
 
 function ExtensionPointRow({ extension }: { extension: AdminPluginExtensionPoint }) {

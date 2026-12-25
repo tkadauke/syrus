@@ -1411,12 +1411,13 @@ Omitting `deploy` entirely disables the feature for the repository — the same 
 | `run` | yes | — | Shell command that performs the deploy |
 | `mode` | no | `manual` | `manual` or `continuous` |
 | `allow_unapproved` | no | `false` | Allow deploying a Job that hasn't been approved |
-| `min_interval_minutes` | no | — | Positive integer; throttles auto-triggered deploys in `continuous` mode only |
+| `min_interval_minutes` | no | — | Positive integer; throttles auto-triggered continuous deploys and repository-level deploy requests (not the Job-level manual Deploy action) |
+| `trigger` | no | `[syrus_landing]` | `syrus_landing`, `push`, or both: what starts a `continuous` deploy. `push` also deploys default-branch pushes made outside Syrus; see [`deploy.md`](deploy.md) |
 | `timeout_minutes` | no | `15` | Positive integer; the deploy command is killed (recorded as `timed_out`) after this many minutes |
 | `capabilities` | no | — | `os` only, same shape as `project.capabilities` (e.g. `capabilities: { os: macos }`). Places the deploy Workflow on a matching worker, overriding the Job's own placement for that Workflow only; implementation and graders keep the Job's placement. Omit to keep the Job's placement. |
 | `credentials` | no | `[]` | Credential-store handles leased for the deploy command (`env:` / `file_env:` targets); see [`deploy.md`](deploy.md#deploy-credentials) |
 
-`mode: manual` deploys only run when explicitly launched. `mode: continuous` additionally auto-triggers a deploy after a landing Workflow succeeds, throttled by `min_interval_minutes` when set. `min_interval_minutes` is a plain integer count of minutes — not a duration string — matching `timeout_minutes` and `hitmap_ttl_days` elsewhere in this file.
+`mode: manual` deploys only run when explicitly launched. `mode: continuous` additionally auto-triggers a deploy after a landing Workflow succeeds, throttled by `min_interval_minutes` when set (which also throttles repository-level deploy requests). `min_interval_minutes` is a plain integer count of minutes — not a duration string — matching `timeout_minutes` and `hitmap_ttl_days` elsewhere in this file.
 
 ## targets
 
