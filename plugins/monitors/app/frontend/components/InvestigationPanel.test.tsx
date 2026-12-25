@@ -98,9 +98,7 @@ describe("InvestigationPanel", () => {
   })
 
   it("shows a decided proposal without the buttons, linking the filed Job", () => {
-    renderPanel(
-      incidentEntry({ investigation: investigationEntry({ proposal_state: "filed_automatically", filed_job_id: 555 }), can_investigate: false })
-    )
+    renderPanel(incidentEntry({ investigation: investigationEntry({ proposal_state: "filed_automatically", filed_job_id: 555 }), can_investigate: false }))
 
     expect(screen.getByText("Filed automatically")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Open the fix Job" })).toHaveAttribute("href", "/jobs/555")
@@ -110,7 +108,9 @@ describe("InvestigationPanel", () => {
   it("describes a monitor change and a rollback proposal", () => {
     renderPanel(
       incidentEntry({
-        investigation: investigationEntry({ proposal: { kind: "rollback", deploy_event_id: 2, old_revision: "abc", new_revision: "def", reason: "It broke after def." } })
+        investigation: investigationEntry({
+          proposal: { kind: "rollback", deploy_event_id: 2, old_revision: "abc", new_revision: "def", reason: "It broke after def." }
+        })
       })
     )
 
@@ -121,7 +121,13 @@ describe("InvestigationPanel", () => {
   it("asks the operator to decide after an inconclusive or failed investigation, with nothing to accept", () => {
     renderPanel(
       incidentEntry({
-        investigation: investigationEntry({ verdict: "inconclusive", proposal: null, proposal_state: null, needs_decision: true, escalation_reason: "inconclusive" })
+        investigation: investigationEntry({
+          verdict: "inconclusive",
+          proposal: null,
+          proposal_state: null,
+          needs_decision: true,
+          escalation_reason: "inconclusive"
+        })
       })
     )
 
@@ -132,7 +138,17 @@ describe("InvestigationPanel", () => {
   it("shows a failed investigation as failed and not retryable", () => {
     renderPanel(
       incidentEntry({
-        investigation: investigationEntry({ state: "failed", verdict: null, summary: null, evidence: [], proposal: null, proposal_state: null, needs_decision: true, escalation_reason: "failed", failure_reason: "job_failed" })
+        investigation: investigationEntry({
+          state: "failed",
+          verdict: null,
+          summary: null,
+          evidence: [],
+          proposal: null,
+          proposal_state: null,
+          needs_decision: true,
+          escalation_reason: "failed",
+          failure_reason: "job_failed"
+        })
       })
     )
 

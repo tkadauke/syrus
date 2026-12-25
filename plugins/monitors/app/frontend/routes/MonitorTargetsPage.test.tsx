@@ -99,7 +99,11 @@ describe("MonitorTargetsPage", () => {
   it("says which repository a target files fix Jobs on, or that it has none", async () => {
     vi.spyOn(window, "fetch").mockImplementation(() =>
       Promise.resolve(
-        jsonResponse({ targets: [targetRecord({ repository_id: 12, repository: "acme/widgets" }), targetRecord({ id: 2, name: "prod" })], credentials: [], repositories: [] })
+        jsonResponse({
+          targets: [targetRecord({ repository_id: 12, repository: "acme/widgets" }), targetRecord({ id: 2, name: "prod" })],
+          credentials: [],
+          repositories: []
+        })
       )
     )
     renderPage()

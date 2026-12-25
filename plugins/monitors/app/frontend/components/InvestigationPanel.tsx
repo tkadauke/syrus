@@ -30,11 +30,17 @@ export function InvestigationPanel({ incident, monitorId }: { incident: Incident
     return incident.state === "open" && incident.can_investigate ? <StartInvestigation incidentId={incident.id} monitorId={monitorId} /> : null
   }
   return (
-    <section aria-label={t("investigation_aria")} className="space-y-2 rounded-[var(--radius-panel)] border border-border p-3" data-investigation-id={investigation.id}>
+    <section
+      aria-label={t("investigation_aria")}
+      className="space-y-2 rounded-[var(--radius-panel)] border border-border p-3"
+      data-investigation-id={investigation.id}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{t("investigation_heading")}</span>
         <StatePill investigation={investigation} />
-        {investigation.verdict ? <TonePill tone={investigation.verdict === "inconclusive" ? "gray" : "amber"}>{t(`verdict_${investigation.verdict}`)}</TonePill> : null}
+        {investigation.verdict ? (
+          <TonePill tone={investigation.verdict === "inconclusive" ? "gray" : "amber"}>{t(`verdict_${investigation.verdict}`)}</TonePill>
+        ) : null}
         <JobLink jobId={investigation.job_id} label={t("investigation_job")} />
       </div>
       {investigation.needs_decision ? (
@@ -44,7 +50,9 @@ export function InvestigationPanel({ incident, monitorId }: { incident: Incident
       ) : null}
       {investigation.summary ? <p className="whitespace-pre-wrap text-sm">{investigation.summary}</p> : null}
       <Evidence investigation={investigation} />
-      {investigation.proposal ? <Proposal incidentId={incident.id} investigation={investigation} monitorId={monitorId} proposal={investigation.proposal} /> : null}
+      {investigation.proposal ? (
+        <Proposal incidentId={incident.id} investigation={investigation} monitorId={monitorId} proposal={investigation.proposal} />
+      ) : null}
     </section>
   )
 }

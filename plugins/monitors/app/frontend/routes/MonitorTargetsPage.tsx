@@ -124,7 +124,9 @@ export function MonitorTargetsPage() {
                   <div className="text-xs text-text-muted">
                     {t("target_credentials", { credentials: target.credential_refs.map((ref) => `${ref.name} → ${ref.credential}`).join(", ") || "—" })}
                   </div>
-                  <div className="text-xs text-text-muted">{target.repository ? t("target_repository", { repository: target.repository }) : t("target_no_repository")}</div>
+                  <div className="text-xs text-text-muted">
+                    {target.repository ? t("target_repository", { repository: target.repository }) : t("target_no_repository")}
+                  </div>
                   <div className="text-xs text-text-muted">
                     {target.revision_source
                       ? t("target_revision", {
