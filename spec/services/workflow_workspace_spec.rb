@@ -481,6 +481,18 @@ RSpec.describe WorkflowWorkspace, :ci_only do
         }
     end
 
+    # Regression: an implementation retry on a Job with an open pull request
+    # asks for a fresh checkout from the base, and prepare refused it because
+    # it had not looked for the published branch it was told to skip.
+    it "starts a fresh implementation retry from the base even when the Job has a pull request" do
+      job.update!(branch_name: "syrus/published-retry", pr_number: 92)
+      retry_workflow = Workflow.create!(job: job, trigger_kind: "retry")
+      retry_workflow.set_artifact!("skip_existing_branch_checkout", true)
+
+      expect { described_class.new(retry_workflow).setup }.not_to raise_error
+      expect(current_branch(WorkflowWorkspace.new(retry_workflow))).to eq("syrus/published-retry")
+    end
+
     it "refuses to replace a missing published pull-request head with the base tree" do
       job.update!(branch_name: "syrus/published-follow-up", pr_number: 91)
       follow_up = Workflow.create!(job: job, trigger_kind: "pr_comment")
