@@ -1,5 +1,6 @@
 import MonitorsModel.LooseningApproval
 import MonitorsModel.Incidents
+import MonitorsModel.InvestigationEscalation
 import MonitorsModel.MonitorRuns
 import MonitorsModel.MonitorLaunch
 import MonitorsModel.MonitorScheduler

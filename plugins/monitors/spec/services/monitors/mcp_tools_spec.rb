@@ -351,16 +351,56 @@ RSpec.describe "Monitors MCP tools", :monitors do
   end
 
   describe "monitor_investigate" do
-    it "refuses with a typed reason until investigations exist, after checking the incident" do
+    before { monitor.update!(alert_policy: "alert_only") }
+
+    def linked!
+      target.update!(repository: Factories.repository(user: admin))
+    end
+
+    it "checks the incident, then offers a confirmation card that starts the one investigation" do
+      linked!
       incident = open_incident
 
       response, body = call_tool("monitor_investigate", { incident_id: incident.id })
-      _, unknown = call_tool("monitor_investigate", { incident_id: 0 })
 
-      expect(response.error?).to be(true)
-      expect(refusal_of(body)["code"]).to eq("investigation_unavailable")
+      expect(response.error?).to be(false)
+      expect(body).to include("operation" => "investigate", "state" => "pending", "pending_action_id" => be_present)
+      expect(incident.reload.investigation).to be_nil
+
+      PendingActions::MonitorInvestigate.new(ChatPendingAction.find(body["pending_action_id"])).execute
+
+      investigation = incident.reload.investigation
+      expect(investigation).to have_attributes(state: "started", started_by: "operator")
+      expect(investigation.job).to be_investigation
+    end
+
+    it "refuses with typed reasons before any card exists" do
+      incident = open_incident
+      closed = open_incident(step_id: "other", state: "closed", closed_at: Time.current)
+
+      _, unlinked = call_tool("monitor_investigate", { incident_id: incident.id })
+      _, unknown = call_tool("monitor_investigate", { incident_id: 0 })
+      _, closed_body = call_tool("monitor_investigate", { incident_id: closed.id })
+      linked!
+      Monitors::Investigations::Starter.new.start(incident, started_by: "operator")
+      _, again = call_tool("monitor_investigate", { incident_id: incident.id })
+
+      expect(refusal_of(unlinked)["code"]).to eq("target_repository_unlinked")
       expect(refusal_of(unknown)["code"]).to eq("incident_unknown")
+      expect(refusal_of(closed_body)["code"]).to eq("incident_not_open")
+      expect(refusal_of(again)["code"]).to eq("investigation_already_started")
       expect(ChatPendingAction.count).to eq(0)
+    end
+
+    it "is refused when the investigation was already started by the alert policy" do
+      linked!
+      monitor.update!(alert_policy: "investigate")
+      confirm_failure(monitor)
+      incident = monitor.incidents.last
+
+      _, body = call_tool("monitor_investigate", { incident_id: incident.id })
+
+      expect(refusal_of(body)["code"]).to eq("investigation_already_started")
     end
   end
 

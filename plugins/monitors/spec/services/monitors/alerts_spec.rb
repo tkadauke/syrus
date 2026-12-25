@@ -24,7 +24,7 @@ RSpec.describe Monitors::Alerts, :monitors do
       PlatformDelivery::Registry.register(platform, adapter_for.call(platform))
       PlatformIdentity.new(user: admin, platform: platform, external_id: "#{platform}-1", linked_at: Time.current).save!(validate: false)
     end
-    monitor.update!(notification_channels: %w[telegram discord mail])
+    monitor.update!(notification_channels: %w[telegram discord mail], alert_policy: "alert_only")
   end
 
   after { PlatformDelivery::Registry.instance_variable_set(:@runtime_adapters, @registered) }

@@ -2,6 +2,7 @@ require "rails_helper"
 require_relative "../../../../../support/monitor_definitions"
 require_relative "../../../../../support/monitor_runs"
 require_relative "../../../../../support/monitor_ui"
+require_relative "../../../../../support/monitor_investigations"
 
 RSpec.describe "API: incidents of a monitor", :monitors, type: :request do
   let!(:admin) { Factories.user(admin: true) }
@@ -107,6 +108,82 @@ RSpec.describe "API: incidents of a monitor", :monitors, type: :request do
 
       expect(response).to have_http_status(:forbidden)
       expect(incident.reload).not_to be_acknowledged
+    end
+  end
+
+  describe "investigations" do
+    let(:monitor) { investigated_monitor(alert_policy: "alert_only") }
+    let(:incident) { incident_for(monitor) }
+
+    def post_json(path) = post "/api/v1/app/admin/monitors/#{monitor.id}/incidents/#{incident.id}/#{path}", headers: { "CONTENT_TYPE" => "application/json" }
+
+    it "starts the incident's one investigation from the incident" do
+      sign_in_as(admin)
+
+      post_json("investigate")
+
+      expect(response).to have_http_status(:created)
+      investigation = parse_body.dig("incident", "investigation")
+      expect(investigation).to include("state" => "started", "started_by" => "operator", "job_id" => be_present)
+      expect(parse_body.dig("incident", "can_investigate")).to be(false)
+    end
+
+    it "refuses a second start and an unlinked target with typed reasons" do
+      sign_in_as(admin)
+      post_json("investigate")
+      post_json("investigate")
+      expect(parse_body.dig("error", "code")).to eq("investigation_already_started")
+
+      unlinked = incident_for(investigated_monitor(target: linked_target(repository: nil), alert_policy: "alert_only"))
+      post "/api/v1/app/admin/monitors/#{unlinked.monitor_id}/incidents/#{unlinked.id}/investigate", headers: { "CONTENT_TYPE" => "application/json" }
+      expect(parse_body.dig("error", "code")).to eq("target_repository_unlinked")
+    end
+
+    it "shows the verdict and proposal on the incident, and files the fix Job on accept" do
+      Monitors::Investigations::Starter.new.start(incident, started_by: "operator")
+      report(incident.reload.investigation)
+      sign_in_as(admin)
+
+      get "/api/v1/app/monitors/incidents"
+      shown = parse_body.fetch("open").sole.fetch("investigation")
+      expect(shown).to include("verdict" => "product_regression", "can_decide" => true, "decision" => "pending")
+      expect(shown["proposal"]).to include("kind" => "fix_job")
+
+      post_json("investigation/accept")
+
+      expect(response).to have_http_status(:ok)
+      decided = parse_body.dig("incident", "investigation")
+      expect(decided).to include("decision" => "accepted", "can_decide" => false, "fix_job_id" => be_present)
+    end
+
+    it "records a rejection and refuses a second decision" do
+      Monitors::Investigations::Starter.new.start(incident, started_by: "operator")
+      report(incident.reload.investigation)
+      sign_in_as(admin)
+
+      post_json("investigation/reject")
+      expect(parse_body.dig("incident", "investigation", "decision")).to eq("rejected")
+
+      post_json("investigation/accept")
+      expect(parse_body.dig("error", "code")).to eq("proposal_already_decided")
+    end
+
+    it "has no investigation to decide before one starts" do
+      sign_in_as(admin)
+
+      post_json("investigation/accept")
+
+      expect(response).to have_http_status(:not_found)
+      expect(parse_body.dig("error", "code")).to eq("investigation_unknown")
+    end
+
+    it "is for admins only" do
+      sign_in_as(member)
+
+      post_json("investigate")
+
+      expect(response).to have_http_status(:forbidden)
+      expect(incident.reload.investigation).to be_nil
     end
   end
 end

@@ -24,10 +24,14 @@ function mockApi(write?: (url: string, init: RequestInit) => Response | undefine
     if (init?.method && init.method !== "GET") return Promise.resolve(write?.(url, init) ?? jsonResponse({ target: targetRecord() }, 201))
     return Promise.resolve(
       jsonResponse({
-        targets: [targetRecord(), targetRecord({ id: 2, name: "prod", base_url: "https://prod.example.com", credential_refs: [], monitors_count: 0 })],
+        targets: [targetRecord(), targetRecord({ id: 2, name: "prod", base_url: "https://prod.example.com", credential_refs: [], monitors_count: 0, repository_id: 4, repository: { id: 4, slug: "acme/widgets" } })],
         credentials: [
           { name: "staging-api-token", credential_type: "api_token" },
           { name: "prod-token", credential_type: "api_token" }
+        ],
+        repositories: [
+          { id: 4, slug: "acme/widgets" },
+          { id: 9, slug: "acme/api" }
         ]
       })
     )
@@ -48,6 +52,7 @@ describe("MonitorTargetsPage", () => {
     expect(within(staging).getByText("Allowed hosts: staging.example.com, api.example.com")).toBeInTheDocument()
     expect(within(staging).getByText("Credentials: api → staging-api-token")).toBeInTheDocument()
     expect(within(staging).getByText("No revision source")).toBeInTheDocument()
+    expect(within(staging).getByText("No repository linked")).toBeInTheDocument()
     expect(within(staging).getByText("2 monitors")).toBeInTheDocument()
   })
 
@@ -76,8 +81,26 @@ describe("MonitorTargetsPage", () => {
       base_url: "https://canary.example.com",
       allowed_hosts: ["cdn.example.com", "api.example.com"],
       credential_refs: [{ name: "api", credential: "prod-token" }],
+      repository_id: null,
       revision_source: { method: "GET", path: "/version", json_path: "$.revision", credential: "api" }
     })
+  })
+
+  it("links a repository for fix Jobs, shows the link, and can remove it", async () => {
+    const spy = mockApi()
+    renderPage()
+
+    const list = await screen.findByRole("list", { name: "Targets" })
+    expect(within(within(list).getByText("prod").closest("li") as HTMLElement).getByText("Repository: acme/widgets")).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit target staging" }))
+    const form = screen.getByRole("form", { name: "Edit target staging" })
+    fireEvent.change(within(form).getByLabelText("Repository for fix Jobs"), { target: { value: "9" } })
+    fireEvent.click(within(form).getByRole("button", { name: "Save target" }))
+
+    await waitFor(() => expect(spy.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(true))
+    const [, init] = spy.mock.calls.find(([, call]) => call?.method === "PATCH") as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toMatchObject({ repository_id: 9 })
   })
 
   it("edits an existing target with PATCH", async () => {

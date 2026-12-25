@@ -30,6 +30,9 @@ A target is a named place to check. It has:
   credential in Credential Store. Steps use the short name; secrets never sit
   in step data or results. Saving a target checks that each credential exists
   and is usable;
+- an optional **repository**: the repository whose code the target runs.
+  Investigations and the fix Jobs they propose go there, and a target without
+  one cannot be investigated;
 - an optional **revision source**: an HTTP request (`method`, `path`) plus a
   `json_path` into the response that reports the deployed revision (see
   [Deploys and revisions](#deploys-and-revisions)).
@@ -369,7 +372,8 @@ A confirmed failure is told to the operators once, and a flake never is.
   decided: the run keeps its result, and the alert links to the run inspector.
 - **The channels are the monitor's notification channels.** Every alert is
   created as an in-app notification for each administrator (kinds
-  `monitor_incident_opened` and `monitor_teardown_failed`, which an operator can
+  `monitor_incident_opened`, `monitor_teardown_failed` and
+  `monitor_investigation_escalated`, which an operator can
   switch off in their notification preferences) and, beside it, goes out on
   each channel the monitor lists: `telegram` and `discord` to the
   administrator's linked account on that platform, and `mail` to their email
@@ -381,6 +385,48 @@ A confirmed failure is told to the operators once, and a flake never is.
   monitors and links to the incidents page, beside other alerts such as
   invariant violations. Acknowledging the incident (or its closing) takes it
   off the banner.
+
+## Investigations
+
+When an incident opens and its monitor's alert policy is `investigate`, Syrus
+starts one investigation-only Job on the target's repository and records it as
+the incident's investigation. With any other policy an operator starts it from
+the incident (**Investigate**) or with `monitor_investigate`, which asks for
+confirmation. An incident has at most one investigation, ever: asking again
+refuses with `investigation_already_started`. An operator's start is refused
+with `target_repository_unlinked` while the target links no repository, and with
+`incident_not_open` once the incident has closed.
+
+The agent gets a short overview in its prompt and reads the rest with
+`read_monitor_investigation_input`: the version with steps, assertions and
+script source; every step result; requests and responses; screenshots, console
+and network logs; script logs and stacks; variables with secrets redacted; the
+confirmation repeats; the last passing run; the flake history; and the revisions
+and deploys in between. It ends with `submit_monitor_investigation`:
+
+- a **verdict**: `product_regression`, `environment`, `provider_outage`,
+  `monitor_defect` or `inconclusive`;
+- a summary and **evidence**, each entry a reference to a step result or an
+  artifact of the monitor's runs (`{ kind: "step_result" | "artifact", id }`);
+- exactly one **proposal**, except for `inconclusive`: a `fix_job` (title and
+  drafted description), a `monitor_change` (a new `definition` and/or
+  `settings`), or a `rollback` of a named `deploy_event_id` of the target.
+
+The investigation never applies its proposal. The incident shows the verdict and
+the proposal with Accept and Reject. Accepting a fix Job files an ordinary Job
+on the target's repository; accepting a monitor change saves it through the
+rule service, so a loosening change is still held for approval and a change that
+needs a passing dry run is refused until it has one (the proposal stays
+pending); accepting a rollback records the decision and notifies the
+administrators, since Syrus does not roll back deploys itself. Rejecting changes
+nothing. A decision is final. A monitor whose `product_regression` handling is
+`file_automatically` files the fix Job of a `product_regression` verdict itself,
+without the accept step.
+
+An `inconclusive` verdict and an investigation that fails (the target has no
+repository, the Job could not be created, or the Job failed or closed without a
+verdict) go to the operator as one `monitor_investigation_escalated`
+notification. They are never retried.
 
 ## The scheduler
 
@@ -659,7 +705,7 @@ on the code, never on the message.
 | `monitor_pause`, `monitor_resume` | Disable or enable a monitor, or one step with `step_id`; a pause needs a `reason` and may carry an ISO 8601 `until`. |
 | `monitor_run_now` | Start a run outside the schedule. |
 | `monitor_acknowledge` | Mark an open incident as known, with a `reason`. |
-| `monitor_investigate` | Refuses with `investigation_unavailable` until investigations exist. |
+| `monitor_investigate` | Starts the investigation of an open incident (`incident_id`) after a confirmation card. Refuses with `incident_not_open`, `investigation_already_started` or `target_repository_unlinked`. |
 
 Every write tool checks the change first, exactly as the editor does (the
 definition is valid, scripts type-check, variables and credentials resolve and
@@ -673,6 +719,11 @@ the UI; the answer says `held_for_approval`. Pausing a monitor also asks its
 in-flight runs to stop. Nothing a tool does creates a Job, Workflow, Step or
 Run.
 
+
+Two further tools exist only for the agent of an investigation Job:
+`read_monitor_investigation_input` (the failing run's input by section, or one
+artifact by `artifact_id`) and `submit_monitor_investigation` (see
+[Investigations](#investigations)).
 
 ## Retention
 
