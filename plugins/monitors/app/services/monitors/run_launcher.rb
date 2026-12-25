@@ -30,9 +30,9 @@ module Monitors
     # Queues a dry run: an unsaved definition executed against a target. It
     # belongs to no monitor and no version, takes no monitor's in-flight slot,
     # and stays out of history and incidents.
-    def dry_run(target:, definition:, now: Time.current)
+    def dry_run(target:, definition:, actor: nil, now: Time.current)
       run = Run.create!(
-        trigger: "dry_run", target: target, dry_run_definition: definition, definition_digest: DefinitionDigest.of(definition),
+        trigger: "dry_run", target: target, requested_by_user_id: actor&.id, dry_run_definition: definition, definition_digest: DefinitionDigest.of(definition),
         required_capabilities: RunCapabilities.required_for(MonitorVersion.new(definition: definition), now: now), queued_at: now
       )
       ExecuteRunJob.perform_later(run.id)

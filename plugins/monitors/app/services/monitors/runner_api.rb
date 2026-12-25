@@ -98,7 +98,7 @@ module Monitors
     def start_payload(run)
       version = run.execution_version
       target = run.execution_target
-      credentials = resolve_credentials(version, target)
+      credentials = resolve_credentials(version, target, run)
       secrets = credentials.values.flat_map(&:secrets)
       @redactor = @redactor.with_secrets(secrets)
       {
@@ -134,15 +134,22 @@ module Monitors
     # The credentials the enabled steps name, by the reference name a step
     # uses. One that cannot be resolved is left out, and the step that names it
     # is reported as a setup failure by the runner.
-    def resolve_credentials(version, target)
+    def resolve_credentials(version, target, run)
       refs = (version.steps + version.teardown_steps).flat_map do |step|
         StepTypes.fetch(step["type"])&.credential_refs(step["config"].to_h) || []
       end
       refs.uniq.each_with_object({}) do |ref, resolved|
         credential_name = target.credential_name_for(ref)
-        found = credential_name && CredentialLookup.resolve(credential_name)
+        found = credential_name && CredentialLookup.resolve(credential_name, user: acting_user(run), target: target)
         resolved[ref] = found if found
       end
+    end
+
+    # Who the run's credentials are leased for: the user who requested a dry
+    # run, otherwise the author of the version being run.
+    def acting_user(run)
+      user_id = run.requested_by_user_id || run.monitor_version&.created_by_user_id
+      user_id && Syrus::Host::UserRecord.find_by(id: user_id)
     end
 
     def heartbeat(run) = run.update_columns(last_heartbeat_at: Time.current)
