@@ -1,5 +1,24 @@
 la:
   monitors:
+    alert:
+      title:
+        one: "Monitor eventum apertum habet."
+        other: "%{count} monitores eventus apertos habent."
+      message:
+        one: "Defectum confirmatum monitoris %{monitors} non agnitum est."
+        other: "%{count} defecta confirmata (%{monitors}) non agnita sunt."
+      action: "Eventus aperi, cursus defectos inspice, et quemque eventum quem tractas agnosce."
+      cta: "Eventus aperi"
+    alerts:
+      incident_opened: "Monitor %{monitor} defectum confirmatum habet in gradu %{step}: %{outcome}."
+      teardown_failed: "Purgatio defecit pro monitore %{monitor} (%{step}). Eventus cursus immutatus manet."
+      outcomes:
+        assertion_failed: "assertio defecit"
+        timeout: "tempus excessum"
+        unreachable: "inaccessibile"
+        auth_failed: "authenticatio defecit"
+        script_error: "error scripti"
+        setup_failed: "praeparatio defecit"
     refusals:
       definition_not_object: "Definitio obiectum esse debet."
       definition_key_unknown: "%{path}: «%{key}» clavis definitionis non est."

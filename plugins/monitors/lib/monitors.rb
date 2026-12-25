@@ -26,13 +26,15 @@ module Monitors
     tick_interval 1.minute
     home_queue :control_plane
     lifecycle callback_providers: "Monitors::Callbacks"
-    provides admin_pages: "Monitors::AdminPages"
+    provides admin_pages: "Monitors::AdminPages",
+             system_alert_provider: "Monitors::IncidentAlertProvider"
     surface filter_subjects: { monitors: { model: "Monitors::Monitor", chips: FILTER_CHIPS } }
 
     route :get, "/api/v1/app/admin/monitors", to: "api/v1/app/admin/monitors#index"
     route :get, "/api/v1/app/admin/monitors/in_flight", to: "api/v1/app/admin/monitors#in_flight"
     route :get, "/api/v1/app/admin/monitors/options", to: "api/v1/app/admin/monitor_edits#options"
     route :post, "/api/v1/app/admin/monitors/dry_run", to: "api/v1/app/admin/monitor_edits#dry_run"
+    route :get, "/api/v1/app/admin/monitors/incidents", to: "api/v1/app/admin/monitor_incidents#index"
     route :get, "/api/v1/app/admin/monitors/targets", to: "api/v1/app/admin/monitor_targets#index"
     route :post, "/api/v1/app/admin/monitors/targets", to: "api/v1/app/admin/monitor_targets#create"
     route :patch, "/api/v1/app/admin/monitors/targets/:id", to: "api/v1/app/admin/monitor_targets#update"
@@ -62,6 +64,7 @@ module Monitors
     route :get, "/admin/monitors", to: "spa#show"
     route :get, "/admin/monitors/runs/:id", to: "spa#show"
     route :get, "/admin/monitors/new", to: "spa#show"
+    route :get, "/admin/monitors/incidents", to: "spa#show"
     route :get, "/admin/monitors/targets", to: "spa#show"
     route :get, "/admin/monitors/modules", to: "spa#show"
     route :get, "/admin/monitors/:id/edit", to: "spa#show"

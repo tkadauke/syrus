@@ -658,7 +658,9 @@
     "main_recovered": "Ramus main restitutus",
     "upstream_pr_closed": "PR upstream clausum",
     "external_pr_feedback": "Responsum PR externi",
-    "investigation_escalated": "Investigatio escalata"
+    "investigation_escalated": "Investigatio escalata",
+    "monitor_incident_opened": "Eventus monitoris apertus",
+    "monitor_teardown_failed": "Purgatio monitoris defecit"
   },
   "timeline_axis": {
     "timezone_hint": "Tempora in hora tua locali monstrantur ({{offset}})"

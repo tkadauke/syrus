@@ -362,5 +362,19 @@
   "incident_acknowledge_confirm": "Incidens agnoscere",
   "incident_acknowledge_error": "Incidens agnosci non potuit.",
   "monitor_flakes_one": "{{count}} fluctuatio",
-  "monitor_flakes_other": "{{count}} fluctuationes"
+  "monitor_flakes_other": "{{count}} fluctuationes",
+  "manage_incidents": "Eventus",
+  "incident_first_run": "Primus cursus",
+  "incident_last_run": "Novissimus cursus",
+  "incidents_heading": "Eventus",
+  "incidents_page_aria": "Eventus monitorum",
+  "incidents_description": "Defecta confirmata omnium monitorum. Eventus apertus manet donec duo cursus successu in serie eum claudunt; eum agnoscere aliis ostendit te eum tractare.",
+  "incidents_error_loading": "Eventus onerari non potuerunt.",
+  "incidents_section_open": "Aperti",
+  "incidents_section_acknowledged": "Agniti",
+  "incidents_section_closed": "Nuper clausi (novissimi {{limit}})",
+  "incidents_section_empty": "Nulli.",
+  "incidents_list_open": "Aperti, non agniti",
+  "incidents_list_acknowledged": "Eventus agniti",
+  "incidents_list_closed": "Eventus clausi"
 }

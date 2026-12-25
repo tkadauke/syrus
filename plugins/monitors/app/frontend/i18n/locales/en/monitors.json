@@ -362,5 +362,19 @@
   "incident_acknowledge_confirm": "Acknowledge incident",
   "incident_acknowledge_error": "Unable to acknowledge the incident.",
   "monitor_flakes_one": "{{count}} flake",
-  "monitor_flakes_other": "{{count}} flakes"
+  "monitor_flakes_other": "{{count}} flakes",
+  "manage_incidents": "Incidents",
+  "incident_first_run": "First run",
+  "incident_last_run": "Latest run",
+  "incidents_heading": "Incidents",
+  "incidents_page_aria": "Monitor incidents",
+  "incidents_description": "Confirmed failures of all monitors. An incident is open until two passing runs in a row close it; acknowledging one tells the others you are handling it.",
+  "incidents_error_loading": "Unable to load the incidents.",
+  "incidents_section_open": "Open",
+  "incidents_section_acknowledged": "Acknowledged",
+  "incidents_section_closed": "Recently closed (latest {{limit}})",
+  "incidents_section_empty": "None.",
+  "incidents_list_open": "Open, not acknowledged",
+  "incidents_list_acknowledged": "Acknowledged incidents",
+  "incidents_list_closed": "Closed incidents"
 }

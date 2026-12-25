@@ -1,10 +1,12 @@
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { Link, useLocation } from "react-router-dom"
 import { Button } from "@app/components/Button"
 import { Input } from "@app/components/Input"
 import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
 import { TonePill } from "@app/components/StatusPill"
 import { useT } from "@app/hooks/useT"
+import { routePrefix, withRoutePrefix } from "@app/lib/routing"
 import { acknowledgeIncident, type IncidentEntry, type IncidentsPanel as IncidentsPanelData } from "../api/monitors"
 import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
 import { RefusalList } from "./RefusalList"
@@ -37,8 +39,12 @@ export function IncidentsPanel({ incidents, monitorId }: { incidents: IncidentsP
   )
 }
 
-function IncidentRow({ incident, monitorId }: { incident: IncidentEntry; monitorId: number }) {
+// One incident: its fingerprint, its runs and, while it is open, the control to
+// acknowledge it. `monitorName` is given where incidents of several monitors
+// are listed together.
+export function IncidentRow({ incident, monitorId, monitorName }: { incident: IncidentEntry; monitorId: number; monitorName?: string }) {
   const { t } = useT("monitors")
+  const prefix = routePrefix(useLocation().pathname)
   const [acknowledging, setAcknowledging] = useState(false)
   const open = incident.state === "open"
 
@@ -46,6 +52,11 @@ function IncidentRow({ incident, monitorId }: { incident: IncidentEntry; monitor
     <li className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-surface p-3 text-sm" data-incident-id={incident.id}>
       <div className="flex flex-wrap items-center gap-2">
         <TonePill tone={open ? "red" : "gray"}>{t(open ? "incident_state_open" : "incident_state_closed")}</TonePill>
+        {monitorName ? (
+          <Link className="font-medium text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/${monitorId}`, prefix)}>
+            {monitorName}
+          </Link>
+        ) : null}
         <span className="font-medium">{t("incident_title", { step: incident.step_id, outcome: t(`outcome_${incident.outcome_code}`) })}</span>
         <span className="text-text-muted">{t("incident_failures", { count: incident.failure_count })}</span>
         <span className="text-text-muted">
@@ -57,6 +68,14 @@ function IncidentRow({ incident, monitorId }: { incident: IncidentEntry; monitor
           </span>
         )}
       </div>
+      <p className="flex flex-wrap gap-3 text-text-muted">
+        <Link className="text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/runs/${incident.first_run_id}`, prefix)}>
+          {t("incident_first_run")}
+        </Link>
+        <Link className="text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/runs/${incident.last_run_id}`, prefix)}>
+          {t("incident_last_run")}
+        </Link>
+      </p>
       {open ? <p className="text-text-muted">{t("incident_passes", { count: incident.consecutive_passes, needed: incident.close_after_passes })}</p> : null}
       {incident.acknowledged ? (
         <p>

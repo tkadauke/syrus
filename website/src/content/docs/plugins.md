@@ -958,6 +958,13 @@ that incident. An incident closes itself after two passing runs in a row, and an
 operator can **acknowledge** it with a reason. Interrupted, cancelled and dry
 runs never count towards confirmation or incidents.
 
+Each incident that opens sends one alert, and so does each failed teardown; a
+flake sends none. The alert is an in-app notification for every administrator
+and goes out on the notification channels the monitor lists: Telegram and
+Discord to the administrator's linked account, and mail to their address. While
+an open incident is unacknowledged, an alarm banner on the admin pages links to
+the incidents page beside other alerts such as invariant violations.
+
 Administrators see monitors at **Admin → Monitors**. The **Monitors** tab lists
 each monitor's state (passing, failing, flaky or disabled), its last run, its
 30-day pass rate and a sparkline of recent durations, and the shared filter bar
@@ -970,8 +977,11 @@ screenshots or browser logs, with a **Run again** button. Opening a monitor
 shows its **monitor page**: the steps with their assertions, the schedule, alert
 policy and enabled state, a timeline of its runs as passes, flakes and
 failures, the duration of each step over time, an incidents panel with its open and past
-incidents and an Acknowledge action, and its saved versions with a structured diff between any
+incidents, their runs and an Acknowledge action, and its saved versions with a structured diff between any
 two of them, where a loosening version waiting for approval is marked pending.
+
+The **Incidents** page lists the open, acknowledged and recently closed incidents
+of every monitor, each linked to its runs.
 
 Administrators also create and change monitors there. The **editor** covers
 steps, assertions, extracts, TypeScript scripts, teardown, schedule, alert

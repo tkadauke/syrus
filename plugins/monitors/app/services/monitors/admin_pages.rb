@@ -15,7 +15,7 @@ module Monitors
           label: "Monitors",
           label_key: "monitors:nav_monitors",
           path: "/admin/monitors",
-          paths: [ "/admin/monitors", "/admin/monitors/runs/:id", "/admin/monitors/new", "/admin/monitors/targets", "/admin/monitors/modules", "/admin/monitors/:id/edit", "/admin/monitors/:id" ],
+          paths: [ "/admin/monitors", "/admin/monitors/runs/:id", "/admin/monitors/new", "/admin/monitors/incidents", "/admin/monitors/targets", "/admin/monitors/modules", "/admin/monitors/:id/edit", "/admin/monitors/:id" ],
           component: COMPONENT,
           group_id: "operations",
           order: 36

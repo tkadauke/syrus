@@ -50,6 +50,9 @@ module Monitors
     # A run that passed or failed is handed to confirmation, once it is committed.
     after_commit :record_confirmation, if: -> { saved_change_to_state? && DECIDED_STATES.include?(state) && !dry_run? }
 
+    # A teardown that failed is alerted on, whatever the steps decided.
+    after_commit :alert_teardown_failure, if: -> { saved_change_to_state? && TERMINAL_STATES.include?(state) && !dry_run? }
+
     scope :in_flight, -> { where(state: %w[queued running]) }
     scope :terminal, -> { where(state: TERMINAL_STATES) }
     # What history, pass rates and incidents read. A dry run is never in it.
@@ -108,6 +111,12 @@ module Monitors
     private
 
     def broadcast_progress = RunBroadcaster.broadcast(self)
+
+    def alert_teardown_failure
+      Alerts.teardown_failed(self) if teardown_failed?
+    rescue StandardError => error
+      Rails.logger.error("[Monitors::Alerts] run #{id}: #{error.class}: #{error.message}")
+    end
 
     # A failure here must not undo or fail the run that has already ended.
     def record_confirmation
