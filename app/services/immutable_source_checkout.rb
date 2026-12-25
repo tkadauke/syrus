@@ -1082,6 +1082,7 @@ class ImmutableSourceCheckout
 
   def copy_tree!(source, destination)
     materialization_started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    private_copy_required = false
     materialization_details = {
       "strategy" => "copy",
       "fallback_reason" => overlay_restore_enabled? ? "overlay disabled after support check failed" : "grader_fanout_overlay feature disabled",
@@ -1123,31 +1124,42 @@ class ImmutableSourceCheckout
       materialization_details["fallback_reason"] = overlay.reason
       materialization_details["overlay_capability"] = capability.strategy.to_s
       materialization_details["overlay_diagnostics"] = capability.diagnostics
+      # An overlay fallback must preserve the same isolation as the overlay it
+      # replaces. A hardlink tree would let an in-place write from a repository
+      # grader mutate the shared prepared layer and every sibling checkout.
+      private_copy_required = true
     end
 
-    # Hard links before a copy: the tree is ~69,000 entries and copying it
-    # in-process took minutes per grader, which is most of what a graded
-    # landing attempt spends its time on. Links are byte-identical by
-    # definition and fall back to the copy below if the filesystem refuses
-    # them.
-    linked = ImmutableSourceCheckoutLinkTree.link(
-      source: source,
-      destination: destination,
-      log: ->(message) { log(message) }
-    )
-    if linked.linked?
-      record_workspace_materialization!(
-        materialization_details.merge(
-          "strategy" => linked.strategy,
-          "unshared_paths" => linked.unshared_paths
-        ),
-        started_at: materialization_started_at
+    # When overlays were never requested, retain the existing hardlink
+    # optimization: the tree is ~69,000 entries and copying it in-process took
+    # minutes per grader. An attempted overlay that failed or cannot be used
+    # deliberately skips this optimization because its fallback must retain
+    # copy-on-write isolation.
+    unless private_copy_required
+      linked = ImmutableSourceCheckoutLinkTree.link(
+        source: source,
+        destination: destination,
+        log: ->(message) { log(message) }
       )
-      return
+      if linked.linked?
+        record_workspace_materialization!(
+          materialization_details.merge(
+            "strategy" => linked.strategy,
+            "unshared_paths" => linked.unshared_paths
+          ),
+          started_at: materialization_started_at
+        )
+        return
+      end
+
+      materialization_details["link_fallback_reason"] = linked.reason
     end
 
-    materialization_details["link_fallback_reason"] = linked.reason
+    copy_private_tree!(source, destination)
+    record_workspace_materialization!(materialization_details, started_at: materialization_started_at)
+  end
 
+  def copy_private_tree!(source, destination)
     FileUtils.mkdir_p(destination)
     FileUtils.cp_r(
       source.children.map(&:to_s),
@@ -1155,7 +1167,6 @@ class ImmutableSourceCheckout
       preserve: true,
       dereference_root: false
     )
-    record_workspace_materialization!(materialization_details, started_at: materialization_started_at)
   end
 
   # A cached layer carries the dependency closure for a prepare fingerprint;

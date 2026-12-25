@@ -677,7 +677,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
       checkout.send(:copy_tree!, lower, checkout.path)
 
       expect(step.reload.details.fetch("immutable_source_workspace")).to include(
-        "strategy" => "hardlink",
+        "strategy" => "copy",
         "fallback_reason" => "user-namespace overlays cannot provide a host-visible immutable checkout",
         "overlay_capability" => "user_namespace",
         "mount_path" => checkout.path.to_s
@@ -685,7 +685,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
       expect(checkout).not_to be_namespace_overlay
       expect(checkout.path.join("src", "a.rb").read).to eq("a")
       expect(WorkspaceReuseOutcome.where(step: step, kind: "grader_fanout").last)
-        .to have_attributes(outcome: "hardlink")
+        .to have_attributes(outcome: "copy")
     end
 
     it "restores a complete tree whose target graph compiles on a namespace-only worker" do
@@ -706,11 +706,11 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
       expect(checkout.path.join(".syrus.yml")).to be_file
       expect(second_step.reload.details.fetch("target_fingerprints")).to include("command_fingerprint")
       expect(second_step.details.fetch("immutable_source_workspace")).to include(
-        "strategy" => "hardlink", "overlay_capability" => "user_namespace"
+        "strategy" => "copy", "overlay_capability" => "user_namespace"
       )
     end
 
-    it "falls back to a hardlink tree with the reason when the capability is unavailable" do
+    it "falls back to a private copy with the reason when the capability is unavailable" do
       allow(ImmutableSourceCheckoutOverlay).to receive(:capability).and_return(
         ImmutableSourceCheckoutOverlay::Capability.new(:unavailable, "no overlay here", {})
       )
@@ -720,7 +720,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
       checkout.send(:copy_tree!, lower, checkout.path)
 
       expect(step.reload.details.fetch("immutable_source_workspace")).to include(
-        "strategy" => "hardlink", "fallback_reason" => "no overlay here"
+        "strategy" => "copy", "fallback_reason" => "no overlay here"
       )
       expect(checkout).not_to be_namespace_overlay
     end
@@ -749,21 +749,39 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     it "materializes many complete private trees concurrently from one lower" do
       12.times { |index| File.write(lower.join("src", "#{index}.rb"), index.to_s) }
       destinations = 12.times.map { |index| Pathname.new(@data_root).join("concurrent-#{index}") }
+      checkout = described_class.new(step, run: run)
 
-      results = destinations.map do |destination|
+      destinations.map do |destination|
         Thread.new do
-          ImmutableSourceCheckoutLinkTree.link(source: lower, destination: destination)
+          checkout.send(:copy_private_tree!, lower, destination)
         end
-      end.map(&:value)
+      end.each(&:value)
 
-      expect(results).to all(be_linked)
       expect(destinations).to all(satisfy { |destination| destination.join("src", "11.rb").read == "11" })
     ensure
       destinations&.each { |destination| FileUtils.rm_rf(destination) }
     end
+
+    it "isolates in-place writes from the prepared lower and sibling checkouts" do
+      File.write(lower.join("src", "shared.rb"), "prepared\n")
+      checkout = described_class.new(step, run: run)
+      first = Pathname.new(@data_root).join("private-first")
+      sibling = Pathname.new(@data_root).join("private-sibling")
+
+      checkout.send(:copy_tree!, lower, first)
+      checkout.send(:copy_tree!, lower, sibling)
+      File.write(first.join("src", "shared.rb"), "mutated by grader\n")
+
+      expect(lower.join("src", "shared.rb").read).to eq("prepared\n")
+      expect(sibling.join("src", "shared.rb").read).to eq("prepared\n")
+      expect(File.stat(first.join("src", "shared.rb")).ino).not_to eq(File.stat(lower.join("src", "shared.rb")).ino)
+    ensure
+      FileUtils.rm_rf(first) if first
+      FileUtils.rm_rf(sibling) if sibling
+    end
   end
 
-  it "falls back to a byte-identical hardlinked tree and records the overlay reason when mounting is unavailable" do
+  it "falls back to a byte-identical private tree and records the overlay reason when mounting is unavailable" do
     described_class.new(step).setup
     # As in the overlay-mount example above: the published cache entry is a
     # symlink, and the code works with the concrete version directory it
@@ -805,11 +823,8 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
 
     expect(fallback_checkout.path.join(".syrus/deps/bundle/prepared.txt").read).to eq("ready\n")
     expect(checkout_manifest(fallback_checkout.path)).to eq(expected_manifest)
-    # Hard links, not a byte copy: the tree is ~69,000 entries and copying it
-    # per grader is what made a graded landing attempt slow. The manifest above
-    # is what "byte-identical" has to mean here, and links satisfy it.
     expect(second_step.reload.details.fetch("immutable_source_workspace")).to include(
-      "strategy" => "hardlink",
+      "strategy" => "copy",
       "fallback_reason" => "overlayfs is not listed in /proc/filesystems",
       "overlay_capability" => "unavailable",
       "overlay_diagnostics" => { "overlay_in_proc_filesystems" => false },
@@ -817,23 +832,19 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
       "mount_path" => fallback_checkout.path.to_s
     )
     expect(File.stat(fallback_checkout.path.join("README.md")).ino)
-      .to eq(File.stat(cache_path.join("README.md")).ino)
+      .not_to eq(File.stat(cache_path.join("README.md")).ino)
     expect(WorkspaceReuseOutcome.where(step: second_step, kind: "grader_fanout").last).to have_attributes(
-      outcome: "hardlink",
+      outcome: "copy",
       fallback_reason: "overlayfs is not listed in /proc/filesystems"
     )
   end
 
-  it "records a copy fallback when overlay and hardlinks are unavailable" do
+  it "records a copy fallback when an overlay mount is refused" do
     described_class.new(step).setup
     enable_grader_fanout_overlay!
     allow(ImmutableSourceCheckoutOverlay).to receive(:mount).and_return(
       ImmutableSourceCheckoutOverlay::Result.new(false, "overlay unavailable", nil, nil, nil, nil)
     )
-    allow(ImmutableSourceCheckoutLinkTree).to receive(:link).and_return(
-      ImmutableSourceCheckoutLinkTree::Result.new(false, "cross-device link", [])
-    )
-
     described_class.new(second_step, run: second_run).setup
 
     expect(WorkspaceReuseOutcome.where(step: second_step, kind: "grader_fanout").last).to have_attributes(
@@ -899,12 +910,12 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
       "lower_path" => cache_path.to_s
     )
     expect(JSON.parse(second_log.delete_prefix("[immutable_source_workspace] "))).to include(
-      "strategy" => "hardlink",
+      "strategy" => "copy",
       "fallback_reason" => "overlayfs is not listed in /proc/filesystems",
       "lower_path" => cache_path.to_s
     )
     expect(retry_step.reload.details.fetch("immutable_source_workspace")).to include(
-      "strategy" => "hardlink",
+      "strategy" => "copy",
       "fallback_reason" => "overlayfs is not listed in /proc/filesystems"
     )
   end
