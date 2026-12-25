@@ -304,6 +304,7 @@ RSpec.describe App::ProviderAvailability do
     )
     ProviderAvailabilityEvidence.record_invocation_model_unsupported!(
       run: run,
+      model: "gpt-5.5",
       message: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.",
       http_status: 400,
       observed_at: now - 1.minute
@@ -334,6 +335,7 @@ RSpec.describe App::ProviderAvailability do
     )
     ProviderAvailabilityEvidence.record_invocation_model_unsupported!(
       run: run,
+      model: "gpt-5.5",
       message: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.",
       http_status: 400,
       observed_at: now - 2.minutes

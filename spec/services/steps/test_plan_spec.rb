@@ -97,12 +97,7 @@ RSpec.describe Steps::TestPlan do
     allow(handler).to receive(:run_agent) do |**kwargs|
       calls << kwargs
       if calls.one?
-        JobLog.append!(
-          run: run,
-          chunk: "[codex resume] resume for session 019f-missing did not complete successfully: thread/resume failed: no rollout found for thread id 019f-missing",
-          kind: "system"
-        )
-        raise Steps::Base::StepFailed, "agent reported error"
+        raise Steps::Base::StepFailed.new("agent reported agent_resume_unavailable", problem_code: "agent_resume_unavailable")
       end
 
       workflow.set_artifact!("test_plan", { steps: [ "Run bin/rspec" ], notes: nil })
@@ -118,6 +113,17 @@ RSpec.describe Steps::TestPlan do
     expect(calls.second[:prompt]).to include("Users need review checks.")
     expect(calls.second[:prompt]).to include("Implemented durable fallback context.")
     expect(calls.second[:prompt]).to include("+puts 'fallback'")
+  end
+
+  it "does not retry without resume because the logs mention an unavailable resume" do
+    workflow.set_artifact!("summary", "Implemented durable fallback context.")
+    allow(handler).to receive(:run_agent) do
+      JobLog.append!(run: run, chunk: "thread/resume failed: no rollout found", kind: "system")
+      raise Steps::Base::StepFailed, "agent reported error"
+    end
+
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    expect(handler).to have_received(:run_agent).once
   end
 
   it "resumes from the succeeded implement session" do

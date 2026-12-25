@@ -159,6 +159,51 @@ RSpec.describe ClaudeInvocation do
       end
     end
 
+    describe "a --resume the CLI could not perform" do
+      def run_with_result_event(resume_session_id:, event:)
+        runner_result = ProcessRunner::Result.new(
+          exit_status: 1, timed_out: false, stopped: false, silent_timed_out: false,
+          operator_killed: false, aliveness_failed: false, duration_s: 1.0, spawned_process_id: 44
+        )
+        allow(ProcessRunner).to receive(:new) do |**kwargs|
+          kwargs[:on_output_line].call(event.to_json)
+          instance_double(ProcessRunner, run: runner_result)
+        end
+
+        Dir.mktmpdir do |workspace|
+          described_class.new(workspace, prompt: "x", oauth_token: "x").send(
+            :default_runner,
+            workspace_path: workspace, prompt: "x", oauth_token: "x",
+            log_sink: ->(_line, **_) { }, timeout: 60, max_turns: nil,
+            resume_session_id: resume_session_id
+          )
+        end
+      end
+
+      let(:no_conversation) do
+        { type: "result", subtype: "error_during_execution", is_error: true, num_turns: 0,
+          result: "No conversation found with session ID: gone" }
+      end
+
+      it "reports agent_resume_unavailable from the zero-turn error result" do
+        result = run_with_result_event(resume_session_id: "gone", event: no_conversation)
+
+        expect(result.outcome).to eq("agent_resume_unavailable")
+      end
+
+      it "keeps the outcome when no resume was requested, whatever the result text says" do
+        result = run_with_result_event(resume_session_id: nil, event: no_conversation)
+
+        expect(result.outcome).to eq("error_during_execution")
+      end
+
+      it "keeps the outcome when the agent ran turns, even if its text mentions a missing conversation" do
+        result = run_with_result_event(resume_session_id: "live", event: no_conversation.merge(num_turns: 3))
+
+        expect(result.outcome).to eq("error_during_execution")
+      end
+    end
+
     it "preserves nonzero subprocess exit diagnostics when no Claude result event appears" do
       runner_result = ProcessRunner::Result.new(
         exit_status: 7,

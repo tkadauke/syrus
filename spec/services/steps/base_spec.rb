@@ -603,16 +603,26 @@ RSpec.describe Steps::Base, :ci_only do
       expect(chunks).to include(match(/treating required tools as satisfied/))
     end
 
-    it "declares unavailable provider resume as a retryable problem" do
-      result = AgentInvocation::Result.new(
-        turns: 0,
-        exit_status: 1,
-        timed_out: false,
-        is_error: true,
-        outcome: "error",
-        final_text: "resume session is stale and unavailable",
-        session_id: nil
+    def failed_agent_result(outcome:, final_text:)
+      AgentInvocation::Result.new(
+        turns: 0, exit_status: 1, timed_out: false, is_error: true,
+        outcome: outcome, final_text: final_text, session_id: nil
       )
+    end
+
+    def problem_code_for_result(result)
+      fake_adapter = instance_double(AgentProviders::Base)
+      allow(handler).to receive(:agent_adapter).and_return(fake_adapter)
+      allow(fake_adapter).to receive(:run).and_return(result)
+      allow(fake_adapter).to receive(:record_result!).and_return(result)
+      handler.send(:run_agent, prompt: "continue")
+      nil
+    rescue Steps::Base::StepFailed => e
+      e.problem&.code
+    end
+
+    it "declares the adapter's agent_resume_unavailable outcome as a retryable problem" do
+      result = failed_agent_result(outcome: "agent_resume_unavailable", final_text: nil)
       fake_adapter = instance_double(AgentProviders::Base)
       allow(handler).to receive(:agent_adapter).and_return(fake_adapter)
       allow(fake_adapter).to receive(:run).and_return(result)
@@ -623,7 +633,25 @@ RSpec.describe Steps::Base, :ci_only do
       }.to raise_error(Steps::Base::StepFailed) { |error|
         expect(error.problem.code).to eq("agent_resume_unavailable")
         expect(error.problem.retryable?).to be(true)
+        expect(handler.send(:agent_resume_unavailable_failure?, error)).to be(true)
       }
+    end
+
+    it "does not read resume-unavailable or model-unsupported out of the failure text" do
+      %w[error turn_failed].each do |outcome|
+        code = problem_code_for_result(failed_agent_result(
+          outcome: outcome,
+          final_text: "resume upload test is missing; the 'foo' model is not supported by this widget"
+        ))
+        expect(code).not_to eq("agent_resume_unavailable")
+        expect(code).not_to eq("provider_model_unsupported")
+      end
+    end
+
+    it "declares the provider_prompt_too_long outcome" do
+      code = problem_code_for_result(failed_agent_result(outcome: ProviderPromptTooLong::OUTCOME, final_text: nil))
+
+      expect(code).to eq("provider_prompt_too_long")
     end
 
     it "logs required MCP tool health as ok when Codex only records completed tool_result items" do

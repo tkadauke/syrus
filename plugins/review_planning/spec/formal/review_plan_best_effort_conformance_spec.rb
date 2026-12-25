@@ -69,8 +69,7 @@ RSpec.describe "ReviewPlanning BestEffort model conformance" do
       when "step_failed" then raise Steps::Base::StepFailed, "agent reported error"
       when "resume_gone_then_submits"
         if calls == 1
-          JobLog.append!(run:, chunk: "thread/resume failed: no rollout found for thread id 019f-missing")
-          raise Steps::Base::StepFailed, "resume failed"
+          raise Steps::Base::StepFailed.new("agent reported agent_resume_unavailable", problem_code: "agent_resume_unavailable")
         end
         workflow.set_artifact!("review_plan", plan)
       when "other_error" then raise ArgumentError, "unexpected"
@@ -135,8 +134,7 @@ RSpec.describe "ReviewPlanning BestEffort model conformance" do
 
     it "treats a StepFailed retry after lost resume state like any other caught StepFailed" do
       allow(handler).to receive(:run_agent) do
-        JobLog.append!(run:, chunk: "thread/resume failed: no rollout found for thread id 019f-missing")
-        raise Steps::Base::StepFailed, "resume failed"
+        raise Steps::Base::StepFailed.new("agent reported agent_resume_unavailable", problem_code: "agent_resume_unavailable")
       end
 
       expect { handler.call }.not_to raise_error

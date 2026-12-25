@@ -155,6 +155,10 @@ Codex can't actually resume — logged as `[codex resume] ... starting a fresh
 Codex session`. Any non-success outcome on a resume attempt is logged
 (`log_codex_resume_failure`) with the observed reason.
 
+A resume attempt that errors before Codex emits `thread.started` is reported as
+the `agent_resume_unavailable` outcome (a typed provider outcome such as auth
+keeps its own name), so the step retries without resume.
+
 `rollout_path_for` (used both to check for an existing rollout file and to
 read the transcript back after the run) globs
 `<codex_home>/sessions/**/rollout-*-<session_id>.jsonl` and takes the

@@ -211,6 +211,10 @@ class ProviderAvailabilityEvidence < ApplicationRecord
   # otherwise-healthy account. Scoped to the model, because that is the
   # actionable fact: "switch the model" and "the provider is down" call for
   # very different operator responses.
+  # A refusal on a run that named no model came from the provider's own default;
+  # the message is never read to guess which model that was.
+  PROVIDER_DEFAULT_MODEL = "provider default".freeze
+
   def self.record_invocation_model_unsupported!(run:, model: nil, message: nil, http_status: nil, observed_at: Time.current)
     return unless run&.user && run.agent_provider.present?
 
@@ -220,7 +224,7 @@ class ProviderAvailabilityEvidence < ApplicationRecord
       run: run,
       provider: provider,
       account_id: invocation_account_id(run),
-      model: model.presence || ProviderModelUnsupported.extract_model(message),
+      model: model.presence || PROVIDER_DEFAULT_MODEL,
       status: "model_unsupported",
       source: "#{provider}_invocation_model_unsupported",
       observed_at: observed_at,

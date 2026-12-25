@@ -305,8 +305,7 @@ class RunFailureClassifier
   end
 
   def provider_prompt_too_long?
-    ProviderPromptTooLong.outcome?(run.agent_outcome) ||
-      text_match?(/prompt is too long|context.*too long|maximum context|context length|ran out of room in the model's context window/i)
+    ProviderPromptTooLong.outcome?(run.agent_outcome)
   end
 
   def provider_policy_refusal?
@@ -316,21 +315,19 @@ class RunFailureClassifier
   def provider_auth_expired?
     return false if run.agent_provider.blank?
 
-    ProviderAuthFailure.detect?(provider_failure_text)
+    run.agent_outcome == ProviderAuthFailure::OUTCOME
   end
 
   def provider_content_refused?
     return false if run.agent_provider.blank?
 
-    run.agent_outcome == ProviderContentRefusal::OUTCOME ||
-      ProviderContentRefusal.detect?(provider_failure_text)
+    run.agent_outcome == ProviderContentRefusal::OUTCOME
   end
 
   def provider_model_unsupported?
     return false if run.agent_provider.blank?
 
-    run.agent_outcome == ProviderModelUnsupported::OUTCOME ||
-      ProviderModelUnsupported.detect?(provider_failure_text)
+    run.agent_outcome == ProviderModelUnsupported::OUTCOME
   end
 
   def process_died?
@@ -479,7 +476,7 @@ class RunFailureClassifier
   end
 
   def agent_resume_unavailable?
-    text_match?(/no stored rollout JSONL|no rollout found|thread\/resume failed|No conversation found|does not have a canonical rollout filename/i)
+    run.agent_outcome == Steps::Base::AGENT_RESUME_UNAVAILABLE_OUTCOME
   end
 
   # Declared at the raise site by FailureProblems::Git for new rows. Rows
@@ -619,16 +616,6 @@ class RunFailureClassifier
 
   def rate_limit_searchable_text
     provider_terminal_log_text
-  end
-
-  def provider_failure_text
-    [
-      run.agent_outcome,
-      diagnostic&.error_class,
-      diagnostic&.error_message,
-      diagnostic&.error_backtrace,
-      system_logs.map(&:chunk)
-    ].flatten.compact.join("\n")
   end
 
   # Only Syrus's own `system` log lines are classifier input. Every other kind

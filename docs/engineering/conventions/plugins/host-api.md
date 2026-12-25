@@ -3682,12 +3682,11 @@ Mixin for MCP tools that draft proposals; proposal storage is not promised. Only
 
 Since: `0.1.16`
 
-Detects provider authentication failures in output text and names the OUTCOME a run records for one; the detection patterns may grow. Provider outcome classes are promised together. Only the listed members are supported.
+Names the OUTCOME a run records for a provider authentication failure. Provider outcome classes are promised together. Only the listed members are supported.
 
 Supported members:
 
 - `OUTCOME`
-- `detect?`
 
 ### `Syrus::Host::ProviderAvailability`
 
@@ -3719,23 +3718,21 @@ Supported members:
 
 Since: `0.1.16`
 
-Recognizes a provider's safety-filter refusal of the content it was given and names the outcome to report for it; how core retries it is not promised.
+Names the outcome to report for a provider's safety-filter refusal of the content it was given; how core retries it is not promised.
 
 Supported members:
 
-- `detect?`
 - `outcome`
 
 ### `Syrus::Host::ProviderModelUnsupported`
 
 Since: `0.1.16`
 
-Detects a provider rejecting the requested model and names the OUTCOME a run records for it; the detection patterns may grow. Only the listed members are supported.
+Names the OUTCOME a run records when a provider rejects the requested model. Only the listed members are supported.
 
 Supported members:
 
 - `OUTCOME`
-- `detect?`
 
 ### `Syrus::Host::ProviderPolicyRefusal`
 

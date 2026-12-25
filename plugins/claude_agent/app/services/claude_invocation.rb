@@ -157,6 +157,12 @@ class ClaudeInvocation
         end
       end
     ).run
+    # `--resume` of a session Claude cannot find ends the run as an error
+    # result with zero turns, before the agent runs at all.
+    if resume_session_id.present? && metadata[:is_error] && metadata[:turns].to_i.zero? &&
+       metadata[:outcome] == "error_during_execution"
+      metadata[:outcome] = "agent_resume_unavailable"
+    end
     if mcp_server_failed
       metadata[:is_error] = true
       metadata[:outcome] = "mcp_sidecar_failed"

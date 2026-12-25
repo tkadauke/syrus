@@ -1,5 +1,6 @@
-# Detects a provider refusing the model it was asked for, on an account that
-# is otherwise healthy.
+# Names the outcome a run records when a provider refuses the model it was
+# asked for, on an account that is otherwise healthy. Adapters report it from
+# the provider's structured error; no text is matched here.
 #
 # This is a permanent fault, not a transient one, and that distinction is the
 # whole reason it needs its own classification. ProviderCircuitBreaker only
@@ -22,36 +23,4 @@
 class ProviderModelUnsupported
   OUTCOME = "provider_model_unsupported".freeze
   CLASSIFICATION = "provider_model_unsupported".freeze
-
-  PATTERNS = [
-    /\bmodel\b.{0,120}\bis not supported\b/i,
-    /\bis not supported when using\b/i,
-    /\bunsupported[_ ]model\b/i,
-    /\bmodel[_ ]not[_ ](?:supported|found)\b/i,
-    /\bmodel\b.{0,120}\bdoes not exist or you do not have access\b/i,
-    /\bdoes not exist or you do not have access to (?:it|the model)\b/i,
-    /\byou do not have access to (?:the )?model\b/i,
-    /\bmodel\b.{0,120}\bnot available (?:for|on) (?:your|this) (?:account|plan|subscription)\b/i
-  ].freeze
-
-  # Pulls the rejected model out of the message so the evidence row can be
-  # scoped to it. Operators need to know *which* model was refused -- that is
-  # the difference between "switch models" and "the provider is down".
-  MODEL_PATTERNS = [
-    /['"`]([A-Za-z0-9][A-Za-z0-9._\-]{1,60})['"`]\s+model\b/i,
-    /\bmodel\s+['"`]([A-Za-z0-9][A-Za-z0-9._\-]{1,60})['"`]/i
-  ].freeze
-
-  def self.detect?(text)
-    PATTERNS.any? { |pattern| text.to_s.match?(pattern) }
-  end
-
-  def self.extract_model(text)
-    string = text.to_s
-    MODEL_PATTERNS.each do |pattern|
-      match = string[pattern, 1]
-      return match if match.present?
-    end
-    nil
-  end
 end

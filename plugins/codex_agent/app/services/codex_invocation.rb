@@ -235,6 +235,13 @@ class CodexInvocation
       metadata[:outcome] = "error"
       metadata[:final_text] = metadata[:startup_output]
     end
+    # A resume that failed before the thread ever started is a structural
+    # fact (no thread.started event), not something to read out of the error
+    # text. Provider outcomes that name a real cause keep their own name.
+    if effective_resume_session_id.present? && metadata[:is_error] && metadata[:session_id].blank? &&
+       [ nil, "error", "turn_failed" ].include?(metadata[:outcome])
+      metadata[:outcome] = "agent_resume_unavailable"
+    end
     log_codex_resume_failure(effective_resume_session_id, runner_result, metadata, log_sink)
     record_mcp_startup_outcome(startup_timing, mcp_server_names, metadata, output_start_requested_at)
 

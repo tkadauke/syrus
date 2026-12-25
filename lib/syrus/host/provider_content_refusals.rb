@@ -5,7 +5,6 @@ module Syrus
     # instead of resuming into the same refusal.
     module ProviderContentRefusals
       def self.outcome = ::ProviderContentRefusal::OUTCOME
-      def self.detect?(text) = ::ProviderContentRefusal.detect?(text)
     end
   end
 end

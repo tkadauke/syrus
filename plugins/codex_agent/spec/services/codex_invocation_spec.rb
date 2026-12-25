@@ -269,6 +269,44 @@ RSpec.describe CodexInvocation do
       end
     end
 
+    describe "a resume that fails before the thread starts" do
+      def resumed_invocation(home)
+        invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test", codex_home: home,
+                                         resume_session_id: "019e-gone", log_sink: ->(*, **) { })
+        allow(invocation).to receive(:restore_resume_transcript).and_return(:restored)
+        invocation
+      end
+
+      it "reports agent_resume_unavailable from the missing thread.started event" do
+        Dir.mktmpdir do |home|
+          _, result = capture_popen(resumed_invocation(home),
+                                    lines: [ { type: "error", message: "thread/resume failed: no rollout found" } ],
+                                    exitstatus: 1)
+
+          expect(result.outcome).to eq("agent_resume_unavailable")
+        end
+      end
+
+      it "keeps a typed provider outcome" do
+        Dir.mktmpdir do |home|
+          error = { status: 401, error: { code: "token_expired", message: "expired" } }.to_json
+          _, result = capture_popen(resumed_invocation(home), lines: [ { type: "error", message: error } ], exitstatus: 1)
+
+          expect(result.outcome).to eq(Syrus::Host::ProviderAuthFailure::OUTCOME)
+        end
+      end
+
+      it "does not infer it from error text once the thread started" do
+        Dir.mktmpdir do |home|
+          lines = [ { type: "thread.started", thread_id: "019e-gone" },
+                    { type: "turn.failed", error: { message: "thread/resume failed: no rollout found" } } ]
+          _, result = capture_popen(resumed_invocation(home), lines: lines, exitstatus: 1)
+
+          expect(result.outcome).to eq("turn_failed")
+        end
+      end
+    end
+
     it "starts a fresh session when a resumed Codex session has no rollout to restore" do
       Dir.mktmpdir do |home|
         events = []

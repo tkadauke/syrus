@@ -15,15 +15,4 @@
 class ProviderContentRefusal
   OUTCOME = "provider_content_refused".freeze
   CLASSIFICATION = "provider_content_refused".freeze
-
-  PATTERNS = [
-    /\bcontent was flagged for possible\b/i,
-    /\bflagged for possible (?:cybersecurity|security) risk\b/i,
-    /\bappears to violate (?:our|the) usage polic(?:y|ies)\b/i,
-    /\bunable to respond to this request\b.{0,120}\busage polic(?:y|ies)\b/i
-  ].freeze
-
-  def self.detect?(text)
-    PATTERNS.any? { |pattern| text.to_s.match?(pattern) }
-  end
 end

@@ -50,10 +50,11 @@ with no required-tools list configured is treated the same way.
 **API errors and usage limits.** Assistant events carrying
 `isApiErrorMessage`/`apiErrorStatus`/`error` are classified before anything
 else: a 401 or `authentication_failed` becomes a clear
-"refresh your Claude OAuth token" message; anything matching
-`ProviderUsageLimit.detect?` is tagged with `ProviderUsageLimit::OUTCOME` so
-downstream admission/retry logic can back off instead of retrying a doomed
-run.
+"refresh your Claude OAuth token" message; an exhausted usage window is tagged
+with `ProviderUsageLimit::OUTCOME` so downstream admission/retry logic can back
+off instead of retrying a doomed run. A `--resume` of a session Claude cannot
+find (an error result with zero turns) is reported as the
+`agent_resume_unavailable` outcome, and the step retries without resume.
 
 ## Agent provider (`AgentProviders::Claude`)
 
