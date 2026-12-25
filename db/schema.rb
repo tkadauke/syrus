@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_223208) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -3962,6 +3962,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_120000) do
     t.index ["user_id", "provider", "status", "observed_at", "id"], name: "idx_provider_evidence_user_provider_status_recent"
     t.index ["user_id", "provider", "status", "repair_status", "observed_at", "id"], name: "idx_provider_evidence_user_status_repair_recent"
     t.index ["user_id"], name: "index_provider_availability_evidences_on_user_id"
+  end
+
+  create_table "provider_probes", force: :cascade do |t|
+    t.integer "requested_by_id", null: false
+    t.string "provider", null: false
+    t.string "worker_os", null: false
+    t.string "status", default: "queued", null: false
+    t.string "result"
+    t.string "result_code"
+    t.json "details"
+    t.datetime "started_at"
+    t.datetime "completed_at"
+    t.datetime "expires_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["requested_by_id"], name: "index_provider_probes_on_requested_by_id"
+    t.index ["status", "expires_at"], name: "index_provider_probes_on_status_and_expires_at"
   end
 
   create_table "provider_routing_holds", force: :cascade do |t|

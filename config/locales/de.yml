@@ -817,6 +817,11 @@ de:
         source_relay_rejected: "Das Relay für die Quellvorschau hat die Anfrage abgelehnt."
         repository_change_too_late: "Das Repository kann nur vor der ersten Nachricht geändert werden."
 
+    provider_probes:
+      invalid_provider: "provider muss einen installierten Agent-Provider benennen."
+      invalid_worker_os: "worker_os muss linux oder macos sein."
+      no_capable_worker: "Für dieses Betriebssystem ist kein aktiver Worker verfügbar, der die Prüfung ausführen könnte."
+      not_found: "Keine Provider-Prüfung hat diese ID."
     base:
       stale_job: "Dieser Job hat sich seit der Anzeige geändert. Prüfe den aktuellen Stand, bevor du handelst."
       approval_job_changed: "Der Job hat sich geändert. Prüfe ihn erneut, bevor du ihn genehmigst."

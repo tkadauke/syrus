@@ -131,6 +131,7 @@ import SyrusModel.Oracle.ImagePullability
 import SyrusModel.Oracle.JobStateReapproval
 import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Protocol
+import SyrusModel.Oracle.ProviderProbeResult
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Simulated
 import SyrusModel.Oracle.WorkflowSuccess
@@ -148,6 +149,7 @@ import SyrusModel.PrCommentExactlyOnce
 import SyrusModel.PrestartSlot
 import SyrusModel.PrivilegedWindows
 import SyrusModel.Proofs
+import SyrusModel.ProviderProbeResult
 import SyrusModel.ProviderRoutingHolds
 import SyrusModel.PushOwnership
 import SyrusModel.PushProtectionRecovery

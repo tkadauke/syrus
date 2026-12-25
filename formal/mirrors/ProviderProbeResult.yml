@@ -1,0 +1,41 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: ProviderProbeResult.lean
+  conformance:
+    mode: fixture
+    oracle: provider_probe_result
+    spec: spec/formal/provider_probe_result_conformance_spec.rb
+    domain: The model abstracts each structured input to one Boolean fact (a recorded
+      call matches the required arguments, any call was recorded, the run timed out,
+      the provider outcome or exit status means the command could not start, the
+      invocation succeeded) and the fixture is every combination in which a matching
+      call is a recorded call (24 inputs). The spec builds concrete Classifier inputs
+      for each fact, one representative per fact. The typed code that start_failed
+      and provider_error carry (the provider outcome, or the Problem code it maps
+      to in Steps::Base::AGENT_RESULT_PROBLEM_CODES) is outside the model; the
+      classifier spec covers it. Which provider outcomes count as start failures
+      is the START_FAILED_OUTCOMES constant, mirrored through could_not_start?.
+  mirrors:
+  - path: app/services/provider_probes/classifier.rb
+    owner: Classifier
+    method: call
+    sha: 29038b7356932332
+  - path: app/services/provider_probes/classifier.rb
+    owner: Classifier
+    method: matched?
+    sha: 7916a22e418a9bc7
+  - path: app/services/provider_probes/classifier.rb
+    owner: Classifier
+    method: could_not_start?
+    sha: ea75f17ba230d2b8
+  - path: app/services/provider_probes/classifier.rb
+    owner: Classifier
+    constant: START_FAILED_OUTCOMES
+    sha: 11962929d83dea4c
+  - path: app/services/provider_probes/classifier.rb
+    owner: Classifier
+    constant: COULD_NOT_START_EXIT_STATUSES
+    sha: 6816b1f5500ea515

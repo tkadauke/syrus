@@ -129,6 +129,15 @@ module AgentProviders
       CodexUsageProbe.refresh_for(**options)
     end
 
+    # The provider's probe (Syrus::Host::ProviderProbes): its real one-shot
+    # start with the probe's tiny prompt and MCP server.
+    def self.probe(request, workspace_path:, user:, runner:, log_sink:, provider_account: nil)
+      Syrus::Host::ProviderProbes.run_one_shot(
+        self, request, workspace_path: workspace_path, user: user, runner: runner,
+                       log_sink: log_sink, provider_account: provider_account
+      )
+    end
+
     def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil, provider_account: nil)
       codex_home = File.join(Syrus::Host::WorkflowWorkspace.data_root, "agent_homes", scope, user.id.to_s, "codex")
       codex_auth = CodexAuth.new(user: user, provider_account: provider_account, codex_home: codex_home)

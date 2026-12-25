@@ -37,6 +37,13 @@ module Syrus
         def worker_environment_check
         end
 
+        # Offers this provider's probe: start the real provider with the
+        # request's tiny prompt and MCP server, and return what that start
+        # produced as a Syrus::Host::ProviderProbes::Outcome. Providers that do
+        # not offer one return nil and their probes report `probe_unsupported`.
+        def probe(_request, workspace_path:, user:, runner:, log_sink:, provider_account: nil)
+        end
+
         def evidence_reset_at(_evidence)
         end
 

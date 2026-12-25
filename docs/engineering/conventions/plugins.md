@@ -140,6 +140,11 @@ The currently registered contribution kinds are:
   When adding a new agent provider or MCP tool set, implement it as a plugin
   gem that calls `Syrus::PluginRegistry.register` in its engine initializer;
   don't add the class directly to `app/services/agent_providers/`.
+  Every agent provider also implements the `probe` hook (see
+  `Syrus::Host::ProviderProbes`): its real one-shot start with the request's
+  prompt and MCP server, returning a structured `Outcome`. Core classifies the
+  outcome into the typed result `POST /api/v1/admin/provider_probes` reports;
+  never classify from text in the plugin.
 - **Release compatibility** — External plugin gemspecs may declare
   `spec.metadata["requires_syrus"] = ">= 0.1.16"`. The value is a Ruby
   `Gem::Requirement` string and is validated before plugin code runs. Declare

@@ -189,6 +189,8 @@ RSpec.describe "admin API prefix ownership" do
     POST /api/v1/admin/processes/:id/kill api/v1/admin/spawned_processes#kill
     GET /api/v1/admin/processes api/v1/admin/spawned_processes#index
     GET /api/v1/admin/processes/:id api/v1/admin/spawned_processes#show
+    POST /api/v1/admin/provider_probes api/v1/admin/provider_probes#create
+    GET /api/v1/admin/provider_probes/:id api/v1/admin/provider_probes#show
   ROUTES
 
   REVIEWED_PLUGIN_APP_ADMIN_ROUTES = <<~ROUTES.lines.map(&:strip).reject(&:blank?).freeze

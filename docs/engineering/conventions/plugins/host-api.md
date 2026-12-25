@@ -166,6 +166,7 @@ Supported members:
 - `false_positive_evidence?`
 - `ignore_model_for_positive_evidence?`
 - `mcp_tool_name`
+- `probe`
 - `suppress_usage_limit_run?`
 - `usage_observed_at`
 - `usage_signal_account_id`
@@ -3745,6 +3746,22 @@ Supported members:
 
 - `OUTCOME`
 - `outcome?`
+
+### `Syrus::Host::ProviderProbes`
+
+Since: `0.1.16`
+
+Lets an agent provider plugin offer a probe: the Request core hands it (prompt, MCP servers, timeout, max turns), the structured Outcome it returns, and helpers that run its one-shot start and report an unconfigured provider; how core classifies and schedules probes is not promised.
+
+Supported members:
+
+- `NOT_CONFIGURED_OUTCOME`
+- `Outcome`
+- `Request`
+- `configured?`
+- `not_configured_outcome`
+- `outcome_from`
+- `run_one_shot`
 
 ### `Syrus::Host::ProviderPromptTooLong`
 

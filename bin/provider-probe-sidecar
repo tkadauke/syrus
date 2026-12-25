@@ -1,0 +1,33 @@
+#!/usr/bin/env ruby
+
+# Minimal MCP server for a provider probe (ProviderProbes::Runner). It exposes
+# one tool and appends every call's arguments, as one JSON line, to the capture
+# file so the probe can tell a missing call from one with wrong arguments.
+require_relative "../config/boot"
+require "json"
+require "mcp"
+
+capture_index = ARGV.index("--capture")
+capture_path = capture_index && ARGV[capture_index + 1]
+abort("usage: provider-probe-sidecar --capture PATH") if capture_path.to_s.empty?
+
+class RecordProbeTokenTool < MCP::Tool
+  tool_name "record_probe_token"
+  description "Records the probe token. Call it exactly once with the token you were given, then stop."
+  # No `required` list: a call with missing or extra arguments must still reach
+  # the handler so the probe can report it as wrong arguments.
+  input_schema(properties: { token: { type: "string" } })
+
+  class << self
+    attr_accessor :capture_path
+
+    def call(server_context:, **arguments)
+      File.open(capture_path, "a") { |capture| capture.puts(JSON.generate(arguments.transform_keys(&:to_s))) }
+      MCP::Tool::Response.new([ { type: "text", text: "Recorded. You are done." } ])
+    end
+  end
+end
+
+RecordProbeTokenTool.capture_path = capture_path
+server = MCP::Server.new(name: "syrus-provider-probe", tools: [ RecordProbeTokenTool ], server_context: {})
+MCP::Server::Transports::StdioTransport.new(server).open

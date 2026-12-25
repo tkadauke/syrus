@@ -877,6 +877,11 @@ en:
         source_relay_rejected: "Source preview relay rejected the request."
         repository_change_too_late: "Repository can only be changed before the first message."
 
+    provider_probes:
+      invalid_provider: "provider must name an installed agent provider."
+      invalid_worker_os: "worker_os must be linux or macos."
+      no_capable_worker: "No live worker for that OS is available to run the probe."
+      not_found: "No provider probe has that id."
     base:
       stale_job: "This Job changed after it was displayed. Review its current state before acting."
       approval_job_changed: "The Job changed. Review it again before approving."

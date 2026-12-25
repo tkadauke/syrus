@@ -189,6 +189,15 @@ module AgentProviders
       end
     end
 
+    # The provider's probe (Syrus::Host::ProviderProbes): its real one-shot
+    # start with the probe's tiny prompt and MCP server.
+    def self.probe(request, workspace_path:, user:, runner:, log_sink:, provider_account: nil)
+      Syrus::Host::ProviderProbes.run_one_shot(
+        self, request, workspace_path: workspace_path, user: user, runner: runner,
+                       log_sink: log_sink, provider_account: provider_account
+      )
+    end
+
     def self.invoke_one_shot(workspace_path:, user:, runner:, scope:, prompt:, log_sink:, timeout:, max_turns:, mcp_servers: nil, provider_account: nil)
       Tempfile.create([ "syrus-one-shot-mcp", ".json" ]) do |config|
         config.write(JSON.generate(mcpServers: mcp_servers))

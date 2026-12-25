@@ -817,6 +817,11 @@ la:
         source_relay_rejected: "Source preview relay petitionem recusavit."
         repository_change_too_late: "Repository tantum ante primum nuntium mutari potest."
 
+    provider_probes:
+      invalid_provider: "provider nomen auctoris agentis installati esse debet."
+      invalid_worker_os: "worker_os linux vel macos esse debet."
+      no_capable_worker: "Nullus operarius vivus pro hoc systemate operativo ad probationem agendam praesto est."
+      not_found: "Nulla probatio provisoris hoc id habet."
     base:
       stale_job: "Hic Job post ostensionem mutatus est. Statum praesentem recense antequam agas."
       approval_job_changed: "Hic Job mutatus est. Eum denuo recense antequam approbes."

@@ -731,6 +731,9 @@ Rails.application.routes.draw do
         post "coworker_base_releases/:id/revoke", to: "coworker_base_releases#revoke"
         post "coworker_base_releases/:id/support", to: "coworker_base_releases#support"
         resources :runtime_image_build_network_rules, only: %i[index create update destroy]
+        # Provider probes: POST starts one (provider, worker_os) and returns an
+        # id; GET returns its typed result. Never creates a Job.
+        resources :provider_probes, only: %i[create show]
         get "runtime_image_build_requests", to: "runtime_image_build_requests#index"
         post "runtime_image_build_requests/:id/cancel", to: "runtime_image_build_requests#cancel"
         get "runtime_image_build_requests/:id/evidence", to: "runtime_image_build_evidences#show"

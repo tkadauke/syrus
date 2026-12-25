@@ -159,6 +159,40 @@ curl -H "Authorization: Bearer $SYRUS_API_TOKEN" \
   "https://syrus.example.com/api/v1/admin/terminal_sessions?state=running"
 ```
 
+## Provider Probes
+
+A provider probe checks that an agent provider really works on a worker of a
+given OS. It starts the provider the way a Run does with one tiny fixed prompt
+and requires it to call one MCP tool with given arguments. It never creates a
+Job, Workflow, Step or Run, and runs under the requesting admin's credentials
+for that provider.
+
+`POST /api/v1/admin/provider_probes` takes `provider` (an installed agent
+provider such as `claude`, `codex`, `muse` or `agy`) and `worker_os` (`linux` or
+`macos`), and returns `202` with the probe `id`. `GET
+/api/v1/admin/provider_probes/:id` returns `status` (`queued`, `running` or
+`completed`) and, once completed, a typed `result`:
+
+| `result` | Meaning |
+|---|---|
+| `passed` | The tool was called with exactly the required arguments. |
+| `start_failed` | The provider could not start; `code` says why (for example `process_start_failed`, `mcp_sidecar_failed` or `provider_not_configured`). |
+| `tool_not_called` | The provider ran cleanly but never called the tool. |
+| `wrong_arguments` | The tool was called with other arguments. |
+| `timeout` | The provider run timed out, or no worker finished the probe in ten minutes. |
+| `provider_error` | The provider reported a failure; `code` is its typed failure code (for example `provider_auth_expired`). |
+
+```bash
+curl -X POST -H "Authorization: Bearer $SYRUS_API_TOKEN" \
+  -d provider=claude -d worker_os=linux \
+  https://syrus.example.com/api/v1/admin/provider_probes
+curl -H "Authorization: Bearer $SYRUS_API_TOKEN" \
+  https://syrus.example.com/api/v1/admin/provider_probes/42
+```
+
+A request for an OS no live worker serves returns `422` with `no_capable_worker`.
+Monitors can call these endpoints with an `http` step and `poll`.
+
 ## MCP Bridge
 
 `/mcp/bridge` serves Syrus's chat MCP tools over streamable HTTP for an
