@@ -119,6 +119,7 @@ export function runInspection(overrides: Partial<RunInspection> = {}): RunInspec
       version_number: 3,
       repeat_of_run_id: null,
       target_revision: "abc1234",
+      deploys: [],
       worker_hostname: "worker-1",
       interruption_reason: null,
       cancellation_reason: null,
@@ -221,11 +222,9 @@ export function monitorDetail(overrides: Partial<MonitorDetail> = {}): MonitorDe
     ],
     teardown: [],
     pending_versions: 1,
-<<<<<<< HEAD
+    deploys: [],
+    deploys_since_last_pass: [],
     incidents: { available: true, open: [], past: [] },
-=======
-    incidents: { available: false, open: [], past: [] },
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
     ...overrides
   }
 }
@@ -249,6 +248,7 @@ export function incidentEntry(overrides: Partial<IncidentEntry> = {}): IncidentE
     acknowledged_at: null,
     acknowledged_by_id: null,
     acknowledgement_reason: null,
+    deploys: [],
     ...overrides
   }
 }
