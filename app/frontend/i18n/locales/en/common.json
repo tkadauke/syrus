@@ -660,7 +660,8 @@
     "external_pr_feedback": "External PR feedback",
     "investigation_escalated": "Investigation escalated",
     "monitor_incident_opened": "Monitor incident opened",
-    "monitor_teardown_failed": "Monitor teardown failed"
+    "monitor_teardown_failed": "Monitor teardown failed",
+    "monitor_investigation_escalated": "Monitor investigation needs a decision"
   },
   "timeline_axis": {
     "timezone_hint": "Times shown in your local time ({{offset}})"
