@@ -24,7 +24,18 @@ function mockApi(write?: (url: string, init: RequestInit) => Response | undefine
     if (init?.method && init.method !== "GET") return Promise.resolve(write?.(url, init) ?? jsonResponse({ target: targetRecord() }, 201))
     return Promise.resolve(
       jsonResponse({
-        targets: [targetRecord(), targetRecord({ id: 2, name: "prod", base_url: "https://prod.example.com", credential_refs: [], monitors_count: 0, repository_id: 4, repository: { id: 4, slug: "acme/widgets" } })],
+        targets: [
+          targetRecord(),
+          targetRecord({
+            id: 2,
+            name: "prod",
+            base_url: "https://prod.example.com",
+            credential_refs: [],
+            monitors_count: 0,
+            repository_id: 4,
+            repository: { id: 4, slug: "acme/widgets" }
+          })
+        ],
         credentials: [
           { name: "staging-api-token", credential_type: "api_token" },
           { name: "prod-token", credential_type: "api_token" }
