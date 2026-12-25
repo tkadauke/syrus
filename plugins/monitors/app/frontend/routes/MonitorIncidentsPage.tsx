@@ -1,9 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link, useLocation } from "react-router-dom"
 import { Notice, Page, PageHeading } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
 import { usePageTitle } from "@app/hooks/usePageTitle"
-import { routePrefix, withRoutePrefix } from "@app/lib/routing"
 import { fetchIncidents, type IncidentListEntry } from "../api/monitors"
 import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
 import { IncidentRow } from "../components/IncidentsPanel"
@@ -15,15 +13,11 @@ import { IncidentRow } from "../components/IncidentsPanel"
 export function MonitorIncidentsPage() {
   const { t } = useT("monitors")
   usePageTitle(t("incidents_heading"))
-  const prefix = routePrefix(useLocation().pathname)
   const query = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "incidents"], queryFn: fetchIncidents, staleTime: 10_000, refetchInterval: 30_000 })
 
   return (
     <Page.Root aria-label={t("incidents_page_aria")} gutter="responsive" size="wide">
       <Page.Header>
-        <Link className="text-sm text-brand hover:underline" to={withRoutePrefix("/admin/monitors", prefix)}>
-          {t("back_to_monitors")}
-        </Link>
         <PageHeading>{t("incidents_heading")}</PageHeading>
         <Page.Description className="max-w-2xl">{t("incidents_description")}</Page.Description>
       </Page.Header>

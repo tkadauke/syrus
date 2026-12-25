@@ -72,9 +72,11 @@ export function IncidentRow({ incident, monitorId, monitorName }: { incident: In
         <Link className="text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/runs/${incident.first_run_id}`, prefix)}>
           {t("incident_first_run")}
         </Link>
-        <Link className="text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/runs/${incident.last_run_id}`, prefix)}>
-          {t("incident_last_run")}
-        </Link>
+        {incident.first_run_id !== incident.last_run_id ? (
+          <Link className="text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/runs/${incident.last_run_id}`, prefix)}>
+            {t("incident_last_run")}
+          </Link>
+        ) : null}
       </p>
       {open ? <p className="text-text-muted">{t("incident_passes", { count: incident.consecutive_passes, needed: incident.close_after_passes })}</p> : null}
       {incident.acknowledged ? (

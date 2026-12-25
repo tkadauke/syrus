@@ -11,7 +11,7 @@ module Monitors
   # process cannot send the same alert twice, and an alert that fails to send is
   # not sent again.
   class Alerts
-    INCIDENTS_PATH = "/admin/monitors/incidents".freeze
+    INCIDENTS_PATH = "/monitors/incidents".freeze
 
     def self.incident_opened(incident) = new.incident_opened(incident)
     def self.teardown_failed(run) = new.teardown_failed(run)

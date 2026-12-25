@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { incidentListEntry } from "../monitorsFixtures"
-import MonitorsPage from "./MonitorsPage"
+import { MonitorIncidentsPage } from "./MonitorIncidentsPage"
 
 vi.mock("@app/lib/actionCable", () => ({ getAppConsumer: () => ({ subscriptions: { create: () => ({ unsubscribe: () => undefined }) } }) }))
 
@@ -20,8 +20,8 @@ const PAYLOAD = {
 function renderPage() {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={["/admin/monitors/incidents"]}>
-        <MonitorsPage />
+      <MemoryRouter initialEntries={["/monitors/incidents"]}>
+        <MonitorIncidentsPage />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -47,7 +47,18 @@ describe("MonitorIncidentsPage", () => {
 
     const closed = screen.getByRole("list", { name: "Closed incidents" })
     expect(within(closed).getByRole("link", { name: "First run" })).toHaveAttribute("href", "/admin/monitors/runs/10")
+    expect(within(closed).getByRole("link", { name: "Latest run" })).toHaveAttribute("href", "/admin/monitors/runs/12")
     expect(within(closed).queryByRole("button", { name: "Acknowledge" })).toBeNull()
+  })
+
+  it("shows only the first-run link when an incident spans a single run", async () => {
+    const singleRun = incidentListEntry({ id: 5, first_run_id: 20, last_run_id: 20 })
+    vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse({ ...PAYLOAD, open: [singleRun], acknowledged: [], closed: [] })))
+    renderPage()
+
+    const open = await screen.findByRole("list", { name: "Open, not acknowledged" })
+    expect(within(open).getByRole("link", { name: "First run" })).toHaveAttribute("href", "/admin/monitors/runs/20")
+    expect(within(open).queryByRole("link", { name: "Latest run" })).toBeNull()
   })
 
   it("shows an empty state for a section without incidents", async () => {
@@ -71,7 +82,7 @@ describe("MonitorIncidentsPage", () => {
 
     await waitFor(() => {
       const post = spy.mock.calls.find(([, init]) => init?.method === "POST")
-      expect(post?.[0]).toBe("/api/v1/app/admin/monitors/3/incidents/1/acknowledge")
+      expect(post?.[0]).toBe("/api/v1/app/monitors/3/incidents/1/acknowledge")
     })
   })
 

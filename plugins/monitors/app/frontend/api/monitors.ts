@@ -250,6 +250,7 @@ export type VersionDiff = { from: VersionEntry; to: VersionEntry; loosening: boo
 export type MonitorRunEvent = { type: "run"; run: RunSummary }
 
 const BASE = "/api/v1/app/admin/monitors"
+const INCIDENTS_BASE = "/api/v1/app/monitors"
 
 export function fetchMonitors(search = "") {
   return getJson<MonitorsPayload>(`${BASE}${search}`)
@@ -404,11 +405,11 @@ export function enableStep(monitorId: number | string, stepId: string) {
 }
 
 export function fetchIncidents() {
-  return getJson<IncidentsPagePayload>(`${BASE}/incidents`)
+  return getJson<IncidentsPagePayload>(`${INCIDENTS_BASE}/incidents`)
 }
 
 export function acknowledgeIncident(monitorId: number | string, incidentId: number, reason: string) {
-  return postJson<{ incident: IncidentEntry }>(`${BASE}/${monitorId}/incidents/${incidentId}/acknowledge`, { reason })
+  return postJson<{ incident: IncidentEntry }>(`${INCIDENTS_BASE}/${monitorId}/incidents/${incidentId}/acknowledge`, { reason })
 }
 
 export function approveVersion(monitorId: number | string, number: number) {

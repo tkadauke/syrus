@@ -246,7 +246,6 @@ RSpec.describe "admin API prefix ownership" do
     monitors POST /api/v1/app/admin/monitors/runs/:id/run_again api/v1/app/admin/monitor_runs#run_again
     monitors GET /api/v1/app/admin/monitors/options api/v1/app/admin/monitor_edits#options
     monitors POST /api/v1/app/admin/monitors/dry_run api/v1/app/admin/monitor_edits#dry_run
-    monitors GET /api/v1/app/admin/monitors/incidents api/v1/app/admin/monitor_incidents#index
     monitors GET /api/v1/app/admin/monitors/targets api/v1/app/admin/monitor_targets#index
     monitors POST /api/v1/app/admin/monitors/targets api/v1/app/admin/monitor_targets#create
     monitors PATCH /api/v1/app/admin/monitors/targets/:id api/v1/app/admin/monitor_targets#update

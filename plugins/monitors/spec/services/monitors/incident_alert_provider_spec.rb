@@ -18,7 +18,7 @@ RSpec.describe Monitors::IncidentAlertProvider, :monitors do
     expect(alert).to have_attributes(id: "monitors_incidents", severity: :alarm)
     expect(alert.title).to eq("2 monitors have open incidents.")
     expect(alert.message).to include("checkout", "login")
-    expect(alert.cta).to eq(text: "Open incidents", path: "/admin/monitors/incidents")
+    expect(alert.cta).to eq(text: "Open incidents", path: "/monitors/incidents")
   end
 
   it "changes its dismissal key when the set of incidents changes" do

@@ -2,13 +2,10 @@ module Api
   module V1
     module App
       module Admin
-        # The incidents page, and acknowledging an incident of a monitor (one
-        # rule-service call).
+        # Acknowledging an incident of a monitor from the admin monitor page
+        # (one rule-service call). The incidents list is served by the non-admin
+        # controller at /api/v1/app/monitors/incidents.
         class MonitorIncidentsController < MonitorsApiController
-          def index
-            render json: ::Monitors::IncidentList.new.call
-          end
-
           def acknowledge
             incident = ::Monitors::Incident.find_by(id: params[:id], monitor_id: params[:monitor_id])
             return refuse(::Monitors::Refusal.new(:incident_unknown), status: :not_found) unless incident
