@@ -926,7 +926,7 @@ The experimental Monitors plugin checks deployed apps with deterministic
 steps and typed assertions, and starts an agent only when a confirmed failure
 needs investigating. It is disabled by default and depends on Credential Store.
 
-This part provides the records, the rule service, the runner, the scheduler, retention and the monitors list, in-flight, run-inspector and monitor-page views. A **target** names a
+This part provides the records, the rule service, the runner, the scheduler, retention, the monitors list, in-flight, run-inspector and monitor-page views, and the editor, targets page and controls. A **target** names a
 base URL, the hosts steps may reach, credential references that point at
 Credential Store credentials by name, and an optional revision source. A
 **monitor** has a schedule of 1 to 60 minutes, an optional run after each
@@ -994,6 +994,19 @@ without creating a version. It is kept as its own record and stays out of run
 history, pass rates and incidents. Saving a monitor or a changed definition
 requires a passing dry run of exactly that definition against the same target
 within the last hour, otherwise it is refused as `dry_run_required`.
+
+Operators edit monitors in the UI. The **editor** changes steps, assertions,
+extracts, scripts, shared modules, teardown, schedule and alert policy, and a
+changed definition must pass a **dry run** against its target before it can be
+saved; the dry run's result is shown in the run inspector's layout. A change
+that loosens a check is saved as a pending version that an operator approves or
+rejects from the monitor's versions list, and it is not used until approved.
+The **targets** page creates and edits targets (base URL, host allow-list,
+credential references and revision source) and shared modules. The monitor page
+adds **Run now** and disable or enable controls for a monitor or one step, each
+with a reason and an optional expiry. The UI goes through the same rule service
+as the agent tools, so it refuses exactly what they refuse, and everyone signed
+in can read these pages while only operators can change anything.
 
 A recurring purge enforces two instance settings, both under the plugin's
 settings: step results are kept for 90 days and artifacts (screenshots, bodies

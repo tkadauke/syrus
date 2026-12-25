@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Button } from "@app/components/Button"
+import { Form } from "@app/components/ui/Form"
 import { RelativeTimestamp } from "@app/components/RelativeTimestamp"
 import { Select } from "@app/components/Select"
 import { Notice } from "@app/components/ui"
 import { TonePill } from "@app/components/StatusPill"
 import { useT } from "@app/hooks/useT"
-import { fetchMonitorDiff, fetchMonitorVersions, type DefinitionChange, type VersionEntry } from "../api/monitors"
+import { decideVersion, fetchMonitorDiff, fetchMonitorVersions, refusalsOf, type DefinitionChange, type Refusal, type VersionEntry } from "../api/monitors"
 import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
+import { RefusalList } from "./editor/RefusalList"
 import { formatValue } from "./format"
 
 const APPROVAL_TONES = { not_required: "gray", pending: "amber", approved: "green", rejected: "red" } as const
@@ -89,7 +92,8 @@ export function VersionDiff({ monitorId, from, to }: { monitorId: number; from: 
   )
 }
 
-export function VersionsPanel({ monitorId }: { monitorId: number }) {
+// `canChange` shows the approve and reject controls of a pending version.
+export function VersionsPanel({ monitorId, canChange = false }: { monitorId: number; canChange?: boolean }) {
   const { t } = useT("monitors")
   const query = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "versions", monitorId], queryFn: () => fetchMonitorVersions(monitorId), staleTime: 30_000 })
   const [from, setFrom] = useState<number | null>(null)
@@ -102,6 +106,12 @@ export function VersionsPanel({ monitorId }: { monitorId: number }) {
     setTo(versions[0].number)
     setFrom(versions[1].number)
   }, [versions, from, to])
+
+  // Look at what a pending version changes before deciding on it.
+  function showDiff(version: VersionEntry) {
+    setTo(version.number)
+    setFrom(version.base_number ?? Math.max(1, version.number - 1))
+  }
 
   if (query.isPending) return <Notice>{t("loading")}</Notice>
   if (query.isError || !versions) return <Notice tone="danger">{t("versions_error_loading")}</Notice>
@@ -121,6 +131,7 @@ export function VersionsPanel({ monitorId }: { monitorId: number }) {
             <span className="ml-auto text-xs text-text-muted">
               <RelativeTimestamp value={version.created_at} />
             </span>
+            {version.pending && canChange ? <PendingDecision monitorId={monitorId} number={version.number} onShowDiff={() => showDiff(version)} /> : null}
           </li>
         ))}
       </ul>
@@ -164,5 +175,50 @@ function VersionSelect({
         ))}
       </Select>
     </label>
+  )
+}
+
+// Approve or reject a version that loosens a check. It is not in use until it
+// is approved; the rule service refuses a decision on a version that is no
+// longer pending or whose base is no longer the current version.
+function PendingDecision({ monitorId, number, onShowDiff }: { monitorId: number; number: number; onShowDiff: () => void }) {
+  const { t } = useT("monitors")
+  const queryClient = useQueryClient()
+  const [rejecting, setRejecting] = useState(false)
+  const [reason, setReason] = useState("")
+  const [refusals, setRefusals] = useState<Refusal[]>([])
+  const decide = useMutation({
+    mutationFn: (decision: "approve" | "reject") => decideVersion(monitorId, number, decision, decision === "reject" ? reason || undefined : undefined),
+    onMutate: () => setRefusals([]),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY }),
+    onError: (error) => setRefusals(refusalsOf(error))
+  })
+
+  return (
+    <div className="flex w-full flex-col gap-2" data-pending-decision={number}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button onClick={onShowDiff} size="sm" variant="secondary">
+          {t("version_show_changes")}
+        </Button>
+        <Button disabled={decide.isPending} onClick={() => decide.mutate("approve")} size="sm">
+          {t("version_approve", { number })}
+        </Button>
+        <Button disabled={decide.isPending} onClick={() => setRejecting(true)} size="sm" variant="secondary">
+          {t("version_reject", { number })}
+        </Button>
+      </div>
+      {rejecting ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <Form.Field className="min-w-48 flex-1" controlId={`reject-reason-${number}`}>
+            <Form.Label>{t("version_reject_reason")}</Form.Label>
+            <Form.Input onChange={(event) => setReason(event.target.value)} value={reason} />
+          </Form.Field>
+          <Button disabled={decide.isPending} onClick={() => decide.mutate("reject")} size="sm">
+            {t("version_reject_confirm", { number })}
+          </Button>
+        </div>
+      ) : null}
+      <RefusalList refusals={refusals} />
+    </div>
   )
 }

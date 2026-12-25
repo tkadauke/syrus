@@ -444,7 +444,7 @@ instance. The standard distribution includes:
 - `k8s_cluster` — default-disabled Kubernetes tools; depends on Credential Store.
 - `linear_source` — default-disabled Linear input source.
 - `metrics_dashboard` — default-disabled plugin-hosted metrics dashboard.
-- `monitors` — experimental, default-disabled deterministic end-to-end monitors: targets, versioned definitions, the rule service, the runner pool with its run state machine, and TypeScript script steps, script assertions, shared modules and teardown; depends on Credential Store.
+- `monitors` — experimental, default-disabled deterministic end-to-end monitors: targets, versioned definitions, the rule service, the runner pool with its run state machine, and TypeScript script steps, script assertions, shared modules and teardown, and the editor, targets page and operator controls with loosening approval; depends on Credential Store.
 - `mockups` — enabled preview-panel tools: `write_preview_file`, `edit_preview_file`, `show_preview`, and `close_preview`.
 - `mysql_db_browser` — default-disabled database connection and schema browser.
 - `operator_briefing` — default-disabled operator briefing; depends on Agent Memory and Design Docs.

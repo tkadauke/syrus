@@ -14,7 +14,7 @@ RSpec.describe Monitors::SidebarPages, :monitors do
     expect(described_class.sidebar_pages).to contain_exactly(
       include(
         id: "monitors.index", path: "/monitors", component: "monitors/MonitorsPage", section: "primary",
-        paths: [ "/monitors", "/monitors/runs/:id", "/monitors/:id" ]
+        paths: [ "/monitors", "/monitors/new", "/monitors/targets", "/monitors/runs/:id", "/monitors/:id/edit", "/monitors/:id" ]
       )
     )
     expect(described_class.sidebar_pages.flat_map { |page| page[:paths] }).to all(satisfy { |path| !path.start_with?("/admin") })

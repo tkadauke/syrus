@@ -31,17 +31,38 @@ module Monitors
 
     route :get, "/api/v1/app/monitors", to: "api/v1/app/monitors#index"
     route :get, "/api/v1/app/monitors/in_flight", to: "api/v1/app/monitors#in_flight"
+    # Fixed paths before `:id` so they are never read as a monitor id.
+    route :get, "/api/v1/app/monitors/targets", to: "api/v1/app/monitor_targets#index"
+    route :post, "/api/v1/app/monitors/targets", to: "api/v1/app/monitor_targets#create"
+    route :patch, "/api/v1/app/monitors/targets/:id", to: "api/v1/app/monitor_targets#update"
+    route :get, "/api/v1/app/monitors/shared_modules", to: "api/v1/app/monitor_shared_modules#index"
+    route :post, "/api/v1/app/monitors/shared_modules", to: "api/v1/app/monitor_shared_modules#create"
+    route :patch, "/api/v1/app/monitors/shared_modules/:id", to: "api/v1/app/monitor_shared_modules#update"
+    route :post, "/api/v1/app/monitors/dry_run", to: "api/v1/app/monitors#dry_run"
+    route :post, "/api/v1/app/monitors", to: "api/v1/app/monitors#create"
     route :get, "/api/v1/app/monitors/:id", to: "api/v1/app/monitors#show"
     route :get, "/api/v1/app/monitors/:id/history", to: "api/v1/app/monitors#history"
     route :get, "/api/v1/app/monitors/:id/versions", to: "api/v1/app/monitors#versions"
     route :get, "/api/v1/app/monitors/:id/diff", to: "api/v1/app/monitors#diff"
+    route :get, "/api/v1/app/monitors/:id/definition", to: "api/v1/app/monitors#definition"
+    route :patch, "/api/v1/app/monitors/:id", to: "api/v1/app/monitors#update"
+    route :post, "/api/v1/app/monitors/:id/versions/:number/approve", to: "api/v1/app/monitors#approve_version"
+    route :post, "/api/v1/app/monitors/:id/versions/:number/reject", to: "api/v1/app/monitors#reject_version"
+    route :post, "/api/v1/app/monitors/:id/disable", to: "api/v1/app/monitors#disable"
+    route :post, "/api/v1/app/monitors/:id/enable", to: "api/v1/app/monitors#enable"
+    route :post, "/api/v1/app/monitors/:id/steps/:step_id/disable", to: "api/v1/app/monitors#disable_step"
+    route :post, "/api/v1/app/monitors/:id/steps/:step_id/enable", to: "api/v1/app/monitors#enable_step"
+    route :post, "/api/v1/app/monitors/:id/run_now", to: "api/v1/app/monitors#run_now"
     route :get, "/api/v1/app/monitors/runs/:id", to: "api/v1/app/monitor_runs#show"
     route :post, "/api/v1/app/monitors/runs/:id/run_again", to: "api/v1/app/monitor_runs#run_again"
     route :get, "/api/v1/app/monitors/runs/:run_id/artifacts/:id", to: "api/v1/app/monitor_runs#artifact"
     # The Monitors pages are single-page-app shells: declaring the browser paths
     # lets the plugin route resolver serve them.
     route :get, "/monitors", to: "spa#show"
+    route :get, "/monitors/new", to: "spa#show"
+    route :get, "/monitors/targets", to: "spa#show"
     route :get, "/monitors/runs/:id", to: "spa#show"
+    route :get, "/monitors/:id/edit", to: "spa#show"
     route :get, "/monitors/:id", to: "spa#show"
 
     frontend routes: { "monitors/MonitorsPage" => "app/frontend/routes/MonitorsPage.tsx" },

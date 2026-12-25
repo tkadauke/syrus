@@ -132,3 +132,5 @@ en:
       artifact_not_found: "The artifact does not exist."
       monitor_not_found: "The monitor does not exist."
       version_not_found: "The version does not exist."
+      not_found: "The record does not exist."
+      operator_required: "Only an operator can change monitors, targets and modules."

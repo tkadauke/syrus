@@ -132,3 +132,5 @@ la:
       artifact_not_found: "Artefactum non exstat."
       monitor_not_found: "Monitor non exstat."
       version_not_found: "Versio non exstat."
+      not_found: "Monumentum non exstat."
+      operator_required: "Solus operator monitores, scopos et modulos mutare potest."

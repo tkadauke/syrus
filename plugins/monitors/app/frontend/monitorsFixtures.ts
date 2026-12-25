@@ -1,5 +1,9 @@
 import type {
   DefinitionChange,
+  EditorPayload,
+  Refusal,
+  TargetEntry,
+  TargetsPayload,
   HistoryRun,
   InFlightPayload,
   MonitorDetail,
@@ -310,4 +314,69 @@ export function diffPayload(overrides: Partial<VersionDiff> = {}): VersionDiff {
     ],
     ...overrides
   }
+}
+
+export function editorPayload(overrides: Partial<EditorPayload> = {}): EditorPayload {
+  return {
+    monitor: {
+      id: 1,
+      name: "checkout",
+      target_id: 1,
+      enabled: true,
+      interval_minutes: 5,
+      after_deploy: false,
+      alert_policy: "investigate",
+      notification_channels: [],
+      product_regression_handling: "offer_fix"
+    },
+    definition: {
+      steps: [
+        {
+          id: "health",
+          type: "http",
+          config: { method: "GET", path: "/health", timeout_ms: 5000 },
+          assertions: [
+            { id: "status_ok", type: "status", op: "equals", value: 200 },
+            { id: "fast", type: "latency", max_ms: 800 }
+          ],
+          extracts: []
+        }
+      ],
+      teardown: []
+    },
+    version_number: 2,
+    pending_versions: 0,
+    can_change: true,
+    ...overrides
+  }
+}
+
+export function targetEntry(overrides: Partial<TargetEntry> = {}): TargetEntry {
+  return {
+    id: 1,
+    name: "staging",
+    base_url: "https://staging.example.com",
+    allowed_hosts: ["staging.example.com", "api.example.com"],
+    credential_refs: [{ name: "api", credential: "staging-api-token" }],
+    revision_source: { method: "GET", path: "/version", json_path: "$.revision" },
+    monitors_count: 2,
+    ...overrides
+  }
+}
+
+export function targetsPayload(overrides: Partial<TargetsPayload> = {}): TargetsPayload {
+  return {
+    targets: [targetEntry()],
+    credentials: [
+      { name: "staging-api-token", credential_type: "api_token" },
+      { name: "other-token", credential_type: "api_token" }
+    ],
+    can_change: true,
+    ...overrides
+  }
+}
+
+export function refusalPayload(refusals: Array<Partial<Refusal> & { code: string }>, status = 422) {
+  const full = refusals.map((refusal) => ({ path: [], fields: {}, message: `refused: ${refusal.code}`, ...refusal }))
+  return { body: { error: { code: full[0].code, message: full[0].message }, refusals: full }, status }
 }

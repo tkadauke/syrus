@@ -8,7 +8,9 @@ enables instance beta mode before opting into it from **Admin → Plugins**.
 This part of the plugin holds the records, the rule service, the runner that
 executes monitor runs, the scheduler, manual and dry runs, retention, and the
 first part of the UI: the monitors list, the runs in flight and the run
-inspector (see [The Monitors page](#the-monitors-page)).
+inspector (see [The Monitors page](#the-monitors-page)), and the editor, the
+targets page and the operator controls (see
+[Editing and controls](#editing-and-controls)).
 
 ## Settings
 
@@ -408,6 +410,71 @@ signed-in user and return a typed error `code` and a translated `message`:
 
 Live updates arrive on the `MonitorsChannel` Action Cable channel, which only
 signed-in users can subscribe to.
+
+## Editing and controls
+
+Everything below changes data, so it needs an operator (an admin); anyone
+signed in can read the same pages, which then show no change controls. Every
+action calls the rule service, so the UI refuses exactly what an MCP tool or a
+direct rule-service call refuses: a refusal is returned as typed
+`refusals` (`code`, `path` into the definition, `fields`) with a translated
+`message`, status `422`, or `409` when the state changed under you
+(`run_in_flight`, `version_not_pending`, `version_not_based_on_current`).
+
+**Editor** (`/monitors/new`, and **Edit monitor** on the monitor page at
+`/monitors/<id>/edit`). Name, target (fixed once saved), interval, after-deploy
+runs, alert policy, `product_regression` handling and notification channels;
+the definition's variables and shared modules; and its steps and teardown
+steps, each with an id, type, config, assertions and extracts. A step's config
+and an assertion's other fields are JSON; the source of a `script` step or
+assertion has its own text area. A JSON field that does not parse is reported
+and nothing is sent.
+
+**A dry run is required before saving.** **Dry run against the target** runs
+the unsaved definition and shows the result in the run inspector's layout (each
+step's outcome, expected and actual values and evidence). **Save** stays off
+until a dry run of exactly the current definition has passed, and an edit after
+it makes the dry run stale. Changing only settings needs no dry run. The server
+enforces the same rule (`dry_run_required`).
+
+**Loosening changes wait for approval.** A save that removes an assertion or
+step, widens a deadline or latency budget, relaxes a comparison or disables a
+step without an expiry is saved as a **pending** version, and the monitor keeps
+running its current version. On the monitor page the versions list shows
+**Approve** and **Reject** for a pending version, next to **Show changes**
+which opens its diff; a rejection takes an optional reason. Approving makes it
+current, and a version can only be decided once, while it is pending and based
+on the current version.
+
+**Targets and modules** (`/monitors/targets`). Create and edit targets: base
+URL, the allow-list of hosts (one per line), credential references (a short
+name mapped to a Credential Store credential chosen from a list of names and
+types; secrets are never shown) and an optional revision source. The same page
+lists shared modules, creates them and saves edits as new versions; a type
+error is refused with its position.
+
+**Controls** on the monitor page: **Run now** (refused with the run in the way
+when one is in flight), **Disable monitor** and **Enable monitor** with a reason
+and an optional expiry (disabling also cancels the monitor's in-flight runs),
+and **Disable step** or **Enable step** on each step. A step disabled with an
+expiry is current at once; without an expiry it loosens the check and is held
+for approval like any other loosening change.
+
+| Endpoint (operator only) | Does |
+| --- | --- |
+| `POST /api/v1/app/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`202`). |
+| `POST /api/v1/app/monitors` | Creates a monitor from `name`, `target_id`, `definition` and `settings`. |
+| `PATCH /api/v1/app/monitors/:id` | Saves `settings` at once and a changed `definition` as the next version; the response says `held_for_approval`. |
+| `POST /api/v1/app/monitors/:id/versions/:number/approve` and `.../reject` | Decides a pending version (`reject` takes `reason`). |
+| `POST /api/v1/app/monitors/:id/disable` and `.../enable` | Disables with `reason` and optional `until`, or enables. |
+| `POST /api/v1/app/monitors/:id/steps/:step_id/disable` and `.../enable` | Disables with `reason` and optional `until`, or enables, one step. |
+| `POST /api/v1/app/monitors/:id/run_now` | Starts a manual run. |
+| `POST /api/v1/app/monitors/targets`, `PATCH .../targets/:id` | Creates or edits a target. |
+| `POST /api/v1/app/monitors/shared_modules`, `PATCH .../shared_modules/:id` | Creates a module or saves a new version of its source. |
+
+Reading is open to every signed-in user: `GET .../:id/definition` (the saved
+definition for the editor), `GET .../targets` (targets and the credential names
+a target may reference) and `GET .../shared_modules`.
 
 ## Retention
 

@@ -13,6 +13,13 @@ module Monitors
       matches.one? ? :ok : :ambiguous
     end
 
+    # The credentials a target may reference, as non-secret choices: the name
+    # and type only. The payload is never selected.
+    def self.choices
+      ::CredentialStore::Credential.active.select(:id, :name, :credential_type, :expires_at).order(:name).reject(&:expired?)
+        .map { |credential| { name: credential.name, credential_type: credential.credential_type } }
+    end
+
     # The request headers a credential attaches and every secret value in it.
     # The payload is either JSON ({"token"}, {"username", "password"} or
     # {"header", "value"}) or a bare string, which is a bearer token. Returns

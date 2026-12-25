@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
-import { useLocation } from "react-router-dom"
+import { Link, useLocation } from "react-router-dom"
 import { Page, PageHeading } from "@app/components/ui"
 import { UnderlineTabs } from "@app/components/Tabs"
 import { useT } from "@app/hooks/useT"
 import { usePageTitle } from "@app/hooks/usePageTitle"
+import { routePrefix, withRoutePrefix } from "@app/lib/routing"
 import { fetchInFlightRuns } from "../api/monitors"
 import { MONITORS_QUERY_KEY, useMonitorRunEvents } from "../api/monitorsLive"
 import { InFlightRuns } from "../components/InFlightRuns"
@@ -47,6 +48,14 @@ export function MonitorsOverview() {
       <Page.Header>
         <PageHeading>{t("heading")}</PageHeading>
         <Page.Description className="max-w-2xl">{t("description")}</Page.Description>
+        <div className="flex flex-wrap gap-4 text-sm">
+          <Link className="text-brand hover:underline" to={withRoutePrefix("/monitors/new", routePrefix(location.pathname))}>
+            {t("new_monitor")}
+          </Link>
+          <Link className="text-brand hover:underline" to={withRoutePrefix("/monitors/targets", routePrefix(location.pathname))}>
+            {t("targets_link")}
+          </Link>
+        </div>
       </Page.Header>
       <Page.Nav>
         <UnderlineTabs activeKey={tab} ariaLabel={t("tabs_aria")} items={items} />

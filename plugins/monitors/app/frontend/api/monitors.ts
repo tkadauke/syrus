@@ -1,4 +1,4 @@
-import { getJson, postJson } from "@app/api/client"
+import { ApiError, getJson, patchJson, postJson } from "@app/api/client"
 import type { FilterSchemaField } from "@app/components/FilterBar"
 
 export type MonitorState = "passing" | "failing" | "flaky" | "disabled" | "unknown"
@@ -40,6 +40,7 @@ export type MonitorsPayload = {
   in_flight_count: number
   filter?: Record<string, unknown> | null
   filter_schema: FilterSchemaField[]
+  can_change?: boolean
 }
 
 export type CurrentStep = {
@@ -157,6 +158,7 @@ export type MonitorSettings = {
 export type IncidentsPanel = { available: boolean; open: Array<Record<string, unknown>>; past: Array<Record<string, unknown>> }
 
 export type MonitorDetail = {
+  can_change?: boolean
   monitor: MonitorSettings
   steps: MonitorStepDefinition[]
   teardown: MonitorStepDefinition[]
@@ -258,4 +260,182 @@ export function monitorArtifactPath(runId: number | string, artifactId: number |
 
 export function isInFlight(state: RunState) {
   return !TERMINAL_RUN_STATES.includes(state)
+}
+
+
+// --- editing -----------------------------------------------------------------
+
+export type StepType = "http" | "browser" | "poll" | "email" | "tcp" | "tls" | "wait" | "script"
+export const STEP_TYPES: StepType[] = ["http", "browser", "poll", "email", "tcp", "tls", "wait", "script"]
+export const ASSERTION_TYPES = ["status", "header", "json", "json_schema", "body_contains", "latency", "element", "url", "cert_expiry", "script"] as const
+export const ALERT_POLICIES = ["investigate", "alert_only"] as const
+export const PRODUCT_REGRESSION_HANDLING = ["offer_fix", "file_automatically"] as const
+
+export type DefinitionStep = {
+  id: string
+  type: string
+  config?: Record<string, unknown>
+  assertions?: Array<Record<string, unknown>>
+  extracts?: Array<Record<string, unknown>>
+  enabled?: boolean
+  disabled_reason?: string | null
+  disabled_until?: string | null
+}
+
+export type ModuleUse = { name: string; version?: number }
+
+export type MonitorDefinition = {
+  variables?: Record<string, string | number | boolean>
+  modules?: ModuleUse[]
+  steps: DefinitionStep[]
+  teardown: DefinitionStep[]
+}
+
+export type EditableSettings = {
+  id: number
+  name: string
+  target_id: number
+  enabled: boolean
+  interval_minutes: number
+  after_deploy: boolean
+  alert_policy: string
+  notification_channels: string[]
+  product_regression_handling: string
+}
+
+export type SettingsInput = {
+  interval_minutes: number
+  after_deploy: boolean
+  alert_policy: string
+  notification_channels: string[]
+  product_regression_handling: string
+}
+
+export type EditorPayload = {
+  monitor: EditableSettings
+  definition: MonitorDefinition
+  version_number: number | null
+  pending_versions: number
+  can_change: boolean
+}
+
+export type VersionSummary = {
+  number: number
+  approval_state: VersionEntry["approval_state"]
+  pending: boolean
+  loosening: boolean
+  current: boolean
+  decision_reason: string | null
+}
+
+export type ChangeOutcome = {
+  monitor: EditableSettings
+  version: VersionSummary | null
+  held_for_approval: boolean
+  changes: DefinitionChange[]
+}
+
+// One typed reason the rule service refused something: the code and the path
+// into the definition are the contract, the message only a translation.
+export type Refusal = { code: string; path: string[]; fields: Record<string, unknown>; message: string }
+
+// The refusals of a rejected write, read from the error envelope the server
+// sends. Nothing is parsed out of messages.
+export function refusalsOf(error: unknown): Refusal[] {
+  if (!(error instanceof ApiError)) return []
+  const refusals = (error.payload as { refusals?: Refusal[] } | undefined)?.refusals
+  return Array.isArray(refusals) ? refusals : []
+}
+
+export function fetchMonitorEditor(monitorId: number | string) {
+  return getJson<EditorPayload>(`${BASE}/${monitorId}/definition`)
+}
+
+export function dryRunDefinition(input: { target_id: number; definition: MonitorDefinition }) {
+  return postJson<{ run: RunSummary }>(`${BASE}/dry_run`, input)
+}
+
+export function createMonitor(input: { name: string; target_id: number; definition: MonitorDefinition; settings: SettingsInput }) {
+  return postJson<ChangeOutcome>(BASE, input)
+}
+
+export function updateMonitor(monitorId: number | string, input: { name?: string; definition?: MonitorDefinition; settings?: Partial<SettingsInput> }) {
+  return patchJson<ChangeOutcome>(`${BASE}/${monitorId}`, input)
+}
+
+export function decideVersion(monitorId: number | string, number: number, decision: "approve" | "reject", reason?: string) {
+  return postJson<{ version: VersionSummary }>(`${BASE}/${monitorId}/versions/${number}/${decision}`, decision === "reject" ? { reason } : undefined)
+}
+
+export type DisableInput = { reason: string; until?: string | null }
+
+export function disableMonitor(monitorId: number | string, input: DisableInput) {
+  return postJson<{ monitor: EditableSettings }>(`${BASE}/${monitorId}/disable`, input)
+}
+
+export function enableMonitor(monitorId: number | string) {
+  return postJson<{ monitor: EditableSettings }>(`${BASE}/${monitorId}/enable`)
+}
+
+export function disableStep(monitorId: number | string, stepId: string, input: DisableInput) {
+  return postJson<ChangeOutcome>(`${BASE}/${monitorId}/steps/${encodeURIComponent(stepId)}/disable`, input)
+}
+
+export function enableStep(monitorId: number | string, stepId: string) {
+  return postJson<ChangeOutcome>(`${BASE}/${monitorId}/steps/${encodeURIComponent(stepId)}/enable`)
+}
+
+export function runMonitorNow(monitorId: number | string) {
+  return postJson<{ run: RunSummary }>(`${BASE}/${monitorId}/run_now`)
+}
+
+export type CredentialRef = { name: string; credential: string }
+export type RevisionSource = { method: string; path: string; json_path: string; credential?: string | null }
+
+export type TargetEntry = {
+  id: number
+  name: string
+  base_url: string
+  allowed_hosts: string[]
+  credential_refs: CredentialRef[]
+  revision_source: RevisionSource | null
+  monitors_count: number
+}
+
+export type TargetInput = {
+  name: string
+  base_url: string
+  allowed_hosts: string[]
+  credential_refs: CredentialRef[]
+  revision_source: RevisionSource | null
+}
+
+export type CredentialChoice = { name: string; credential_type: string }
+export type TargetsPayload = { targets: TargetEntry[]; credentials: CredentialChoice[]; can_change: boolean }
+
+export function fetchTargets() {
+  return getJson<TargetsPayload>(`${BASE}/targets`)
+}
+
+export function createTarget(input: TargetInput) {
+  return postJson<{ target: TargetEntry }>(`${BASE}/targets`, input)
+}
+
+export function updateTarget(id: number, input: TargetInput) {
+  return patchJson<{ target: TargetEntry }>(`${BASE}/targets/${id}`, input)
+}
+
+export type SharedModuleEntry = { id: number; name: string; description: string | null; version_number: number | null; source: string }
+export type SharedModulesPayload = { shared_modules: SharedModuleEntry[]; can_change: boolean }
+
+export function fetchSharedModules() {
+  return getJson<SharedModulesPayload>(`${BASE}/shared_modules`)
+}
+
+export function createSharedModule(input: { name: string; description?: string; source: string }) {
+  return postJson<{ shared_module: SharedModuleEntry }>(`${BASE}/shared_modules`, input)
+}
+
+export function updateSharedModule(id: number, source: string) {
+  return patchJson<{ shared_module: SharedModuleEntry }>(`${BASE}/shared_modules/${id}`, { source })
 }

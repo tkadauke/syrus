@@ -44,7 +44,9 @@ function BackLink() {
   )
 }
 
-function Inspection({ inspection }: { inspection: RunInspection }) {
+// The run layout, also used to show the result of a dry run in the editor,
+// where there is no monitor to run again.
+export function Inspection({ inspection, runAgain = true }: { inspection: RunInspection; runAgain?: boolean }) {
   const { t } = useT("monitors")
   const { run, progress } = inspection
   const running = isInFlight(run.state)
@@ -57,9 +59,11 @@ function Inspection({ inspection }: { inspection: RunInspection }) {
           <span className="text-lg font-medium text-text-primary">{run.monitor?.name ?? t("dry_run")}</span>
           <span className="text-sm text-text-muted">{t(`trigger_${run.trigger}`)}</span>
           {run.version_number != null ? <span className="text-sm text-text-muted">{t("version_number", { number: run.version_number })}</span> : null}
-          <div className="ml-auto">
-            <RunAgain inspection={inspection} />
-          </div>
+          {runAgain ? (
+            <div className="ml-auto">
+              <RunAgain inspection={inspection} />
+            </div>
+          ) : null}
         </div>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
           <Fact label={t("fact_started")}>

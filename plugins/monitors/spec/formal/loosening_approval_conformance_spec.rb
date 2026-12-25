@@ -1,5 +1,6 @@
 require "rails_helper"
 require_relative "../support/monitor_definitions"
+require_relative "../support/monitor_ui"
 
 # Conformance (formal/ORACLE.md): plugins/monitors/formal/fixtures/
 # loosening_approval.json is LooseningApproval over every combination of the
@@ -88,6 +89,49 @@ RSpec.describe "LooseningApproval model conformance", :monitors do
       expect(initial_kinds).to eq(kinds.sort)
       expect(held).to eq(example["initial"] == "pending")
       expect(monitor.reload.current_version_id == version.id).to eq(example["current"])
+    end
+  end
+
+  # The UI path: the same change is saved through the editor's endpoint and the
+  # decisions go through the approve and reject endpoints. The controller adds
+  # nothing to the rule service, so every answer must be the model's. The 448
+  # cases are narrowed to each kind alone, none and all six; the combinations
+  # in between add nothing a controller could change.
+  describe "through the UI controller", :monitors, type: :request do
+    let!(:operator) { Factories.user(admin: true) }
+
+    before do
+      enable_monitors_plugin
+      allow(Monitors::CredentialLookup).to receive(:call).and_return(:ok)
+      allow(Monitors::DryRunProof).to receive(:call).and_return(nil)
+      sign_in_as(operator)
+    end
+
+    def post_json(method, path, payload = {})
+      public_send(method, path, params: payload.to_json, headers: { "CONTENT_TYPE" => "application/json" })
+    end
+
+    cases.each_with_index do |example, index|
+      change = example["change"]
+      kinds = change.select { |_kind, set| set }.keys
+      next unless kinds.size <= 1 || kinds.size == 6
+
+      decisions = example["decisions"]
+      it "case #{index}: #{kinds.empty? ? 'no loosening kind' : kinds.join(' + ')}, decisions #{decisions.inspect}" do
+        monitor = service.create_monitor(name: "ui#{index}", target: target, definition: base_definition).value.monitor
+        post_json(:patch, "/api/v1/app/monitors/#{monitor.id}", definition: changed_definition(change))
+        expect(response).to have_http_status(:ok), response.body
+
+        held = JSON.parse(response.body).fetch("held_for_approval")
+        version = monitor.versions.find_by!(number: 2)
+        decisions.each do |decision|
+          post_json(:post, "/api/v1/app/monitors/#{monitor.id}/versions/2/#{decision == 'approve' ? 'approve' : 'reject'}")
+        end
+
+        expect(version.reload.loosening).to eq(example["loosening"])
+        expect(held).to eq(example["initial"] == "pending")
+        expect(monitor.reload.current_version_id == version.id).to eq(example["current"])
+      end
     end
   end
 end

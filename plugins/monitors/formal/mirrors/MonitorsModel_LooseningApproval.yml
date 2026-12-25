@@ -13,7 +13,11 @@ models:
       a different path, an opaque script or schema assertion changed, a step replaced
       by another type, a longer poll deadline) are covered by spec/services/monitors/diff_spec.rb
       and fold into the same six kinds. The decisions are RuleService#approve and
-      #reject on the saved version in order; a decision on a version that is not
+      #reject on the saved version in order; the same changes and decisions also go through the editor''s
+      controller (MonitorsController#update, #approve_version, #reject_version
+      and #change_step), which only passes them to the rule service and gates them on
+      an operator; the controller examples cover each kind alone, none and all six.
+      A decision on a version that is not
       pending is refused by Ruby and leaves the state as the model leaves it. Not
       modelled: an approval refused because the monitor''s current version changed
       since the version was proposed (version_not_based_on_current), or because the
@@ -62,3 +66,23 @@ models:
     owner: Monitor
     method: current_version_is_approved
     sha: 9e20ec70816250af
+  - path: app/controllers/api/v1/app/monitors_controller.rb
+    owner: MonitorsController
+    method: update
+    sha: 5d0de7df0b32de0f
+  - path: app/controllers/api/v1/app/monitors_controller.rb
+    owner: MonitorsController
+    method: approve_version
+    sha: cf3b11159f884ae2
+  - path: app/controllers/api/v1/app/monitors_controller.rb
+    owner: MonitorsController
+    method: reject_version
+    sha: 297f1dab9c20e91f
+  - path: app/controllers/api/v1/app/monitors_controller.rb
+    owner: MonitorsController
+    method: change_step
+    sha: eaef3c944037fd53
+  - path: app/controllers/api/v1/app/monitors_base_controller.rb
+    owner: MonitorsBaseController
+    method: require_operator
+    sha: 70060e40432ec2c3

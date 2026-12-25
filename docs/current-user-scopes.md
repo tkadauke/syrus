@@ -262,6 +262,8 @@ team-visible:
   - app/controllers/api/v1/app/diff_review_comments_controller.rb
   - plugins/team_directory/app/controllers/api/v1/app/profiles_controller.rb
   - plugins/sdlc_pipeline/app/controllers/api/v1/app/repository_sdlc_pipeline_controller.rb
+  - plugins/monitors/app/controllers/api/v1/app/monitors_controller.rb
+  - plugins/monitors/app/controllers/api/v1/app/monitors_base_controller.rb
 team-tier:
   - app/controllers/api/v1/app/teams_controller.rb
   - app/controllers/api/v1/app/team_memberships_controller.rb
@@ -454,6 +456,8 @@ instead of broader model scopes.
 | `app/controllers/api/v1/app/platform_identities_controller.rb` | per-user/private | Platform identity listing, unlinking, and linking-token generation are scoped to `Current.user.platform_identities`. |
 | `app/controllers/api/v1/app/review_diff_settings_controller.rb` | per-user/private | Reads and updates only `Current.user.review_diff_settings`, which are stored in that user's UI preferences. |
 | `plugins/team_directory/app/controllers/api/v1/app/profiles_controller.rb` | team-visible with current-user context | Team profiles include credential-safe user summaries visible to signed-in users; `Current.user` decides whether owner labels and current-user-specific details should be shown. |
+| `plugins/monitors/app/controllers/api/v1/app/monitors_controller.rb` | team-visible | Monitors are instance-wide, so every signed-in user reads the same list and pages; `Current.user` only feeds the saved filter state, the actor recorded on a change and whether the change controls are offered. |
+| `plugins/monitors/app/controllers/api/v1/app/monitors_base_controller.rb` | team-visible | Reading is open to every signed-in user; `Current.user` decides only whether the caller is an operator (admin), which every change to a monitor, target or shared module requires. |
 | `plugins/team_directory/app/controllers/api/v1/app/profiles_controller.rb` | per-user/private | Reads and updates the signed-in user's profile fields and public profile settings, and compares requested profiles to `Current.user` before exposing current-user-specific details. |
 | `app/controllers/api/v1/app/input_sources_controller.rb` | per-user/private | Registry-backed input source CRUD finds the parent repository through `Current.user.repositories` and resolves source types only from `PluginRegistry.providers_for(:input_source)`, so only the repository owner can read or update source credentials. |
 | `app/controllers/api/v1/app/repositories_controller.rb` | admin-tier and admin affordance | Repository CRUD and GitHub issue actions are scoped through `RepositoryPolicy` (`policy_scope(Repository)`, admin-tier `RepositoryMembership` — see [Policy layer](#policy-layer-repositoryjobepic)) and the current user's GitHub credential. The GitHub App register path is only exposed to global admins. |
