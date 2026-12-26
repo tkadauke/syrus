@@ -111,5 +111,32 @@ RSpec.describe RepositoryExecutionProbeRunner do
       expect(runner.send(:missing_services, [ { "success" => false } ])).to eq([ "postgresql" ])
       expect(runner.send(:missing_services, [ { "success" => true } ])).to eq([])
     end
+
+    it "does not follow a repository lockfile symlink outside the workspace" do
+      FileUtils.mkdir_p(runner.send(:path))
+      lockfile = runner.send(:path).join("Gemfile.lock")
+      FileUtils.rm_f(lockfile)
+      outside = Tempfile.new("outside-gemfile-lock")
+      outside.write("GEM\n  specs:\n    pg (1.5.0)\n")
+      outside.flush
+      File.symlink(outside.path, lockfile)
+
+      expect(RepositoryExecutionProbeRunner::ServiceProbe.needed(runner.send(:path))).to eq([])
+    ensure
+      FileUtils.rm_f(lockfile) if lockfile
+      outside&.close!
+    end
+
+    it "does not read a lockfile larger than the service probe limit" do
+      FileUtils.mkdir_p(runner.send(:path))
+      lockfile = runner.send(:path).join("Gemfile.lock")
+      FileUtils.rm_f(lockfile)
+      File.open(lockfile, "wb") do |file|
+        file.seek(RepositoryExecutionProbeRunner::ServiceProbe::LOCKFILE_MAX_BYTES)
+        file.write("\0")
+      end
+
+      expect(RepositoryExecutionProbeRunner::ServiceProbe.needed(runner.send(:path))).to eq([])
+    end
   end
 end
