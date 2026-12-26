@@ -48,6 +48,8 @@ Generated catalog of core token-only `/api/v1/admin/*` operator endpoints. Plugi
 | core | GET | `/api/v1/admin/processes` | `api/v1/admin/spawned_processes#index` |
 | core | GET | `/api/v1/admin/processes/:id` | `api/v1/admin/spawned_processes#show` |
 | core | POST | `/api/v1/admin/processes/:id/kill` | `api/v1/admin/spawned_processes#kill` |
+| core | POST | `/api/v1/admin/provider_probes` | `api/v1/admin/provider_probes#create` |
+| core | GET | `/api/v1/admin/provider_probes/:id` | `api/v1/admin/provider_probes#show` |
 | core | GET | `/api/v1/admin/queue/active` | `api/v1/admin/queue#active` |
 | core | GET | `/api/v1/admin/queue/failed` | `api/v1/admin/queue#failed` |
 | core | GET | `/api/v1/admin/queue/pending` | `api/v1/admin/queue#pending` |

@@ -166,6 +166,7 @@ Supported members:
 - `false_positive_evidence?`
 - `ignore_model_for_positive_evidence?`
 - `mcp_tool_name`
+- `probe`
 - `suppress_usage_limit_run?`
 - `usage_observed_at`
 - `usage_signal_account_id`

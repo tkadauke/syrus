@@ -74,6 +74,11 @@ administrator's API token to record a deploy of a target and start its
 after-deploy monitors. It has no in-app counterpart; the UI shows the recorded
 deploys through the page-shaped Monitors endpoints.
 
+Provider probe creation and result lookup under
+`/api/v1/admin/provider_probes` are token-only operator automation. They start
+a provider diagnostic on a worker with the requested operating system and
+return its typed result; they do not serve an in-app admin page.
+
 The development-only permission factory-reset preview and confirmation routes
 are intentionally app-admin-only. They drive the Syrus Dev Permission Model
 screen, including its count digest and typed whole-instance confirmation, and

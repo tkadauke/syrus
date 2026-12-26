@@ -7,4 +7,5 @@ models:
     sha: df3d0ba92407f1c7
   conformance:
     mode: none
-    reason: The Ruby mapper has exhaustive focused examples for every finite branch; the Lean model proves the ordered decision independently.
+    reason: external_service
+    note: The mapper consumes structured process outcomes from external provider CLIs. Its finite branches have exhaustive Ruby examples, while the Lean model independently proves their ordering.
