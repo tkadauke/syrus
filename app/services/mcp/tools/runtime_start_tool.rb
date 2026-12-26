@@ -233,8 +233,10 @@ module Mcp::Tools
         # The startup Operation keeps its own bookkeeping in metadata; merge into
         # the fresh row so a stale in-memory copy cannot overwrite it (which
         # would read as the operation being superseded).
-        runtime_session.reload
-        runtime_session.update!(metadata: runtime_session.metadata.merge(RuntimeSession::RELAY_WORKER_METADATA_KEY => daemon.worker_key))
+        RuntimeRelay.with_worker_resource_lock(daemon.worker_key) do
+          runtime_session.reload
+          runtime_session.update!(metadata: runtime_session.metadata.merge(RuntimeSession::RELAY_WORKER_METADATA_KEY => daemon.worker_key))
+        end
         config.merge(relay_worker_key: daemon.worker_key)
       end
 

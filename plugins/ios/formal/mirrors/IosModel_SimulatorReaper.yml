@@ -11,6 +11,10 @@ models:
       claimed UDID. Other examples cover choosing, ended, foreign-worker and unassigned
       sessions. The Lean proofs quantify over arbitrary surrounding session lists and
       retain the old nil-worker global-blocking behavior as a named counterexample.
+      Two forced orders at the final boundary show that a completed claim is observed
+      before shutdown, while a recorder arriving during shutdown waits for the same
+      worker-resource lock. Worker assignment also takes that lock, preventing a new
+      choosing session from appearing inside the critical section.
       The model treats busy checks, device-list parsing/failure, empty candidate sets,
       shutdown failure, result construction and logging as safety abstractions because
       those branches only suppress successful shutdowns. It represents the initial
@@ -24,7 +28,7 @@ models:
     scope: core
     owner: IosSimulatorReaper
     method: call
-    sha: d46768304289811a
+    sha: f0ac2461cb44341b
   - path: app/services/ios_simulator_reaper.rb
     scope: core
     owner: IosSimulatorReaper
@@ -35,7 +39,12 @@ models:
     owner: IosSimulatorReaper
     method: busy?
     sha: 8a8cffb6d2485ba0
+  - path: app/services/runtime_relay.rb
+    scope: core
+    owner: RuntimeRelay
+    method: self.with_worker_resource_lock
+    sha: 10de4a4a6acd1f9d
   - path: app/services/ios/runtime_session_provider.rb
     owner: RuntimeSessionProvider
     method: record_metadata!
-    sha: ce353a6f556a5834
+    sha: 0aeef0263074eed7

@@ -60,6 +60,12 @@ module RuntimeRelay
     end
   end
 
+  # Serializes provider-resource claims and destructive worker-local cleanup.
+  # The dedicated row keeps slow worker RPCs from locking a domain record.
+  def self.with_worker_resource_lock(worker_key, &block)
+    BootstrapLock.fetch!("runtime-relay-resource/#{worker_key}").with_lock(&block)
+  end
+
   class << self
     # The plugin-facing entry point: a handle on one worker's relay.
     def for_worker(worker_key) = WorkerRelay.new(worker_key)

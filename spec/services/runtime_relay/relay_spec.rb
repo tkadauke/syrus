@@ -11,6 +11,17 @@ RSpec.describe RuntimeRelay do
     link
   end
 
+  it "uses a stable worker-scoped row for provider resource locks" do
+    names = []
+    allow(BootstrapLock).to receive(:fetch!).and_wrap_original do |original, name|
+      names << name
+      original.call(name)
+    end
+
+    expect(RuntimeRelay.with_worker_resource_lock(key) { :locked }).to eq(:locked)
+    expect(names).to eq([ "runtime-relay-resource/#{key}" ])
+  end
+
   describe RuntimeRelay::Credential do
     it "authorizes only the worker it was minted for" do
       token = described_class.issue(key)
