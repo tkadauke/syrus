@@ -1,0 +1,8 @@
+{"model": "capability_placement", "mode": "fixture", "cases": [
+  {"input":{"disable":"permanent","worker_offers":false},"output":{"claim_accepts":true,"execution_safe":true,"queue_snapshot_accepts":true}},
+  {"input":{"disable":"permanent","worker_offers":true},"output":{"claim_accepts":true,"execution_safe":true,"queue_snapshot_accepts":true}},
+  {"input":{"disable":"expires_between","worker_offers":false},"output":{"claim_accepts":false,"execution_safe":false,"queue_snapshot_accepts":true}},
+  {"input":{"disable":"expires_between","worker_offers":true},"output":{"claim_accepts":true,"execution_safe":true,"queue_snapshot_accepts":true}},
+  {"input":{"disable":"enabled","worker_offers":false},"output":{"claim_accepts":false,"execution_safe":false,"queue_snapshot_accepts":false}},
+  {"input":{"disable":"enabled","worker_offers":true},"output":{"claim_accepts":true,"execution_safe":true,"queue_snapshot_accepts":true}}
+]}

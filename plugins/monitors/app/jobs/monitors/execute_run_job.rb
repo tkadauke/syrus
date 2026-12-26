@@ -24,7 +24,8 @@ module Monitors
 
     def can_take?(run, hostname)
       worker = Syrus::Host::InstanceWorkers.fresh.find_by(hostname: hostname)
-      RunCapabilities.satisfied?(run.required_capabilities, worker&.capabilities)
+      required = RunCapabilities.required_for(run.execution_version)
+      RunCapabilities.satisfied?(required, worker&.capabilities)
     end
 
     # Reserves one of this worker's runner slots before any process is spawned.
