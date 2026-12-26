@@ -3065,6 +3065,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_185949) do
     t.index ["step_result_id"], name: "index_monitors_artifacts_on_step_result_id"
   end
 
+  create_table "monitors_incidents", force: :cascade do |t|
+    t.integer "monitor_id", null: false
+    t.string "fingerprint", null: false
+    t.string "step_id", null: false
+    t.string "outcome_code", null: false
+    t.string "state", default: "open", null: false
+    t.string "open_fingerprint"
+    t.bigint "first_run_id", null: false
+    t.bigint "last_run_id", null: false
+    t.integer "failure_count", default: 1, null: false
+    t.integer "consecutive_passes", default: 0, null: false
+    t.datetime "opened_at", null: false
+    t.datetime "last_failure_at", null: false
+    t.datetime "closed_at"
+    t.datetime "acknowledged_at"
+    t.bigint "acknowledged_by_id"
+    t.text "acknowledgement_reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.datetime "opened_alerted_at"
+    t.index ["monitor_id", "open_fingerprint"], name: "idx_monitors_incidents_one_open", unique: true
+    t.index ["monitor_id", "state", "opened_at"], name: "idx_monitors_incidents_by_monitor"
+  end
+
   create_table "monitors_monitor_versions", force: :cascade do |t|
     t.integer "monitor_id", null: false
     t.integer "number", null: false
@@ -3099,6 +3123,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_185949) do
     t.datetime "updated_at", null: false
     t.integer "skipped_runs_count", default: 0, null: false
     t.datetime "last_skipped_at"
+    t.integer "flake_count", default: 0, null: false
+    t.datetime "last_flake_at"
     t.index ["enabled", "disabled_until"], name: "idx_monitors_monitors_disable_expiry"
     t.index ["name"], name: "index_monitors_monitors_on_name", unique: true
     t.index ["target_id"], name: "index_monitors_monitors_on_target_id"
@@ -3126,6 +3152,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_185949) do
     t.bigint "target_id"
     t.json "dry_run_definition"
     t.string "definition_digest"
+    t.string "confirmation_state"
+    t.datetime "teardown_alerted_at"
     t.index ["in_flight_monitor_id"], name: "idx_monitors_runs_one_in_flight", unique: true
     t.index ["monitor_id", "created_at"], name: "idx_monitors_runs_by_monitor"
     t.index ["state", "worker_hostname"], name: "idx_monitors_runs_state_worker"
