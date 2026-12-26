@@ -32,21 +32,26 @@ structure CapabilityPlacementInput where
 
 structure CapabilityPlacementOutput where
   queue_snapshot_accepts : Bool
-  claim_accepts : Bool
+  claim_time_accepts : Bool
+  fixed_claim_accepts : Bool
+  execution_enabled : Bool
   execution_safe : Bool
   deriving ToJson, FromJson
 
-def disableTable : List ((Bool × Bool) × String) :=
-  [((false, false), "permanent"), ((false, true), "expires_between"),
-   ((true, true), "enabled")]
+def disableTable : List (CapabilityPlacement.DisableSchedule × String) :=
+  [(.permanent, "permanent"), (.enabledAtQueue, "enabled_at_queue"),
+   (.expiresBeforeClaim, "expires_before_claim"),
+   (.expiresAfterClaim, "expires_after_claim")]
 
 def capabilityPlacementAnswer (i : CapabilityPlacementInput) : Except String CapabilityPlacementOutput := do
   let states ← enumFromJson "disable" disableTable (toJson i.disable)
-  let s : CapabilityPlacement.Situation := ⟨states.1, states.2, i.worker_offers⟩
+  let s : CapabilityPlacement.Situation := ⟨states, i.worker_offers⟩
   pure {
     queue_snapshot_accepts := CapabilityPlacement.queueSnapshotAccepts s
-    claim_accepts := CapabilityPlacement.claimAccepts s
-    execution_safe := !states.2 || i.worker_offers
+    claim_time_accepts := CapabilityPlacement.claimTimeAccepts s
+    fixed_claim_accepts := CapabilityPlacement.fixedClaimAccepts s
+    execution_enabled := CapabilityPlacement.enabledAtExecution states
+    execution_safe := !CapabilityPlacement.enabledAtExecution states || i.worker_offers
   }
 
 def capabilityPlacementCases : List CapabilityPlacementInput :=
