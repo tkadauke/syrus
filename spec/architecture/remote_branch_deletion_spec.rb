@@ -59,4 +59,18 @@ RSpec.describe "remote branch deletion" do
       ownership-gated or specialized lifecycle deletion.
     MSG
   end
+
+  it "requires every GithubClient branch deleter to be listed by the BranchCleanup model" do
+    actual = Dir.glob(Rails.root.join("{app,plugins}/**/*.rb")).filter_map do |file|
+      next unless File.read(file).match?(/\.delete_branch\(/)
+
+      Pathname(file).relative_path_from(Rails.root).to_s
+    end.sort
+
+    expect(actual).to eq(BranchCleanup::Mirrors::FILES.sort), <<~MSG
+      A remote branch deleter is outside the BranchCleanup formal model.
+      Extend BranchCleanup.lean and its decision fixture before updating
+      BranchCleanup::Mirrors::FILES.
+    MSG
+  end
 end
