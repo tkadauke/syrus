@@ -1,0 +1,32 @@
+models:
+- model: LandingGradeRetirement.lean
+  conformance:
+    mode: fixture
+    oracle: landing_grade_retirement
+    spec: spec/formal/landing_grade_retirement_conformance_spec.rb
+    domain: Four representative Step-chain shapes cover both land kinds, a foreign
+      Step that terminates the scan, and a missing land Step. Booleans cover base
+      movement, SHA-bound evidence, and the final active-Run fence. The spec runs
+      the real private chain helpers; evidence and merge are boundary inputs already
+      covered independently by TrainEvidence and MergeFence.
+  mirrors:
+  - path: app/services/steps/landing_fix.rb
+    owner: LandingFix
+    method: retire_grade_loop_if_merge_train_base_moved!
+    sha: 9ddba54709a4b996
+  - path: app/services/steps/landing_fix.rb
+    owner: LandingFix
+    method: merge_train_land_step_after_loop
+    sha: e6b93dad802d2535
+  - path: app/services/steps/landing_fix.rb
+    owner: LandingFix
+    method: retire_grade_loop_before!
+    sha: cf7ba2e8f8e18c87
+  - path: app/services/steps/landing_fix.rb
+    owner: LandingFix
+    method: current_merge_train_base_sha
+    sha: a707734177056b7f
+  - path: app/models/step.rb
+    owner: Step
+    method: retry_until_barrier_superseded?
+    sha: 534bff18af078044
