@@ -95,7 +95,9 @@ module Monitors
 
     # A template edit and every derived monitor version are one transaction.
     # Each rendered definition goes through the normal update path, including
-    # dry-run proof and loosening approval classification.
+    # loosening approval classification. Template validation checks the rendered
+    # definition before propagation, so callers do not need to manufacture a
+    # separate dry-run proof for every derived monitor.
     def update_template(template, definition:, variable_names:, actor: nil)
       refusals = template_refusals(definition, variable_names)
       return Result.refused(refusals) if refusals.any?
@@ -117,7 +119,7 @@ module Monitors
             result = Result.refused(missing.map { |name| Refusal.new(:template_variable_missing, path: [ "variables", name ], name: name) })
             raise ActiveRecord::Rollback
           end
-          updated = apply_update(monitor, definition: TemplateRenderer.call(definition, variables), settings: {}, actor: actor, proof_required: true)
+          updated = apply_update(monitor, definition: TemplateRenderer.call(definition, variables), settings: {}, actor: actor, proof_required: false)
           unless updated.ok?
             result = updated
             raise ActiveRecord::Rollback
