@@ -72,6 +72,19 @@ GitHub App on the canary repository, and put a staging monitor API token in the
 production Credential Store. The pack references these operator-owned
 credentials; it does not create them.
 
+## Dead-man switch
+
+`GET /api/v1/monitors/heartbeat` needs no credentials and returns the Unix time
+of the newest recorded monitor step result as plain text (or an empty body
+before the first result). It deliberately exposes no target, monitor, outcome
+or run details.
+
+Kubernetes operators can enable `monitorsDeadManSwitch.enabled` in the Syrus
+Helm chart and set `monitorsDeadManSwitch.alertmanagerUrl`. The resulting
+CronJob reads the endpoint every five minutes and sends a critical
+`SyrusMonitorsDeadMansSwitch` alert through Alertmanager when no result is newer
+than 30 minutes. Keep the switch disabled unless the Monitors plugin is enabled.
+
 ## Definition
 
 ```json

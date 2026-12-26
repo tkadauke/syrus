@@ -285,6 +285,27 @@ RSpec.describe Deploy::HelmChartEquivalence do
       expect(docs.to_yaml).not_to include("exec-broker", "SYRUS_CONTAINER_EXECUTION")
     end
 
+    it "renders the monitors dead-man switch only when enabled" do
+      off, off_err = render
+      on, on_err = render(
+        "monitorsDeadManSwitch.enabled=true",
+        "monitorsDeadManSwitch.alertmanagerUrl=http://alertmanager.monitoring.svc:9093"
+      )
+
+      expect(off).not_to be_nil, off_err
+      expect(objects(off)).not_to include("CronJob/syrus-monitors-dead-man-switch")
+      expect(on).not_to be_nil, on_err
+      cronjob = on.find { |doc| doc.dig("metadata", "name") == "syrus-monitors-dead-man-switch" }
+      expect(cronjob).to include("apiVersion" => "batch/v1", "kind" => "CronJob")
+      expect(cronjob.dig("spec", "schedule")).to eq("*/5 * * * *")
+      env = cronjob.dig("spec", "jobTemplate", "spec", "template", "spec", "containers", 0, "env").to_h { |entry| [ entry["name"], entry["value"] ] }
+      expect(env).to include(
+        "HEARTBEAT_URL" => "http://syrus-web:3000/api/v1/monitors/heartbeat",
+        "ALERTMANAGER_URL" => "http://alertmanager.monitoring.svc:9093",
+        "STALE_AFTER_SECONDS" => "1800"
+      )
+    end
+
     # Every worker-image pod shares its node's /syrus-home, and the formal
     # grader reads the Lean toolchain from there: each one seeds it from the
     # image before its main container starts, so no grader downloads Lean.
