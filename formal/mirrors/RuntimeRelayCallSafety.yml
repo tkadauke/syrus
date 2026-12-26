@@ -1,0 +1,35 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: RuntimeRelayCallSafety.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/runtime_relay_call_safety_spec.rb
+    domain: Arbitrary finite schedules of dispatch, response, hub expiry, and caller
+      expiry for one call and unbounded worker identities. Each guarded SQL update
+      is atomic. The conformance spec forces dispatch, caller expiry, and response
+      to race through separate database connections and checks the result_of error
+      mapping fixture.
+  mirrors:
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: dispatch_pending
+    sha: edaabeed27aba059
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: complete_call
+    sha: 34ff3b6a336bb94f
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: expire_calls
+    sha: 8ef8ceec67ed2cb1
+  - path: app/services/runtime_relay/worker_relay.rb
+    owner: WorkerRelay
+    method: await
+    sha: d987d843f5a99f65
+  - path: app/services/runtime_relay/worker_relay.rb
+    owner: WorkerRelay
+    method: result_of
+    sha: 38207573c236536f

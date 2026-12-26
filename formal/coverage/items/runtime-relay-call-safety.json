@@ -1,0 +1,17 @@
+{
+  "id": "runtime-relay-call-safety",
+  "area": "concurrency",
+  "title": "Relayed calls dispatch once, settle once, and only from their own worker",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RuntimeRelay hub dispatch, response, and expiry racing caller expiry",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RuntimeRelayCallSafety.lean · runtime_relay_call_safety_spec",
+  "notes": "Conditional state updates make dispatch and terminal settlement single-winner transitions; response lookup is additionally scoped to the Link worker."
+}

@@ -1,0 +1,7 @@
+[
+  { "state": "expired", "error": null, "exception": "RuntimeRelay::DeadlineExceeded", "message": "exceeded its deadline" },
+  { "state": "cancelled", "error": { "message": "operator stopped it" }, "exception": "RuntimeRelay::Disconnected", "message": "operator stopped it" },
+  { "state": "failed", "error": { "code": "disconnected", "message": "socket closed" }, "exception": "RuntimeRelay::Disconnected", "message": "socket closed" },
+  { "state": "failed", "error": { "code": "deadline_exceeded", "message": "daemon deadline" }, "exception": "RuntimeRelay::DeadlineExceeded", "message": "daemon deadline" },
+  { "state": "failed", "error": { "code": "device_busy", "message": "try later", "retryable": true }, "exception": "RuntimeRelay::RemoteError", "message": "try later", "code": "device_busy", "retryable": true }
+]
