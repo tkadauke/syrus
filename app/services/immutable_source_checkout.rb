@@ -561,11 +561,12 @@ class ImmutableSourceCheckout
   end
 
   # The same declaration Steps::Prepare makes, from the final attempt's exit
-  # status and output tail: a registry blip is retryable, a native extension
-  # that will not build is not, and neither is left for the run classifier to
-  # guess from the grader's logs. The message stays as it was.
+  # status, direct probes and output tail: a registry blip is retryable, a
+  # native extension that will not build is not, and neither is left for the
+  # run classifier to guess from the grader's logs. The message stays as it was.
   def raise_prepare_failure!(command)
     message = "immutable source prepare command failed: #{command}"
+    @last_prepare_failure = PrepareNetworkProbe.attach(@last_prepare_failure) if @last_prepare_failure
     problem = @last_prepare_failure && FailureProblems::Prepare.for(
       @last_prepare_failure,
       missing_tool: ToolProbe.missing_for(

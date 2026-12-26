@@ -98,10 +98,10 @@ module Steps
         # `xcodegen: command not found`) is the worker's gap, not the change's
         # failure, and must route to a provisioned worker rather than be
         # classified an unretryable application error.
-        failed_command = PrepareNetworkProbe.attach(
+        failed_command = PrepareNetworkProbe.attach({
           "command" => command, "exit_status" => result.exit_status,
           "timed_out" => result.timed_out, "output_tail" => tail
-        )
+        })
         problem = FailureProblems::Prepare.for(
           failed_command,
           missing_tool: ToolProbe.missing_for(
