@@ -272,9 +272,8 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       command = overlay.wrap([ "bundle", "exec", "rspec" ], chdir: mount.join("sub"))
 
       expect(command.first(8)).to eq(%w[unshare --user --map-root-user --mount --propagation unchanged sh -c])
-      expect(command).to include(
-        "lowerdir=#{mount}:#{lower},upperdir=#{mount.dirname.join(".mount.overlay", 'upper')},workdir=#{mount.dirname.join(".mount.overlay", 'work')}"
-      )
+      expect(command).to include(lower.realpath.to_s, mount.dirname.join(".mount.overlay", "upper").to_s,
+        mount.dirname.join(".mount.overlay", "work").to_s)
       expect(command.last(3)).to eq(%w[bundle exec rspec])
       expect(command).to include(mount.to_s, mount.join("sub").to_s)
     end
@@ -364,6 +363,30 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
 
       expect(described_class::NamespaceMount.for(mount)).to be_nil
       expect(mount.join("secret")).not_to exist
+    end
+
+    it "rejects a signed lower path replaced by a symlink before mounting or copying" do
+      checkout = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "13")
+      File.write(lower.join("expected"), "prepared source")
+      described_class.mount(lower_path: lower, mount_path: checkout)
+      overlay = described_class::NamespaceMount.for(checkout)
+      original = @root.join("moved-lower")
+      FileUtils.mv(lower, original)
+      victim = @root.join("victim").tap { |path| FileUtils.mkdir_p(path) }
+      File.write(victim.join("secret"), "worker secret")
+      File.symlink(victim, lower)
+      fake_bin = @root.join("symlink-fake-bin")
+      FileUtils.mkdir_p(fake_bin)
+      File.write(fake_bin.join("mount"), "#!/bin/sh\nexit 32\n")
+      FileUtils.chmod(0o755, fake_bin.join("mount"))
+
+      argv = overlay.wrap([ "true" ], chdir: checkout)
+      script_argv = argv.drop(6)
+      env = { "PATH" => "#{fake_bin}:#{ENV.fetch('PATH')}" }
+
+      expect(system(env, *script_argv)).to be(false)
+      expect(checkout.join("secret")).not_to exist
+      expect(checkout.join("expected")).not_to exist
     end
 
     it "exports what a command wrote to the upperdir onto the host mount directory, keeping inputs" do
