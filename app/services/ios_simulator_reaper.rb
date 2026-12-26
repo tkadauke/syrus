@@ -71,13 +71,18 @@ class IosSimulatorReaper
     shut_down = booted.each_with_object([]) do |udid, done|
       break done if busy?
 
-      # A runtime session may have claimed a device since the list was taken.
-      claimed = runtime_session_devices
-      break done if claimed == :unknown
-      next if claimed.include?(udid)
+      stopped = RuntimeRelay.with_worker_resource_lock(worker_key) do
+        # Claim acquisition uses this same worker lock, making the final
+        # observation and shutdown atomic with respect to new claims.
+        claimed = runtime_session_devices
+        next :busy if claimed == :unknown
+        next false if claimed.include?(udid)
 
-      ok, _output = @shell.call([ "xcrun", "simctl", "shutdown", udid ])
-      done << udid if ok
+        ok, _output = @shell.call([ "xcrun", "simctl", "shutdown", udid ])
+        ok
+      end
+      break done if stopped == :busy
+      done << udid if stopped
     end
     Rails.logger.info("[IosSimulatorReaper] shut down #{shut_down.size} idle simulator(s) on #{@hostname}: #{shut_down.join(', ')}") if shut_down.any?
     Result.new(status: "reaped", shut_down: shut_down)

@@ -21,9 +21,13 @@ enough for the claim because every shutdown passes through it.
 `record_metadata!` reloads the row and merges metadata before one database
 update. The model abstracts that implementation to the atomic transition from
 `choosing worker` to `recorded worker device`: unrelated metadata fields do
-not participate in the reaper decision, and the forced Ruby interleaving
-checks that the completed update is visible at the final re-check. Concurrent
-metadata writers and database failure are outside this claim.
+not participate in the reaper decision. Worker assignment, metadata recording,
+and the final observation plus shutdown all take the same worker-resource lock.
+The model represents that lock explicitly: a claim cannot complete during the
+reaper critical section, while a claim completed before lock acquisition is in
+the locked snapshot. The forced Ruby interleavings check both possible orders.
+Concurrent unrelated metadata writers and database failure are outside this
+claim.
 
 `old_unassigned_session_blocks_unrelated_worker` preserves the pre-fix
 counterexample: the old worker predicate treated a missing worker as matching
@@ -71,6 +75,29 @@ def unassigned : Session :=
 def recorded (worker device : Nat) : Session :=
   { active := true, worker := some worker, udid := some device }
 
+inductive LockOwner where
+  | free
+  | reaper
+  | claimant
+  deriving DecidableEq, Repr
+
+structure WorkerWorld where
+  sessions : List Session
+  lockOwner : LockOwner
+  deriving DecidableEq, Repr
+
+def beginReap (world : WorkerWorld) : WorkerWorld :=
+  if world.lockOwner == .free then { world with lockOwner := .reaper } else world
+
+def recordClaim (world : WorkerWorld) (worker device : Nat) : WorkerWorld :=
+  if world.lockOwner == .free then
+    { sessions := recorded worker device :: world.sessions, lockOwner := .free }
+  else
+    world
+
+def lockedShutdownPermitted (world : WorkerWorld) (worker device : Nat) : Bool :=
+  world.lockOwner == .reaper && mayReap world.sessions worker device
+
 theorem claimed_device_is_never_reaped (before after : List Session) (worker device : Nat) :
     mayReap (before ++ recorded worker device :: after) worker device = false := by
   simp [mayReap, protects, belongsTo, recorded]
@@ -98,6 +125,17 @@ theorem recorded_other_device_does_not_block (before after : List Session) (work
 theorem record_before_recheck_protects_device (worker device : Nat) :
     mayReap [recorded worker device] worker device = false := by
   simp [mayReap, protects, belongsTo, recorded]
+
+theorem recorded_before_lock_is_not_shutdown (sessions : List Session) (worker device : Nat) :
+    lockedShutdownPermitted
+      (beginReap (recordClaim { sessions := sessions, lockOwner := .free } worker device))
+      worker device = false := by
+  simp [lockedShutdownPermitted, beginReap, recordClaim, mayReap, protects, belongsTo, recorded]
+
+theorem record_cannot_complete_during_shutdown (sessions : List Session) (worker device : Nat) :
+    recordClaim { sessions := sessions, lockOwner := .reaper } worker device =
+      { sessions := sessions, lockOwner := .reaper } := by
+  simp [recordClaim]
 
 theorem old_unassigned_session_blocks_unrelated_worker :
     oldMayReap [unassigned] 7 99 = false := by
