@@ -334,8 +334,14 @@ module Ios
     # Merge into the fresh row so a stale copy cannot clobber the startup
     # operation's own bookkeeping.
     def record_metadata!(runtime_session, values)
-      runtime_session.reload
-      runtime_session.update!(metadata: runtime_session.metadata.merge(values))
+      update = lambda do
+        runtime_session.reload
+        runtime_session.update!(metadata: runtime_session.metadata.merge(values))
+      end
+      worker_key = values["relay_worker_key"].presence || runtime_session.relay_worker_key
+      return update.call unless worker_key
+
+      Syrus::Host::RuntimeRelay.with_worker_resource_lock(worker_key, &update)
     end
 
     def structured_error(error)
