@@ -7,13 +7,14 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets", auto_merge_enabled: true) }
   let(:epic) { Factories.epic(user: user, repository: repository) }
 
-  def member_job(issue_number:, state: "landing")
+  def member_job(issue_number:, state: "landing", kind: "issue")
+    identifier = issue_number || 900
     Factories.job_record(
       user: user, repository: repository, epic: epic,
-      issue_number: issue_number, state: state,
-      pr_number: 500 + issue_number, branch_name: "syrus/issue-#{issue_number}"
+      issue_number: issue_number, state: state, kind: kind,
+      pr_number: 500 + identifier, branch_name: "syrus/issue-#{identifier}"
     ).tap do |job|
-      job.runs.create!(trigger_kind: "initial", agent_provider: job.agent_provider, head_sha: "member-head-#{issue_number}")
+      job.runs.create!(trigger_kind: "initial", agent_provider: job.agent_provider, head_sha: "member-head-#{identifier}")
     end
   end
 
@@ -1212,6 +1213,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(repository).to receive(:authenticated_push_url).and_return("https://push.example/repo.git")
       allow(client).to receive(:open_pull_request_for_head).and_return(nil)
       allow(client).to receive(:create_pull_request).and_return(OpenStruct.new(number: 777))
+      allow(client).to receive(:update_pull_request_body)
       allow(client).to receive(:merge_pull_request).and_return(OpenStruct.new(merged: true, sha: "trainsha789"))
       allow(client).to receive(:add_issue_comment)
       allow(client).to receive(:close_pull_request)
@@ -1290,6 +1292,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
 
         expect(a.reload.state).not_to eq("closed")
         expect(train.reload.state).to eq("succeeded")
+        expect(client).not_to have_received(:close_issue).with(repository.slug, a.issue_number)
       end
 
       it "closes a member whose commits are on base" do
@@ -1699,6 +1702,20 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       expect(train.members.pluck(:state).uniq).to eq([ "merged" ])
     end
 
+    it "does not call the issue API for a non-issue member" do
+      direct = member_job(issue_number: nil, kind: "direct")
+      train = build_train([ direct ])
+      record_landed_commit!(direct, sha: "direct-landed-1")
+      handler = step_handler(described_class, "merge_train_land", train, direct)
+      allow(handler).to receive(:repository).and_return(repository)
+      stub_git(handler)
+
+      handler.call
+
+      expect(client).not_to have_received(:fetch_issue)
+      expect(client).not_to have_received(:close_issue)
+    end
+
     # Member verification ran only when an integration SHA was known; a merge
     # response without one marked every member merged and closed its Job with
     # no evidence. formal/SyrusModel/TrainEvidence.lean.
@@ -1830,7 +1847,14 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       expect(a.reload).not_to be_closed
       expect(a.landed_sha).to be_nil
       expect(a.state).to eq("implemented")
+      expect(client).to have_received(:create_pull_request).with(
+        repository.slug,
+        hash_including(body: satisfy { |body|
+          !body.include?("Closes ##{a.issue_number}") && body.include?("Closes ##{b.issue_number}")
+        })
+      )
       expect(client).not_to have_received(:close_pull_request).with("acme/widgets", a.pr_number)
+      expect(client).not_to have_received(:close_issue).with("acme/widgets", a.issue_number)
       expect(client).not_to have_received(:delete_branch).with("acme/widgets", a.branch_name)
       apply_pending_job_closures!
       expect(b.reload).to be_closed
@@ -1884,7 +1908,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       stub_git(handler)
       allow(client).to receive(:merge_pull_request)
         .and_return(OpenStruct.new(merged: true, sha: "trainsha789"))
-      allow(handler).to receive(:reconcile_member_pull_request_after_landing)
+      allow(MergeTrainMemberLandedCleanup).to receive(:call)
         .and_raise(Octokit::ServiceUnavailable, "temporary cleanup failure")
 
       handler.call
@@ -2207,6 +2231,8 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       handler.call
 
       expect(client).not_to have_received(:create_pull_request)
+      expect(client).to have_received(:update_pull_request_body)
+        .with("acme/widgets", 888, a_string_including("Closes #1"))
       expect(client).to have_received(:merge_pull_request).with("acme/widgets", 888, hash_including(merge_method: "merge"))
       expect(handler.workflow.artifact("merge_train_pr_number")).to eq(888)
       apply_pending_job_closures!
@@ -2981,6 +3007,8 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(client).to receive(:merge_pull_request).and_return(OpenStruct.new(merged: true, sha: "trainsha789"))
       allow(client).to receive(:add_issue_comment)
       allow(client).to receive(:close_pull_request)
+      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "open"))
+      allow(client).to receive(:close_issue)
       allow(client).to receive(:delete_branch).and_return(true)
     end
 

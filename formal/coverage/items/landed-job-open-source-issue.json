@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "Source-issue landing cleanup",
-  "notes": "The repair re-checks GitHub before closing, applies only to non-investigation issue Jobs with final landing evidence, and leaves cancelled or otherwise unlanded Jobs untouched."
+  "notes": "The repair re-checks GitHub before closing, applies only to non-investigation issue Jobs with final landing evidence, and leaves cancelled or otherwise unlanded Jobs untouched. MemberLandingCleanup proves the safety guards and proves closure conditional on the best-effort GitHub operation succeeding; external-service availability is an explicit assumption, and a failed close remains eligible for a later repair."
 }
