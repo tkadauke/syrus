@@ -1,0 +1,35 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: AchievementsModel/CounterOnce.lean
+  conformance:
+    mode: fixture
+    oracle: counter_once
+    spec: spec/formal/counter_once_conformance_spec.rb
+    domain: One progress row receiving representative live observe and historical
+      seed orderings, including replay, overlapping batches, duplicate seed input
+      and threshold truncation. Event-key construction is covered by the Res Magnae
+      historical reconciliation regression spec.
+  mirrors:
+  - path: app/models/achievements/progress.rb
+    owner: Progress
+    method: self.observe!
+    sha: b4d02c2a687307e8
+  - path: app/models/achievements/progress.rb
+    owner: Progress
+    method: self.seed!
+    sha: 66200ce7ac813ec3
+  - path: app/models/achievements/progress.rb
+    owner: Progress
+    method: self.mark_all!
+    sha: '079a74ecf71bdc57'
+  - path: app/services/achievements/evaluators/production.rb
+    owner: Production
+    method: event_key
+    sha: 062b4f3d4151c19a
+  - path: app/services/achievements/historical/reconstructors.rb
+    owner: ResMagnae
+    method: call
+    sha: e956b4614865f0c6

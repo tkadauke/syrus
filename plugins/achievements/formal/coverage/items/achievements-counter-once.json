@@ -1,0 +1,17 @@
+{
+  "id": "achievements-counter-once",
+  "area": "achievements",
+  "title": "A counter counts each distinct event once across live and historical paths",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "CounterOnce",
+  "notes": "counter_value states that value is the distinct canonical observation count capped at the threshold for arbitrary live/historical action lists. before_mixed_keys_double_count retains the former Res Magnae key mismatch as a counterexample. Representative orderings conform against Progress.observe! and Progress.seed! through the fixture spec."
+}
