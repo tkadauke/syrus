@@ -21,8 +21,9 @@ The owner's pause is shared, so the reclassified Job's old code only justifies
 clearing it when no other Job of the owner holds a pausing code
 (`releases_pause?`, read inside the owner lock). `otherPausing` is that fact.
 
-Codes are abstracted to whether they pause landing: `pausing`
-(`infrastructure_blocker`) or `other`. The guards mirror the Ruby: nothing
+Codes are abstracted to their landing effect: `pausing`
+(`infrastructure_blocker`), `deferring` (`transient_blocker`), or `other`
+(an attributable failure). The guards mirror the Ruby: nothing
 happens when no code is stored, the Job is landing, or the new code equals the
 stored one. Operator resume of the queue, the `defer_landing` state change and
 the mapping from a Problem to a code are outside the model.
@@ -32,7 +33,7 @@ namespace SyrusModel
 namespace LandingReclassification
 
 inductive Code where
-  | pausing | other
+  | pausing | deferring | other
   deriving DecidableEq, Repr
 
 structure State where
