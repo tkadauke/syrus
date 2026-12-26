@@ -1,0 +1,53 @@
+---
+models:
+- model: MonitorsModel/Retention.lean
+  conformance:
+    mode: fixture
+    oracle: retention_safety
+    spec: spec/formal/retention_conformance_spec.rb
+    domain: 'Invalid settings, the accepted one-day minimum and both production defaults,
+      crossed for step results and artifacts. Each case runs Retention#call against an
+      in-flight run at the queue-deadline-plus-run-cap bound and a passing dry run at
+      the run-cap-plus-proof-validity bound, then compares effective settings and
+      survival of the real records with the model.'
+  mirrors:
+  - path: app/services/monitors/retention.rb
+    owner: Retention
+    method: call
+    sha: f29d67549c5efaaf
+  - path: app/services/monitors/retention.rb
+    owner: Retention
+    method: purge_step_results
+    sha: 7ca67ed1f23c3d73
+  - path: app/services/monitors/retention.rb
+    owner: Retention
+    method: purge_dry_runs
+    sha: 60b1f757183d8fc4
+  - path: app/services/monitors/retention.rb
+    owner: Retention
+    method: purge_artifacts
+    sha: cfdfb4ae9d042d3b
+  - path: app/services/monitors/run_settings.rb
+    owner: RunSettings
+    method: self.positive_setting
+    sha: cbb611ca5f5e711f
+  - path: app/services/monitors/run_settings.rb
+    owner: RunSettings
+    constant: QUEUE_DEADLINE
+    sha: d68103df3fa833b8
+  - path: app/services/monitors/run_settings.rb
+    owner: RunSettings
+    constant: DEFAULT_STEP_RESULT_RETENTION_DAYS
+    sha: a6a5d0576cba7828
+  - path: app/services/monitors/run_settings.rb
+    owner: RunSettings
+    constant: DEFAULT_ARTIFACT_RETENTION_DAYS
+    sha: 20b1a809d497b899
+  - path: app/services/monitors/run_channel.rb
+    owner: RunChannel
+    constant: MAX_RUN_SECONDS
+    sha: 1dbc5880a6412fb1
+  - path: app/services/monitors/dry_run_proof.rb
+    owner: DryRunProof
+    constant: VALIDITY
+    sha: f1315604ccd2717d

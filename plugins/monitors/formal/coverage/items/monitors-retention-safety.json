@@ -1,0 +1,17 @@
+{
+  "id": "monitors-retention-safety",
+  "area": "monitors",
+  "title": "Retention never deletes in-flight run data or a still-valid dry-run proof",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "Retention",
+  "notes": "positive_setting_at_least_one_day proves every accepted setting is at least one day. in_flight_results_kept and in_flight_artifacts_kept use the 10-minute queue deadline plus 2-hour run cap; valid_dry_run_kept uses the 2-hour cap plus 1-hour proof validity. All are below one day. The fixture crosses invalid values, the accepted minimum and both defaults through the real settings reader and retention service. No suspected Ruby bug reproduced; invalid_zero_uses_default names the counterexample that would exist if validation treated zero as immediate retention rather than falling back."
+}

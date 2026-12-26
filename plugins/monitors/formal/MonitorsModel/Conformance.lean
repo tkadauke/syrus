@@ -4,6 +4,7 @@ import MonitorsModel.LooseningApproval
 import MonitorsModel.MonitorRuns
 import MonitorsModel.MonitorLaunch
 import MonitorsModel.MonitorScheduler
+import MonitorsModel.Retention
 import MonitorsModel.ScriptOutcome
 import MonitorsModel.Teardown
 import SyrusModel.Oracle.Protocol
@@ -21,6 +22,38 @@ namespace MonitorsModel
 namespace Conformance
 
 open Lean SyrusModel.Oracle
+
+/-! ## `retention_safety`: settings validation and the three retention cutoffs -/
+
+structure RetentionInput where
+  step_result_setting : Int
+  artifact_setting : Int
+  deriving ToJson, FromJson, BEq
+
+structure RetentionOutput where
+  step_result_days : Nat
+  artifact_days : Nat
+  in_flight_result_kept : Bool
+  in_flight_artifact_kept : Bool
+  valid_proof_kept : Bool
+  deriving ToJson, FromJson
+
+def retentionAnswer (i : RetentionInput) : RetentionOutput :=
+  let resultDays := Retention.positiveSetting i.step_result_setting Retention.defaultStepResultDays
+  let artifactDays := Retention.positiveSetting i.artifact_setting Retention.defaultArtifactDays
+  { step_result_days := resultDays
+    artifact_days := artifactDays
+    in_flight_result_kept := !(Retention.purged Retention.oldestInFlight resultDays)
+    in_flight_artifact_kept := !(Retention.purged Retention.oldestInFlight artifactDays)
+    valid_proof_kept := !(Retention.purged Retention.oldestValidProof resultDays) }
+
+/-- Invalid values, the accepted minimum, and both production defaults. -/
+def retentionCases : List RetentionInput :=
+  let bounds : List Int := [-1, 0, 1, 14, 90]
+  bounds.flatMap fun results => bounds.map fun artifacts => ⟨results, artifacts⟩
+
+def retentionSafety : Model :=
+  Model.ofFn "retention_safety" .fixture retentionAnswer retentionCases
 
 /-! ## `loosening_approval`: `Diff`, `RuleService#update_monitor` and `#decide` -/
 
@@ -428,7 +461,7 @@ def escalationCases : List EscalationInput :=
 def investigationEscalation : Model :=
   Model.ofPartial "investigation_escalation" .fixture escalationAnswer escalationCases
 
-def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation]
+def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation, retentionSafety]
 
 end Conformance
 end MonitorsModel
