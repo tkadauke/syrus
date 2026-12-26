@@ -2376,6 +2376,7 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       second = Factories.job(repository: repo, issue_number: 2, agent_provider: "codex")
       finish_initial_work(first, provider: "claude")
       finish_initial_work(second, provider: "codex")
+      source_workflows = { first.id => first.latest_workflow, second.id => second.latest_workflow }
 
       allow(AppEvents).to receive(:broadcast).and_call_original
 
@@ -2396,7 +2397,16 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(parse_body["message"]).to eq("Retry enqueued for 2 jobs.")
       expect(parse_body["affected_job_ids"]).to contain_exactly(first.id, second.id)
-      expect(RecoveryIntervention.where(job_id: [ first.id, second.id ], origin: "dashboard", recovery_mode: "bulk").count).to eq(2)
+      interventions = RecoveryIntervention.where(
+        job_id: [ first.id, second.id ], origin: "dashboard", recovery_mode: "bulk"
+      ).index_by(&:job_id)
+      expect(interventions.keys).to contain_exactly(first.id, second.id)
+      source_workflows.each do |job_id, source_workflow|
+        intervention = interventions.fetch(job_id)
+        expect(intervention.source_workflow).to eq(source_workflow)
+        expect(intervention.resulting_workflow).to eq(intervention.job.latest_workflow)
+        expect(intervention.resulting_workflow).not_to eq(source_workflow)
+      end
     end
 
     it "does not let an open provider circuit skip an operator bulk retry" do
