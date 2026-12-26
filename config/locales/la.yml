@@ -1310,3 +1310,15 @@ la:
     chat_title: "Pons MCP: %{name}"
     unauthorized: "Tessera pontis MCP valida requiritur."
     name_required: "Da tesserae nomen."
+  repairs:
+    availability:
+      available: "Praesto"
+      unavailable: "Haec reparatio in statu praesenti praesto non est."
+      workspace_lost: "Area operis fluxus iam non adest."
+      no_capable_worker: "Nullus operarius vivus requisitis collocationis satisfacit."
+      active_run: "Opus activum finiendum est antequam haec reparatio fiat."
+      active_work_lock: "Alia unitas operis hoc opus nunc tenet."
+      session_missing: "Nulla sessio agentis resumenda adest."
+      resume_unavailable: "Sessio praebitoris resumi non potest."
+      auto_merge_disabled: "Coniunctio automatica ante approbationem habilitanda est."
+      transition_not_allowed: "Status praesens denuo aperiri non potest."

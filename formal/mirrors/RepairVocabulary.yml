@@ -1,0 +1,26 @@
+models:
+- model: RepairVocabulary.lean
+  conformance:
+    mode: none
+    reason: The exhaustive generated-state request conformance is implemented in Ruby because the model abstracts persistence, permissions, and worker heartbeats into Boolean gates.
+  mirrors:
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: entries
+    sha: 7bdc0cbf1fe59952
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: retry_step
+    sha: 27a4ac3c782926da
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: resume_session
+    sha: b9d56aea1812e8f2
+  - path: app/services/app/job_retry_actions.rb
+    owner: JobRetryActions
+    method: failed_step_action
+    sha: f8d6c38254cec1e4
+  - path: app/services/app/job_detail_payload/workflow_serializers.rb
+    owner: WorkflowSerializers
+    method: workflow_retry_available?
+    sha: f6c903c5a6f6260d

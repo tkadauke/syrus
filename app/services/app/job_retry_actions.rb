@@ -23,13 +23,15 @@ module App
     end
 
     def as_json
+      availability = Repairs::Availability.new(job)
       {
         recovery_decision: RecoveryContract.for_job(job, workflow: latest_workflow)[:decision],
         recovery_timeline: recovery_timeline,
         recovery: recovery_action,
         failed_step: failed_step_action,
         failed_step_blocker: failed_step_blocker&.as_json,
-        implementation: implementation_action
+        implementation: implementation_action,
+        availability: availability.entries.transform_values(&:as_json)
       }
     end
 
@@ -63,14 +65,7 @@ module App
     end
 
     def failed_step_action
-      return if job.no_change_needed?
-      return if latest_workflow&.infrastructure_workflow?
-      return if branch_divergence_resolved?
-      return unless latest_workflow&.retry_available?
-      return unless failed_step
-      return unless RetryFailedStepEnqueuer.resumable?(workflow: latest_workflow, failed_step:)
-      return if merge_train_dispatch_blocked?
-      return if failed_step_blocker
+      return unless Repairs::Availability.new(job).retry_step.available?
 
       {
         key: "retry_failed_step",
@@ -93,7 +88,13 @@ module App
 
       source_run_id = recovery_decision.evidence[:source_run_id]
       if action.in?(%w[resume answer_question])
-        return unless source_run_id
+        if action == "answer_question"
+          question = AgentQuestion.active.joins(:run).find_by(runs: { job_id: job.id })
+          return unless question
+          return { key: action, label: recovery_action_label, path: "/api/v1/app/agent_questions/#{question.id}/answer", body: { answer_question: true } }
+        end
+
+        return unless source_run_id && Repairs::Availability.new(job).resume_session.available?
 
         return {
           key: action, label: recovery_action_label, path: "/api/v1/app/jobs/#{job.id}/resume",

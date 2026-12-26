@@ -1328,6 +1328,7 @@ module App
           can_retry_from_failed_step: writable && retry_actions[:failed_step].present?,
           retry_failed_step_action: writable ? retry_actions[:failed_step] : nil,
           retry_implementation_action: writable ? retry_actions[:implementation] : nil,
+          repair_availability: retry_actions[:availability],
           can_restart: writable && !active_runtime_work && !@job.backlog? && !@job.cron? && !@job.no_change_needed? &&
             (
               (@job.closed? && @job.infrastructure?) ||
@@ -1360,6 +1361,7 @@ module App
       end
 
       pr_landing_actions = action_eligibility_phase("pr_landing") do
+        repair_availability = Repairs::Availability.new(@job)
         # Investigation Jobs share :implemented with the normal approve-and-land
         # pipeline, but reviewing one ends in Close rather than Approve.
         approvable_job = @job.implemented? && !@job.approved? && !@job.investigation?
@@ -1372,10 +1374,10 @@ module App
             !RebaseWorkflowSelector.active_merge_train_for_stack?(@job),
           can_check_mergeability: writable && mutable_runtime_job && has_tracked_pr,
           can_recheck_pr_checks: writable && mutable_runtime_job && has_tracked_pr && @job.pr_checks_state.in?(%w[failing pending]),
-          can_approve: can_review && approvable_job && @job.can_add_job_approval?(@user),
+          can_approve: can_review && approvable_job && @job.can_add_job_approval?(@user) && repair_availability.approve.available?,
           can_unapprove: can_review && @job.may_unapprove?,
           can_close_investigation: writable && @job.investigation? && @job.implemented?,
-          can_reopen: writable && @job.closed? && !@job.infrastructure?,
+          can_reopen: writable && repair_availability.reopen.available?,
           can_unland: writable && Unlanding::Eligibility.enabled? && unland_json(@job)[:state] == "landed",
           can_override_pr_checks_landing_blocker: writable && landing_blocker_overridable,
           can_override_inherited_pr_checks: writable && landing_blocker_overridable,
