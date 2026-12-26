@@ -29,6 +29,74 @@ RSpec.describe Ios::Simulator::CompanionManager do
     ])
   end
 
+  it "does not block another device while one companion starts slowly" do
+    slow_check_started = Queue.new
+    release_slow_check = Queue.new
+    fast_finished = Queue.new
+    concurrent = described_class.new(
+      spawner: ->(argv) { argv.include?("U1") ? 101 : 102 },
+      killer: ->(_pid) { },
+      liveness: ->(_pid) { true },
+      health_check: lambda { |_host, port|
+        if port == 9001
+          slow_check_started << true
+          release_slow_check.pop
+        end
+        true
+      },
+      port_allocator: (ports = [ 9001, 9002 ]; -> { ports.shift }),
+      sleeper: ->(_seconds) { },
+      start_timeout: 1
+    )
+
+    slow = Thread.new { concurrent.ensure_running("U1") }
+    slow_check_started.pop
+    fast = Thread.new do
+      concurrent.ensure_running("U2")
+      fast_finished << true
+    end
+
+    expect(fast_finished.pop(timeout: 1)).to be(true)
+  ensure
+    release_slow_check << true
+    slow&.join
+    fast&.join
+  end
+
+  it "serializes concurrent starts for the same device" do
+    health_check_started = Queue.new
+    release_health_check = Queue.new
+    spawn_count = 0
+    concurrent = described_class.new(
+      spawner: ->(_argv) { spawn_count += 1; 101 },
+      killer: ->(_pid) { },
+      liveness: ->(_pid) { true },
+      health_check: lambda { |_host, _port|
+        health_check_started << true
+        release_health_check.pop
+        true
+      },
+      port_allocator: -> { 9001 },
+      sleeper: ->(_seconds) { },
+      start_timeout: 1
+    )
+
+    first = Thread.new { concurrent.ensure_running("U1") }
+    health_check_started.pop
+    second = Thread.new { concurrent.ensure_running("U1") }
+    release_health_check << true
+    expect(first.value).to eq("localhost:9001")
+    health_check_started.pop
+    release_health_check << true
+
+    expect(second.value).to eq("localhost:9001")
+    expect(spawn_count).to eq(1)
+  ensure
+    release_health_check << true if release_health_check&.empty?
+    first&.join
+    second&.join
+  end
+
   it "restarts a companion whose health check fails" do
     manager.ensure_running("U1")
     health[:value] = false
@@ -55,6 +123,19 @@ RSpec.describe Ios::Simulator::CompanionManager do
 
     expect { manager.ensure_running("U1") }.to raise_error(Ios::Simulator::CompanionNotRunning)
     expect(manager.running?("U1")).to be(false)
+    expect(killed).to eq([ 101 ])
+  end
+
+  it "kills and forgets a spawned companion when its health probe fails" do
+    failed_probe = described_class.new(
+      spawner: ->(_argv) { 501 }, killer: ->(pid) { killed << pid },
+      liveness: ->(_pid) { true }, health_check: ->(_host, _port) { raise IOError, "probe failed" },
+      port_allocator: -> { 9501 }
+    )
+
+    expect { failed_probe.ensure_running("U5") }.to raise_error(IOError, "probe failed")
+    expect(failed_probe.running?("U5")).to be(false)
+    expect(killed).to eq([ 501 ])
   end
 
   it "stops the process and raises a timeout when it never becomes healthy" do

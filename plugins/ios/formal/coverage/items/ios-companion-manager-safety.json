@@ -1,0 +1,17 @@
+{
+  "id": "ios-companion-manager-safety",
+  "area": "ios-simulator",
+  "title": "One companion per simulator with device-local startup blocking",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "CompanionManager",
+  "notes": "successful_start_records_pid, failed_start_leaves_no_entry and every_spawn_is_recorded_or_killed prove startup ownership; same_device_start_is_serialized and slow_start_does_not_block_other_device prove lock scope. old_global_lock_blocks_other_device preserves the previous global-mutex counterexample. Injected process-control fixtures force the corresponding Ruby interleavings."
+}

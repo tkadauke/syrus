@@ -27,13 +27,14 @@ module Ios
         @start_timeout = start_timeout
         @entries = {}
         @handles = {}
-        @mutex = Mutex.new
+        @device_mutexes = {}
+        @registry_mutex = Mutex.new
       end
 
       # => "localhost:PORT", starting the companion when needed.
       def ensure_running(udid)
-        @mutex.synchronize do
-          entry = @entries[udid]
+        device_mutex(udid).synchronize do
+          entry = entry_for(udid)
           return address(entry) if entry && healthy_entry?(entry)
 
           stop_entry(udid) if entry
@@ -42,17 +43,17 @@ module Ios
       end
 
       def healthy?(udid)
-        @mutex.synchronize do
-          entry = @entries[udid]
+        device_mutex(udid).synchronize do
+          entry = entry_for(udid)
           !entry.nil? && healthy_entry?(entry)
         end
       end
 
-      def running?(udid) = @mutex.synchronize { @entries.key?(udid) }
+      def running?(udid) = device_mutex(udid).synchronize { !entry_for(udid).nil? }
 
-      def stop(udid) = @mutex.synchronize { stop_entry(udid) }
+      def stop(udid) = device_mutex(udid).synchronize { stop_entry(udid) }
 
-      def stop_all = @mutex.synchronize { @entries.keys.each { |udid| stop_entry(udid) } }
+      def stop_all = entry_udids.each { |udid| stop(udid) }
 
       private
 
@@ -65,9 +66,15 @@ module Ios
           raise ToolMissing.new("#{@companion_path} is not installed or not executable (#{e.class})", tool: @companion_path)
         end
         entry = Entry.new(udid: udid, pid: pid, port: port)
-        @entries[udid] = entry
+        record_entry(entry)
         wait_healthy(entry)
         address(entry)
+      rescue StandardError
+        if defined?(entry) && entry
+          removed = delete_entry(entry.udid, entry)
+          @killer.call(entry.pid) if removed
+        end
+        raise
       end
 
       def wait_healthy(entry)
@@ -75,11 +82,9 @@ module Ios
         step = 0.25
         until healthy_entry?(entry)
           unless @liveness.call(entry.pid)
-            @entries.delete(entry.udid)
             raise CompanionNotRunning.new("idb_companion for #{entry.udid} exited during startup", udid: entry.udid)
           end
           if waited >= @start_timeout
-            stop_entry(entry.udid)
             raise CommandTimeout.new("idb_companion for #{entry.udid} did not become healthy within #{@start_timeout}s", udid: entry.udid)
           end
           @sleeper.call(step)
@@ -92,8 +97,25 @@ module Ios
       end
 
       def stop_entry(udid)
-        entry = @entries.delete(udid)
+        entry = delete_entry(udid)
         @killer.call(entry.pid) if entry
+      end
+
+      def device_mutex(udid)
+        @registry_mutex.synchronize { @device_mutexes[udid] ||= Mutex.new }
+      end
+
+      def entry_for(udid) = @registry_mutex.synchronize { @entries[udid] }
+
+      def entry_udids = @registry_mutex.synchronize { @entries.keys }
+
+      def record_entry(entry) = @registry_mutex.synchronize { @entries[entry.udid] = entry }
+
+      def delete_entry(udid, expected = nil)
+        @registry_mutex.synchronize do
+          entry = @entries[udid]
+          @entries.delete(udid) if entry && (!expected || entry.equal?(expected))
+        end
       end
 
       def address(entry) = "localhost:#{entry.port}"
@@ -104,18 +126,18 @@ module Ios
           mounts: Syrus::Host::ProcessRunner.probe_mounts, network: "grader", timeout: COMPANION_CEILING,
           kind: "runtime_session", run: Thread.current[:syrus_current_run]
         ).start
-        @handles[handle.pid] = handle
+        @registry_mutex.synchronize { @handles[handle.pid] = handle }
         handle.pid
       end
 
       def kill_process(pid)
-        @handles.delete(pid)&.cancel!
+        @registry_mutex.synchronize { @handles.delete(pid) }&.cancel!
       rescue StandardError
         nil
       end
 
       def process_alive?(pid)
-        handle = @handles[pid]
+        handle = @registry_mutex.synchronize { @handles[pid] }
         !handle.nil? && handle.alive?
       end
 
