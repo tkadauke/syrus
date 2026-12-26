@@ -460,6 +460,10 @@ class GithubClient
     raise
   end
 
+  def create_branch_at_sha(repo_slug, branch, sha)
+    track_rate_limits { @client.create_ref(repo_slug, "refs/heads/#{branch}", sha) }
+  end
+
   def repository_default_branch(repo_slug)
     track_rate_limits { @client.repo(repo_slug) }.default_branch
   rescue Octokit::TooManyRequests => e
