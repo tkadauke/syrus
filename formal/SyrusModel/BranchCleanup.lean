@@ -10,12 +10,13 @@ decision.  A caller-bound invocation passes the Job's recorded branch and
 repository to the reconciler; that binding is established by the four call
 sites and is an explicit premise of the snapshot theorem.
 
-The pure decision theorem is over one lookup snapshot.  The second half of the
-model makes the following GitHub/database interleaving explicit: cleanup reads
-all guards, another actor starts using the branch, then cleanup deletes it.
-Ruby has no lock or compare-and-delete spanning those systems, so the full
-schedule-independent property is false.  The coverage item is consequently
-partial rather than claiming this snapshot theorem proves deletion safety.
+The pure decision theorem is over one lookup snapshot.  The historical model
+keeps the previously reachable check/use/delete counterexample.  The current
+protocol records a deletion claim while holding the Job row lock. Need-creators
+take that same lock; they either establish need before a claim can be recorded,
+or leave a pending need that restores the recorded SHA after deletion resolves.
+Thus no cross-system lock is required: the durable claim bridges the GitHub
+call, and restoration makes both possible lock orders safe.
 -/
 
 namespace SyrusModel
@@ -72,6 +73,63 @@ def useAfterCheck : Schedule := { checkedSafe := true, useAppears := true }
 theorem current_unfenced_schedule_deletes_needed_branch :
     deletes useAfterCheck = true ∧ neededAtDelete useAfterCheck = true ∧
       scheduleSafe useAfterCheck = false := by decide
+
+/-! ## Fenced deletion and restoration -/
+
+structure FenceState where
+  claimed : Bool
+  branchPresent : Bool
+  needed : Bool
+  pendingNeed : Bool
+  deriving DecidableEq, Repr
+
+inductive FenceAction where
+  | claimDeletion | resolveDeletion | createNeed | stutter
+  deriving DecidableEq, Repr
+
+def fenceStep (s : FenceState) : FenceAction → FenceState
+  | .claimDeletion =>
+      if s.needed then s else { s with claimed := true }
+  | .resolveDeletion =>
+      if !s.claimed then s
+      else if s.pendingNeed then
+        { claimed := false, branchPresent := true, needed := true, pendingNeed := false }
+      else { s with claimed := false, branchPresent := false }
+  | .createNeed =>
+      if s.claimed then { s with pendingNeed := true }
+      else { s with branchPresent := true, needed := true }
+  | .stutter => s
+
+def fenceSafe (s : FenceState) : Prop :=
+  (s.claimed = true → s.needed = false) ∧
+    (s.needed = true → s.branchPresent = true)
+
+theorem fence_step_preserves_needed_branch (s : FenceState)
+    (hSafe : fenceSafe s) (action : FenceAction) :
+    fenceSafe (fenceStep s action) := by
+  cases action <;> simp only [fenceStep]
+  · split <;> simp_all [fenceSafe]
+  · split <;> simp_all [fenceSafe]
+    split <;> simp_all
+  · split <;> simp_all [fenceSafe]
+  · exact hSafe
+
+def fenceRun : FenceState → List FenceAction → FenceState
+  | s, [] => s
+  | s, action :: rest => fenceRun (fenceStep s action) rest
+
+/-- Every interleaving of claims, resolutions, crashes (stutters), and
+need-creators preserves the branch at its modeled recorded SHA whenever live
+work needs it. `branchPresent` means presence at that SHA, not merely a ref of
+the same name. -/
+theorem fenced_schedule_preserves_needed_branch (initial : FenceState)
+    (hSafe : fenceSafe initial) (actions : List FenceAction) :
+    fenceSafe (fenceRun initial actions) := by
+  induction actions generalizing initial with
+  | nil => exact hSafe
+  | cons action rest ih =>
+      exact ih (fenceStep initial action)
+        (fence_step_preserves_needed_branch initial hSafe action)
 
 /-- Before the external-Job guard, a merged fork external PR whose head ref
 also named a base-repository `syrus/` branch was a deletion candidate. -/
@@ -132,8 +190,10 @@ def lifecycleMayDelete : LifecyclePath → LifecycleGuard → Bool
 
 /-- Every specialized authorization at least binds the deletion to the
 repository that owns the ref.  The path-specific conjuncts above state the
-additional lifecycle evidence; the unfenced scheduling counterexample still
-applies after those facts are read. -/
+additional lifecycle evidence. Job-branch lifecycle paths now invoke the same
+fence modeled above after establishing those facts; integration-ref and reset
+paths have separate ownership/locking protocols and do not delete a ref that a
+new Job need-creator can reclaim. -/
 theorem lifecycle_candidate_is_repository_bound (p : LifecyclePath)
     (g : LifecycleGuard) (h : lifecycleMayDelete p g = true) :
     g.correctRepository = true := by
