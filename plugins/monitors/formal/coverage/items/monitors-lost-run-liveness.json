@@ -1,0 +1,17 @@
+{
+  "id": "monitors-lost-run-liveness",
+  "area": "monitors",
+  "title": "Every run whose worker or runner is lost eventually becomes terminal so the monitor can run again",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "LostRunLiveness",
+  "notes": "oldTickLeavesLostRun preserves the pre-fix SIGKILL counterexample: scheduling collides forever because no ExecuteRunJob exists to call the sweep. nextTickSweepsAndRelaunches proves that, assuming the existing plugin-tick fairness condition, the first executing scheduler tick interrupts the lost run before scheduling and queues a replacement. workerRestartSweeps proves the worker-boot shortcut, and sweptRunStaysTerminal proves the old run cannot reclaim the slot. The interleaving conformance spec overlaps the real scheduler tick and a real manual request on separate database connections after a rescue-free worker loss."
+}
