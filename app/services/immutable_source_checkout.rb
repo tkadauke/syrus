@@ -164,6 +164,7 @@ class ImmutableSourceCheckout
   end
 
   def materialize!(snapshot)
+    release_step_state!
     FileUtils.rm_rf(path.to_s)
     FileUtils.mkdir_p(path.dirname)
 
@@ -890,6 +891,7 @@ class ImmutableSourceCheckout
     true
   rescue StandardError => e
     log("[immutable_source_checkout] prepared archive overlay checkout restore failed; falling back to source fetch: #{e.class}: #{e.message}")
+    release_step_state!
     FileUtils.rm_rf(path.to_s)
     false
   ensure
@@ -909,6 +911,7 @@ class ImmutableSourceCheckout
 
   def rematerialize_restored_checkout!(snapshot)
     log("[immutable_source_checkout] restored prepared state did not match current prepare key; rematerializing clean checkout")
+    release_step_state!
     FileUtils.rm_rf(path.to_s)
     materialize!(snapshot)
     verify_head!(snapshot)
