@@ -210,6 +210,13 @@ RSpec.describe PreparedWorkspaceArchive do
     end
   end
 
+  # Regression: archives built before venv scripts were made relocatable are
+  # still reused by fingerprint, so their broken console scripts would keep
+  # failing graders until the fingerprint changes.
+  it "retires prepared trees built with absolute venv interpreter paths" do
+    expect(described_class::PREPARE_CACHE_FORMAT_VERSION).to be >= 4
+  end
+
   describe "against the Disk-backed default service" do
     it "publishes the archive without ever writing a local archive file" do
       before_tmp_files = tmp_snapshot
