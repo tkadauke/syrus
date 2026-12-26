@@ -55,7 +55,7 @@ theorem automatic_nonretryable_is_named_branch
 
 /-- Without naming `branch` as the exception, today's intentional publication
 repair declarations would be rejected. -/
-theorem branch_is_the_required_nonretry_exception :
+theorem example_branch_nonretry_exception_is_valid :
     valid ⟨.branch, true, false⟩ = true := by decide
 
 end RecoveryRetryability
