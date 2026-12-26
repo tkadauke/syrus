@@ -54,6 +54,12 @@ class LandingQueueProcessor
     new.landing_units(scope)
   end
 
+  # The queue's Jobs in landing order, without the blockers, dependency edges
+  # and blockage that landing_units and entries add.
+  def self.ordered_jobs(scope = Job.all)
+    new.ordered_jobs(scope)
+  end
+
   def self.refresh_snapshot!(scope = Job.landing_queue)
     new.refresh_snapshot!(scope)
   end
@@ -239,12 +245,8 @@ class LandingQueueProcessor
   end
 
   def landing_units(scope = Job.all)
-    chronological = queue_candidates(scope)
-    preload_active_trigger_kinds(chronological)
-    preload_active_unit_kinds(chronological)
     next_position = 1
-    ordered_landing_units(landing_units_for(chronological), chronological).map do |unit|
-      ordered_jobs = dependency_order(unit.jobs)
+    ordered_units(scope).map do |unit, ordered_jobs|
       unit_job_ids = ordered_jobs.map(&:id).to_set
       blocker_jobs = transitive_blocker_jobs_for(ordered_jobs, unit_job_ids)
       graph_jobs = ordered_jobs + blocker_jobs
@@ -258,6 +260,20 @@ class LandingQueueProcessor
         blocker_jobs: blocker_jobs,
         dependency_edges: dependency_edges_for(graph_jobs)
       )
+    end
+  end
+
+  def ordered_jobs(scope = Job.all)
+    ordered_units(scope).flat_map(&:last)
+  end
+
+  # [unit, its Jobs in dependency order], units in landing order.
+  def ordered_units(scope)
+    chronological = queue_candidates(scope)
+    preload_active_trigger_kinds(chronological)
+    preload_active_unit_kinds(chronological)
+    ordered_landing_units(landing_units_for(chronological), chronological).map do |unit|
+      [ unit, dependency_order(unit.jobs) ]
     end
   end
 

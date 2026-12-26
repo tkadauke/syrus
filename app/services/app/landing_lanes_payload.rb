@@ -63,7 +63,7 @@ module App
     def landing_units(statuses)
       ids = statuses.filter_map { |status| status[:work_unit_id] }
       WorkUnit.where(id: ids)
-        .includes(workflow: [ :job, { steps: :runs } ], work_unit_members: :job)
+        .includes(workflow: [ :job, { steps: [ :runs, :step_detail_values ] } ], work_unit_members: :job)
         .index_by(&:id)
     end
 
@@ -74,12 +74,13 @@ module App
       @jobs.where(repository_id: repository.id, id: candidate_ids).pluck(:id).to_set
     end
 
+    # Only the order is shown. LandingQueueProcessor.entries also walks every
+    # unit's transitive blockers and works out each Job's blockage, about
+    # twenty queries per approved Job, none of which this page renders.
     def backlog_json(repository)
-      LandingQueueProcessor.entries(@jobs.where(repository_id: repository.id, state: "approved"))
-        .sort_by(&:position)
-        .map do |entry|
-          job = entry.job
-          { id: job.id, slug: job.slug, app_path: "/jobs/#{job.id}", position: entry.position }
+      LandingQueueProcessor.ordered_jobs(@jobs.where(repository_id: repository.id, state: "approved"))
+        .each_with_index.map do |job, index|
+          { id: job.id, slug: job.slug, app_path: "/jobs/#{job.id}", position: index + 1 }
         end
     end
 
