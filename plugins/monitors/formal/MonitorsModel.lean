@@ -4,6 +4,7 @@ import MonitorsModel.InvestigationEscalation
 import MonitorsModel.MonitorRuns
 import MonitorsModel.MonitorLaunch
 import MonitorsModel.MonitorScheduler
+import MonitorsModel.Retention
 import MonitorsModel.ScriptOutcome
 import MonitorsModel.Teardown
 import MonitorsModel.Conformance
