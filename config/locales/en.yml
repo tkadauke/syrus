@@ -45,10 +45,6 @@ en:
       already_in_progress: "Runtime session stop is already in progress; retry runtime_stop."
   errors:
     messages:
-      active_owner_conflict: "already has an active preview environment"
-    attributes:
-      base:
-        active_owner_conflict: "already has an active preview environment"
       prerequisites_unhealthy: "cannot be enabled until every prerequisite is healthy"
   agent_questions:
     recorded: "Question(s) recorded. End your turn now."
@@ -295,6 +291,7 @@ en:
 
   errors:
     messages:
+      active_owner_conflict: "already has an active preview environment"
       inclusion: "is not included in the list"
       review_evidence_run_lineage: "must match the Run lineage"
       review_evidence_provenance_immutable: "review evidence provenance is immutable: %{attributes}"
