@@ -77,6 +77,10 @@ class RetryWorkflowEnqueuer
 
   def call
     return failure("Runaway protection active — clear by retrying manually.") if automatic? && job.runaway_protection.present?
+    # An ingested outside PR is retried by rerunning its ingest graders on the
+    # PR head. The generic retry template would start an agent rewriting a
+    # contributor's branch.
+    return retry_outside_pr_ingest if job.external_pr?
 
     original_job_state = job.reload.state
     eligibility = RetryWorkflowEligibility.call(job: job)
@@ -119,6 +123,11 @@ class RetryWorkflowEnqueuer
   end
 
   private
+
+  def retry_outside_pr_ingest
+    ingest = ExternalPrIngestRetryEnqueuer.call(job: job)
+    Result.new(workflow: ingest.workflow, error: ingest.error, circuit: nil)
+  end
 
   attr_reader :job, :agent_provider, :artifacts, :provider_validation
 

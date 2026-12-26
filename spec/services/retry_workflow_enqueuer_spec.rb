@@ -13,6 +13,26 @@ RSpec.describe RetryWorkflowEnqueuer do
     run.workflow&.work_unit&.mark_terminal!(state)
   end
 
+  # Regression: retry_job and the Auto/Implementation retry modes reach this
+  # enqueuer, which started the generic agent retry template for an ingested
+  # outside PR -- an agent rewriting a contributor's branch -- or refused it.
+  # An outside PR is retried by rerunning its ingest graders.
+  it "retries an outside PR Job by starting a fresh ingest workflow" do
+    outside = Job.create!(
+      user: user, repository: repository, kind: "external_pr", state: "implemented",
+      external_pr_number: 55, external_pr_fork: false, branch_name: "dependabot/bundler/sqlite3-2.9.4"
+    )
+    Workflow.create!(job: outside, trigger_kind: "external_pr_ingest", state: "failed",
+      started_at: 2.hours.ago, finished_at: 1.hour.ago)
+    outside.update_columns(state: "failed")
+
+    result = described_class.call(job: outside)
+
+    expect(result.error).to be_nil
+    expect(result.workflow.trigger_kind).to eq("external_pr_ingest")
+    expect(outside.workflows.where(trigger_kind: "retry")).to be_empty
+  end
+
   def github_issue_with_labels(*names)
     labels = names.map { |name| Struct.new(:name, keyword_init: true).new(name: name) }
     Struct.new(:labels, keyword_init: true).new(labels: labels)
