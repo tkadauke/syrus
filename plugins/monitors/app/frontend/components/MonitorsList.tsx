@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import type { ReactNode } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { AdminFiltersLayout } from "@app/components/AdminFiltersLayout"
 import { FilterBar } from "@app/components/FilterBar"
@@ -11,6 +12,15 @@ import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
 import { formatDuration, formatPercent } from "./format"
 import { MonitorStatePill, RunStatePill } from "./RunStatePill"
 import { Sparkline } from "./Sparkline"
+
+const RESPONSIVE_ROW_CLASS = [
+  "block h-auto rounded-[var(--radius-panel)] border border-border bg-surface py-1",
+  "sm:table-row sm:h-[var(--data-table-row-min-height)] sm:rounded-none sm:border-0 sm:py-0"
+].join(" ")
+const RESPONSIVE_CELL_CLASS = [
+  "grid min-w-0 grid-cols-[minmax(6rem,0.4fr)_minmax(0,1fr)] items-start gap-3 px-3 py-1",
+  "sm:table-cell sm:px-4 sm:py-[var(--data-table-cell-py)]"
+].join(" ")
 
 // The search of the monitors list is the filter bar's query alone: the page's
 // own `tab` parameter never reaches the API.
@@ -47,8 +57,8 @@ function MonitorsTable({ monitors }: { monitors: MonitorRow[] }) {
   const { t } = useT("monitors")
 
   return (
-    <DataTable.Root aria-label={t("list_aria")}>
-      <DataTable.Header>
+    <DataTable.Root aria-label={t("list_aria")} className="block min-w-0 sm:table sm:min-w-full" wrapperClassName="overflow-visible sm:overflow-x-auto">
+      <DataTable.Header className="hidden sm:table-header-group">
         <DataTable.Row>
           <DataTable.HeadCell>{t("column_monitor")}</DataTable.HeadCell>
           <DataTable.HeadCell>{t("column_state")}</DataTable.HeadCell>
@@ -57,7 +67,7 @@ function MonitorsTable({ monitors }: { monitors: MonitorRow[] }) {
           <DataTable.HeadCell>{t("column_duration")}</DataTable.HeadCell>
         </DataTable.Row>
       </DataTable.Header>
-      <DataTable.Body>
+      <DataTable.Body className="block space-y-2 bg-transparent sm:table-row-group sm:space-y-0 sm:bg-surface">
         {monitors.map((monitor) => (
           <MonitorRowView key={monitor.id} monitor={monitor} />
         ))}
@@ -73,16 +83,20 @@ function MonitorRowView({ monitor }: { monitor: MonitorRow }) {
   const lastRun = monitor.last_run
 
   return (
-    <DataTable.Row>
-      <DataTable.Cell>
-        <div className="font-medium text-text-primary">{monitor.name}</div>
-        <div className="text-xs text-text-muted">{t("target_and_interval", { target: monitor.target.name, minutes: monitor.interval_minutes })}</div>
-      </DataTable.Cell>
-      <DataTable.Cell>
-        <MonitorStatePill state={monitor.state} />
-        {!monitor.enabled && monitor.disabled_reason ? <div className="mt-1 text-xs text-text-muted">{monitor.disabled_reason}</div> : null}
-      </DataTable.Cell>
-      <DataTable.Cell>
+    <DataTable.Row className={RESPONSIVE_ROW_CLASS}>
+      <ResponsiveCell label={t("column_monitor")}>
+        <div>
+          <div className="font-medium text-text-primary">{monitor.name}</div>
+          <div className="text-xs text-text-muted">{t("target_and_interval", { target: monitor.target.name, minutes: monitor.interval_minutes })}</div>
+        </div>
+      </ResponsiveCell>
+      <ResponsiveCell label={t("column_state")}>
+        <div>
+          <MonitorStatePill state={monitor.state} />
+          {!monitor.enabled && monitor.disabled_reason ? <div className="mt-1 text-xs text-text-muted">{monitor.disabled_reason}</div> : null}
+        </div>
+      </ResponsiveCell>
+      <ResponsiveCell label={t("column_last_run")}>
         {lastRun ? (
           <div className="flex flex-wrap items-center gap-2">
             <RunStatePill state={lastRun.state} />
@@ -93,16 +107,27 @@ function MonitorRowView({ monitor }: { monitor: MonitorRow }) {
         ) : (
           <span className="text-text-muted">{t("never_run")}</span>
         )}
-      </DataTable.Cell>
-      <DataTable.Cell align="right">
-        <span title={t("pass_rate_runs", { count: monitor.decided_runs })}>{formatPercent(monitor.pass_rate)}</span>
-      </DataTable.Cell>
-      <DataTable.Cell>
+      </ResponsiveCell>
+      <ResponsiveCell label={t("column_pass_rate")}>
+        <div className="sm:text-right">
+          <span title={t("pass_rate_runs", { count: monitor.decided_runs })}>{formatPercent(monitor.pass_rate)}</span>
+        </div>
+      </ResponsiveCell>
+      <ResponsiveCell label={t("column_duration")}>
         <div className="flex items-center gap-3">
           <Sparkline label={t("sparkline_label", { monitor: monitor.name, count: monitor.durations_ms.length })} values={monitor.durations_ms} />
           <span className="text-xs text-text-muted">{formatDuration(lastRun?.duration_ms)}</span>
         </div>
-      </DataTable.Cell>
+      </ResponsiveCell>
     </DataTable.Row>
+  )
+}
+
+function ResponsiveCell({ children, label }: { children: ReactNode; label: string }) {
+  return (
+    <DataTable.Cell className={RESPONSIVE_CELL_CLASS}>
+      <span className="text-2xs font-medium uppercase tracking-wide text-text-muted sm:hidden">{label}</span>
+      <div className="min-w-0">{children}</div>
+    </DataTable.Cell>
   )
 }
