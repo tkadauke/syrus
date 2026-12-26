@@ -1,4 +1,5 @@
 module LandingFailureCode
+  LEGACY_START_BLOCKER_PREFIX = "landing start blocked:".freeze
   INFRASTRUCTURE_BLOCKER = "infrastructure_blocker".freeze
   TRANSIENT_BLOCKER = "transient_blocker".freeze
   REBASE_CAP_REACHED = "rebase_cap_reached".freeze

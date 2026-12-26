@@ -1659,6 +1659,7 @@ module WorkEngine
 
       def fail_run!(run, agent_outcome:, failure_code: nil, error_message: nil, error_class: nil, problem_code: nil,
                     problem_evidence: nil, step_details: nil)
+        problem_code ||= Problem::Kind.resolve(failure_code)&.code if failure_code.present?
         run.step&.update!(details: run.step.details.to_h.merge(step_details.to_h)) if step_details.present?
         if failure_code.present?
           stamp_simulated_failure_code!(run, failure_code)

@@ -237,7 +237,7 @@ class RunFailureClassifier
   # falls back to inference instead of raising on the failure path.
   def declared_problem
     code = diagnostic&.problem_code
-    return nil if code.blank?
+    return FailureProblems::Provider.legacy_for_run(run) if code.blank?
 
     # A row written before provenance was recorded does not know how its code
     # was found, and must not be read as structured.

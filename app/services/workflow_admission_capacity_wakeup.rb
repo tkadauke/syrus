@@ -19,7 +19,7 @@ class WorkflowAdmissionCapacityWakeup
     reason == StepDispatcher::ADMISSION_BLOCK_REASON ||
       reason == "admission_control" ||
       reason == StepDispatcher::PAUSE_REASON_RESOURCE_SAFETY ||
-      (LandingQueueReentry.landing_start_blocker?(reason) && reason.include?("workflow admission budget"))
+      reason == "#{LandingFailureCode::LEGACY_START_BLOCKER_PREFIX} workflow admission budget"
   end
 
   def self.sleeper_workflows

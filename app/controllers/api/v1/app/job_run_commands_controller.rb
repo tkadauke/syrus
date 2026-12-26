@@ -218,8 +218,8 @@ module Api
             mode.execute(plan:)
           end
           unless result.success?
-            if result.active_work_lock?
-              blocker = RetryFailedStepEnqueuer.preflight(workflow: workflow)
+            blocker = RetryFailedStepEnqueuer.preflight(workflow: workflow)
+            if result.active_work_lock? || blocker&.reason_code == RetryFailedStepEnqueuer::ACTIVE_WORK_LOCK_ERROR
               render json: {
                 error: {
                   code: RetryFailedStepEnqueuer::ACTIVE_WORK_LOCK_ERROR,
