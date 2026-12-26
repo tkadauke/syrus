@@ -495,6 +495,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::ProviderRateLimitEvidence` (since 0.1.16) — Recognizes rate-limit wording in probe output; the patterns may grow. Only the listed members are supported. Supported members: `text_match?`.
 - `Syrus::Host::ProviderSession` (since 0.1.16) — Locates a provider's on-disk session transcripts (canonical_path_for, canonical_subagents_dir_for) and its recorded session rows (find_by); file layout beyond those paths is not promised. Only the listed members are supported. Supported members: `canonical_path_for`, `canonical_subagents_dir_for`, `find_by`.
 - `Syrus::Host::ProviderUsageLimit` (since 0.1.16) — Detects provider usage-limit failures in output text, names the OUTCOME a run records for one, and flags suspicious model names; the detection patterns may grow. Only the listed members are supported. Supported members: `OUTCOME`, `detect?`, `suspicious_model?`.
+- `Syrus::Host::PublicController` (since 0.1.16) — Bases deliberately credential-free plugin API controllers; core implementation details are not promised. Only the listed members are supported. Supported members: `params`, `render`.
 - `Syrus::Host::PurgeContributor` (since 0.1.16) — Lets a plugin remove its own external resources when it is purged; purge ordering is not promised. Only the listed members are supported. Supported members: `purge!`, `purge_report`.
 - `Syrus::Host::QuestionDelivery` (since 0.1.16) — Submits an authorized answer for the event's Job through the first-answer-wins workflow question service; question storage is not promised. Only the listed members are supported. Supported members: `answer`.
 - `Syrus::Host::QuestionDeliveryContext` (since 0.1.16) — Carries an immutable question lifecycle event to delivery-channel providers. Only the listed members are supported. Supported members: `active`, `answer_source`, `answers`, `defaults`, `event_type`, `job_id`, `job_path`, `occurred_at`, `question_id`, `questions`, `source`.
@@ -682,4 +683,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 157308 bytes (UTF-8, including this line).
+Size: 157544 bytes (UTF-8, including this line).
