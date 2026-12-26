@@ -54,6 +54,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.json "skips"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "lease_token"
     t.index ["catalog_version"], name: "idx_achievements_reconciliations_version", unique: true
   end
 
