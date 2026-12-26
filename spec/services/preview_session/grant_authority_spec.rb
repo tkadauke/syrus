@@ -57,10 +57,11 @@ RSpec.describe PreviewSession::GrantAuthority do
     end
 
     it "go stale after a short window" do
-      authority.grant!(api, "once")
+      grant = authority.grant!(api, "once")
 
       travel_to((PreviewCapabilityGrant::ONCE_TTL + 1.second).from_now) do
         expect(denied_code { authority.authorize!(api) }).to eq(:not_granted)
+        expect(grant.consume!).to be(false)
       end
     end
 
@@ -122,6 +123,17 @@ RSpec.describe PreviewSession::GrantAuthority do
       other = described_class.for_token(user: user, token: PreviewPanel::AccessToken.issue(other_panel, mode: "interactive", viewer_id: SecureRandom.hex(8)))
 
       expect(other.allowed?(api)).to be(false)
+    end
+
+    it "bind to the chat's deterministic current repository" do
+      first_repository = repository
+      current_repository = Factories.repository(user: user, name: "current-repo")
+      chat_session.chat_attachments.create!(attachable: current_repository, attached_at: 1.hour.from_now)
+
+      grant = authority.grant!(api, "always")
+
+      expect(grant.repository).to eq(current_repository)
+      expect(grant.repository).not_to eq(first_repository)
     end
 
     it "are not visible to another user, and a revoked grant stops authorizing" do
