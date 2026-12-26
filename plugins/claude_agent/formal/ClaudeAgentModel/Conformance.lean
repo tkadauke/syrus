@@ -1,4 +1,5 @@
 import ClaudeAgentModel.SessionLineage
+import ClaudeAgentModel.FailureOutcome
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -66,8 +67,29 @@ def sessionPath : Model :=
   Model.ofFn "claude_session_path" .fixture sessionPathAnswer
     ((shortIds ++ adversarialIds).map fun s => ⟨s⟩)
 
+structure FailureInput where
+  error : String
+  status : Nat
+  window_status : String
+  window_type : String
+  deriving ToJson, FromJson
+structure FailureOutput where
+  outcome : String
+  action : String
+  deriving ToJson, FromJson
+def outcomeName (fallback : String) : FailureOutcome.Outcome → String
+  | .usage => "provider_usage_limit" | .auth => "provider_auth_expired"
+  | .generic => if fallback == "" then "api_error" else fallback
+def failureAnswer (i : FailureInput) : FailureOutput :=
+  let o := FailureOutcome.classify i.error i.status i.window_status i.window_type
+  { outcome := outcomeName i.error o, action := FailureOutcome.action o }
+def failureOutcome : Model := Model.ofFn "claude_failure_outcome" .fixture failureAnswer [
+  ⟨"authentication_failed", 0, "", ""⟩, ⟨"", 401, "", ""⟩,
+  ⟨"rate_limit", 429, "rejected", "five_hour"⟩, ⟨"rate_limit", 429, "allowed", "five_hour"⟩,
+  ⟨"rate_limit", 429, "rejected", "requests_per_minute"⟩ ]
+
 /-- The claude_agent models, in fixture order. -/
-def models : List Model := [sessionPath]
+def models : List Model := [sessionPath, failureOutcome]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 #guard sessionPath.fixtureInputs.length == 133 + adversarialIds.length

@@ -1,0 +1,7 @@
+{"model": "claude_failure_outcome", "mode": "fixture", "cases": [
+  {"input":{"error":"authentication_failed","status":0,"window_status":"","window_type":""},"output":{"action":"escalate","outcome":"provider_auth_expired"}},
+  {"input":{"error":"","status":401,"window_status":"","window_type":""},"output":{"action":"escalate","outcome":"provider_auth_expired"}},
+  {"input":{"error":"rate_limit","status":429,"window_status":"rejected","window_type":"five_hour"},"output":{"action":"defer","outcome":"provider_usage_limit"}},
+  {"input":{"error":"rate_limit","status":429,"window_status":"allowed","window_type":"five_hour"},"output":{"action":"fail","outcome":"rate_limit"}},
+  {"input":{"error":"rate_limit","status":429,"window_status":"rejected","window_type":"requests_per_minute"},"output":{"action":"fail","outcome":"rate_limit"}}
+]}
