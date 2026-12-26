@@ -21,6 +21,7 @@ import SyrusModel.GraderCollectEvidence
 import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
 import SyrusModel.RecoveryEffectSafety
+import SyrusModel.RecoveryRetryability
 import SyrusModel.RepositoryRoles
 import SyrusModel.RepositoryAccess
 import SyrusModel.RunQueueRouting
@@ -418,6 +419,36 @@ def recoveryEffectSafety : Model :=
       bools.map fun preservedMergeTrain =>
         ⟨semantics, automatic, inPlace, policyInPlace, policyRecovery, action, retryable, kindAllowsInPlace,
           preservedMergeTrain⟩)
+
+/-! ## `recovery_retryability`: declaration safety -/
+
+def recoveryRetryabilityActionTable : List (RecoveryRetryability.Action × String) :=
+  [(.retryStep, "retry_step"), (.rerunIteration, "rerun_iteration"),
+   (.restartGradeLoop, "restart_grade_loop"), (.branch, "branch"), (.other, "other")]
+instance : ToJson RecoveryRetryability.Action := ⟨enumToJson recoveryRetryabilityActionTable⟩
+instance : FromJson RecoveryRetryability.Action :=
+  ⟨enumFromJson "recovery retryability action" recoveryRetryabilityActionTable⟩
+
+structure RecoveryRetryabilityInput where
+  action : RecoveryRetryability.Action
+  automatic : Bool
+  retryable : Bool
+  deriving ToJson, FromJson
+
+structure RecoveryRetryabilityOutput where
+  retry_action : Bool
+  valid : Bool
+  deriving ToJson, FromJson
+
+def recoveryRetryability : Model :=
+  Model.ofFn "recovery_retryability" .fixture
+    (fun (i : RecoveryRetryabilityInput) =>
+      ({ retry_action := RecoveryRetryability.retryAction i.action,
+         valid := RecoveryRetryability.valid ⟨i.action, i.automatic, i.retryable⟩ }
+        : RecoveryRetryabilityOutput))
+    (recoveryRetryabilityActionTable.flatMap fun (action, _) =>
+      [false, true].flatMap fun automatic =>
+        [false, true].map fun retryable => ⟨action, automatic, retryable⟩)
 /-! ## `platform_identity_linking`: `PlatformIdentityLinking.consume` -/
 
 structure PlatformIdentityLinkingInput where
@@ -1474,13 +1505,13 @@ def retryOffer : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, wakeupDelivery, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392]
 
 end Oracle
 end SyrusModel

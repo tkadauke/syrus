@@ -1,0 +1,22 @@
+{"model": "recovery_retryability", "mode": "fixture", "cases": [
+  {"input":{"action":"retry_step","automatic":false,"retryable":false},"output":{"retry_action":true,"valid":true}},
+  {"input":{"action":"retry_step","automatic":false,"retryable":true},"output":{"retry_action":true,"valid":true}},
+  {"input":{"action":"retry_step","automatic":true,"retryable":false},"output":{"retry_action":true,"valid":false}},
+  {"input":{"action":"retry_step","automatic":true,"retryable":true},"output":{"retry_action":true,"valid":true}},
+  {"input":{"action":"rerun_iteration","automatic":false,"retryable":false},"output":{"retry_action":true,"valid":true}},
+  {"input":{"action":"rerun_iteration","automatic":false,"retryable":true},"output":{"retry_action":true,"valid":true}},
+  {"input":{"action":"rerun_iteration","automatic":true,"retryable":false},"output":{"retry_action":true,"valid":false}},
+  {"input":{"action":"rerun_iteration","automatic":true,"retryable":true},"output":{"retry_action":true,"valid":true}},
+  {"input":{"action":"restart_grade_loop","automatic":false,"retryable":false},"output":{"retry_action":true,"valid":true}},
+  {"input":{"action":"restart_grade_loop","automatic":false,"retryable":true},"output":{"retry_action":true,"valid":true}},
+  {"input":{"action":"restart_grade_loop","automatic":true,"retryable":false},"output":{"retry_action":true,"valid":false}},
+  {"input":{"action":"restart_grade_loop","automatic":true,"retryable":true},"output":{"retry_action":true,"valid":true}},
+  {"input":{"action":"branch","automatic":false,"retryable":false},"output":{"retry_action":false,"valid":true}},
+  {"input":{"action":"branch","automatic":false,"retryable":true},"output":{"retry_action":false,"valid":true}},
+  {"input":{"action":"branch","automatic":true,"retryable":false},"output":{"retry_action":false,"valid":true}},
+  {"input":{"action":"branch","automatic":true,"retryable":true},"output":{"retry_action":false,"valid":true}},
+  {"input":{"action":"other","automatic":false,"retryable":false},"output":{"retry_action":false,"valid":true}},
+  {"input":{"action":"other","automatic":false,"retryable":true},"output":{"retry_action":false,"valid":true}},
+  {"input":{"action":"other","automatic":true,"retryable":false},"output":{"retry_action":false,"valid":false}},
+  {"input":{"action":"other","automatic":true,"retryable":true},"output":{"retry_action":false,"valid":true}}
+]}
