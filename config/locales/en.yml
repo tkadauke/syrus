@@ -46,6 +46,9 @@ en:
   errors:
     messages:
       active_owner_conflict: "already has an active preview environment"
+    attributes:
+      base:
+        active_owner_conflict: "already has an active preview environment"
       prerequisites_unhealthy: "cannot be enabled until every prerequisite is healthy"
   agent_questions:
     recorded: "Question(s) recorded. End your turn now."
