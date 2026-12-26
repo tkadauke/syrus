@@ -67,6 +67,9 @@ export function MonitorsOverview() {
           <Link className="text-brand hover:underline" to={withRoutePrefix("/monitors/modules", prefix)}>
             {t("manage_modules")}
           </Link>
+          <Link className="text-brand hover:underline" to={withRoutePrefix("/admin/monitors/templates", prefix)}>
+            {t("manage_templates")}
+          </Link>
         </nav>
       </Page.Header>
       <Page.Nav>

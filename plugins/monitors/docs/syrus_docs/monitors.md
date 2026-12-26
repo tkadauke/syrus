@@ -113,6 +113,30 @@ Assertions: `status`, `header`, `json`, `json_schema`, `body_contains`,
 `latency`, `element`, `url`, `cert_expiry`, `script`. Each applies only to the
 step types it fits; the rule service refuses an assertion that does not.
 
+An `email` step polls the target's test-inbox JSON endpoint at
+`/api/v1/test-inboxes/<address>/messages`, which returns either a list or
+`{"messages": [...]}` with newest messages first. Its `inbox`, optional
+`match.subject_contains`, optional exact `match.from`, and `timeout_ms` select
+the message. The result exposes the message as JSON, its `body`, and its
+explicit `links` or the HTTP(S) links found in the body; `json` and
+`body_contains` assertions apply. A timeout records `no_matching_message` and
+the last message count, rather than interpreting response prose.
+
+`tcp` connects to `host` and `port`; `tls` performs a TLS handshake (port 443
+by default), exposes `not_after` and `expiry_days`, and supports the
+`cert_expiry` assertion's `min_days`. Both hosts must be on the target's
+allow-list. Connection, timeout and certificate failures are classified where
+they occur as structured outcomes.
+
+**Templates.** Administrators manage versioned definitions under **Admin →
+Monitors → Templates**. A template declares lowercase variable names and uses
+them as `{{name}}` placeholders. Creating a monitor from the UI or
+`monitor_create` supplies `template_id` and exactly one value for every
+variable. Saving a template atomically creates a new rendered version of every
+monitor made from it through the same rule service and dry-run gate. A rendered
+change that loosens a check becomes a pending monitor version and still needs
+operator approval.
+
 **Browser steps.** A `browser` step drives a headless Chromium (Playwright) in
 the run's own Node process. Its `actions` run in order:
 

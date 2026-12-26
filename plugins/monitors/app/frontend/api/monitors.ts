@@ -378,6 +378,7 @@ export type EditorOptions = {
   interval_range: { min: number; max: number }
   targets: TargetRecord[]
   modules: Array<{ name: string; version_number: number | null }>
+  templates: Array<{ id: number; name: string; version_number: number | null; variable_names: string[] }>
 }
 
 export type ModuleRecord = {
@@ -504,4 +505,26 @@ export function createModule(body: { name: string; description: string; source: 
 
 export function updateModule(moduleId: number, body: { source: string }) {
   return patchJson<{ module: ModuleRecord }>(`${BASE}/modules/${moduleId}`, body)
+}
+
+export type MonitorTemplate = {
+  id: number
+  name: string
+  version_number: number | null
+  variable_names: string[]
+  definition: MonitorDefinition | null
+  monitors_count: number
+  updated_at: string | null
+}
+
+export function fetchTemplates() {
+  return getJson<{ templates: MonitorTemplate[] }>(`${BASE}/templates`)
+}
+
+export function createTemplate(body: { name: string; variable_names: string[]; definition: MonitorDefinition }) {
+  return postJson<{ template: MonitorTemplate }>(`${BASE}/templates`, body)
+}
+
+export function updateTemplate(templateId: number, body: { variable_names: string[]; definition: MonitorDefinition }) {
+  return patchJson<{ template: MonitorTemplate; monitor_versions: Array<{ monitor_id: number; version: number | null; held_for_approval: boolean }> }>(`${BASE}/templates/${templateId}`, body)
 }

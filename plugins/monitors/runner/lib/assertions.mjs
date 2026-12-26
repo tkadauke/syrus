@@ -106,6 +106,12 @@ const ASSERTIONS = {
     if (result.latency_ms <= assertion.max_ms) return null;
     return failure(assertion, { max_ms: assertion.max_ms }, result.latency_ms, "latency");
   },
+
+  cert_expiry(assertion, result) {
+    requireResult(assertion, result, "expiry_days");
+    if (result.expiry_days >= assertion.min_days) return null;
+    return failure(assertion, { min_days: assertion.min_days }, result.expiry_days, "certificate:not_after");
+  },
 };
 
 // Checks a step's assertions in order. Returns { failure, artifacts }: the

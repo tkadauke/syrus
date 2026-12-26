@@ -960,6 +960,19 @@ references to shared script modules. Comparisons are equals, not equals,
 exists, missing, contains, and length and numeric comparisons; there is no
 regular-expression operator.
 
+Built-in network checks include `tcp` port connections, `tls` handshakes with
+a typed certificate-expiry assertion, and `email` waits against a target's
+test-inbox JSON endpoint. Email results expose their body, links and JSON fields
+to later assertions and extracts.
+
+Reusable **monitor templates** are versioned definitions with named variables.
+An administrator supplies one row of values when creating each monitor. When a
+template changes, the rule service renders and versions every monitor made from
+it; any rendered change that loosens a check remains pending until an operator
+approves it. Templates are managed beside targets and shared modules, and
+agents can instantiate them with `monitor_create` by passing `template_id` and
+`variables`.
+
 All changes go through one rule service, so the UI and agents are held to the
 same checks. A change that loosens a check (removes an assertion or a step,
 widens a deadline or a latency budget, relaxes a comparison, or disables a step

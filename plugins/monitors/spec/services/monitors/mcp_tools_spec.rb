@@ -157,6 +157,19 @@ RSpec.describe "Monitors MCP tools", :monitors do
       expect(created.current_version.number).to eq(1)
     end
 
+    it "creates a monitor from a template and a row of variables" do
+      templated = definition(health_step("config" => health_step["config"].merge("path" => "/{{tenant}}/health")))
+      template = service.create_template(name: "Tenant", definition: templated, variable_names: [ "tenant" ]).value.template
+      rendered = Monitors::TemplateRenderer.call(templated, { "tenant" => "acme" })
+      prove_dry_run(target, rendered)
+
+      _, body = call_tool("monitor_create", { name: "acme-check", target_id: target.id, template_id: template.id, variables: { tenant: "acme" } })
+      created = PendingActions::MonitorCreate.new(ChatPendingAction.find(body["pending_action_id"])).execute
+
+      expect(created).to have_attributes(template: template, template_variables: { "tenant" => "acme" })
+      expect(created.definition.dig("steps", 0, "config", "path")).to eq("/acme/health")
+    end
+
     it "refuses with a typed reason, and creates no card and no record, for each way a change cannot be saved" do
       prove_dry_run(target, definition)
       cases = {

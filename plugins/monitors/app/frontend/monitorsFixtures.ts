@@ -398,6 +398,7 @@ export function editorOptions(overrides: Partial<EditorOptions> = {}): EditorOpt
     interval_range: { min: 1, max: 60 },
     targets: [targetRecord()],
     modules: [{ name: "helpers", version_number: 2 }],
+    templates: [],
     ...overrides
   }
 }

@@ -20,6 +20,8 @@ RSpec.describe "Monitors built-in steps", :monitors do
       when "/created" then [ 201, {}, { id: "rec-42" } ]
       when "/records/rec-42" then [ 200, {}, { id: "rec-42", state: "found" } ]
       when "/flip" then (@flips = (@flips || 0) + 1; [ 200, {}, { state: @flips >= 3 ? "done" : "pending" } ])
+      when %r{\A/api/v1/test-inboxes/qa(?:@|%40)example\.com/messages\z}
+        [ 200, {}, { messages: [ { from: "robot@example.com", subject: "Welcome aboard", body: "Open https://example.com/confirm and continue", metadata: { kind: "welcome" } } ] } ]
       else [ 404, {}, "missing" ]
       end
     end
@@ -341,6 +343,109 @@ RSpec.describe "Monitors built-in steps", :monitors do
 
       expect(result_of(run, "one")).to have_attributes(outcome: "setup_failed", fields: { "subject" => "variable:nobody" })
       expect(stub.requests).to be_empty
+    end
+  end
+
+  describe "email" do
+    def email_step(assertions: [], extracts: [])
+      { "id" => "mail", "type" => "email", "config" => { "inbox" => "qa@example.com", "match" => { "subject_contains" => "Welcome", "from" => "robot@example.com" }, "timeout_ms" => 2_000 }, "assertions" => assertions, "extracts" => extracts }
+    end
+
+    it "waits for a matching message and exposes its JSON, body and links" do
+      run = run_steps(email_step(
+        assertions: [
+          { "id" => "kind", "type" => "json", "path" => "$.metadata.kind", "op" => "equals", "value" => "welcome" },
+          { "id" => "copy", "type" => "body_contains", "value" => "Open https://" }
+        ],
+        extracts: [ { "name" => "link_list", "source" => "links" } ]
+      ))
+
+      expect(run).to be_passed
+      result = result_of(run, "mail")
+      expect(result).to have_attributes(outcome: "passed")
+      expect(JSON.parse(result.artifacts.first.content)).to include("links" => [ "https://example.com/confirm" ])
+    end
+
+    it "times out with a structured last state when no message matches" do
+      step = email_step
+      step["config"]["match"]["subject_contains"] = "Never"
+      step["config"]["timeout_ms"] = 150
+      result = result_of(run_steps(step), "mail")
+
+      expect(result).to have_attributes(outcome: "timeout")
+      expect(result.fields).to include("deadline" => 150, "last_state" => { "state" => "no_matching_message", "count" => 1 })
+    end
+  end
+
+  describe "tcp and tls" do
+    it "connects to a local TCP fixture and classifies a refused connection at the source" do
+      server = TCPServer.new("127.0.0.1", 0)
+      thread = Thread.new { server.accept.close }
+      target.allowed_hosts = [ "127.0.0.1:#{server.addr[1]}" ]
+      target.save!
+      step = { "id" => "port", "type" => "tcp", "config" => { "host" => "127.0.0.1", "port" => server.addr[1], "timeout_ms" => 1_000 }, "assertions" => [], "extracts" => [] }
+      expect(run_steps(step)).to be_passed
+      thread.join
+      port = server.addr[1]
+      server.close
+
+      refused = result_of(run_steps(step), "port")
+      expect(refused).to have_attributes(outcome: "unreachable", fields: { "host" => "127.0.0.1:#{port}", "error_class" => "ECONNREFUSED" })
+    ensure
+      server&.close unless server&.closed?
+      thread&.kill
+    end
+
+    it "reads a local TLS certificate and applies cert_expiry" do
+      key = OpenSSL::PKey::RSA.new(2048)
+      cert = OpenSSL::X509::Certificate.new
+      cert.serial = 1
+      cert.version = 2
+      cert.subject = cert.issuer = OpenSSL::X509::Name.parse("/CN=localhost")
+      cert.public_key = key.public_key
+      cert.not_before = Time.current - 1.hour
+      cert.not_after = Time.current + 20.days
+      cert.sign(key, OpenSSL::Digest::SHA256.new)
+      tcp_server = TCPServer.new("127.0.0.1", 0)
+      context = OpenSSL::SSL::SSLContext.new
+      context.cert = cert
+      context.key = key
+      ssl_server = OpenSSL::SSL::SSLServer.new(tcp_server, context)
+      thread = Thread.new { ssl_server.accept.close rescue OpenSSL::SSL::SSLError }
+      port = tcp_server.addr[1]
+      target.update!(allowed_hosts: [ "127.0.0.1:#{port}" ])
+      step = { "id" => "cert", "type" => "tls", "config" => { "host" => "127.0.0.1", "port" => port, "timeout_ms" => 2_000 }, "assertions" => [ { "id" => "fresh", "type" => "cert_expiry", "min_days" => 14 } ], "extracts" => [ { "name" => "days", "source" => "expiry_days" } ] }
+
+      expect(run_steps(step)).to be_passed
+      thread.join
+
+      thread = Thread.new { ssl_server.accept.close rescue OpenSSL::SSL::SSLError }
+      step["assertions"][0]["min_days"] = 30
+      failed = result_of(run_steps(step), "cert")
+      expect(failed).to have_attributes(outcome: "assertion_failed")
+      expect(failed.fields).to include("assertion" => "fresh", "expected" => { "min_days" => 30 }, "observed_at" => "certificate:not_after")
+    ensure
+      tcp_server&.close
+      thread&.kill
+    end
+  end
+
+  describe "response body limit" do
+    it "stops reading and cancels the stream at the cap instead of buffering an endless body" do
+      script = <<~JS
+        import { http } from "#{Rails.root.join('plugins/monitors/runner/lib/steps/http.mjs')}";
+        let pulled = 0, cancelled = false;
+        const body = new ReadableStream({
+          pull(controller) { pulled += 1; controller.enqueue(new Uint8Array(1024 * 1024).fill(97)); },
+          cancel() { cancelled = true; },
+        }, { highWaterMark: 0 });
+        const context = { vars: {}, target: { base_url: "http://h.test", allowed_hosts: ["h.test"] }, fetch: async () => new Response(body, { status: 200 }) };
+        const out = await http.observe({ config: { path: "/x" }, assertions: [] }, context);
+        console.log(JSON.stringify({ pulled, cancelled, length: out.result.body.length }));
+      JS
+      output, status = Open3.capture2("node", "--input-type=module", "-e", script)
+      expect(status).to be_success
+      expect(JSON.parse(output)).to eq("pulled" => 4, "cancelled" => true, "length" => 4 * 1024 * 1024)
     end
   end
 

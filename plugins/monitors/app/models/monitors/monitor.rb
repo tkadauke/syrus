@@ -13,6 +13,7 @@ module Monitors
 
     belongs_to :target, class_name: "Monitors::Target", inverse_of: :monitors
     belongs_to :current_version, class_name: "Monitors::MonitorVersion", optional: true
+    belongs_to :template, class_name: "Monitors::Template", optional: true, inverse_of: :monitors
     has_many :versions,
       class_name: "Monitors::MonitorVersion",
       foreign_key: :monitor_id,
@@ -32,6 +33,7 @@ module Monitors
       dependent: :restrict_with_error
 
     attribute :notification_channels, :json, default: -> { [] }
+    attribute :template_variables, :json
 
     validates :name, presence: true, length: { maximum: NAME_MAX_LENGTH }, uniqueness: true
     validates :interval_minutes, numericality: { only_integer: true, greater_than_or_equal_to: INTERVAL_RANGE.min, less_than_or_equal_to: INTERVAL_RANGE.max }
@@ -40,6 +42,7 @@ module Monitors
     validate :notification_channels_are_names
     validate :disable_state_is_coherent
     validate :current_version_is_approved
+    validate :template_variables_match
 
     scope :expired_disables, ->(now = Time.current) { where(enabled: false).where.not(disabled_until: nil).where(disabled_until: ..now) }
 
@@ -61,6 +64,8 @@ module Monitors
     alias_method :enabled?, :enabled
 
     def definition = current_version&.definition
+
+    def template_version = template&.current_version
 
     private
 
@@ -87,6 +92,14 @@ module Monitors
 
       errors.add(:current_version, :not_approved) unless current_version.usable_as_current?
       errors.add(:current_version, :other_monitor) if current_version.monitor_id != id
+    end
+
+    def template_variables_match
+      return if template.nil? && template_variables.nil?
+      return errors.add(:template_variables, :template_required) if template.nil?
+      values = template_variables
+      expected = template.current_version&.variable_names || []
+      errors.add(:template_variables, :invalid) unless values.is_a?(Hash) && values.keys.sort == expected.sort
     end
   end
 end

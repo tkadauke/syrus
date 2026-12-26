@@ -6,8 +6,11 @@ import { http } from "./steps/http.mjs";
 import { pollStep } from "./steps/poll.mjs";
 import { scriptStep } from "./script/run.mjs";
 import { wait } from "./steps/wait.mjs";
+import { email } from "./steps/email.mjs";
+import { tcp } from "./steps/tcp.mjs";
+import { tls } from "./steps/tls.mjs";
 
-const SIMPLE_TYPES = { http, browser, wait, script: scriptStep };
+const SIMPLE_TYPES = { http, browser, email, tcp, tls, wait, script: scriptStep };
 export const STEP_TYPES = { ...SIMPLE_TYPES, poll: pollStep(SIMPLE_TYPES) };
 
 // Reads the value an extract names from a step's result.
