@@ -71,6 +71,7 @@ RSpec.describe "text-matched outcomes" do
     "app/services/github_push_protection.rb" => { count: 2, reason: TEXT_OUTCOME },
     "app/services/immutable_source_checkout_overlay.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/job_coding_mode/takeover.rb" => { count: 1, reason: TEXT_PARSING },
+    "app/services/landing_queue_reentry.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/manual_agentic_run/github_access.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/mcp/tools/search_repository_code_tool.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/mcp_tool_usage_recorder.rb" => { count: 1, reason: TEXT_PARSING },
@@ -90,7 +91,6 @@ RSpec.describe "text-matched outcomes" do
     "app/services/work_engine/reconciler.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/work_engine/repair_executor.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/worker_capabilities.rb" => { count: 2, reason: TEXT_PARSING },
-    "app/services/workflow_admission_capacity_wakeup.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/workflows/cancellation_attribution.rb" => { count: 1, reason: TEXT_PARSING },
     "lib/deploy/duration.rb" => { count: 1, reason: TEXT_PARSING },
     "lib/failure_corpus/replay.rb" => { count: 1, reason: TEXT_PARSING },
@@ -128,7 +128,6 @@ RSpec.describe "text-matched outcomes" do
     "app/services/landing_queue_processor.rb" => 1,
     "app/services/work_engine/reconciler.rb" => 1,
     "app/services/work_engine/repair_executor.rb" => 1,
-    "app/services/workflow_admission_capacity_wakeup.rb" => 1,
     "app/services/workflows/cancellation_attribution.rb" => 1,
     "lib/failure_corpus/replay.rb" => 1
   }.freeze
