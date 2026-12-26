@@ -59,6 +59,7 @@ export function MonitorControls({ monitor }: { monitor: MonitorSettings }) {
         <DisableForm
           error={disable.error}
           label={t("disable_monitor_form")}
+          noExpiryHint={t("disable_monitor_no_expiry_hint")}
           onCancel={() => setDisabling(false)}
           onSubmit={(body) => disable.mutate(body)}
           pending={disable.isPending}
