@@ -14,6 +14,7 @@ module AgentProviders
     def self.available?   = true
 
     def self.provider = "claude"
+    def self.probe(request) = request.invoke(self)
     def self.default_model = DEFAULT_MODEL
     def self.credential_attributes = %i[claude_oauth_token]
 

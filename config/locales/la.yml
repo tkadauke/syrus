@@ -743,6 +743,8 @@ la:
     user_time_zones:
       invalid_mode: "modus automatic vel manual esse debet"
     admin:
+      provider_probes:
+        invalid: "Elige provisorem agentis activum et systema operandi operarii sustentatum."
       invariants:
         unknown_invariant: "Invarians ignota: %{key}. Invariantia nota: %{known}."
       plugin_disable:
