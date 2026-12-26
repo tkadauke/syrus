@@ -1617,7 +1617,7 @@ module WorkEngine
           fail_run!(run, agent_outcome: AutoRetryAttempt::WORKER_DIED_CLASSIFICATION)
         when "failure"
           finish_simulated_processes!(run, "failed")
-          fail_run!(run, agent_outcome: "error",
+          fail_run!(run, agent_outcome: simulated_outcome_field(outcome, "agent_outcome") || "error",
                          failure_code: simulated_failure_code(outcome),
                          error_message: simulated_outcome_field(outcome, "error_message"),
                          error_class: simulated_outcome_field(outcome, "error_class"),

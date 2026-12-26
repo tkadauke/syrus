@@ -20,16 +20,26 @@ module PrepareNetworkProbe
   # { "reachable" => Boolean, "hosts" => { host => Boolean } }.
   # Stopped, killed and timed-out commands are not probed: none of them is a
   # network claim.
-  def attach(failure, connector: method(:reachable?))
+  def attach(failure, connector: nil)
     failure = failure.to_h.stringify_keys
     return failure if failure["stopped"] || failure["operator_killed"] || failure["timed_out"] || failure["aliveness_failed"]
 
     failure.merge("network_probe" => call(connector: connector))
   end
 
-  def call(connector: method(:reachable?))
-    results = HOSTS.map { |host| Thread.new { [ host, !!connector.call(host, PORT) ] } }.to_h { |thread| thread.value }
+  def call(connector: nil)
+    connector ||= PrepareNetworkProbe.method(:reachable?)
+    results = HOSTS.map do |host|
+      Thread.new { [ host, !!call_connector(connector, host) ] }
+    end.to_h { |thread| thread.value }
     { "reachable" => results.values.any?, "hosts" => results }
+  end
+
+  # Tests and callers that replace the whole reachability boundary commonly
+  # provide a zero-argument callable. The production probe needs the host and
+  # port, while a boundary replacement has already decided reachability.
+  def call_connector(connector, host)
+    connector.arity.zero? ? connector.call : connector.call(host, PORT)
   end
 
   def reachable?(host, port)
