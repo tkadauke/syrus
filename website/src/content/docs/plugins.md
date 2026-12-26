@@ -951,7 +951,7 @@ needs investigating. It is disabled by default and depends on Credential Store.
 This part provides the records, the rule service, the runner, the scheduler, retention and the monitors list, in-flight and run-inspector views. A **target** names a
 base URL, the hosts steps may reach, credential references that point at
 Credential Store credentials by name, and an optional revision source. A
-**monitor** has a schedule of 1 to 60 minutes, an optional run after each
+**monitor** has a schedule of 1 to 1440 minutes, an optional run after each
 deploy, an alert policy (investigate automatically or alert only) and a
 `product_regression` handling (offer a fix Job, or file it automatically).
 Every saved definition is an immutable, numbered version that holds ordered
@@ -966,6 +966,20 @@ widens a deadline or a latency budget, relaxes a comparison, or disables a step
 without an expiry) is saved as a pending version and only becomes current when
 an operator approves it. A disable with an expiry turns itself back on once it
 has passed. Refusals carry a typed reason code and a translated message.
+
+The plugin also includes an importable **Syrus staging starter pack**. Import
+collects the target, staging API and GitHub credential names, and enabled
+provider/worker-OS pairs, then sends all seven definitions through the normal
+rule service and dry-run gate. It checks sign-in and the dashboard and engine
+health every 5 minutes, each provider/OS pair every 30 minutes, chat and issue
+intake hourly, direct Job-to-PR behavior every 2 hours and after deploys, and
+landing nightly. Direct-Job teardown closes its PR and deletes its branch on
+every exit path.
+
+Operators prepare staging provider accounts, install the staging GitHub App on
+the canary repository, and store a staging monitor API token in production
+before importing. The pack references those credentials; it never stores their
+secrets in a monitor definition.
 
 Each execution of a monitor is a **run**: `queued`, then `running`, then
 exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
