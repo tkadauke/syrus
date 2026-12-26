@@ -191,7 +191,7 @@ RSpec.describe CodexInvocation do
       end
     end
 
-    it "reports an unavailable resume when the resumed thread fails before thread.started" do
+    it "keeps a generic pre-thread failure of a resume whose rollout exists as a generic failure" do
       Dir.mktmpdir do |home|
         write_native_rollout(home, "019e-test")
         invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test",
@@ -200,7 +200,7 @@ RSpec.describe CodexInvocation do
           { type: "error", message: "thread/resume failed: no rollout found for thread id 019e-test" }
         ])
 
-        expect(result.outcome).to eq("agent_resume_unavailable")
+        expect(result.outcome).to eq("error")
       end
     end
 
