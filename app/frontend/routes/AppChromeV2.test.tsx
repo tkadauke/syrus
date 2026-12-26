@@ -245,6 +245,16 @@ describe("AppChromeV2", () => {
     expect(within(accountNav).queryByRole("button", { name: "operator@example.com" })).toBeNull()
   })
 
+  it("does not expose sidebar customization from the collapsed account popup", () => {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "true")
+    renderAppChrome()
+
+    const accountNav = screen.getByRole("navigation", { name: "Account" })
+    fireEvent.click(within(accountNav).getByRole("button", { name: "Operator" }))
+
+    expect(within(accountNav).queryByRole("button", { name: "Customize sidebar" })).toBeNull()
+  })
+
   it("shows exactly one profile link in the settings popup even when showTeamProfile is true", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const { unmount } = render(
@@ -2165,6 +2175,12 @@ describe("AppChromeV2 primary nav reordering", () => {
   })
 
   describe("sidebar edit mode", () => {
+    function enterSidebarEditMode(sidebar: HTMLElement = screen.getByTestId("sidebar-content")) {
+      const accountNav = within(sidebar).getByRole("navigation", { name: "Account" })
+      fireEvent.click(within(accountNav).getByRole("button", { name: "Operator" }))
+      fireEvent.click(within(accountNav).getByRole("button", { name: "Customize sidebar" }))
+    }
+
     function mockNavPatch() {
       return vi.spyOn(window, "fetch").mockImplementation((input, init) => {
         if (String(input) === "/api/v1/app/sidebar_nav_order") {
@@ -2179,17 +2195,18 @@ describe("AppChromeV2 primary nav reordering", () => {
       renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"], bootstrap: bootstrapPayload({ team_user_count: 2 }) })
 
       expect(screen.queryByTestId("sidebar-hidden-list")).toBeNull()
-      fireEvent.click(screen.getByRole("button", { name: "Customize sidebar" }))
+      expect(within(screen.getByTestId("sidebar-content")).queryByRole("button", { name: "Customize sidebar" })).toBeNull()
+      enterSidebarEditMode()
       expect(screen.getByTestId("sidebar-hidden-list")).toBeTruthy()
+      expect(screen.queryByRole("link", { name: "Profile" })).toBeNull()
       fireEvent.click(screen.getByRole("button", { name: "Done" }))
       expect(screen.queryByTestId("sidebar-hidden-list")).toBeNull()
-      expect(screen.getByRole("button", { name: "Customize sidebar" })).toBeTruthy()
     })
 
     it("gives Dashboard no hide button but every other item one", () => {
       renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"], bootstrap: bootstrapPayload({ team_user_count: 2 }) })
 
-      fireEvent.click(screen.getByRole("button", { name: "Customize sidebar" }))
+      enterSidebarEditMode()
       expect(screen.queryByRole("button", { name: "Hide Dashboard" })).toBeNull()
       expect(screen.getByRole("button", { name: "Hide Repositories" })).toBeTruthy()
     })
@@ -2200,7 +2217,7 @@ describe("AppChromeV2 primary nav reordering", () => {
       bootstrap.current_user = { ...bootstrap.current_user!, sidebar_nav_order: ["repositories", "dashboard"] }
       renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"], bootstrap })
 
-      fireEvent.click(screen.getByRole("button", { name: "Customize sidebar" }))
+      enterSidebarEditMode()
       fireEvent.click(screen.getByRole("button", { name: "Hide Repositories" }))
 
       const hiddenList = await screen.findByTestId("sidebar-hidden-list")
@@ -2229,8 +2246,20 @@ describe("AppChromeV2 primary nav reordering", () => {
 
       const primaryNav = screen.getByRole("navigation", { name: "Primary" })
       expect(within(primaryNav).queryByRole("link", { name: "Repositories" })).toBeNull()
-      fireEvent.click(screen.getByRole("button", { name: "Customize sidebar" }))
+      enterSidebarEditMode()
       expect(screen.getByRole("button", { name: "Show Repositories" })).toBeTruthy()
+    })
+
+    it("enters edit mode from the mobile drawer account popup without closing the drawer", () => {
+      renderAppChrome(<div>Dashboard</div>, { initialEntries: ["/repositories"], bootstrap: bootstrapPayload({ team_user_count: 2 }) })
+
+      fireEvent.click(within(screen.getByTestId("mobile-app-header")).getByRole("button", { name: "Open sidebar" }))
+      const drawer = screen.getAllByTestId("sidebar-content").at(-1) as HTMLElement
+      enterSidebarEditMode(drawer)
+
+      expect(within(drawer).getByTestId("sidebar-hidden-list")).toBeTruthy()
+      expect(within(drawer).getByRole("button", { name: "Close sidebar" })).toBeTruthy()
+      expect(within(drawer).queryByRole("link", { name: "Profile" })).toBeNull()
     })
   })
 
