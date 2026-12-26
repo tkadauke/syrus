@@ -11,12 +11,14 @@ are normalized to contain both the raw value and its whitespace-stripped form;
 declared outputs are redacted while those values are still in scope.
 
 The model abstracts characters into the three decisions made by the Ruby
-algorithm: ordinary text, a proper secret prefix, or a completed secret. A
-sequence of `completeSecret` atoms includes matches exposed by earlier
-deletions. It does not model literal string bytes, log buffer flush timing,
-filesystem containment, or credential-provider authorization. The fixture
-exercises the real redactor with overlapping secrets and a credential that is
-part of the usual replacement marker.
+algorithm: ordinary text, a proper secret prefix, or a completed secret. It
+models both pending and emitted traces: ordinary text releases only safe
+pending prefixes, complete matches are deleted, and `finish` releases only a
+proper prefix. A sequence of `completeSecret` atoms includes matches exposed
+by earlier deletions. Literal string matching is an explicit assumption of
+this abstraction and is checked only over the conformance fixtures; log buffer
+flush timing, filesystem containment and credential-provider authorization
+are outside the model.
 -/
 
 namespace SyrusModel
@@ -32,60 +34,85 @@ abbrev Chunk := List Atom
 abbrev Chunking := List Chunk
 
 structure State where
-  pending : Nat := 0
-  leaked : Bool := false
+  emitted : List Atom := []
+  pending : List Atom := []
 deriving DecidableEq, Repr
+
+def safeAtoms : List Atom → Bool
+  | [] => true
+  | .completeSecret :: _ => false
+  | _ :: rest => safeAtoms rest
+
+def safe (state : State) : Bool :=
+  safeAtoms state.emitted && safeAtoms state.pending
 
 /-- One character-class transition of `feed`. Proper prefixes remain pending;
 ordinary text proves the pending suffix was harmless; complete matches are
 deleted and never emitted. -/
 def step (state : State) : Atom → State
-  | .ordinary => { state with pending := 0 }
-  | .properPrefix => { state with pending := state.pending + 1 }
-  | .completeSecret => { state with pending := 0 }
+  | .ordinary => { emitted := state.emitted ++ state.pending ++ [.ordinary] }
+  | .properPrefix => { state with pending := state.pending ++ [.properPrefix] }
+  | .completeSecret => { state with pending := [] }
 
 def feed (state : State) (chunk : Chunk) : State :=
   chunk.foldl step state
 
-def finish (state : State) : State := { state with pending := 0 }
+def finish (state : State) : State :=
+  { emitted := state.emitted ++ state.pending }
 
 def run (chunking : Chunking) : State :=
   finish (chunking.foldl feed {})
 
-def safe (state : State) : Bool := !state.leaked
-
 /-- Former plan handling registered only the raw value. A command printing a
 trailing-newline secret after shell trimming exposed the stripped form. -/
-def beforeRawPlanOnly : State := { leaked := true }
+def beforeRawPlanOnly : State := { emitted := [.completeSecret] }
 
 /-- Former output collection ran after the credential scope cleared its secret
 set, exposing the value in both the log and recorded output artifact. -/
-def beforeOutputsAfterClear : State := { leaked := true }
+def beforeOutputsAfterClear : State := { emitted := [.completeSecret] }
+
+theorem safeAtoms_append (left right : List Atom) :
+    safeAtoms (left ++ right) = (safeAtoms left && safeAtoms right) := by
+  induction left with
+  | nil => simp [safeAtoms]
+  | cons atom rest ih => cases atom <;> simp [safeAtoms, ih]
+
+theorem step_preserves_safe (atom : Atom) (state : State)
+    (h : safe state = true) : safe (step state atom) = true := by
+  cases atom with
+  | ordinary => simpa [safe, step, safeAtoms, safeAtoms_append] using h
+  | properPrefix => simpa [safe, step, safeAtoms, safeAtoms_append] using h
+  | completeSecret =>
+      have emittedSafe : safeAtoms state.emitted = true := by
+        simp [safe] at h
+        exact h.left
+      simpa [safe, step, safeAtoms] using emittedSafe
 
 theorem feed_preserves_safe (chunk : Chunk) (state : State)
-    (h : state.leaked = false) : (feed state chunk).leaked = false := by
+    (h : safe state = true) : safe (feed state chunk) = true := by
   induction chunk generalizing state with
   | nil => simpa [feed] using h
   | cons atom rest ih =>
       simp only [feed, List.foldl_cons]
-      apply ih
-      cases atom <;> simp [step, h]
+      exact ih (step state atom) (step_preserves_safe atom state h)
 
 theorem feeds_preserve_safe (chunking : Chunking) (state : State)
-    (h : state.leaked = false) : (chunking.foldl feed state).leaked = false := by
+    (h : safe state = true) : safe (chunking.foldl feed state) = true := by
   induction chunking generalizing state with
   | nil => simpa using h
   | cons chunk rest ih =>
       simp only [List.foldl_cons]
       exact ih (feed state chunk) (feed_preserves_safe chunk state h)
 
+theorem finish_preserves_safe (state : State) (h : safe state = true) :
+    safe (finish state) = true := by
+  simpa [safe, finish, safeAtoms, safeAtoms_append] using h
+
 /-- Every partition and every sequence of redactor decisions is safe when the
 Ruby fixed-point deletion is used. -/
 theorem every_chunking_safe (chunking : Chunking) : safe (run chunking) = true := by
-  unfold run
-  have h : (chunking.foldl feed {}).leaked = false :=
-    feeds_preserve_safe chunking {} rfl
-  simp [safe, finish, h]
+  apply finish_preserves_safe
+  exact feeds_preserve_safe chunking {} rfl
 
 theorem before_raw_plan_only_counterexample : safe beforeRawPlanOnly = false := by decide
 
