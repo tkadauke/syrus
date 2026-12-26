@@ -302,9 +302,7 @@ function MobileEpicRow({
             {epic.title}
           </Link>
         </div>
-        {description ? (
-          <p className="mt-1 line-clamp-2 text-sm leading-snug text-gray-500 dark:text-gray-400">{description}</p>
-        ) : null}
+        {description ? <p className="mt-1 line-clamp-2 text-sm leading-snug text-gray-500 dark:text-gray-400">{description}</p> : null}
         <EpicExecutionBlockedHint names={epic.execution_blocked_on} />
         <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
           <RepositorySlugLink prefix={prefix} repository={epic.repository} />
