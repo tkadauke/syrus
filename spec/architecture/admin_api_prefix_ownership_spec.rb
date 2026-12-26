@@ -115,6 +115,8 @@ RSpec.describe "admin API prefix ownership" do
   ROUTES
 
   REVIEWED_OPERATOR_ADMIN_ROUTES = <<~ROUTES.lines.map(&:strip).reject(&:blank?).freeze
+    POST /api/v1/admin/provider_probes api/v1/admin/provider_probes#create
+    GET /api/v1/admin/provider_probes/:id api/v1/admin/provider_probes#show
     GET /api/v1/admin/plugin_desired_state api/v1/admin/plugin_desired_state#show
     POST /api/v1/admin/plugin_desired_state/apply api/v1/admin/plugin_desired_state#apply
     POST /api/v1/admin/jobs/:id/force_fail api/v1/admin/jobs#force_fail
