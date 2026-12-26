@@ -57,3 +57,27 @@ models:
     owner: WorkflowSerializers
     method: run_json
     sha: 03933f9d0d787efd
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: call_with_locked_job
+    sha: c9c46384bb82ea13
+  - path: app/services/retry_jobs/modes/failed_step.rb
+    owner: FailedStep
+    method: execute
+    sha: 086c22b8299c4de7
+  - path: app/services/resume_workflow_enqueuer.rb
+    owner: ResumeWorkflowEnqueuer
+    method: call
+    sha: 88530847836a761a
+  - path: app/controllers/api/v1/app/job_run_commands_controller.rb
+    owner: JobRunCommandsController
+    method: retry_step
+    sha: 4cae7de3fc8a1474
+  - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
+    owner: JobLifecycleController
+    method: run_again
+    sha: 7f5fef56f365e5ac
+  - path: app/controllers/api/v1/app/dashboard_controller.rb
+    owner: DashboardController
+    method: bulk_retry_jobs
+    sha: 28423e37bf235281

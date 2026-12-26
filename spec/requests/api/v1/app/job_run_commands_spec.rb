@@ -494,7 +494,10 @@ RSpec.describe "App API job run commands", type: :request do
       reason_code: "active_work_lock", workflow_id: 987, workflow_slug: "WF-987", work_unit_id: 654
     )
     allow(RetryFailedStepEnqueuer).to receive(:call).and_return(
-      RetryFailedStepEnqueuer::Result.new(run: nil, workflow: workflow, step: failed_step, error: "active_work_lock: raced")
+      RetryFailedStepEnqueuer::Result.new(
+        run: nil, workflow: workflow, step: failed_step, error: "active work raced",
+        reason_code: RetryFailedStepEnqueuer::ACTIVE_WORK_LOCK_ERROR
+      )
     )
     allow(RetryFailedStepEnqueuer).to receive(:preflight).with(workflow: workflow).and_return(blocker)
 
