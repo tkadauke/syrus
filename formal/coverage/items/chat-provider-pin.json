@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "ChatProviderPin.lean",
-  "notes": "Proved that the pin is the explicit override, a matching non-hold/non-panel rule's available registered chat provider whose account is usable by the chat user, or the user's default. Routing errors fall back. The suspected cross-user repository account bug does not reproduce because AvailabilitySelector scopes account lookup to the chat user's enabled accounts; a regression spec covers that boundary. Fixture conformance exercises every decision exit."
+  "notes": "Proved that the pin is the explicit override, a matching non-hold/non-panel rule's available registered chat provider whose account is usable by the chat user, or the user's default. Routing errors fall back. ChatSelector's later decision.held? guard is abstracted by the hold input because Decision#held? delegates to the same routing_resolution.held? state rejected before AvailabilitySelector returns a decision. The suspected cross-user repository account bug does not reproduce because AvailabilitySelector scopes account lookup to the chat user's enabled accounts; a regression spec covers that boundary. Fixture conformance exercises every decision exit."
 }
