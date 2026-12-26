@@ -92,6 +92,7 @@
   "interruption_worker_lost": "Der Lauf wurde unterbrochen: Sein Worker ist weggefallen. Das ist kein Fehler des Monitors.",
   "interruption_runner_exited": "Der Lauf wurde unterbrochen: Sein Runner hat sich beendet, bevor er fertig war. Das ist kein Fehler des Monitors.",
   "interruption_runner_stalled": "Der Lauf wurde unterbrochen: Sein Runner hat nichts mehr gemeldet. Das ist kein Fehler des Monitors.",
+  "interruption_cancel_requested": "Der Lauf wurde nach der Abbruchanforderung sofort unterbrochen. Das ist kein Fehler des Monitors.",
   "interruption_no_capable_worker": "Der Lauf wurde unterbrochen: Kein Worker konnte ihn ausführen. Das ist kein Fehler des Monitors.",
   "interruption_not_dispatched": "Der Lauf wurde unterbrochen: Kein Worker hat ihn rechtzeitig übernommen. Das ist kein Fehler des Monitors.",
   "cancellation_operator_request": "Von einem Operator abgebrochen.",

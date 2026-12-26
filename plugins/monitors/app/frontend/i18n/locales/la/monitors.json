@@ -92,6 +92,7 @@
   "interruption_worker_lost": "Cursus interruptus est: operarius eius abiit. Hoc non est vitium monitoris.",
   "interruption_runner_exited": "Cursus interruptus est: cursor eius ante finem exiit. Hoc non est vitium monitoris.",
   "interruption_runner_stalled": "Cursus interruptus est: cursor eius nihil iam nuntiavit. Hoc non est vitium monitoris.",
+  "interruption_cancel_requested": "Cursus statim interruptus est postquam abrogatio petita est. Hoc non est vitium monitoris.",
   "interruption_no_capable_worker": "Cursus interruptus est: nullus operarius eum agere potuit. Hoc non est vitium monitoris.",
   "interruption_not_dispatched": "Cursus interruptus est: nullus operarius eum tempore suscepit. Hoc non est vitium monitoris.",
   "cancellation_operator_request": "Ab operatore revocatus.",

@@ -132,6 +132,7 @@ RSpec.describe Monitors::RuleService, :monitors do
     let!(:monitor) { create_monitor.value.monitor }
 
     it "creates the next version and makes it current when the change does not loosen a check" do
+      run = create_run(monitor, state: "running")
       result = rules.update_monitor(monitor, definition: stricter, actor: actor)
 
       expect(result).to be_ok
@@ -141,6 +142,8 @@ RSpec.describe Monitors::RuleService, :monitors do
       expect(version.changes_summary.map { |change| change["kind"] }).to eq([ "assertion_added" ])
       expect(result.value).not_to be_held_for_approval
       expect(result.value.diff.kinds).to eq([ :assertion_added ])
+      expect(run.reload.cancel_requested_at).to be_present
+      expect(run.cancellation_reason).to eq("monitor_changed")
     end
 
     it "keeps older versions unchanged" do
@@ -199,6 +202,7 @@ RSpec.describe Monitors::RuleService, :monitors do
 
       it "becomes current only once an operator approves it" do
         version = held.value.version
+        run = create_run(monitor, state: "running")
 
         approved = rules.approve(version, actor: actor)
 
@@ -207,6 +211,8 @@ RSpec.describe Monitors::RuleService, :monitors do
         expect(version.decided_at).to be_present
         expect(monitor.reload.current_version).to eq(version)
         expect(monitor.definition["steps"].first["assertions"].size).to eq(2)
+        expect(run.reload.cancel_requested_at).to be_present
+        expect(run.cancellation_reason).to eq("monitor_changed")
       end
 
       it "stays out of the way when rejected" do
@@ -385,6 +391,7 @@ RSpec.describe Monitors::RuleService, :monitors do
     let!(:monitor) { create_monitor.value.monitor }
 
     it "needs a reason and takes an optional expiry" do
+      run = create_run(monitor, state: "running")
       expect(rules.set_monitor_enabled(monitor, enabled: false).codes).to eq([ :record_invalid ])
       expect(monitor.reload.attributes["enabled"]).to be(true)
 
@@ -392,6 +399,8 @@ RSpec.describe Monitors::RuleService, :monitors do
       expect(result).to be_ok
       expect(monitor.reload.attributes["enabled"]).to be(false)
       expect(monitor.versions.count).to eq(1)
+      expect(run.reload.cancel_requested_at).to be_present
+      expect(run.cancellation_reason).to eq("monitor_disabled")
 
       expect(rules.set_monitor_enabled(monitor, enabled: true)).to be_ok
       expect(monitor.reload).to have_attributes(enabled: true, disabled_reason: nil, disabled_until: nil)

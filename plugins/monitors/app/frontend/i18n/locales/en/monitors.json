@@ -92,6 +92,7 @@
   "interruption_worker_lost": "The run was interrupted: its worker went away. This is not a failure of the monitor.",
   "interruption_runner_exited": "The run was interrupted: its runner exited before finishing. This is not a failure of the monitor.",
   "interruption_runner_stalled": "The run was interrupted: its runner stopped reporting. This is not a failure of the monitor.",
+  "interruption_cancel_requested": "The run was interrupted promptly after cancellation was requested. This is not a failure of the monitor.",
   "interruption_no_capable_worker": "The run was interrupted: no worker could run it. This is not a failure of the monitor.",
   "interruption_not_dispatched": "The run was interrupted: no worker picked it up in time. This is not a failure of the monitor.",
   "cancellation_operator_request": "Cancelled by an operator.",
