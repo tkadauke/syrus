@@ -160,7 +160,19 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
       }.to raise_error(Errno::ENOSPC)
 
       expect(tree.children.map { |c| c.basename.to_s }).to contain_exactly("a.swift", "b.swift")
-      expect(Pathname.new(root).join(session).children.map { |c| c.basename.to_s }).to contain_exactly("tree", "manifest.json")
+      expect(Pathname.new(root).join(session).children.map { |c| c.basename.to_s }).to contain_exactly("tree", "manifest.json", "installing")
+    end
+
+    it "does not report a stale fingerprint when manifest writing fails after the tree swap" do
+      first = deliver("a.swift" => "one")
+      allow(store).to receive(:write_manifest).and_call_original
+      allow(store).to receive(:write_manifest).with(session, hash_including("head" => "h2")).and_raise(Errno::ENOSPC, "disk full")
+
+      expect { deliver({ "a.swift" => "two" }, head: "h2") }.to raise_error(Errno::ENOSPC)
+
+      expect(tree.join("a.swift").read).to eq("two")
+      expect(store.status(session)["fingerprint"]).to be_nil
+      expect(store.status(session)["fingerprint"]).not_to eq(first["fingerprint"])
     end
 
     it "restores the tree and its DerivedData when the swap itself fails" do
