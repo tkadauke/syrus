@@ -228,7 +228,7 @@ module Monitors
       step["enabled"] = enabled
       step["disabled_reason"] = enabled ? nil : reason
       step["disabled_until"] = enabled ? nil : until_time&.utc&.iso8601
-      apply_update(monitor, definition: definition, settings: {}, actor: actor, proof_required: false)
+      apply_update(monitor, definition: definition, settings: {}, actor: actor, proof_required: enabled)
     end
 
     # Disables or enables a whole monitor. This is a state of the monitor, not
@@ -395,8 +395,8 @@ module Monitors
       result
     end
 
-    # Saving the definition of a step's enabled state needs no dry run: it adds
-    # nothing a run has not already tried, so `proof_required` is false there.
+    # Pausing a step needs no dry run because it removes execution. Resuming it
+    # does: the enabled definition must have been exercised as a whole.
     def apply_update(monitor, definition:, settings:, actor:, proof_required:)
       monitor.with_lock do
         monitor.assign_attributes(setting_attributes(settings))
