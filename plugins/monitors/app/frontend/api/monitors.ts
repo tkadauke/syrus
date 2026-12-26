@@ -125,7 +125,7 @@ export type RunInspection = {
 
 export type MonitorRunEvent = { type: "run"; run: RunSummary }
 
-const BASE = "/api/v1/app/admin/monitors"
+const BASE = "/api/v1/app/monitors"
 
 export function fetchMonitors(search = "") {
   return getJson<MonitorsPayload>(`${BASE}${search}`)

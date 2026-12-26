@@ -16,7 +16,7 @@ function Where() {
 function renderInspector(runId = 31) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[`/admin/monitors/runs/${runId}`]}>
+      <MemoryRouter initialEntries={[`/monitors/runs/${runId}`]}>
         <Routes>
           <Route
             element={
@@ -25,7 +25,7 @@ function renderInspector(runId = 31) {
                 <Where />
               </>
             }
-            path="/admin/monitors/runs/:id"
+            path="/monitors/runs/:id"
           />
         </Routes>
       </MemoryRouter>
@@ -90,7 +90,7 @@ describe("MonitorRunInspector", () => {
     expect(lines.map((line) => line.textContent)).toEqual(["1creating order", "2retrying"])
 
     const image = within(within(create).getByRole("region", { name: "Screenshots" })).getByRole("img", { name: "Screenshot from step create_order" })
-    expect(image).toHaveAttribute("src", "/api/v1/app/admin/monitors/runs/31/artifacts/3")
+    expect(image).toHaveAttribute("src", "/api/v1/app/monitors/runs/31/artifacts/3")
   })
 
   it("offers the full content when stored text was cut short", async () => {
@@ -106,7 +106,7 @@ describe("MonitorRunInspector", () => {
     renderInspector()
 
     expect(await screen.findByText("Showing the first part only.")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Download the full content" })).toHaveAttribute("href", "/api/v1/app/admin/monitors/runs/31/artifacts/9")
+    expect(screen.getByRole("link", { name: "Download the full content" })).toHaveAttribute("href", "/api/v1/app/monitors/runs/31/artifacts/9")
   })
 
   it("renders typed fields of other outcomes, a pending step and a disabled step", async () => {
@@ -185,8 +185,8 @@ describe("MonitorRunInspector", () => {
       renderInspector()
       fireEvent.click(await screen.findByRole("button", { name: "Run again" }))
 
-      await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/admin/monitors/runs/77"))
-      expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/admin/monitors/runs/31/run_again", expect.objectContaining({ method: "POST" }))
+      await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/monitors/runs/77"))
+      expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/monitors/runs/31/run_again", expect.objectContaining({ method: "POST" }))
     })
 
     it("is unavailable while another run of the monitor is in flight, linking to it", async () => {
@@ -196,7 +196,7 @@ describe("MonitorRunInspector", () => {
       renderInspector()
 
       expect(await screen.findByRole("button", { name: "Run again" })).toBeDisabled()
-      expect(screen.getByRole("link", { name: "Run #90 of this monitor is still in flight" })).toHaveAttribute("href", "/admin/monitors/runs/90")
+      expect(screen.getByRole("link", { name: "Run #90 of this monitor is still in flight" })).toHaveAttribute("href", "/monitors/runs/90")
     })
 
     it("is unavailable for a dry run", async () => {
