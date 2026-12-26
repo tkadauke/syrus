@@ -56,10 +56,14 @@ describe("MonitorsList", () => {
     renderList()
 
     const table = await screen.findByRole("table", { name: "Monitors" })
+    expect(table).toHaveClass("block", "sm:table")
+    expect(table.parentElement).toHaveClass("overflow-visible", "sm:overflow-x-auto")
     const rows = within(table).getAllByRole("row").slice(1)
     expect(rows).toHaveLength(4)
 
     const [passing, failing, flaky, disabled] = rows
+    expect(within(passing).getByText("30-day pass rate")).toHaveClass("sm:hidden")
+    expect(within(passing).getByText("Duration")).toHaveClass("sm:hidden")
     expect(within(passing).getByText("checkout")).toBeInTheDocument()
     expect(within(passing).getByText("staging · every 5 min")).toBeInTheDocument()
     expect(within(passing).getByText("Passing")).toBeInTheDocument()
