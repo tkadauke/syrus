@@ -35,6 +35,22 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
     definition(*steps)
   end
 
+  def create_shared_module_record(name)
+    shared = Monitors::SharedModule.create!(name: name)
+    version = shared.versions.create!(number: 1, source: "export const value = 1")
+    shared.update!(current_version: version)
+    shared
+  end
+
+  def shared_module_version_query_count
+    queries = []
+    callback = lambda do |*, payload|
+      queries << payload[:sql] if payload[:sql].match?(/FROM ["`]?monitors_shared_module_versions["`]?/)
+    end
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
+    queries.size
+  end
+
   before do
     enable_monitors_plugin
     CredentialStore::Credential.create!(name: "staging-api-token", credential_type: "api_token", scope_type: "instance", payload: "secret", created_by: admin)
@@ -334,6 +350,16 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
       expect(parse_body.fetch("assertion_types")).to eq(Monitors::AssertionTypes.names)
       expect(parse_body.fetch("targets").map { |target| target["name"] }).to include("listed")
     end
+
+    it "preloads current module versions in a constant number of queries" do
+      create_shared_module_record("options_one")
+      sign_in_as(admin)
+      baseline = shared_module_version_query_count { get "#{base}/options" }
+      create_shared_module_record("options_two")
+      create_shared_module_record("options_three")
+
+      expect(shared_module_version_query_count { get "#{base}/options" }).to eq(baseline)
+    end
   end
 
   describe "targets" do
@@ -399,6 +425,16 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
 
       send_json(:patch, "#{base}/modules/#{shared.id}", source: source)
       expect(parse_body.dig("error", "code")).to eq("no_change")
+    end
+
+    it "preloads current versions when listing modules" do
+      create_shared_module_record("list_one")
+      sign_in_as(admin)
+      baseline = shared_module_version_query_count { get "#{base}/modules" }
+      create_shared_module_record("list_two")
+      create_shared_module_record("list_three")
+
+      expect(shared_module_version_query_count { get "#{base}/modules" }).to eq(baseline)
     end
   end
 end
