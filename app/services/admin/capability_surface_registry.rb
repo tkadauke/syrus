@@ -169,6 +169,12 @@ module Admin
       local_tool_call
       manual_agentic_run
       mark_ci_repair_noop
+      monitor_acknowledge
+      monitor_create
+      monitor_pause
+      monitor_resume
+      monitor_run_now
+      monitor_update
       mutate_provider_routing_rules
       override_landing_blocker_once
       override_job_planned_execution

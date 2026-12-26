@@ -10,3 +10,4 @@ grade:
     timeout_minutes: 30
     deps:
       - "//:plugin-api"
+  - type: vitest
