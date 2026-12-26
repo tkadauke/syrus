@@ -29,7 +29,7 @@ RSpec.describe Ios::Simulator::CompanionManager do
     ])
   end
 
-  it "does not block another device while one companion starts slowly" do
+  it "does not block another device while one companion starts slowly", :ci_only do
     slow_check_started = Queue.new
     release_slow_check = Queue.new
     fast_finished = Queue.new
@@ -49,18 +49,24 @@ RSpec.describe Ios::Simulator::CompanionManager do
       start_timeout: 1
     )
 
-    slow = Thread.new { concurrent.ensure_running("U1") }
-    slow_check_started.pop
-    fast = Thread.new do
-      concurrent.ensure_running("U2")
-      fast_finished << true
-    end
+    callers = [
+      ->(barrier) do
+        barrier.wait(:start)
+        concurrent.ensure_running("U1")
+      end,
+      ->(barrier) do
+        barrier.wait(:start)
+        slow_check_started.pop
+        concurrent.ensure_running("U2")
+        fast_finished << true
+        release_slow_check << true
+      end
+    ]
 
+    run_concurrent_writers(callers, timeout: 2, checkout_connections: false)
     expect(fast_finished.pop(timeout: 1)).to be(true)
   ensure
-    release_slow_check << true
-    slow&.join
-    fast&.join
+    release_slow_check << true if release_slow_check&.empty?
   end
 
   it "serializes concurrent starts for the same device" do
