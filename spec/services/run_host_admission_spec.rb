@@ -69,6 +69,24 @@ RSpec.describe RunHostAdmission do
     expect(described_class.call(run: run)).to be_admit
   end
 
+  # The shape of a post-implementation review held behind a grader-pegged
+  # host: admitted from the generic `runs` queue (so not on a sticky resume
+  # queue), with the workflow's storage on the pressured host. Pinning comes
+  # from the step needing that storage, not from the queue it arrived on.
+  it "does not let CPU pressure defer a post-implementation review whose workspace lives on this host" do
+    worker_sample(cpu_used_percent: 100.0, worker_storage_key: "storage-here")
+    workflow.update!(state: "running", worker_storage_key: "storage-here")
+    step = Step.create!(workflow: workflow, kind: "post_implementation_review", position: 60)
+    expect(step).to be_agentic
+    expect(step.placement_policy).to eq(Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE)
+    run.update!(step: step)
+
+    decision = described_class.call(run: run, queue_name: "runs")
+
+    expect(decision).to be_admit
+    expect(decision.details["sticky_resume_queue"]).to be(false)
+  end
+
   it "still defers a pinned agent step for critical memory" do
     worker_sample(cpu_used_percent: 100.0, memory_used_percent: 97.0)
     workflow.update!(state: "running")
