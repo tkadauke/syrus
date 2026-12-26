@@ -299,6 +299,42 @@ describe("ReviewWorkspaceRoute", () => {
     expect(approve.compareDocumentPosition(findings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it("approves immediately from the desktop action without confirmation", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ count: 1, jobs: [job()] }), { status: 200, headers: { "Content-Type": "application/json" } })
+    )
+    renderRoute("/review/JOB-42", 1280)
+
+    await screen.findByText("Canonical review evidence for Job 42")
+    fireEvent.click(screen.getByRole("button", { name: "Approve for landing (A)" }))
+
+    expect(screen.queryByText("Approve JOB-42 for landing?")).not.toBeInTheDocument()
+    await waitFor(() => expect(jobApi.postJobCommand).toHaveBeenCalledWith("/canonical/jobs/42/approve", { expected_revision: 3 }))
+  })
+
+  it("approves immediately from the desktop keyboard shortcut", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ count: 1, jobs: [job()] }), { status: 200, headers: { "Content-Type": "application/json" } })
+    )
+    renderRoute("/review/JOB-42", 1280)
+
+    await screen.findByText("Canonical review evidence for Job 42")
+    fireEvent.keyDown(window, { key: "a" })
+
+    expect(screen.queryByText("Approve JOB-42 for landing?")).not.toBeInTheDocument()
+    await waitFor(() => expect(jobApi.postJobCommand).toHaveBeenCalledWith("/canonical/jobs/42/approve", { expected_revision: 3 }))
+  })
+
+  it("renders the current Job slug as a copyable hover-card reference", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ count: 1, jobs: [job()] }), { status: 200, headers: { "Content-Type": "application/json" } })
+    )
+    renderRoute("/review/JOB-42", 1280)
+
+    await screen.findByText("Canonical review evidence for Job 42")
+    expect(screen.getByRole("button", { name: "Copy JOB-42 to clipboard" })).toHaveAttribute("data-slug-copy-button")
+  })
+
   it("owns mobile scrolling inside the fixed dynamic-viewport workspace", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ count: 1, jobs: [job()] }), { status: 200, headers: { "Content-Type": "application/json" } })
