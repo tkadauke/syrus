@@ -565,8 +565,11 @@ changed definition of one, is refused with `dry_run_required` unless a dry run
 of that exact definition against the same target has passed within the last
 hour. The refusal says what the latest dry run of that definition did
 (`none`, `queued`, `running`, `failed`, `cancelled`, `interrupted`, or
-`passed` when it is too old). A change to settings alone, and disabling or
-enabling a step, need no dry run.
+`passed` when it is too old). The passing dry run must have recorded a
+non-skipped result for every step enabled in that definition. A change to
+settings alone and disabling a step need no dry run. Enabling a step requires
+a passing dry run of the resulting definition that executed that step and
+every other enabled step.
 
 ## The Monitors page
 
@@ -1288,7 +1291,7 @@ typed error `code` and an `issues` list of `{ code, path, fields, message }`:
 | `POST /api/v1/app/admin/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`201`, read through the run endpoint). |
 | `POST /api/v1/app/admin/monitors/:id/run_now` | Starts a manual run (`201`, or `409 run_in_flight`). |
 | `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Disables (`reason`, optional ISO 8601 `until`) or enables the monitor. |
-| `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; a disable without `until` is held for approval. |
+| `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; a disable without `until` is held for approval, while enabling requires a passing dry run of the resulting definition that executed every enabled step. |
 | `POST /api/v1/app/admin/monitors/:id/versions/:number/approve` / `reject` | Decides a pending version (`409` when it is not pending). |
 | `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/targets` | Lists, creates and edits targets. |
 | `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/modules` | Lists, creates and saves new versions of shared modules. |
@@ -1309,7 +1312,7 @@ on the code, never on the message.
 | `monitor_targets` | Read targets; credentials appear by name only. |
 | `monitor_dry_run` | Validates a `definition` for a `target_id` and queues a dry run. Read the result with `monitor_runs`. |
 | `monitor_create`, `monitor_update` | Save a monitor or a new version. |
-| `monitor_pause`, `monitor_resume` | Disable or enable a monitor, or one step with `step_id`; a pause needs a `reason` and may carry an ISO 8601 `until`. |
+| `monitor_pause`, `monitor_resume` | Disable or enable a monitor, or one step with `step_id`; a pause needs a `reason` and may carry an ISO 8601 `until`. Resuming a step requires a passing dry run of the resulting definition that executed every enabled step. |
 | `monitor_run_now` | Start a run outside the schedule. |
 | `monitor_acknowledge` | Mark an open incident as known, with a `reason`. |
 | `monitor_investigate` | Starts the investigation of an open incident (`incident_id`) after a confirmation card. Refuses with `incident_not_open`, `investigation_already_started` or `target_repository_unlinked`. |
