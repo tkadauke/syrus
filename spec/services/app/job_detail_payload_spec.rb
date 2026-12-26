@@ -43,6 +43,7 @@ RSpec.describe App::JobDetailPayload do
   end
 
   it "separates execution management, review, claiming, and administration for a repository writer" do
+    repo.update!(auto_merge_enabled: true)
     Factories.user(admin: true)
     writer = Factories.user
     RepositoryMembership.create!(repository: repo, user: writer, role: "write")
@@ -62,6 +63,7 @@ RSpec.describe App::JobDetailPayload do
   end
 
   it "offers review without claiming or execution management to a read-tier final-say approver" do
+    repo.update!(auto_merge_enabled: true)
     Factories.user(admin: true)
     reviewer = Factories.user
     RepositoryMembership.create!(repository: repo, user: reviewer, role: "read")
