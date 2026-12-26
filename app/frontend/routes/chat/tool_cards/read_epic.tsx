@@ -1,5 +1,6 @@
 import { isPlainObject, type ToolCardContext, type ToolCardExample, type ToolCardRenderer } from "@app/pluginToolCards"
 import i18n from "../../../i18n"
+import { stripEpicMarker } from "../../../lib/stripEpicMarker"
 import { StatusCard } from "../chatHelperToolCard"
 import { MarkdownPreview } from "../toolCardMarkdown"
 import { Badge, CardShell, displayValue, EmptyState, EntityReference, InternalLink, Row, SectionLabel, StatePill } from "../toolCardUi"
@@ -70,6 +71,12 @@ function truncatedText(value: unknown): TruncatedText | null {
     bytes: typeof value.bytes === "number" ? value.bytes : null,
     omittedBytes: typeof value.omitted_bytes === "number" ? value.omitted_bytes : null
   }
+}
+
+function epicDescription(value: unknown): TruncatedText | null {
+  const description = truncatedText(value)
+  if (!description) return null
+  return { ...description, text: stripEpicMarker(description.text) ?? "" }
 }
 
 function epicDependencyBadges(value: unknown): DependencyBadge[] {
@@ -147,7 +154,7 @@ function parseEpic(context: ToolCardContext): EpicCard | null {
     state,
     repository: displayValue(epic.repository),
     githubIssueUrl: safeHttpUrl(epic.github_issue_url),
-    description: truncatedText(epic.description),
+    description: epicDescription(epic.description),
     autoApproveMode: displayValue(epic.auto_approve_mode),
     goalChatId: provenance ? displayValue(provenance.chat_goal_id) : null,
     goalPrompt: promptSnapshot ? displayValue(promptSnapshot.prompt) : null,
