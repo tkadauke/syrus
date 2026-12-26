@@ -3,13 +3,18 @@ models:
   conformance:
     mode: interleaving
     spec: spec/services/ios/runtime_session_provider_spec.rb
-    domain: 'The fake relay forces operator input and takeover attempts through named barriers. The assertions observe delivery before takeover, exact principal isolation across two operators, and rejection when only another principal holds the lease. The Lean model covers distinct operator and agent principals and arbitrary lease generations. Relay failures and wall-clock-only expiry during an admitted synchronous call are outside the model.'
+    domain: 'The fake relay forces operator input and production release/takeover paths through named barriers. The assertions observe delivery before release or takeover, exact principal isolation across two operators, and rejection when only another principal holds the lease. The Lean model covers distinct operator and agent principals and arbitrary lease generations. Relay failures and wall-clock-only expiry during an admitted synchronous call are outside the model.'
   mirrors:
   - scope: core
     path: app/models/runtime_control_lease.rb
     owner: RuntimeControlLease
     method: self.with_input_control
     sha: 38e72a1a0299e3eb
+  - scope: core
+    path: app/models/runtime_control_lease.rb
+    owner: RuntimeControlLease
+    method: self.release_control!
+    sha: e914e972c2f03afd
   - path: app/services/ios/runtime_session_provider.rb
     owner: RuntimeSessionProvider
     method: input
@@ -28,7 +33,17 @@ models:
     method: input
     sha: b0bd0e417896a896
   - scope: core
+    path: app/controllers/api/v1/app/runtime_sessions_controller.rb
+    owner: RuntimeSessionsController
+    method: release_control
+    sha: d54c240690daa1f9
+  - scope: core
     path: app/services/mcp/tools/runtime_input_tool.rb
     owner: RuntimeInputTool
     method: call
     sha: 061c395eed554d49
+  - scope: core
+    path: app/services/mcp/tools/runtime_release_control_tool.rb
+    owner: RuntimeReleaseControlTool
+    method: call
+    sha: 60b4a03b9f70b3e8
