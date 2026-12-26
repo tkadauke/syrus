@@ -46,6 +46,11 @@ each command everything it wrote to the upper layer is hardlinked back into
 the mount directory so output collection (coverage, JUnit) finds it. Deletions
 are not propagated.
 
+Immutable grader checkouts do not use the user-namespace strategy: the
+checkout verifies HEAD and compiles the target graph from the host, which
+sees only the empty mount directory. When only that strategy is available,
+the checkout falls back to the hardlinked tree and records why.
+
 Each step records the strategy it actually used in `immutable_source_workspace`
 (`strategy` and `overlay_mode` of `direct` or `user_namespace`, or a
 `hardlink`/`copy` strategy with `fallback_reason`), and worker health reports the
