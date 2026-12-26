@@ -753,8 +753,11 @@ class Workflow < ApplicationRecord
   # Also requires this to be the Job's latest workflow: once a newer
   # workflow has started, this one's workspace was eagerly swept and
   # "Retry from this step" would base work on stale state anyway.
-  def retry_available?
-    failed? && cleaned_up_at.nil? && latest_for_job?
+  # Collection serializers may supply their batched maximum-id result; the
+  # executor omits it and rechecks the database while holding the Job lock.
+  def retry_available?(latest_for_job: nil)
+    latest = latest_for_job.nil? ? latest_for_job? : latest_for_job
+    failed? && cleaned_up_at.nil? && latest
   end
 
   def latest_for_job?
