@@ -168,6 +168,28 @@ RSpec.describe GitFailureDiagnosis do
       expect(statuses.first[:url]).to end_with("service=git-receive-pack")
     end
 
+    it "keeps a push refusal permanent when the read probe succeeds" do
+      allow(git).to receive(:capture).and_return(
+        ProcessRunner::CaptureResult.new(
+          result: instance_double(ProcessRunner::Result, success?: true, exit_status: 0),
+          stdout: "abc123\tHEAD\n", stderr: "", stdout_truncated: false, stderr_truncated: false
+        )
+      )
+      described_class.http_probe = ->(request_url, headers:, userinfo:) do
+        statuses << { url: request_url, headers: headers, userinfo: userinfo }
+        403
+      end
+
+      diagnosis = described_class.call(
+        git: git, args: [ "push", url, "HEAD:refs/heads/main" ], exit_status: 128
+      )
+      error = GitRunner::GitError.new([ "push", url ], 128, "", kind: diagnosis.kind)
+
+      expect(diagnosis.kind).to eq(:auth_denied)
+      expect(statuses.first[:url]).to end_with("service=git-receive-pack")
+      expect(GitPushResult.classify(error).kind).to eq(:failed)
+    end
+
     # Regression: a server-side 5xx push rejection exits 1 with the remote not
     # ahead; it must still be probed and called transient, not left unclassified.
     it "probes an exit-1 push that is not a non-fast-forward and names a 5xx transient" do
