@@ -1,0 +1,76 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: MonitorsModel/StallSafety.lean
+  conformance:
+    mode: fixture
+    spec: spec/formal/stall_safety_conformance_spec.rb
+    fixture: fixtures/stall_safety.json
+    domain: Every step type's real duration field limits and the real channel, heartbeat,
+      and sweep constants.
+  mirrors:
+  - path: app/services/monitors/run_channel.rb
+    owner: RunChannel
+    method: converse
+    sha: 4497dc8defebc25c
+  - path: app/services/monitors/run_channel.rb
+    owner: RunChannel
+    constant: HEARTBEAT_FRACTION
+    sha: 5ca8b6640172f248
+  - path: app/services/monitors/runner_api.rb
+    owner: RunnerApi
+    method: heartbeat
+    sha: d53e91b044e152f0
+  - path: runner/lib/execute_run.mjs
+    function: executeStep
+    sha: 5181a72624760525
+  - path: app/services/monitors/interruption.rb
+    owner: Interruption
+    method: self.sweep!
+    sha: 19fd5c3dbde1eb77
+  - path: app/services/monitors/run_settings.rb
+    owner: RunSettings
+    constant: STALL_SECONDS
+    sha: 9df8f507e5d7b204
+  - path: app/services/monitors/step_types.rb
+    owner: Base
+    constant: FIELD_BUDGET
+    sha: 10ee10f3f1fba37a
+  - path: app/services/monitors/step_types.rb
+    owner: Base
+    method: timeout_field
+    sha: a06219fc3f133c99
+  - path: app/services/monitors/step_types.rb
+    owner: Http
+    method: fields
+    sha: 2ceb539d2cfa5f3d
+  - path: app/services/monitors/step_types.rb
+    owner: Browser
+    method: fields
+    sha: 57dafe564b894759
+  - path: app/services/monitors/step_types.rb
+    owner: Poll
+    method: fields
+    sha: ef01c2773b4ae7be
+  - path: app/services/monitors/step_types.rb
+    owner: Email
+    method: fields
+    sha: 7c5cf01029fe1a6e
+  - path: app/services/monitors/step_types.rb
+    owner: Tcp
+    method: fields
+    sha: ec0368a221df8ecd
+  - path: app/services/monitors/step_types.rb
+    owner: Tls
+    method: fields
+    sha: 8f426f39f8e81ef1
+  - path: app/services/monitors/step_types.rb
+    owner: Wait
+    method: fields
+    sha: 39c2823c8464dd03
+  - path: app/services/monitors/step_types.rb
+    owner: Script
+    method: fields
+    sha: 135297e46432375b
