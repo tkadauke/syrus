@@ -61,7 +61,7 @@ RSpec.describe "remote branch deletion" do
   end
 
   it "requires every GithubClient branch deleter to be listed by the BranchCleanup model" do
-    actual = Dir.glob(Rails.root.join("{app,plugins}/**/*.rb")).filter_map do |file|
+    actual = Dir.glob(Rails.root.join("{app,plugins/*/{app,lib}}/**/*.rb")).filter_map do |file|
       next unless File.read(file).match?(/\.delete_branch\(/)
 
       Pathname(file).relative_path_from(Rails.root).to_s

@@ -60,7 +60,7 @@ models:
   - path: app/services/reset_jobs/operation.rb
     owner: Operation
     method: remove_remote_state!
-    sha: 189332abc320d3d9
+    sha: b589e314334f9daf
   - path: app/services/merge_train_failure_handler.rb
     owner: MergeTrainFailureHandler
     method: delete_integration_branch

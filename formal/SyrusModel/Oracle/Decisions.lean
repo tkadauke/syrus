@@ -456,9 +456,13 @@ def branchCleanup : Model :=
               false, false, false, false, action, checkout, jobRemote, scratchRemote,
               none, false, false, false, false, false, false⟩) ++
       (["grace_expiry", "fork_pr_closed", "reset", "auto_merge", "train_landed",
-        "train_failed", "train_member_landed"].map fun path =>
-          ⟨false, true, false, false, false, false, false, false, "lifecycle", none,
-            true, false, some path, true, true, true, true, true, true⟩))
+        "train_failed", "train_member_landed"].flatMap fun path =>
+          bools.flatMap fun jobClosed => bools.flatMap fun correctRepository =>
+          bools.flatMap fun prClosed => bools.flatMap fun noLiveStackedChild =>
+          bools.flatMap fun trainTerminal => bools.map fun landingRecorded =>
+            ⟨false, true, false, false, false, false, false, false, "lifecycle", none,
+              true, false, some path, jobClosed, correctRepository, prClosed,
+              noLiveStackedChild, trainTerminal, landingRecorded⟩))
 /-! ## `repository_access`: core direct/team repository visibility -/
 
 structure RepositoryAccessInput where
@@ -1838,7 +1842,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 311, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 752, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
 
 end Oracle
 end SyrusModel
