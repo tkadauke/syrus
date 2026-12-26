@@ -43,6 +43,16 @@ registrations are loaded, then restores that incomplete snapshot.
 **Prevention:** force-load plugin registrations before snapshotting and restore
 the complete registry in cleanup.
 
+## Keeping generated output across a rebase
+
+**Symptom:** a rebased branch cleanly restores stale generated files or loses a
+change that landed on the base. **Cause:** a modify/delete conflict was resolved
+by accepting the deletion, or a branch that replaced a source file with
+generated output kept artifacts produced before the rebase. **Prevention:**
+inspect the deleted side before resolving modify/delete conflicts, preserve its
+intent in the replacement source, and regenerate outputs from the rebased base
+instead of carrying pre-rebase artifacts forward.
+
 ## Reusing snapshot-time landing memoization
 
 **Symptom:** the final locked landing check accepts state that changed after the
