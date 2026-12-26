@@ -20,11 +20,21 @@ module Monitors
     # usable shape.
     Resolved = Data.define(:headers, :secrets)
 
-    def self.resolve(name)
-      matches = ::CredentialStore::Credential.active.where(name: name.to_s).limit(2).to_a.reject(&:expired?)
-      return nil unless matches.one?
+    def self.resolve(id, target:)
+      credential = ::CredentialStore::Credential.active.find_by(id: id)
+      return nil unless credential && !credential.expired?
+      return nil unless ::CredentialStore::Broker.surface_allowed?(credential, surface: "monitor")
+      return nil unless target_allowed?(credential, target)
 
-      headers_for(matches.first.payload.to_s)
+      headers_for(credential.payload.to_s)
+    end
+
+    def self.target_allowed?(credential, target)
+      constraints = credential.target_constraints.to_h.stringify_keys
+      return false if (constraints.keys - [ "allowed_hosts" ]).any?
+
+      allowed = Array(constraints["allowed_hosts"]).map { |host| host.to_s.downcase }
+      allowed.empty? || target.allowed_hosts.all? { |host| allowed.include?(host.to_s.downcase) }
     end
 
     def self.headers_for(payload)
@@ -51,6 +61,6 @@ module Monitors
       payload
     end
 
-    private_class_method :headers_for, :bearer, :parse
+    private_class_method :target_allowed?, :headers_for, :bearer, :parse
   end
 end
