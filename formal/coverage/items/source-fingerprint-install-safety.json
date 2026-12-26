@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "SourceFingerprint.lean",
-  "notes": "reported_fingerprint_matches_installed_tree proves safety across every finite sequence of install boundaries and failures. before_swap_then_manifest_failure_reports_stale retains the former swap-before-manifest counterexample. The conformance fixture injects failures on both sides of the real tree swap and compares any reported fingerprint with the visible installed tree."
+  "notes": "reported_fingerprint_matches_installed_tree proves safety across every finite interleaving of mutex-guarded status-reader and installer steps, including failures at every install boundary. before_swap_then_manifest_failure_reports_stale retains the former swap-before-manifest counterexample. The conformance spec injects failures on both sides of the real tree swap, compares any reported fingerprint with the visible installed tree, and forces a concurrent status/install schedule to confirm their shared per-session mutex."
 }
