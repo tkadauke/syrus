@@ -22,6 +22,7 @@ RSpec.describe MergeTrainDispatcher do
   it "creates a train, locks members into :landing, and starts the workflow" do
     a = approved_child(1)
     b = approved_child(2)
+    allow(BranchCleanup::DeletionFence).to receive(:ensure_present!).and_call_original
 
     expect(described_class.blocker_reason(epic)).to be_nil
     workflow = described_class.try_dispatch!(epic)
@@ -36,6 +37,8 @@ RSpec.describe MergeTrainDispatcher do
     expect(a.reload.state).to eq("landing")
     expect(b.reload.state).to eq("landing")
     expect(StepDispatcher).to have_received(:start_workflow).with(workflow)
+    expect(BranchCleanup::DeletionFence).to have_received(:ensure_present!).with(job: a).at_least(:twice)
+    expect(BranchCleanup::DeletionFence).to have_received(:ensure_present!).with(job: b).at_least(:twice)
   end
 
   # Regression: the train workflow carried no base branch, so its workspace

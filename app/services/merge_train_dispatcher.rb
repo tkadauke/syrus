@@ -38,6 +38,11 @@ class MergeTrainDispatcher
     result = LandingBundleAssembler.for_epic(@epic)
     return unless result.ready?
 
+    # Do not wait on a deletion claim while retaining the Epic/member locks:
+    # the deleter needs its Job lock to resolve that claim. The locked recheck
+    # below closes the race between this preflight and the state transition.
+    result.members.sort_by(&:id).each { |job| BranchCleanup::DeletionFence.ensure_present!(job:) }
+
     workflow = nil
     MergeTrain.transaction do
       @epic.lock!
