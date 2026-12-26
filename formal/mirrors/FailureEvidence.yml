@@ -6,12 +6,12 @@ models:
 - model: FailureEvidence.lean
   conformance:
     mode: none
-    reason: structural
-    note: spec/architecture/no_text_matched_outcomes_spec.rb structurally restricts
-      Problem evidence reads to registered source parsers, persistence/serialization
-      carriers and display/diagnostic code, with an explicit shrinking allowlist.
-      It also restricts text matching and stored-reason consumers. There is no
-      runtime decision result for an oracle to compare.
+    reason: side_effect
+    note: The property spans heterogeneous callers rather than one pure Ruby decision
+      with a runtime result an oracle can compare. spec/architecture/no_text_matched_outcomes_spec.rb
+      structurally restricts Problem evidence reads to registered source parsers,
+      persistence/serialization carriers and display/diagnostic code, with an explicit
+      shrinking allowlist. It also restricts text matching and stored-reason consumers.
   mirrors:
   - path: app/models/problem.rb
     owner: Problem
