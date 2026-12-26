@@ -162,6 +162,15 @@ class ClaudeInvocation
       metadata[:outcome] = "mcp_sidecar_failed"
       metadata[:final_text] = nil
     end
+    # `--resume` of a session Claude cannot find fails before its init event,
+    # so no session id was ever reported. That structure -- not the error text --
+    # is what says the resume itself was unavailable.
+    if Syrus::Host::ProviderResumeUnavailable.failed_before_session?(
+         resume_requested: resume_session_id.present?, is_error: !!metadata[:is_error],
+         outcome: metadata[:outcome], session_id: metadata[:session_id]
+       )
+      metadata[:outcome] = Syrus::Host::ProviderResumeUnavailable::OUTCOME
+    end
     if metadata[:outcome].blank? && !runner_result.success?
       metadata[:is_error] = true
       metadata[:outcome] = process_failure_outcome(runner_result)
@@ -461,6 +470,12 @@ class ClaudeInvocation
   def result_outcome(event)
     return Syrus::Host::ProviderPolicyRefusal::OUTCOME if event["stop_reason"].to_s == "refusal"
 
+    if event["is_error"]
+      status = event["api_error_status"].to_i
+      return Syrus::Host::ProviderAuthFailure::OUTCOME if status == 401
+      return "server_error" if status >= 500
+    end
+
     event["subtype"]
   end
 
@@ -475,6 +490,7 @@ class ClaudeInvocation
     return Syrus::Host::ProviderModelUnsupported::OUTCOME if error == "model_not_found" || error == "invalid_model"
     return Syrus::Host::ProviderPromptTooLong::OUTCOME if %w[invalid_request invalid_request_error].include?(error) && provider_error_message(event).match?(/prompt is too long/i)
     return Syrus::Host::ProviderPolicyRefusal::OUTCOME if event.dig("message", "stop_reason").to_s == "refusal"
+    return "server_error" if status >= 500 || %w[overloaded overloaded_error server_error].include?(error)
 
     error.presence || "api_error"
   end

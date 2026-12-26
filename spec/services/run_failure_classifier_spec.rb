@@ -394,12 +394,19 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.retryable).to eq(false)
   end
 
-  it "classifies Claude transient provider failures from result text" do
-    run.update!(state: "failed", agent_provider: "claude")
-    diagnostic("Steps::Base::StepFailed", "Claude is overloaded, please retry later.")
+  it "classifies a Claude server_error outcome as a retryable provider transient" do
+    run.update!(state: "failed", agent_provider: "claude", agent_outcome: "server_error")
 
     expect(classification.classification).to eq("provider_transient")
     expect(classification.retryable).to eq(true)
+  end
+
+  it "does not read provider failure wording as a transient provider failure" do
+    run.update!(state: "failed", agent_provider: "claude")
+    diagnostic("Steps::Base::StepFailed", "Claude is overloaded, please retry later; connection refused by the dev server, temporary workaround")
+    JobLog.append!(run: run, chunk: "Error: connect ECONNREFUSED: connection refused (status 503)", kind: "tool_result")
+
+    expect(classification.classification).not_to eq("provider_transient")
   end
 
   # Regression: a Codex implement step that finished its work exited 1 with
@@ -467,17 +474,21 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(true)
   end
 
-  it "classifies bare colon-prefixed GitHub API 5xx response text as retryable provider transients" do
+  it "classifies a GitHub API 5xx by the Octokit error class, not its response text" do
     run.update!(state: "failed", agent_provider: "codex")
-    diagnostic(
-      "Octokit::Error",
-      "POST https://api.github.com/repos/example/repo/merges: 503 - No server is currently available to handle this request."
-    )
+    diagnostic("Octokit::ServiceUnavailable", "POST https://api.github.com/repos/example/repo/merges: 503 - No server is currently available")
 
     result = classification
 
     expect(result.classification).to eq("provider_transient")
     expect(result.retryable).to eq(true)
+  end
+
+  it "does not classify bare 5xx response text under a generic Octokit error as transient" do
+    run.update!(state: "failed", agent_provider: "codex")
+    diagnostic("Octokit::Error", "POST https://api.github.com/repos/example/repo/merges: 503 - No server is currently available to handle this request.")
+
+    expect(classification.classification).not_to eq("provider_transient")
   end
 
   it "does not classify Ruby backtrace line numbers in the 500s as provider transients" do
@@ -510,12 +521,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.classification).not_to eq("provider_auth_or_config")
   end
 
-  it "classifies expired provider auth before downstream MCP sidecar cleanup failures" do
-    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "mcp_sidecar_failed")
-    diagnostic(
-      "Codex::ProviderError",
-      "HTTP 401 token_expired: Your access token could not be refreshed because you have since logged out or signed in to another account. Please sign in again."
-    )
+  it "classifies the adapter's auth outcome before downstream MCP sidecar cleanup failures" do
+    run.update!(state: "failed", agent_provider: "codex", agent_outcome: ProviderAuthFailure::OUTCOME)
     JobLog.append!(
       run: run,
       chunk: "[mcp_sidecar] transport failed server=syrus-mcp-sidecar pid=95 error=SignalException: SIGTERM",
@@ -528,23 +535,19 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(false)
   end
 
-  it "classifies Codex failed token refresh stderr as expired provider auth" do
+  it "does not read auth-like text as the provider credentials expiring" do
     run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed")
-    JobLog.append!(
-      run: run,
-      chunk: "[codex error] Failed to refresh token: auth error code: token_expired",
-      kind: "system"
-    )
+    diagnostic("Codex::ProviderError", "HTTP 401 token_expired: sign in again")
+    JobLog.append!(run: run, chunk: "[codex error] Failed to refresh token: auth error code: token_expired", kind: "system")
+    JobLog.append!(run: run, chunk: "HTTP/1.1 401 Unauthorized", kind: "tool_result")
 
-    result = classification
-
-    expect(result.classification).to eq("provider_auth_expired")
-    expect(result.retryable).to eq(false)
+    expect(classification.classification).not_to eq("provider_auth_expired")
   end
+
 
   # Permanent, not transient: retrying cannot help, so this must not be
   # marked retryable or the loop burns its whole budget on a refusal.
-  it "classifies a refused model as a non-retryable provider fault" do
+  it "does not read model-refusal text as a provider fault" do
     run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed")
     JobLog.append!(
       run: run,
@@ -553,10 +556,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
       kind: "system"
     )
 
-    result = classification
-
-    expect(result.classification).to eq(ProviderModelUnsupported::CLASSIFICATION)
-    expect(result.retryable).to eq(false)
+    expect(classification.classification).not_to eq(ProviderModelUnsupported::CLASSIFICATION)
   end
 
   it "classifies the provider_model_unsupported outcome even without matching text" do
@@ -568,9 +568,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(false)
   end
 
-  it "classifies a content refusal as retryable on another provider, not as transient" do
-    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed")
-    JobLog.append!(run: run, chunk: "[codex error] This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request.", kind: "system")
+  it "classifies the content-refusal outcome as retryable on another provider, not as transient" do
+    run.update!(state: "failed", agent_provider: "codex", agent_outcome: ProviderContentRefusal::OUTCOME)
 
     result = classification
 
@@ -578,40 +577,38 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(true)
   end
 
-  it "classifies Codex websocket 401s as expired provider auth" do
+  it "does not read content-refusal wording as a refusal" do
+    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed")
+    JobLog.append!(run: run, chunk: "[codex error] This content was flagged for possible cybersecurity risk.", kind: "system")
+
+    expect(classification.classification).not_to eq(ProviderContentRefusal::CLASSIFICATION)
+  end
+
+  it "does not read a websocket 401 message as expired provider auth" do
     run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed")
     diagnostic("CodexInvocation::Error", "websocket connection rejected with 401 Unauthorized")
 
-    result = classification
-
-    expect(result.classification).to eq("provider_auth_expired")
-    expect(result.retryable).to eq(false)
+    expect(classification.classification).not_to eq("provider_auth_expired")
   end
 
-  it "classifies missing provider resume state as retryable" do
+  it "classifies the adapter's resume-unavailable outcome as retryable" do
+    run.update!(state: "failed", agent_provider: "codex", agent_outcome: ProviderResumeUnavailable::OUTCOME)
+
+    result = classification
+    expect(result.classification).to eq("agent_resume_unavailable")
+    expect(result.retryable).to eq(true)
+  end
+
+  it "does not read resume wording in the logs as an unavailable resume" do
     run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed")
     JobLog.append!(
       run: run,
       chunk: "[codex resume] resume for session 019f-missing did not complete successfully: thread/resume failed: no rollout found for thread id 019f-missing",
       kind: "system"
     )
+    JobLog.append!(run: run, chunk: "the resume upload test is missing", kind: "assistant_text")
 
-    result = classification
-    expect(result.classification).to eq("agent_resume_unavailable")
-    expect(result.retryable).to eq(true)
-  end
-
-  it "classifies non-canonical Codex rollout filenames as resume-unavailable" do
-    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed")
-    JobLog.append!(
-      run: run,
-      chunk: "[codex resume] resume for session 019f-bad did not complete successfully: `rollout-restored-019f-bad.jsonl` does not have a canonical rollout filename",
-      kind: "system"
-    )
-
-    result = classification
-    expect(result.classification).to eq("agent_resume_unavailable")
-    expect(result.retryable).to eq(true)
+    expect(classification.classification).not_to eq("agent_resume_unavailable")
   end
 
   it "classifies agent wait misconceptions as retryable" do
@@ -643,26 +640,20 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.retryable).to eq(false)
   end
 
-  it "classifies provider prompt-size rejections before missing-tool or sidecar failures" do
+  it "does not read prompt-size wording as a prompt-too-long rejection" do
     run.step.update!(kind: "adversarial_review")
     run.update!(state: "failed", agent_provider: "claude", agent_outcome: "invalid_request")
     diagnostic("Steps::Base::StepFailed", "agent didn't call submit_adversarial_review")
     JobLog.append!(run: run, chunk: "Claude API error: Prompt is too long", kind: "system")
+    JobLog.append!(run: run, chunk: "we should discuss the context length of the maximum context window", kind: "assistant_text")
 
-    result = classification
-    expect(result.classification).to eq("provider_prompt_too_long")
-    expect(result.retryable).to eq(false)
+    expect(classification.classification).not_to eq("provider_prompt_too_long")
   end
 
-  it "classifies Codex context-window exhaustion before MCP sidecar failures" do
+  it "classifies the prompt-too-long outcome before MCP sidecar failures" do
     run.step.update!(kind: "adversarial_review")
-    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "mcp_sidecar_failed")
+    run.update!(state: "failed", agent_provider: "codex", agent_outcome: ProviderPromptTooLong::OUTCOME)
     diagnostic("Steps::Base::StepFailed", "agent didn't call submit_adversarial_review")
-    JobLog.append!(
-      run: run,
-      chunk: "[codex error] Codex ran out of room in the model's context window. Start a new thread or clear earlier history before retrying.",
-      kind: "system"
-    )
 
     result = classification
     expect(result.classification).to eq("provider_prompt_too_long")
@@ -882,13 +873,12 @@ RSpec.describe RunFailureClassifier, :ci_only do
   # default ascending order, and `.order(sequence: :desc)` only appended to
   # it, so "the recent logs" were the run's first 25 lines. A rate limit at
   # the end of a long run was never seen.
-  it "reads the run's most recent log lines, not its first ones" do
+  it "does not read provider terminal log text as a usage limit without the typed outcome" do
     run.update!(state: "failed", agent_provider: "claude")
     run.step.update!(kind: "implement")
-    29.times { |index| JobLog.append!(run: run, chunk: "step #{index} ok", kind: "system") }
     JobLog.append!(run: run, chunk: "Claude API error: Your monthly usage limit for model claude-sonnet-4 has been exhausted.", kind: "system")
 
-    expect(classification.classification).to eq("provider_usage_limit")
+    expect(classification.classification).not_to eq("provider_usage_limit")
   end
 
   it "does not classify provider terminal log rate-limit text without a typed outcome" do
@@ -984,43 +974,8 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(result.retryable).to eq(false)
   end
 
-  it "classifies Claude extra-usage exhaustion as a provider usage limit" do
-    run.update!(state: "failed", agent_provider: "claude")
-    run.step.update!(kind: "implement")
-    JobLog.append!(
-      run: run,
-      chunk: "Claude API error: You're out of extra usage · resets 7am (America/New_York)",
-      kind: "system"
-    )
 
-    result = classification
-    expect(result.classification).to eq("provider_usage_limit")
-    expect(result.retryable).to eq(false)
-  end
 
-  it "classifies Claude monthly model quota exhaustion as a provider usage limit" do
-    run.update!(state: "failed", agent_provider: "claude")
-    run.step.update!(kind: "implement")
-    JobLog.append!(
-      run: run,
-      chunk: "Claude API error: Your monthly usage limit for model claude-sonnet-4 has been exhausted.",
-      kind: "system"
-    )
-
-    expect(classification.classification).to eq("provider_usage_limit")
-  end
-
-  it "classifies Codex weekly model quota exhaustion as a provider usage limit" do
-    run.update!(state: "failed", agent_provider: "codex")
-    run.step.update!(kind: "implement")
-    JobLog.append!(
-      run: run,
-      chunk: "[codex error] model gpt-5.5: Your weekly usage limit has been exhausted for this model. Check billing to continue.",
-      kind: "system"
-    )
-
-    expect(classification.classification).to eq("provider_usage_limit")
-  end
 
   it "does not classify generic billing or quota words in ordinary agent logs as provider usage exhaustion" do
     run.update!(state: "failed", agent_provider: "codex")
@@ -1066,10 +1021,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
       "failed to refresh available models: failed to decode models response: unknown variant `max`, expected one of none/minimal/low/medium/high/xhigh"
     )
 
-    result = classification
-
-    expect(result.classification).to eq("provider_transient")
-    expect(result.classification).not_to eq("provider_usage_limit")
+    expect(classification.classification).not_to eq("provider_usage_limit")
   end
 
   it "does not classify non-agentic grader output mentioning usage-limit UI as provider exhaustion" do
