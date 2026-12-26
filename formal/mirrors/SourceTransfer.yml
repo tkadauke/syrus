@@ -9,12 +9,14 @@ models:
     oracle: source_transfer
     spec: spec/formal/source_transfer_conformance_spec.rb
     domain: Real SourceStore instances in temporary directories and real SourceDelivery
-      transfers resumed at two distinct nonzero offsets of a multi-part blob. The model
-      covers every finite writer/retry schedule and every valid partial offset. It assumes
-      the session lock linearizes events, stored bytes and the announced fingerprint match,
-      and fair retries complete; permanent disconnection, deadline exhaustion, disk failure,
-      and source mutation are outside that premise. Validation failures stutter and cannot
-      produce a committed state.
+      transfers disconnected and retried at two distinct nonzero offsets of a multi-part
+      blob. The model covers every finite writer/retry schedule and every valid partial
+      offset; fairness means the schedule contains enough retry events for the initially
+      missing chunks and commit. It assumes the session lock linearizes events, stored bytes
+      and the announced fingerprint match; permanent disconnection, deadline exhaustion,
+      disk failure, and source mutation are outside that premise. Pre-write validation
+      failures stutter; digest and commit-validation cleanup paths are outside the matching
+      premises and cannot produce a committed state.
   mirrors:
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
