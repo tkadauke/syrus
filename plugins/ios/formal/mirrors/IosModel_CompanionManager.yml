@@ -1,0 +1,31 @@
+models:
+- model: IosModel/CompanionManager.lean
+  conformance:
+    mode: interleaving
+    spec: spec/simulator/companion_manager_spec.rb
+    domain: 'Injected spawner, killer, liveness and health-check fixtures force two
+      callers to overlap. Same-UDID callers produce one PID and one entry; a slow
+      startup on one UDID does not delay a healthy startup on another. Death,
+      timeout and probe exceptions leave no entry and kill the spawned PID. The
+      model abstracts ports and polling duration, which do not affect ownership.'
+  mirrors:
+  - path: lib/ios/simulator/companion_manager.rb
+    owner: CompanionManager
+    method: ensure_running
+    sha: 3d71df8033716698
+  - path: lib/ios/simulator/companion_manager.rb
+    owner: CompanionManager
+    method: start
+    sha: fca65a7c46323d07
+  - path: lib/ios/simulator/companion_manager.rb
+    owner: CompanionManager
+    method: wait_healthy
+    sha: e500974b994ce0c8
+  - path: lib/ios/simulator/companion_manager.rb
+    owner: CompanionManager
+    method: stop_entry
+    sha: c3ae8a9574d4bdd2
+  - path: lib/ios/simulator/companion_manager.rb
+    owner: CompanionManager
+    method: healthy_entry?
+    sha: e4fe8157e2829652
