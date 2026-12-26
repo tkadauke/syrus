@@ -7,7 +7,9 @@ viewer lists run under its monitor.  A successful reservation is therefore
 visible before `Channel#add`, and the last release removes the channel before
 stopping it.  A concurrent attach either reserves the old channel (so it is
 not empty and cannot stop) or creates a fresh channel after the old one was
-removed.  `Viewer#close` contributes at most one release.
+removed.  Two independently scheduled channel keys make cross-channel global
+accounting explicit; every operation may interleave on either key.
+`Viewer#close` contributes at most one release.
 
 No suspected accounting bug reproduces in the real implementation: the two
 locks make each modeled transition atomic, and the interleaving spec exercises
@@ -23,17 +25,18 @@ namespace LiveStreamAccounting
 
 structure State where
   total : Nat := 0
-  /-- Sum of reservations on every channel other than the selected one. -/
-  otherReserved : Nat := 0
+  /-- Reservations and attachments for one channel key. -/
   reserved : Nat := 0
   attached : Nat := 0
   stopped : Prop := True
+  /-- Reservations and attachments for an independently scheduled channel key. -/
+  otherReserved : Nat := 0
+  otherAttached : Nat := 0
+  otherStopped : Prop := True
 
 inductive Op where
-  | reserve
-  | add
-  | closeReserved
-  | closeAttached
+  | reserve | add | closeReserved | closeAttached
+  | reserveOther | addOther | closeReservedOther | closeAttachedOther
   deriving DecidableEq, Repr
 
 def Safe (globalCap sessionCap : Nat) (s : State) : Prop :=
@@ -41,7 +44,10 @@ def Safe (globalCap sessionCap : Nat) (s : State) : Prop :=
   s.total ≤ globalCap ∧
   s.reserved ≤ sessionCap ∧
   s.attached ≤ s.reserved ∧
-  (s.stopped ↔ s.reserved = 0)
+  (s.stopped ↔ s.reserved = 0) ∧
+  s.otherReserved ≤ sessionCap ∧
+  s.otherAttached ≤ s.otherReserved ∧
+  (s.otherStopped ↔ s.otherReserved = 0)
 
 def step (globalCap sessionCap : Nat) (s : State) : Op → State
   | .reserve =>
@@ -52,39 +58,33 @@ def step (globalCap sessionCap : Nat) (s : State) : Op → State
     if s.attached < s.reserved then { s with attached := s.attached + 1 } else s
   | .closeReserved =>
     if s.attached < s.reserved then
-      { total := s.total - 1, otherReserved := s.otherReserved,
-        reserved := s.reserved - 1, attached := s.attached,
-        stopped := (s.reserved = 1) }
+      { s with total := s.total - 1, reserved := s.reserved - 1, stopped := (s.reserved = 1) }
     else s
   | .closeAttached =>
     if 0 < s.attached then
-      { total := s.total - 1, otherReserved := s.otherReserved,
-        reserved := s.reserved - 1, attached := s.attached - 1,
-        stopped := (s.reserved = 1) }
+      { s with total := s.total - 1, reserved := s.reserved - 1, attached := s.attached - 1, stopped := (s.reserved = 1) }
+    else s
+  | .reserveOther =>
+    if s.total < globalCap ∧ s.otherReserved < sessionCap then
+      { s with total := s.total + 1, otherReserved := s.otherReserved + 1, otherStopped := False }
+    else s
+  | .addOther =>
+    if s.otherAttached < s.otherReserved then
+      { s with otherAttached := s.otherAttached + 1 }
+    else s
+  | .closeReservedOther =>
+    if s.otherAttached < s.otherReserved then
+      { s with total := s.total - 1, otherReserved := s.otherReserved - 1, otherStopped := (s.otherReserved = 1) }
+    else s
+  | .closeAttachedOther =>
+    if 0 < s.otherAttached then
+      { s with total := s.total - 1, otherReserved := s.otherReserved - 1, otherAttached := s.otherAttached - 1, otherStopped := (s.otherReserved = 1) }
     else s
 
 theorem step_safe (globalCap sessionCap : Nat) (s : State) (op : Op)
     (safe : Safe globalCap sessionCap s) :
     Safe globalCap sessionCap (step globalCap sessionCap s op) := by
-  rcases safe with ⟨total_eq, total_cap, session_cap, attached_le, stopped_iff⟩
-  cases op <;> simp only [step]
-  · split
-    · rename_i allowed
-      rcases allowed with ⟨global_lt, session_lt⟩
-      simp_all [Safe] <;> omega
-    · exact ⟨total_eq, total_cap, session_cap, attached_le, stopped_iff⟩
-  · split
-    · rename_i room
-      simp_all [Safe] <;> omega
-    · exact ⟨total_eq, total_cap, session_cap, attached_le, stopped_iff⟩
-  · split
-    · rename_i releasable
-      simp_all [Safe] <;> omega
-    · exact ⟨total_eq, total_cap, session_cap, attached_le, stopped_iff⟩
-  · split
-    · rename_i positive
-      simp_all [Safe] <;> omega
-    · exact ⟨total_eq, total_cap, session_cap, attached_le, stopped_iff⟩
+  cases op <;> simp only [step] <;> split <;> simp_all [Safe] <;> omega
 
 def run (globalCap sessionCap : Nat) : State → List Op → State
   | s, [] => s
