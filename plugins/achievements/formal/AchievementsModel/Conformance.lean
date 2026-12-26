@@ -96,6 +96,7 @@ def counterInputs : List CounterInput :=
   [ ⟨3, [⟨"observe", [1]⟩, ⟨"seed", [1, 2]⟩]⟩
   , ⟨3, [⟨"seed", [1, 2]⟩, ⟨"observe", [1]⟩]⟩
   , ⟨3, [⟨"observe", [2]⟩, ⟨"seed", [1, 2, 2]⟩, ⟨"observe", [3]⟩]⟩
+  , ⟨2, [⟨"seed", [1, 1, 2]⟩]⟩
   , ⟨2, [⟨"seed", [1, 2, 3]⟩, ⟨"observe", [3]⟩]⟩
   , ⟨2, [⟨"observe", [3]⟩, ⟨"seed", [1, 2, 3]⟩]⟩ ]
 
