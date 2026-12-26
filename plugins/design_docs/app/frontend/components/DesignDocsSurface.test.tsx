@@ -2417,6 +2417,43 @@ describe("DesignDocsSurface", () => {
     expect(await screen.findByText("Follow up")).toBeInTheDocument()
   })
 
+  it("disables reply submission while the request is pending", async () => {
+    let finishReply: ((response: Response) => void) | undefined
+    const replyResponse = new Promise<Response>((resolve) => {
+      finishReply = resolve
+    })
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://test.host")
+      if (url.pathname === "/api/v1/app/repositories") {
+        return jsonResponse({ active_repositories: [{ id: 10, slug: "acme/widgets" }], archived_repositories: [], new_repository_path: "/repositories/new" })
+      }
+      if (url.pathname === "/api/v1/app/design_docs/1" && (!init || init.method === undefined)) {
+        return jsonResponse({ design_doc: docDetail })
+      }
+      if (url.pathname === "/api/v1/app/design_docs/1/comments" && init?.method === "POST") return replyResponse
+
+      return jsonResponse({ error: { message: `Unhandled ${url.pathname}` } }, 404)
+    })
+    renderSurface("/design_docs/1")
+
+    await screen.findByText("Needs evidence")
+    const composer = screen.getByRole("textbox", { name: "Reply to thread 7" })
+    const replyButton = screen.getAllByRole("button", { name: "Reply" })[0]
+    fireEvent.change(composer, { target: { value: "Follow up" } })
+    fireEvent.keyDown(composer, { key: "Enter", metaKey: true })
+
+    await waitFor(() => expect(replyButton).toBeDisabled())
+    fireEvent.click(replyButton)
+    fireEvent.keyDown(composer, { key: "Enter", metaKey: true })
+    expect(fetchSpy.mock.calls.filter((call) => String(call[0]) === "/api/v1/app/design_docs/1/comments")).toHaveLength(1)
+
+    await act(async () => {
+      finishReply?.(jsonResponse({ design_doc: docDetail, message: "Comment created." }, 201))
+      await replyResponse
+    })
+    await waitFor(() => expect(composer).toHaveValue(""))
+  })
+
   it("supports replies on pending suggestion threads", async () => {
     const fetchSpy = mockFetch()
     renderSurface("/design_docs/1")
