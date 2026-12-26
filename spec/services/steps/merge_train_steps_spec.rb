@@ -1702,6 +1702,24 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       expect(train.members.pluck(:state).uniq).to eq([ "merged" ])
     end
 
+    it "eager-loads member Jobs once while building the integration PR body" do
+      a = member_job(issue_number: 1)
+      b = member_job(issue_number: 2)
+      train = build_train([ a, b ])
+      handler = step_handler(described_class, "merge_train_land", train, b)
+      allow(handler).to receive(:member_landed?).and_return(true)
+      job_queries = []
+      subscriber = lambda do |_name, _started, _finished, _id, payload|
+        job_queries << payload[:sql] if payload[:sql].match?(/FROM ["`]?jobs["`]?/i)
+      end
+
+      ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+        handler.send(:integration_pr_body, train, client: client, integration_sha: "intsha999")
+      end
+
+      expect(job_queries.size).to eq(1)
+    end
+
     it "does not call the issue API for a non-issue member" do
       direct = member_job(issue_number: nil, kind: "direct")
       train = build_train([ direct ])
