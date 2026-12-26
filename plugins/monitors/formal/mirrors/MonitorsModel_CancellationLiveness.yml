@@ -12,7 +12,9 @@ models:
       barrier places the request after ProcessRunner has entered the step. Its next
       stop poll must observe the database request, terminate the child and leave the
       run interrupted. RuleService specs separately cover a newly current version
-      and an approved pending version requesting cancellation.
+      and an approved pending version requesting cancellation. The model also permits
+      the real record_step_result race to persist a completed result after the request;
+      the blocked fake executor is the conformance domain for interruption without one.
   mirrors:
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
