@@ -77,6 +77,18 @@ RSpec.describe Achievements::Historical::Reconciler do
       expect(Achievements::Progress.find_by!(key: "epics_created", owner_key: "instance").value).to eq(3)
     end
 
+    it "counts an Epic seen live and historically only once" do
+      epic = Factories.epic(user: owner, repository: repo)
+      Achievements::Progress.observe!(key: "epics_created", owner_key: "instance",
+        event_key: "epic.created:#{epic.id}", threshold: 100)
+
+      reconcile
+
+      expect(Achievements::Progress.find_by!(key: "epics_created", owner_key: "instance").value).to eq(1)
+      expect(Achievements::Observation.where(key: "epics_created", owner_key: "instance").pluck(:event_key))
+        .to eq([ "epic.created:#{epic.id}" ])
+    end
+
     it "recognizes Omnibus Horis with the Job that completes the twenty-fourth landing hour" do
       zone = Rails.configuration.x.server_time_zone.name
       base = Time.find_zone(zone).local(2026, 3, 1, 0, 30)
