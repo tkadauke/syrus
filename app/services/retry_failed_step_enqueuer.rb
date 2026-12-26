@@ -597,8 +597,11 @@ class RetryFailedStepEnqueuer
     candidates = Workflows::StepPreloader.sorted(
       workflow.steps.where(state: "failed").where("position >= ?", target.position), descending: true
     )
+    # Mapped the way failed_step_for maps them: a grade-loop failure recovers
+    # from its iteration's fanout, so a failed collect is that fanout's source.
     candidates.find do |candidate|
-      self.class.send(:declared_recovery_target, candidate).id == target.id
+      mapped = grade_loop_failure?(candidate) ? self.class.send(:recovery_target_for, candidate, target: :iteration) : candidate
+      mapped && self.class.send(:declared_recovery_target, mapped).id == target.id
     end || target
   end
 
