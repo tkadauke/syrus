@@ -108,7 +108,6 @@ module WorkUnits
     end
 
     def self.start!(workflow, **options)
-      BranchCleanup::DeletionFence.ensure_present!(job: workflow.job)
       StepDispatcher.refresh_default_workflow_agent_provider!(workflow)
       unit = workflow.work_unit
       ensure_landing_job_state!(workflow, unit)
@@ -255,6 +254,15 @@ module WorkUnits
     # later started that orphan as soon as the job went idle, running a whole
     # second implementation of an already implemented job.
     def instantiate
+      # Establish the remote branch before materializing the durable need for
+      # it. Once the Workflow/WorkUnit exists, deletion safety sees that work;
+      # doing this later in #start! can invert Job against launcher-held locks.
+      # A caller may already own an outer transaction, so acquire the Job's
+      # Epic lineage before the fence's Job lock; the savepoint below cannot
+      # release either lock independently from that outer transaction.
+      Lineage.lock_all!([ job ])
+      BranchCleanup::DeletionFence.ensure_present!(job: job)
+
       WorkIntent.transaction(requires_new: true) do
         job.ensure_planned_execution_requirements!
         JobExecutionOwnership.apply_pending_claim!(job: job)
