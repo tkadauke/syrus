@@ -1024,7 +1024,10 @@ def signerPrefix : Model :=
 /-! ## `source_transfer`: interrupted blob resumption -/
 
 structure SourceTransferInput where
-  interrupted : Bool
+  total_chunks : Nat
+  stored_chunks : Nat
+  blob_matches : Bool
+  fingerprint_matches : Bool
   deriving ToJson, FromJson
 
 structure SourceTransferOutput where
@@ -1034,11 +1037,13 @@ structure SourceTransferOutput where
 
 def sourceTransfer : Model :=
   Model.ofFn "source_transfer" .fixture
-    (fun (_i : SourceTransferInput) =>
-      let state : SourceTransfer.Transfer := ⟨2, 1, true⟩
+    (fun (i : SourceTransferInput) =>
+      let state : SourceTransfer.Transfer :=
+        ⟨i.total_chunks, i.stored_chunks, i.blob_matches, i.fingerprint_matches, false⟩
+      let retried := SourceTransfer.retryFor (i.total_chunks - i.stored_chunks + 1) state
       ({ resume_offset := SourceTransfer.status state,
-         committed := SourceTransfer.retry state } : SourceTransferOutput))
-    [⟨true⟩]
+         committed := retried.committed } : SourceTransferOutput))
+    [⟨3, 1, true, true⟩, ⟨3, 2, true, true⟩]
 
 /-! ## `runtime_result_fence`: `RuntimeSessions::ResultFence#settle` -/
 
@@ -1587,7 +1592,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 1, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192]
 
 end Oracle
 end SyrusModel

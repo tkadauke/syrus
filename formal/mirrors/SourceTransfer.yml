@@ -8,10 +8,13 @@ models:
     mode: fixture
     oracle: source_transfer
     spec: spec/formal/source_transfer_conformance_spec.rb
-    domain: One real SourceStore in a temporary directory and one real SourceDelivery
-      transfer interrupted after the first part of a multi-part blob. The proof covers
-      every finite valid partial offset. Permanent disconnection, deadline exhaustion,
-      disk failure, and source mutation are outside the fair-retry premise.
+    domain: Real SourceStore instances in temporary directories and real SourceDelivery
+      transfers resumed at two distinct nonzero offsets of a multi-part blob. The model
+      covers every finite writer/retry schedule and every valid partial offset. It assumes
+      the session lock linearizes events, stored bytes and the announced fingerprint match,
+      and fair retries complete; permanent disconnection, deadline exhaustion, disk failure,
+      and source mutation are outside that premise. Validation failures stutter and cannot
+      produce a committed state.
   mirrors:
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore

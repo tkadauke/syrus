@@ -1,3 +1,4 @@
 {"model": "source_transfer", "mode": "fixture", "cases": [
-  {"input":{"interrupted":true},"output":{"committed":true,"resume_offset":1}}
+  {"input":{"blob_matches":true,"fingerprint_matches":true,"stored_chunks":1,"total_chunks":3},"output":{"committed":true,"resume_offset":1}},
+  {"input":{"blob_matches":true,"fingerprint_matches":true,"stored_chunks":2,"total_chunks":3},"output":{"committed":true,"resume_offset":2}}
 ]}
