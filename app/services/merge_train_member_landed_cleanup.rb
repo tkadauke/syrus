@@ -23,6 +23,7 @@ class MergeTrainMemberLandedCleanup
 
   def call
     reconcile_pull_request
+    reconcile_source_issue
     clean_up_branch
   end
 
@@ -37,6 +38,28 @@ class MergeTrainMemberLandedCleanup
     )
   rescue StandardError => e
     Rails.logger.warn("[MergeTrainMemberLandedCleanup] could not reconcile PR for #{job.slug}: #{e.class}: #{e.message}")
+  end
+
+  def reconcile_source_issue
+    LandedSourceIssueCloser.call(
+      client: client,
+      job: job,
+      comment: source_issue_comment,
+      log: log
+    )
+  rescue StandardError => e
+    Rails.logger.warn("[MergeTrainMemberLandedCleanup] could not reconcile source issue for #{job.slug}: #{e.class}: #{e.message}")
+  end
+
+  def source_issue_comment
+    reference = if @integration_pr
+      "integration PR ##{@integration_pr.number}"
+    elsif job.landed_sha.present?
+      "landed commit #{job.landed_sha}"
+    else
+      "the recorded #{train.label} merge-train landing"
+    end
+    "Landed via #{train.label} merge-train (#{reference}). #{job.slug}."
   end
 
   def clean_up_branch

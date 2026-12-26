@@ -1652,6 +1652,38 @@ module WorkEngine
         end
       end
 
+      class CloseLandedJobSourceIssue < Base
+        def perform
+          job = target_job
+          return skipped("Job no longer exists") unless job
+          return skipped("Job is not a landed issue Job") unless eligible?(job)
+
+          client = GithubClient.for_authorship(repository: job.repository, job: job)
+          reference = job.landed_sha.present? ? "landed commit #{job.landed_sha}" : "the recorded landing"
+          result = LandedSourceIssueCloser.call(
+            client: client,
+            job: job,
+            comment: "Landed via Syrus (#{reference}). #{job.slug}.",
+            log: ->(message, **) { Rails.logger.warn("[CloseLandedJobSourceIssue] #{message}") }
+          )
+
+          case result
+          when :closed then success("closed source issue ##{job.issue_number} for #{job.slug}")
+          when :already_closed then skipped("source issue ##{job.issue_number} is already closed")
+          when :failed then failure("GitHub could not close source issue ##{job.issue_number}")
+          else skipped("source issue is not eligible for closing")
+          end
+        end
+
+        private
+
+        def eligible?(job)
+          job.closed? && job.issue? && !job.investigation? && job.issue_number.present? &&
+            job.source_issue_closed_at.nil? &&
+            (job.landed_sha.present? || job.closure_reason == "pr_merged")
+        end
+      end
+
       class CancelSupersededCiRepair < Base
         def perform
           workflow = target_workflow

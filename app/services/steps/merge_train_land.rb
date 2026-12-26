@@ -412,17 +412,13 @@ module Steps
           next
         end
 
-        reconcile_member_pull_request_after_landing(client, member_job, integration_pr)
+        MergeTrainMemberLandedCleanup.call(
+          client: client, train: train, job: member_job, integration_pr: integration_pr,
+          log: method(:log)
+        )
         if member_job.may_close?
           member_job.update_column(:landed_sha, integration_sha) if integration_sha.present?
           workflow.request_job_closure!(member_job, "pr_merged")
-        end
-        if member_job.branch_name.present?
-          StackChildPullRequestRetargeter.call(
-            client: client, parent: member_job, base: train.base_branch,
-            skip_job_ids: train.members.map(&:job_id), log: ->(message) { log("merge_train: #{message}") }
-          )
-          BranchCleanup::DeletionFence.delete!(job: member_job, client:, repository:)
         end
         member.update!(state: "merged")
       end
@@ -790,6 +786,11 @@ module Steps
         ref = member_job.pr_number.present? ? "##{member_job.pr_number}" : member_job.slug
         lines << "- #{ref} (#{member_job.branch_name})"
       end
+      issue_closures = train.members.filter_map do |member|
+        member_job = member.job
+        "Closes ##{member_job.issue_number}" if member_job.issue? && member_job.issue_number.present? && !member_job.investigation?
+      end
+      lines.concat([ "", *issue_closures ]) if issue_closures.any?
       lines.join("\n")
     end
 
