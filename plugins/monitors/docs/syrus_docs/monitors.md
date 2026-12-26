@@ -433,8 +433,9 @@ editor that is not valid JSON is reported before anything is sent.
   disabled with an expiry is skipped until it expires; one disabled without an
   expiry loosens the check, so it is held for approval.
 
-The write endpoints, all for administrators and answering refusals with the
-typed error `code` and an `issues` list of `{ code, path, fields, message }`:
+The write endpoints are available to signed-in users through the same top-level
+Monitors surface. They answer refusals with the typed error `code` and an
+`issues` list of `{ code, path, fields, message }`:
 
 | Endpoint | Does |
 | --- | --- |
