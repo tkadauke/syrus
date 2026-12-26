@@ -123,7 +123,7 @@ structure LifecycleGuard where
 def lifecycleMayDelete : LifecyclePath → LifecycleGuard → Bool
   | .graceExpiry, g => g.jobClosed && g.correctRepository
   | .forkPrClosed, g => g.jobClosed && g.correctRepository && g.prClosed
-  | .reset, g => g.correctRepository && g.prClosed && g.noLiveStackedChild
+  | .reset, g => g.correctRepository && g.noLiveStackedChild
   | .autoMerge, g => g.jobClosed && g.correctRepository && g.prClosed && g.landingRecorded
   | .trainLanded, g => g.correctRepository && g.prClosed && g.landingRecorded
   | .trainFailed, g => g.correctRepository && g.trainTerminal
@@ -140,7 +140,7 @@ theorem lifecycle_candidate_is_repository_bound (p : LifecyclePath)
   cases p <;> simp [lifecycleMayDelete, Bool.and_eq_true] at h
   case graceExpiry => exact h.2
   case forkPrClosed => exact h.1.2
-  case reset => exact h.1.1
+  case reset => exact h.1
   case autoMerge => exact h.1.1.2
   case trainLanded => exact h.1.1
   case trainFailed => exact h.1
