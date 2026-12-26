@@ -1,4 +1,5 @@
 import MonitorsModel.Incidents
+import MonitorsModel.ComparisonSafety
 import MonitorsModel.InvestigationEscalation
 import MonitorsModel.LooseningApproval
 import MonitorsModel.MonitorRuns
@@ -86,6 +87,88 @@ def looseningApprovalCases : List LooseningApprovalInput :=
 
 def looseningApproval : Model :=
   Model.ofPartial "loosening_approval" .fixture looseningApprovalAnswer looseningApprovalCases
+
+/-! ## `comparison_safety`: Ruby `Comparison.relaxed?` and runner JS `test` -/
+
+structure ComparisonSafetyInput where
+  old_operator : String
+  old_expected : String
+  new_operator : String
+  new_expected : String
+  deriving ToJson, FromJson, BEq
+
+structure ComparisonSafetyOutput where
+  relaxed : Bool
+  old_accepts : List Bool
+  new_accepts : List Bool
+  deriving ToJson, FromJson
+
+def comparisonValueTable : List (ComparisonSafety.Value × String) :=
+  [(.null, "null"), (.zero, "zero"), (.one, "one"), (.x, "x"), (.xy, "xy"),
+   (.emptyArray, "empty_array"), (.xArray, "x_array"),
+   (.emptyObject, "empty_object"), (.xObject, "x_object")]
+
+def comparisonValueName (value : ComparisonSafety.Value) : String :=
+  (comparisonValueTable.find? (·.1 == value)).map (·.2) |>.getD ""
+
+def comparisonFields : ComparisonSafety.Comparison → String × String
+  | .equals value => ("equals", comparisonValueName value)
+  | .notEquals value => ("not_equals", comparisonValueName value)
+  | .contains value => ("contains", comparisonValueName value)
+  | .exists => ("exists", "null")
+  | .missing => ("missing", "null")
+  | .interval .value 0 true 1 true => ("in_range", "zero_one")
+  | .interval .value 0 true 0 true => ("number_equals", "zero")
+  | .interval .value 1 true 1 true => ("number_equals", "one")
+  | .interval .value 0 true 2 false => ("number_at_least", "zero")
+  | .interval .value 0 false 2 false => ("number_greater_than", "zero")
+  | .interval .value (-2) false 0 true => ("number_at_most", "zero")
+  | .interval .value (-2) false 0 false => ("number_less_than", "zero")
+  | .interval .length (-2) false 1 true => ("length_at_most", "one")
+  | .interval .length 0 true 0 true => ("length_equals", "zero")
+  | .interval .length 1 true 1 true => ("length_equals", "one")
+  | .interval .length 0 true 3 false => ("length_at_least", "zero")
+  | .interval .length 0 false 3 false => ("length_greater_than", "zero")
+  | .interval .length (-2) false 0 true => ("length_at_most", "zero")
+  | .interval .length (-2) false 0 false => ("length_less_than", "zero")
+  | _ => ("invalid", "null")
+
+def decodeComparison (operator expected : String) : Except String ComparisonSafety.Comparison := do
+  match operator with
+  | "equals" => pure (.equals (← enumFromJson "comparison value" comparisonValueTable (toJson expected)))
+  | "not_equals" => pure (.notEquals (← enumFromJson "comparison value" comparisonValueTable (toJson expected)))
+  | "contains" => pure (.contains (← enumFromJson "comparison value" comparisonValueTable (toJson expected)))
+  | "exists" => pure .exists
+  | "missing" => pure .missing
+  | "in_range" => pure (.interval .value 0 true 1 true)
+  | "number_equals" => pure (.interval .value (if expected == "zero" then 0 else 1) true (if expected == "zero" then 0 else 1) true)
+  | "number_at_least" => pure (.interval .value 0 true 2 false)
+  | "number_greater_than" => pure (.interval .value 0 false 2 false)
+  | "number_at_most" => pure (.interval .value (-2) false 0 true)
+  | "number_less_than" => pure (.interval .value (-2) false 0 false)
+  | "length_equals" => pure (.interval .length (if expected == "zero" then 0 else 1) true (if expected == "zero" then 0 else 1) true)
+  | "length_at_least" => pure (.interval .length 0 true 3 false)
+  | "length_greater_than" => pure (.interval .length 0 false 3 false)
+  | "length_at_most" => pure (.interval .length (-2) false (if expected == "zero" then 0 else 1) true)
+  | "length_less_than" => pure (.interval .length (-2) false 0 false)
+  | _ => throw s!"unknown comparison operator {operator}"
+
+def comparisonSafetyAnswer (i : ComparisonSafetyInput) : Except String ComparisonSafetyOutput := do
+  let old ← decodeComparison i.old_operator i.old_expected
+  let new ← decodeComparison i.new_operator i.new_expected
+  pure ⟨ComparisonSafety.relaxed old new,
+    ComparisonSafety.observations.map (ComparisonSafety.test old),
+    ComparisonSafety.observations.map (ComparisonSafety.test new)⟩
+
+def comparisonSafetyCases : List ComparisonSafetyInput :=
+  ComparisonSafety.comparisons.flatMap fun old =>
+    ComparisonSafety.comparisons.map fun new =>
+      let oldFields := comparisonFields old
+      let newFields := comparisonFields new
+      ⟨oldFields.1, oldFields.2, newFields.1, newFields.2⟩
+
+def comparisonSafety : Model :=
+  Model.ofPartial "comparison_safety" .fixture comparisonSafetyAnswer comparisonSafetyCases
 
 /-! ## `monitor_run_transitions`: the AASM events of `Monitors::Run` -/
 
@@ -428,7 +511,7 @@ def escalationCases : List EscalationInput :=
 def investigationEscalation : Model :=
   Model.ofPartial "investigation_escalation" .fixture escalationAnswer escalationCases
 
-def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation]
+def models : List Model := [looseningApproval, comparisonSafety, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation]
 
 end Conformance
 end MonitorsModel

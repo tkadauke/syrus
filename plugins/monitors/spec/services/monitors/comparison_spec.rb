@@ -58,6 +58,7 @@ RSpec.describe Monitors::Comparison do
     it "treats a path that must exist as stricter than one that need not" do
       expect(relaxed?(cmp("equals", "ok"), cmp("exists"))).to be(true)
       expect(relaxed?(cmp("exists"), cmp("equals", "ok"))).to be(false)
+      expect(relaxed?(cmp("exists"), cmp("not_equals", "ok"))).to be(true)
       expect(relaxed?(cmp("exists"), cmp("number_at_least", 1))).to be(false)
       expect(relaxed?(cmp("number_at_least", 1), cmp("exists"))).to be(true)
     end
