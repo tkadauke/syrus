@@ -13,6 +13,7 @@ import { type JobDetailPayload } from "../../api/jobs"
 import { errorMessage } from "../../lib/errorMessage"
 import { CommandButton, useJobCommand, type CommandInput } from "./command"
 import { actionMenuClass, menuButtonClass } from "./formatting"
+import { failedStepHeaderAction, failedStepRetryRequiresGuidance, retryGuidanceConfig } from "./retryGuidance"
 
 type HeaderAction = {
   key: string
@@ -113,7 +114,8 @@ export function HeaderActions({
   const { t } = useT("jobs")
   const [retryDialog, setRetryDialog] = useState<HeaderAction | null>(null)
   const fromSource = retryDialog?.key === "retry_from_source"
-  const guidanceRequired = fromSource && payload.actions.retry_from_source_action?.guidance_required === true
+  const guidance = retryGuidanceConfig(payload, t)
+  const guidanceRequired = fromSource ? payload.actions.retry_from_source_action?.guidance_required === true : guidance.required
   const [placementConfirmationOpen, setPlacementConfirmationOpen] = useState(false)
   const [placementOverrideOpen, setPlacementOverrideOpen] = useState(false)
   const actions = headerActions(payload, t)
@@ -173,7 +175,7 @@ export function HeaderActions({
   }
 
   function usesRetryDialog(action: HeaderAction) {
-    return action.key === "retry_with" || action.key === "retry_from_source"
+    return action.key === "retry_with" || action.key === "retry_from_source" || (action.key === "retry_failed_step" && failedStepRetryRequiresGuidance(payload))
   }
 
   return (
@@ -220,7 +222,7 @@ export function HeaderActions({
           group={shortcutGroup}
           keys="alt+r"
           onTrigger={() => {
-            if (retryAction.key === "retry_with") setRetryDialog(retryAction)
+            if (usesRetryDialog(retryAction)) setRetryDialog(retryAction)
             else command.mutate({ ...retryAction.input, confirm: t("confirm_retry_shortcut") })
           }}
         />
@@ -243,6 +245,7 @@ export function HeaderActions({
       {retryDialog ? (
         <RetryFeedbackDialog
           command={command}
+          initialFeedback={fromSource ? undefined : guidance.initialFeedback}
           input={retryDialog.input as RetryPostInput}
           onClose={() => setRetryDialog(null)}
           payload={payload}
@@ -584,11 +587,12 @@ export function headerActions(payload: JobDetailPayload, t: ReturnType<typeof us
     })
   if (actions.can_run_visual_diff)
     available.push({ key: "run_visual_diff", label: t("run_visual_diff"), input: { method: "post", path: paths.app_visual_diff_path }, tone: "secondary" })
-  if (actions.retry_failed_step_action)
+  const failedStepAction = failedStepHeaderAction(payload)
+  if (failedStepAction)
     available.push({
       key: "retry_failed_step",
-      label: actions.retry_failed_step_action.label,
-      input: { method: "post", path: actions.retry_failed_step_action.path },
+      label: failedStepAction.label,
+      input: { method: "post", path: failedStepAction.path, body: failedStepAction.body },
       tone: "primary"
     })
   if (actions.can_write) {
