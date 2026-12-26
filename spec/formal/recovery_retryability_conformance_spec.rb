@@ -44,9 +44,29 @@ RSpec.describe "Recovery retryability model conformance" do
       [entry.kind, problem.code, declaration.with]
     end
 
-    expect(exceptions.map { |_kind, code, action| [code, action] }.uniq).to contain_exactly(
-      ["branch_diverged", :branch],
-      ["landing_base_moved_regrade", :branch]
+    expect(exceptions).to contain_exactly(
+      ["unland_revert", "landing_base_moved_regrade", :branch],
+      ["pr_open", "branch_diverged", :branch],
+      ["pr_open", "landing_base_moved_regrade", :branch],
+      ["push", "landing_base_moved_regrade", :branch],
+      ["push_agent_rebase", "landing_base_moved_regrade", :branch],
+      ["push_after_rebase", "landing_base_moved_regrade", :branch],
+      ["stack_base_agent_rebase", "landing_base_moved_regrade", :branch],
+      ["auto_rebase", "landing_base_moved_regrade", :branch],
+      ["base_refresh_rebase", "landing_base_moved_regrade", :branch],
+      ["agent_rebase", "landing_base_moved_regrade", :branch],
+      ["force_push", "landing_base_moved_regrade", :branch],
+      ["promotion_publish", "landing_base_moved_regrade", :branch],
+      ["hotfix_sync_publish", "landing_base_moved_regrade", :branch],
+      ["upstream_export_publish", "landing_base_moved_regrade", :branch],
+      ["stack_auto_rebase", "landing_base_moved_regrade", :branch],
+      ["stack_agent_rebase", "landing_base_moved_regrade", :branch],
+      ["stack_force_push", "landing_base_moved_regrade", :branch],
+      ["mergeability_preflight", "landing_base_moved_regrade", :branch],
+      ["auto_merge", "landing_base_moved_regrade", :branch],
+      ["external_pr_merge", "landing_base_moved_regrade", :branch],
+      ["merge_train_agent_rebase", "landing_base_moved_regrade", :branch],
+      ["auto_close", "landing_base_moved_regrade", :branch]
     )
   end
 end
