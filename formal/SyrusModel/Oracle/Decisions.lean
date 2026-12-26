@@ -908,8 +908,8 @@ def landingGradeRetirement : Model :=
       let chain := retirementChain i.chain_shape
       let after := LandingGradeRetirement.retired i.base_moved chain
       let builtBase := if i.base_moved then LandingGradeRetirement.Sha.oldBase else .newBase
-      let outcome := LandingGradeRetirement.land builtBase .newBase .rebasedIntegration
-        (validationEvidence i.evidence_binding) i.run_active
+      let outcome := LandingGradeRetirement.land ⟨builtBase, .newBase, .rebasedIntegration,
+        validationEvidence i.evidence_binding, i.run_active⟩
       LandingRetirementOutput.mk
         (Option.isSome (LandingGradeRetirement.landAfterLoop chain))
         (LandingGradeRetirement.noUnsupersededBarrier after)

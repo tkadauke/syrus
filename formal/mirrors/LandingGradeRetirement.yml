@@ -7,9 +7,10 @@ models:
     domain: Four representative Step-chain shapes cover both land kinds, a foreign
       Step that terminates the scan, and a missing land Step. Inputs distinguish
       absent, stale-SHA, and exact-integration-SHA validation evidence. The spec
-      runs the real private chain helpers and the production validation-manifest
-      verifier. The irreversible active-Run fence and post-merge member evidence
-      are covered independently by MergeFence and TrainEvidence.
+      runs the real private chain helpers and MergeTrainLand#land through its
+      production base check, validation-manifest gate, and active-Run merge
+      fence. Post-merge member evidence is covered independently by
+      TrainEvidence.
   mirrors:
   - path: app/services/steps/landing_fix.rb
     owner: LandingFix
