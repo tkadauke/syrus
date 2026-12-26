@@ -451,5 +451,12 @@ RSpec.describe Ios::RuntimeSessionProvider do
       runtime_session.update!(state: "stopped")
       expect { provider.stream_keepalive(runtime_session.id) }.not_to change { relay.calls.size }
     end
+
+    it "does not start or renew video while the session is stopping" do
+      runtime_session.update!(state: "stopping")
+
+      expect { provider.stream_keepalive(runtime_session.id) }.not_to change { relay.calls.size }
+      expect(video_threads).to be_empty
+    end
   end
 end
