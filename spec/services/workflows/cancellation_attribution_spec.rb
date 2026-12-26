@@ -147,6 +147,14 @@ RSpec.describe Workflows::CancellationAttribution do
   end
 
   describe "unattributed and legacy records" do
+    it "restores cancellation metrics after the process registry is reset" do
+      Syrus::Metrics.undeclare(%i[syrus_workflow_cancellations_total syrus_workflow_cancellations_unattributed_total])
+      workflow, = workflow_with_active_step(root_job, state: "running", step_state: "running")
+
+      expect { workflow.cancel! }.not_to raise_error
+      expect(Syrus::Metrics.render).to include("syrus_workflow_cancellations_total")
+    end
+
     it "flags a direct cancel! with no cause as an invariant violation" do
       workflow, = workflow_with_active_step(root_job, state: "running", step_state: "running")
       allow(Rails.logger).to receive(:error)

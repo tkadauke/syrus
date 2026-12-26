@@ -702,15 +702,6 @@ RSpec.describe "Syrus grader configuration" do
     expect(root_graph.target("//plugins/monitors:grade/rspec").timeout_minutes).to be >= 30
   end
 
-  # Regression: the main-branch-health plugin's CI-only suite completed every
-  # example but left too little shutdown headroom under its 20-minute limit.
-  it "gives the main branch health plugin's RSpec grader room for its suite" do
-    %w[ruby javascript].each { |plugin_name| PluginRecord.find_by!(name: plugin_name).update!(enabled: true) }
-    Syrus::PluginRegistry.clear_plugin_record_cache!
-
-    expect(root_graph.target("//plugins/main_branch_health:grade/rspec").timeout_minutes).to be >= 30
-  end
-
   it "declares every bundled plugin as an individual plugin project with a local grader" do
     # Typed graders are resolved through enabled plugin providers. Establish
     # that prerequisite here instead of inheriting mutable suite-wide plugin
@@ -799,7 +790,7 @@ RSpec.describe "Syrus grader configuration" do
   it "gives the main branch health suite enough time to finish" do
     grader = root_graph.target("//plugins/main_branch_health:grade/rspec")
 
-    expect(grader.timeout_minutes).to eq(20)
+    expect(grader.timeout_minutes).to eq(30)
   end
 
   # A plugin grader's only other edges are its sibling plugins and `//:repo`,
