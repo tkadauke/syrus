@@ -771,6 +771,13 @@ Rails.application.routes.draw do
           PluginRouteResolver.declared_api_route?(request, controller_prefix: "api/v1/admin/")
         }
       end
+
+      # Credential-free plugin endpoints must opt into the public controller
+      # namespace in their manifest. Keeping the dispatcher generic preserves
+      # plugin deletion: core never names a plugin or one of its routes.
+      match "*plugin_route", to: "public/plugin_routes#show", via: :all, constraints: lambda { |request|
+        PluginRouteResolver.declared_api_route?(request, controller_prefix: "api/v1/public/")
+      }
     end
   end
   get ".well-known/apple-app-site-association", to: "apple_app_site_associations#show", format: false
