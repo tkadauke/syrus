@@ -27,7 +27,9 @@ module Mcp::Tools
         session, error = resolve_runtime_session(owner, session_id)
         return error if error
 
-        released = session.runtime_control_leases.active.held_by("agent").map(&:release!)
+        released = RuntimeControlLease.release_control!(
+          runtime_session: session, owner: "agent", owner_ref: runtime_owner_ref(owner)
+        )
 
         Mcp::Tools.success(released: released.map { |lease| lease_payload(lease) })
       end

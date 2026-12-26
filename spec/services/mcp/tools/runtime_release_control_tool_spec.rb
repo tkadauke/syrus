@@ -23,14 +23,25 @@ RSpec.describe Mcp::Tools::RuntimeReleaseControlTool, full_chat_access: :all do
   end
 
   it "releases the agent's active leases" do
-    input_lease = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "input", reason: "typing")
-    build_lease = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "build", reason: "reloading")
+    owner_ref = "coding_mode_chat:#{chat_session.id}"
+    input_lease = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", owner_ref: owner_ref, mode: "input", reason: "typing")
+    build_lease = RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", owner_ref: owner_ref, mode: "build", reason: "reloading")
 
     body = payload(call)
 
     expect(body[:released].map { |l| l[:id] }).to contain_exactly(input_lease.id, build_lease.id)
     expect(input_lease.reload.state).to eq("released")
     expect(build_lease.reload.state).to eq("released")
+  end
+
+  it "does not release another agent controller's lease" do
+    lease = RuntimeControlLease.acquire!(
+      runtime_session: session, owner: "agent", owner_ref: "visual_review_run:other",
+      mode: "input", reason: "another controller"
+    )
+
+    expect(payload(call)).to eq(released: [])
+    expect(lease.reload).to be_active
   end
 
   it "does not release a lease held by the user" do

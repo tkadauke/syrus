@@ -137,8 +137,9 @@ module Api
         # Operator-side runtime_release_control (owner: "user") -- releases
         # the operator's own active lease(s), returning control to the agent.
         def release_control
-          released = @runtime_session.runtime_control_leases.active.held_by("user")
-            .where(owner_ref: "operator:#{Current.user.id}").map(&:release!)
+          released = RuntimeControlLease.release_control!(
+            runtime_session: @runtime_session, owner: "user", owner_ref: "operator:#{Current.user.id}"
+          )
           render json: { runtime_session: session_payload(@runtime_session.reload), released: released.map { |lease| RuntimeSessionPresenter.lease_payload(lease) } }
         end
 
