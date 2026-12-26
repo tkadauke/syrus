@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "ReconciliationLease",
-  "notes": "completed_never_reverts makes completion absorbing; only_holder_renews and only_holder_releases fence stale workers; complete_requires_every_definition and interrupted_pass_resumes show a takeover replays idempotently and applies the full registry before completion. before_stale_release_reverts_completion retains the former unconditional-release counterexample. Award uniqueness relies on UnlockOnce."
+  "notes": "completed_never_reverts makes completion absorbing; only_holder_renews and only_holder_releases fence stale workers. For the modeled two-definition catalog, complete_requires_every_definition requires both definitions before completion and expired_pass_can_resume proves that any non-completed state with an expired lease can be taken over and completed after replaying both definitions. example_interrupted_pass_resumes is only a bounded seven-operation witness, not the general proof. before_stale_release_reverts_completion is a bounded six-operation counterexample retaining the former unconditional-release behavior. Award uniqueness relies on UnlockOnce."
 }
