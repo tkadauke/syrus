@@ -1,8 +1,16 @@
 models:
 - model: RepairVocabulary.lean
   conformance:
-    mode: none
-    reason: The exhaustive generated-state request conformance is implemented in Ruby because the model abstracts persistence, permissions, and worker heartbeats into Boolean gates.
+    mode: sampled
+    oracle: repair_vocabulary_availability
+    spec: spec/requests/api/v1/app/repair_availability_conformance_spec.rb
+    domain: 'The request matrix generates one accepted and one refused state for each
+      executable A1 operation and compares the serialized offer with the real HTTP
+      executor. It also pins every later-child operation as hidden while no executor
+      exists. Individual retry/resume gate reasons have focused service and request
+      regressions; persistence, authorization, worker heartbeats, and concurrent
+      post-render changes remain outside this snapshot oracle and are rechecked by
+      executor transactions.'
   mirrors:
   - path: app/services/repairs/availability.rb
     owner: Availability
@@ -18,12 +26,28 @@ models:
     sha: b9d56aea1812e8f2
   - path: app/services/repairs/availability.rb
     owner: Availability
+    method: answer_question
+    sha: bec6a24111e2a06c
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: new_attempt
+    sha: 762612148dad43ad
+  - path: app/services/repairs/availability.rb
+    owner: Availability
     method: approve
     sha: 195d6fd59b55d2cd
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: current_entity_revision
     sha: 74987afa24f1f101
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: reopen
+    sha: d8a028fa28408fd8
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: method_missing
+    sha: 2a1648aeb7dc5327
   - path: app/services/app/job_retry_actions.rb
     owner: JobRetryActions
     method: failed_step_action
