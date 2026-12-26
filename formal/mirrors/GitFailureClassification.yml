@@ -1,19 +1,21 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
 models:
 - model: GitFailureClassification.lean
   conformance:
     mode: fixture
     oracle: git_failure_classification
     spec: spec/formal/git_failure_classification_conformance_spec.rb
-    domain: >-
-      A failed fetch or push with exit 1 or git's fatal exit 128, every
-      ls-remote outcome, every endpoint evidence class, optional read ref, and
-      both remote-ahead outcomes (192 cases). Capture and HTTP outcomes are
-      stubbed at the real probe seams. Porcelain ref lines, clone checkout
-      failures, merge conflicts, URL parsing failure, probe exceptions, and
-      arbitrary non-git exit statuses are outside this pure classification
-      domain. The proof covers arbitrary inputs in the modeled domain; the
-      push-result projection covers the ref-less path implicated by a refused
-      push.
+    domain: A failed fetch or push with exit 1 or git's fatal exit 128, every ls-remote
+      outcome, every endpoint evidence class, optional read ref, and both remote-ahead
+      outcomes (192 cases). Capture and HTTP outcomes are stubbed at the real probe
+      seams. Porcelain ref lines, clone checkout failures, merge conflicts, URL parsing
+      failure, probe exceptions, and arbitrary non-git exit statuses are outside this
+      pure classification domain. The proof covers arbitrary inputs in the modeled
+      domain; the push-result projection covers the ref-less path implicated by a
+      refused push.
   mirrors:
   - path: app/services/git_failure_diagnosis.rb
     owner: GitFailureDiagnosis
@@ -35,6 +37,18 @@ models:
     owner: GitFailureDiagnosis
     method: diagnose_endpoint
     sha: d895f3fff826ea8b
+  - path: app/services/git_failure_diagnosis.rb
+    owner: GitFailureDiagnosis
+    constant: HTTP_TRANSIENT_STATUSES
+    sha: 8a31867896139006
+  - path: app/services/git_failure_diagnosis.rb
+    owner: GitFailureDiagnosis
+    constant: HTTP_DENIED_STATUSES
+    sha: c84f47e70c2c3d20
+  - path: app/services/git_runner.rb
+    owner: GitError
+    method: transient?
+    sha: 711791479c6d2138
   - path: app/services/git_push_result.rb
     owner: GitPushResult
     method: self.classify
