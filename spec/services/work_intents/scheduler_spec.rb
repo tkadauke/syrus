@@ -288,6 +288,25 @@ RSpec.describe WorkIntents::Scheduler do
     expect(workflow.reload).not_to be_cancelled
   end
 
+  it "does not replace provider-blocked work when the routing decision flaps during release" do
+    job.update!(agent_provider: "codex", job_provider_setting: "codex", state: "running")
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job, agent_provider: "claude", idempotency_key: "flapping-provider")
+    workflow.work_unit.block!(reason: WorkUnits::Gates::ProviderAvailability::REASON)
+    decisions = %w[codex claude].cycle
+    allow(ProviderRouting::AvailabilitySelector).to receive(:call) do
+      provider = decisions.next
+      ProviderRouting::AvailabilitySelector::Decision.new(
+        candidate: ProviderRouting::AvailabilitySelector.candidate(provider: provider),
+        original_candidate: ProviderRouting::AvailabilitySelector.candidate(provider: "codex"),
+        reason: "matched_rule", availability: nil, candidate_availability: nil,
+        decided_at: Time.current, exhausted: false, routing_resolution: nil
+      )
+    end
+
+    expect(WorkUnits::StaleProviderRelauncher.release!(workflow.work_unit.reload)).to be(false)
+    expect(workflow.reload).not_to be_cancelled
+  end
+
   it "returns waiting instead of launching when intent gates block" do
     blocker = Factories.job_record(user: user, repository: repository, state: "implemented", issue_number: 99)
     JobDependency.create!(job: job, depends_on_job: blocker, source: "manual")
