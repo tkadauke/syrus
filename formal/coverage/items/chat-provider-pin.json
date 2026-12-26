@@ -1,0 +1,17 @@
+{
+  "id": "chat-provider-pin",
+  "area": "provider-routing",
+  "title": "A new chat pins an explicit provider, a usable routed candidate, or the user's default",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "c",
+  "safety_or_liveness": "safety",
+  "producer": "ProviderRouting::ChatSelector#call",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ChatProviderPin.lean",
+  "notes": "Proved that the pin is the explicit override, a matching non-hold/non-panel rule's available registered chat provider whose account is usable by the chat user, or the user's default. Routing errors fall back. The suspected cross-user repository account bug does not reproduce because AvailabilitySelector scopes account lookup to the chat user's enabled accounts; a regression spec covers that boundary. Fixture conformance exercises every decision exit."
+}
