@@ -32,9 +32,25 @@ RSpec.describe Mcp::Tools::RuntimeInputTool, full_chat_access: :all do
 
   it "is delivered once the agent holds an active input lease" do
     session
-    RuntimeControlLease.acquire!(runtime_session: session, owner: "agent", mode: "input", reason: "click a button")
+    RuntimeControlLease.acquire!(
+      runtime_session: session, owner: "agent", owner_ref: "coding_mode_chat:#{chat_session.id}",
+      mode: "input", reason: "click a button"
+    )
 
     body = payload(call(event: { type: "click" }))
+
+    expect(body).to eq(delivered: { type: "click" })
+  end
+
+  it "overwrites caller-supplied control identity metadata" do
+    RuntimeControlLease.acquire!(
+      runtime_session: session, owner: "agent", owner_ref: "coding_mode_chat:#{chat_session.id}",
+      mode: "input", reason: "click a button"
+    )
+
+    body = payload(call(event: {
+      type: "click", "_runtime_control_owner" => "user", "_runtime_control_owner_ref" => "operator:other"
+    }))
 
     expect(body).to eq(delivered: { type: "click" })
   end

@@ -355,7 +355,10 @@ RSpec.describe Ios::RuntimeSessionProvider do
     it "does not let user-tagged input ride an agent lease, and accepts it under the operator's lease" do
       start_booted!
       acquire_agent_lease
-      event = { "type" => "tap", "x" => 5, "y" => 6, "_runtime_control_owner" => "user" }
+      event = {
+        "type" => "tap", "x" => 5, "y" => 6,
+        "_runtime_control_owner" => "user", "_runtime_control_owner_ref" => user.id.to_s
+      }
       expect(provider.input(runtime_session.id, event)).to include(error: "lease_required")
       RuntimeControlLease.abort_agent_control!(runtime_session: runtime_session)
       RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "user", owner_ref: user.id.to_s, mode: "input", reason: "operator")
@@ -389,7 +392,8 @@ RSpec.describe Ios::RuntimeSessionProvider do
             original.call(*args, **kwargs).tap { order << :delivered if args[1] == "input" }
           end
           input_result = provider.input(runtime_session.id, {
-            "type" => "tap", "x" => 5, "y" => 6, "_runtime_control_owner" => "user"
+            "type" => "tap", "x" => 5, "y" => 6,
+            "_runtime_control_owner" => "user", "_runtime_control_owner_ref" => user.id.to_s
           })
         end,
         lambda do |barrier|
@@ -407,6 +411,45 @@ RSpec.describe Ios::RuntimeSessionProvider do
         expect(input_result).to include(delivered: true)
         expect([ order.pop, order.pop ]).to eq(%i[delivered takeover])
         expect(runtime_session.reload.active_agent_input_lease).to be_present
+      end
+    end
+
+    it "rejects delayed operator input after a different operator replaces its lease", :ci_only do
+      start_booted!
+      first_owner_ref = "operator:1"
+      second_owner_ref = "operator:2"
+      RuntimeControlLease.acquire!(
+        runtime_session: runtime_session, owner: "user", owner_ref: first_owner_ref,
+        mode: "input", reason: "first operator"
+      )
+      replacement_complete = Queue.new
+      input_result = nil
+      callers = [
+        lambda do |barrier|
+          barrier.wait(:controller_check_complete)
+          replacement_complete.pop
+          input_result = provider.input(runtime_session.id, {
+            "type" => "tap", "x" => 5, "y" => 6,
+            "_runtime_control_owner" => "user", "_runtime_control_owner_ref" => first_owner_ref
+          })
+        end,
+        lambda do |barrier|
+          barrier.wait(:controller_check_complete)
+          runtime_session.with_lock do
+            runtime_session.runtime_control_leases.active.for_mode("input").first.release!
+            RuntimeControlLease.acquire!(
+              runtime_session: runtime_session, owner: "user", owner_ref: second_owner_ref,
+              mode: "input", reason: "second operator"
+            )
+          end
+          replacement_complete << true
+        end
+      ]
+
+      run_concurrent_writers(callers) do
+        expect(input_result).to include(error: "lease_required", delivered: false)
+        expect(driver.calls.map(&:first)).not_to include(:tap)
+        expect(runtime_session.runtime_control_leases.active.for_mode("input").first.owner_ref).to eq(second_owner_ref)
       end
     end
   end

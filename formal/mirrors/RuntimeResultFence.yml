@@ -40,7 +40,7 @@ models:
   - path: app/services/runtime_sessions/result_fence.rb
     owner: ResultFence
     method: record_stale!
-    sha: '08767c513b156934'
+    sha: 08767c513b156934
   - path: app/services/mcp/tools/runtime_session_tool_support.rb
     owner: RuntimeSessionToolSupport
     method: with_provider_call
@@ -60,7 +60,7 @@ models:
   - path: app/services/mcp/tools/runtime_input_tool.rb
     owner: RuntimeInputTool
     method: call
-    sha: aae0f92008e36004
+    sha: 061c395eed554d49
   - path: app/services/mcp/tools/runtime_wait_tool.rb
     owner: RuntimeWaitTool
     method: call

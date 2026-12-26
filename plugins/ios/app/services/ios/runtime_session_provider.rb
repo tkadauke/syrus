@@ -174,11 +174,12 @@ module Ios
       runtime_session = find_runtime_session(session_id)
       event = event.respond_to?(:to_h) ? event.to_h.stringify_keys : {}
       owner = event.delete("_runtime_control_owner").presence || "agent"
-      response = Syrus::Host::RuntimeControlLease.with_input_control(runtime_session, owner: owner) do |lease|
+      owner_ref = event.delete("_runtime_control_owner_ref").presence
+      response = Syrus::Host::RuntimeControlLease.with_input_control(runtime_session, owner: owner, owner_ref: owner_ref) do |lease|
         # Keep this lookup explicit for the operator path: it is mirrored as
         # the provider's exact ownership predicate, while the host critical
         # section makes the predicate and delivery atomic against takeover.
-        lease = user_input_lease_for(runtime_session) if owner == "user"
+        lease = user_input_lease_for(runtime_session, owner_ref) if owner == "user"
         if lease
           deliver_input(runtime_session, event, lease)
         end
@@ -276,8 +277,8 @@ module Ios
       snapshot(runtime_session)
     end
 
-    def user_input_lease_for(runtime_session)
-      runtime_session.runtime_control_leases.active.held_by("user").for_mode("input").first
+    def user_input_lease_for(runtime_session, owner_ref)
+      runtime_session.runtime_control_leases.active.held_by("user").where(owner_ref: owner_ref).for_mode("input").first
     end
 
     # Evidence is recorded before delivery, so an event that fails on the

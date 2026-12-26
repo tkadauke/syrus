@@ -137,7 +137,8 @@ module Api
         # Operator-side runtime_release_control (owner: "user") -- releases
         # the operator's own active lease(s), returning control to the agent.
         def release_control
-          released = @runtime_session.runtime_control_leases.active.held_by("user").map(&:release!)
+          released = @runtime_session.runtime_control_leases.active.held_by("user")
+            .where(owner_ref: "operator:#{Current.user.id}").map(&:release!)
           render json: { runtime_session: session_payload(@runtime_session.reload), released: released.map { |lease| RuntimeSessionPresenter.lease_payload(lease) } }
         end
 
@@ -150,7 +151,8 @@ module Api
         # Only ever touches the operator's own lease -- there is nothing to
         # renew if the agent holds it or it has already lapsed.
         def renew_control
-          lease = @runtime_session.runtime_control_leases.active.held_by("user").first
+          lease = @runtime_session.runtime_control_leases.active.held_by("user")
+            .where(owner_ref: "operator:#{Current.user.id}").first
           unless lease
             render_error("validation_failed", "You do not currently hold control of this runtime session.", status: :unprocessable_content)
             return
@@ -181,7 +183,10 @@ module Api
             return
           end
 
-          payload = input_event_hash(event).merge("_runtime_control_owner" => "user")
+          payload = input_event_hash(event).merge(
+            "_runtime_control_owner" => "user",
+            "_runtime_control_owner_ref" => "operator:#{Current.user.id}"
+          )
           result = with_runtime_provider(@runtime_session) { |provider| provider.input(@runtime_session.id, payload) }
           if provider_input_error?(result)
             render_error("validation_failed", provider_input_error_message(result), status: :unprocessable_content)

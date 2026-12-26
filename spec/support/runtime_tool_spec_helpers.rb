@@ -35,10 +35,11 @@ module RuntimeToolSpecHelpers
         runtime_session = RuntimeSession.find(session_id)
         event = event.to_h.stringify_keys
         owner = event.delete("_runtime_control_owner").presence || "agent"
+        owner_ref = event.delete("_runtime_control_owner_ref").presence
         lease = if owner == "user"
-          runtime_session.runtime_control_leases.active.held_by("user").for_mode("input").first
+          runtime_session.runtime_control_leases.active.held_by("user").where(owner_ref: owner_ref).for_mode("input").first
         else
-          runtime_session.active_agent_input_lease
+          runtime_session.runtime_control_leases.active.held_by("agent").where(owner_ref: owner_ref).for_mode("input").first
         end
         return { error: "lease_required" } unless lease
 

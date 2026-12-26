@@ -1,9 +1,10 @@
 /-!
 # iOS input is delivered only under its sender's lease
 
-The controller fixes operator input to `user` and `RuntimeInputTool` overwrites
-any caller-supplied owner with `agent`. `RuntimeSessionProvider.input` then
-resolves that exact owner's active input lease and keeps both the check and
+The controller fixes operator input to the authenticated operator identity and
+`RuntimeInputTool` overwrites any caller-supplied owner with the resolved agent
+identity. `RuntimeSessionProvider.input` then resolves that exact principal's
+active input lease and keeps both the check and
 `deliver_input` inside the host's session-row critical section. A takeover can
 therefore happen before an event is admitted or after it is delivered, never
 between those operations.
@@ -17,7 +18,12 @@ under the stale lease generation.
 namespace IosModel
 namespace InputLease
 
-inductive Sender where | user | agent deriving DecidableEq, Repr
+inductive Sender where
+  | userA
+  | userB
+  | agentA
+  | agentB
+  deriving DecidableEq, Repr
 
 structure Lease where
   owner : Sender
@@ -87,18 +93,27 @@ theorem takeover_waits_for_delivery (s : State) (sender contender : Sender)
     takeOver s contender = s := by
   simp [takeOver, hactive]
 
-def controllerTagsUser (_claimed : Sender) : Sender := .user
-def mcpTagsAgent (_claimed : Sender) : Sender := .agent
+def controllerTagsUser (_claimed authenticated : Sender) : Sender := authenticated
+def mcpTagsAgent (_claimed resolved : Sender) : Sender := resolved
 
 theorem agent_cannot_claim_operator_identity :
-    mcpTagsAgent .user = .agent := by decide
+    mcpTagsAgent .userA .agentA = .agentA := by decide
+
+theorem operator_cannot_claim_another_operator_identity :
+    controllerTagsUser .userB .userA = .userA := by decide
 
 def oldDeliverAfterCheck (checked : Lease) (_current : Lease) : Event :=
   ⟨checked.owner, checked.generation⟩
 
 theorem old_user_check_then_takeover :
-    let checked : Lease := ⟨.user, 1⟩
-    let current : Lease := ⟨.agent, 2⟩
+    let checked : Lease := ⟨.userA, 1⟩
+    let current : Lease := ⟨.agentA, 2⟩
+    deliveredUnder (oldDeliverAfterCheck checked current) current = false := by
+  native_decide
+
+theorem owner_class_only_check_borrows_another_operators_lease :
+    let checked : Lease := ⟨.userA, 1⟩
+    let current : Lease := ⟨.userB, 2⟩
     deliveredUnder (oldDeliverAfterCheck checked current) current = false := by
   native_decide
 
