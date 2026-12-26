@@ -165,6 +165,12 @@ RSpec.describe IosSimulatorReaper do
       expect(reap_on.shut_down).to contain_exactly("AAAA-1111", "CCCC-3333")
     end
 
+    it "does not let an unassigned session block every worker" do
+      runtime_session(state: "starting")
+
+      expect(reap_on.shut_down).to contain_exactly("AAAA-1111", "CCCC-3333")
+    end
+
     it "reaps nothing while a session on this worker is still choosing its device" do
       runtime_session(state: "starting", metadata: { "relay_worker_key" => "mac-1" })
 
