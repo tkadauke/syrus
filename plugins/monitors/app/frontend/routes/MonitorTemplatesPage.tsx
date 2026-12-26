@@ -44,17 +44,28 @@ function TemplateForm({ template, onDone }: { template: MonitorTemplate | null; 
   const client = useQueryClient()
   const [name, setName] = useState(template?.name ?? "")
   const [variables, setVariables] = useState((template?.variable_names ?? []).join(", "))
+  const [monitorVariables, setMonitorVariables] = useState<Record<string, Record<string, unknown>>>(() => Object.fromEntries((template?.monitors ?? []).map((monitor) => [String(monitor.id), monitor.variables])))
   const [definition, setDefinition] = useState(JSON.stringify(template?.definition ?? { steps: [], teardown: [] }, null, 2))
+  const variableNames = variables.split(",").map((value) => value.trim()).filter(Boolean)
   const mutation = useMutation({
     mutationFn: () => {
-      const body = { variable_names: variables.split(",").map((value) => value.trim()).filter(Boolean), definition: JSON.parse(definition) }
-      return template ? updateTemplate(template.id, body) : createTemplate({ name, ...body })
+      const body = { variable_names: variableNames, definition: JSON.parse(definition) }
+      const rows = Object.fromEntries(Object.entries(monitorVariables).map(([id, values]) => [id, Object.fromEntries(variableNames.map((variable) => [variable, values[variable] ?? ""]))]))
+      return template ? updateTemplate(template.id, { ...body, monitor_variables: rows }) : createTemplate({ name, ...body })
     },
     onSuccess: async () => { await client.invalidateQueries({ queryKey: MONITORS_QUERY_KEY }); onDone() }
   })
   return <form className="my-4 space-y-4 rounded-[var(--radius-panel)] border border-border bg-surface p-4" onSubmit={(event) => { event.preventDefault(); mutation.mutate() }}>
     {!template ? <label className="block space-y-1 text-sm"><span>{t("editor_name")}</span><Input value={name} onChange={(event) => setName(event.target.value)} /></label> : null}
     <label className="block space-y-1 text-sm"><span>{t("templates_variables")}</span><Input value={variables} onChange={(event) => setVariables(event.target.value)} /></label>
+    {template?.monitors.length ? <fieldset className="space-y-3"><legend className="text-sm font-medium">{t("templates_rows")}</legend>
+      {template.monitors.map((monitor) => <div className="rounded border border-border p-3" key={monitor.id}>
+        <div className="mb-2 text-sm font-medium">{monitor.name}</div>
+        <div className="grid gap-2 sm:grid-cols-2">{variableNames.map((variable) => <label className="space-y-1 text-sm" key={variable}>
+          <span>{variable}</span>
+          <Input aria-label={`${monitor.name}: ${variable}`} value={String(monitorVariables[String(monitor.id)]?.[variable] ?? "")} onChange={(event) => setMonitorVariables((current) => ({ ...current, [String(monitor.id)]: { ...current[String(monitor.id)], [variable]: event.target.value } }))} />
+        </label>)}</div>
+      </div>)}</fieldset> : null}
     <label className="block space-y-1 text-sm"><span>{t("templates_definition")}</span><Textarea className="font-mono text-xs" rows={18} value={definition} onChange={(event) => setDefinition(event.target.value)} /></label>
     {mutation.isError ? <RefusalList error={mutation.error} fallback={t("templates_save_error")} /> : null}
     <div className="flex gap-2"><Button type="submit" variant="primary">{t("templates_save")}</Button><Button type="button" variant="secondary" onClick={onDone}>{t("cancel")}</Button></div>
