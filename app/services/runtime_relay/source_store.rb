@@ -8,6 +8,7 @@ module RuntimeRelay
   #
   #   <root>/<session>/tree/            the current working tree (the build path)
   #   <root>/<session>/manifest.json    fingerprint + entries of `tree/`
+  #   <root>/<session>/installing       suppresses status while those two paths may differ
   #   <root>/<session>/incoming/        received blobs / manifest parts awaiting commit
   #   <root>/<session>/tree/.syrus/DerivedData   kept across updates (see swap)
   #
@@ -21,6 +22,7 @@ module RuntimeRelay
   # no archive extraction, so absolute paths, `..` segments and symlinks cannot
   # be smuggled in, and every destination is re-checked against the staging root.
   class SourceStore
+    INSTALL_MARKER = "installing".freeze
     class Error < RuntimeRelay::Error
       CODE = "source_error".freeze
     end
@@ -145,7 +147,10 @@ module RuntimeRelay
     # Drops the recorded manifest so the next transfer starts from nothing
     # (used when an earlier swap was interrupted and the tree cannot be trusted).
     def reset(session)
-      with_session(session) { FileUtils.rm_f(session_dir(session).join("manifest.json")) }
+      with_session(session) do
+        FileUtils.rm_f(session_dir(session).join("manifest.json"))
+        FileUtils.rm_f(session_dir(session).join(INSTALL_MARKER))
+      end
       { "reset" => true }
     end
 
@@ -225,7 +230,12 @@ module RuntimeRelay
       @root.children.select(&:directory?).select { |dir| dir.basename.to_s.match?(SESSION_PATTERN) }.each { |dir| yield dir }
     end
 
+    # An interrupted install may have crossed either side of the tree/manifest
+    # rename boundary. Never advertise either version until a later successful
+    # install removes the marker.
     def read_manifest(session)
+      return nil if session_dir(session).join(INSTALL_MARKER).exist?
+
       path = session_dir(session).join("manifest.json")
       path.file? ? JSON.parse(path.read) : nil
     rescue JSON::ParserError
@@ -306,6 +316,7 @@ module RuntimeRelay
       old_by_path = old_entries.to_h { |entry| [ entry["path"], entry["sha256"] ] }
       old_by_sha = old_entries.to_h { |entry| [ entry["sha256"], entry["path"] ] }
       stats = { "linked" => 0, "written" => 0 }
+      File.write(dir.join(INSTALL_MARKER), fingerprint)
       begin
         FileUtils.mkdir_p(staging)
         real_staging = staging.realpath.to_s
@@ -317,6 +328,7 @@ module RuntimeRelay
       end
 
       write_manifest(session, "fingerprint" => fingerprint, "head" => head, "entries" => entries.map { |e| e.slice("path", "sha256", "size", "exec") })
+      FileUtils.rm_f(dir.join(INSTALL_MARKER))
       stats.merge("local_path" => tree.to_s, "fingerprint" => fingerprint, "files" => entries.size,
         "bytes" => entries.sum { |entry| entry["size"] })
     end
