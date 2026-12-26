@@ -1,0 +1,39 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: MonitorsModel/ComparisonSafety.lean
+  conformance:
+    mode: fixture
+    oracle: comparison_safety
+    spec: spec/formal/comparison_safety_conformance_spec.rb
+    domain: Every pair of supported comparison shapes represented by the model is
+      tested against missing, null, two numbers, two strings, two arrays and two objects.
+      The spec runs the real Ruby relaxed? classifier and the real JavaScript runner
+      test. The finite values exercise deep equality, containment, numeric intervals
+      and length intervals; additional values do not add a new classifier branch.
+  mirrors:
+  - path: app/services/monitors/comparison.rb
+    owner: Comparison
+    method: self.relaxed?
+    sha: 6362fc4aaab640eb
+  - path: app/services/monitors/comparison.rb
+    owner: Exists
+    method: covers_not_equals?
+    sha: 59686702e95dabb2
+  - path: app/services/monitors/comparison.rb
+    owner: Contains
+    method: covers_equals?
+    sha: da19605e8f06bc0f
+  - path: app/services/monitors/comparison.rb
+    owner: Interval
+    method: covers_interval?
+    sha: 6449d3541578041a
+  - path: app/services/monitors/comparison.rb
+    owner: NotEquals
+    method: covers_equals?
+    sha: 91db6f24b2ff8776
+  - path: runner/lib/compare.mjs
+    function: test
+    sha: a325d5e2b38755d4

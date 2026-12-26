@@ -111,7 +111,7 @@ module Monitors
       def subset_of?(other) = other.covers_exists?(self)
       def covers_exists?(_other) = true
       def covers_equals?(_other) = true
-      def covers_not_equals?(_other) = true
+      def covers_not_equals?(_other) = false
       def covers_contains?(_other) = true
       def covers_interval?(_other) = true
     end
