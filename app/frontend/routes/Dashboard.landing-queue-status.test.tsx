@@ -313,7 +313,7 @@ describe("landing queue status column", () => {
     expect(status).toHaveAttribute("title", "CI repair made no effective change and checks are still failing on JOB-2")
   })
 
-  it("renders true landing blockers with warning styling in the same column", () => {
+  it("renders cautionary landing blockers with warning styling in the same column", () => {
     renderTable([
       jobItem({
         id: 2,
@@ -323,21 +323,39 @@ describe("landing queue status column", () => {
     ])
 
     const status = screen.getByText("Landing paused").closest("[data-status-pill]")
-    expect(status?.className).toContain("bg-danger-surface")
+    expect(status?.className).toContain("bg-warning-surface")
+    expect(status?.className).not.toContain("bg-danger-surface")
   })
 
-  it("renders queued bundle membership with non-danger styling", () => {
+  it.each([
+    ["active_workflow", "Active workflow"],
+    ["pr_checks_pending", "PR checks pending on"],
+    ["queued_in_bundle", "Queued in bundle"]
+  ])("renders the neutral %s blocker with informational styling", (key, label) => {
     renderTable([
       jobItem({
         id: 3,
-        landing_queue_blocked_reason: { key: "queued_in_bundle" },
+        landing_queue_blocked_reason: { key, params: { slug: "JOB-3" } },
         landing_queue_wait_reason: null
       })
     ])
 
-    const status = screen.getByText("Queued in bundle").closest("[data-status-pill]")
+    const status = screen.getByText(label).closest("[data-status-pill]")
     expect(status?.className).toContain("bg-info-surface")
     expect(status?.className).not.toContain("bg-danger-surface")
+  })
+
+  it("keeps failed PR checks styled as a problem", () => {
+    renderTable([
+      jobItem({
+        id: 4,
+        landing_queue_blocked_reason: { key: "pr_checks_failing", params: { slug: "JOB-4" } },
+        landing_queue_wait_reason: null
+      })
+    ])
+
+    const status = screen.getByText("PR checks failing on").closest("[data-status-pill]")
+    expect(status?.className).toContain("bg-danger-surface")
   })
 
   it("renders blocked-folder reasons with copyable slug buttons", () => {

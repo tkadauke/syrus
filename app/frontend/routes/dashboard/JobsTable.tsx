@@ -33,7 +33,7 @@ import { NoticeToast } from "../../components/NoticeToast"
 import { StartBlockedReasonPill } from "../../components/StartBlockedReasonPill"
 import { ProviderAvailabilityWarning, ProviderMismatchPill } from "../../components/ProviderAvailabilityWarning"
 import { ProposerAttribution } from "../../components/ProposerAttribution"
-import { PILL_TONE_CLASSES, StatusPill, TonePill } from "../../components/StatusPill"
+import { PILL_TONE_CLASSES, StatusPill, TonePill, type PillTone } from "../../components/StatusPill"
 import {
   bulkDashboardJobs,
   unpauseDashboardJob,
@@ -1478,8 +1478,36 @@ function LandingQueueStatusBadges({
 }
 
 function landingQueueBlockedReasonTone(reason: DashboardJobItem["landing_queue_blocked_reason"]) {
-  if (typeof reason === "object" && reason?.key === "queued_in_bundle") return "blue"
-  return "red"
+  if (typeof reason !== "object" || !reason?.key) return "amber"
+  return LANDING_QUEUE_BLOCKED_REASON_TONES[reason.key] ?? "amber"
+}
+
+const LANDING_QUEUE_BLOCKED_REASON_TONES: Record<string, PillTone> = {
+  active_workflow: "blue",
+  ci_failure_in_progress: "blue",
+  evidence_warning_pending: "blue",
+  landing_start_blocked_retrying: "blue",
+  pr_checks_pending: "blue",
+  queued_in_bundle: "blue",
+  waiting_epic_merge_train: "blue",
+  waiting_epic_release: "blue",
+  waiting_epic_siblings: "blue",
+  waiting_epic_to_complete: "blue",
+  waiting_epicless_bundle: "blue",
+  waiting_for_capable_worker: "blue",
+  waiting_for_deployment_stage: "blue",
+  waiting_for_landing: "blue",
+  waiting_github_mergeability: "blue",
+  waiting_github_mergeability_noop: "blue",
+  waiting_to_merge: "blue",
+  ci_repair_no_effective_change: "red",
+  missing_pull_request: "red",
+  pr_checks_failing: "red",
+  pr_checks_failing_base_stale: "red",
+  pr_checks_failing_base_unknown: "red",
+  pr_checks_failing_inherited: "red",
+  pr_not_mergeable: "red",
+  rebase_cap_reached: "red"
 }
 
 function CopyableBlockedReason({ reason }: { reason: string }) {
