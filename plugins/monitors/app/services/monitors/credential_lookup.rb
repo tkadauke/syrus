@@ -32,9 +32,10 @@ module Monitors
     def self.target_allowed?(credential, target)
       constraints = credential.target_constraints.to_h.stringify_keys
       return false if (constraints.keys - [ "allowed_hosts" ]).any?
+      return true unless constraints.key?("allowed_hosts")
 
-      allowed = Array(constraints["allowed_hosts"]).map { |host| host.to_s.downcase }
-      allowed.empty? || target.allowed_hosts.all? { |host| allowed.include?(host.to_s.downcase) }
+      constraint = ::CredentialStore::Broker::TargetConstraint::Registry.for("allowed_hosts", constraints["allowed_hosts"])
+      target.allowed_hosts.all? { |host| constraint.satisfied?(host: host) }
     end
 
     def self.headers_for(payload)
