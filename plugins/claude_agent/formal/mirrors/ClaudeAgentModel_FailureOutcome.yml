@@ -1,0 +1,20 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: ClaudeAgentModel/FailureOutcome.lean
+  conformance:
+    mode: fixture
+    oracle: claude_failure_outcome
+    spec: spec/formal/claude_failure_outcome_conformance_spec.rb
+    domain: Recorded API error fields and accepted or rejected quota-window payloads.
+  mirrors:
+  - path: app/services/claude_invocation.rb
+    owner: ClaudeInvocation
+    method: api_error_outcome
+    sha: 5d4541372c6348c1
+  - path: app/services/claude_invocation.rb
+    owner: ClaudeInvocation
+    method: usage_window_exhausted?
+    sha: 413e4be661287b0b

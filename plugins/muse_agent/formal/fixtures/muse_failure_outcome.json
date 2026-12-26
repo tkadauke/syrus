@@ -1,0 +1,6 @@
+{"model": "muse_failure_outcome", "mode": "fixture", "cases": [
+  {"input":{"code":"","error_type":"","started":false},"output":{"action":"escalate","outcome":"process_start_failed"}},
+  {"input":{"code":"quota_exhausted","error_type":"","started":true},"output":{"action":"defer","outcome":"provider_usage_limit"}},
+  {"input":{"code":"","error_type":"authentication_error","started":true},"output":{"action":"escalate","outcome":"provider_auth_expired"}},
+  {"input":{"code":"server_error","error_type":"","started":true},"output":{"action":"fail","outcome":"run_failed"}}
+]}
