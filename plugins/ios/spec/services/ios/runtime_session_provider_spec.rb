@@ -365,12 +365,12 @@ RSpec.describe Ios::RuntimeSessionProvider do
   end
 
   describe "#stop_session" do
-    it "shuts down a device the session booted and tears down the companion" do
+    it "leaves a device the session booted for the host-idle reaper" do
       start!
 
       expect(provider.stop_session(runtime_session.id)).to be true
-      expect(driver.calls).to include([ :shutdown, udid ])
-      expect(driver.companions.stopped).to include(udid)
+      expect(driver.calls).not_to include([ :shutdown, udid ])
+      expect(driver.companions.stopped).to be_empty
     end
 
     it "removes the worker-local source and DerivedData with the session" do

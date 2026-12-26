@@ -82,6 +82,24 @@ RSpec.describe Ios::Simulator::RelayHandler do
       expect(context.emitted.map { |c| [ c[:stream], c[:data] ] }).to eq([ [ "log", "line one\nline two\n" ] ])
       expect(handler.call("flush_logs", {}, context)).to eq("flushed_lines" => 0)
     end
+
+    it "serializes two starts so only one session records booting their shared device", :ci_only do
+      contexts = [ IosSimulatorFakes::FakeContext.new("77"), IosSimulatorFakes::FakeContext.new("78") ]
+      results = Queue.new
+
+      callers = contexts.map do |session_context|
+        ->(barrier) do
+          barrier.wait(:start)
+          results << handler.call("start_session", { "device_name" => "iPhone 16" }, session_context)
+        end
+      end
+      run_concurrent_writers(callers, checkout_connections: false)
+
+      starts = 2.times.map { results.pop }
+      expect(starts.map { |result| result["simulator_udid"] }).to all(eq(udid))
+      expect(starts.count { |result| result["booted_by_session"] }).to eq(1)
+      expect(driver.calls.count { |call| call == [ :boot, udid ] }).to eq(1)
+    end
   end
 
   describe "session_live" do
@@ -243,15 +261,21 @@ RSpec.describe Ios::Simulator::RelayHandler do
   end
 
   describe "stop_session" do
-    it "shuts the device down only when the session booted it" do
-      result = handler.call("stop_session", { "simulator_udid" => udid, "booted_by_session" => true }, context)
+    it "leaves a handler-booted device for the host-idle reaper" do
+      started = handler.call("start_session", { "udid" => udid }, context)
 
-      expect(result).to eq("stopped" => true, "shutdown" => true)
-      expect(driver.calls).to include([ :shutdown, udid ])
+      result = handler.call("stop_session", started, context)
+
+      expect(result).to eq("stopped" => true, "shutdown" => false)
+      expect(driver.calls).not_to include([ :shutdown, udid ])
     end
 
     it "leaves a device the session did not boot running and only releases the companion" do
-      result = handler.call("stop_session", { "simulator_udid" => udid, "booted_by_session" => false }, context)
+      driver.boot(udid)
+      driver.calls.clear
+      started = handler.call("start_session", { "udid" => udid }, context)
+
+      result = handler.call("stop_session", started, context)
 
       expect(result).to eq("stopped" => true, "shutdown" => false)
       expect(driver.calls).to be_empty
@@ -263,6 +287,36 @@ RSpec.describe Ios::Simulator::RelayHandler do
       handler.call("start_session", { "device_name" => "iPhone 16" }, context)
 
       2.times { expect(handler.call("stop_session", { "simulator_udid" => udid, "booted_by_session" => true }, context)["stopped"]).to be true }
+    end
+
+    it "keeps a handler-booted device and companion alive as sessions stop" do
+      other_context = IosSimulatorFakes::FakeContext.new("78")
+      first = handler.call("start_session", { "device_name" => "iPhone 16" }, context)
+      second = handler.call("start_session", { "device_name" => "iPhone 16" }, other_context)
+
+      first_stop = handler.call("stop_session", first, context)
+
+      expect(first_stop).to include("shutdown" => false)
+      expect(driver.calls).not_to include([ :shutdown, udid ])
+      expect(driver.companions.stopped).to be_empty
+
+      second_stop = handler.call("stop_session", second, other_context)
+
+      expect(second_stop).to include("shutdown" => false)
+      expect(driver.calls).not_to include([ :shutdown, udid ])
+    end
+
+    it "does not stop a shared companion when a non-booting session stops" do
+      driver.boot(udid)
+      first_context = IosSimulatorFakes::FakeContext.new("77")
+      second_context = IosSimulatorFakes::FakeContext.new("78")
+      first = handler.call("start_session", { "udid" => udid }, first_context)
+      handler.call("start_session", { "udid" => udid }, second_context)
+
+      result = handler.call("stop_session", first, first_context)
+
+      expect(result).to include("shutdown" => false)
+      expect(driver.companions.stopped).to be_empty
     end
   end
 

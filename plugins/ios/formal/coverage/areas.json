@@ -1,0 +1,7 @@
+[
+  {
+    "id": "ios-simulator",
+    "title": "iOS simulator lifecycle",
+    "summary": "Runtime sessions and Runs share simulator devices without tearing down one another's runtime."
+  }
+]
