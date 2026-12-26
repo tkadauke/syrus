@@ -1,0 +1,35 @@
+# Which Ruby methods the simulator reaper model mirrors. Hashes are generated
+# by bin/formal-mirrors --update after its interleaving conformance spec passes.
+models:
+- model: IosModel/SimulatorReaper.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/simulator_reaper_conformance_spec.rb
+    domain: 'The ci_only example forces RuntimeSessionProvider metadata recording after
+      the reaper has made its initial session observation and while booted devices are
+      being listed, then verifies that the final per-device re-check preserves the newly
+      claimed UDID. Other examples cover choosing, ended, foreign-worker and unassigned
+      sessions. The Lean proofs quantify over arbitrary surrounding session lists and
+      retain the old nil-worker global-blocking behavior as a named counterexample.
+      Database read failure and sessions that neither record a UDID nor end are outside
+      the liveness claim.'
+  mirrors:
+  - path: app/services/ios_simulator_reaper.rb
+    scope: core
+    owner: IosSimulatorReaper
+    method: call
+    sha: d46768304289811a
+  - path: app/services/ios_simulator_reaper.rb
+    scope: core
+    owner: IosSimulatorReaper
+    method: runtime_session_devices
+    sha: ecb365978ee15ac5
+  - path: app/services/ios_simulator_reaper.rb
+    scope: core
+    owner: IosSimulatorReaper
+    method: busy?
+    sha: 8a8cffb6d2485ba0
+  - path: app/services/ios/runtime_session_provider.rb
+    owner: RuntimeSessionProvider
+    method: record_metadata!
+    sha: ce353a6f556a5834
