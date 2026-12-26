@@ -24,6 +24,14 @@ module AgentProviders
     providers.map(&:provider_key)
   end
 
+  def self.providers
+    Syrus::Plugin::ServiceProvider.providers(:agent_provider)
+  end
+
+  def self.provider_keys
+    providers.map(&:provider_key)
+  end
+
   def self.for(provider)
     klass = PerformanceLogging.phase("agent_providers.lookup", provider: provider) do
       providers
