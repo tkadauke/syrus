@@ -314,20 +314,24 @@ module Ios
         timeout = waiting ? wait_timeout(params, context) : 0
 
         started = @clock.call
-        elements = nil
+        recorded = nil
+        screen = nil
         satisfied = nil
         loop do
           elements = @driver.describe_ui(udid)
           now = @clock.call
-          state = @snapshots.track(ref, elements, now: now)
-          screen = Screen.from_elements(elements, scale: state.scale)
-          satisfied = !waiting || wait_satisfied?(elements, screen, state, now, text: text, after: change ? after : nil, quiet: quiet)
-          break if satisfied || now - started >= timeout || cancelled?(context)
+          observation = @snapshots.track(ref, elements, now: now)
+          screen = Screen.from_elements(elements, scale: observation.scale)
+          satisfied = !waiting || wait_satisfied?(elements, screen, observation, now, text: text, after: change ? after : nil, quiet: quiet)
+          if satisfied || now - started >= timeout || cancelled?(context)
+            screen = measure_scale(udid, elements, observation.scale)
+            recorded = @snapshots.record(ref, elements, screen, now: @clock.call, observed_at: observation)
+            break if recorded
+          end
 
           @sleeper.call(INSPECT_POLL_INTERVAL)
         end
-        screen = measure_scale(udid, elements, @snapshots.scale(ref))
-        state, tree, stats = @snapshots.record(ref, elements, screen, now: @clock.call)
+        state, tree, stats = recorded
 
         response = {
           "snapshot_token" => state.token, "generation" => state.generation, "screen" => screen.to_h,
@@ -361,9 +365,12 @@ module Ios
       # change is rejected rather than tapping whatever moved under it.
       def input_surface(udid, ref)
         elements = @driver.describe_ui(udid)
-        state = @snapshots.track(ref, elements, now: @clock.call)
-        screen = Screen.from_elements(elements, scale: state.scale)
-        InputEvent::Surface.new(screen: screen, frames: ->(r, token) { @snapshots.frame_for(ref, r, token: token) })
+        observation = @snapshots.track(ref, elements, now: @clock.call)
+        screen = Screen.from_elements(elements, scale: observation.scale)
+        InputEvent::Surface.new(
+          screen: screen,
+          frames: ->(r, token) { @snapshots.frame_for(ref, r, token: token, fingerprint: observation.fingerprint) }
+        )
       end
 
       def wait_timeout(params, context)

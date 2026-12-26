@@ -1,0 +1,34 @@
+# Which Ruby methods the snapshot freshness model mirrors. Hashes are maintained
+# by bin/formal-mirrors after its forced interleaving conformance spec passes.
+models:
+- model: IosModel/SnapshotFreshness.lean
+  conformance:
+    mode: interleaving
+    spec: spec/simulator/ui_input_spec.rb
+    domain: 'A ci_only fake-driver example pauses inspect after its old screen read,
+      lets input observe a structurally changed screen, then resumes inspect. The old
+      ref is rejected, no tap is delivered, inspect records the changed tree, and the
+      generation advances exactly once. The Lean model covers arbitrary natural-number
+      fingerprints and observation sequences; digest collisions, driver output that
+      changes after its read, and device delivery failures are outside the model.'
+  mirrors:
+  - path: lib/ios/simulator/snapshots.rb
+    owner: Snapshots
+    method: record
+    sha: 54c7db3742fa6218
+  - path: lib/ios/simulator/snapshots.rb
+    owner: Snapshots
+    method: track_locked
+    sha: 4ec976fc8bf9a855
+  - path: lib/ios/simulator/snapshots.rb
+    owner: Snapshots
+    method: frame_for
+    sha: 6517f2b940c94207
+  - path: lib/ios/simulator/snapshots.rb
+    owner: Snapshots
+    method: invalidate
+    sha: fda211f3048dbfca
+  - path: lib/ios/simulator/relay_handler.rb
+    owner: RelayHandler
+    method: handle_input
+    sha: be0014a854fe5e00

@@ -1,0 +1,17 @@
+{
+  "id": "ios-snapshot-ref-freshness",
+  "area": "ios-simulator",
+  "title": "A tap by ref uses a frame from the screen structure read immediately before delivery",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "SnapshotFreshness",
+  "notes": "delivered_tap_uses_current_screen_frame proves that delivery requires the ref and the just-read screen to share a structure fingerprint. stale_record_is_rejected proves a delayed inspect cannot overwrite a newer observation or fabricate a wait_for_change generation bump. stale_record_bumps_generation_twice preserves the former ABA counterexample; a forced inspect/input interleaving covers the Ruby implementation."
+}
