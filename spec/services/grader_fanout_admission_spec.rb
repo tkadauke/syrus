@@ -149,17 +149,29 @@ RSpec.describe GraderFanoutAdmission, :ci_only do
     expect(resumed.steps).to eq(steps.drop(1).first(2))
   end
 
+  # Regression: admission held the AppSetting singleton's row lock while it
+  # locked lineage and started Runs, so every settings write -- activating a
+  # Mac worker release during a deploy among them -- timed out behind it.
+  it "serializes on its own lock row instead of the AppSetting singleton" do
+    step = workflow.steps.create!(kind: "grader", position: 300)
+    settings = AppSetting.current
+    allow(AppSetting).to receive(:current).and_return(settings)
+    allow(settings).to receive(:with_lock).and_raise("admission must not lock the AppSetting row")
+
+    decision = nil
+    described_class.synchronize(workflow: workflow, steps: [ step ]) { |d| decision = d }
+
+    expect(decision).to be_a(described_class::Decision)
+    expect(InstanceLock.find_by(name: described_class::LOCK_NAME)).to be_present
+  end
+
   it "serializes headroom observation and reservation across workflows" do
     workflows = [ workflow, Factories.job.workflows.last ]
     contenders = workflows.map.with_index do |candidate, index|
       candidate.steps.create!(kind: "grader", position: 200 + index)
     end
     lock = Mutex.new
-    # Admission locks the Workflow's ancestry (NY40), whose queries read the
-    # beta-mode setting through feature checks.
-    settings = instance_double(AppSetting, beta_mode_enabled: false)
-    allow(settings).to receive(:with_lock) { |&block| lock.synchronize(&block) }
-    allow(AppSetting).to receive(:current).and_return(settings)
+    allow(InstanceLock).to receive(:with_lock).with(described_class::LOCK_NAME) { |&block| lock.synchronize(&block) }
     allow_any_instance_of(described_class).to receive(:healthy_worker_capacity).and_return(1)
     allow_any_instance_of(described_class).to receive(:fair_turn?).and_return(true)
 
@@ -209,10 +221,7 @@ RSpec.describe GraderFanoutAdmission, :ci_only do
     allow_any_instance_of(described_class).to receive(:healthy_worker_capacity).and_return(1)
 
     lock_held = false
-    # Admission locks the Workflow's ancestry (NY40), whose queries read the
-    # beta-mode setting through feature checks.
-    settings = instance_double(AppSetting, beta_mode_enabled: false)
-    allow(settings).to receive(:with_lock) do |&block|
+    allow(InstanceLock).to receive(:with_lock).with(described_class::LOCK_NAME) do |&block|
       expect(lock_held).to be(false)
       lock_held = true
       begin
@@ -221,7 +230,6 @@ RSpec.describe GraderFanoutAdmission, :ci_only do
         lock_held = false
       end
     end
-    allow(AppSetting).to receive(:current).and_return(settings)
     allow(StepDispatcher).to receive(:create_run_and_enqueue).and_wrap_original do |original, *args, **kwargs|
       expect(lock_held).to be(true)
       original.call(*args, **kwargs)

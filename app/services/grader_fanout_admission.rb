@@ -7,11 +7,15 @@ class GraderFanoutAdmission
 
   def self.call(...) = new(...).call
 
+  LOCK_NAME = "grader_fanout_admission".freeze
+
   # Capacity is instance-wide, so observing headroom and materializing the
   # Runs that consume it must share an instance-wide database lock. A Ruby
-  # mutex would still let two worker pods admit the same slots.
+  # mutex would still let two worker pods admit the same slots. The lock is a
+  # row of its own: held on the AppSetting singleton, it made every settings
+  # write (release activation, console toggles) wait out admission.
   def self.synchronize(workflow:, steps:, now: Time.current, &block)
-    AppSetting.current.with_lock do
+    InstanceLock.with_lock(LOCK_NAME) do
       # The Workflow's ancestry and the Steps next, top down (NY40): admitting
       # them records on the Workflow and starts their Runs.
       Lineage.lock_all!(steps.presence || [ workflow ])

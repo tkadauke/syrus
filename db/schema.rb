@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_055058) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_185949) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -2145,6 +2145,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_055058) do
     t.json "selected_repository_ids"
     t.index ["github_installation_id"], name: "index_installations_on_github_installation_id", unique: true
     t.index ["user_id"], name: "index_installations_on_user_id"
+  end
+
+  create_table "instance_locks", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.string "name", limit: 100, null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_instance_locks_on_name", unique: true
   end
 
   create_table "instance_versions", force: :cascade do |t|
