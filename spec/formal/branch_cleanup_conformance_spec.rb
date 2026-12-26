@@ -9,7 +9,33 @@ RSpec.describe "BranchCleanup model conformance" do
 
   it "covers every cleanup decision and Coding Mode transition fixture" do
     expect(decision_cases.size).to eq(256)
-    expect(cases.size).to eq(304)
+    expect(cases.size).to eq(311)
+    lifecycle_cases = cases.select { |example| example.fetch("coding_action") == "lifecycle" }
+    expect(lifecycle_cases.map { |example| example.fetch("lifecycle_path") }).to contain_exactly(
+      "grace_expiry", "fork_pr_closed", "reset", "auto_merge", "train_landed",
+      "train_failed", "train_member_landed"
+    )
+    expect(lifecycle_cases).to all(include("lifecycle_may_delete" => true))
+  end
+
+  it "binds fork cleanup to the fork repository rather than the upstream base repository" do
+    fork_repository = instance_double(Repository, slug: "contributor/widgets")
+    upstream_repository = instance_double(Repository, slug: "acme/widgets")
+    user = instance_double(User)
+    job = instance_double(
+      Job, repository: fork_repository, user:, branch_name: "syrus/fork-work",
+      pr_repository: upstream_repository
+    )
+    client = instance_double(GithubClient, delete_branch: true)
+    allow(GithubClient).to receive(:for).with(repository: fork_repository, user:).and_return(client)
+    allow(job).to receive(:update_column)
+    poller = PollPullRequestJob.new
+    poller.instance_variable_set(:@job, job)
+
+    poller.send(:delete_fork_branch)
+
+    expect(client).to have_received(:delete_branch).with("contributor/widgets", "syrus/fork-work")
+    expect(client).not_to have_received(:delete_branch).with("acme/widgets", anything)
   end
 
   it "agrees with the real reconciler on every case" do

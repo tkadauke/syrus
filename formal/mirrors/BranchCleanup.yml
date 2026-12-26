@@ -37,6 +37,46 @@ models:
     owner: CancelTakeover
     method: call
     sha: 1293f7001d22d898
+  - path: app/services/branch_cleanup/mirrors.rb
+    owner: Mirrors
+    constant: FILES
+    sha: 5146aa55bfe66d60
+  - path: app/jobs/grace_period_expiry_job.rb
+    owner: GracePeriodExpiryJob
+    method: delete_branch_if_needed
+    sha: 410163809d471568
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: delete_fork_branch
+    sha: 8d207b87a94ba314
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: fork_review_upstream_job?
+    sha: b2a74d84be3d155b
+  - path: app/services/reset_jobs/operation.rb
+    owner: Operation
+    method: self.preflight
+    sha: 78075cca5c5c2aa7
+  - path: app/services/reset_jobs/operation.rb
+    owner: Operation
+    method: remove_remote_state!
+    sha: 189332abc320d3d9
+  - path: app/services/merge_train_failure_handler.rb
+    owner: MergeTrainFailureHandler
+    method: delete_integration_branch
+    sha: 0a8fcd253721a77d
+  - path: app/services/merge_train_member_landed_cleanup.rb
+    owner: MergeTrainMemberLandedCleanup
+    method: clean_up_branch
+    sha: 259089b799cee954
+  - path: app/services/steps/auto_merge.rb
+    owner: AutoMerge
+    method: call
+    sha: f85b688813da9cbb
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: delete_branch_after_landing
+    sha: 8b303959806e0463
   conformance:
     mode: fixture
     oracle: branch_cleanup

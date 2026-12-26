@@ -95,6 +95,58 @@ theorem before_external_guard_deletes_merged_fork_ref :
 theorem current_guard_protects_merged_fork_ref :
     mayDelete mergedForkExternalPr = false := by decide
 
+/-! ## Specialized lifecycle deleters
+
+Some deletion sites run at an irreversible lifecycle boundary and therefore
+cannot use `Reconciler`: a reset still has a live Job while it removes the old
+attempt, and a merge train is still active while its just-landed integration
+ref is retired.  These are the complete, deliberately small alternatives to
+the ownership snapshot above.  Each Boolean is a fact established by the Ruby
+guard named in the mirror manifest; keeping them separate makes omissions in a
+new deletion path visible in the decision fixture.
+-/
+
+inductive LifecyclePath where
+  | graceExpiry | forkPrClosed | reset | autoMerge | trainLanded
+  | trainFailed | trainMemberLanded
+  deriving DecidableEq, Repr
+
+structure LifecycleGuard where
+  jobClosed : Bool
+  correctRepository : Bool
+  prClosed : Bool
+  noLiveStackedChild : Bool
+  trainTerminal : Bool
+  landingRecorded : Bool
+  deriving DecidableEq, Repr
+
+def lifecycleMayDelete : LifecyclePath → LifecycleGuard → Bool
+  | .graceExpiry, g => g.jobClosed && g.correctRepository
+  | .forkPrClosed, g => g.jobClosed && g.correctRepository && g.prClosed
+  | .reset, g => g.correctRepository && g.prClosed && g.noLiveStackedChild
+  | .autoMerge, g => g.jobClosed && g.correctRepository && g.prClosed && g.landingRecorded
+  | .trainLanded, g => g.correctRepository && g.prClosed && g.landingRecorded
+  | .trainFailed, g => g.correctRepository && g.trainTerminal
+  | .trainMemberLanded, g =>
+      g.jobClosed && g.correctRepository && g.prClosed && g.landingRecorded
+
+/-- Every specialized authorization at least binds the deletion to the
+repository that owns the ref.  The path-specific conjuncts above state the
+additional lifecycle evidence; the unfenced scheduling counterexample still
+applies after those facts are read. -/
+theorem lifecycle_candidate_is_repository_bound (p : LifecyclePath)
+    (g : LifecycleGuard) (h : lifecycleMayDelete p g = true) :
+    g.correctRepository = true := by
+  cases p <;> simp [lifecycleMayDelete, Bool.and_eq_true] at h
+  case graceExpiry => exact h.2
+  case forkPrClosed => exact h.1.2
+  case reset => exact h.1.1
+  case autoMerge => exact h.1.1.2
+  case trainLanded => exact h.1.1
+  case trainFailed => exact h.1
+  case trainMemberLanded => exact h.1.1.2
+
+
 /-! ## Coding Mode cancellation
 
 The protocol below abstracts branch names to the only distinction used by the

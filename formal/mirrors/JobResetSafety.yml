@@ -24,7 +24,7 @@ models:
   - path: app/services/reset_jobs/operation.rb
     owner: Operation
     method: remove_remote_state!
-    sha: 320a331c4842f475
+    sha: 189332abc320d3d9
   - path: app/services/reset_jobs/operation.rb
     owner: Operation
     method: restart!
