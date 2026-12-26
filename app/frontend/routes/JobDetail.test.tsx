@@ -5480,12 +5480,16 @@ describe("Job detail navigation", () => {
         job: {
           ...baseJob(),
           needs_attention: true,
-          needs_attention_reason: "unapplied_chat_feedback"
+          needs_attention_reason: "unapplied_chat_feedback",
+          pending_chat_feedback: [
+            { id: 1, feedback: "Keep the fallback visible after recovery.", workflow_id: 42, created_at: "2026-12-26T12:00:00Z" }
+          ]
         }
       })
     )
 
     expect(screen.getByText("Chat feedback was cancelled before it was pushed. Review or reapply that feedback before approving this job.")).toBeInTheDocument()
+    expect(screen.getByText("Keep the fallback visible after recovery.")).toBeInTheDocument()
   })
 
   it('renders to the right of the "..." overflow menu in the header', () => {

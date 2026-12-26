@@ -32,8 +32,15 @@ class ChatFeedbackSubmission
       Job::ApprovalUnapprover.call(job: job, user: job.user) if job.may_unapprove?
 
       iteration = job.workflows.where(trigger_kind: Workflow::TriggerKind.feedback_values).count + 1
+      feedback_record = job.job_chat_feedbacks.create!(
+        feedback: feedback,
+        status: "pending",
+        chat_session: chat_session,
+        metadata: extra_artifacts
+      )
       artifacts = {
         "chat_feedback" => feedback,
+        "job_chat_feedback_ids" => [ feedback_record.id ],
         "pr_feedback_iteration" => iteration,
         "pr_feedback_auto" => false
       }.merge(extra_artifacts)
@@ -42,6 +49,7 @@ class ChatFeedbackSubmission
         job: job,
         artifacts: artifacts
       )
+      feedback_record.update!(workflow: workflow)
     end
     WorkUnits::Launcher.start!(workflow)
     actor_id = Current.user&.id || chat_session&.user_id

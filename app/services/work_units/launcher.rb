@@ -214,7 +214,8 @@ module WorkUnits
     def initialize(kind:, job:, artifacts:, agent_provider:, idempotency_key:, source_type:, source_id:, options:, existing_intent: nil)
       @definition = WorkDefinitions.for(kind)
       @job = job
-      @artifacts = artifacts
+      @pending_feedback = recovery_feedback
+      @artifacts = artifacts.to_h.merge(feedback_artifacts)
       @agent_provider = agent_provider
       @idempotency_key = idempotency_key
       @source_type = source_type
@@ -268,6 +269,8 @@ module WorkUnits
         unit = create_unit!(intent)
         create_locks!(unit)
         workflow = definition.workflow_template.instantiate(**instantiate_arguments)
+        feedback_ids = Array(workflow.artifact("job_chat_feedback_ids"))
+        job.job_chat_feedbacks.pending.where(id: feedback_ids).update_all(workflow_id: workflow.id, updated_at: Time.current) if feedback_ids.any?
         unit.update!(workflow: workflow)
         create_members!(unit)
         preempt_superseded_ci_repairs!(unit) if definition.preempts_ci_failure?
@@ -278,6 +281,22 @@ module WorkUnits
     private
 
     attr_reader :definition, :job, :agent_provider, :idempotency_key, :source_type, :source_id, :options, :ref_metadata, :existing_intent, :parent_work_unit
+
+    def recovery_feedback
+      return JobChatFeedback.none unless definition.retry_workflow_attempt?
+
+      job.job_chat_feedbacks.pending.oldest_first
+    end
+
+    def feedback_artifacts
+      records = @pending_feedback.to_a
+      return {} if records.empty?
+
+      {
+        "chat_feedback" => records.map(&:feedback).join("\n\n"),
+        "job_chat_feedback_ids" => records.map(&:id)
+      }
+    end
 
     def find_or_create_intent!
       if existing_intent

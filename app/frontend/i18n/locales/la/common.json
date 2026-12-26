@@ -658,6 +658,7 @@
     "main_recovered": "Ramus main restitutus",
     "upstream_pr_closed": "PR upstream clausum",
     "external_pr_feedback": "Responsum PR externi",
+    "chat_feedback_pending": "Responsum colloquii pendens",
     "investigation_escalated": "Investigatio escalata",
     "monitor_incident_opened": "Eventus monitoris apertus",
     "monitor_teardown_failed": "Purgatio monitoris defecit",
