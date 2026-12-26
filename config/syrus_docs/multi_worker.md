@@ -225,7 +225,10 @@ more. `AppSetting.max_concurrent_agent_runs` (admin-configurable,
 `0` = unlimited) is a **cluster-wide** cap enforced by `RunJob`: if too many
 agent (`:runs`-queue) Runs are already executing across all pods, a new one is
 deferred and re-enqueued. Main-branch grader Runs are on `:runs` and are counted
-too; landing/merge Runs are not counted. See `AppSetting` reference.
+too; landing/merge Runs are not counted. Deferred Runs keep their place in line, so a freed
+slot goes to the Run that has waited longest rather than to newly arrived work,
+and an agent step that follows another in the same workflow waits for a slot
+too. See `AppSetting` reference.
 
 ## Per-host Run pickup admission
 
