@@ -82,16 +82,21 @@ function transportFailure(error, request) {
   return { outcome: "unreachable", fields: { host: hostKey(request.url), error_class: String(errorClass) } };
 }
 
-const requestArtifact = (request) => ({
+// The evidence objects are redacted while still structured, so a header named
+// like a secret (`Cookie`, `Set-Cookie`, `X-Api-Key`) is masked by its key
+// before the object is serialised.
+const identity = (value) => value;
+
+const requestArtifact = (request, redact = identity) => ({
   kind: "request_body",
   content_type: "application/json",
-  content: JSON.stringify({ method: request.method, url: request.url.toString(), headers: request.headers, body: request.body ?? null }, null, 2),
+  content: JSON.stringify(redact({ method: request.method, url: request.url.toString(), headers: request.headers, body: request.body ?? null }), null, 2),
 });
 
-const responseArtifact = (result) => ({
+const responseArtifact = (result, redact = identity) => ({
   kind: "response_body",
   content_type: "application/json",
-  content: JSON.stringify({ status: result.status, headers: result.headers, body: result.body.slice(0, ARTIFACT_BODY_LIMIT) }, null, 2),
+  content: JSON.stringify(redact({ status: result.status, headers: result.headers, body: result.body.slice(0, ARTIFACT_BODY_LIMIT) }), null, 2),
 });
 
 // A request with no credential is sent from here.
@@ -144,7 +149,7 @@ function structuredTransportFailure(error, request) {
 // run's variables for a step, never for a script, which builds its own values.
 async function perform(config, context, { templates, authFailure }) {
   const request = buildRequest(config, context, templates);
-  const artifacts = [requestArtifact(request)];
+  const artifacts = [requestArtifact(request, context.redact)];
   const startedAt = performance.now();
   let response;
   try {
@@ -163,7 +168,7 @@ async function perform(config, context, { templates, authFailure }) {
     latency_ms: Math.round(performance.now() - startedAt),
     ...parseJson(body),
   };
-  artifacts.push(responseArtifact(result));
+  artifacts.push(responseArtifact(result, context.redact));
   if (authFailure && config.credential && (response.status === 401 || response.status === 403)) {
     return { failure: { outcome: "auth_failed", fields: { credential: config.credential } }, artifacts };
   }

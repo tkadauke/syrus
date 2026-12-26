@@ -319,6 +319,19 @@ RSpec.describe Monitors::RunnerApi, :monitors do
       expect(artifact.step_result.step_id).to eq("one")
     end
 
+    it "redacts JSON evidence by key so Cookie, Set-Cookie and API-key headers never persist raw" do
+      evidence = JSON.generate(
+        "method" => "GET", "url" => "https://example.test/", "body" => nil,
+        "headers" => { "Cookie" => "session=opaquevalue", "Set-Cookie" => "sid=abc123; HttpOnly", "X-Api-Key" => "keyvalue99", "accept" => "json" }
+      )
+
+      outcome = api.attach_artifact(step_id: "one", kind: "response_body", content: evidence, content_type: "application/json")
+
+      content = Monitors::Artifact.find(outcome.value[:artifact_id]).content
+      expect(content).not_to include("opaquevalue", "abc123", "keyvalue99")
+      expect(JSON.parse(content)["headers"]).to include("Cookie" => "[REDACTED]", "Set-Cookie" => "[REDACTED]", "X-Api-Key" => "[REDACTED]", "accept" => "json")
+    end
+
     it "stores a screenshot as a blob" do
       outcome = api.attach_artifact(step_id: "one", kind: "screenshot", content_base64: Base64.strict_encode64("png"), content_type: "image/png")
 
