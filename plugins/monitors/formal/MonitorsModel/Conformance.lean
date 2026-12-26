@@ -32,6 +32,7 @@ structure StallSafetyInput where
 
 structure StallSafetyOutput where
   field_budget_ms : Nat
+  script_assertion_budget_ms : Nat
   stall_ms : Nat
   heartbeat_interval_ms : Nat
   sweep_threshold_ms : Nat
@@ -46,6 +47,7 @@ def stallSafetyCases : List StallSafetyInput :=
 
 def stallSafetyAnswer (_i : StallSafetyInput) : StallSafetyOutput :=
   { field_budget_ms := StallSafety.fieldBudgetMs
+    script_assertion_budget_ms := StallSafety.scriptAssertionBudgetMs
     stall_ms := StallSafety.stallMs
     heartbeat_interval_ms := StallSafety.heartbeatIntervalMs
     sweep_threshold_ms := StallSafety.sweepThresholdMs

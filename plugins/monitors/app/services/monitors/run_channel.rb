@@ -22,7 +22,6 @@ module Monitors
 
     def initialize(run, worker_hostname:, node: "node", runner_path: RUNNER_PATH, env: {},
       stall_seconds: RunSettings::STALL_SECONDS,
-      heartbeat_budget_seconds: StepTypes::Base::FIELD_BUDGET / 1000,
       redactor: Redactor.new)
       @run = run
       @api = RunnerApi.new(run, worker_hostname: worker_hostname, redactor: redactor)
@@ -30,7 +29,6 @@ module Monitors
       @runner_path = runner_path
       @env = env
       @stall_seconds = stall_seconds
-      @heartbeat_budget_seconds = heartbeat_budget_seconds
       @stderr_tail = +""
     end
 
@@ -59,8 +57,7 @@ module Monitors
           Syrus::Host::ProcessRunner.new(
             env: { "PATH" => ENV.fetch("PATH", "") }.merge(@env,
               "MONITOR_IN" => in_path, "MONITOR_ERR" => err_path,
-              "MONITOR_HEARTBEAT_INTERVAL_MS" => ((@stall_seconds * 1000) / HEARTBEAT_FRACTION).to_i.to_s,
-              "MONITOR_HEARTBEAT_BUDGET_MS" => (@heartbeat_budget_seconds * 1000).to_i.to_s),
+              "MONITOR_HEARTBEAT_INTERVAL_MS" => ((@stall_seconds * 1000) / HEARTBEAT_FRACTION).to_i.to_s),
             command: [ "/bin/bash", "-c", 'exec "$@" < "$MONITOR_IN" 2> "$MONITOR_ERR"', "monitor-runner", @node, @runner_path ],
             mounts: Syrus::Host::ProcessRunner.mounts(dir),
             network: "agent", timeout: MAX_RUN_SECONDS, silent_timeout: @stall_seconds,
