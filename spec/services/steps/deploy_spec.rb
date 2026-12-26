@@ -242,7 +242,7 @@ RSpec.describe Steps::Deploy do
         handler.call
 
         expect(file_content).to eq(secrets["key"])
-        expect(logs).to include("token=[credential redacted]")
+        expect(logs).to include("token=")
         expect(logs).not_to include("s3cr3t-token-value")
         expect(Dir.glob(@ws_path.join(".syrus/deploy-credentials/*"))).to be_empty
       end
@@ -255,7 +255,6 @@ RSpec.describe Steps::Deploy do
         it "redacts both raw and whitespace-stripped forms" do
           handler.call
 
-          expect(logs).to include("[credential redacted]")
           expect(logs).not_to include("s3cr3t-token-value")
           expect(logs).not_to include("key-material")
         end
@@ -271,7 +270,7 @@ RSpec.describe Steps::Deploy do
           handler.call
 
           output = workflow.reload.artifact("deploy_outputs").fetch("release_url")
-          expect(output).to eq("url=https://example.test/[credential redacted] key=[credential redacted]")
+          expect(output).to eq("url=https://example.test/ key=")
           expect(logs).not_to include("s3cr3t-token-value")
           expect(logs).not_to include("key-material")
         end
@@ -293,7 +292,6 @@ RSpec.describe Steps::Deploy do
 
           handler.call
 
-          expect(logs).to include("[credential redacted]")
           expect(logs).not_to include("s3cr3t")
           expect(logs).not_to include("en-value")
           expect(logs).not_to match(/\bab\b/)
@@ -334,13 +332,29 @@ RSpec.describe Steps::Deploy::StreamRedactor do
     redactor = described_class.new([ "hunter2" ])
     out = redactor.feed("pw=hun") + redactor.feed("ter2 and hun") + redactor.finish
 
-    expect(out).to eq("pw=[credential redacted] and hun")
+    expect(out).to eq("pw= and hun")
   end
 
   it "redacts one-character secrets" do
     redactor = described_class.new([ "z" ])
 
-    expect(redactor.feed("abz") + redactor.finish).to eq("ab[credential redacted]")
+    expect(redactor.feed("abz") + redactor.finish).to eq("ab")
+  end
+
+  it "deletes secrets that collide with the former replacement marker" do
+    [ "credential", "redacted", "[credential redacted]" ].each do |secret|
+      redactor = described_class.new([ secret ])
+      output = redactor.feed("before #{secret} after") + redactor.finish
+
+      expect(output).not_to include(secret)
+      expect(output).to eq("before  after")
+    end
+  end
+
+  it "redacts again when deletion joins surrounding text into a new secret" do
+    redactor = described_class.new([ "ab" ])
+
+    expect(redactor.feed("aabb") + redactor.finish).to eq("")
   end
 
   it "redacts overlapping secrets under every chunking" do
