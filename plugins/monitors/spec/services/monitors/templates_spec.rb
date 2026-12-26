@@ -44,6 +44,30 @@ RSpec.describe "Monitor templates", :monitors do
     expect(second.reload.current_version.definition.dig("steps", 0, "config", "path")).to eq("/accounts/two/health")
   end
 
+  it "propagates without requiring dry-run proofs for each rendered definition" do
+    template = rules.create_template(name: "No proofs", definition: template_definition, variable_names: [ "tenant" ]).value.template
+    monitor = rules.create_monitor_from_template(name: "Proofless", target: target, template: template, variables: { "tenant" => "one" }).value.monitor
+    changed = Marshal.load(Marshal.dump(template_definition))
+    changed["steps"][0]["config"]["path"] = "/accounts/{{tenant}}/health"
+    proof_required = ->(**) { Monitors::Refusal.new(:dry_run_required, latest: "none") }
+    production_rules = Monitors::RuleService.new(credential_lookup: found_credentials, dry_run_proof: proof_required)
+
+    outcome = production_rules.update_template(template, definition: changed, variable_names: [ "tenant" ])
+
+    expect(outcome).to be_ok
+    expect(monitor.reload.current_version.definition.dig("steps", 0, "config", "path")).to eq("/accounts/one/health")
+  end
+
+  it "localizes the requirement for variables to belong to a template" do
+    monitor = Monitors::Monitor.new(name: "Detached", target: target, template_variables: { "tenant" => "one" })
+
+    expect(monitor).not_to be_valid
+    expect(monitor.errors.details[:template_variables]).to include(error: :template_required)
+    %i[en de la].each do |locale|
+      expect(I18n.t("monitors.record_errors.template_required", locale: locale)).not_to match(/translation missing/i)
+    end
+  end
+
   it "holds propagated monitor versions when the template loosens a check" do
     template = rules.create_template(name: "Strict", definition: template_definition, variable_names: [ "tenant" ]).value.template
     monitor = rules.create_monitor_from_template(name: "Strict one", target: target, template: template, variables: { "tenant" => "one" }).value.monitor
