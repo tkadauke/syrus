@@ -603,14 +603,14 @@ RSpec.describe Steps::Base, :ci_only do
       expect(chunks).to include(match(/treating required tools as satisfied/))
     end
 
-    it "declares unavailable provider resume as a retryable problem" do
+    it "declares the adapter's unavailable-resume outcome as a retryable problem" do
       result = AgentInvocation::Result.new(
         turns: 0,
         exit_status: 1,
         timed_out: false,
         is_error: true,
-        outcome: "error",
-        final_text: "resume session is stale and unavailable",
+        outcome: "agent_resume_unavailable",
+        final_text: "boom",
         session_id: nil
       )
       fake_adapter = instance_double(AgentProviders::Base)
@@ -624,6 +624,27 @@ RSpec.describe Steps::Base, :ci_only do
         expect(error.problem.code).to eq("agent_resume_unavailable")
         expect(error.problem.retryable?).to be(true)
       }
+    end
+
+    it "does not read provider error text for a resume or unsupported-model problem" do
+      result = AgentInvocation::Result.new(
+        turns: 0, exit_status: 1, timed_out: false, is_error: true, outcome: "error",
+        final_text: "No conversation found; resume session is stale; the 'x' model is not supported for this file",
+        session_id: nil
+      )
+
+      code = handler.send(:agent_result_failure, result).problem&.code
+      expect(code).not_to eq("agent_resume_unavailable")
+      expect(code).not_to eq("provider_model_unsupported")
+    end
+
+    it "declares the typed prompt-too-long outcome" do
+      result = AgentInvocation::Result.new(
+        turns: 0, exit_status: 1, timed_out: false, is_error: true, outcome: "provider_prompt_too_long",
+        final_text: nil, session_id: nil
+      )
+
+      expect(handler.send(:agent_result_failure, result).problem.code).to eq("provider_prompt_too_long")
     end
 
     it "logs required MCP tool health as ok when Codex only records completed tool_result items" do

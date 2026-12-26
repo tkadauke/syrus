@@ -65,7 +65,7 @@ models:
   - path: app/services/failure_problems/prepare.rb
     owner: Prepare
     method: for
-    sha: 962a75fc1b8361ce
+    sha: 226b631f7e15e6fc
   - path: app/services/tool_probe.rb
     owner: ToolProbe
     method: first_missing

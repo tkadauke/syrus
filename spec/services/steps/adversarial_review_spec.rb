@@ -270,7 +270,7 @@ RSpec.describe Steps::AdversarialReview do
   end
 
   it "skips review and records a warning when the provider rejects the prompt as too long" do
-    allow(handler).to receive(:run_agent).and_raise(StandardError, "Claude API error: Prompt is too long")
+    allow(handler).to receive(:run_agent).and_raise(Steps::Base::StepFailed.new("Claude API error: Prompt is too long", problem_code: "provider_prompt_too_long"))
     expect(ReviewFindingEvents).to receive(:record).with(
       workflow: workflow,
       step: review_step,
@@ -306,6 +306,14 @@ RSpec.describe Steps::AdversarialReview do
     )
   end
 
+  it "does not skip a review whose failure merely mentions a context length in prose" do
+    allow(handler).to receive(:run_agent).and_raise(Steps::Base::CannotProceed.new("the maximum context length of the fixture is too long to parse"))
+    allow(ReviewFindingEvents).to receive(:record)
+
+    expect { handler.call }.to raise_error(Steps::Base::CannotProceed)
+    expect(workflow.reload.workflow_warnings).to be_empty
+  end
+
   it "fails instead of skipping when adversarial_review.required is true and execution cannot proceed" do
     allow(SyrusYml).to receive(:load_repo).with(Pathname.new("/tmp/workspace")).and_return(
       SyrusYml::Config.new(
@@ -317,7 +325,7 @@ RSpec.describe Steps::AdversarialReview do
         target_graph: nil, scripts: {}
       )
     )
-    allow(handler).to receive(:run_agent).and_raise(StandardError, "Claude API error: Prompt is too long")
+    allow(handler).to receive(:run_agent).and_raise(Steps::Base::StepFailed.new("Claude API error: Prompt is too long", problem_code: "provider_prompt_too_long"))
     allow(ReviewFindingEvents).to receive(:record)
 
     expect {
