@@ -102,7 +102,7 @@ RSpec.describe Monitors::RunChannel, :monitors do
   end
 
   it "interrupts a runner that stops reporting" do
-    run = drive(run_for(step("one", "hang")), stall_seconds: 1, heartbeat_budget_seconds: 1)
+    run = drive(run_for(step("one", "hang")), stall_seconds: 1)
 
     expect(run).to be_interrupted
     expect(run.interruption_reason).to eq("runner_stalled")
@@ -113,7 +113,23 @@ RSpec.describe Monitors::RunChannel, :monitors do
   # threshold. The runner must distinguish that work from a dead process.
   it "keeps a long step alive with heartbeats" do
     run = drive(run_for(step("one", "delay", "config" => { "behavior" => "delay", "duration_ms" => 1_500 })),
-      stall_seconds: 1, heartbeat_budget_seconds: 2)
+      stall_seconds: 1)
+
+    expect(run).to be_passed
+    expect(run.interruption_reason).to be_nil
+  end
+
+  # A validated step can spend one full budget observing and another in each
+  # script assertion, so heartbeats cannot expire after one field budget.
+  it "keeps reporting across sequential step and assertion work" do
+    budgeted = {
+      "id" => "one", "type" => "wait", "config" => { "duration_ms" => 750 },
+      "assertions" => [ {
+        "id" => "slow", "type" => "script", "timeout_ms" => 1_000,
+        "source" => "export default async (ctx: ScriptAssertionContext) => { await ctx.sleep(750); };"
+      } ], "extracts" => []
+    }
+    run = drive(run_for(budgeted), stall_seconds: 1)
 
     expect(run).to be_passed
     expect(run.interruption_reason).to be_nil

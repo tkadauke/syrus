@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "StallSafety",
-  "notes": "preFixAcceptedStepCanStall preserves the accepted 600-second step versus 300-second silence-limit counterexample. acceptedStepNeverLooksStalled proves periodic reports at half the stall interval remain fresh for both the local channel and the two-interval sweep. The fixture pins every step type's real budget fields and all constants."
+  "notes": "preFixAcceptedStepCanStall preserves the accepted 600-second step versus 300-second silence-limit counterexample. executorNeverLooksStalled proves periodic reports covering the complete executor lifetime remain fresh for both the local channel and the two-interval sweep, including sequential observation and script-assertion budgets. The fixture pins every step type's real budget fields, the script assertion limit, and all constants."
 }

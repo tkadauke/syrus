@@ -22,7 +22,7 @@ export const executors = {
         case "throw":
           throw new TypeError("boom");
         case "hang":
-          await new Promise(() => {});
+          while (true) {}
           return null;
         case "delay":
           await new Promise((resolve) => setTimeout(resolve, step.config.duration_ms));

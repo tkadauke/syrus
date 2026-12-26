@@ -16,6 +16,16 @@ RSpec.describe "Monitor stall safety model conformance", :monitors do
 
       expect(budget_fields).to eq(example.fetch("budget_fields"))
       expect(example.fetch("field_budget_ms")).to eq(Monitors::StepTypes::Base::FIELD_BUDGET)
+      script_assertion = Monitors::AssertionTypes.fetch("script")
+      accepted = Monitors::Report.new
+      script_assertion.validate({ "type" => "script", "source" => "export default () => {}",
+        "timeout_ms" => example.fetch("script_assertion_budget_ms") }, path: [ "assertions", 0 ], report: accepted)
+      expect(accepted.refusals).to be_empty
+
+      rejected = Monitors::Report.new
+      script_assertion.validate({ "type" => "script", "source" => "export default () => {}",
+        "timeout_ms" => example.fetch("script_assertion_budget_ms") + 1 }, path: [ "assertions", 0 ], report: rejected)
+      expect(rejected.refusals.map(&:code)).to include(:assertion_field_invalid)
       expect(example.fetch("stall_ms")).to eq(Monitors::RunSettings::STALL_SECONDS.in_milliseconds)
       expect(example.fetch("heartbeat_interval_ms")).to eq(
         Monitors::RunSettings::STALL_SECONDS.in_milliseconds / Monitors::RunChannel::HEARTBEAT_FRACTION
