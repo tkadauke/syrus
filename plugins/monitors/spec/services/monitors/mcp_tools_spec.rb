@@ -136,6 +136,12 @@ RSpec.describe "Monitors MCP tools", :monitors do
   end
 
   describe "monitor_create" do
+    it "advertises the complete supported interval range" do
+      description = Monitors::McpTools::MonitorCreateTool.input_schema_value.to_h.dig(:properties, :settings, :description)
+
+      expect(description).to include("interval_minutes (1-1440)")
+    end
+
     it "checks the change and offers a confirmation card that creates the monitor when confirmed" do
       prove_dry_run(target, definition)
 
@@ -159,7 +165,7 @@ RSpec.describe "Monitors MCP tools", :monitors do
         "variable_unresolved" => { name: "c", target_id: target.id, definition: definition(health_step("config" => health_step["config"].merge("path" => "/{{missing}}"))) },
         "credential_unresolved" => { name: "d", target_id: create_target(name: "no-cred", credential_refs: [ { "name" => "api", "credential" => "absent" } ]).id, definition: definition(health_step("config" => health_step["config"].merge("credential" => "api"))) },
         "target_unknown" => { name: "e", target_id: 0, definition: definition },
-        "interval_out_of_range" => { name: "f", target_id: target.id, definition: definition, settings: { interval_minutes: 900 } },
+        "interval_out_of_range" => { name: "f", target_id: target.id, definition: definition, settings: { interval_minutes: 1_441 } },
         "settings_not_object" => { name: "g", target_id: target.id, definition: definition, settings: "fast" },
         "definition_not_object" => { name: "h", target_id: target.id, definition: "steps" }
       }

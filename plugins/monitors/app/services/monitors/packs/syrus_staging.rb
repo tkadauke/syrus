@@ -134,7 +134,10 @@ module Monitors
 
       def shared_module_source
         <<~'TS'
-          type Json = Record<string, any>;
+          type JsonValue = Json | Json[] | string | number | boolean | null | undefined;
+          interface Json { [key: string]: JsonValue }
+          const asJson = (value: JsonValue): Json => value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+          const asJsonArray = (value: JsonValue): Json[] => Array.isArray(value) ? value.map(asJson) : [];
           const request = async (ctx: ScriptContext, method: string, target: string, body?: object, credential = "staging_api"): Promise<Json> => {
             const location = target.startsWith("http") ? { url: target } : { path: target };
             const response = await ctx.http.request({ method, ...location, body, credential });
@@ -146,7 +149,7 @@ module Monitors
             let value: Json = {};
             while (Date.now() < deadline) {
               const envelope = await request(ctx, "GET", path);
-              value = envelope.job ?? envelope.provider_probe ?? envelope;
+              value = asJson(envelope.job ?? envelope.provider_probe ?? envelope);
               if (value.state === state) return value;
               await ctx.sleep(5000);
             }
@@ -155,13 +158,13 @@ module Monitors
           };
           export const openChatAndWaitForReply: ScriptStepFunction = async (ctx) => {
             const created = await request(ctx, "POST", "/api/v1/app/chats", { chat: { title: "Staging monitor" } });
-            const id = created.chat.id;
+            const id = asJson(created.chat).id;
             await request(ctx, "POST", `/api/v1/app/chats/${id}/message`, { message: "Call the time tool once." });
             const deadline = Date.now() + 180000;
             let replies: Json[] = [];
             while (Date.now() < deadline) {
-              const messages = (await request(ctx, "GET", `/api/v1/app/chats/${id}/messages`)).messages ?? [];
-              replies = messages.filter((message: Json) => message.role === "assistant" && Array.isArray(message.tool_calls) && message.tool_calls.length > 0);
+              const messages = asJsonArray((await request(ctx, "GET", `/api/v1/app/chats/${id}/messages`)).messages);
+              replies = messages.filter((message) => message.role === "assistant" && Array.isArray(message.tool_calls) && message.tool_calls.length > 0);
               if (replies.length > 0) return;
               await ctx.sleep(5000);
             }
@@ -174,7 +177,7 @@ module Monitors
             const deadline = Date.now() + 300000;
             let jobs: Json[] = [];
             while (Date.now() < deadline) {
-              jobs = (await request(ctx, "GET", `/api/v1/admin/jobs?repo=tkadauke/syrus-test&issue_number=${issue.number}`)).jobs ?? [];
+              jobs = asJsonArray((await request(ctx, "GET", `/api/v1/admin/jobs?repo=tkadauke/syrus-test&issue_number=${issue.number}`)).jobs);
               if (jobs.length > 0) return;
               await ctx.sleep(5000);
             }
@@ -184,8 +187,9 @@ module Monitors
             const providers = String(ctx.vars.providers).split(",").filter(Boolean);
             const provider = providers[ctx.run.id % providers.length];
             const created = await request(ctx, "POST", "/api/v1/admin/jobs", { job: { repository: "tkadauke/syrus-test", title: `Monitor direct canary ${ctx.run.id}`, prompt: "Add one line to canary.txt.", agent_provider: provider } });
-            ctx.vars.job_id = Number(created.job.id);
-            const job = await waitForState(ctx, `/api/v1/admin/jobs/${created.job.id}`, "implemented", 600000);
+            const createdJob = asJson(created.job);
+            ctx.vars.job_id = Number(createdJob.id);
+            const job = await waitForState(ctx, `/api/v1/admin/jobs/${createdJob.id}`, "implemented", 600000);
             ctx.expect(job.pr_number, "direct Job PR").exists();
             ctx.vars.pr_number = Number(job.pr_number);
             ctx.vars.branch_name = String(job.branch_name);
@@ -196,7 +200,7 @@ module Monitors
             if (typeof ctx.vars.branch_name === "string") await request(ctx, "DELETE", `${root}/repos/tkadauke/syrus-test/git/refs/heads/${encodeURIComponent(ctx.vars.branch_name)}`, undefined, "github_api");
           };
           export const approveCanaryAndWaitForMerge: ScriptStepFunction = async (ctx) => {
-            const jobs = (await request(ctx, "GET", "/api/v1/admin/jobs?repo=tkadauke/syrus-test&state=implemented&kind=direct")).jobs ?? [];
+            const jobs = asJsonArray((await request(ctx, "GET", "/api/v1/admin/jobs?repo=tkadauke/syrus-test&state=implemented&kind=direct")).jobs);
             const job = jobs[0];
             ctx.expect(job, "landing canary").exists();
             await request(ctx, "POST", `/api/v1/app/jobs/${job.id}/approve`, { reason: "staging landing monitor" });
