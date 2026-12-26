@@ -16,10 +16,6 @@ la:
       already_in_progress: "Sessio Runtime iam sistitur; runtime_stop iterum tenta."
   errors:
     messages:
-      active_owner_conflict: "iam ambitum praemonstationis activum habet"
-    attributes:
-      base:
-        active_owner_conflict: "iam ambitum praemonstationis activum habet"
       prerequisites_unhealthy: "excitari non potest donec omnia requisita sana sint"
   agent_questions:
     recorded: "Quaestio vel quaestiones servatae sunt. Nunc vicem tuam fini."
@@ -265,6 +261,7 @@ la:
 
   errors:
     messages:
+      active_owner_conflict: "iam ambitum praemonstationis activum habet"
       inclusion: "non est in indice valorum permissorum"
       review_evidence_run_lineage: "cum origine cursus congruere debet"
       review_evidence_provenance_immutable: "origo testimonii recensionis immutabilis est: %{attributes}"

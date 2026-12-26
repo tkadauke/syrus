@@ -306,6 +306,7 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
 
     pr_open_race_handler = Class.new(Steps::Base) do
       def call
+        JobPrLink.record!(job: run.job, role: JobPrLink::ROLE_LOCAL, pr_number: 321)
         JobLog.append!(run: run, chunk: 'pr_open: opened PR #321 ("Add greeting helper")')
         Run.find(run.id).update_columns(state: "failed", finished_at: Time.current)
         Step.find(run.step_id).update_columns(state: "failed", finished_at: Time.current)
@@ -321,7 +322,7 @@ RSpec.describe RunJob, "step-dispatch path", :ci_only do
     expect(workflow.reload).to be_succeeded
     expect(job.reload.pr_number).to eq(321)
     expect(run.job_logs.pluck(:chunk)).to include(
-      "run reconciled after terminal success race: pr_open already opened PR #321"
+      "run reconciled after terminal success race: pr_open already recorded pr_number #321"
     )
   end
 

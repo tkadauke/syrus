@@ -140,10 +140,6 @@ class RunCompletionReconciler
 
   def pr_open_completion_event
     local_number = JobPrLink.find_by(job: job, role: JobPrLink::ROLE_LOCAL)&.pr_number || job.pr_number
-    unless local_number.present?
-      legacy_number = FailureProblems::PrOpen.legacy_number(run)
-      return completion_event(legacy_number, :pr_number, reason: "pr_open already opened PR ##{legacy_number}") if legacy_number.present?
-    end
     return completion_event(local_number, :pr_number) if local_number.present?
     return completion_event(job.fork_review_pr_number, :fork_review_pr_number) if job.fork_review_pr_number.present?
 
