@@ -11,10 +11,12 @@ module RuntimeRelay
 
     # Namespaced by worker so two workers using the same opaque session
     # reference never share a stream.
-    def stream_name(worker_key, session_ref) = "runtime_relay:media:#{worker_key}:#{session_ref}"
+    def self.stream_name(worker_key, session_ref)
+      "runtime_relay:media:#{worker_key}:#{session_ref}"
+    end
 
     def publish(worker_key, session_ref, frame)
-      ActionCable.server.pubsub.broadcast(stream_name(worker_key, session_ref), JSON.generate(frame.slice("codec", "ts", "seq", "key", "data")))
+      ActionCable.server.pubsub.broadcast(MediaBus.stream_name(worker_key, session_ref), JSON.generate(frame.slice("codec", "ts", "seq", "key", "data")))
     end
 
     class Subscription
