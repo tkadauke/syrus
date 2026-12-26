@@ -1,10 +1,38 @@
 import { substitute } from "../vars.mjs";
 import { resolveUrl } from "./http.mjs";
 
+const BODY_LIMIT_BYTES = 4 * 1024 * 1024;
+const ARTIFACT_LIMIT_BYTES = 1024 * 1024;
+const ARTIFACT_PREVIEW_CHARS = 200_000;
+
 const linksIn = (body) => [...String(body).matchAll(/https?:\/\/[^\s<>"']+/g)].map((match) => match[0]);
 const matches = (message, wanted) =>
   (!wanted?.subject_contains || String(message.subject ?? "").includes(wanted.subject_contains)) &&
   (!wanted?.from || String(message.from ?? "").toLowerCase() === wanted.from.toLowerCase());
+
+async function readJson(response) {
+  if (!response.body) return { value: null };
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (total + value.length > BODY_LIMIT_BYTES) {
+      await reader.cancel().catch(() => {});
+      return { tooLarge: true };
+    }
+    chunks.push(value);
+    total += value.length;
+  }
+  return { value: JSON.parse(Buffer.concat(chunks).toString("utf8")) };
+}
+
+function messageArtifact(value) {
+  const content = JSON.stringify(value);
+  if (Buffer.byteLength(content) <= ARTIFACT_LIMIT_BYTES) return content;
+  return JSON.stringify({ truncated: true, preview: content.slice(0, ARTIFACT_PREVIEW_CHARS) });
+}
 
 // Test inboxes expose a deliberately small JSON contract at the target:
 // GET /api/v1/test-inboxes/:address/messages -> { messages: [{ from, subject, body, ... }] }.
@@ -24,14 +52,18 @@ export const email = {
         if (!response.ok) {
           lastState = { state: "http_error", status: response.status };
         } else {
-          const payload = await response.json();
+          const read = await readJson(response);
+          if (read.tooLarge) {
+            return { failure: { outcome: "setup_failed", fields: { subject: "response_body:too_large" } }, artifacts: [] };
+          }
+          const payload = read.value;
           const message = (Array.isArray(payload) ? payload : payload.messages ?? []).find((candidate) => matches(candidate, config.match));
           if (message) {
             const body = String(message.body ?? "");
             const value = { ...message, body, links: Array.isArray(message.links) ? message.links : linksIn(body) };
             return {
               result: { body, json: value, jsonValid: true, links: value.links, latency_ms: Math.max(0, timeout - (deadline - performance.now())) },
-              artifacts: [{ kind: "response_body", content: JSON.stringify(value), content_type: "application/json" }],
+              artifacts: [{ kind: "response_body", content: messageArtifact(value), content_type: "application/json" }],
             };
           }
           lastState = { state: "no_matching_message", count: (payload.messages ?? payload ?? []).length };
