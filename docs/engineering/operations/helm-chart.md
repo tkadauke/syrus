@@ -78,6 +78,22 @@ There is exactly one revision value, `image.tag`: the commit SHA every Syrus
 image is tagged with (app, worker, git mirror). Continuous deploy changes
 nothing else.
 
+### Monitors dead-man switch
+
+When the Monitors plugin is enabled, the chart can independently check that it
+is still recording results:
+
+```yaml
+monitorsDeadManSwitch:
+  enabled: true
+  alertmanagerUrl: http://alertmanager.monitoring.svc:9093
+```
+
+The CronJob reads the credential-free, timestamp-only monitor heartbeat every
+five minutes. If the newest result is older than 30 minutes (including when no
+result exists), it posts a critical `SyrusMonitorsDeadMansSwitch` alert to
+Alertmanager. The URL must be reachable from the release namespace.
+
 ## Install and upgrade with the Helm CLI
 
 ```bash
