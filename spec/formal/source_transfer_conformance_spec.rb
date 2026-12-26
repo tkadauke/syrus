@@ -14,13 +14,24 @@ RSpec.describe "SourceTransfer model conformance", :runtime_source do
       sha = Digest::SHA256.hexdigest(content)
       stored_bytes = example.fetch("stored_chunks") * chunk_bytes
       stub_const("RuntimeRelay::SourceStore::MAX_PART_BYTES", chunk_bytes)
-      example.fetch("stored_chunks").times do |index|
-        offset = index * chunk_bytes
-        store.put_part("7", sha256: sha, offset: offset,
-          data: Base64.strict_encode64(content.byteslice(offset, chunk_bytes)), final: false)
+      sent_chunks = 0
+      relay.before_call = lambda do |method, params|
+        next unless method == "put_part" && params[:sha256] == sha
+
+        sent_chunks += 1
+        if sent_chunks == example.fetch("stored_chunks") + 1
+          raise RuntimeRelay::Disconnected, "injected mid-blob interruption"
+        end
       end
 
+      expect do
+        RuntimeRelay::SourceDelivery.ensure!(worker_key: "mac-1", session: 7,
+          workspace_path: repo, relay: relay)
+      end.to raise_error(RuntimeRelay::Disconnected, "injected mid-blob interruption")
+
       status = store.status("7")
+      relay.before_call = nil
+      relay.calls.clear
       result = RuntimeRelay::SourceDelivery.ensure!(worker_key: "mac-1", session: 7,
         workspace_path: repo, relay: relay)
 
