@@ -272,11 +272,66 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       command = overlay.wrap([ "bundle", "exec", "rspec" ], chdir: mount.join("sub"))
 
       expect(command.first(8)).to eq(%w[unshare --user --map-root-user --mount --propagation unchanged sh -c])
-      expect(command).to include(
-        "lowerdir=#{mount}:#{lower},upperdir=#{mount.dirname.join(".mount.overlay", 'upper')},workdir=#{mount.dirname.join(".mount.overlay", 'work')}"
-      )
+      expect(command).to include(lower.realpath.to_s, mount.dirname.join(".mount.overlay", "upper").to_s,
+        mount.dirname.join(".mount.overlay", "work").to_s)
       expect(command.last(3)).to eq(%w[bundle exec rspec])
       expect(command).to include(mount.to_s, mount.join("sub").to_s)
+    end
+
+    it "materializes a copy and disarms the wrapper when the namespace mount is refused" do
+      checkout = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "11")
+      FileUtils.mkdir_p(lower.join("src"))
+      File.write(lower.join("src", "complete.rb"), "complete")
+      described_class.mount(lower_path: lower, mount_path: checkout)
+      File.write(lower.join("input.txt"), "lower")
+      File.write(checkout.join("input.txt"), "step input")
+      overlay = described_class::NamespaceMount.for(checkout)
+      fake_bin = @root.join("fake-bin")
+      FileUtils.mkdir_p(fake_bin)
+      File.write(fake_bin.join("mount"), "#!/bin/sh\nexit 32\n")
+      FileUtils.chmod(0o755, fake_bin.join("mount"))
+
+      argv = overlay.wrap([ "test", "-f", checkout.join("src", "complete.rb").to_s ], chdir: checkout)
+      script_argv = argv.drop(6)
+      env = { "PATH" => "#{fake_bin}:#{ENV.fetch('PATH')}" }
+
+      expect(system(env, *script_argv)).to be(true)
+      expect(checkout.join("src", "complete.rb").read).to eq("complete")
+      expect(checkout.join("input.txt").read).to eq("step input")
+      expect(described_class::NamespaceMount.for(checkout)).to be_nil
+    end
+
+    it "keeps a disappeared lower directory as a structured namespace failure" do
+      checkout = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "12")
+      described_class.mount(lower_path: lower, mount_path: checkout)
+      FileUtils.rm_rf(lower)
+
+      overlay = described_class::NamespaceMount.for(checkout)
+
+      expect(overlay).to be_present
+      expect(overlay.lower_path).to eq(lower.to_s)
+    end
+
+    it "lets concurrent graders copy-fallback from the same immutable lower tree" do
+      FileUtils.mkdir_p(lower.join("src"))
+      File.write(lower.join("src", "complete.rb"), "complete")
+      fake_bin = @root.join("concurrent-fake-bin")
+      FileUtils.mkdir_p(fake_bin)
+      File.write(fake_bin.join("mount"), "#!/bin/sh\nexit 32\n")
+      FileUtils.chmod(0o755, fake_bin.join("mount"))
+      env = { "PATH" => "#{fake_bin}:#{ENV.fetch('PATH')}" }
+
+      results = 12.times.map do |index|
+        Thread.new do
+          checkout = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", (100 + index).to_s)
+          described_class.mount(lower_path: lower, mount_path: checkout)
+          overlay = described_class::NamespaceMount.for(checkout)
+          argv = overlay.wrap([ "test", "-f", checkout.join("src", "complete.rb").to_s ], chdir: checkout)
+          system(env, *argv.drop(6)) && described_class::NamespaceMount.for(checkout).nil?
+        end
+      end.map(&:value)
+
+      expect(results).to all(be(true))
     end
 
     it "ignores forged upper, work and mount paths in a marker the graded command rewrote" do
@@ -285,8 +340,10 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       victim = @root.join("victim")
       FileUtils.mkdir_p(victim)
       marker = described_class::NamespaceMount.marker_path_for(mount)
-      marker.write(JSON.generate(lower_path: lower.to_s, upper_path: victim.to_s,
-                                 work_path: victim.to_s, mount_path: victim.to_s))
+      payload = JSON.parse(marker.read).merge(
+        "upper_path" => victim.to_s, "work_path" => victim.to_s, "mount_path" => victim.to_s
+      )
+      marker.write(JSON.generate(payload))
 
       overlay = described_class::NamespaceMount.for(mount)
 
@@ -295,13 +352,41 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       expect(overlay.options).not_to include(victim.to_s)
     end
 
-    it "treats a marker with an unsafe lower path as absent" do
+    it "rejects a forged lower path instead of copying worker files on mount fallback" do
       mount = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "10")
       described_class.mount(lower_path: lower, mount_path: mount)
+      victim = @root.join("victim").tap { |path| FileUtils.mkdir_p(path) }
+      File.write(victim.join("secret"), "worker secret")
       marker = described_class::NamespaceMount.marker_path_for(mount)
-      marker.write(JSON.generate(lower_path: "#{lower},upperdir=/etc"))
+      forged = Rails.application.message_verifier(:attacker_controlled).generate(victim.to_s)
+      marker.write(JSON.generate("signed_lower_path" => forged))
 
       expect(described_class::NamespaceMount.for(mount)).to be_nil
+      expect(mount.join("secret")).not_to exist
+    end
+
+    it "rejects a signed lower path replaced by a symlink before mounting or copying" do
+      checkout = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "13")
+      File.write(lower.join("expected"), "prepared source")
+      described_class.mount(lower_path: lower, mount_path: checkout)
+      overlay = described_class::NamespaceMount.for(checkout)
+      original = @root.join("moved-lower")
+      FileUtils.mv(lower, original)
+      victim = @root.join("victim").tap { |path| FileUtils.mkdir_p(path) }
+      File.write(victim.join("secret"), "worker secret")
+      File.symlink(victim, lower)
+      fake_bin = @root.join("symlink-fake-bin")
+      FileUtils.mkdir_p(fake_bin)
+      File.write(fake_bin.join("mount"), "#!/bin/sh\nexit 32\n")
+      FileUtils.chmod(0o755, fake_bin.join("mount"))
+
+      argv = overlay.wrap([ "true" ], chdir: checkout)
+      script_argv = argv.drop(6)
+      env = { "PATH" => "#{fake_bin}:#{ENV.fetch('PATH')}" }
+
+      expect(system(env, *script_argv)).to be(false)
+      expect(checkout.join("secret")).not_to exist
+      expect(checkout.join("expected")).not_to exist
     end
 
     it "exports what a command wrote to the upperdir onto the host mount directory, keeping inputs" do

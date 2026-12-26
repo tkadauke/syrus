@@ -40,12 +40,19 @@ class ImmutableSourceCheckoutOverlay
   # memory, and deleting that state also disarms the wrapper.
   NamespaceMount = Data.define(:lower_path, :upper_path, :work_path, :mount_path) do
     MARKER = "namespace.json".freeze
+    VERIFIER_PURPOSE = :immutable_source_checkout_overlay_lower_path
     CHECKOUT_MARKER_SEGMENT = "/immutable-checkouts/steps/".freeze
     MAX_DEPTH = 12
-    # sh -c script. $1 overlay options, $2 mount point, $3 working directory,
-    # remaining arguments the command. 126 = could not set the namespace up.
-    SCRIPT = "opts=$1; mnt=$2; dir=$3; shift 3; " \
-             'mount -t overlay overlay -o "$opts" "$mnt" || exit 126; ' \
+    # If a worker admitted user-namespace overlays but this particular mount
+    # is refused, materialize the immutable lower tree into the step directory
+    # and disarm the marker before running the command. The fallback is chosen
+    # from mount's exit status, never from its prose output. Exit 126 means
+    # neither strategy could establish a workspace.
+    SCRIPT = "lower=$1; upper=$2; work=$3; state=$4; mnt=$5; dir=$6; shift 6; " \
+             'cd -P -- "$lower" || exit 126; test "$(pwd -P)" = "$lower" || exit 126; ' \
+             'opts="lowerdir=$mnt:/proc/self/cwd,upperdir=$upper,workdir=$work"; ' \
+             'mount -t overlay overlay -o "$opts" "$mnt" || { ' \
+             'cp -an . "$mnt"/ && rm -rf "$state" || exit 126; }; ' \
              'cd "$dir" || exit 126; exec "$@"'.freeze
 
     def self.marker_path_for(mount_path)
@@ -73,32 +80,48 @@ class ImmutableSourceCheckoutOverlay
     end
 
     # The marker sits where the graded command can write, so nothing in it is
-    # trusted for the paths the host acts on: the mount point is the validated
-    # checkout path and the upper/work directories are derived from it. Only
-    # the lower directory is read back, and it is checked to be a plain,
-    # delimiter-free absolute directory. A marker that fails any check is
+    # trusted for the paths the host acts on: the mount point is validated,
+    # the upper/work directories are derived from it, and the lower path is
+    # authenticated with a token bound to this mount point. The lower directory
+    # may have disappeared so the wrapper can return the structured workspace
+    # failure instead of silently running in the empty mount point. A marker
+    # that fails any check is
     # treated as absent (the command then runs unwrapped, in the empty mount
     # point, and fails rather than touching anything else).
     def self.from_marker(marker, mount_path)
       mount_path = Pathname.new(mount_path.to_s)
       root = mount_path.dirname.join(".#{mount_path.basename}.overlay")
-      lower = JSON.parse(marker.read)["lower_path"].to_s
-      return nil unless safe_dir?(lower) && safe_dir?(mount_path.to_s)
+      payload = JSON.parse(marker.read)
+      lower = verifier.verify(payload["signed_lower_path"], purpose: verifier_purpose(mount_path)).to_s
+      return nil unless safe_path?(lower) && safe_dir?(mount_path.to_s)
 
       new(lower_path: lower, upper_path: root.join("upper").to_s,
           work_path: root.join("work").to_s, mount_path: mount_path.to_s)
+    rescue ActiveSupport::MessageVerifier::InvalidSignature, TypeError
+      nil
     end
 
+    def self.verifier = Rails.application.message_verifier(VERIFIER_PURPOSE)
+
+    def self.verifier_purpose(mount_path) = "lower-path:#{Pathname.new(mount_path.to_s).expand_path}"
+
     def self.safe_dir?(path)
+      safe_path?(path) && Pathname.new(path).directory? && !Pathname.new(path).symlink?
+    end
+
+    def self.safe_path?(path)
       pn = Pathname.new(path)
-      pn.absolute? && !path.match?(/[,:\s\0]/) && pn.cleanpath.to_s == path &&
-        pn.directory? && !pn.symlink?
+      pn.absolute? && !path.match?(/[,\s\0]/) && !path.include?(":") && pn.cleanpath.to_s == path
     end
 
     def write_marker!
       marker = self.class.marker_path_for(mount_path)
       FileUtils.mkdir_p(marker.dirname)
-      marker.write(JSON.generate(to_h.stringify_keys))
+      signed_lower_path = self.class.verifier.generate(
+        lower_path.to_s,
+        purpose: self.class.verifier_purpose(mount_path)
+      )
+      marker.write(JSON.generate("signed_lower_path" => signed_lower_path))
     end
 
     # The host-side mount directory is layered on top of the lower tree, so
@@ -150,7 +173,8 @@ class ImmutableSourceCheckoutOverlay
     def wrap(command, chdir:)
       [
         "unshare", "--user", "--map-root-user", "--mount", "--propagation", "unchanged",
-        "sh", "-c", SCRIPT, "syrus-overlay", options, mount_path.to_s, chdir.to_s, *command
+        "sh", "-c", SCRIPT, "syrus-overlay", lower_path.to_s, upper_path.to_s, work_path.to_s,
+        self.class.marker_path_for(mount_path).dirname.to_s, mount_path.to_s, chdir.to_s, *command
       ]
     end
   end
@@ -487,9 +511,10 @@ class ImmutableSourceCheckoutOverlay
       return fallback("user-namespace overlay paths must not contain commas, colons or whitespace")
     end
 
-    NamespaceMount.new(lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s).write_marker!
-    log&.call("[immutable_source_checkout] user-namespace overlay workspace prepared at #{mount_path} with lower #{lower_path}")
-    Result.new(true, nil, lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s, :user_namespace)
+    physical_lower_path = lower_path.realpath
+    NamespaceMount.new(physical_lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s).write_marker!
+    log&.call("[immutable_source_checkout] user-namespace overlay workspace prepared at #{mount_path} with lower #{physical_lower_path}")
+    Result.new(true, nil, physical_lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s, :user_namespace)
   end
 
   def mount_options

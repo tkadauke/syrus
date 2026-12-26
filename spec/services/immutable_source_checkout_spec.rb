@@ -1191,6 +1191,41 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     )
   end
 
+  it "clears a failed archive overlay before fetching a complete checkout" do
+    update_remote_config(<<~YAML)
+      prepare:
+        - mkdir -p "$BUNDLE_PATH" && printf 'ready\\n' > "$BUNDLE_PATH/prepared.txt"
+      grade:
+        - name: backend
+          run: bin/test
+    YAML
+    second_step.update!(details: second_step.details.merge("target_label" => "//:grade/backend"))
+    described_class.new(step).setup
+    expect(snapshot.reload.prepared_workspace_archive).to be_attached
+
+    File.write(File.join(@data_root, WorkerStorageIdentity::FILE_NAME), "storage-b\n")
+    enable_grader_fanout_overlay!
+    allow(ImmutableSourceCheckoutOverlay).to receive(:capability)
+      .and_return(ImmutableSourceCheckoutOverlay::Capability.new(:user_namespace, "direct mount denied", {}))
+    logs = []
+    checkout = described_class.new(second_step, log: ->(message, **) { logs << message })
+    allow(checkout).to receive(:move_checkout_to_snapshot!) do
+      expect(checkout).to be_namespace_overlay
+      raise Errno::ENOENT, checkout.path.join(".git/info/exclude").to_s
+    end
+
+    checkout.setup
+
+    expect(logs.join("\n")).to include("prepared archive overlay checkout restore failed; falling back to source fetch")
+    expect(checkout).not_to be_namespace_overlay
+    expect(checkout.path.join("README.md")).to be_file
+    expect(checkout.path.join("Gemfile.lock")).to be_file
+    expect(checkout.path.join(".syrus.yml")).to be_file
+    expect(sh("git -C #{checkout.path} rev-parse HEAD").strip).to eq(main_sha)
+    expect(second_step.reload.details.fetch("target_fingerprints").fetch("command_fingerprint"))
+      .to match(/\A[0-9a-f]{64}\z/)
+  end
+
   it "rejects a prepared archive from a different worker capability environment" do
     allow(WorkerCapabilities).to receive(:environment_fingerprint_metadata).and_return(worker_environment("macos"))
     described_class.new(step).setup
