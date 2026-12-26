@@ -1,3 +1,4 @@
+import { redactBody, redactUrl } from "../redact.mjs";
 import { SetupError } from "../errors.mjs";
 import { substitute } from "../vars.mjs";
 
@@ -87,16 +88,17 @@ function transportFailure(error, request) {
 // before the object is serialised.
 const identity = (value) => value;
 
+
 const requestArtifact = (request, redact = identity) => ({
   kind: "request_body",
   content_type: "application/json",
-  content: JSON.stringify(redact({ method: request.method, url: request.url.toString(), headers: request.headers, body: request.body ?? null }), null, 2),
+  content: JSON.stringify(redact({ method: request.method, url: redactUrl(request.url, redact), headers: request.headers, body: redactBody(request.body ?? null, redact) }), null, 2),
 });
 
 const responseArtifact = (result, redact = identity) => ({
   kind: "response_body",
   content_type: "application/json",
-  content: JSON.stringify(redact({ status: result.status, headers: result.headers, body: result.body.slice(0, ARTIFACT_BODY_LIMIT) }), null, 2),
+  content: JSON.stringify(redact({ status: result.status, headers: result.headers, body: redactBody(result.body.slice(0, ARTIFACT_BODY_LIMIT), redact) }), null, 2),
 });
 
 // A request with no credential is sent from here.
