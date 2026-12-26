@@ -79,4 +79,41 @@ RSpec.describe PasskeyChallenge do
       expect(challenge.user).to eq(user)
     end
   end
+
+  describe ".claim" do
+    it "claims and removes a valid challenge exactly once" do
+      challenge = described_class.create_for!(
+        type: "sudo",
+        challenge: SecureRandom.urlsafe_base64(32),
+        user: user
+      )
+
+      expect(described_class.claim(type: "sudo", challenge: challenge.challenge, user: user)).to be(true)
+      expect(described_class.exists?(challenge.id)).to be(false)
+      expect(described_class.claim(type: "sudo", challenge: challenge.challenge, user: user)).to be(false)
+    end
+
+    it "does not claim an expired challenge" do
+      challenge = described_class.create_for!(
+        type: "sudo",
+        challenge: SecureRandom.urlsafe_base64(32),
+        user: user,
+        ttl: -1.second
+      )
+
+      expect(described_class.claim(type: "sudo", challenge: challenge.challenge, user: user)).to be(false)
+      expect(described_class.exists?(challenge.id)).to be(true)
+    end
+
+    it "does not claim another user's challenge" do
+      challenge = described_class.create_for!(
+        type: "sudo",
+        challenge: SecureRandom.urlsafe_base64(32),
+        user: user
+      )
+
+      expect(described_class.claim(type: "sudo", challenge: challenge.challenge, user: Factories.user)).to be(false)
+      expect(described_class.exists?(challenge.id)).to be(true)
+    end
+  end
 end

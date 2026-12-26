@@ -9,20 +9,17 @@ RSpec.describe "API: concurrent passkey identity confirmation", type: :request, 
     passkey = user.passkeys.create!(external_id: "security-key-#{SecureRandom.hex(6)}", public_key: "public-key", sign_count: 0)
     challenge = PasskeyChallenge.create_for!(type: "sudo", challenge: "single-use-challenge-#{SecureRandom.hex(6)}", user:)
     responses = Queue.new
-    verification_barrier = ConcurrentWriterHelper::Barrier.new(callers: 2, timeout: 0.2)
     credential = instance_double(
       WebAuthn::PublicKeyCredentialWithAssertion,
       id: passkey.external_id,
       sign_count: 0,
       verify: true
     )
-    allow(WebAuthn::Credential).to receive(:from_get) do
-      verification_barrier.wait(:after_challenge_lookup)
-      credential
-    end
+    allow(WebAuthn::Credential).to receive(:from_get).and_return(credential)
 
-    request = lambda do |_barrier|
+    request = lambda do |barrier|
       session = ActionDispatch::Integration::Session.new(Rails.application)
+      barrier.wait(:before_request)
       session.post(
         "/api/v1/app/account_security/confirm_passkey",
         params: { challenge: challenge.challenge, credential: { id: passkey.external_id } },
