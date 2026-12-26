@@ -1,0 +1,41 @@
+models:
+- model: GitFailureClassification.lean
+  conformance:
+    mode: fixture
+    oracle: git_failure_classification
+    spec: spec/formal/git_failure_classification_conformance_spec.rb
+    domain: >-
+      A failed fetch or push with exit 1 or git's fatal exit 128, every
+      ls-remote outcome, every endpoint evidence class, optional read ref, and
+      both remote-ahead outcomes (192 cases). Capture and HTTP outcomes are
+      stubbed at the real probe seams. Porcelain ref lines, clone checkout
+      failures, merge conflicts, URL parsing failure, probe exceptions, and
+      arbitrary non-git exit statuses are outside this pure classification
+      domain. The proof covers arbitrary inputs in the modeled domain; the
+      push-result projection covers the ref-less path implicated by a refused
+      push.
+  mirrors:
+  - path: app/services/git_failure_diagnosis.rb
+    owner: GitFailureDiagnosis
+    method: call
+    sha: 7429d72f01ba438a
+  - path: app/services/git_failure_diagnosis.rb
+    owner: GitFailureDiagnosis
+    method: diagnose_remote
+    sha: ed7031cec5fd5d28
+  - path: app/services/git_failure_diagnosis.rb
+    owner: GitFailureDiagnosis
+    method: diagnose_push
+    sha: 6e7f298f390d92f1
+  - path: app/services/git_failure_diagnosis.rb
+    owner: GitFailureDiagnosis
+    method: remote_ahead?
+    sha: 64a47e8c21aa5b15
+  - path: app/services/git_failure_diagnosis.rb
+    owner: GitFailureDiagnosis
+    method: diagnose_endpoint
+    sha: d895f3fff826ea8b
+  - path: app/services/git_push_result.rb
+    owner: GitPushResult
+    method: self.classify
+    sha: 920c39b43867abad

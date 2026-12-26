@@ -128,7 +128,7 @@ class GitFailureDiagnosis
       end
     end
 
-    diagnose_remote(positional.first, option_value("--branch") || option_value("-b"))
+    diagnose_remote(positional.first, option_value("--branch") || option_value("-b"), recovered_read: true)
   end
 
   def diagnose_ls_remote
@@ -136,14 +136,14 @@ class GitFailureDiagnosis
       return Result.new(kind: :ref_missing, missing_ref: positional[1])
     end
 
-    diagnose_remote(positional.first, nil)
+    diagnose_remote(positional.first, nil, recovered_read: true)
   end
 
   def diagnose_read
     refspec = positional[1]
     source = refspec.to_s.delete_prefix("+").split(":", 2).first
     source = nil if source.blank? || source.include?("*")
-    diagnose_remote(positional.first, source)
+    diagnose_remote(positional.first, source, recovered_read: true)
   end
 
   def diagnose_push
@@ -171,13 +171,15 @@ class GitFailureDiagnosis
     !ancestor.success?
   end
 
-  def diagnose_remote(remote, ref, service: "git-upload-pack")
+  def diagnose_remote(remote, ref, service: "git-upload-pack", recovered_read: false)
     return NONE if remote.blank?
 
     listing = probe("ls-remote", "--exit-code", remote, ref.presence || "HEAD", chdir: @chdir, env: @env)
     status = listing.result.exit_status
     if listing.success?
-      return @exit_status == GIT_DIE_STATUS ? transient : NONE
+      return @exit_status == GIT_DIE_STATUS ? transient : NONE if recovered_read
+
+      return diagnose_endpoint(remote, service)
     end
     return (ref.present? ? Result.new(kind: :ref_missing, missing_ref: ref) : NONE) if status == LS_REMOTE_NO_MATCH_STATUS
 

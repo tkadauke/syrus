@@ -58,6 +58,7 @@ import SyrusModel.FluxDeploy
 import SyrusModel.FollowUpFailure
 import SyrusModel.ForcePushLease
 import SyrusModel.GapRecovery
+import SyrusModel.GitFailureClassification
 import SyrusModel.GithubCredentialIdentity
 import SyrusModel.GithubFileAnswer
 import SyrusModel.GithubStandingApprovals
