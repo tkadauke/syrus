@@ -1,97 +1,86 @@
 /-!
 # Repair vocabulary availability
 
-This model mirrors the ordered guard chain in `Repairs::Availability`. The
-surface decision is written as the Ruby-style conjunction of named fields;
-the executor specification independently walks the ordered gate vocabulary.
-`offered_iff_accepted` proves those representations agree for every state.
-Persistence, authorization, and worker observations are abstracted to Boolean
-fields and exercised against Ruby by the availability specs.
+This model enumerates every A1 repair operation and every guard used by
+`Repairs::Availability`. `gates` is the declarative surface policy;
+`executorAccepts` independently folds the same ordered vocabulary as an
+executor preflight. `offered_iff_accepted` proves agreement for every
+operation, gate observation, and schedule-independent snapshot.
+
+Persistence reads, authorization, worker heartbeats, and WorkUnit ownership
+are observations supplied through `State.passes`; the Ruby request conformance
+spec pins those observations to the real queries. Operations reserved for a
+later repair child have the `executorPresent` gate, which that spec proves is
+false today. Concurrent changes after an offer remain fenced by each executor's
+authoritative transaction and are outside this snapshot model.
 -/
 
 namespace SyrusModel
 namespace RepairVocabulary
 
+inductive Operation where
+  | retryStep | retryFromSource | resumeSession | answerQuestion | rerunGraders
+  | repairCi | newAttempt | rebase | resolveDivergence | rebuildTrain | ejectMember
+  | releaseLock | recheckExternal | switchProvider | overridePlacement | overrideGate
+  | hold | closeNoChange | abandon | reconcile | fixConfig | deployFix | wait
+  | breakGlass | approve | reopen
+  deriving DecidableEq, Repr
+
 inductive Gate where
-  | workflowFailed | latestWorkflow | workspacePresent | failedStep
-  | remediationAllows | noActiveRun | noActiveLock | capableWorker
-  | sessionPresent | autoMergeEnabled | revisionFresh | transitionAllowed
+  | workflowFailed | latestWorkflow | workspacePresent | changeNeeded
+  | ordinaryWorkflow | divergenceUnresolved | failedStep | remediationAllows
+  | noActiveJobRun | noActiveBranchRun | noActiveLock | trainDispatchable
+  | capableWorker | resumeSupported | sessionPresent | parkedQuestion
+  | newAttemptEligible | implemented | ordinaryJob | autoMergeEnabled
+  | revisionFresh | closed | transitionAllowed | executorPresent
   deriving DecidableEq, Repr
 
 structure State where
-  workflowFailed : Bool
-  latestWorkflow : Bool
-  workspacePresent : Bool
-  failedStep : Bool
-  remediationAllows : Bool
-  noActiveRun : Bool
-  noActiveLock : Bool
-  capableWorker : Bool
-  deriving DecidableEq, Repr
+  passes : Gate → Bool
 
-def passes (state : State) : Gate → Bool
-  | .workflowFailed => state.workflowFailed
-  | .latestWorkflow => state.latestWorkflow
-  | .workspacePresent => state.workspacePresent
-  | .failedStep => state.failedStep
-  | .remediationAllows => state.remediationAllows
-  | .noActiveRun => state.noActiveRun
-  | .noActiveLock => state.noActiveLock
-  | .capableWorker => state.capableWorker
-  | _ => true
-
-def retryGates : List Gate :=
-  [.workflowFailed, .latestWorkflow, .workspacePresent, .failedStep,
-   .remediationAllows, .noActiveRun, .noActiveLock, .capableWorker]
+def gates : Operation → List Gate
+  | .retryStep => [.workflowFailed, .latestWorkflow, .workspacePresent, .changeNeeded,
+      .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows,
+      .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
+      .capableWorker]
+  | .resumeSession => [.resumeSupported, .workflowFailed, .latestWorkflow,
+      .workspacePresent, .noActiveJobRun, .noActiveLock, .sessionPresent]
+  | .answerQuestion => [.parkedQuestion]
+  | .newAttempt => [.newAttemptEligible]
+  | .approve => [.implemented, .ordinaryJob, .autoMergeEnabled, .revisionFresh]
+  | .reopen => [.closed, .ordinaryJob, .transitionAllowed]
+  | _ => [.executorPresent]
 
 def firstFailure : List Gate → State → Option Gate
   | [], _ => none
-  | gate :: rest, state => if passes state gate then firstFailure rest state else some gate
+  | gate :: rest, state =>
+      if state.passes gate then firstFailure rest state else some gate
 
-/-- The explicit guard conjunction offered by the UI availability policy. -/
-def offered (state : State) : Bool :=
-  state.workflowFailed && state.latestWorkflow && state.workspacePresent &&
-    state.failedStep && state.remediationAllows && state.noActiveRun &&
-    state.noActiveLock && state.capableWorker
+/-- The surface offers an operation only when no ordered gate fails. -/
+def offered (operation : Operation) (state : State) : Bool :=
+  (firstFailure (gates operation) state).isNone
 
-/-- The executor accepts exactly when its ordered preflight has no failure. -/
-def accepted (state : State) : Bool := (firstFailure retryGates state).isNone
+/-- The executor independently requires every declared preflight observation. -/
+def executorAccepts (operation : Operation) (state : State) : Bool :=
+  (gates operation).all state.passes
 
-/-- Equivalence for all states. The proof exhausts the finite 2^8 Boolean
-    assignments; it makes no claim about gates outside this declared model. -/
-theorem offered_iff_accepted (state : State) : offered state = accepted state := by
-  cases state with
-  | mk workflowFailed latestWorkflow workspacePresent failedStep remediationAllows
-      noActiveRun noActiveLock capableWorker =>
-    cases workflowFailed <;> cases latestWorkflow <;> cases workspacePresent <;>
-      cases failedStep <;> cases remediationAllows <;> cases noActiveRun <;>
-      cases noActiveLock <;> cases capableWorker <;>
-      decide
+theorem firstFailure_none_iff_all (checks : List Gate) (state : State) :
+    (firstFailure checks state).isNone = checks.all state.passes := by
+  induction checks with
+  | nil => rfl
+  | cons gate rest ih =>
+      simp only [firstFailure, List.all_cons]
+      cases state.passes gate <;> simp [ih]
 
-structure ApprovalState where
-  autoMergeEnabled : Bool
-  revisionFresh : Bool
-  deriving DecidableEq, Repr
+/-- Agreement holds for all 26 operations and every assignment of their
+    Boolean observations; this is symbolic, not a bounded trace search. -/
+theorem offered_iff_accepted (operation : Operation) (state : State) :
+    offered operation state = executorAccepts operation state := by
+  exact firstFailure_none_iff_all (gates operation) state
 
-/-- The Job-page approval offer checks both product policy and the revision
-    represented by the loaded payload. -/
-def approvalOffered (state : ApprovalState) : Bool :=
-  state.autoMergeEnabled && state.revisionFresh
-
-/-- The approval executor applies the same two gates, with revision freshness
-    checked authoritatively under its row lock. -/
-def approvalAccepted (state : ApprovalState) : Bool :=
-  if state.autoMergeEnabled then state.revisionFresh else false
-
-theorem approval_offered_iff_accepted (state : ApprovalState) :
-    approvalOffered state = approvalAccepted state := by
-  cases state with
-  | mk autoMergeEnabled revisionFresh =>
-    cases autoMergeEnabled <;> cases revisionFresh <;> rfl
-
-theorem disabled_reason_is_failing_gate (gates : List Gate) (state : State) (gate : Gate)
-    (h : firstFailure gates state = some gate) : passes state gate = false := by
-  induction gates with
+theorem disabled_reason_is_failing_gate (checks : List Gate) (state : State) (gate : Gate)
+    (h : firstFailure checks state = some gate) : state.passes gate = false := by
+  induction checks with
   | nil => simp [firstFailure] at h
   | cons head rest ih =>
       simp only [firstFailure] at h
@@ -99,7 +88,7 @@ theorem disabled_reason_is_failing_gate (gates : List Gate) (state : State) (gat
       · exact ih h
       · have same : head = gate := Option.some.inj h
         subst gate
-        cases value : passes state head
+        cases value : state.passes head
         · rfl
         · contradiction
 
