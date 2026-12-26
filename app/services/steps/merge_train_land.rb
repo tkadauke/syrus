@@ -777,12 +777,13 @@ module Steps
 
     def integration_pr_body(train, client:, integration_sha:)
       lines = [ "Atomic #{train.label} landing via Syrus merge-train.", "", "Members:" ]
-      train.members.includes(:job).each do |member|
+      members = train.members.includes(:job).to_a
+      members.each do |member|
         member_job = member.job
         ref = member_job.pr_number.present? ? "##{member_job.pr_number}" : member_job.slug
         lines << "- #{ref} (#{member_job.branch_name})"
       end
-      issue_closures = train.members.filter_map do |member|
+      issue_closures = members.filter_map do |member|
         member_job = member.job
         next unless member_job.issue? && member_job.issue_number.present? && !member_job.investigation?
         next unless member_landed?(member_job, integration_sha, train: train, client: client)
