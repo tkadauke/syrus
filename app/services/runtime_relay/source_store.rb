@@ -74,12 +74,14 @@ module RuntimeRelay
     def status(session)
       touch(session)
       sweep_expired!
-      manifest = read_manifest(session)
-      have = Array(manifest&.fetch("entries", nil)).map { |entry| entry["sha256"] }
-      have |= incoming_shas(session)
-      current = manifest && tree_path(session).directory?
-      { "fingerprint" => current ? manifest["fingerprint"] : nil, "shas" => have.uniq,
-        "partials" => incoming_part_offsets(session), "local_path" => tree_path(session).to_s }
+      session_mutex(session).synchronize do
+        manifest = read_manifest(session)
+        have = Array(manifest&.fetch("entries", nil)).map { |entry| entry["sha256"] }
+        have |= incoming_shas(session)
+        current = manifest && tree_path(session).directory?
+        { "fingerprint" => current ? manifest["fingerprint"] : nil, "shas" => have.uniq,
+          "partials" => incoming_part_offsets(session), "local_path" => tree_path(session).to_s }
+      end
     end
 
     # Receives one part of one blob. Parts must arrive in order; the final part
@@ -208,12 +210,15 @@ module RuntimeRelay
     def incoming_dir(session) = session_dir(session).join("incoming")
 
     def with_session(session, &block)
-      session_dir(session)
-      mutex = @guard.synchronize { @mutexes[session.to_s] }
-      mutex.synchronize do
+      session_mutex(session).synchronize do
         FileUtils.mkdir_p(session_dir(session))
         block.call
       end
+    end
+
+    def session_mutex(session)
+      session_dir(session)
+      @guard.synchronize { @mutexes[session.to_s] }
     end
 
     def touch(session)
