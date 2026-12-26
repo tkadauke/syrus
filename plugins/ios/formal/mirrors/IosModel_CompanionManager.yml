@@ -4,10 +4,14 @@ models:
     mode: interleaving
     spec: spec/simulator/companion_manager_spec.rb
     domain: 'Injected spawner, killer, liveness and health-check fixtures force two
-      callers to overlap. Same-UDID callers produce one PID and one entry; a slow
-      startup on one UDID does not delay a healthy startup on another. Death,
-      timeout and probe exceptions leave no entry and kill the spawned PID. The
-      model abstracts ports and polling duration, which do not affect ownership.'
+      callers to overlap through run_concurrent_writers. Same-UDID callers produce
+      one PID and one entry; a slow startup on one UDID does not delay a healthy
+      startup on another. Death, timeout and probe exceptions leave no entry and
+      kill the spawned PID. The model retains every branch of the five mirrored
+      methods and abstracts only ports, addresses, polling duration and exception
+      classes, which do not affect ownership. Its lock proofs quantify over every
+      finite acquire/poll/release schedule prefix, and its accounting proof covers
+      every finite sequence of ensure_running requests.'
   mirrors:
   - path: lib/ios/simulator/companion_manager.rb
     owner: CompanionManager
