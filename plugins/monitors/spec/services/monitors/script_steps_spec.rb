@@ -419,13 +419,13 @@ RSpec.describe "Monitors script steps", :monitors do
       expect(result_of(run, "cleanup", phase: "teardown").outcome).to eq("passed")
     end
 
-    it "runs after cancellation and the run ends cancelled" do
+    it "interrupts without waiting for steps or teardown when cancellation is already requested" do
       run = run_steps(create, script("never", "export default async () => {};"), teardown: [ cleanup ],
         prepare: ->(queued) { queued.update_columns(cancel_requested_at: Time.current) })
 
-      expect(run).to be_cancelled
-      expect(result_of(run, "never").outcome).to eq("skipped")
-      expect(result_of(run, "cleanup", phase: "teardown").outcome).to eq("passed")
+      expect(run).to be_interrupted
+      expect(run.interruption_reason).to eq("cancel_requested")
+      expect(run.step_results).to be_empty
     end
 
     it "records a failing teardown without changing the main outcome" do
