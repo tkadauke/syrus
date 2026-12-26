@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "CancellationLiveness",
-  "notes": "cancel_ends_on_next_poll proves that every cancellation source reaches interrupted at the next fair RunChannel poll without completing the current step. old_poll_can_leave_cancelled_run_running preserves the pre-fix counterexample. The interleaving spec cancels and disables after the channel enters an in-flight step and requires the stop callback to observe each request."
+  "notes": "fair_poll_after_every_schedule proves that, for every finite stepwise interleaving of request writers, supervisor polls, executor waits, and attempted step completions, every cancellation source reaches interrupted when fairness delivers the next RunChannel poll. The schedule invariant proves cancellation wins an attempted completion and the current step remains incomplete. before_old_poll_can_leave_cancelled_run_running preserves the concrete pre-fix counterexample. The interleaving spec cancels and disables after the channel enters an in-flight step and requires the stop callback to observe each request."
 }
