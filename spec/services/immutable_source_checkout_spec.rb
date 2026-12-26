@@ -343,6 +343,23 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     ])
   end
 
+  # Regression: a prepare cache entry built while the checkout was a
+  # namespace-only overlay held almost none of the commit's files. Every later
+  # grader in the Workflow linked that tree, found no root .syrus.yml, and
+  # failed with "depends on unknown target".
+  it "rebuilds a prepare cache entry that is missing tracked files instead of reusing it" do
+    described_class.new(step).setup
+    published_cache_path = Pathname.new(step.reload.details.dig("prepare_cache", "cache_path"))
+    tracked = sh("git -C #{published_cache_path} ls-files").lines.map(&:strip).reject { |file| file.start_with?(".") }.first
+    FileUtils.rm_f(published_cache_path.join(tracked))
+    second_checkout = described_class.new(second_step, run: second_run)
+
+    second_checkout.setup
+
+    expect(second_step.reload.details.dig("prepare_cache", "status")).not_to eq("hit")
+    expect(second_checkout.path.join(tracked)).to exist
+  end
+
   it "fetches the base ref once when setup restores from the local prepare cache" do
     # With a workspace transport (production's git mirror) the base ref is
     # refreshed even when the restored checkout already has one.
