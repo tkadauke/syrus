@@ -11,12 +11,14 @@ import type { DisableBody } from "../api/monitors"
 export function DisableForm({
   error,
   label,
+  noExpiryHint,
   onCancel,
   onSubmit,
   pending
 }: {
   error: unknown
   label: string
+  noExpiryHint: string
   onCancel: () => void
   onSubmit: (body: DisableBody) => void
   pending: boolean
@@ -50,7 +52,7 @@ export function DisableForm({
           {t("cancel")}
         </Button>
       </div>
-      {until === "" ? <p className="text-xs text-text-muted">{t("disable_no_expiry_hint")}</p> : null}
+      {until === "" ? <p className="text-xs text-text-muted">{noExpiryHint}</p> : null}
       {error ? <RefusalList error={error} fallback={t("disable_error")} /> : null}
     </form>
   )
