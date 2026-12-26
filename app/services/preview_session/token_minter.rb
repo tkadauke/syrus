@@ -15,7 +15,7 @@ class PreviewSession
 
       authority = GrantAuthority.new(user: user, panel: panel, viewer_id: viewer, expires_at: nil)
       PreviewPanel::AccessToken.issue(
-        panel, version: version, mode: mode, viewer_id: viewer,
+        panel, version: version, mode: mode, viewer_id: viewer, user_id: user.id,
         devices: authority.device_features, asset_origins: authority.asset_origins
       )
     end

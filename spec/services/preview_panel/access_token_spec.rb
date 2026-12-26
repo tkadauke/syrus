@@ -84,9 +84,10 @@ RSpec.describe PreviewPanel::AccessToken, "capability claims" do
 
   it "binds the viewer, device features and asset origins for interactive tokens" do
     viewer = SecureRandom.hex(8)
-    token = described_class.issue(panel, mode: "interactive", viewer_id: viewer, devices: %w[ camera root ], asset_origins: [ "https://cdn.example.com" ])
+    token = described_class.issue(panel, mode: "interactive", viewer_id: viewer, user_id: user.id, devices: %w[ camera root ], asset_origins: [ "https://cdn.example.com" ])
 
     expect(described_class.viewer_id_for(token)).to eq(viewer)
+    expect(described_class.user_id_for(token)).to eq(user.id)
     expect(described_class.devices_for(token)).to eq([ "camera" ])
     expect(described_class.asset_origins_for(token)).to eq([ "https://cdn.example.com" ])
   end
@@ -95,6 +96,7 @@ RSpec.describe PreviewPanel::AccessToken, "capability claims" do
     static = described_class.issue(panel, mode: "static", viewer_id: SecureRandom.hex(8), devices: [ "camera" ])
 
     expect(described_class.viewer_id_for(static)).to be_nil
+    expect(described_class.user_id_for(static)).to be_nil
     expect(described_class.devices_for(static)).to be_empty
     expect(described_class.viewer_id_for(described_class.issue(panel, viewer_id: "<script>"))).to be_nil
   end
