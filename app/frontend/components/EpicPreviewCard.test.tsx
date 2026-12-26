@@ -88,9 +88,7 @@ describe("EpicPreviewCard", () => {
   })
 
   it("hides the machine epic marker while rendering the description", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(
-      jsonResponse(epicPayload({ description: "<!-- syrus-epic: Onboarding -->\nMake onboarding easy." }))
-    )
+    vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(epicPayload({ description: "<!-- syrus-epic: Onboarding -->\nMake onboarding easy." })))
     renderCard(7)
     await waitFor(() => expect(screen.getByText("Make onboarding easy.")).toBeInTheDocument())
     expect(screen.queryByText(/syrus-epic/)).not.toBeInTheDocument()
