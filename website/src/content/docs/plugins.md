@@ -971,15 +971,16 @@ Each execution of a monitor is a **run**: `queued`, then `running`, then
 exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
 counts as a failure; a run interrupted by a lost worker or runner never does.
 
-Administrators see monitors at **Admin → Monitors**. The **Monitors** tab lists
-each monitor's state (passing, failing, flaky or disabled), its last run, its
-30-day pass rate and a sparkline of recent durations, and the shared filter bar
-filters it by name, state and alert policy. The **In flight** tab shows the runs
-executing now, the step each is on, and the elapsed time of the run and of the
-step against their deadlines, updating live as steps finish. Opening a run shows
-the **run inspector**: every step's outcome with the expected and actual values,
-timings, the request and response, script log lines, teardown results and any
-screenshots or browser logs, with a **Run again** button.
+Signed-in operators open **Monitors** from the main navigation. The
+**Monitors** tab lists each monitor's state (passing, failing, flaky or
+disabled), its last run, its 30-day pass rate and a sparkline of recent
+durations, and the shared filter bar filters it by name, state and alert
+policy. The **In flight** tab shows the runs executing now, the step each is
+on, and the elapsed time of the run and of the step against their deadlines,
+updating live as steps finish. Opening a run shows the **run inspector**: every
+step's outcome with the expected and actual values, timings, the request and
+response, script log lines, teardown results and any screenshots or browser
+logs, with a **Run again** button.
 A monitor has at most one run in flight, so a scheduled run that is due
 meanwhile is skipped and counted on the monitor. Every run keeps a typed
 result per step (passed, assertion failed, timeout, unreachable, auth failed,
