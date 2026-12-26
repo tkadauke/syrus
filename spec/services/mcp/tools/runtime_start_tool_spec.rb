@@ -87,6 +87,7 @@ RSpec.describe Mcp::Tools::RuntimeStartTool, full_chat_access: :all do
       end
 
       with_workspace do
+        expect(RuntimeRelay).to receive(:with_worker_resource_lock).with("mac-1").and_call_original
         body = payload(call(provider: "stub"))
 
         expect(body).to include(state: "running")
