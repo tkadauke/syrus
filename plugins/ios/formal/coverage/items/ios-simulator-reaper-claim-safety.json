@@ -1,0 +1,17 @@
+{
+  "id": "ios-simulator-reaper-claim-safety",
+  "area": "ios-simulator",
+  "title": "The simulator reaper preserves active claims without global progress blockers",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "SimulatorReaper",
+  "notes": "claimed_device_is_never_reaped and choosing_session_blocks_its_worker prove safety for arbitrary surrounding session lists. unassigned_session_does_not_block, ended_session_does_not_block and recorded_other_device_allows_progress establish worker-local progress once a session is assigned, records a device, or ends. old_unassigned_session_blocks_unrelated_worker retains the former global-blocking counterexample. The forced Ruby interleaving records a UDID after the reaper's first observation and before its final per-device re-check."
+}
