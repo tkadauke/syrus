@@ -1329,7 +1329,7 @@ class ImmutableSourceCheckout
     end
 
     def hit?
-      marker_path.file? && marker_matches? && artifacts_match?(path)
+      marker_path.file? && marker_matches? && artifacts_match?(path) && tracked_tree_complete?(path)
     end
 
     def store_from!(checkout_path)
@@ -1473,6 +1473,16 @@ class ImmutableSourceCheckout
         "prepare_fingerprint" => prepare_fingerprint
       }
     rescue JSON::ParserError
+      false
+    end
+
+    # An entry stored from a namespace-only overlay held almost none of the
+    # commit's files (the host saw an empty mount directory). Reusing it gave
+    # graders a tree with no root .syrus.yml, so a tree missing any tracked
+    # file is a miss and gets rebuilt.
+    def tracked_tree_complete?(root)
+      GitRunner.new(workflow: workflow).run("ls-files", "--deleted", chdir: root.to_s).strip.empty?
+    rescue GitRunner::GitError
       false
     end
 
