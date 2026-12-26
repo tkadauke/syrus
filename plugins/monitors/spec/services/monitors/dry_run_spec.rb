@@ -167,6 +167,17 @@ RSpec.describe Monitors::RuleService, :monitors do
       expect(save.codes).to eq([ :dry_run_required ])
     end
 
+    it "loads step results in a constant number of queries" do
+      dry_run_in("passed")
+      small = step_result_query_count { Monitors::DryRunProof.call(target: target, definition: normalized(candidate)) }
+      3.times { dry_run_in("passed") }
+
+      large = step_result_query_count { Monitors::DryRunProof.call(target: target, definition: normalized(candidate)) }
+
+      expect(small).to eq(1)
+      expect(large).to eq(small)
+    end
+
     it "is accepted when the definition keys come in another order" do
       dry_run_in("passed")
 
@@ -280,5 +291,12 @@ RSpec.describe Monitors::RuleService, :monitors do
 
       expect(rules.run_now(monitor)).to be_ok
     end
+  end
+
+  def step_result_query_count
+    count = 0
+    counter = ->(*, payload) { count += 1 if payload[:sql].include?("monitors_step_results") }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+    count
   end
 end
