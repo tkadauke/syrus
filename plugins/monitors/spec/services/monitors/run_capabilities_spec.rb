@@ -19,11 +19,13 @@ RSpec.describe Monitors::RunCapabilities, :monitors do
     expect(described_class.required_for(version_for(health_step, browser_step))).to eq("runtime" => [ "browser" ])
   end
 
-  it "ignores a disabled browser step, and counts one whose disable expired" do
+  it "ignores a permanently disabled browser step, and counts temporary disables before and after expiry" do
     disabled = browser_step("enabled" => false, "disabled_reason" => "flaky")
+    temporary = browser_step("enabled" => false, "disabled_reason" => "flaky", "disabled_until" => 1.day.from_now.iso8601)
     expired = browser_step("enabled" => false, "disabled_reason" => "flaky", "disabled_until" => 1.day.ago.iso8601)
 
     expect(described_class.required_for(version_for(health_step, disabled))).to eq({})
+    expect(described_class.required_for(version_for(health_step, temporary))).to eq("runtime" => [ "browser" ])
     expect(described_class.required_for(version_for(health_step, expired))).to eq("runtime" => [ "browser" ])
   end
 
