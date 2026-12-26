@@ -170,6 +170,7 @@ en:
       less_than_or_equal_to: "is too large"
       less_than: "is too large"
       invalid: "is invalid"
+      template_required: "requires a template to be set"
       not_http_url: "must be an http or https URL without credentials"
       host_invalid: "contains an invalid host"
       not_a_list_of_references: "must be a list of named references"

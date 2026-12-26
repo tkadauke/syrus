@@ -170,6 +170,7 @@ la:
       less_than_or_equal_to: "nimis magnum est"
       less_than: "nimis magnum est"
       invalid: "validum non est"
+      template_required: "formam definitam requirit"
       not_http_url: "URL http vel https sine credentialibus esse debet"
       host_invalid: "hospitem invalidum continet"
       not_a_list_of_references: "index referentiarum nominatarum esse debet"

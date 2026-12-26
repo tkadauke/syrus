@@ -170,6 +170,7 @@ de:
       less_than_or_equal_to: "ist zu groß"
       less_than: "ist zu groß"
       invalid: "ist ungültig"
+      template_required: "erfordert eine festgelegte Vorlage"
       not_http_url: "muss eine http- oder https-URL ohne Zugangsdaten sein"
       host_invalid: "enthält einen ungültigen Host"
       not_a_list_of_references: "muss eine Liste benannter Verweise sein"
