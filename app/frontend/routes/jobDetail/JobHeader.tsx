@@ -914,8 +914,12 @@ export function RetryFeedbackDialog({
     event.preventDefault()
 
     const body = { ...(input.body as Record<string, unknown> | undefined) }
+    if (body.answer_question) {
+      delete body.answer_question
+      body.answers = [trimmedFeedback]
+    }
     if (provider && provider !== defaultProvider) body.agent_provider = provider
-    if (trimmedFeedback) body.retry_context = trimmedFeedback
+    if (trimmedFeedback && !body.answers) body.retry_context = trimmedFeedback
     command.mutate({ ...input, method: "post", body }, { onSuccess: onClose })
   }
 
