@@ -31,6 +31,7 @@ import SyrusModel.PendingActionMoot
 import SyrusModel.PushProtectionRecovery
 import SyrusModel.PushOwnership
 import SyrusModel.RoleEscalation
+import SyrusModel.DeploySecretRedaction
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -987,6 +988,23 @@ def signerPrefix : Model :=
     ([true, false].flatMap fun isLocal => (none :: prefixes.map some).flatMap fun signer =>
       prefixes.map fun name => ⟨isLocal, signer, name⟩)
 
+/-! ## `deploy_secret_redaction`: `Steps::Deploy::StreamRedactor` -/
+
+structure DeploySecretRedactionInput where
+  cut_mask : Nat
+  deriving ToJson, FromJson
+
+structure DeploySecretRedactionOutput where
+  safe : Bool
+  deriving ToJson, FromJson
+
+def deploySecretRedaction : Model :=
+  Model.ofFn "deploy_secret_redaction" .fixture
+    (fun (i : DeploySecretRedactionInput) =>
+      DeploySecretRedactionOutput.mk
+        (DeploySecretRedaction.safe (DeploySecretRedaction.after i.cut_mask)))
+    ((List.range 16).map fun cutMask => ⟨cutMask⟩)
+
 /-! ## `runtime_result_fence`: `RuntimeSessions::ResultFence#settle` -/
 
 def runtimeStateTable : List (RuntimeResultFence.SessionState × String) :=
@@ -1430,12 +1448,12 @@ def roleEscalation : Model :=
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, wakeupDelivery, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting]
+   deploySecretRedaction, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 32, 64, 32, 392]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 16, 405, 180, 211, 8, 32, 144, 32, 64, 32, 392]
 
 end Oracle
 end SyrusModel
