@@ -39,8 +39,8 @@ class MergeTrainDispatcher
     return unless result.ready?
 
     # Do not wait on a deletion claim while retaining the Epic/member locks:
-    # the deleter needs its Job lock to resolve that claim. The locked recheck
-    # below closes the race between this preflight and the state transition.
+    # the deleter needs its Job lock to resolve that claim. The locked check
+    # below defers if a new claim races this preflight.
     result.members.sort_by(&:id).each { |job| BranchCleanup::DeletionFence.ensure_present!(job:) }
 
     workflow = nil
@@ -49,7 +49,10 @@ class MergeTrainDispatcher
       raise ActiveRecord::Rollback unless @epic.landing_dependencies_satisfied?
 
       members = result.members.map { |job| job.tap(&:lock!) }
-      members.each { |job| BranchCleanup::DeletionFence.ensure_present!(job:) }
+      raise ActiveRecord::Rollback if members.any? { |job| job.branch_deletion_claimed_at.present? }
+      members.each do |job|
+        BranchCleanup::DeletionFence.ensure_present!(job:) if job.branch_deleted_at.present?
+      end
       delivery_policy = self.delivery_policy
 
       raise ActiveRecord::Rollback if landing_job_in_progress(job: members.last, policy: delivery_policy)

@@ -58,7 +58,6 @@ RSpec.describe JobBundleDispatcher do
   it "creates a bundle-backed train, locks members into :landing, and starts the workflow" do
     a = approved_job(1)
     b = approved_job(2)
-    allow(BranchCleanup::DeletionFence).to receive(:ensure_present!).and_call_original
 
     expect(described_class.blocker_reason(repository)).to be_nil
     workflow = described_class.try_dispatch!(repository)
@@ -83,8 +82,28 @@ RSpec.describe JobBundleDispatcher do
     expect(a.reload.state).to eq("landing")
     expect(b.reload.state).to eq("landing")
     expect(StepDispatcher).to have_received(:start_workflow).with(workflow)
-    expect(BranchCleanup::DeletionFence).to have_received(:ensure_present!).with(job: a).at_least(:twice)
-    expect(BranchCleanup::DeletionFence).to have_received(:ensure_present!).with(job: b).at_least(:twice)
+  end
+
+  it "defers without waiting under member locks when a deletion claim races the preflight" do
+    a = approved_job(1)
+    b = approved_job(2)
+    preflight_calls = 0
+    allow(BranchCleanup::DeletionFence).to receive(:ensure_present!).and_wrap_original do |method, job:|
+      method.call(job:).tap do
+        preflight_calls += 1
+        if preflight_calls == 2
+          job.update_columns(branch_deletion_claimed_at: Time.current, branch_deletion_claimed_sha: job.head_sha)
+        end
+      end
+    end
+
+    expect(described_class.try_dispatch!(repository)).to be_nil
+
+    expect(preflight_calls).to eq(2)
+    expect(MergeTrain.count).to eq(0)
+    expect(a.reload).to be_approved
+    expect(b.reload).to be_approved
+    expect(StepDispatcher).not_to have_received(:start_workflow)
   end
 
   # A main-branch grade starts after every landing and used to inherit the
