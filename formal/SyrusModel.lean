@@ -133,6 +133,7 @@ import SyrusModel.Oracle.GithubCredentialIdentity
 import SyrusModel.Oracle.ImagePullability
 import SyrusModel.Oracle.JobStateReapproval
 import SyrusModel.Oracle.Kernel
+import SyrusModel.Oracle.LandingReclassification
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled
 import SyrusModel.Oracle.Simulated
