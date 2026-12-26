@@ -41,7 +41,7 @@ module Monitors
 
     def self.available_for?(chat_session, tier:)
       return false unless Monitors.enabled?
-      return false unless chat_session.user&.admin?
+      return false unless chat_session&.user&.admin?
 
       tier.to_sym == :deferred
     end

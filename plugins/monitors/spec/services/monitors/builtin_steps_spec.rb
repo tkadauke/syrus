@@ -96,7 +96,8 @@ RSpec.describe "Monitors built-in steps", :monitors do
       expect(stub.requests.last.headers["authorization"]).to eq("Basic #{Base64.strict_encode64('bot:pw-123456')}")
 
       CredentialStore::Credential.find_each { |credential| credential.update!(revoked_at: Time.current) }
-      store_credential({ header: "X-Api-Key", value: "key-abcdef" }.to_json)
+      credential = store_credential({ header: "X-Api-Key", value: "key-abcdef" }.to_json)
+      target.update!(credential_refs: target.credential_refs.map { |ref| ref.merge("credential_id" => credential.id) })
       run_steps(http("one", { "path" => "/echo", "credential" => "api" }))
       expect(stub.requests.last.headers["x-api-key"]).to eq("key-abcdef")
     end
