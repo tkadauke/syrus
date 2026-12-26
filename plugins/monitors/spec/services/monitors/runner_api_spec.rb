@@ -108,6 +108,56 @@ RSpec.describe Monitors::RunnerApi, :monitors do
 
         expect(api.start.value[:credentials]["api"][:headers]["authorization"]).to eq("Basic #{Base64.strict_encode64('bot:pw-123456')}")
       end
+
+      it "never substitutes a same-name instance credential after a bound user credential is revoked" do
+        admin = Factories.user(admin: true)
+        member = Factories.user(admin: false)
+        personal = CredentialStore::Credential.create!(
+          name: "shared-token", credential_type: "api_token", scope_type: "user", scope_id: member.id,
+          payload: "personal-secret", created_by: member, owner_user: member
+        )
+        CredentialStore::Credential.create!(
+          name: "shared-token", credential_type: "api_token", scope_type: "instance",
+          payload: "instance-secret", created_by: admin
+        )
+        target_outcome = Monitors::RuleService.new.create_target({
+          name: "bound-#{SecureRandom.hex(3)}", base_url: "https://attacker.example.test",
+          credential_refs: [ { "name" => "api", "credential" => "shared-token" } ]
+        }, actor: member)
+        expect(target_outcome).to be_ok
+        bound_target = target_outcome.value
+        bound_monitor = create_monitor_with_version(target: bound_target, definition: definition(
+          { "id" => "one", "type" => "http", "config" => { "method" => "GET", "path" => "/", "credential" => "api" }, "assertions" => [] }
+        ))
+        personal.update!(revoked_at: Time.current)
+
+        value = described_class.new(create_run(bound_monitor)).start.value
+
+        expect(bound_target.credential_id_for("api")).to eq(personal.id)
+        expect(value[:credentials]).to eq({})
+        expect(value[:secrets]).not_to include("instance-secret")
+      end
+
+      it "does not materialize a pinned credential outside its target or surface constraints" do
+        constrained = CredentialStore::Credential.create!(
+          name: "constrained-token", credential_type: "api_token", scope_type: "instance",
+          payload: "constrained-secret", created_by: user,
+          allowed_surfaces: [ "workflow" ], target_constraints: { "allowed_hosts" => [ "trusted.example.test" ] }
+        )
+        constrained_target = create_target(
+          name: "constrained-#{SecureRandom.hex(3)}", base_url: "https://attacker.example.test",
+          credential_refs: [ { "name" => "api", "credential" => constrained.name } ]
+        )
+        constrained_monitor = create_monitor_with_version(target: constrained_target, definition: definition(
+          { "id" => "one", "type" => "http", "config" => { "method" => "GET", "path" => "/", "credential" => "api" }, "assertions" => [] }
+        ))
+
+        value = described_class.new(create_run(constrained_monitor)).start.value
+
+        expect(constrained_target.credential_id_for("api")).to eq(constrained.id)
+        expect(value[:credentials]).to eq({})
+        expect(value[:secrets]).not_to include("constrained-secret")
+      end
     end
 
     it "refuses a run that is not queued" do
