@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "CapabilityPlacement",
-  "notes": "claim_safe proves that recomputing enabled-step requirements when a worker claims a run implies the worker offers every required capability. queueSnapshotCounterexample preserves the pre-fix queue-time snapshot bug. The fixture advances the clock past a temporary disable and compares both decisions with ExecuteRunJob and the runner-compatible StepState decision."
+  "notes": "claim_safe proves that reserving capabilities for every valid temporary disable implies the worker offers each capability required by a step that later executes, including expiry after claim. queueSnapshotCounterexample preserves the original queue-time bug and claimTimeCounterexample preserves the incomplete claim-time-only repair. The fixture advances the clock through queue, claim, and step execution and compares Ruby placement with the runner's JavaScript stepEnabled decision."
 }
