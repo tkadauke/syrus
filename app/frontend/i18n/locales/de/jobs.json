@@ -112,6 +112,7 @@
   "start_discussion_chat_error": "Chat konnte nicht gestartet werden.",
   "retry_feedback_title": "Mit Feedback erneut versuchen",
   "retry_feedback_description": "Wähle einen Provider und füge optional Feedback für den Retry-Prompt hinzu.",
+  "retry_feedback_description_required": "Wähle einen Provider und füge das für diesen Retry-Prompt erforderliche Feedback hinzu.",
   "retry_provider_label": "Provider",
   "retry_feedback_label": "Rückmeldung",
   "retry_feedback_placeholder": "Worauf soll sich der erneute Versuch konzentrieren?",
