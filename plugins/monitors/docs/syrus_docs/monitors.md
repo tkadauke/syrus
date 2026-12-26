@@ -40,7 +40,7 @@ A target is a named place to check. It has:
 ## Monitors and versions
 
 A monitor belongs to one target and has a schedule (`interval_minutes`, 1 to
-60), an optional `after_deploy` run, an alert policy (`investigate` or
+1440), an optional `after_deploy` run, an alert policy (`investigate` or
 `alert_only`), notification channels and `product_regression_handling`
 (`offer_fix`, the default, or `file_automatically`). These settings apply as
 soon as they are saved.
@@ -49,6 +49,28 @@ The checks live in a **version**: an immutable, numbered definition. Saving a
 changed definition creates the next version. A monitor can be disabled with a
 reason and an optional expiry; an expired disable reads as enabled and is
 switched back on by the scheduler tick.
+
+## Syrus staging starter pack
+
+The plugin ships the importable `syrus_staging` pack for a production Syrus
+instance to watch staging. Import asks for the target name, base URL,
+allow-listed hosts and repository; the Credential Store names exposed as
+`staging_api` and `github_api`; and the enabled provider/worker-OS pairs. The
+rule service validates those answers, resolves both credentials, type-checks
+the shared module and requires a passing dry run of every definition before it
+atomically creates anything.
+
+The pack installs seven alert-only monitors: sign-in and dashboard and engine
+health every 5 minutes; provider probes every 30 minutes; chat and issue intake
+hourly; a direct Job through PR creation every 2 hours and after deploys; and
+landing nightly. Direct-Job teardown closes its canary PR and deletes its
+branch on every exit path. Monitor runs remain plugin records and do not create
+Syrus Jobs, Workflows, Steps or Runs.
+
+Before importing, configure the staging provider accounts, install the staging
+GitHub App on the canary repository, and put a staging monitor API token in the
+production Credential Store. The pack references these operator-owned
+credentials; it does not create them.
 
 ## Definition
 

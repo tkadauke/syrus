@@ -97,6 +97,12 @@ module Monitors
       end
     end
 
+    # Imports a plugin-owned pack through the same target, module, definition,
+    # credential and dry-run rules used by the editor and MCP tools.
+    def import_pack(pack, target:, credentials:, actor: nil)
+      PackImport.new(rules: self).call(pack:, target:, credentials:, actor:)
+    end
+
     # Applies settings immediately and, when a definition is given, saves it
     # as a new version: current at once, or pending when it loosens a check.
     # A new version needs a passing dry run of exactly that definition.
