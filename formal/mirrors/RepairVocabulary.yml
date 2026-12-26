@@ -16,11 +16,23 @@ models:
     owner: Availability
     method: resume_session
     sha: b9d56aea1812e8f2
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: approve
+    sha: 195d6fd59b55d2cd
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: current_entity_revision
+    sha: 74987afa24f1f101
   - path: app/services/app/job_retry_actions.rb
     owner: JobRetryActions
     method: failed_step_action
-    sha: f8d6c38254cec1e4
+    sha: fe01e5845efab941
   - path: app/services/app/job_detail_payload/workflow_serializers.rb
     owner: WorkflowSerializers
     method: workflow_retry_available?
     sha: f6c903c5a6f6260d
+  - path: app/services/app/job_detail_payload/workflow_serializers.rb
+    owner: WorkflowSerializers
+    method: run_json
+    sha: 03933f9d0d787efd
