@@ -41,7 +41,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   const timeline = payload.actions.recovery_timeline ?? []
   const resumesCapturedSession = ["resume", "answer_question"].includes(decision.recommended_action)
   const nonActionable = decision.recommended_action === "wait"
-  const required = decision.guidance === "required"
+  const required = decision.guidance === "required" || decision.recommended_action === "answer_question"
   const prefill = [
     decision.guidance && decision.guidance !== "required" && decision.guidance !== "optional" ? decision.guidance : null,
     failures.length ? t("recovery_guidance_failures", { failures: failures.join(", ") }) : null
