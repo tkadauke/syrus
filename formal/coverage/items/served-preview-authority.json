@@ -1,0 +1,17 @@
+{
+  "id": "served-preview-authority",
+  "area": "authorization",
+  "title": "Served preview policy never exceeds live standing grants",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "PreviewSession::TokenMinter and PreviewProxyMiddleware#serve_panel",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ServedPreviewAuthority.lean",
+  "notes": "Proves that a preview is served only for matching signed bindings or a bare public host with defaults; served mode equals token mode; static and public-default responses never widen; and device/CSP authority is bounded by live standing grants. A fixture exhausts captured/live grant combinations, and the model retains the former stale-token widening counterexample."
+}
