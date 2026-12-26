@@ -671,9 +671,7 @@ export function queryKeysFor(event: AppEvent): QueryKey[] {
     case "job":
       return jobQueryKeysFor(event)
     case "workflow":
-      return event.id == null
-        ? [["dashboard"], ["workflows"]]
-        : [["dashboard"], ["workflows"], ["workflows", String(event.id)]]
+      return event.id == null ? [["dashboard"], ["workflows"]] : [["dashboard"], ["workflows"], ["workflows", String(event.id)]]
     case "epic":
       return event.id == null ? [["dashboard"], ["epics"]] : [["dashboard"], ["epics"], ["epics", String(event.id)]]
     case "repository":
