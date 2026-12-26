@@ -48,6 +48,14 @@ afterEach(() => {
 })
 
 describe("Markdown", () => {
+  it("hides machine epic markers while preserving the surrounding prose", () => {
+    render(<Markdown text={"<!-- syrus-epic: Platform -->\n\n## Scope\n\nVisible description"} />)
+
+    expect(screen.getByRole("heading", { name: "Scope" })).toBeInTheDocument()
+    expect(screen.getByText("Visible description")).toBeInTheDocument()
+    expect(screen.queryByText(/syrus-epic/)).not.toBeInTheDocument()
+  })
+
   it("renders common chat markdown as React elements", () => {
     render(<Markdown text={"# Notes\n\nDiscuss **aqueducts**, `roads`, and [plans](/plans).\n\n- Survey\n- Build"} />)
 
@@ -623,6 +631,11 @@ describe("Markdown", () => {
 })
 
 describe("renderLightMarkdown", () => {
+  it("hides machine epic markers", () => {
+    const { container } = render(<div>{renderLightMarkdown("<!-- syrus-epic: Platform -->\nVisible description")}</div>)
+    expect(container).toHaveTextContent("Visible description")
+    expect(container).not.toHaveTextContent("syrus-epic")
+  })
   it("renders a heading as bold text with no literal # marker and no line break", () => {
     const { container } = render(<div>{renderLightMarkdown("# Title\n\nBody text.")}</div>)
 

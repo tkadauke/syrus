@@ -14,6 +14,7 @@ import {
 } from "./components"
 import { formatRelativeDate } from "../../lib/relativeTime"
 import { bulkButtonClass, columnAriaSort, compactText, epicDateValue, humanizeOption, withRoutePrefix, workflowDateValue } from "./helpers"
+import { stripEpicMarker } from "../../lib/stripEpicMarker"
 import type { DashboardSortState } from "./helpers"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -276,6 +277,7 @@ function MobileEpicRow({
 }) {
   const { t } = useT("dashboard")
   const showProgress = epicProgressVisible(epic)
+  const description = compactText(stripEpicMarker(epic.description) ?? "")
   return (
     <article
       aria-label={`${epic.display_number} ${epic.title}`}
@@ -300,8 +302,8 @@ function MobileEpicRow({
             {epic.title}
           </Link>
         </div>
-        {compactText(epic.description) ? (
-          <p className="mt-1 line-clamp-2 text-sm leading-snug text-gray-500 dark:text-gray-400">{compactText(epic.description)}</p>
+        {description ? (
+          <p className="mt-1 line-clamp-2 text-sm leading-snug text-gray-500 dark:text-gray-400">{description}</p>
         ) : null}
         <EpicExecutionBlockedHint names={epic.execution_blocked_on} />
         <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
