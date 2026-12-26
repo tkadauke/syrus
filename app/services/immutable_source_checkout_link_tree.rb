@@ -38,6 +38,7 @@ class ImmutableSourceCheckoutLinkTree
     .git
     .bundle
     .syrus
+    .venv
     Gemfile.lock
     app/assets/builds
     coverage
