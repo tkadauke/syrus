@@ -63,12 +63,12 @@ module Steps
       log("[deploy] $ #{command}")
       with_plan_credentials do |credential_env|
         with_leased_credentials(config.credentials) do |leased_env, leased_secrets|
-          @secrets.concat(leased_secrets)
+          add_secrets(leased_secrets)
           run_shell(command, credential_env.merge(leased_env))
+          collect_outputs!
         end
       end
       log("[deploy] deploy command completed successfully")
-      collect_outputs!
     end
 
     private
@@ -96,7 +96,7 @@ module Steps
       files = []
       (plan&.credentials || {}).each do |variable, entry|
         secret = resolve_credential!(variable, entry.fetch("handle"), url: entry["url"])
-        @secrets << secret
+        add_secrets([ secret ])
         if entry["delivery"] == "file"
           path = write_credential_file(variable, secret)
           files << path
@@ -109,6 +109,10 @@ module Steps
     ensure
       files&.each { |path| FileUtils.rm_f(path) }
       @secrets = []
+    end
+
+    def add_secrets(secrets)
+      @secrets.concat(secrets.flat_map { |secret| [ secret.to_s, secret.to_s.strip ] }.reject(&:empty?)).uniq!
     end
 
     def resolve_credential!(variable, handle, url: nil)
@@ -151,13 +155,17 @@ module Steps
           next
         end
 
-        value = path.read.strip
+        value = redact(path.read.strip)
         collected[name] = value unless value.empty?
       end
       return if outputs.empty?
 
       workflow.set_artifact!("deploy_outputs", outputs)
       outputs.each { |name, value| log("[deploy] output #{name}: #{value}", kind: "system") }
+    end
+
+    def redact(value)
+      StreamRedactor.new(@secrets).then { |redactor| redactor.feed(value) + redactor.finish }
     end
 
     # Resolves symlinks before the containment check so a declared output
