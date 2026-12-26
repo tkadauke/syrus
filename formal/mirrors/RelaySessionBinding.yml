@@ -1,0 +1,32 @@
+models:
+- model: RelaySessionBinding.lean
+  conformance:
+    mode: fixture
+    oracle: relay_session_binding
+    spec: spec/formal/relay_session_binding_conformance_spec.rb
+    domain: 'All Boolean combinations of numeric-reference recognition, runtime-session existence and ownership, and a worker-scoped relay call, with representative numeric and opaque references. The fixture compares both handle branches and both rendered namespaces. Protocol validation supplies the explicit delimiter-free worker-key premise; malformed frames are outside the decision because decode rejects them first.'
+  mirrors:
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: session_owned?
+    sha: 988ae8e3f55788a4
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: handle
+    sha: 0ae2432a87164815
+  - path: app/services/runtime_relay/media_bus.rb
+    owner: MediaBus
+    method: self.stream_name
+    sha: 7e5a5c2889541d14
+  - path: app/services/runtime_relay/byte_channel.rb
+    owner: ByteChannel
+    method: self.scoped
+    sha: bf62d18b95833245
+  - path: app/models/runtime_session.rb
+    owner: RuntimeSession
+    method: relay_worker_key
+    sha: 9944e4a1d3ee1f0a
+  - path: app/services/runtime_relay/protocol.rb
+    owner: Protocol
+    constant: KEY_PATTERN
+    sha: bb26e6d32ed34e4e

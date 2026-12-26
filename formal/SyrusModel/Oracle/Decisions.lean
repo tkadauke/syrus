@@ -36,6 +36,7 @@ import SyrusModel.PushProtectionRecovery
 import SyrusModel.PushOwnership
 import SyrusModel.RoleEscalation
 import SyrusModel.RetryOffer
+import SyrusModel.RelaySessionBinding
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -52,6 +53,42 @@ namespace SyrusModel
 namespace Oracle
 
 open Lean
+
+structure RelaySessionBindingInput where
+  numeric_ref : Bool
+  runtime_exists : Bool
+  runtime_owned : Bool
+  worker_call_exists : Bool
+  worker : String
+  session : String
+  deriving ToJson, FromJson
+
+structure RelaySessionBindingOutput where
+  media_accepted : Bool
+  bytes_accepted : Bool
+  media_name : String
+  byte_scope : String
+  deriving ToJson, FromJson
+
+def relaySessionBinding : Model :=
+  let facts := [false, true].flatMap fun numericRef =>
+    [false, true].flatMap fun runtimeExists =>
+      [false, true].flatMap fun runtimeOwned =>
+        [false, true].map fun workerCallExists =>
+          (numericRef, runtimeExists, runtimeOwned, workerCallExists)
+  let workers := ["worker-a", "worker.b"]
+  Model.ofFn "relay_session_binding" .fixture
+    (fun (i : RelaySessionBindingInput) =>
+      let ownership : RelaySessionBinding.OwnershipInput :=
+        ⟨i.numeric_ref, i.runtime_exists, i.runtime_owned, i.worker_call_exists⟩
+      (⟨RelaySessionBinding.acceptsMedia ownership,
+        RelaySessionBinding.acceptsBytes ownership,
+        RelaySessionBinding.mediaName i.worker i.session,
+        RelaySessionBinding.byteScope i.worker i.session⟩ : RelaySessionBindingOutput))
+    (facts.flatMap fun (numericRef, runtimeExists, runtimeOwned, workerCallExists) =>
+      workers.map fun worker =>
+        ⟨numericRef, runtimeExists, runtimeOwned, workerCallExists, worker,
+          if numericRef then "17" else "opaque-session"⟩)
 
 def workspaceRequirementTable : List (WorkspaceCheckoutSource.Requirement × String) :=
   [(.fresh, "fresh"), (.followUp, "follow_up"), (.checkpoint, "checkpoint"),
@@ -1608,12 +1645,12 @@ def retryOffer : Model :=
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   sourceTransfer, sourceFingerprint, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification]
+   sourceTransfer, sourceFingerprint, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32]
 
 end Oracle
 end SyrusModel
