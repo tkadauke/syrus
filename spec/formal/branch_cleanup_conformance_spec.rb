@@ -9,13 +9,17 @@ RSpec.describe "BranchCleanup model conformance" do
 
   it "covers every cleanup decision and Coding Mode transition fixture" do
     expect(decision_cases.size).to eq(256)
-    expect(cases.size).to eq(311)
+    expect(cases.size).to eq(752)
     lifecycle_cases = cases.select { |example| example.fetch("coding_action") == "lifecycle" }
-    expect(lifecycle_cases.map { |example| example.fetch("lifecycle_path") }).to contain_exactly(
-      "grace_expiry", "fork_pr_closed", "reset", "auto_merge", "train_landed",
-      "train_failed", "train_member_landed"
+    expect(lifecycle_cases.group_by { |example| example.fetch("lifecycle_path") }.transform_values(&:size)).to eq(
+      "grace_expiry" => 64, "fork_pr_closed" => 64, "reset" => 64,
+      "auto_merge" => 64, "train_landed" => 64, "train_failed" => 64,
+      "train_member_landed" => 64
     )
-    expect(lifecycle_cases).to all(include("lifecycle_may_delete" => true))
+    expect(lifecycle_cases).to include(
+      include("lifecycle_may_delete" => true),
+      include("lifecycle_may_delete" => false)
+    )
   end
 
   it "binds fork cleanup to the fork repository rather than the upstream base repository" do
