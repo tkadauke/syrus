@@ -1,4 +1,5 @@
 import AchievementsModel.UnlockOnce
+import AchievementsModel.CounterOnce
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -64,8 +65,44 @@ def unlockOnce : Model :=
   Model.ofPartial "unlock_once" .fixture unlockOnceAnswer
     (orders.map fun es => ⟨es.map evJson⟩)
 
+structure CounterActionJson where
+  kind : String
+  events : List Nat
+  deriving ToJson, FromJson
+
+structure CounterInput where
+  threshold : Nat
+  actions : List CounterActionJson
+  deriving ToJson, FromJson
+
+structure CounterOutput where
+  value : Nat
+  observations : List Nat
+  deriving ToJson, FromJson
+
+def decodeCounterAction (action : CounterActionJson) : Except String CounterOnce.Action :=
+  match action.kind, action.events with
+  | "observe", [event] => pure (.observe event)
+  | "seed", events => pure (.seed events)
+  | "observe", _ => throw "observe requires exactly one event"
+  | kind, _ => throw s!"unknown action {kind.quote}"
+
+def counterAnswer (input : CounterInput) : Except String CounterOutput := do
+  let actions ← input.actions.mapM decodeCounterAction
+  let state := CounterOnce.run input.threshold CounterOnce.init actions
+  pure { value := state.value, observations := state.observations.eraseDups.mergeSort }
+
+def counterInputs : List CounterInput :=
+  [ ⟨3, [⟨"observe", [1]⟩, ⟨"seed", [1, 2]⟩]⟩
+  , ⟨3, [⟨"seed", [1, 2]⟩, ⟨"observe", [1]⟩]⟩
+  , ⟨3, [⟨"observe", [2]⟩, ⟨"seed", [1, 2, 2]⟩, ⟨"observe", [3]⟩]⟩
+  , ⟨2, [⟨"seed", [1, 2, 3]⟩, ⟨"observe", [3]⟩]⟩
+  , ⟨2, [⟨"observe", [3]⟩, ⟨"seed", [1, 2, 3]⟩]⟩ ]
+
+def counterOnce : Model := Model.ofPartial "counter_once" .fixture counterAnswer counterInputs
+
 /-- The achievements models, in fixture order. -/
-def models : List Model := [unlockOnce]
+def models : List Model := [unlockOnce, counterOnce]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 #guard unlockOnce.fixtureInputs.length == 20
