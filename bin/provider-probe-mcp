@@ -1,0 +1,33 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "json"
+
+output_path = ARGV.fetch(0)
+
+while (line = $stdin.gets)
+  begin
+    request = JSON.parse(line)
+    id = request["id"]
+    case request["method"]
+    when "initialize"
+      result = { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "syrus-provider-probe", version: "1" } }
+    when "tools/list"
+      result = { tools: [ { name: "complete_provider_probe", description: "Completes the provider probe.", inputSchema: { type: "object", properties: { nonce: { type: "string" }, value: { type: "string" } }, required: %w[nonce value], additionalProperties: false } } ] }
+    when "tools/call"
+      if request.dig("params", "name") == "complete_provider_probe"
+        File.write(output_path, JSON.generate(request.dig("params", "arguments") || {}))
+        result = { content: [ { type: "text", text: "Probe recorded." } ] }
+      else
+        result = { content: [ { type: "text", text: "Unknown tool." } ], isError: true }
+      end
+    else
+      next unless id
+      result = {}
+    end
+    $stdout.puts(JSON.generate(jsonrpc: "2.0", id:, result:)) if id
+    $stdout.flush
+  rescue JSON::ParserError
+    next
+  end
+end
