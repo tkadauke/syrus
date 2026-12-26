@@ -27,7 +27,7 @@ module Metrics
       AutoRetryAttempt
         .where(updated_at: after...through)
         .where("performed_at IS NOT NULL OR skipped_reason IS NOT NULL")
-        .pluck(:skipped_reason)
+        .pluck(:skipped_reason_code)
     end
 
     private

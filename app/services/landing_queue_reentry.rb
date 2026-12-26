@@ -1,19 +1,12 @@
 class LandingQueueReentry
-  START_BLOCKER_PREFIX = "landing start blocked:".freeze
-
   Result = Data.define(:cleared_job_ids) do
     def any? = cleared_job_ids.any?
   end
 
   def self.call(job) = new(job).call
   def self.landing_start_blocker?(code_or_reason)
-    LandingFailureCode.resolve(code_or_reason)&.landing_start_blocker? ||
-      legacy_landing_start_blocker_reason?(code_or_reason)
+    LandingFailureCode.resolve(code_or_reason)&.landing_start_blocker? == true
   end
-
-  # Compatibility for Jobs written before landing_failure_code existed.
-  # Current queue decisions should pass the structured code.
-  def self.legacy_landing_start_blocker_reason?(reason) = reason.to_s.start_with?(START_BLOCKER_PREFIX)
 
   def initialize(job)
     @job = job
@@ -41,7 +34,6 @@ class LandingQueueReentry
 
     candidates
       .where(landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED)
-      .or(candidates.where(landing_failure_code: nil).where("landing_failure_reason LIKE ?", "#{START_BLOCKER_PREFIX}%"))
       .select { |candidate| ready_to_reenter?(candidate) }
   end
 
@@ -64,7 +56,7 @@ class LandingQueueReentry
     workflow = candidate.workflows
       .where(trigger_kind: WorkDefinitions.landing_workflow_kinds)
       .reorder(id: :desc)
-      .detect { |wf| WorkUnits::StartBlock.for(wf).landing_start_blocker? }
+      .detect { |wf| WorkUnits::StartBlock.for(wf).next_check_at.present? }
     next_check_at = workflow ? WorkUnits::StartBlock.for(workflow).next_check_at : nil
 
     next_check_at.present? && next_check_at.future?

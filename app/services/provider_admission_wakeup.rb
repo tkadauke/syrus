@@ -70,7 +70,7 @@ class ProviderAdmissionWakeup
 
   def wake_auto_retries
     attempts.map do |attempt|
-      attempt.skip!("provider circuit reopened; reconciler will retry immediately")
+      attempt.skip!("provider circuit reopened; reconciler will retry immediately", reason_code: "provider_circuit_reopened")
       WorkEngine::Reconciler.request(source: self.class.name, job: attempt.job)
       attempt.id
     end

@@ -399,6 +399,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.datetime "failed_worker_retry_deferred_until"
     t.json "failed_worker_retry_context"
     t.string "retry_workflow_uniqueness_key"
+    t.string "skipped_reason_code"
     t.string "skip_disposition", limit: 16
     t.string "probe_wait", limit: 40
     t.datetime "probe_wait_started_at"
@@ -840,6 +841,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.integer "outcome_message_id"
     t.datetime "outcome_wake_enqueued_at"
     t.boolean "legacy_outcome", default: false, null: false
+    t.string "execution_error_code"
     t.index ["chat_message_id"], name: "index_chat_pending_actions_on_chat_message_id"
     t.index ["chat_session_id", "state", "confirmed_at"], name: "idx_chat_pending_actions_payload_confirmed"
     t.index ["chat_session_id", "state", "created_at"], name: "index_chat_pending_actions_on_session_state"

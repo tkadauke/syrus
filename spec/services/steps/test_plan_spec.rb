@@ -61,7 +61,9 @@ RSpec.describe Steps::TestPlan do
   end
 
   it "writes a fallback test plan when the MCP sidecar is unavailable" do
-    allow(handler).to receive(:run_agent).and_raise(Steps::Base::StepFailed, "agent reported mcp_sidecar_failed")
+    allow(handler).to receive(:run_agent).and_raise(
+      Steps::Base::StepFailed.new("sidecar unavailable", problem_code: "mcp_sidecar_failure")
+    )
 
     expect { handler.call }.not_to raise_error
 
@@ -83,7 +85,9 @@ RSpec.describe Steps::TestPlan do
         "required" => true
       }
     )
-    allow(handler).to receive(:run_agent).and_raise(Steps::Base::StepFailed, "agent reported mcp_sidecar_failed")
+    allow(handler).to receive(:run_agent).and_raise(
+      Steps::Base::StepFailed.new("sidecar unavailable", problem_code: "mcp_sidecar_failure")
+    )
 
     handler.call
 

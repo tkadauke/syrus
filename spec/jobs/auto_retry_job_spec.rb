@@ -624,7 +624,8 @@ RSpec.describe AutoRetryJob do
         run: nil,
         workflow: workflow,
         step: step,
-        error: "#{RetryFailedStepEnqueuer::ACTIVE_WORK_LOCK_ERROR}: active WorkUnit #123 already owns job:#{job.id}"
+        error: "copy no longer drives the result",
+        reason_code: RetryFailedStepEnqueuer::ACTIVE_WORK_LOCK_ERROR
       )
     )
 
@@ -815,7 +816,7 @@ RSpec.describe AutoRetryJob do
       .to eq("source workflow was already superseded by newer attempt Workflow ##{newer.id} (failed)")
     expect(attempt.performed_at).to be_nil
     expect(RetryWorkflowEnqueuer).not_to have_received(:call)
-    expect(AutoRetryAttempt.skip_reason_category(attempt.skipped_reason)).to eq("source_workflow_was_already_superseded")
+    expect(AutoRetryAttempt.skip_reason_category(attempt.skipped_reason_code)).to eq("source_workflow_superseded")
   end
 
   it "still launches the retry while the only newer attempt is the one answering this source" do

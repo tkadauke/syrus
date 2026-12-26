@@ -312,7 +312,7 @@ RSpec.describe BranchDivergenceRecovery do
       expect(result).to be_success
       attempt.reload
       expect(attempt.skipped_reason).to eq("branch divergence recovered via discarded")
-      expect(AutoRetryAttempt.skip_reason_category(attempt.skipped_reason)).to eq("branch_divergence_recovered")
+      expect(AutoRetryAttempt.skip_reason_category(attempt.skipped_reason_code)).to eq("branch_divergence_recovered")
     end
 
     it "does not touch a pending retry_workflow attempt unrelated to this divergence" do

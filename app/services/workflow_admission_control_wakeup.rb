@@ -32,7 +32,7 @@ class WorkflowAdmissionControlWakeup
       .where("scheduled_at > ?", Time.current)
       .find_each
       .map do |attempt|
-        attempt.skip!("workflow admission control changed; reconciler will retry immediately")
+        attempt.skip!("workflow admission control changed; reconciler will retry immediately", reason_code: "workflow_admission_changed")
         WorkEngine::Reconciler.request(source: self.class.name, job: attempt.job)
         attempt.id
       end

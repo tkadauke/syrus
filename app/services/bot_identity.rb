@@ -1,4 +1,5 @@
 class BotIdentity
+  RELAYED_COMMENT_MARKER = "<!-- syrus-relayed-comment -->".freeze
   DEFAULT_NAME = "Syrus".freeze
   DEFAULT_EMAIL = "syrus@noreply.invalid".freeze
 
@@ -23,7 +24,7 @@ class BotIdentity
     handle = github_handle(on_behalf_of)
     return body if handle.blank?
 
-    "Syrus on behalf of @#{handle}\n\n#{body}"
+    "#{RELAYED_COMMENT_MARKER}\nSyrus on behalf of @#{handle}\n\n#{body}"
   end
 
   def self.github_handle(user)

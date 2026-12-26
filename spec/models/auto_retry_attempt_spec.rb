@@ -212,20 +212,18 @@ RSpec.describe AutoRetryAttempt, type: :model do
   end
 
   describe ".skip_reason_category" do
-    it "categorizes a nil skipped_reason as none" do
+    it "categorizes a nil skipped_reason_code as none" do
       expect(described_class.skip_reason_category(nil)).to eq("none")
       expect(described_class.skip_reason_category("")).to eq("none")
     end
 
-    it "categorizes a not-retryable skip separately from the wait categories" do
-      reason = "#{described_class::NOT_RETRYABLE_SKIP_PREFIX}: worker_died_under_resource_pressure"
-
-      expect(described_class.skip_reason_category(reason)).to eq("not_retryable")
+    it "categorizes a not-retryable skip separately from the budget-exempt categories" do
+      expect(described_class.skip_reason_category("not_retryable")).to eq("not_retryable")
     end
 
-    it "categorizes every wait reason prefix into its own bounded slug" do
-      expect(described_class.skip_reason_category("That agent is not available for retry.")).to eq("that_agent_is_not_available")
-      expect(described_class.skip_reason_category("job is terminal")).to eq("job_is_terminal")
+    it "categorizes every budget-exempt code into its own bounded slug" do
+      expect(described_class.skip_reason_category("agent_unavailable")).to eq("agent_unavailable")
+      expect(described_class.skip_reason_category("job_terminal")).to eq("job_terminal")
     end
 
     it "categorizes an unrecognized skipped_reason as other" do
@@ -240,10 +238,9 @@ RSpec.describe AutoRetryAttempt, type: :model do
     # attempts at two per second before anyone noticed (see
     # CLAUDE.md "Failure resilience"). A rate spike on this exact category is
     # the direct instrument for that regression recurring.
-    it "categorizes the historically-buggy 'failure classification changed' skip into its own category" do
-      reason = "failure classification changed from turn_failed to worker_died before retry"
-
-      expect(described_class.skip_reason_category(reason)).to eq("failure_classification_changed")
+    it "categorizes the historically-buggy 'failure classification changed' skip into its own budget-exempt category" do
+      expect(described_class.skip_reason_category("failure_classification_changed")).to eq("failure_classification_changed")
+      expect(AutoRetryAttempt::BUDGET_EXEMPT_SKIPPED_REASON_CODES).to include("failure_classification_changed")
     end
   end
 

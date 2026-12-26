@@ -203,6 +203,19 @@ RSpec.describe ClassifyIssueJob do
       end
     end
 
+    it "does not recover an execution whose message merely names ProcessPrunedError" do
+      job = pending_job
+
+      with_solid_queue_adapter do
+        failed_job = failed_solid_queue_classify(job, exception_class: "RuntimeError")
+        failed_job.failed_execution.update!(
+          error: { "exception_class" => "RuntimeError", "message" => "mentions ProcessPrunedError" }
+        )
+
+        expect { described_class.enqueue_for_job!(job) }.to raise_error(ClassifyIssueJob::EnqueueBlockedError)
+      end
+    end
+
     it "raises instead of silently reporting success when a failed execution still blocks the key" do
       job = pending_job
 

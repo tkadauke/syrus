@@ -253,17 +253,17 @@ RSpec.describe RunCompletionReconciler do
         expect(result).not_to be_reconciled
       end
 
-      it "reconciles when the log contains a 'pr_open: opened PR' entry" do
+      it "reconciles from a durable local PR link" do
         run = make_pr_open_run
         job.update!(pr_number: nil)
-        JobLog.append!(run: run, chunk: "pr_open: opened PR #42")
+        JobPrLink.record!(job: job, role: JobPrLink::ROLE_LOCAL, pr_number: 42)
 
         allow(StepDispatcher).to receive(:advance_from)
 
         result = described_class.call(run)
 
         expect(result).to be_reconciled
-        expect(result.reason).to include("PR #42")
+        expect(result.reason).to include("pr_number #42")
         expect(run.reload.state).to eq("succeeded")
         expect(run.step.reload.state).to eq("succeeded")
         expect(job.reload.pr_number).to eq(42)
@@ -279,21 +279,21 @@ RSpec.describe RunCompletionReconciler do
         result = described_class.call(run)
 
         expect(result).to be_reconciled
-        expect(result.reason).to include("PR #99")
+        expect(result.reason).to include("pr_number #99")
         expect(run.reload.state).to eq("succeeded")
       end
 
-      it "reconciles when the log contains an upstream PR entry" do
+      it "reconciles an upstream PR from its durable local PR link" do
         run = make_pr_open_run
         job.update!(pr_number: nil)
-        JobLog.append!(run: run, chunk: "pr_open: opened upstream PR upstream/repo#123 from fork/repo (\"Add greeting helper\")")
+        JobPrLink.record!(job: job, role: JobPrLink::ROLE_LOCAL, pr_number: 123)
 
         allow(StepDispatcher).to receive(:advance_from)
 
         result = described_class.call(run)
 
         expect(result).to be_reconciled
-        expect(result.reason).to include("upstream PR #123")
+        expect(result.reason).to include("pr_number #123")
         expect(run.reload.state).to eq("succeeded")
         expect(job.reload.pr_number).to eq(123)
         expect(job.fork_review_pr_number).to be_nil
@@ -301,7 +301,7 @@ RSpec.describe RunCompletionReconciler do
 
       it "reconciles fork-review PR openings into fork_review_pr_number" do
         run = make_pr_open_run
-        job.update!(pr_number: nil, fork_review_pr_number: nil)
+        job.update!(pr_number: nil, fork_review_pr_number: 77)
         JobLog.append!(run: run, chunk: "pr_open: opened fork review PR #77 on fork/repo (\"[Review] Add greeting helper\")")
 
         allow(StepDispatcher).to receive(:advance_from)
@@ -309,7 +309,7 @@ RSpec.describe RunCompletionReconciler do
         result = described_class.call(run)
 
         expect(result).to be_reconciled
-        expect(result.reason).to include("fork review PR #77")
+        expect(result.reason).to include("fork_review_pr_number #77")
         expect(run.reload.state).to eq("succeeded")
         expect(job.reload.fork_review_pr_number).to eq(77)
         expect(job.pr_number).to be_nil
@@ -325,26 +325,26 @@ RSpec.describe RunCompletionReconciler do
         result = described_class.call(run)
 
         expect(result).to be_reconciled
-        expect(result.reason).to include("existing fork review PR #88")
+        expect(result.reason).to include("fork_review_pr_number #88")
         expect(run.reload.state).to eq("succeeded")
         expect(job.reload.fork_review_pr_number).to eq(88)
         expect(job.pr_number).to be_nil
       end
 
-      it "returns unreconciled when the log's PR number does not match the job's pr_number" do
+      it "ignores a conflicting PR number in log text" do
         run = make_pr_open_run
         job.update!(pr_number: 55)
         JobLog.append!(run: run, chunk: "pr_open: opened PR #99")
 
         result = described_class.call(run)
 
-        expect(result).not_to be_reconciled
-        expect(run.reload.state).to eq("running")
+        expect(result).to be_reconciled
+        expect(result.reason).to include("pr_number #55")
       end
 
       it "advances the workflow after reconciling" do
         run = make_pr_open_run
-        job.update!(pr_number: nil)
+        job.update!(pr_number: 7)
         JobLog.append!(run: run, chunk: "pr_open: opened PR #7")
 
         advance_called = false
@@ -355,13 +355,10 @@ RSpec.describe RunCompletionReconciler do
         expect(advance_called).to be true
       end
 
-      it "bounds pr_open log recovery to recent transcript chunks" do
+      it "does not recover from transcript text without a structured PR record" do
         run = make_pr_open_run
         job.update!(pr_number: nil)
         JobLog.append!(run: run, chunk: "pr_open: opened PR #7")
-        described_class::PR_OPEN_RECOVERY_LOG_LIMIT.times do |index|
-          JobLog.append!(run: run, chunk: "later chunk #{index}")
-        end
 
         result = described_class.call(run)
 
@@ -370,9 +367,9 @@ RSpec.describe RunCompletionReconciler do
         expect(job.reload.pr_number).to be_nil
       end
 
-      it "force-recovers terminal pr_open records when the log proves the PR opened" do
+      it "force-recovers terminal pr_open records when the Job records the PR" do
         run = make_pr_open_run
-        job.update!(pr_number: nil)
+        job.update!(pr_number: 7)
         JobLog.append!(run: run, chunk: "pr_open: opened PR #7")
         run.update_columns(state: "failed", finished_at: Time.current)
         run.step.update_columns(state: "failed", finished_at: Time.current)
@@ -381,7 +378,7 @@ RSpec.describe RunCompletionReconciler do
         result = described_class.call(run, allow_terminal_recovery: true)
 
         expect(result).to be_reconciled
-        expect(result.reason).to eq("pr_open already opened PR #7")
+        expect(result.reason).to eq("pr_open already recorded pr_number #7")
         expect(run.reload).to be_succeeded
         expect(run.step.reload).to be_succeeded
         expect(workflow.reload).to be_succeeded
@@ -402,7 +399,7 @@ RSpec.describe RunCompletionReconciler do
           finished_at: 2.minutes.ago
         )
         run = make_pr_open_run
-        job.update!(pr_number: nil)
+        job.update!(pr_number: 7)
         JobLog.append!(run: run, chunk: "pr_open: opened PR #7")
         allow(StepDispatcher).to receive(:advance_from)
 

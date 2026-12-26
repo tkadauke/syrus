@@ -51,6 +51,11 @@ class AutoRetryAttempt < ApplicationRecord
   CHARGED_DISPOSITION = "charged".freeze
   WAIT_DISPOSITION = "wait".freeze
   SKIP_DISPOSITIONS = [ CHARGED_DISPOSITION, WAIT_DISPOSITION ].freeze
+  BUDGET_EXEMPT_SKIPPED_REASON_CODES = %w[
+    agent_unavailable claude_degraded codex_degraded job_terminal
+    source_workflow_superseded failure_classification_changed
+    default_provider_changed branch_divergence_recovered branch_rewritten
+  ].freeze
 
   # The job's branch head moved after the source run recorded its workspace
   # head (e.g. a stack rebase force-pushed it). The workspace is stale, but the
@@ -66,32 +71,20 @@ class AutoRetryAttempt < ApplicationRecord
   # Syrus::Metrics::TagAllowlist) -- the raw string routinely carries
   # per-attempt interpolation (a classification name, a provider, another
   # attempt's schedule time) that would make it an unbounded label if used
-  # directly. Labels only: no outcome is decided from this table, the skip's
-  # `skip_disposition` is.
-  SKIP_REASON_CATEGORY_PREFIXES = [
-    "That agent is not available",
-    "Claude appears degraded",
-    "Codex appears degraded",
-    "job is terminal",
-    "source workflow was already superseded",
-    "failure classification changed",
-    "default provider changed",
-    "branch divergence recovered",
-    "job branch was rewritten"
-  ].freeze
-  SKIP_REASON_CATEGORIES = SKIP_REASON_CATEGORY_PREFIXES.index_with { |prefix|
-    prefix.parameterize(separator: "_")
-  }.freeze
-
-  # `skipped_reason` -> a small, bounded category for metrics/reporting.
+  # directly. Built from the exact same prefixes that decide budget
+  # exemption, so `syrus_auto_retry_attempts_total{skip_reason}` is a direct
+  # instrument for BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES staying correct: a
+  # permanent condition wrongly added to that list shows up here as a
+  # specific, spiking category instead of disappearing into "other".
+  # `skipped_reason_code` -> a small, bounded category for metrics/reporting.
   # `nil` (not skipped -- still pending, or already performed) categorizes as
   # "none".
-  def self.skip_reason_category(skipped_reason)
-    return "none" if skipped_reason.blank?
-    return "not_retryable" if skipped_reason.start_with?(NOT_RETRYABLE_SKIP_PREFIX)
+  def self.skip_reason_category(skipped_reason_code)
+    return "none" if skipped_reason_code.blank?
+    return skipped_reason_code if BUDGET_EXEMPT_SKIPPED_REASON_CODES.include?(skipped_reason_code)
+    return "not_retryable" if skipped_reason_code == "not_retryable"
 
-    _prefix, category = SKIP_REASON_CATEGORIES.find { |prefix, _| skipped_reason.start_with?(prefix) }
-    category || "other"
+    "other"
   end
 
   belongs_to :job
@@ -208,7 +201,7 @@ class AutoRetryAttempt < ApplicationRecord
         skip = attempt.stale_pending_skip
         next unless skip
 
-        attempt.skip_stale_pending!(skip.reason, disposition: skip.disposition)
+        attempt.skip_stale_pending!(skip.reason, reason_code: attempt.stale_pending_reason_code, disposition: skip.disposition)
         count += 1
       end
 
@@ -237,6 +230,15 @@ class AutoRetryAttempt < ApplicationRecord
     nil
   end
 
+  def stale_pending_reason_code
+    return "job_terminal" if job&.state.in?(Job::TERMINAL_STATES)
+    return "source_workflow_superseded" if superseded_by_successful_workflow? || Workflows::AutoRetrySupersession.later_job_attempt_for(workflow)
+    return "source_step_recovered" if run&.step&.state.in?(%w[succeeded skipped])
+    return "source_step_superseded" if run&.step&.superseded_by_later_loop_iteration?
+    return "branch_rewritten" if same_attempt_retry? && branch_head_moved?
+
+    nil
+  end
   def stale_pending_reason = stale_pending_skip&.reason
 
   ENQUEUE_FAILED_SKIP_REASON = "auto-retry job could not be enqueued".freeze
@@ -260,15 +262,15 @@ class AutoRetryAttempt < ApplicationRecord
   # Skips the attempt and settles its rung. A WAIT gives the rung back while
   # the scope's waits last; a wait past the bound, and every other skip,
   # stays charged.
-  def skip!(reason, disposition: CHARGED_DISPOSITION)
+  def skip!(reason, reason_code: nil, disposition: CHARGED_DISPOSITION)
     with_lock do
       disposition = settle_disposition(disposition)
-      update!(skipped_reason: reason, skip_disposition: disposition)
+      update!(skipped_reason: reason, skipped_reason_code: reason_code, skip_disposition: disposition)
     end
   end
 
-  def skip_stale_pending!(reason, disposition: CHARGED_DISPOSITION)
-    skip!(reason, disposition: disposition)
+  def skip_stale_pending!(reason, reason_code: nil, disposition: CHARGED_DISPOSITION)
+    skip!(reason, reason_code: reason_code, disposition: disposition)
     WorkUnits::AutoRetryBackoff.clear!(self)
     request_reconciliation if reason == BRANCH_REWRITTEN_SKIP_REASON
   end

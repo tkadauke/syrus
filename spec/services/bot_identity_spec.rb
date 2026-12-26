@@ -32,7 +32,7 @@ RSpec.describe BotIdentity do
       user = Factories.user(github_handle: "lucius")
 
       expect(described_class.prefix_comment("Ship it.", on_behalf_of: user))
-        .to eq("Syrus on behalf of @lucius\n\nShip it.")
+        .to eq("<!-- syrus-relayed-comment -->\nSyrus on behalf of @lucius\n\nShip it.")
     end
 
     it "returns the original body when no handle can be derived" do
