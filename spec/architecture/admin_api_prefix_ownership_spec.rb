@@ -235,11 +235,6 @@ RSpec.describe "admin API prefix ownership" do
     local_backups POST /api/v1/app/admin/local_backups api/v1/app/admin/local_backups#create
     local_backups POST /api/v1/app/admin/local_backups/:id/pin api/v1/app/admin/local_backups#pin
     local_backups POST /api/v1/app/admin/local_backups/:id/validate api/v1/app/admin/local_backups#validate
-    monitors GET /api/v1/app/admin/monitors api/v1/app/admin/monitors#index
-    monitors GET /api/v1/app/admin/monitors/in_flight api/v1/app/admin/monitors#in_flight
-    monitors GET /api/v1/app/admin/monitors/runs/:id api/v1/app/admin/monitor_runs#show
-    monitors GET /api/v1/app/admin/monitors/runs/:run_id/artifacts/:id api/v1/app/admin/monitor_runs#artifact
-    monitors POST /api/v1/app/admin/monitors/runs/:id/run_again api/v1/app/admin/monitor_runs#run_again
     k8s_cluster GET /api/v1/app/admin/kubernetes_clusters/:id/pods/:name/logs api/v1/app/admin/kubernetes_resources#pod_logs
     k8s_cluster GET /api/v1/app/admin/kubernetes_clusters/:id/pvcs api/v1/app/admin/kubernetes_resources#pvcs
     k8s_cluster GET /api/v1/app/admin/kubernetes_clusters/:id/secrets api/v1/app/admin/kubernetes_resources#secrets

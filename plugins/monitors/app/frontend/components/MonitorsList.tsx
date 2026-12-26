@@ -86,7 +86,7 @@ function MonitorRowView({ monitor }: { monitor: MonitorRow }) {
         {lastRun ? (
           <div className="flex flex-wrap items-center gap-2">
             <RunStatePill state={lastRun.state} />
-            <Link className="text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/runs/${lastRun.id}`, prefix)}>
+            <Link className="text-brand hover:underline" to={withRoutePrefix(`/monitors/runs/${lastRun.id}`, prefix)}>
               <RelativeTimestamp value={lastRun.finished_at ?? lastRun.started_at} fallback={t("not_started")} />
             </Link>
           </div>

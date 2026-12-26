@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe Monitors::AdminPages, :monitors do
+RSpec.describe Monitors::SidebarPages, :monitors do
   let!(:seed_user) { Factories.user(admin: true) }
   let(:admin) { Factories.user(admin: true) }
   let(:member) { Factories.user(admin: false) }
@@ -10,20 +10,20 @@ RSpec.describe Monitors::AdminPages, :monitors do
     PluginRecord.find_or_create_by!(name: "monitors").update!(enabled: true, disableable: true)
   end
 
-  it "is empty without a current user and for a non-admin" do
-    expect(described_class.admin_pages).to eq([])
+  it "is empty without a current user and visible to a signed-in member" do
+    expect(described_class.sidebar_pages).to eq([])
 
     Current.api_user = member
-    expect(described_class.admin_pages).to eq([])
+    expect(described_class.sidebar_pages).to contain_exactly(include(id: "monitors.index", path: "/monitors"))
   end
 
-  it "declares the monitors page and the run inspector path for an admin" do
+  it "declares the monitors page and the run inspector path in primary navigation" do
     Current.api_user = admin
 
-    expect(described_class.admin_pages).to contain_exactly(
+    expect(described_class.sidebar_pages).to contain_exactly(
       include(
-        id: "monitors.index", path: "/admin/monitors", component: "monitors/MonitorsPage",
-        paths: [ "/admin/monitors", "/admin/monitors/runs/:id" ], group_id: "operations"
+        id: "monitors.index", path: "/monitors", component: "monitors/MonitorsPage",
+        paths: [ "/monitors", "/monitors/runs/:id" ], icon: "activity"
       )
     )
   end
@@ -32,6 +32,6 @@ RSpec.describe Monitors::AdminPages, :monitors do
     PluginRecord.find_by!(name: "monitors").update!(enabled: false)
     Current.api_user = admin
 
-    expect(described_class.admin_pages).to eq([])
+    expect(described_class.sidebar_pages).to eq([])
   end
 end

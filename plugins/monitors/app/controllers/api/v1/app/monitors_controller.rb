@@ -1,10 +1,8 @@
 module Api
   module V1
     module App
-      module Admin
-        # The monitors list and the in-flight view. Monitors are instance
-        # configuration, so every endpoint is for administrators.
-        class MonitorsController < Syrus::Host::AppAdminController
+        # The monitors list and the in-flight view for signed-in operators.
+        class MonitorsController < Syrus::Host::AppController
           before_action :require_monitors_enabled
 
           def index
@@ -35,7 +33,6 @@ module Api
             render_error("not_found", I18n.t("monitors.api.plugin_disabled"), status: :not_found)
           end
         end
-      end
     end
   end
 end

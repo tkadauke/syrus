@@ -21,7 +21,7 @@ const cable = vi.hoisted(() => {
 
 vi.mock("@app/lib/actionCable", () => ({ getAppConsumer: () => ({ subscriptions: { create: cable.create } }) }))
 
-function renderOverview(path = "/admin/monitors?tab=in_flight") {
+function renderOverview(path = "/monitors?tab=in_flight") {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[path]}>
@@ -34,7 +34,7 @@ function renderOverview(path = "/admin/monitors?tab=in_flight") {
 function mockApi(runs = [runSummary()]) {
   vi.spyOn(window, "fetch").mockImplementation((input) => {
     const url = String(input)
-    if (url.startsWith("/api/v1/app/admin/monitors/in_flight")) return Promise.resolve(jsonResponse(inFlightPayload(runs)))
+    if (url.startsWith("/api/v1/app/monitors/in_flight")) return Promise.resolve(jsonResponse(inFlightPayload(runs)))
     return Promise.resolve(jsonResponse(monitorsPayload()))
   })
 }
@@ -57,7 +57,7 @@ describe("In flight", () => {
 
     const table = await screen.findByRole("table", { name: "Runs in flight" })
     const row = within(table).getAllByRole("row")[1]
-    expect(within(row).getByRole("link", { name: "checkout" })).toHaveAttribute("href", "/admin/monitors/runs/21")
+    expect(within(row).getByRole("link", { name: "checkout" })).toHaveAttribute("href", "/monitors/runs/21")
     expect(within(row).getByText("Running")).toBeInTheDocument()
     expect(within(row).getByText("create_order")).toBeInTheDocument()
     expect(within(row).getByText("Step 2 of 3")).toBeInTheDocument()

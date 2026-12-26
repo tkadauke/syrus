@@ -1,10 +1,9 @@
 module Api
   module V1
     module App
-      module Admin
         # The run inspector: one run with its step results and evidence, a
         # run-again action and the artifact download.
-        class MonitorRunsController < Syrus::Host::AppAdminController
+        class MonitorRunsController < Syrus::Host::AppController
           before_action :require_monitors_enabled
           before_action :find_run
 
@@ -61,7 +60,6 @@ module Api
             render_error("not_found", I18n.t("monitors.api.plugin_disabled"), status: :not_found)
           end
         end
-      end
     end
   end
 end

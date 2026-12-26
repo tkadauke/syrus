@@ -52,7 +52,7 @@ function InFlightRow({ run }: { run: RunSummary }) {
   return (
     <DataTable.Row>
       <DataTable.Cell>
-        <Link className="font-medium text-brand hover:underline" to={withRoutePrefix(`/admin/monitors/runs/${run.id}`, prefix)}>
+        <Link className="font-medium text-brand hover:underline" to={withRoutePrefix(`/monitors/runs/${run.id}`, prefix)}>
           {run.monitor?.name ?? t("dry_run")}
         </Link>
         <div className="text-xs text-text-muted">{t(`trigger_${run.trigger}`)}</div>
