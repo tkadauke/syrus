@@ -1284,7 +1284,8 @@ def deploySecretRedaction : Model :=
   Model.ofFn "deploy_secret_redaction" .fixture
     (fun (i : DeploySecretRedactionInput) =>
       DeploySecretRedactionOutput.mk
-        (DeploySecretRedaction.safe (DeploySecretRedaction.after i.cut_mask)))
+        (DeploySecretRedaction.safe (DeploySecretRedaction.run
+          [List.replicate i.cut_mask .ordinary, [.properPrefix, .completeSecret]])))
     ((List.range 16).map fun cutMask => ⟨cutMask⟩)
 
 /-! ## `runtime_result_fence`: `RuntimeSessions::ResultFence#settle` -/
