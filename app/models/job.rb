@@ -968,6 +968,7 @@ class Job < ApplicationRecord
   # "preempted" path where Syrus discovered an external PR already
   # targeting this issue and recorded the Job for the operator's
   # awareness without scheduling any agent work.
+  before_save :restore_new_stack_parent_branch, if: :will_save_change_to_parent_job_id?
   after_create :seed_parsed_dependencies
   after_create :resolve_pending_dependencies_targeting_self
   after_create_commit :broadcast_app_job_created
@@ -1963,7 +1964,7 @@ class Job < ApplicationRecord
   end
 
   PULL_REQUEST_IDENTITY_ATTRIBUTES = %i[
-    pr_number pr_repository_id branch_name branch_deleted_at
+    pr_number pr_repository_id branch_name branch_deleted_at branch_deleted_sha
     pr_mergeable pr_mergeable_checked_at pr_checks_sha pr_checks_state
   ].freeze
 
@@ -1973,6 +1974,10 @@ class Job < ApplicationRecord
     return unless AbandonedJobCleanup.closed_pull_request?(self)
 
     PULL_REQUEST_IDENTITY_ATTRIBUTES.each { |attribute| self[attribute] = nil }
+  end
+
+  def restore_new_stack_parent_branch
+    BranchCleanup::DeletionFence.ensure_present!(job: parent_job) if parent_job
   end
 
   def saved_change_to_closed_abandoned_work?

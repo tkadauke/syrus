@@ -46,7 +46,7 @@ class MergeTrainMemberLandedCleanup
       client: client, parent: job, base: train.base_branch,
       skip_job_ids: train.members.map(&:job_id), log: ->(message, **) { log.call(message) }
     )
-    job.update_column(:branch_deleted_at, @now) if client.delete_branch(train.repository.slug, job.branch_name)
+    BranchCleanup::DeletionFence.delete!(job:, client:, repository: train.repository, now: @now)
   rescue StandardError => e
     Rails.logger.warn("[MergeTrainMemberLandedCleanup] branch cleanup for #{job.slug} failed: #{e.class}: #{e.message}")
   end

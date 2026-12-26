@@ -3,7 +3,12 @@ require "rails_helper"
 RSpec.describe BranchCleanup::Reconciler do
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
-  let(:client) { instance_double(GithubClient, list_open_pull_requests: [], branch_head_sha: "owned-sha", delete_branch: true) }
+  let(:client) do
+    instance_double(
+      GithubClient, list_open_pull_requests: [], branch_head_sha: "owned-sha",
+      delete_branch: true, create_branch_at_sha: true
+    )
+  end
 
   before { allow(GithubClient).to receive(:for).and_return(client) }
 
@@ -14,6 +19,29 @@ RSpec.describe BranchCleanup::Reconciler do
   it "deletes a proven Syrus-owned branch" do
     expect(reconcile.status).to eq(:deleted)
     expect(client).to have_received(:delete_branch).with(repository.slug, "syrus/job-bundle-1")
+  end
+
+  it "holds a durable claim while GitHub processes an owned Job deletion" do
+    job = Factories.job(user:, repository:, branch_name: "syrus/claimed").tap do |record|
+      record.runs.update_all(head_sha: "owned-sha")
+      record.workflows.update_all(state: "failed")
+      record.update_column(:state, "closed")
+    end
+    allow(client).to receive(:delete_branch) do
+      expect(job.reload).to have_attributes(
+        branch_deletion_claimed_at: be_present,
+        branch_deletion_claimed_sha: "owned-sha"
+      )
+      true
+    end
+
+    expect(reconcile(branch: job.branch_name, owner_job: job).status).to eq(:deleted)
+    expect(job.reload).to have_attributes(
+      branch_deleted_at: be_present,
+      branch_deleted_sha: "owned-sha",
+      branch_deletion_claimed_at: nil,
+      branch_deletion_claimed_sha: nil
+    )
   end
 
   it "protects an ingested external PR branch even when it uses the Syrus namespace" do

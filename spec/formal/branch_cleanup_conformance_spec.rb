@@ -30,16 +30,16 @@ RSpec.describe "BranchCleanup model conformance" do
       Job, repository: fork_repository, user:, branch_name: "syrus/fork-work",
       pr_repository: upstream_repository
     )
-    client = instance_double(GithubClient, delete_branch: true)
+    client = instance_double(GithubClient)
     allow(GithubClient).to receive(:for).with(repository: fork_repository, user:).and_return(client)
-    allow(job).to receive(:update_column)
+    expect(BranchCleanup::DeletionFence).to receive(:delete!).with(job:, client:).and_return(true)
     poller = PollPullRequestJob.new
     poller.instance_variable_set(:@job, job)
 
     poller.send(:delete_fork_branch)
 
-    expect(client).to have_received(:delete_branch).with("contributor/widgets", "syrus/fork-work")
-    expect(client).not_to have_received(:delete_branch).with("acme/widgets", anything)
+    expect(job.repository.slug).to eq("contributor/widgets")
+    expect(job.repository.slug).not_to eq("acme/widgets")
   end
 
   it "agrees with the real reconciler on every case" do

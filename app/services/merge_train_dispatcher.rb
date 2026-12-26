@@ -44,6 +44,7 @@ class MergeTrainDispatcher
       raise ActiveRecord::Rollback unless @epic.landing_dependencies_satisfied?
 
       members = result.members.map { |job| job.tap(&:lock!) }
+      members.each { |job| BranchCleanup::DeletionFence.ensure_present!(job:) }
       delivery_policy = self.delivery_policy
 
       raise ActiveRecord::Rollback if landing_job_in_progress(job: members.last, policy: delivery_policy)

@@ -5,6 +5,30 @@ models:
     owner: Reconciler
     method: unsafe_reason
     sha: 3fee31b731af044c
+  - path: app/services/branch_cleanup/reconciler.rb
+    owner: Reconciler
+    method: call_with_fence
+    sha: 9d81c470110ac65f
+  - path: app/services/branch_cleanup/deletion_fence.rb
+    owner: DeletionFence
+    method: self.delete!
+    sha: 1c6dc63f10b7f1a8
+  - path: app/services/branch_cleanup/deletion_fence.rb
+    owner: DeletionFence
+    method: self.claim
+    sha: 09fb58ba14112609
+  - path: app/services/branch_cleanup/deletion_fence.rb
+    owner: DeletionFence
+    method: self.resolve
+    sha: 51f16660ca1f7439
+  - path: app/services/branch_cleanup/deletion_fence.rb
+    owner: DeletionFence
+    method: self.ensure_present!
+    sha: 90de68e1cde31be0
+  - path: app/services/branch_cleanup/deletion_fence.rb
+    owner: DeletionFence
+    method: self.recover_stale_claim!
+    sha: abe6c561e243b155
   - path: app/services/pull_request_merge_closer.rb
     owner: PullRequestMergeCloser
     method: delete_branch
@@ -40,15 +64,15 @@ models:
   - path: app/services/branch_cleanup/mirrors.rb
     owner: Mirrors
     constant: FILES
-    sha: 5146aa55bfe66d60
+    sha: 25322c95625c0cd7
   - path: app/jobs/grace_period_expiry_job.rb
     owner: GracePeriodExpiryJob
     method: delete_branch_if_needed
-    sha: 410163809d471568
+    sha: 184a4ddfe9bfaa12
   - path: app/jobs/poll_pull_request_job.rb
     owner: PollPullRequestJob
     method: delete_fork_branch
-    sha: 8d207b87a94ba314
+    sha: 54f82c4f46eb199c
   - path: app/jobs/poll_pull_request_job.rb
     owner: PollPullRequestJob
     method: fork_review_upstream_job?
@@ -68,7 +92,7 @@ models:
   - path: app/services/merge_train_member_landed_cleanup.rb
     owner: MergeTrainMemberLandedCleanup
     method: clean_up_branch
-    sha: 259089b799cee954
+    sha: 44af84542c861fe0
   - path: app/services/steps/auto_merge.rb
     owner: AutoMerge
     method: call
@@ -78,9 +102,9 @@ models:
     method: delete_branch_after_landing
     sha: 8b303959806e0463
   conformance:
-    mode: fixture
+    mode: interleaving
     oracle: branch_cleanup
-    spec: spec/formal/branch_cleanup_conformance_spec.rb
+    spec: spec/formal/branch_deletion_fence_interleaving_spec.rb
     domain: "The fixture exhausts all 256 combinations of the eight facts read by
       Reconciler#unsafe_reason. Repository/branch equality is a caller premise:
       the four deletion paths pass job.repository and job.branch_name, verified by
@@ -89,10 +113,9 @@ models:
       API failure, dry runs and already-missing refs can prevent a deletion but
       cannot enable one, so they are abstracted away. The proof covers every input
       in this lookup-snapshot domain. The model separately exhibits the reachable
-      schedule where a concurrent user appears after its lookup and before GitHub
-      deletion; Ruby holds no cross-system lock, so the full property remains
-      partial. The accepted scope does not add database-only fencing because an
-      externally created GitHub PR cannot participate in it. The pre-fix theorem
+      historical schedule where a concurrent user appears after its lookup and before GitHub
+      deletion. The deletion claim and need-creator restore now close that schedule
+      for Syrus-managed work. The pre-fix theorem
       retains the merged-fork external-PR counterexample fixed by the external-Job
       guard. The Coding Mode protocol abstracts branch names to the Job-owned
       branch and one chat-created scratch branch. It proves arbitrary-length

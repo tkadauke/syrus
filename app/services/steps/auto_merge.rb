@@ -103,7 +103,7 @@ module Steps
         StackChildPullRequestRetargeter.call(
           client: client, parent: job, base: job.effective_base_branch, log: ->(message) { log("auto_merge: #{message}") }
         )
-        job.update_column(:branch_deleted_at, Time.current) if client.delete_branch(repository.slug, job.branch_name)
+        BranchCleanup::DeletionFence.delete!(job:, client:, repository:)
       end
       log("auto_merge: merged PR ##{job.pr_number}")
     end

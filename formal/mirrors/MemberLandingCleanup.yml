@@ -12,11 +12,11 @@ models:
   - path: app/services/merge_train_member_landed_cleanup.rb
     owner: MergeTrainMemberLandedCleanup
     method: clean_up_branch
-    sha: 259089b799cee954
+    sha: 44af84542c861fe0
   - path: app/services/steps/merge_train_land.rb
     owner: MergeTrainLand
     method: reconcile_members!
-    sha: 526cb4e37e50cc6e
+    sha: f02f14a13d4f3f4d
   - path: app/services/merge_train_failure_handler.rb
     owner: MergeTrainFailureHandler
     method: complete_landing!

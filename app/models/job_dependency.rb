@@ -20,6 +20,8 @@ class JobDependency < ApplicationRecord
   validate :satisfaction_mode_fields_consistent
   validate :linear_chain_within_epic
 
+  before_create :restore_dependency_branch
+
   after_commit :reconcile_derived_epic_dependencies, on: %i[create update destroy]
   # One declaration: Rails keeps only the last commit callback registered
   # under a method name, so separate save and destroy lines never rechecked
@@ -28,6 +30,10 @@ class JobDependency < ApplicationRecord
 
   scope :resolved, -> { where.not(depends_on_job_id: nil) }
   scope :pending, -> { where(depends_on_job_id: nil, depends_on_epic_id: nil) }
+
+  def restore_dependency_branch
+    BranchCleanup::DeletionFence.ensure_present!(job: depends_on_job) if depends_on_job
+  end
 
   def pending?
     depends_on_job_id.nil? && depends_on_epic_id.nil?

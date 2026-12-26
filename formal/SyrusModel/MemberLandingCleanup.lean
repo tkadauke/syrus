@@ -18,7 +18,11 @@ Three paths land a member:
   child kept pointing at the landed member's branch.
 
 Both off-step paths now call `MergeTrainMemberLandedCleanup`, which does the
-happy path's cleanup.
+happy path's cleanup. Branch deletion now means the shared fenced action: it
+records a durable claim, deletes, and resolves the claim, so a concurrent
+need-creator restores the recorded member head before proceeding. That
+schedule property is proved in `BranchCleanup.lean`; this model continues to
+prove that every landing path invokes the action.
 -/
 
 namespace SyrusModel

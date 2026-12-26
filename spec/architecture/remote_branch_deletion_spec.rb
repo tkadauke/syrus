@@ -10,14 +10,11 @@ RSpec.describe "remote branch deletion" do
   }.freeze
 
   SPECIALIZED_LIFECYCLE_SITES = {
-    "app/jobs/grace_period_expiry_job.rb" => [ "client.delete_branch(job.repository.slug, job.branch_name)" ],
-    "app/jobs/poll_pull_request_job.rb" => [ "fork_client.delete_branch(@job.repository.slug, @job.branch_name)" ],
     "app/services/credential_probe.rb" => [ 'client.delete_ref(repo_slug, "heads/#{branch}")' ],
+    "app/services/branch_cleanup/deletion_fence.rb" => [ "deleted = client.delete_branch(repository.slug, job.branch_name)" ],
     "app/services/github_client.rb" => [ "deleted = @client.delete_branch(repo_slug, branch_name)" ],
     "app/services/merge_train_failure_handler.rb" => [ "github_client.delete_branch(@workflow.job.repository.slug, branch)" ],
-    "app/services/merge_train_member_landed_cleanup.rb" => [ "job.update_column(:branch_deleted_at, @now) if client.delete_branch(train.repository.slug, job.branch_name)" ],
     "app/services/reset_jobs/operation.rb" => [ "client.delete_branch(job.repository.slug, job.branch_name) if job.branch_name.present?" ],
-    "app/services/steps/auto_merge.rb" => [ "job.update_column(:branch_deleted_at, Time.current) if client.delete_branch(repository.slug, job.branch_name)" ],
     "app/services/steps/merge_train_land.rb" => [ "client.delete_branch(repository.slug, branch_name)" ],
     "app/services/steps/pr_open.rb" => [ 'refspec = previous.present? ? "#{previous}:refs/heads/#{branch}" : ":refs/heads/#{branch}"' ],
     "plugins/coworkers/app/services/coworkers/remote_workspace.rb" => [

@@ -224,8 +224,7 @@ class PollPullRequestJob < ApplicationJob
 
   def delete_fork_branch
     fork_client = GithubClient.for(repository: @job.repository, user: @job.user)
-    fork_client.delete_branch(@job.repository.slug, @job.branch_name)
-    @job.update_column(:branch_deleted_at, Time.current)
+    BranchCleanup::DeletionFence.delete!(job: @job, client: fork_client)
   rescue => e
     Rails.logger.warn("[PollPullRequestJob] #{@job.slug}: could not delete fork branch — #{e.message}")
   end
