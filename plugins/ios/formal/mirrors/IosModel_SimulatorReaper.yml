@@ -11,8 +11,14 @@ models:
       claimed UDID. Other examples cover choosing, ended, foreign-worker and unassigned
       sessions. The Lean proofs quantify over arbitrary surrounding session lists and
       retain the old nil-worker global-blocking behavior as a named counterexample.
-      Database read failure and sessions that neither record a UDID nor end are outside
-      the liveness claim.'
+      The model treats busy checks, device-list parsing/failure, empty candidate sets,
+      shutdown failure, result construction and logging as safety abstractions because
+      those branches only suppress successful shutdowns. It represents the initial
+      owned subtraction and final re-check by the same protection predicate. It abstracts
+      record_metadata! reload-and-merge to an atomic choosing-to-recorded transition;
+      unrelated metadata does not affect the decision and the interleaving checks update
+      visibility. Concurrent metadata writers, database failure and sessions that neither
+      record a UDID nor end are outside the claim.'
   mirrors:
   - path: app/services/ios_simulator_reaper.rb
     scope: core
