@@ -34,7 +34,7 @@ module FailureProblems
       return FailureProblems.declare(:provider_auth_expired, {}, provenance: :text_fallback) if
         run.run_diagnostic&.error_message.to_s.match?(LEGACY_AUTH_PATTERN)
 
-      system_text = run.job_logs.where(kind: "system").order(sequence: :desc).limit(200).pluck(:chunk).join("\n")
+      system_text = run.job_logs.where(kind: "system").reorder(sequence: :desc).limit(200).pluck(:chunk).join("\n")
       return FailureProblems.declare(:provider_prompt_too_long, {}, provenance: :text_fallback) if
         system_text.match?(LEGACY_PROMPT_TOO_LONG_PATTERN)
       return FailureProblems.declare(:provider_transient, {}, provenance: :text_fallback) if
