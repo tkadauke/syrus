@@ -14,6 +14,7 @@ class ImmutableSourceCheckout
   PREPARE_CACHE_ROOT = "immutable-checkouts/prepare-cache".freeze
   PREPARE_CACHE_LOCK_ROOT = "immutable-checkouts/prepare-cache-locks".freeze
   ARCHIVE_STAGING_ROOT = "immutable-checkouts/archives".freeze
+  NAMESPACE_OVERLAY_FALLBACK_REASON = "user-namespace overlay is invisible to host-side checkout verification".freeze
   PREPARED_MARKER = ".syrus/immutable-source-prepared.json".freeze
   PREPARED_ARCHIVE_CONTENT_TYPE = PreparedWorkspaceArchive::CONTENT_TYPE
   PREPARED_ARCHIVE_MAX_BYTES = PreparedWorkspaceArchive::MAX_BYTES
@@ -1084,7 +1085,13 @@ class ImmutableSourceCheckout
       "mount_path" => destination.to_s
     }
 
-    if overlay_restore_enabled?
+    if overlay_restore_enabled? && ImmutableSourceCheckoutOverlay.capability.user_namespace?
+      # A namespace-only overlay exists only for wrapped commands; the host
+      # path stays empty. This checkout verifies HEAD and compiles the target
+      # graph on the host, so it needs a tree the host can read.
+      materialization_details["fallback_reason"] = NAMESPACE_OVERLAY_FALLBACK_REASON
+      materialization_details["overlay_capability"] = "user_namespace"
+    elsif overlay_restore_enabled?
       overlay = ImmutableSourceCheckoutOverlay.mount(
         lower_path: source,
         mount_path: destination,

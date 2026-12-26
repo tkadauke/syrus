@@ -671,24 +671,23 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
         .and_return(ImmutableSourceCheckoutOverlay::Capability.new(:user_namespace, "direct mount denied", {}))
     end
 
-    it "records the strategy actually used and frees per-step state when the step finishes" do
+    # Regression: a namespace-only overlay leaves the host path empty, and the
+    # checkout verifies HEAD and compiles the target graph from the host. Every
+    # grader on such a worker failed with "not a git repository" or "depends on
+    # unknown target", so the checkout must materialize a tree the host can read.
+    it "materializes a host-visible hardlink tree instead of a namespace-only overlay" do
+      File.write(lower.join("src", "a.rb"), "a")
+
       checkout = described_class.new(step, run: run)
       checkout.send(:copy_tree!, lower, checkout.path)
 
-      expect(step.reload.details.fetch("immutable_source_workspace")).to include(
-        "strategy" => "overlay", "overlay_mode" => "user_namespace", "mount_path" => checkout.path.to_s
-      )
-      expect(checkout).to be_namespace_overlay
-      upper = Pathname.new(step.details.dig("immutable_source_workspace", "upper_path"))
-      expect(upper).to be_directory
-      expect(WorkspaceReuseOutcome.where(step: step, kind: "grader_fanout").last).to have_attributes(outcome: "overlay")
-
-      File.write(checkout.path.join("grade.log"), "kept")
-      checkout.release_step_state!
-
-      expect(upper).not_to exist
+      expect(checkout.path.join("src", "a.rb").read).to eq("a")
       expect(checkout).not_to be_namespace_overlay
-      expect(checkout.path.join("grade.log").read).to eq("kept")
+      expect(step.reload.details.fetch("immutable_source_workspace")).to include(
+        "strategy" => "hardlink",
+        "fallback_reason" => ImmutableSourceCheckout::NAMESPACE_OVERLAY_FALLBACK_REASON,
+        "overlay_capability" => "user_namespace"
+      )
     end
 
     it "falls back to a hardlink tree with the reason when the capability is unavailable" do
