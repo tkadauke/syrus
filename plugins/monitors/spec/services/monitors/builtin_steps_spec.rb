@@ -375,6 +375,51 @@ RSpec.describe "Monitors built-in steps", :monitors do
       expect(result).to have_attributes(outcome: "timeout")
       expect(result.fields).to include("deadline" => 150, "last_state" => { "state" => "no_matching_message", "count" => 1 })
     end
+
+    it "cancels and classifies an inbox response that exceeds the body limit" do
+      script = <<~JS
+        import { email } from "#{Rails.root.join('plugins/monitors/runner/lib/steps/email.mjs')}";
+        let pulled = 0, cancelled = false;
+        const body = new ReadableStream({
+          pull(controller) { pulled += 1; controller.enqueue(new Uint8Array(1024 * 1024).fill(97)); },
+          cancel() { cancelled = true; },
+        }, { highWaterMark: 0 });
+        const context = {
+          vars: {}, target: { base_url: "http://mail.test", allowed_hosts: ["mail.test"] },
+          fetch: async () => new Response(body, { status: 200 }), sleep: async () => {},
+        };
+        const out = await email.observe({ config: { inbox: "qa@example.com", timeout_ms: 1000 } }, context);
+        console.log(JSON.stringify({ pulled, cancelled, failure: out.failure }));
+      JS
+      output, status = Open3.capture2("node", "--input-type=module", "-e", script)
+
+      expect(status).to be_success
+      expect(JSON.parse(output)).to eq(
+        "pulled" => 5,
+        "cancelled" => true,
+        "failure" => { "outcome" => "setup_failed", "fields" => { "subject" => "response_body:too_large" } }
+      )
+    end
+
+    it "caps the artifact for a large message before retaining it" do
+      script = <<~JS
+        import { email } from "#{Rails.root.join('plugins/monitors/runner/lib/steps/email.mjs')}";
+        const message = { from: "robot@example.com", subject: "Welcome", body: "x".repeat(2 * 1024 * 1024) };
+        const context = {
+          vars: {}, target: { base_url: "http://mail.test", allowed_hosts: ["mail.test"] },
+          fetch: async () => new Response(JSON.stringify({ messages: [message] }), { status: 200 }), sleep: async () => {},
+        };
+        const out = await email.observe({ config: { inbox: "qa@example.com", timeout_ms: 1000 } }, context);
+        console.log(JSON.stringify({ bodyLength: out.result.body.length, artifactBytes: Buffer.byteLength(out.artifacts[0].content), artifact: JSON.parse(out.artifacts[0].content) }));
+      JS
+      output, status = Open3.capture2("node", "--input-type=module", "-e", script)
+      result = JSON.parse(output)
+
+      expect(status).to be_success
+      expect(result).to include("bodyLength" => 2 * 1024 * 1024)
+      expect(result["artifactBytes"]).to be <= 1024 * 1024
+      expect(result["artifact"]).to include("truncated" => true)
+    end
   end
 
   describe "tcp and tls" do
