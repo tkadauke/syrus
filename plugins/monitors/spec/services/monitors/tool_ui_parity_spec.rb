@@ -12,7 +12,7 @@ RSpec.describe "Monitor UI and tools parity", :monitors, type: :request do
   let!(:admin) { tool_admin }
   let(:target) { create_target(name: "staging-parity") }
   let(:monitor) { create_monitor_with_version(name: "parity", target: target, definition: Monitors::DefinitionValidator.new(target: target).call(definition).definition) }
-  let(:base) { "/api/v1/app/admin/monitors" }
+  let(:base) { "/api/v1/app/monitors" }
 
   before do
     enable_monitors_plugin
