@@ -2480,6 +2480,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.integer "filed_by_coworker_id"
     t.boolean "bug_fix", default: false, null: false
     t.bigint "scheduled_task_occurrence_id"
+    t.datetime "source_issue_closed_at"
     t.index ["approved_by_user_id"], name: "index_jobs_on_approved_by_user_id"
     t.index ["canonical_job_id"], name: "index_jobs_on_canonical_job_id"
     t.index ["chat_goal_id", "created_at"], name: "index_jobs_on_chat_goal_id_and_created_at"
