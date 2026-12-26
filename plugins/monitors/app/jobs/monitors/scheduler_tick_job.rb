@@ -11,6 +11,7 @@ module Monitors
     PURGE_CACHE_KEY = "monitors:retention_purge"
 
     def perform
+      Interruption.sweep!
       Scheduler.new.call
       PurgeRetentionJob.perform_later if purge_due?
     end

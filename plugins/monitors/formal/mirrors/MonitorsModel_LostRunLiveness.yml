@@ -1,0 +1,31 @@
+---
+models:
+- model: MonitorsModel/LostRunLiveness.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/lost_run_liveness_conformance_spec.rb
+    domain: 'A running monitor run loses its worker without executing a rescue;
+      a scheduler tick and manual launch then overlap on separate database
+      connections. The tick must terminalize the lost run before either caller
+      can claim the one available in-flight slot.'
+  mirrors:
+  - path: app/services/monitors/interruption.rb
+    owner: Interruption
+    method: self.sweep!
+    sha: 19fd5c3dbde1eb77
+  - path: app/services/monitors/interruption.rb
+    owner: Interruption
+    method: self.worker_restarted!
+    sha: f1ac2852d7115ef3
+  - path: app/jobs/monitors/execute_run_job.rb
+    owner: ExecuteRunJob
+    method: perform
+    sha: 7d8d7f8d123713ef
+  - path: app/jobs/monitors/scheduler_tick_job.rb
+    owner: SchedulerTickJob
+    method: perform
+    sha: a5aaa5151a93d06b
+  - path: app/services/monitors/run_launcher.rb
+    owner: RunLauncher
+    method: collision
+    sha: 578372b04ee6189b
