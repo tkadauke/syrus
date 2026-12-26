@@ -1,0 +1,17 @@
+{
+  "id": "ios-video-lease-safety",
+  "area": "ios-simulator",
+  "title": "A simulator session has one leased video streamer that cannot restart while stopping",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "VideoLease",
+  "notes": "one_streamer_per_session proves the serialized relay slot contains at most one streamer; lease_expires_at_last_keepalive_plus_ttl and stops_within_lease_plus_driver_idle_timeout bound shutdown after the final renewal; stopping_keepalive_does_not_start_or_renew proves teardown cannot create or extend a stream. before_fix_stopping_keepalive_starts_streamer preserves the former provider counterexample. Fake-clock, fake-driver, relay, and provider regression examples cover the Ruby implementation."
+}

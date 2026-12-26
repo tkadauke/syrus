@@ -1,0 +1,41 @@
+# Simulator video lease model and its fake-clock/fake-driver conformance specs.
+models:
+- model: IosModel/VideoLease.lean
+  conformance:
+    mode: fixture
+    oracle: video_lease
+    spec: spec/simulator/video_streamer_spec.rb
+    domain: 'The committed cases project the fake clock and fake driver onto the final
+      keepalive time, lease TTL, configured driver idle timeout and observed driver
+      return time. The Ruby fixture runs the real VideoStreamer loop and compares its
+      stopped state, final clock and driver-call count with the oracle. Relay-handler
+      examples separately exercise one streamer per session, renewal rather than
+      duplication, and discard on video or session stop; the provider regression proves
+      a stopping session cannot reach watch_video. The Lean proofs cover arbitrary
+      natural-number deadlines and session-video states; process scheduling delays and
+      a driver that violates its configured idle timeout are outside the model.'
+  mirrors:
+  - path: lib/ios/simulator/video_streamer.rb
+    owner: VideoStreamer
+    method: run
+    sha: d140e1175d130117
+  - path: lib/ios/simulator/video_streamer.rb
+    owner: VideoStreamer
+    method: renew!
+    sha: d59c35ae3cf41a7f
+  - path: lib/ios/simulator/video_streamer.rb
+    owner: VideoStreamer
+    method: finished?
+    sha: f86916e506e4f8e2
+  - path: lib/ios/simulator/relay_handler.rb
+    owner: RelayHandler
+    method: handle_watch_video
+    sha: a750be8d265df1ac
+  - path: lib/ios/simulator/relay_handler.rb
+    owner: RelayHandler
+    method: discard_video
+    sha: 9c0f43c9643bc904
+  - path: app/services/ios/runtime_session_provider.rb
+    owner: RuntimeSessionProvider
+    method: stream_keepalive
+    sha: a1ab6943d52c12f9
