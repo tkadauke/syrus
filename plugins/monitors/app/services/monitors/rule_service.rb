@@ -23,6 +23,8 @@ module Monitors
       def held_for_approval? = !version.nil? && version.pending?
     end
 
+    TemplateOutcome = Data.define(:template, :version, :monitor_outcomes)
+
     # `dry_run_proof` is the rule that a saved definition passed a dry run
     # (DryRunProof); it is a seam only for specs that are about something else.
     # `script_checker` type-checks the scripts of a definition and the source of
@@ -77,6 +79,74 @@ module Monitors
     end
 
     # --- monitors ----------------------------------------------------------
+
+    def create_template(name:, definition:, variable_names:, actor: nil)
+      template = Template.new(name: name)
+      refusals = record_refusals(template, "template") + template_refusals(definition, variable_names)
+      return Result.refused(refusals) if refusals.any?
+
+      Template.transaction do
+        template.save!
+        version = template.versions.create!(number: 1, definition: definition, variable_names: variable_names, created_by_user_id: actor_id(actor))
+        template.update!(current_version: version)
+        Result.ok(TemplateOutcome.new(template: template, version: version, monitor_outcomes: []))
+      end
+    end
+
+    # A template edit and every derived monitor version are one transaction.
+    # Each rendered definition goes through the normal update path, including
+    # dry-run proof and loosening approval classification.
+    def update_template(template, definition:, variable_names:, actor: nil)
+      refusals = template_refusals(definition, variable_names)
+      return Result.refused(refusals) if refusals.any?
+
+      result = nil
+      Template.transaction do
+        template.lock!
+        if template.current_version&.definition == definition && template.current_version&.variable_names == variable_names
+          result = Result.refused([ Refusal.new(:no_change) ])
+          raise ActiveRecord::Rollback
+        end
+        version = template.versions.create!(number: (template.versions.maximum(:number) || 0) + 1, definition: definition, variable_names: variable_names, created_by_user_id: actor_id(actor))
+        template.update!(current_version: version)
+        outcomes = []
+        template.monitors.find_each do |monitor|
+          variables = monitor.template_variables.to_h
+          missing = variable_names - variables.keys
+          if missing.any?
+            result = Result.refused(missing.map { |name| Refusal.new(:template_variable_missing, path: [ "variables", name ], name: name) })
+            raise ActiveRecord::Rollback
+          end
+          updated = apply_update(monitor, definition: TemplateRenderer.call(definition, variables), settings: {}, actor: actor, proof_required: true)
+          unless updated.ok?
+            result = updated
+            raise ActiveRecord::Rollback
+          end
+          outcomes << updated.value
+        end
+        result = Result.ok(TemplateOutcome.new(template: template, version: version, monitor_outcomes: outcomes))
+      end
+      result
+    end
+
+    def create_monitor_from_template(name:, target:, template:, variables:, settings: {}, actor: nil)
+      version = template.current_version
+      return Result.refused([ Refusal.new(:template_version_required) ]) unless version
+      missing = version.variable_names - variables.to_h.keys
+      extra = variables.to_h.keys - version.variable_names
+      issues = missing.map { |key| Refusal.new(:template_variable_missing, path: [ "variables", key ], name: key) }
+      issues += extra.map { |key| Refusal.new(:template_variable_unknown, path: [ "variables", key ], name: key) }
+      return Result.refused(issues) if issues.any?
+
+      result = nil
+      Monitor.transaction do
+        result = create_monitor(name: name, target: target, definition: TemplateRenderer.call(version.definition, variables.to_h), settings: settings, actor: actor)
+        raise ActiveRecord::Rollback unless result.ok?
+
+        result.value.monitor.update!(template: template, template_variables: variables)
+      end
+      result
+    end
 
     def create_monitor(name:, target:, definition:, settings: {}, actor: nil)
       monitor = Monitor.new({ name: name, target: target }.merge(setting_attributes(settings)))
@@ -169,6 +239,7 @@ module Monitors
     # value of an accepted check is what the operation would have returned.
 
     def check_create_monitor(...) = rehearse { create_monitor(...) }
+    def check_create_monitor_from_template(...) = rehearse { create_monitor_from_template(...) }
 
     def check_update_monitor(monitor, ...)
       rehearse { update_monitor(monitor, ...) }
@@ -278,6 +349,23 @@ module Monitors
     end
 
     private
+
+    def template_refusals(definition, variable_names)
+      names = Array(variable_names)
+      refusals = []
+      unless variable_names.is_a?(Array) && names.uniq == names && names.all? { |name| name.is_a?(String) && name.match?(DefinitionValidator::NAME_PATTERN) }
+        refusals << Refusal.new(:template_variables_invalid, path: [ "variable_names" ])
+        return refusals
+      end
+      used = TemplateRenderer.variables(definition)
+      (used - names).each { |name| refusals << Refusal.new(:template_variable_undeclared, path: [ "definition" ], name: name) }
+      (names - used).each { |name| refusals << Refusal.new(:template_variable_unused, path: [ "variable_names" ], name: name) }
+      return refusals if refusals.any?
+
+      rendered = TemplateRenderer.call(definition, names.index_with { |name| "template_#{name}" })
+      validated = validate_definition(rendered, target: nil)
+      refusals + validated.refusals
+    end
 
     def rehearse
       result = nil
