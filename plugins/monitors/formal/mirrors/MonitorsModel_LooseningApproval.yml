@@ -64,7 +64,7 @@ models:
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: decide
-    sha: 4997e4cbe454917a
+    sha: 19c613f64febe1fd
   - path: app/models/monitors/monitor_version.rb
     owner: MonitorVersion
     method: usable_as_current?

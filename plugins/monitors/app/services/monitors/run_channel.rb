@@ -16,6 +16,7 @@ module Monitors
     MAX_LINE_BYTES = 24 * 1024 * 1024
     STDERR_TAIL_BYTES = 4096
     MAX_RUN_SECONDS = 2.hours.to_i
+    STOP_REQUEST_POLL_SECONDS = 1
 
     attr_reader :stderr_tail
 
@@ -58,7 +59,7 @@ module Monitors
             network: "agent", timeout: MAX_RUN_SECONDS, silent_timeout: @stall_seconds,
             max_output_line_bytes: MAX_LINE_BYTES,
             on_output_line_too_long: ->(*) { @reason ||= "runner_exited" },
-            stop_requested: -> { !@reason.nil? },
+            stop_requested: -> { stop_requested? },
             on_output_line: ->(line) { serve(stdin, line) }
           ).run.tap { |result| @reason ||= "runner_stalled" if result.silent_timed_out? }
         ensure
@@ -72,6 +73,24 @@ module Monitors
       stdin.write(JSON.generate(answer(line)) + "\n")
     rescue Errno::EPIPE, IOError
       nil
+    end
+
+    # ProcessRunner calls this while the child is running, including while an
+    # executor is blocked inside one step. Reload so cancellation written by
+    # another process does not wait for the runner's next protocol message.
+    def stop_requested?
+      return true if @reason
+
+      now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      return false if @last_stop_request_poll && now - @last_stop_request_poll < STOP_REQUEST_POLL_SECONDS
+
+      @last_stop_request_poll = now
+      if @run.reload.cancel_requested_at?
+        @reason = "cancel_requested"
+        true
+      else
+        false
+      end
     end
 
     def collect_stderr(path)
