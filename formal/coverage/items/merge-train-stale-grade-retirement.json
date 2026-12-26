@@ -1,0 +1,17 @@
+{
+  "id": "merge-train-stale-grade-retirement",
+  "area": "merge-trains",
+  "title": "A retired stale grade loop reaches base-moved recovery without leaving an active barrier or merging without new-SHA evidence",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "Steps::LandingFix stale grade-loop retirement and Steps::MergeTrainLand base/evidence fences",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "LandingGradeRetirement.lean",
+  "notes": "The model proves that a moved base selects recovery rather than merge, retirement supersedes every loop barrier, and any witnessed merge retains TrainEvidence and MergeFence evidence. Fixture conformance exercises representative Ruby Step chains. No suspected bug reproduced: Ruby supersedes barriers from every iteration and the land step checks the base before validation or merge."
+}
