@@ -7,14 +7,16 @@ RSpec.describe "RetryOffer model conformance" do
   cases = FormalConformance.cases("retry_offer")
 
   it "covers every Boolean input" do
-    expect(cases.size).to eq(512)
+    expect(cases.size).to eq(2048)
   end
 
   cases.each_with_index do |example, number|
     it "case #{number}: agrees with RetryState and the executor gates" do
       job = instance_double(Job, open?: example.fetch("job_open"))
-      workflow = example["failed_workflow"] ? instance_double(Workflow, failed?: true) : nil
-      run = workflow ? nil : instance_double(Run, failed?: false)
+      workflow = example["failed_workflow"] ? instance_double(
+        Workflow, failed?: true, retry_available?: example.fetch("retry_available")
+      ) : nil
+      run = instance_double(Run, failed?: example.fetch("failed_run"))
       state = App::RetryState.new(job, latest_workflow: workflow, latest_run: run,
         any_active_run: example.fetch("active_run"))
 
@@ -37,7 +39,7 @@ RSpec.describe "RetryOffer model conformance" do
       end
 
       ruby_retryable = state.send(:retryable?)
-      executor_accepts = workflow.present? && blocker.nil? && step.present? && eligibility.eligible?
+      executor_accepts = workflow.present? && workflow.retry_available? && blocker.nil? && step.present? && eligibility.eligible?
 
       expect(ruby_retryable).to eq(example.fetch("retryable"))
       expect(executor_accepts).to eq(example.fetch("executor_accepts"))
