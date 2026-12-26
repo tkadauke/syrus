@@ -3,3 +3,4 @@ import IosModel.SimulatorDeviceClaims
 import IosModel.SnapshotFreshness
 import IosModel.VideoLease
 import IosModel.Conformance
+import IosModel.InputLease
