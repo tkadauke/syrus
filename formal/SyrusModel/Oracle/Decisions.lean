@@ -5,6 +5,7 @@ import SyrusModel.BuildEgress
 import SyrusModel.ChatTurns
 import SyrusModel.ChatProviderPin
 import SyrusModel.TrainEvidence
+import SyrusModel.LandingGradeRetirement
 import SyrusModel.EpicTurn
 import SyrusModel.EpicTransitions
 import SyrusModel.QueueExecution
@@ -844,6 +845,63 @@ def trainEvidence : Model :=
       ({ landed := TrainEvidence.landed m } : TrainEvidenceOutput))
     (TrainEvidence.allMembers.map fun m =>
       ⟨m.recorded, m.anc, m.recentBuild, m.patchEquivalent, m.rebasedIntoIntegration⟩)
+
+/-! ## `landing_grade_retirement`: retiring stale grader Step chains -/
+
+inductive LandingRetirementShape where
+  | ordinaryLand | landAfterRebase | foreignBeforeLand | noLand
+  deriving DecidableEq, Repr
+
+def landingRetirementShapeTable : List (LandingRetirementShape × String) :=
+  [(.ordinaryLand, "ordinary_land"), (.landAfterRebase, "land_after_rebase"),
+   (.foreignBeforeLand, "foreign_before_land"), (.noLand, "no_land")]
+
+instance : ToJson LandingRetirementShape := ⟨enumToJson landingRetirementShapeTable⟩
+instance : FromJson LandingRetirementShape := ⟨enumFromJson "chain_shape" landingRetirementShapeTable⟩
+
+def retirementStep (kind : LandingGradeRetirement.Kind) (inLoop skippable : Bool) : LandingGradeRetirement.Step :=
+  { kind, inLoop, skippable }
+
+def retirementChain : LandingRetirementShape → List LandingGradeRetirement.Step
+  | .ordinaryLand =>
+      [retirementStep .barrier true false, retirementStep .grader true true, retirementStep .barrier true true,
+       retirementStep .land false false]
+  | .landAfterRebase =>
+      [retirementStep .grader true true, retirementStep .barrier true true, retirementStep .landAfterRebase false false]
+  | .foreignBeforeLand =>
+      [retirementStep .grader true true, retirementStep .unrelated false false, retirementStep .land false false]
+  | .noLand => [retirementStep .grader true true, retirementStep .barrier true true]
+
+structure LandingRetirementInput where
+  chain_shape : LandingRetirementShape
+  base_moved : Bool
+  evidence_bound : Bool
+  run_active : Bool
+  deriving ToJson, FromJson
+
+structure LandingRetirementOutput where
+  land_found : Bool
+  no_unsuperseded_barrier : Bool
+  stale_tail_clear : Bool
+  base_moved_recovery : Bool
+  merged : Bool
+  deriving ToJson, FromJson
+
+def landingGradeRetirement : Model :=
+  Model.ofFn "landing_grade_retirement" .fixture
+    (fun (i : LandingRetirementInput) =>
+      let chain := retirementChain i.chain_shape
+      let after := LandingGradeRetirement.retired i.base_moved chain
+      let outcome := LandingGradeRetirement.land i.base_moved i.evidence_bound i.run_active
+      LandingRetirementOutput.mk
+        (Option.isSome (LandingGradeRetirement.landAfterLoop chain))
+        (LandingGradeRetirement.noUnsupersededBarrier after)
+        (LandingGradeRetirement.staleTailClear after)
+        (outcome = .baseMovedRecovery)
+        (outcome = .merged))
+    (landingRetirementShapeTable.flatMap fun (shape, _) =>
+      [false, true].flatMap fun moved => [false, true].flatMap fun evidence =>
+        [false, true].map fun active => ⟨shape, moved, evidence, active⟩)
 
 /-! ## `epic_turn`: `StepDispatcher.epic_sibling_blocking?` -/
 
@@ -1698,13 +1756,13 @@ def retryOffer : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    sourceTransfer, sourceFingerprint, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 32, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32]
 
 end Oracle
 end SyrusModel
