@@ -14,7 +14,7 @@ models:
   - path: app/services/monitors/dry_run_proof.rb
     owner: DryRunProof
     method: self.call
-    sha: 97ca20ce358b3139
+    sha: 6c7cac41f1e2624a
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: create_monitor
