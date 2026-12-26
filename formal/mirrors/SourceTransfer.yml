@@ -25,7 +25,7 @@ models:
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: status
-    sha: 5bcb775a530ffdac
+    sha: 55cf6034b244e9cd
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: commit

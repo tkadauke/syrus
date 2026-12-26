@@ -5,10 +5,11 @@ models:
     oracle: source_fingerprint
     spec: spec/formal/source_fingerprint_conformance_spec.rb
     domain: Real SourceStore installs in temporary directories with injected failures
-      immediately before and after the tree swap. The fixture compares every non-null
-      status fingerprint with the visible installed file. The model covers failures at
-      every install boundary; validation and file assembly are abstracted because the
-      marker already suppresses status and those paths cannot install an unvalidated tree.
+      immediately before and after the tree swap, plus a forced status/install interleaving.
+      The fixture compares every non-null status fingerprint with the visible installed
+      file and proves installation cannot acquire the per-session mutex during a status
+      read. The model schedules reader and installer steps in every order; validation and
+      file assembly are abstracted because they cannot install an unvalidated tree.
   mirrors:
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
@@ -26,3 +27,15 @@ models:
     owner: SourceStore
     method: read_manifest
     sha: e6b28a3ddc5faf4c
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: status
+    sha: 55cf6034b244e9cd
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: with_session
+    sha: f52591ff29f18d51
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: session_mutex
+    sha: 907f5afc36f5726c
