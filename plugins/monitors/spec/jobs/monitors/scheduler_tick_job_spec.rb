@@ -20,6 +20,21 @@ RSpec.describe Monitors::SchedulerTickJob, :monitors do
     expect { described_class.perform_now }.to change { Monitors::Run.where(monitor_id: monitor.id).count }.from(0).to(1)
   end
 
+  it "sweeps a run lost to SIGKILL so scheduled and manual runs resume" do
+    lost = create_run(monitor, state: "running", trigger: "manual", worker_hostname: "killed-worker")
+
+    expect(Monitors::RunLauncher.new.call(monitor, trigger: "manual").codes).to eq([ :run_in_flight ])
+
+    expect { described_class.perform_now }
+      .to change { Monitors::Run.where(monitor_id: monitor.id, trigger: "schedule").count }.from(0).to(1)
+
+    expect(lost.reload).to be_interrupted
+    scheduled = Monitors::Run.where(monitor_id: monitor.id, trigger: "schedule").sole
+    scheduled.update!(state: "passed")
+
+    expect(Monitors::RunLauncher.new.call(monitor, trigger: "manual")).to be_ok
+  end
+
   it "re-enables an expired disable on the tick" do
     monitor.update!(enabled: false, disabled_reason: "x", disabled_until: 1.minute.from_now)
 
@@ -49,6 +64,26 @@ RSpec.describe Monitors::SchedulerTickJob, :monitors do
 
       expect(manifest.tick_interval).to eq(1.minute)
       expect { Monitors::Callbacks.on_tick }.to have_enqueued_job(described_class)
+    end
+  end
+
+  describe "worker boot" do
+    it "interrupts runs owned by the restarted worker" do
+      run = create_run(monitor, state: "running", worker_hostname: "worker-1")
+      allow(SyrusVersion).to receive_messages(role: "worker", hostname: "worker-1")
+
+      Monitors::Callbacks.on_boot
+
+      expect(run.reload).to be_interrupted
+    end
+
+    it "does not claim a worker restart when another process role boots" do
+      run = create_run(monitor, state: "running", worker_hostname: "worker-1")
+      allow(SyrusVersion).to receive_messages(role: "web", hostname: "worker-1")
+
+      Monitors::Callbacks.on_boot
+
+      expect(run.reload).to be_running
     end
   end
 end

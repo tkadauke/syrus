@@ -6,5 +6,9 @@ module Monitors
     def self.on_tick
       Monitors::SchedulerTickJob.perform_later
     end
+
+    def self.on_boot
+      Monitors::Interruption.worker_restarted!(SyrusVersion.hostname) if SyrusVersion.role == "worker"
+    end
   end
 end
