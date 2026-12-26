@@ -1,7 +1,7 @@
 require "rails_helper"
-require_relative "../../../../../support/monitor_definitions"
-require_relative "../../../../../support/monitor_runs"
-require_relative "../../../../../support/monitor_ui"
+require_relative "../../../../support/monitor_definitions"
+require_relative "../../../../support/monitor_runs"
+require_relative "../../../../support/monitor_ui"
 
 RSpec.describe "API: editing monitors, targets, modules and approvals", :monitors, type: :request do
   include ActiveJob::TestHelper
@@ -67,7 +67,7 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
       get "#{base}/#{monitor.id}/definition"
       expect(response).to have_http_status(:ok)
 
-      send_json(:patch, "#{base}/#{monitor.id}", settings: {})
+      send_json(:patch, "#{base}/#{monitor.id}", settings: { interval_minutes: 6 })
       expect(response).to have_http_status(:ok)
       send_json(:post, "#{base}/targets", name: "member-target", base_url: "https://member.example.test", allowed_hosts: [ "member.example.test" ])
       expect(response).to have_http_status(:created)
