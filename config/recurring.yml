@@ -194,6 +194,10 @@ default: &default
     class: AutoRetryAttemptPruneJob
     queue: cleanup
     schedule: every 10 minutes
+  prune_runtime_relay_calls:
+    class: RuntimeRelayCallPruneJob
+    queue: cleanup
+    schedule: every hour
   prune_workflow_workspaces:
     class: WorkflowWorkspacePruneJob
     queue: cleanup
