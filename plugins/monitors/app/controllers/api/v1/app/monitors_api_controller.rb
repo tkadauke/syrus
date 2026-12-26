@@ -7,6 +7,7 @@ module Api
         # structured input to the rule service and renders the typed answer, so
         # the UI accepts and refuses exactly what the MCP tools do.
         class MonitorsApiController < Syrus::Host::AppController
+          before_action :require_admin
           before_action :require_monitors_enabled
           rescue_from(ActiveRecord::RecordNotFound) { render_error("not_found", I18n.t("monitors.api.not_found"), status: :not_found) }
 
