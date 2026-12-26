@@ -1,4 +1,5 @@
 class Workflow < ApplicationRecord
+  has_many :job_chat_feedbacks, dependent: :nullify
   # Before the dependent: :destroy cascades below run (prepend): lock its Job's
   # whole subtree top down, siblings included, so the cascade's child-first
   # deletes stay in the hierarchical row-lock order (NY40). An association's

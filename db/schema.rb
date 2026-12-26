@@ -10,12 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-# Syrus uses this dump for SQLite development and test databases. Production
-# MySQL schema authority is the migration history; do not load this SQLite
-# snapshot into MySQL.
-
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_055058) do
-
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_123451) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -2216,6 +2211,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_055058) do
     t.index ["job_id", "user_id"], name: "index_job_approvals_on_job_id_and_user_id", unique: true
     t.index ["job_id"], name: "index_job_approvals_on_job_id"
     t.index ["user_id"], name: "index_job_approvals_on_user_id"
+  end
+
+  create_table "job_chat_feedbacks", force: :cascade do |t|
+    t.integer "job_id", null: false
+    t.integer "workflow_id"
+    t.text "feedback", null: false
+    t.string "status", null: false
+    t.datetime "applied_at"
+    t.datetime "cancellation_notified_at"
+    t.integer "chat_session_id"
+    t.json "metadata"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["chat_session_id"], name: "index_job_chat_feedbacks_on_chat_session_id"
+    t.index ["job_id"], name: "index_job_chat_feedbacks_on_job_id"
+    t.index ["workflow_id"], name: "index_job_chat_feedbacks_on_workflow_id"
   end
 
   create_table "job_classification_attempts", force: :cascade do |t|
