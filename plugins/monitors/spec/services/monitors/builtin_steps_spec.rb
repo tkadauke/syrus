@@ -13,6 +13,7 @@ RSpec.describe "Monitors built-in steps", :monitors do
       when "/health" then [ 200, { "content-type" => "application/json", "x-build" => "abc" }, { state: "ok", items: [ 1, 2, 3 ], name: "syrus", count: 7, flag: true } ]
       when "/text" then [ 200, { "content-type" => "text/plain" }, "hello world" ]
       when "/cookie" then [ 200, { "set-cookie" => "session=opaquevalue; HttpOnly" }, "ok" ]
+      when %r{\A/oauth} then [ 200, { "content-type" => "application/json" }, { access_token: "oauthvalue77", user: "ann", nested: { api_key: "nestedkey88" } } ]
       when "/denied" then [ 401, {}, "no" ]
       when "/forbidden" then [ 403, {}, "no" ]
       when "/boom" then [ 503, {}, "down" ]
@@ -74,6 +75,21 @@ RSpec.describe "Monitors built-in steps", :monitors do
       contents = result_of(run, "one").artifacts.map(&:content).join
       expect(contents).not_to include("opaquevalue", "cookievalue1", "apikeyvalue1")
       expect(contents).to include("[REDACTED]")
+    end
+
+    it "masks secrets in URL query parameters and in JSON request and response bodies" do
+      run = run_steps(http("one", {
+        "method" => "POST", "path" => "/oauth?api_key=queryvalue55&page=2",
+        "body" => { "token" => "bodyvalue66", "name" => "n" }
+      }))
+
+      artifacts = result_of(run, "one").artifacts
+      contents = artifacts.map(&:content).join
+      expect(contents).not_to include("queryvalue55", "bodyvalue66", "oauthvalue77", "nestedkey88")
+      request = JSON.parse(artifacts.first.content)
+      expect(request["url"]).to include("page=2")
+      expect(JSON.parse(request["body"])).to include("token" => "[REDACTED]", "name" => "n")
+      expect(JSON.parse(JSON.parse(artifacts.last.content)["body"])).to include("access_token" => "[REDACTED]", "user" => "ann")
     end
 
     it "sends the method, headers and a JSON body" do

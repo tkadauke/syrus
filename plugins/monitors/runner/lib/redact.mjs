@@ -22,3 +22,34 @@ export function makeRedactor(secrets = []) {
   };
   return redact;
 }
+
+// Query parameters and JSON bodies are strings inside the evidence objects, so
+// key-based masking cannot see them. These helpers open them up first.
+export function redactUrl(url, redact) {
+  try {
+    const parsed = new URL(String(url));
+    for (const name of [...parsed.searchParams.keys()]) {
+      parsed.searchParams.set(name, redact(parsed.searchParams.get(name), name));
+    }
+    if (parsed.password) parsed.password = MASK;
+    return redact(parsed.toString().replace(/%5BREDACTED%5D/g, MASK));
+  } catch {
+    return redact(String(url));
+  }
+}
+
+// A JSON body is parsed and masked by key, then written back as a string. Text
+// that does not parse (including a truncated body) falls back to masking
+// `"key": "value"` pairs and the known secrets.
+export function redactBody(body, redact) {
+  if (body === null || body === undefined) return body;
+  if (typeof body !== "string") return redact(body);
+  try {
+    return JSON.stringify(redact(JSON.parse(body)));
+  } catch {
+    return redact(body).replace(
+      /("?[\w.-]*(?:authorization|cookie|password|passwd|secret|token|api[_-]?key)[\w.-]*"?\s*[:=]\s*)("(?:[^"\\]|\\.)*"?|[^\s,&}]+)/gi,
+      `$1"${MASK}"`,
+    );
+  }
+}
