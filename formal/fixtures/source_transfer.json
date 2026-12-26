@@ -1,0 +1,3 @@
+{"model": "source_transfer", "mode": "fixture", "cases": [
+  {"input":{"interrupted":true},"output":{"committed":true,"resume_offset":1}}
+]}
