@@ -1,0 +1,43 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: SourceTransfer.lean
+  conformance:
+    mode: fixture
+    oracle: source_transfer
+    spec: spec/formal/source_transfer_conformance_spec.rb
+    domain: One real SourceStore in a temporary directory and one real SourceDelivery
+      transfer interrupted after the first part of a multi-part blob. The proof covers
+      every finite valid partial offset. Permanent disconnection, deadline exhaustion,
+      disk failure, and source mutation are outside the fair-retry premise.
+  mirrors:
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: put_part
+    sha: c0c3946de1b2b720
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: status
+    sha: 5bcb775a530ffdac
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: commit
+    sha: b8318b83dd40da7c
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: incoming_shas
+    sha: 941a23dd56ad1608
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: incoming_part_offsets
+    sha: d52e492faac58d9e
+  - path: app/services/runtime_relay/source_delivery.rb
+    owner: SourceDelivery
+    method: ensure!
+    sha: d76620d824e41783
+  - path: app/services/runtime_relay/source_delivery.rb
+    owner: SourceDelivery
+    method: send_blob
+    sha: d4ceb6ee67c80692
