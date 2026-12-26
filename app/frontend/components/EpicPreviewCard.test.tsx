@@ -87,6 +87,15 @@ describe("EpicPreviewCard", () => {
     await waitFor(() => expect(screen.getByText("Make onboarding easy.")).toBeInTheDocument())
   })
 
+  it("hides the machine epic marker while rendering the description", async () => {
+    vi.spyOn(window, "fetch").mockResolvedValue(
+      jsonResponse(epicPayload({ description: "<!-- syrus-epic: Onboarding -->\nMake onboarding easy." }))
+    )
+    renderCard(7)
+    await waitFor(() => expect(screen.getByText("Make onboarding easy.")).toBeInTheDocument())
+    expect(screen.queryByText(/syrus-epic/)).not.toBeInTheDocument()
+  })
+
   it("renders a heading in the description as bold text with no line break", async () => {
     vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(epicPayload({ description: "# Goal\nMake onboarding easy.", jobs_count: 0 })))
     renderCard(7)
