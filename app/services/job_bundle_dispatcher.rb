@@ -32,9 +32,8 @@ class JobBundleDispatcher
     result = LandingBundleAssembler.for_repository(@repository)
     return unless result.ready?
 
-    # Drain an in-flight deletion before taking the member locks. Recheck
-    # below while holding those locks so a deletion that races this preflight
-    # must resolve before dispatch makes the branches necessary.
+    # Drain an in-flight deletion before taking the member locks. The locked
+    # check below defers rather than waiting if a new claim races this preflight.
     result.members.sort_by(&:id).each { |job| BranchCleanup::DeletionFence.ensure_present!(job:) }
 
     workflow = nil
@@ -43,7 +42,10 @@ class JobBundleDispatcher
       # order could deadlock against it on two shared members (Lead L16).
       locked = Job.lock.where(id: result.members.map(&:id)).order(:id).index_by(&:id)
       members = result.members.map { |job| locked.fetch(job.id) }
-      members.each { |job| BranchCleanup::DeletionFence.ensure_present!(job:) }
+      raise ActiveRecord::Rollback if members.any? { |job| job.branch_deletion_claimed_at.present? }
+      members.each do |job|
+        BranchCleanup::DeletionFence.ensure_present!(job:) if job.branch_deleted_at.present?
+      end
       delivery_policy = self.delivery_policy
 
       raise ActiveRecord::Rollback if landing_job_in_progress(job: members.last, policy: delivery_policy)
