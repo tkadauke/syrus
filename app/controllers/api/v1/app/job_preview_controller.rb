@@ -137,7 +137,7 @@ module Api
 
         def active_preview_conflict?(error)
           error.record.is_a?(PreviewEnvironment) &&
-            error.record.errors[:base].include?(PreviewEnvironment::ACTIVE_OWNER_CONFLICT_MESSAGE)
+            error.record.errors.added?(:base, :active_owner_conflict)
         end
       end
     end
