@@ -1,0 +1,17 @@
+{
+  "id": "repair-vocabulary-availability",
+  "area": "recovery",
+  "title": "Offered repair operations agree with their ordered executor gates",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Repairs::Availability, RetryFailedStepEnqueuer",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RepairVocabulary.lean",
+  "notes": "offered_iff_accepted proves the explicit retry availability guard conjunction equals successful completion of the ordered executor preflight for every Boolean gate state. approval_offered_iff_accepted separately covers auto-merge and revision freshness, whose executor check runs under the Job row lock. disabled_reason_is_failing_gate proves a reported gate actually fails. Persistence, authorization, and live-worker observations are assumptions represented by Boolean inputs; focused Ruby and request specs exercise the real queries and preflights."
+}

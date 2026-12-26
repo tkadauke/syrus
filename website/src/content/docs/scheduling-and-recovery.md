@@ -105,6 +105,14 @@ duplicating work.
 
 ## Retry Semantics
 
+The Job page evaluates repair actions before offering them. Actions that would
+fail because a workflow was superseded, its workspace or provider session is
+gone, active work or a Work Unit lock conflicts, no capable worker is live, or
+the reviewed Job revision is stale are disabled or hidden with an explanation.
+The server rechecks the same safety conditions when an action is submitted, so
+a state change after the page loaded is refused rather than starting unsafe or
+duplicate work.
+
 Syrus prefers the smallest safe retry:
 
 - Retry failed step: continue the current attempt when the workspace and
