@@ -15,9 +15,42 @@ module BranchCleanup
     end
 
     def call
+      return call_with_fence if owner_job && !dry_run
+
+      call_unfenced
+    rescue Octokit::NotFound
+      result(:deleted, "remote ref is already missing")
+    rescue => e
+      result(:failed, "#{e.class}: #{e.message}")
+    end
+
+    def call_with_fence
+      claimed = false
+      deleted = false
+
+      owner_job.with_lock do
+        reason = unsafe_reason
+        return result(:protected, reason) if reason
+
+        claimed = DeletionFence.claim(job: owner_job, client: client)
+        return result(:protected, "branch deletion is already in progress") unless claimed
+      end
+
+      result = call_remote_delete
+      deleted = result.deleted?
+      result
+    ensure
+      DeletionFence.resolve(job: owner_job, deleted: deleted) if claimed
+    end
+
+    def call_unfenced
       reason = unsafe_reason
       return result(:protected, reason) if reason
 
+      call_remote_delete
+    end
+
+    def call_remote_delete
       remote_sha = client.branch_head_sha(repository.slug, branch_name)
       return result(:deleted, "remote ref is already missing") if remote_sha.blank?
       if require_recorded_sha && recorded_sha.blank?
@@ -29,10 +62,6 @@ module BranchCleanup
       return result(:candidate, "safe to delete") if dry_run
 
       client.delete_branch(repository.slug, branch_name) ? result(:deleted, "deleted") : result(:failed, "GitHub refused branch deletion")
-    rescue Octokit::NotFound
-      result(:deleted, "remote ref is already missing")
-    rescue => e
-      result(:failed, "#{e.class}: #{e.message}")
     end
 
     private
