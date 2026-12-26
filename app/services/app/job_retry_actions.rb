@@ -23,7 +23,6 @@ module App
     end
 
     def as_json
-      availability = Repairs::Availability.new(job)
       {
         recovery_decision: RecoveryContract.for_job(job, workflow: latest_workflow)[:decision],
         recovery_timeline: recovery_timeline,
@@ -31,7 +30,7 @@ module App
         failed_step: failed_step_action,
         failed_step_blocker: failed_step_blocker&.as_json,
         implementation: implementation_action,
-        availability: availability.entries.transform_values(&:as_json)
+        availability: repair_availability.entries.transform_values(&:as_json)
       }
     end
 
@@ -65,7 +64,7 @@ module App
     end
 
     def failed_step_action
-      return unless Repairs::Availability.new(job).retry_step.available?
+      return unless repair_availability.retry_step.available?
 
       {
         key: "retry_failed_step",
@@ -94,7 +93,7 @@ module App
           return { key: action, label: recovery_action_label, path: "/api/v1/app/agent_questions/#{question.id}/answer", body: { answer_question: true } }
         end
 
-        return unless source_run_id && Repairs::Availability.new(job).resume_session.available?
+        return unless source_run_id && repair_availability.resume_session.available?
 
         return {
           key: action, label: recovery_action_label, path: "/api/v1/app/jobs/#{job.id}/resume",
@@ -104,6 +103,10 @@ module App
 
       base = failed_step_action
       base&.merge(key: action, label: recovery_action_label, body: { recovery_action: action })
+    end
+
+    def repair_availability
+      @repair_availability ||= Repairs::Availability.new(job)
     end
 
     def failed_step_blocker
