@@ -20,6 +20,7 @@ import SyrusModel.GraderFailureAcceptance
 import SyrusModel.GraderCollectEvidence
 import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
+import SyrusModel.GitFailureClassification
 import SyrusModel.RecoveryEffectSafety
 import SyrusModel.RecoveryRetryability
 import SyrusModel.RepositoryRoles
@@ -1405,6 +1406,61 @@ def runQueueRouting : Model :=
       routingSourceTable.flatMap fun (secondSource, _) => routingStatusTable.flatMap fun (secondStatus, _) =>
         [false, true].map fun resume => ⟨firstSource, firstStatus, secondSource, secondStatus, resume⟩)
 
+/-! ## `git_failure_classification`: structured git probes and push retryability -/
+
+def gitCommandTable : List (GitFailureClassification.Command × String) :=
+  [(.read, "read"), (.push, "push")]
+instance : ToJson GitFailureClassification.Command := ⟨enumToJson gitCommandTable⟩
+instance : FromJson GitFailureClassification.Command := ⟨enumFromJson "git command" gitCommandTable⟩
+
+def gitExitTable : List (GitFailureClassification.Exit × String) := [(.one, "one"), (.die, "die")]
+instance : ToJson GitFailureClassification.Exit := ⟨enumToJson gitExitTable⟩
+instance : FromJson GitFailureClassification.Exit := ⟨enumFromJson "git exit" gitExitTable⟩
+
+def gitListingTable : List (GitFailureClassification.Listing × String) :=
+  [(.reachable, "reachable"), (.missing, "missing"), (.failed, "failed")]
+instance : ToJson GitFailureClassification.Listing := ⟨enumToJson gitListingTable⟩
+instance : FromJson GitFailureClassification.Listing := ⟨enumFromJson "git listing" gitListingTable⟩
+
+def gitEndpointTable : List (GitFailureClassification.Endpoint × String) :=
+  [(.unreachable, "unreachable"), (.serverError, "server_error"), (.denied, "denied"), (.other, "other")]
+instance : ToJson GitFailureClassification.Endpoint := ⟨enumToJson gitEndpointTable⟩
+instance : FromJson GitFailureClassification.Endpoint := ⟨enumFromJson "git endpoint" gitEndpointTable⟩
+
+def gitDiagnosisName : GitFailureClassification.Diagnosis → String
+  | .none => "none" | .transportTransient => "transport_transient" | .authDenied => "auth_denied"
+  | .refMissing => "ref_missing" | .pushRejected => "push_rejected"
+
+def gitPushOutcomeName : GitFailureClassification.PushOutcome → String
+  | .notAPush => "not_a_push" | .transport => "transport" | .failed => "failed"
+
+structure GitFailureClassificationInput where
+  command : GitFailureClassification.Command
+  exit : GitFailureClassification.Exit
+  remote_ahead : Bool
+  listing : GitFailureClassification.Listing
+  endpoint : GitFailureClassification.Endpoint
+  ref_present : Bool
+  deriving ToJson, FromJson
+
+structure GitFailureClassificationOutput where
+  diagnosis : String
+  push_outcome : String
+  deriving ToJson, FromJson
+
+def gitFailureClassification : Model :=
+  Model.ofFn "git_failure_classification" .fixture
+    (fun (i : GitFailureClassificationInput) =>
+      let diagnosis := GitFailureClassification.diagnose i.command i.exit i.remote_ahead
+        i.listing i.endpoint i.ref_present
+      ({ diagnosis := gitDiagnosisName diagnosis,
+         push_outcome := gitPushOutcomeName (GitFailureClassification.classifyPush i.command diagnosis) }
+        : GitFailureClassificationOutput))
+    (gitCommandTable.flatMap fun (command, _) => gitExitTable.flatMap fun (exit, _) =>
+      [false, true].flatMap fun ahead => gitListingTable.flatMap fun (listing, _) =>
+      gitEndpointTable.flatMap fun (endpoint, _) => [false, true].map fun refPresent =>
+        ⟨command, exit, ahead, listing, endpoint, refPresent⟩)
+
 /-! ## `role_escalation`: role-changing controller actions -/
 
 def roleEscalationSurfaceTable : List (RoleEscalation.Surface × String) :=
@@ -1506,12 +1562,12 @@ def retryOffer : Model :=
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting]
+   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192]
 
 end Oracle
 end SyrusModel
