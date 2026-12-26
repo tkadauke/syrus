@@ -335,6 +335,18 @@ describe("ReviewWorkspaceRoute", () => {
     expect(screen.getByRole("button", { name: "Copy JOB-42 to clipboard" })).toHaveAttribute("data-slug-copy-button")
   })
 
+  it("keeps the copyable Job slug on one line in the mobile metadata row", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ count: 1, jobs: [job()] }), { status: 200, headers: { "Content-Type": "application/json" } })
+    )
+    renderRoute("/review/JOB-42")
+
+    const slug = await screen.findByRole("button", { name: "Copy JOB-42 to clipboard" })
+    expect(slug).toHaveClass("whitespace-nowrap")
+    expect(slug.parentElement?.parentElement).toHaveClass("shrink-0")
+    expect(screen.getByText("acme/widgets")).toHaveClass("min-w-0", "truncate")
+  })
+
   it("owns mobile scrolling inside the fixed dynamic-viewport workspace", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ count: 1, jobs: [job()] }), { status: 200, headers: { "Content-Type": "application/json" } })
