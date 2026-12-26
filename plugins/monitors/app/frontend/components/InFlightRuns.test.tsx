@@ -56,7 +56,12 @@ describe("In flight", () => {
     renderOverview()
 
     const table = await screen.findByRole("table", { name: "Runs in flight" })
+    expect(table).toHaveClass("block", "sm:table")
+    expect(table.parentElement).toHaveClass("overflow-visible", "sm:overflow-x-auto")
     const row = within(table).getAllByRole("row")[1]
+    expect(within(row).getByText("Elapsed (run)")).toHaveClass("sm:hidden")
+    expect(within(row).getByText("Elapsed (step)")).toHaveClass("sm:hidden")
+    expect(within(row).getByText("Started")).toHaveClass("sm:hidden")
     expect(within(row).getByRole("link", { name: "checkout" })).toHaveAttribute("href", "/monitors/runs/21")
     expect(within(row).getByText("Running")).toBeInTheDocument()
     expect(within(row).getByText("create_order")).toBeInTheDocument()
@@ -80,7 +85,9 @@ describe("In flight", () => {
 
     mockApi([runSummary(), runSummary({ id: 22, monitor: { id: 2, name: "login" } })])
     renderOverview()
-    expect(await screen.findAllByTestId("in-flight-count")).not.toHaveLength(0)
+    const badges = await screen.findAllByTestId("in-flight-count")
+    expect(badges).not.toHaveLength(0)
+    expect(badges[0]).toHaveClass("ml-2", "rounded-[var(--radius-control)]")
   })
 
   it("shows a queued run waiting for a worker", async () => {

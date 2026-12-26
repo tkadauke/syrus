@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useLocation } from "react-router-dom"
-import { Page, PageHeading } from "@app/components/ui"
+import { Badge, Page, PageHeading } from "@app/components/ui"
 import { UnderlineTabs } from "@app/components/Tabs"
 import { useT } from "@app/hooks/useT"
 import { usePageTitle } from "@app/hooks/usePageTitle"
@@ -37,7 +37,12 @@ export function MonitorsOverview() {
     {
       key: "in_flight" as const,
       label: t("tab_in_flight"),
-      badge: count > 0 ? <span data-testid="in-flight-count">{count}</span> : undefined,
+      badge:
+        count > 0 ? (
+          <Badge className="ml-2" data-testid="in-flight-count">
+            {count}
+          </Badge>
+        ) : undefined,
       to: tabLink(location.pathname, location.search, "in_flight")
     }
   ]
