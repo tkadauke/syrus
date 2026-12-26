@@ -12,6 +12,7 @@ RSpec.describe "Monitors built-in steps", :monitors do
       case request.path
       when "/health" then [ 200, { "content-type" => "application/json", "x-build" => "abc" }, { state: "ok", items: [ 1, 2, 3 ], name: "syrus", count: 7, flag: true } ]
       when "/text" then [ 200, { "content-type" => "text/plain" }, "hello world" ]
+      when "/cookie" then [ 200, { "set-cookie" => "session=opaquevalue; HttpOnly" }, "ok" ]
       when "/denied" then [ 401, {}, "no" ]
       when "/forbidden" then [ 403, {}, "no" ]
       when "/boom" then [ 503, {}, "down" ]
@@ -65,6 +66,14 @@ RSpec.describe "Monitors built-in steps", :monitors do
       expect(result.artifacts.map(&:kind)).to eq(%w[request_body response_body])
       expect(JSON.parse(result.artifacts.last.content)).to include("status" => 200)
       expect(stub.requests.first).to have_attributes(method: "GET", path: "/health")
+    end
+
+    it "masks Cookie, API-key and Set-Cookie headers in the stored request and response evidence" do
+      run = run_steps(http("one", { "path" => "/cookie", "headers" => { "Cookie" => "sid=cookievalue1", "X-Api-Key" => "apikeyvalue1" } }))
+
+      contents = result_of(run, "one").artifacts.map(&:content).join
+      expect(contents).not_to include("opaquevalue", "cookievalue1", "apikeyvalue1")
+      expect(contents).to include("[REDACTED]")
     end
 
     it "sends the method, headers and a JSON body" do

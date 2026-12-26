@@ -192,9 +192,22 @@ module Monitors
       else
         return Refusal.new(:artifact_content_invalid, kind: kind_spec.name) if content.nil? || !content_base64.nil?
 
-        text = @redactor.redact(content.to_s)
+        text = redact_content(content.to_s, content_type)
         build(step_result, kind_spec, content_type, content: text, size: text.bytesize)
       end
+    end
+
+    # JSON evidence is redacted as a structure first, so secret-named keys
+    # (headers such as `Set-Cookie`) are masked before any string scrubbing.
+    def redact_content(text, content_type)
+      if content_type.to_s.start_with?("application/json")
+        begin
+          return JSON.pretty_generate(@redactor.redact(JSON.parse(text)))
+        rescue JSON::ParserError
+          nil
+        end
+      end
+      @redactor.redact(text)
     end
 
     def build(step_result, kind_spec, content_type, size:, **payload)
