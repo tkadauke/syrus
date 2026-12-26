@@ -386,6 +386,36 @@ RSpec.describe Ios::Simulator::RelayHandler do
       expect(result).to include("shutdown" => false)
       expect(driver.companions.stopped).to be_empty
     end
+
+    it "keeps a handler-booted device and companion alive as sessions stop" do
+      other_context = IosSimulatorFakes::FakeContext.new("78")
+      first = handler.call("start_session", { "device_name" => "iPhone 16" }, context)
+      second = handler.call("start_session", { "device_name" => "iPhone 16" }, other_context)
+
+      first_stop = handler.call("stop_session", first, context)
+
+      expect(first_stop).to include("shutdown" => false)
+      expect(driver.calls).not_to include([ :shutdown, udid ])
+      expect(driver.companions.stopped).to be_empty
+
+      second_stop = handler.call("stop_session", second, other_context)
+
+      expect(second_stop).to include("shutdown" => false)
+      expect(driver.calls).not_to include([ :shutdown, udid ])
+    end
+
+    it "does not stop a shared companion when a non-booting session stops" do
+      driver.boot(udid)
+      first_context = IosSimulatorFakes::FakeContext.new("77")
+      second_context = IosSimulatorFakes::FakeContext.new("78")
+      first = handler.call("start_session", { "udid" => udid }, first_context)
+      handler.call("start_session", { "udid" => udid }, second_context)
+
+      result = handler.call("stop_session", first, first_context)
+
+      expect(result).to include("shutdown" => false)
+      expect(driver.companions.stopped).to be_empty
+    end
   end
 
   describe "inspect and input" do
