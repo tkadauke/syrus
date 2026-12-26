@@ -72,6 +72,19 @@ RSpec.describe "live-stream accounting model conformance", :ci_only do
     expect(source.subscriptions).to all(satisfy(&:closed))
   end
 
+  it "releases a failed add reservation while another viewer remains attached" do
+    existing = registry.attach(1, source)
+    channel = registry.instance_variable_get(:@channels).values.first
+    allow(channel).to receive(:add).and_raise("add failed")
+
+    expect { registry.attach(1, source) }.to raise_error("add failed")
+
+    expect(registry.viewer_count).to eq(1)
+    expect(channel.viewer_count).to eq(1)
+    existing.close
+    expect(registry.viewer_count).to eq(0)
+  end
+
   it "finishes a response body after the session becomes terminal" do
     user = Factories.user
     repository = Factories.repository(user: user)
@@ -85,6 +98,23 @@ RSpec.describe "live-stream accounting model conformance", :ci_only do
       ->(barrier) { barrier.wait(:body); body.each { |_chunk| nil } },
       ->(barrier) { barrier.wait(:body); session.update!(state: "stopped") }
     ])
+
+    expect(registry.viewer_count).to eq(0)
+    expect(source.subscriptions.first.closed).to be(true)
+  end
+
+  it "finishes a response body when its maximum duration elapses" do
+    user = Factories.user
+    repository = Factories.repository(user: user)
+    session = RuntimeSession.create!(repository: repository, workspace_ref: "live-duration",
+      provider_key: "stub", display_name: "Stub", state: "running")
+    viewer = registry.attach(session.id, source)
+    ticks = [ 0, 0, RuntimeSessions::LiveStream::MAX_DURATION + 1 ]
+    clock = -> { ticks.size > 1 ? ticks.shift : ticks.first }
+    body = RuntimeSessions::LiveStream::Body.new(runtime_session_id: session.id, viewer: viewer,
+      codec: RuntimeSessions::LiveStream::Codecs.for("mjpeg"), first_frame: nil, clock: clock)
+
+    body.each { |_chunk| nil }
 
     expect(registry.viewer_count).to eq(0)
     expect(source.subscriptions.first.closed).to be(true)
