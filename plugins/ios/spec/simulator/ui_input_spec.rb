@@ -204,6 +204,35 @@ RSpec.describe "iOS simulator input translation" do
       expect(inspect_result["element_count"]).to eq(2)
     end
 
+    it "bounds retries when concurrent observations keep replacing the inspect snapshot" do
+      snapshots = handler.instance_variable_get(:@snapshots)
+      attempts = 0
+      allow(snapshots).to receive(:record) do
+        attempts += 1
+        nil
+      end
+
+      error = error_for { inspect! }
+
+      expect(error.code).to eq("timeout")
+      expect(attempts).to eq(Ios::Simulator::RelayHandler::MAX_SNAPSHOT_RECORD_ATTEMPTS)
+    end
+
+    it "stops snapshot contention retries as soon as the relay call is cancelled" do
+      snapshots = handler.instance_variable_get(:@snapshots)
+      attempts = 0
+      context.cancelled = true
+      allow(snapshots).to receive(:record) do
+        attempts += 1
+        nil
+      end
+
+      error = error_for { inspect! }
+
+      expect(error.code).to eq("timeout")
+      expect(attempts).to eq(1)
+    end
+
     it "invalidates refs even when delivery fails" do
       ref = find_ref(inspect!["elements"], "Search")
       allow(driver).to receive(:tap).and_raise(Ios::Simulator::DeviceNotBooted.new("down"))
