@@ -191,6 +191,13 @@ worker-local source and `DerivedData`; leftovers from sessions that vanished
 (daemon restart, crash) are swept when another session starts on that worker
 and after a day of inactivity. Changes made on the Mac are never synced back.
 
+Simulator selection and teardown are shared-worker safe. Starts serialize
+device selection, boot, and a worker-local claim, so sessions may share a
+booted device without both claiming its boot. A stop never shuts a simulator
+down because a separate Run may be using the same worker device; the host-idle
+reaper checks both active Runs and runtime sessions before shutdown. A
+pre-booted simulator's companion stops only after the final claim is released.
+
 What each tool does:
 
 - `runtime_start`: picks and boots a device (options `device_name`, `os_version`,
