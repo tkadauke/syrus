@@ -5,6 +5,15 @@ Models `CodexErrorClassifier#outcome` and the event fold in
 `CodexInvocation#merge_event_update!`. Only parsed status/code fields affect
 classification. `beforeGenericOverwrite` is the pre-fix counterexample: a
 later generic event erased an authentication outcome.
+
+The safety property is limited to usage and authentication failures, so the
+Ruby classifier's `model_unsupported` and `content_refusal` result branches
+are intentionally represented by `generic`; neither participates in defer,
+escalation, or preservation of the specific outcomes proved here. The
+`error_bodies` mirror is abstracted to its normalized `(code, status)` output:
+JSON parsing, the top-level payload, and its nested `error` object are covered
+by the recorded-payload conformance fixture and Ruby regression specs rather
+than reimplemented as a JSON parser in Lean.
 -/
 namespace CodexAgentModel.FailureOutcome
 
