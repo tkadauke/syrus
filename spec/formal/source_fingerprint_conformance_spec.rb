@@ -49,4 +49,49 @@ RSpec.describe "SourceFingerprint model conformance", :runtime_source do
       expect(store.status(session)["fingerprint"].nil?).to eq(example.fetch("status_suppressed"))
     end
   end
+
+  it "does not let installation interleave with a status manifest read" do
+    old_fingerprint = install("old", head: "old-head")["fingerprint"]
+    item = entry("new")
+    new_fingerprint = RuntimeRelay::SourceTree.fingerprint_for(head: "new-head", entries: [ item ])
+    store.put_part(session, sha256: item["sha256"], offset: 0, data: Base64.strict_encode64("new"), final: true)
+    store.put_manifest_part(session, transfer: "new-head", seq: 0, entries: [ item ])
+    reading = Queue.new
+    release_read = Queue.new
+    installer_started = Queue.new
+    reached_swap = Queue.new
+    status_reader = nil
+    allow(store).to receive(:read_manifest).and_wrap_original do |original, *args|
+      result = original.call(*args)
+      if Thread.current == status_reader
+        reading << true
+        release_read.pop
+      end
+      result
+    end
+    allow(store).to receive(:swap!).and_wrap_original do |original, *args|
+      reached_swap << true
+      original.call(*args)
+    end
+
+    status_reader = Thread.new { store.status(session)["fingerprint"] }
+    reading.pop
+    installer = Thread.new do
+      installer_started << true
+      store.commit(session, transfer: "new-head", parts: 1, head: "new-head", fingerprint: new_fingerprint)
+    end
+    installer_started.pop
+
+    expect { Timeout.timeout(0.2) { reached_swap.pop } }.to raise_error(Timeout::Error)
+    release_read << true
+    expect(status_reader.value).to eq(old_fingerprint)
+    expect { Timeout.timeout(1) { reached_swap.pop } }.not_to raise_error
+    installer.value
+    expect(store.status(session)["fingerprint"]).to eq(new_fingerprint)
+    expect(tree.join("a.swift").read).to eq("new")
+  ensure
+    release_read << true if status_reader&.alive?
+    status_reader&.join
+    installer&.join
+  end
 end
