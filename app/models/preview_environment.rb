@@ -4,7 +4,6 @@ class PreviewEnvironment < ApplicationRecord
 
   STATES = %w[ starting seeding running stopping stopped failed ].freeze
   ACTIVE_STATES = %w[ starting seeding running stopping ].freeze
-  ACTIVE_OWNER_CONFLICT_MESSAGE = "already has an active preview environment"
 
   # The launch phase a failed preview stopped in; set by PreviewService when
   # it fails the environment, so readiness advice never has to read it back
@@ -83,7 +82,7 @@ class PreviewEnvironment < ApplicationRecord
   def only_one_active_per_owner
     scope = job_id.present? ? PreviewEnvironment.where(job_id: job_id) : PreviewEnvironment.where(repository_id: repository_id, job_id: nil)
     if scope.where(state: ACTIVE_STATES).exists?
-      errors.add(:base, ACTIVE_OWNER_CONFLICT_MESSAGE)
+      errors.add(:base, :active_owner_conflict)
     end
   end
 
