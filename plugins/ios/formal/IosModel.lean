@@ -5,3 +5,4 @@ import IosModel.VideoLease
 import IosModel.Conformance
 import IosModel.InputLease
 import IosModel.CompanionManager
+import IosModel.SimulatorReaper
