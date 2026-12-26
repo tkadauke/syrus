@@ -97,7 +97,7 @@ module Steps
       return false unless app_slug
       return false unless comment.user&.login == "#{app_slug}[bot]"
 
-      !comment.body.to_s.start_with?("Syrus on behalf of @")
+      !comment.body.to_s.include?(BotIdentity::RELAYED_COMMENT_MARKER)
     end
 
     def serialize_issue_comment(comment)

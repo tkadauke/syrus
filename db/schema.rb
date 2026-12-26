@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_055058) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -398,6 +398,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_055058) do
     t.datetime "failed_worker_retry_deferred_until"
     t.json "failed_worker_retry_context"
     t.string "retry_workflow_uniqueness_key"
+    t.string "skipped_reason_code"
     t.index ["failed_worker_hostname", "failed_worker_retry_deferred_until"], name: "idx_auto_retry_attempts_failed_worker_retry"
     t.index ["job_id", "agent_provider", "failure_classification", "skipped_reason"], name: "idx_auto_retry_attempts_budget_skipped"
     t.index ["job_id", "agent_provider", "failure_classification"], name: "index_auto_retry_attempts_on_budget"
@@ -836,6 +837,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_055058) do
     t.integer "outcome_message_id"
     t.datetime "outcome_wake_enqueued_at"
     t.boolean "legacy_outcome", default: false, null: false
+    t.string "execution_error_code"
     t.index ["chat_message_id"], name: "index_chat_pending_actions_on_chat_message_id"
     t.index ["chat_session_id", "state", "confirmed_at"], name: "idx_chat_pending_actions_payload_confirmed"
     t.index ["chat_session_id", "state", "created_at"], name: "index_chat_pending_actions_on_session_state"

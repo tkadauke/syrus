@@ -16,6 +16,7 @@ RSpec.describe LandingQueueReentry do
       branch_name: "syrus/issue-42",
       approved_at: 1.minute.ago,
       approved_via: "operator",
+      landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED,
       landing_failure_reason: "landing start blocked: workflow admission budget"
     )
   end

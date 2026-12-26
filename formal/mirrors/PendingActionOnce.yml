@@ -23,11 +23,11 @@ models:
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: start_confirmation!
-    sha: c0297b101367caf9
+    sha: b5b35fad00b5ab07
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: execute_confirmation!
-    sha: 3074d735fef21142
+    sha: 54785eb17a4d3dee
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: claim_confirmation_execution!
@@ -35,7 +35,7 @@ models:
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: complete_confirmation!
-    sha: 41aa00716d64fcde
+    sha: 3ae94d26da9b49c7
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: cancel!
@@ -47,11 +47,11 @@ models:
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: fail_stalled_confirmation!
-    sha: 494e25697bf52060
+    sha: 80d98b07eaae495c
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: stalled_confirmation_failure?
-    sha: 3a99aff467d8c278
+    sha: 41306f17d200a2e7
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: record_late_confirmation!
