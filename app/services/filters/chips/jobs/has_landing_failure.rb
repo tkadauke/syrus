@@ -10,8 +10,7 @@ module Filters
         def self.failed_landing_scope(base = Job.open_threads)
           base.where.not(landing_failure_reason: nil)
               .where(
-                "landing_failure_code IS NULL AND landing_failure_reason NOT LIKE ? OR landing_failure_code != ?",
-                "#{LandingQueueReentry::START_BLOCKER_PREFIX}%",
+                "landing_failure_code IS NULL OR landing_failure_code != ?",
                 LandingFailureCode::LANDING_START_BLOCKED
               )
         end
