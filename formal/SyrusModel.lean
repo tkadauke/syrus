@@ -38,6 +38,7 @@ import SyrusModel.CliSafety
 import SyrusModel.ClosedIntent
 import SyrusModel.ClosureRename
 import SyrusModel.Counterexamples
+import SyrusModel.DeploySecretRedaction
 import SyrusModel.DispatchOrder
 import SyrusModel.EdgeReadiness
 import SyrusModel.EffectHealth
