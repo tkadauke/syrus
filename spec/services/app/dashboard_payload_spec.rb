@@ -2270,6 +2270,21 @@ RSpec.describe App::DashboardPayload, :ci_only do
       expect(count).to eq(2)
       expect([ implemented, failed ].map(&:id)).to all(be_present)
     end
+
+    it "counts structured landing failures without reading a removed legacy reason prefix" do
+      Factories.job_record(
+        user: user,
+        repository: repo,
+        state: "approved",
+        landing_failure_reason: "operator-visible landing failure",
+        landing_failure_code: "merge_failed"
+      )
+
+      result = call(subject: "job", section: "chrome")
+      count = result.fetch(:smart_folders).find { |folder| folder[:key] == "inbox" }.fetch(:count)
+
+      expect(count).to eq(1)
+    end
   end
 
   describe "smart folder count caching" do

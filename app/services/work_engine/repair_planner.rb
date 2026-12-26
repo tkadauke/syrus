@@ -1462,7 +1462,7 @@ module WorkEngine
             execution_steps: [ "LandingQueueReentry.call" ],
             preconditions: {
               job_state: "approved",
-              landing_failure_reason_prefix: LandingFailureCode::LEGACY_START_BLOCKER_PREFIX
+              landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED
             }
           )
         end
