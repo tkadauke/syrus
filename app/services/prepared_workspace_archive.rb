@@ -123,6 +123,10 @@ class PreparedWorkspaceArchive
   def publish!
     return false if already_published?
 
+    # The archive is restored somewhere else, so venv scripts must not name
+    # this workspace's interpreter by absolute path.
+    PythonVenvRelocator.relocate!(@path)
+
     service = nil
     key = nil
     WorkerIoGate.synchronize do

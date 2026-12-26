@@ -225,6 +225,18 @@ RSpec.describe PreparedWorkspaceArchive do
       expect(blob.metadata["compression_level"]).to eq(1)
     end
 
+    # Regression: graders restore the archive in another directory, where a
+    # venv console script naming this workspace's python failed to spawn.
+    it "archives venv console scripts that run from wherever the archive is restored" do
+      bin = File.join(workspace_dir, ".venv", "bin")
+      FileUtils.mkdir_p(bin)
+      File.write(File.join(bin, "pytest"), "#!#{bin}/python\nimport pytest\n")
+
+      expect(archive.publish!).to eq(true)
+
+      expect(File.read(File.join(bin, "pytest"))).to start_with("#!/bin/sh\n'''exec'")
+    end
+
     it "is idempotent once metadata already matches the published archive" do
       expect(archive.publish!).to eq(true)
       first_blob_id = snapshot.reload.prepared_workspace_archive.blob.id
