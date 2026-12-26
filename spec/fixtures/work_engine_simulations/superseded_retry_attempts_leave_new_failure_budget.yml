@@ -53,6 +53,7 @@ auto_retry_attempts:
     agent_provider: claude
     attempt_number: 1
     skipped_reason: source step superseded by a later loop iteration
+    skipped_reason_code: source_step_superseded
     skip_disposition: wait
   superseded_2:
     job: ios
@@ -61,6 +62,7 @@ auto_retry_attempts:
     agent_provider: claude
     attempt_number: 2
     skipped_reason: source step superseded by a later loop iteration
+    skipped_reason_code: source_step_superseded
     skip_disposition: wait
   superseded_3:
     job: ios
@@ -69,6 +71,7 @@ auto_retry_attempts:
     agent_provider: claude
     attempt_number: 3
     skipped_reason: source step superseded by a later loop iteration
+    skipped_reason_code: source_step_superseded
     skip_disposition: wait
 runner:
   # Only the engine's own retry paths may recover the Job.

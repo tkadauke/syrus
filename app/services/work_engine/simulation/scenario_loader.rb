@@ -707,7 +707,8 @@ module WorkEngine
             attempt_number: attrs.fetch("attempt_number", 1),
             scheduled_at: parse_optional_time(attrs["scheduled_at"]) || Time.current,
             performed_at: parse_optional_time(attrs["performed_at"]),
-            skipped_reason: attrs["skipped_reason"]
+            skipped_reason: attrs["skipped_reason"],
+            skipped_reason_code: attrs["skipped_reason_code"]
           )
           # A WAIT hands its rung back when it settles, as it does in
           # production: replay the skip through the same path.
