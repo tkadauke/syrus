@@ -984,6 +984,24 @@ RSpec.describe ClaudeInvocation do
       expect(invocation.run.outcome).to eq("agent_resume_unavailable")
     end
 
+    it "keeps a generic failure of a resume whose session is on disk generic" do
+      allow(File).to receive(:exist?).and_call_original
+      allow(File).to receive(:exist?).with(/gone-1\.jsonl\z/).and_return(true)
+      invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", resume_session_id: "gone-1",
+                                       log_sink: ->(_msg, **) { })
+      line = { type: "result", subtype: "error_during_execution", is_error: true, result: "No conversation found" }.to_json
+      allow(Open3).to receive(:popen2e) do |_env, *_args, **_opts, &blk|
+        rd, wr = IO.pipe
+        wr.puts(line)
+        wr.close
+        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(1), 0)
+        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
+        rd.close
+      end
+
+      expect(invocation.run.outcome).to eq("error_during_execution")
+    end
+
     it "does not read resume wording as an unavailable resume when no resume was requested" do
       invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", log_sink: ->(_msg, **) { })
       line = { type: "result", subtype: "error_during_execution", is_error: true, result: "No conversation found" }.to_json

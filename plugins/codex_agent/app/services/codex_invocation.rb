@@ -235,15 +235,6 @@ class CodexInvocation
       metadata[:outcome] = "error"
       metadata[:final_text] = metadata[:startup_output]
     end
-    # `codex exec resume` of a thread it cannot find fails before thread.started,
-    # so no session id was ever reported; that structure, not the error text,
-    # says the resume itself was unavailable.
-    if Syrus::Host::ProviderResumeUnavailable.failed_before_session?(
-         resume_requested: effective_resume_session_id.present?, is_error: !!metadata[:is_error],
-         outcome: metadata[:outcome], session_id: metadata[:session_id]
-       )
-      metadata[:outcome] = Syrus::Host::ProviderResumeUnavailable::OUTCOME
-    end
     log_codex_resume_failure(effective_resume_session_id, runner_result, metadata, log_sink)
     record_mcp_startup_outcome(startup_timing, mcp_server_names, metadata, output_start_requested_at)
 
