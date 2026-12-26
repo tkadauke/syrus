@@ -42,10 +42,14 @@ class ImmutableSourceCheckoutOverlay
     MARKER = "namespace.json".freeze
     CHECKOUT_MARKER_SEGMENT = "/immutable-checkouts/steps/".freeze
     MAX_DEPTH = 12
-    # sh -c script. $1 overlay options, $2 mount point, $3 working directory,
-    # remaining arguments the command. 126 = could not set the namespace up.
-    SCRIPT = "opts=$1; mnt=$2; dir=$3; shift 3; " \
-             'mount -t overlay overlay -o "$opts" "$mnt" || exit 126; ' \
+    # If a worker admitted user-namespace overlays but this particular mount
+    # is refused, materialize the immutable lower tree into the step directory
+    # and disarm the marker before running the command. The fallback is chosen
+    # from mount's exit status, never from its prose output. Exit 126 means
+    # neither strategy could establish a workspace.
+    SCRIPT = "opts=$1; lower=$2; state=$3; mnt=$4; dir=$5; shift 5; " \
+             'mount -t overlay overlay -o "$opts" "$mnt" || { ' \
+             'test -d "$lower" && cp -an "$lower"/. "$mnt"/ && rm -rf "$state" || exit 126; }; ' \
              'cd "$dir" || exit 126; exec "$@"'.freeze
 
     def self.marker_path_for(mount_path)
@@ -76,23 +80,28 @@ class ImmutableSourceCheckoutOverlay
     # trusted for the paths the host acts on: the mount point is the validated
     # checkout path and the upper/work directories are derived from it. Only
     # the lower directory is read back, and it is checked to be a plain,
-    # delimiter-free absolute directory. A marker that fails any check is
+    # delimiter-free absolute path. It may have disappeared so the wrapper can
+    # return the structured workspace failure instead of silently running in
+    # the empty mount point. A marker that fails any other check is
     # treated as absent (the command then runs unwrapped, in the empty mount
     # point, and fails rather than touching anything else).
     def self.from_marker(marker, mount_path)
       mount_path = Pathname.new(mount_path.to_s)
       root = mount_path.dirname.join(".#{mount_path.basename}.overlay")
       lower = JSON.parse(marker.read)["lower_path"].to_s
-      return nil unless safe_dir?(lower) && safe_dir?(mount_path.to_s)
+      return nil unless safe_path?(lower) && safe_dir?(mount_path.to_s)
 
       new(lower_path: lower, upper_path: root.join("upper").to_s,
           work_path: root.join("work").to_s, mount_path: mount_path.to_s)
     end
 
     def self.safe_dir?(path)
+      safe_path?(path) && Pathname.new(path).directory? && !Pathname.new(path).symlink?
+    end
+
+    def self.safe_path?(path)
       pn = Pathname.new(path)
-      pn.absolute? && !path.match?(/[,:\s\0]/) && pn.cleanpath.to_s == path &&
-        pn.directory? && !pn.symlink?
+      pn.absolute? && !path.match?(/[,\s\0]/) && !path.include?(":") && pn.cleanpath.to_s == path
     end
 
     def write_marker!
@@ -150,7 +159,8 @@ class ImmutableSourceCheckoutOverlay
     def wrap(command, chdir:)
       [
         "unshare", "--user", "--map-root-user", "--mount", "--propagation", "unchanged",
-        "sh", "-c", SCRIPT, "syrus-overlay", options, mount_path.to_s, chdir.to_s, *command
+        "sh", "-c", SCRIPT, "syrus-overlay", options, lower_path.to_s,
+        self.class.marker_path_for(mount_path).dirname.to_s, mount_path.to_s, chdir.to_s, *command
       ]
     end
   end
