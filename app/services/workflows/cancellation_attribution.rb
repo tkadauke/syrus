@@ -283,16 +283,23 @@ module Workflows
     end
 
     def instrument(event)
-      Syrus::Metrics.counter(:syrus_workflow_cancellations_total)
+      cancellation_counter(:syrus_workflow_cancellations_total)
         .increment(tags: { kind: event["kind"] })
       return if event["attributed"]
 
-      Syrus::Metrics.counter(:syrus_workflow_cancellations_unattributed_total).increment(tags: { kind: event["kind"] })
+      cancellation_counter(:syrus_workflow_cancellations_unattributed_total).increment(tags: { kind: event["kind"] })
       Rails.logger.error(
         "[WorkflowCancellation] invariant violation: unattributed cancellation " \
         "event=unattributed_workflow_cancellation workflow_id=#{workflow.id} job_id=#{workflow.job_id} " \
         "event_id=#{event['event_id']} reason=#{event['reason']}"
       )
+    end
+
+    def cancellation_counter(name)
+      Syrus::Metrics.counter(name)
+    rescue Syrus::Metrics::UnknownMetric
+      self.class.declare_metrics!
+      Syrus::Metrics.counter(name)
     end
   end
 end
