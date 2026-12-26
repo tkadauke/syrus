@@ -163,8 +163,8 @@ describe("RecoveryCard", () => {
           recovery_action: {
             key: "answer_question",
             label: "Answer question",
-            path: "/resume",
-            body: { source_run_id: 42, recovery_action: "answer_question" }
+            path: "/api/v1/app/agent_questions/7/answer",
+            body: { answer_question: true }
           }
         })}
       />
@@ -178,8 +178,8 @@ describe("RecoveryCard", () => {
     expect(recoveryCommand.mutate).toHaveBeenCalledWith(
       {
         method: "post",
-        path: "/resume",
-        body: { source_run_id: 42, recovery_action: "answer_question", retry_context: "Use PostgreSQL." }
+        path: "/api/v1/app/agent_questions/7/answer",
+        body: { answers: ["Use PostgreSQL."] }
       },
       expect.any(Object)
     )
