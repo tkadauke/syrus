@@ -71,6 +71,8 @@ describe("monitor controls", () => {
 
     const form = screen.getByRole("form", { name: "Disable this monitor" })
     expect(within(form).getByRole("button", { name: "Disable" })).toBeDisabled()
+    expect(within(form).getByText("Without an expiry, this monitor stays disabled until an operator enables it.")).toBeInTheDocument()
+    expect(within(form).queryByText(/loosens the check/)).not.toBeInTheDocument()
     fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "maintenance" } })
     fireEvent.change(within(form).getByLabelText("Expires (optional)"), { target: { value: "2030-01-01T10:00" } })
     fireEvent.click(within(form).getByRole("button", { name: "Disable" }))
@@ -105,7 +107,7 @@ describe("monitor controls", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Disable step health" }))
 
     const form = screen.getByRole("form", { name: "Disable step health" })
-    expect(within(form).getByText(/Without an expiry the disable has no end/)).toBeInTheDocument()
+    expect(within(form).getByText("Without an expiry, disabling this step loosens the check, so the change waits for an operator's approval.")).toBeInTheDocument()
     fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "flaky upstream" } })
     fireEvent.click(within(form).getByRole("button", { name: "Disable" }))
 

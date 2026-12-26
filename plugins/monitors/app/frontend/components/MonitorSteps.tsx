@@ -49,6 +49,7 @@ function StepControls({ monitorId, step }: { monitorId: number; step: MonitorSte
         <DisableForm
           error={disable.error}
           label={t("disable_step_form", { step: step.id })}
+          noExpiryHint={t("disable_step_no_expiry_hint")}
           onCancel={() => setDisabling(false)}
           onSubmit={(body) => disable.mutate(body)}
           pending={disable.isPending}
