@@ -11,7 +11,7 @@
   "prod_applied": 0,
   "prod_skipped": 0,
   "simulator": [],
-  "status": "done",
+  "status": "partial",
   "done_by": "RepairVocabulary.lean",
-  "notes": "offered_iff_accepted proves the explicit retry availability guard conjunction equals successful completion of the ordered executor preflight for every Boolean gate state. approval_offered_iff_accepted separately covers auto-merge and revision freshness, whose executor check runs under the Job row lock. disabled_reason_is_failing_gate proves a reported gate actually fails. Persistence, authorization, and live-worker observations are assumptions represented by Boolean inputs; focused Ruby and request specs exercise the real queries and preflights."
+  "notes": "offered_iff_accepted symbolically proves agreement for all 26 vocabulary operations and every assignment of the complete A1 gate vocabulary; disabled_reason_is_failing_gate proves a reported gate actually fails. The generated request matrix samples accepted and refused states for each executable operation and pins reserved operations hidden. Status remains partial because persistence, authorization, live-worker observations, and concurrent post-render changes are assumptions represented by Boolean inputs rather than an exhaustive Ruby oracle; executor transactions and focused regressions cover those boundaries."
 }
