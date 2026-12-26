@@ -502,7 +502,7 @@ RSpec.describe AutoRetryJob do
   it "does not resume the same provider session after Codex context-window exhaustion" do
     attempt, agent_step, agent_run = failed_agentic_attempt!(retry_kind: "resume_failed_step")
     attempt.update!(agent_provider: "codex", failure_classification: "mcp_sidecar_failure")
-    agent_run.update_columns(agent_provider: "codex", agent_outcome: "mcp_sidecar_failed")
+    agent_run.update_columns(agent_provider: "codex", agent_outcome: ProviderPromptTooLong::OUTCOME)
     RunDiagnostic.create!(
       run: agent_run,
       error_class: "Steps::Base::StepFailed",
@@ -871,7 +871,7 @@ RSpec.describe AutoRetryJob do
   it "skips stale turn_failed attempts when fresh classification shows expired provider auth" do
     attempt, agent_step, agent_run = failed_agentic_attempt!(retry_kind: "resume_failed_step")
     attempt.update!(failure_classification: "turn_failed")
-    agent_run.update_columns(agent_provider: "codex", agent_outcome: "turn_failed")
+    agent_run.update_columns(agent_provider: "codex", agent_outcome: ProviderAuthFailure::OUTCOME)
     RunDiagnostic.create!(
       run: agent_run,
       error_class: "CodexInvocation::Error",
@@ -902,7 +902,7 @@ RSpec.describe AutoRetryJob do
     it "charges the retry budget so the planner runs out instead of spinning" do
       attempt, _agent_step, agent_run = failed_agentic_attempt!(retry_kind: "resume_failed_step")
       attempt.update!(failure_classification: "turn_failed")
-      agent_run.update_columns(agent_provider: "codex", agent_outcome: "turn_failed")
+      agent_run.update_columns(agent_provider: "codex", agent_outcome: ProviderAuthFailure::OUTCOME)
       RunDiagnostic.create!(
         run: agent_run,
         error_class: "CodexInvocation::Error",
@@ -923,7 +923,7 @@ RSpec.describe AutoRetryJob do
     it "does not report a change that did not happen" do
       attempt, _agent_step, agent_run = failed_agentic_attempt!(retry_kind: "resume_failed_step")
       attempt.update!(failure_classification: "provider_auth_expired")
-      agent_run.update_columns(agent_provider: "codex", agent_outcome: "turn_failed")
+      agent_run.update_columns(agent_provider: "codex", agent_outcome: ProviderAuthFailure::OUTCOME)
       RunDiagnostic.create!(
         run: agent_run,
         error_class: "CodexInvocation::Error",
@@ -939,7 +939,7 @@ RSpec.describe AutoRetryJob do
     it "clears same-attempt backoff without re-requesting the reconciler" do
       attempt, _agent_step, agent_run = failed_agentic_attempt!(retry_kind: "resume_failed_step")
       attempt.update!(failure_classification: "provider_auth_expired")
-      agent_run.update_columns(agent_provider: "codex", agent_outcome: "turn_failed")
+      agent_run.update_columns(agent_provider: "codex", agent_outcome: ProviderAuthFailure::OUTCOME)
       RunDiagnostic.create!(
         run: agent_run,
         error_class: "CodexInvocation::Error",
