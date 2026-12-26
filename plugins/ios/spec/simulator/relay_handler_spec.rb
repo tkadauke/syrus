@@ -284,9 +284,17 @@ RSpec.describe Ios::Simulator::RelayHandler do
 
     it "stops the log stream and is idempotent" do
       runner.on_stream(/log stream/) { [] }
-      handler.call("start_session", { "device_name" => "iPhone 16" }, context)
+      started = handler.call("start_session", { "device_name" => "iPhone 16" }, context)
 
-      2.times { expect(handler.call("stop_session", { "simulator_udid" => udid, "booted_by_session" => true }, context)["stopped"]).to be true }
+      2.times { expect(handler.call("stop_session", started, context)["stopped"]).to be true }
+    end
+
+    it "conservatively releases a session when its device claim is missing" do
+      started = handler.call("start_session", { "device_name" => "iPhone 16" }, context)
+      handler.instance_variable_get(:@device_claims).clear
+
+      expect(handler.call("stop_session", started, context)).to eq("stopped" => true, "shutdown" => false)
+      expect(driver.companions.stopped).to be_empty
     end
 
     it "keeps a handler-booted device and companion alive as sessions stop" do

@@ -290,6 +290,8 @@ module Ios
         return false unless udid && udid == requested_udid
 
         claim = @device_claims[udid]
+        return false unless claim
+
         claim.sessions.delete(ref)
         return false if claim.sessions.any?
 

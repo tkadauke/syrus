@@ -84,13 +84,13 @@ theorem companion_stops_only_without_other_users (device : Device) (user : User)
   · simp [remaining]
   · by_cases claimed : user ∈ device.claims <;> simp_all [stop]
 
-theorem first_of_two_starts_is_the_only_booter :
+theorem example_first_of_two_starts_is_the_only_booter :
     let first := start { booted := false, managed := false, claims := [] } (.session 0)
     let second := start first.device (.session 1)
     first.bootedBySession = true ∧ second.bootedBySession = false := by
   decide
 
-theorem fixed_stop_preserves_shared_device :
+theorem example_fixed_stop_preserves_shared_device :
     stop sharedManaged (.session 0) = .none := by
   decide
 
