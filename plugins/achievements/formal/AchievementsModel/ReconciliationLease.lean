@@ -10,9 +10,10 @@ completion only after every catalog definition has been applied.
 `completed_never_reverts` proves the completed marker is absorbing under every
 operation. `only_holder_renews` and `only_holder_releases` prove a stale worker
 cannot mutate the lease. `complete_requires_every_definition` and
-`interrupted_pass_resumes` cover the pass liveness contract for a two-definition
-catalog: after expiry and takeover, the next worker can replay the idempotent
-first definition, apply the remaining definition, and complete.
+`expired_pass_can_resume` prove the pass liveness contract for the modeled
+two-definition catalog: from any non-completed state with an expired lease, a
+worker can take over, replay both definitions idempotently, and complete.
+`example_interrupted_pass_resumes` is a bounded witness of that takeover.
 
 The model treats applying a definition twice as one applied bit. In Ruby, the
 stronger claim that this cannot create duplicate awards depends specifically on
@@ -108,7 +109,19 @@ theorem complete_requires_every_definition (s : State) (worker : Worker)
       exact (hn h).elim
   | true => rfl
 
-theorem interrupted_pass_resumes :
+/-- Any worker can resume an interrupted pass after its lease expires. -/
+theorem expired_pass_can_resume (s : State) (worker : Worker)
+    (notCompleted : s.phase != .completed) (expired : s.expiresAt < s.now) :
+    let result := run s [
+      .claim worker, .applyDefinition worker 0,
+      .applyDefinition worker 1, .complete worker
+    ]
+    result.phase = .completed ∧ everyDefinitionApplied result = true := by
+  simp [run, step, claim, notCompleted, expired, applyDefinition, finishPass,
+    complete, everyDefinitionApplied, holds, updateApplied]
+
+/-- Witness over exactly seven operations; this is an example, not a schedule search. -/
+theorem example_interrupted_pass_resumes :
     let result := run init [
       .claim .first, .applyDefinition .first 0, .tick 11,
       .claim .second, .applyDefinition .second 0,
@@ -119,6 +132,7 @@ theorem interrupted_pass_resumes :
 def releaseBefore (s : State) : State :=
   { s with phase := .pending, holder := none, expiresAt := 0 }
 
+/-- Counterexample over exactly six operations; this is not a schedule search. -/
 theorem before_stale_release_reverts_completion :
     let completed := run init [
       .claim .first, .tick 11, .claim .second,
