@@ -466,31 +466,26 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(result.step).to have_attributes(kind: "grader_fanout", state: "queued")
   end
 
-  # Regression: a recovery plan that reruns the iteration unchanged targets the
-  # succeeded fanout without restarting the loop. The failed collect was not
-  # recognized as the fanout's recovery source, so the retry tried to reopen
-  # the succeeded fanout and raised "cannot be reopened from succeeded".
-  it "reruns a failed grade iteration from its succeeded fanout without restarting the loop" do
+  # Regression: treating the failed collect as the succeeded fanout's recovery
+  # source let the collect's infrastructure remediation (restart the
+  # workflow) veto the grade-loop restart the recovery plan chose, so an
+  # approved Job whose graders failed on infrastructure could not be retried.
+  it "keeps a grade-loop restart eligible when the failed collect was an infrastructure failure" do
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job: job, trigger_kind: "initial", chain_template: grade_retry_chain_template)
     workflow.update_columns(state: "failed", started_at: 10.minutes.ago, finished_at: 1.minute.ago)
 
     fanout = Step.create!(workflow: workflow, kind: "grader_fanout", position: 4, state: "succeeded", iteration: 1, loop_id: "grade-loop")
-    grader = Step.create!(workflow: workflow, kind: "grader", position: 5, state: "failed", iteration: 1, loop_id: "grade-loop",
-      details: { "name" => "tests", "required" => true })
-    collect = Step.create!(workflow: workflow, kind: "grader_collect", position: 6, state: "failed", iteration: 1, loop_id: "grade-loop")
-    fanout.update!(next_step: grader)
-    grader.update!(next_step: collect, depends_on_ids: [ fanout.id ])
-    collect.update!(depends_on_ids: [ grader.id ])
+    collect = Step.create!(workflow: workflow, kind: "grader_collect", position: 5, state: "failed", iteration: 1, loop_id: "grade-loop")
+    fanout.update!(next_step: collect)
+    collect.update!(depends_on_ids: [ fanout.id ])
     fanout.runs.create!(job: job, trigger_kind: "initial", state: "succeeded")
-    grader.runs.create!(job: job, trigger_kind: "initial", state: "failed")
-    collect.runs.create!(job: job, trigger_kind: "initial", state: "failed")
+    run = collect.runs.create!(job: job, trigger_kind: "initial", state: "failed")
+    run.create_run_failure_classification!(classification: "source_snapshot_metadata_invalid", retryable: true,
+      confidence: 1.0, classified_at: Time.current)
 
-    result = described_class.call(workflow: workflow, failed_step: fanout, restart_grade_loop: false)
-
-    expect(result).to be_success
-    expect(collect.reload).not_to be_failed
-    expect(workflow.steps.where(loop_id: "grade-loop").count).to eq(3)
+    expect(described_class.failed_step_for(workflow)).to eq(fanout)
+    expect(described_class.resume_eligibility(workflow: workflow, failed_step: fanout)).to be_eligible
   end
 
   it "ignores cancelled graders from an earlier iteration when the latest iteration completed" do
