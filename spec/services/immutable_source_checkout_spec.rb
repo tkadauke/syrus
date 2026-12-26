@@ -615,6 +615,8 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     )
     expect(sh("cd #{Shellwords.escape(second_checkout.path.to_s)} && uv run pytest -q")).to include("1 passed")
     expect(checkout_manifest(cache_path)).to eq(cache_before)
+    expect(second_checkout.path.join("relocation-path.txt").read).to eq("#{second_checkout.path}\n")
+    expect(cache_path.join("relocation-path.txt").read).not_to eq("#{second_checkout.path}\n")
     expect(File.stat(second_checkout.path.join(".venv/bin/pytest")).ino)
       .not_to eq(File.stat(cache_path.join(".venv/bin/pytest")).ino)
     expect(WorkspaceReuseOutcome.where(run: second_run, kind: "prepare").last)
@@ -641,6 +643,8 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     )
     expect(sh("cd #{Shellwords.escape(second_checkout.path.to_s)} && uv run pytest -q")).to include("1 passed")
     expect(checkout_manifest(lower_path)).to eq(lower_before)
+    expect(second_checkout.path.join("relocation-path.txt").read).to eq("#{second_checkout.path}\n")
+    expect(lower_path.join("relocation-path.txt").read).not_to eq("#{second_checkout.path}\n")
     expect(lower_path.join(".venv/bin/pytest").open(&:gets)).not_to include(second_checkout.path.to_s)
     expect(second_checkout.path.join(".venv/bin/pytest").open(&:gets)).to include(second_checkout.path.to_s)
   end
@@ -1645,7 +1649,11 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
         dev = ["pytest"]
       TOML
       File.write(File.join(seed, "test_relocation.py"), "def test_relocated():\n    assert True\n")
-      File.write(File.join(seed, ".syrus.yml"), "prepare:\n  - uv sync\n")
+      File.write(File.join(seed, ".syrus.yml"), <<~YAML)
+        prepare:
+          - uv sync
+          - printf '%s\\n' "$PWD" > relocation-path.txt
+      YAML
       sh("cd #{Shellwords.escape(seed)} && uv lock -q")
       sh("git -C #{seed} add pyproject.toml uv.lock test_relocation.py .syrus.yml")
       sh("git -C #{seed} commit -q -m 'add uv fixture' --author='Seed <s@e>'")
