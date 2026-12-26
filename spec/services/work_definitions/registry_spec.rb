@@ -370,7 +370,8 @@ RSpec.describe WorkDefinitions do
     expect(described_class.landing_validation_child_kind_for("job_bundle")).to eq("job_bundle_validation")
     expect(described_class.agent_concurrency_exempt_kinds).to contain_exactly(
       "main_grader",
-      "main_branch_repair"
+      "main_branch_repair",
+      *WorkDefinitions::Base::LANDING_LOCK_KINDS
     )
     expect(described_class.lifecycle_managed_workflow_kinds).to contain_exactly(
       "main_grader",
