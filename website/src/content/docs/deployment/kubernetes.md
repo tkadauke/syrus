@@ -117,6 +117,23 @@ callback URL `https://<syrus-host>/auth/authelia/callback` with Authelia. If
 the issuer or Secret name is empty, the chart does not add OIDC variables and
 the sign-in option stays disabled. Workers do not need these credentials.
 
+## Monitor dead-man alerts
+
+Installations using the experimental Monitors plugin can enable its independent
+dead-man check in Helm values:
+
+```yaml
+monitorsDeadManSwitch:
+  enabled: true
+  alertmanagerUrl: http://alertmanager.monitoring.svc:9093
+```
+
+The optional CronJob checks the public, timestamp-only monitor heartbeat every
+five minutes and sends a critical Alertmanager alert if Syrus has recorded no
+monitor result for 30 minutes. Leave it disabled when the Monitors plugin is
+not enabled, and make sure the Alertmanager URL is reachable from the Syrus
+namespace.
+
 ## External Mac worker network access
 
 Mac workers are outbound clients. They do not need inbound SSH or Kubernetes

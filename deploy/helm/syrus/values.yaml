@@ -167,6 +167,25 @@ web:
     timeoutSeconds: 10
     failureThreshold: 6
 
+# -- [environment] Optional dead-man switch for the Monitors plugin. The
+# CronJob runs independently of the Rails processes and alerts when they stop
+# recording monitor step results. Enable only when Monitors is enabled and an
+# Alertmanager API is reachable from this namespace.
+monitorsDeadManSwitch:
+  enabled: false
+  # -- [environment] Alertmanager base URL, without /api/v2/alerts.
+  alertmanagerUrl: ""
+  # -- [environment] Override the credential-free heartbeat URL. Empty uses
+  # the web Service created by this release.
+  heartbeatUrl: ""
+  # -- [chart] Read the heartbeat every five minutes.
+  schedule: "*/5 * * * *"
+  # -- [chart] Alert when the newest result is more than 30 minutes old.
+  staleAfterSeconds: 1800
+  # -- [chart] Small image containing curl and BusyBox date.
+  image: curlimages/curl:8.17.0
+  resources: {}
+
 workers:
   # -- [environment] hostPath for /syrus-home on every worker and preview
   # node. It holds workspaces and the mise toolchain cache; it is a node
