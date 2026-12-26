@@ -440,7 +440,8 @@ module WorkEngine
             .where(agent_provider: previous_provider, failure_classification: classification)
             .find_each do |attempt|
               attempt.skip_stale_pending!(
-                "default provider changed from #{previous_provider} to #{current_provider}; reconciler will retry with #{current_provider}"
+                "default provider changed from #{previous_provider} to #{current_provider}; reconciler will retry with #{current_provider}",
+                reason_code: "default_provider_changed"
               )
             end
         end
@@ -1441,7 +1442,12 @@ module WorkEngine
               reason: "stale_auto_retry",
               artifacts: workflow.artifacts
             )
-            attempt.update!(skipped_reason: "source workflow was already superseded") if attempt.skipped_reason.blank?
+            if attempt.skipped_reason.blank?
+              attempt.update!(
+                skipped_reason: "source workflow was already superseded",
+                skipped_reason_code: "source_workflow_superseded"
+              )
+            end
             cancel_requesting_intent!(workflow)
           end
           WorkEngine::Reconciler.request(source: self.class.name, job: workflow.job)
