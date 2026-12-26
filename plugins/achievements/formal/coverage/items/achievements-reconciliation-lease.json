@@ -1,0 +1,17 @@
+{
+  "id": "achievements-reconciliation-lease",
+  "area": "achievements",
+  "title": "Historical reconciliation completion and lease ownership are fenced",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ReconciliationLease",
+  "notes": "completed_never_reverts makes completion absorbing; only_holder_renews and only_holder_releases fence stale workers; complete_requires_every_definition and interrupted_pass_resumes show a takeover replays idempotently and applies the full registry before completion. before_stale_release_reverts_completion retains the former unconditional-release counterexample. Award uniqueness relies on UnlockOnce."
+}

@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_26_183247) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_202519) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -54,6 +54,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_183247) do
     t.json "skips"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "lease_token"
     t.index ["catalog_version"], name: "idx_achievements_reconciliations_version", unique: true
   end
 
