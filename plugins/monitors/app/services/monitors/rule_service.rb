@@ -67,12 +67,13 @@ module Monitors
 
     # --- targets -----------------------------------------------------------
 
-    def create_target(attributes)
-      save_target(Target.new, attributes)
+    def create_target(attributes, actor: nil)
+      save_target(Target.new, attributes, actor: actor)
     end
 
-    def update_target(target, attributes)
-      save_target(target, attributes)
+    def update_target(target, attributes = nil, actor: nil, **keyword_attributes)
+      attributes ||= keyword_attributes
+      save_target(target, attributes, actor: actor)
     end
 
     # --- monitors ----------------------------------------------------------
@@ -294,9 +295,9 @@ module Monitors
       end
     end
 
-    def save_target(target, attributes)
+    def save_target(target, attributes, actor:)
       target.assign_attributes(attributes.to_h.symbolize_keys.slice(*TARGET_KEYS))
-      refusals = record_refusals(target, "target") + target_credential_refusals(target)
+      refusals = record_refusals(target, "target") + target_credential_refusals(target, actor: actor)
       return Result.refused(refusals) if refusals.any?
 
       target.save!
@@ -304,14 +305,33 @@ module Monitors
     end
 
     # Every credential a target names must exist in the credential store.
-    def target_credential_refusals(target)
+    def target_credential_refusals(target, actor:)
+      statuses = credential_statuses(target.credential_refs, actor: actor)
       Array(target.credential_refs).each_with_index.filter_map do |ref, index|
         next unless ref.is_a?(Hash) && ref["credential"].present?
 
         path = [ "credential_refs", index, "credential" ]
-        case @credential_lookup.call(ref["credential"])
+        case statuses.fetch(ref["credential"].to_s)
         when :missing then Refusal.new(:credential_unresolved, path: path, name: ref["name"].to_s, credential: ref["credential"])
         when :ambiguous then Refusal.new(:credential_ambiguous, path: path, name: ref["name"].to_s, credential: ref["credential"])
+        end
+      end
+    end
+
+    # Binding a credential to a long-lived target is a management operation.
+    # Authenticated callers may name only credentials they can manage; internal
+    # rule-service callers without an actor retain the existing lookup seam.
+    def credential_statuses(refs, actor:)
+      names = Array(refs).filter_map { |ref| ref["credential"].to_s if ref.is_a?(Hash) && ref["credential"].present? }.uniq
+      return names.index_with { |name| @credential_lookup.call(name) } unless actor
+
+      matches = ::CredentialStore::ManagementAuthorization.new(actor).visible_scope
+        .active.where(name: names).to_a.reject(&:expired?).group_by(&:name)
+      names.index_with do |name|
+        case matches.fetch(name, []).size
+        when 0 then :missing
+        when 1 then :ok
+        else :ambiguous
         end
       end
     end
