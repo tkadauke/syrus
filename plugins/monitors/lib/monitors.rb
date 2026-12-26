@@ -32,6 +32,9 @@ module Monitors
     worker_capability_probe dimension: "runtime", token: "browser", probe: "Monitors::BrowserProbe"
     surface filter_subjects: { monitors: { model: "Monitors::Monitor", chips: FILTER_CHIPS } }
 
+    # Intentionally public: the dead-man checker must still read this when
+    # normal Syrus authentication or application work is unhealthy.
+    route :get, "/api/v1/monitors/heartbeat", to: "api/v1/public/monitor_heartbeat#show"
     route :get, "/api/v1/app/monitors", to: "api/v1/app/monitors#index"
     route :get, "/api/v1/app/monitors/in_flight", to: "api/v1/app/monitors#in_flight"
     route :get, "/api/v1/app/monitors/options", to: "api/v1/app/monitor_edits#options"
