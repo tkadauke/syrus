@@ -19,7 +19,7 @@ class PreparedWorkspaceArchive
   COMPRESSION_LEVEL = 1
   READ_CHUNK_SIZE = 1.megabyte
   ERROR_TAIL_BYTES = 64.kilobytes
-  PREPARE_CACHE_FORMAT_VERSION = 3
+  PREPARE_CACHE_FORMAT_VERSION = 4
   PREPARE_INPUT_FILES = %w[
     Gemfile
     Gemfile.lock
@@ -27,6 +27,8 @@ class PreparedWorkspaceArchive
     package-lock.json
     pnpm-lock.yaml
     yarn.lock
+    pyproject.toml
+    uv.lock
   ].freeze
 
   # A prepared tree is reused across revisions only when this fingerprint says
