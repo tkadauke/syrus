@@ -5,6 +5,7 @@ import { useT } from "../../hooks/useT"
 import type { JobDetailPayload, JobRecoveryDecision } from "../../api/jobs"
 import { CommandButton, useJobCommand } from "./command"
 import { RetryFeedbackDialog } from "./JobHeader"
+import { retryGuidanceConfig } from "./retryGuidance"
 
 const ACTION_KEYS: Record<JobRecoveryDecision["recommended_action"], string> = {
   close_no_change: "repair_close_no_change",
@@ -68,13 +69,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   const resumesCapturedSession = ["resume", "answer_question"].includes(decision.recommended_action)
   const nonActionable = decision.recommended_action === "wait"
   const showRetry = !closure && !nonActionable && (action || (!operatorDirected && !rerun))
-  const required = decision.guidance === "required" || decision.recommended_action === "answer_question"
-  const prefill = [
-    decision.guidance && decision.guidance !== "required" && decision.guidance !== "optional" ? decision.guidance : null,
-    failures.length ? t("recovery_guidance_failures", { failures: failures.join(", ") }) : null
-  ]
-    .filter(Boolean)
-    .join("\n\n")
+  const guidance = retryGuidanceConfig(payload, t)
   const actionLabel = operatorDirected ? t("retry_with") : t(ACTION_KEYS[decision.recommended_action])
   const blocker = decision.mode === "failed_step" ? payload.actions.retry_failed_step_blocker : null
   const workflowLabel = decision.evidence.source_workflow_id ? `WF-${decision.evidence.source_workflow_id}` : null
@@ -175,12 +170,12 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
       {dialogOpen && action ? (
         <RetryFeedbackDialog
           command={command}
-          initialFeedback={prefill}
+          initialFeedback={guidance.initialFeedback}
           input={{ method: "post", path: action.path, body: action.body }}
           onClose={() => setDialogOpen(false)}
           payload={payload}
           showProvider={!resumesCapturedSession}
-          required={required}
+          required={guidance.required}
           submitLabel={actionLabel}
         />
       ) : null}
