@@ -803,6 +803,8 @@ en:
     user_time_zones:
       invalid_mode: "mode must be automatic or manual"
     admin:
+      provider_probes:
+        invalid: "Choose an enabled agent provider and a supported worker operating system."
       invariants:
         unknown_invariant: "Unknown invariant: %{key}. Known invariants: %{known}."
       plugin_disable:

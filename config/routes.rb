@@ -694,6 +694,7 @@ Rails.application.routes.draw do
         get "reconciler_activity", to: "reconciler_activity#index"
         # Invariant monitor: live evaluation of every invariant check.
         get "invariants", to: "invariants#index"
+        resources :provider_probes, only: %i[create show]
         get "browser_errors", to: "browser_errors#index"
         get "backend_exceptions", to: "backend_exceptions#index"
         get "worker_health", to: "worker_health#show"
