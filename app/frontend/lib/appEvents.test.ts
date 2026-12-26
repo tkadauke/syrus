@@ -53,10 +53,9 @@ describe("queryKeysFor", () => {
       ["jobs"],
       ["jobs", "42"],
       ["jobs", "42", "detail"],
-      ["job_run_artifacts", "42"],
-      ["sidebar_badge"]
+      ["job_run_artifacts", "42"]
     ])
-    expect(queryKeysFor(event("workflow", 7))).toEqual([["dashboard"], ["workflows"], ["workflows", "7"], ["sidebar_badge"]])
+    expect(queryKeysFor(event("workflow", 7))).toEqual([["dashboard"], ["workflows"], ["workflows", "7"]])
     expect(queryKeysFor(event("epic", 5))).toEqual([["dashboard"], ["epics"], ["epics", "5"]])
     expect(queryKeysFor(event("repository", 3))).toEqual([
       ["dashboard"],
@@ -79,6 +78,15 @@ describe("queryKeysFor", () => {
       ["admin", "stuck"]
     ])
     expect(queryKeysFor(event("unknown", 1))).toEqual([])
+  })
+
+  it("does not refetch every plugin sidebar badge for job and workflow events", () => {
+    // Sidebar badges have their own polling cadence. Invalidating their shared
+    // prefix for every lifecycle event creates one request per plugin per event.
+    expect(queryKeysFor(event("job", null))).not.toContainEqual(["sidebar_badge"])
+    expect(queryKeysFor(event("job", 42))).not.toContainEqual(["sidebar_badge"])
+    expect(queryKeysFor(event("workflow", null))).not.toContainEqual(["sidebar_badge"])
+    expect(queryKeysFor(event("workflow", 7))).not.toContainEqual(["sidebar_badge"])
   })
 
   it("maps nested workflow progress job events to the workflows query prefix", () => {

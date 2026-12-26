@@ -672,8 +672,8 @@ export function queryKeysFor(event: AppEvent): QueryKey[] {
       return jobQueryKeysFor(event)
     case "workflow":
       return event.id == null
-        ? [["dashboard"], ["workflows"], ["sidebar_badge"]]
-        : [["dashboard"], ["workflows"], ["workflows", String(event.id)], ["sidebar_badge"]]
+        ? [["dashboard"], ["workflows"]]
+        : [["dashboard"], ["workflows"], ["workflows", String(event.id)]]
     case "epic":
       return event.id == null ? [["dashboard"], ["epics"]] : [["dashboard"], ["epics"], ["epics", String(event.id)]]
     case "repository":
@@ -728,13 +728,12 @@ function chatMessageTailChanged(event: AppEvent) {
 }
 
 function jobQueryKeysFor(event: AppEvent): QueryKey[] {
-  const sidebarBadgeKey: QueryKey = ["sidebar_badge"]
-  if (event.id == null) return [["dashboard"], ["jobs"], ["job_run_artifacts"], sidebarBadgeKey]
+  if (event.id == null) return [["dashboard"], ["jobs"], ["job_run_artifacts"]]
 
   const id = String(event.id)
   const previewKey: QueryKey = ["jobs", id]
   const detailKey: QueryKey = workflowOnlyJobEvent(event) ? ["jobs", id, "workflows"] : ["jobs", id, "detail"]
-  return [["dashboard"], ["jobs"], previewKey, detailKey, ...jobSectionQueryKeys(event, id), ["job_run_artifacts", id], sidebarBadgeKey]
+  return [["dashboard"], ["jobs"], previewKey, detailKey, ...jobSectionQueryKeys(event, id), ["job_run_artifacts", id]]
 }
 
 function jobSectionQueryKeys(event: AppEvent, id: string): QueryKey[] {
