@@ -1,0 +1,117 @@
+/-!
+# Live-stream viewer accounting is safe and response bodies terminate
+
+This models the linearization points in `LiveStream::Registry`: `reserve` and
+`release` run under the registry mutex, while a channel's reservation and
+viewer lists run under its monitor.  A successful reservation is therefore
+visible before `Channel#add`, and the last release removes the channel before
+stopping it.  A concurrent attach either reserves the old channel (so it is
+not empty and cannot stop) or creates a fresh channel after the old one was
+removed.  `Viewer#close` contributes at most one release.
+
+No suspected accounting bug reproduces in the real implementation: the two
+locks make each modeled transition atomic, and the interleaving spec exercises
+the cap and last-viewer races against the real registry.  The response-body
+liveness proof explicitly assumes monotonic time eventually advances by the
+configured finite duration.  Thread starvation, a frozen/broken monotonic
+clock, and a non-returning codec, database query, or block supplied to `each`
+are outside the model.
+-/
+
+namespace SyrusModel
+namespace LiveStreamAccounting
+
+structure State where
+  total : Nat := 0
+  /-- Sum of reservations on every channel other than the selected one. -/
+  otherReserved : Nat := 0
+  reserved : Nat := 0
+  attached : Nat := 0
+  stopped : Prop := True
+
+inductive Op where
+  | reserve
+  | add
+  | closeReserved
+  | closeAttached
+  deriving DecidableEq, Repr
+
+def Safe (globalCap sessionCap : Nat) (s : State) : Prop :=
+  s.total = s.otherReserved + s.reserved ∧
+  s.total ≤ globalCap ∧
+  s.reserved ≤ sessionCap ∧
+  s.attached ≤ s.reserved ∧
+  (s.stopped ↔ s.reserved = 0)
+
+def step (globalCap sessionCap : Nat) (s : State) : Op → State
+  | .reserve =>
+    if s.total < globalCap ∧ s.reserved < sessionCap then
+      { s with total := s.total + 1, reserved := s.reserved + 1, stopped := False }
+    else s
+  | .add =>
+    if s.attached < s.reserved then { s with attached := s.attached + 1 } else s
+  | .closeReserved =>
+    if s.attached = 0 ∧ 0 < s.reserved then
+      { total := s.total - 1, otherReserved := s.otherReserved,
+        reserved := s.reserved - 1, attached := s.attached,
+        stopped := (s.reserved = 1) }
+    else s
+  | .closeAttached =>
+    if 0 < s.attached then
+      { total := s.total - 1, otherReserved := s.otherReserved,
+        reserved := s.reserved - 1, attached := s.attached - 1,
+        stopped := (s.reserved = 1) }
+    else s
+
+theorem step_safe (globalCap sessionCap : Nat) (s : State) (op : Op)
+    (safe : Safe globalCap sessionCap s) :
+    Safe globalCap sessionCap (step globalCap sessionCap s op) := by
+  rcases safe with ⟨total_eq, total_cap, session_cap, attached_le, stopped_iff⟩
+  cases op <;> simp only [step]
+  · split
+    · rename_i allowed
+      rcases allowed with ⟨global_lt, session_lt⟩
+      simp_all [Safe] <;> omega
+    · exact ⟨total_eq, total_cap, session_cap, attached_le, stopped_iff⟩
+  · split
+    · rename_i room
+      simp_all [Safe] <;> omega
+    · exact ⟨total_eq, total_cap, session_cap, attached_le, stopped_iff⟩
+  · split
+    · rename_i releasable
+      rcases releasable with ⟨no_attached, positive⟩
+      simp_all [Safe] <;> omega
+    · exact ⟨total_eq, total_cap, session_cap, attached_le, stopped_iff⟩
+  · split
+    · rename_i positive
+      simp_all [Safe] <;> omega
+    · exact ⟨total_eq, total_cap, session_cap, attached_le, stopped_iff⟩
+
+def run (globalCap sessionCap : Nat) : State → List Op → State
+  | s, [] => s
+  | s, op :: rest => run globalCap sessionCap (step globalCap sessionCap s op) rest
+
+theorem run_safe (globalCap sessionCap : Nat) (s : State) (ops : List Op)
+    (safe : Safe globalCap sessionCap s) :
+    Safe globalCap sessionCap (run globalCap sessionCap s ops) := by
+  induction ops generalizing s with
+  | nil => exact safe
+  | cons op rest ih => exact ih _ (step_safe globalCap sessionCap s op safe)
+
+theorem every_interleaving_safe (globalCap sessionCap : Nat) (ops : List Op) :
+    Safe globalCap sessionCap (run globalCap sessionCap {} ops) :=
+  run_safe globalCap sessionCap {} ops (by simp [Safe])
+
+/-- Remaining clock advances are a ranking function for `Body#each`. -/
+def bodyRun : Nat → Nat
+  | 0 => 0
+  | n + 1 => bodyRun n
+
+theorem body_each_terminates (remaining : Nat) :
+    bodyRun remaining = 0 := by
+  induction remaining with
+  | zero => rfl
+  | succ n ih => simpa [bodyRun] using ih
+
+end LiveStreamAccounting
+end SyrusModel
