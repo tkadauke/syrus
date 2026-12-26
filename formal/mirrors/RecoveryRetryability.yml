@@ -1,0 +1,33 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: RecoveryRetryability.lean
+  conformance:
+    mode: fixture
+    oracle: recovery_retryability
+    spec: spec/formal/recovery_retryability_conformance_spec.rb
+    domain: Every registered Step::Kind handler paired with every canonical Problem::Kind
+      entry. Each resolved declaration is projected onto its automatic flag, canonical
+      Problem retryability, and action. Undeclared pairs have no recovery and are
+      omitted. The Lean fixture exhausts all five action categories and both Boolean
+      flags; the Ruby spec separately lists the complete automatic non-retryable exception
+      set.
+  mirrors:
+  - path: app/services/steps/base.rb
+    owner: RecoveryDeclarations
+    method: recovers
+    sha: 6bae53d94cec0a8f
+  - path: app/services/steps/base.rb
+    owner: RecoveryDeclarations
+    method: recovers_scope
+    sha: d3b2029109b4d71b
+  - path: app/services/steps/base.rb
+    owner: RecoveryDeclarations
+    method: recovery_for
+    sha: f41aed5b72e809a5
+  - path: app/models/problem/kind.rb
+    owner: Kind
+    constant: BUILT_IN_ENTRIES
+    sha: e3d579243b4ef6c7
