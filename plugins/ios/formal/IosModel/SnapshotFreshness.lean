@@ -6,13 +6,17 @@
 looks up a ref only when the fingerprint stored with the snapshot equals the
 fingerprint of the tree it read immediately before delivery.
 
-`stale_record_bumps_generation_twice` preserves the pre-fix ABA: an inspect
+`before_fix_stale_record_bumps_generation_twice` preserves the pre-fix ABA: an inspect
 reads fingerprint 0, input observes fingerprint 1, and the delayed inspect
 records 0 as though it were new. The fixed `record` rejects that delayed
 observation, so a wait cannot be satisfied by the fabricated second bump.
 Fingerprints abstract the Ruby structure digest; frames and tokens are carried
 only far enough to state that a delivered tap uses the frame belonging to the
-matching snapshot.
+matching snapshot. `Snapshots.invalidate` is mirrored but abstracted away: it
+clears the token and refs after every input attempt without changing the
+fingerprint, generation, or observation sequence. It can therefore prevent a
+later delivery but cannot enable a stale delivery or fabricate a generation
+change, so omitting it strengthens rather than weakens this safety proof.
 -/
 
 namespace IosModel
@@ -55,7 +59,7 @@ def frameFor (state : State) (screenFingerprint : Nat) (ref : Ref) : Option Nat 
 def deliversTap (state : State) (screenFingerprint : Nat) (ref : Ref) : Bool :=
   (frameFor state screenFingerprint ref).isSome
 
-theorem stale_record_bumps_generation_twice :
+theorem before_fix_stale_record_bumps_generation_twice :
     let initial : State := { fingerprint := 0, generation := 1, observation := 1 }
     let oldRead := track initial 0
     let oldSeen := oldRead.2
