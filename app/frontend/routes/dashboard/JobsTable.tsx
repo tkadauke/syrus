@@ -1484,11 +1484,17 @@ function landingQueueBlockedReasonTone(reason: DashboardJobItem["landing_queue_b
 
 const LANDING_QUEUE_BLOCKED_REASON_TONES: Record<string, PillTone> = {
   active_workflow: "blue",
+  auto_retry_backoff: "blue",
+  blocked_by_active_landing_unit: "blue",
   ci_failure_in_progress: "blue",
-  evidence_warning_pending: "blue",
+  epic_sibling_implementation_active: "blue",
+  epic_wide_workflow_active: "blue",
   landing_start_blocked_retrying: "blue",
+  preempted: "blue",
   pr_checks_pending: "blue",
   queued_in_bundle: "blue",
+  urgent_job_active: "blue",
+  waiting_active_merge_train: "blue",
   waiting_epic_merge_train: "blue",
   waiting_epic_release: "blue",
   waiting_epic_siblings: "blue",
@@ -1499,15 +1505,21 @@ const LANDING_QUEUE_BLOCKED_REASON_TONES: Record<string, PillTone> = {
   waiting_for_landing: "blue",
   waiting_github_mergeability: "blue",
   waiting_github_mergeability_noop: "blue",
+  waiting_rebase_slot: "blue",
   waiting_to_merge: "blue",
+  approval_not_satisfied: "red",
   ci_repair_no_effective_change: "red",
+  dependency_approval_withdrawn: "red",
+  dependency_failed: "red",
   missing_pull_request: "red",
   pr_checks_failing: "red",
   pr_checks_failing_base_stale: "red",
   pr_checks_failing_base_unknown: "red",
   pr_checks_failing_inherited: "red",
   pr_not_mergeable: "red",
-  rebase_cap_reached: "red"
+  rebase_cap_reached: "red",
+  review_requested_changes: "red",
+  unapplied_chat_feedback: "red"
 }
 
 function CopyableBlockedReason({ reason }: { reason: string }) {
