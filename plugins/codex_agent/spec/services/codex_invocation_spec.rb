@@ -191,6 +191,42 @@ RSpec.describe CodexInvocation do
       end
     end
 
+    it "reports an unavailable resume when the resumed thread fails before thread.started" do
+      Dir.mktmpdir do |home|
+        write_native_rollout(home, "019e-test")
+        invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test",
+                                         codex_home: home, resume_session_id: "019e-test")
+        _, result = capture_popen(invocation, exitstatus: 1, lines: [
+          { type: "error", message: "thread/resume failed: no rollout found for thread id 019e-test" }
+        ])
+
+        expect(result.outcome).to eq("agent_resume_unavailable")
+      end
+    end
+
+    it "keeps the failure outcome when the resumed thread had already started" do
+      Dir.mktmpdir do |home|
+        write_native_rollout(home, "019e-test")
+        invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test",
+                                         codex_home: home, resume_session_id: "019e-test")
+        _, result = capture_popen(invocation, exitstatus: 1, lines: [
+          { type: "thread.started", thread_id: "019e-test" },
+          { type: "turn.failed", error: { message: "thread/resume failed: no rollout found" } }
+        ])
+
+        expect(result.outcome).to eq("turn_failed")
+      end
+    end
+
+    it "does not read resume wording as an unavailable resume without a resume request" do
+      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test", codex_home: Dir.mktmpdir)
+      _, result = capture_popen(invocation, exitstatus: 1, lines: [
+        { type: "error", message: "thread/resume failed: no rollout found for thread id x" }
+      ])
+
+      expect(result.outcome).to eq("error")
+    end
+
     it "restores a captured rollout JSONL to Codex's canonical filename before resume" do
       Dir.mktmpdir do |home|
         jsonl = { type: "session_meta", payload: { id: "019e-test" } }.to_json + "\n"
