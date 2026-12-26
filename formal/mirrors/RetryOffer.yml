@@ -8,18 +8,23 @@ models:
     mode: fixture
     oracle: retry_offer
     spec: spec/formal/retry_offer_conformance_spec.rb
-    domain: Exhaustive over the nine Boolean facts read by RetryState. stored_allows
+    domain: Exhaustive over the eleven Boolean facts read by RetryState and the executor. stored_allows
       collapses an absent or true stored retryable flag to true and a stored false
-      to false. failed_workflow is the failed-attempt invariant at the RetryFailedStepEnqueuer
-      boundary. preflight_clear is the absence of active_work_blocker; failed_step
+      to false. failed_workflow and failed_run distinguish the two failure sources
+      previously accepted by RetryState; retry_available covers workspace availability
+      and latest-Workflow identity. preflight_clear is the absence of active_work_blocker; failed_step
       and resume_eligible are the two outcomes used by retry_unavailable_message.
       Step/Run mutation after acceptance is covered by the existing StepRuns and LockedCleanup
       models.
   mirrors:
+  - path: app/models/workflow.rb
+    owner: Workflow
+    method: retry_available?
+    sha: de116056e7c50591
   - path: app/services/app/retry_state.rb
     owner: RetryState
     method: retryable?
-    sha: 681a01a1ef768515
+    sha: 9105fd8677683b23
   - path: app/services/app/retry_state.rb
     owner: RetryState
     method: retry_blocker

@@ -112,7 +112,7 @@ module App
       # A stored flag is classification evidence only: it can withhold Retry
       # but never grants it past the executor's own checks below.
       return false if boolean_value(first_present(RETRYABLE_KEYS)) == false
-      return false unless latest_failed_workflow || latest_failed_run
+      return false unless latest_failed_workflow&.retry_available?
       return false if auto_retry_exhausted?
       return false if non_retryable_failure?
       return false unless job.open? && !any_active_run?

@@ -105,6 +105,35 @@ RSpec.describe App::RetryState do
       )
     end
 
+    it "does not offer a step retry for a failed Run whose Workflow is not failed" do
+      job = instance_double(Job, open?: true)
+      workflow = instance_double(Workflow, failed?: false)
+      run = instance_double(Run, failed?: true)
+      state = described_class.new(job, latest_workflow: workflow, latest_run: run, any_active_run: false)
+      allow(state).to receive(:auto_retry_exhausted?).and_return(false)
+      allow(state).to receive(:non_retryable_failure?).and_return(false)
+
+      expect(state.send(:retryable?)).to be(false)
+    end
+
+    it "does not offer a step retry after the failed Workflow workspace was cleaned up" do
+      job = Factories.job
+      job.latest_workflow.update!(
+        state: "failed",
+        artifacts: { "failure_classification" => "git_failure" },
+        failure_count: 1,
+        finished_at: 1.minute.ago,
+        cleaned_up_at: 30.seconds.ago
+      )
+      job.initial_run.update_columns(state: "failed", finished_at: 1.minute.ago)
+      job.initial_run.step.update_columns(state: "failed")
+
+      expect(described_class.for(job.reload)).to include(
+        retryable: false,
+        state_label: "Waiting for operator"
+      )
+    end
+
     it "does not report a failed workflow retryable while active WorkUnit ownership exists" do
       job = Factories.job
       job.latest_workflow.update!(
