@@ -160,6 +160,35 @@ RSpec.describe Steps::StackForcePush do
       expect(workflow.artifact("stack_publication")).to be_nil
     end
 
+    # Regression: an operator's review feedback withdraws the parent's
+    # approval, which blocks the child from executing but leaves it stacked on
+    # the parent. The topology check read that block as a changed stack and
+    # failed every stack rebase of the parent under review.
+    it "publishes a stack whose parent's approval was withdrawn without changing the topology" do
+      JobDependency.create!(job: child, depends_on_job: parent, source: "manual", created_by_user: job.user)
+      child.update_columns(parent_job_id: parent.id, mergeability_base_ref: parent.branch_name)
+      parent.update_columns(state: "implemented", approval_withdrawn_at: 1.hour.ago)
+      workflow.set_artifact!(StackRebasePlan::STACK_ARTIFACT, [
+        {
+          "job_id" => child.id, "pr_number" => child.pr_number, "branch_name" => child.branch_name,
+          "base_branch" => parent.branch_name, "parent_job_id" => parent.id
+        }
+      ])
+      allow(client).to receive(:branch_head_sha).and_return(head_sha)
+      allow(client).to receive(:pull_request).and_return(OpenStruct.new(
+        head: OpenStruct.new(sha: head_sha),
+        base: OpenStruct.new(ref: parent.branch_name, sha: base_sha),
+        mergeable: true,
+        mergeable_state: "clean"
+      ))
+      allow(CommitsBehindCalculator).to receive(:call).and_return(0)
+
+      handler.call
+
+      expect(client).to have_received(:update_pull_request_base).with(job.repository.slug, child.pr_number, base: parent.branch_name)
+      expect(workflow.reload.artifact("stack_publication_failure")).to be_nil
+    end
+
     it "fails closed when removed dependency topology no longer matches the detach plan" do
       dependency = JobDependency.create!(job: child, depends_on_job: parent, source: "manual", created_by_user: job.user)
       child.update_columns(parent_job_id: parent.id, mergeability_base_ref: parent.branch_name)

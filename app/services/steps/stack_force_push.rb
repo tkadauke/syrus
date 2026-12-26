@@ -107,6 +107,15 @@ module Steps
       "--force-with-lease"
     end
 
+    # A withdrawn upstream approval blocks the child from executing but leaves
+    # it stacked where it was, so the recorded parent is still the topology.
+    def topology_matches?(resolution, stack_job, entry)
+      return resolution.parent&.id == entry["parent_job_id"] if resolution.ready?
+
+      resolution.reason == Job::WITHDRAWN_APPROVAL_DEPENDENCY_BLOCK_REASON &&
+        stack_job&.parent_job_id == entry["parent_job_id"]
+    end
+
     def update_pull_request_bases
       client = GithubClient.for(repository: repository, user: job.user)
       published_stack_entries.each do |entry|
@@ -116,7 +125,7 @@ module Steps
         base = stack_job&.effective_base_branch.presence || entry["base_branch"].presence || repository.default_branch
 
         resolution = JobStackResolver.new(stack_job, workflow: workflow).resolve!
-        unless resolution.ready? && resolution.parent&.id == entry["parent_job_id"]
+        unless topology_matches?(resolution, stack_job, entry)
           evidence = {
             "expected_parent_job_id" => entry["parent_job_id"],
             "resolved_parent_job_id" => resolution.parent&.id,
