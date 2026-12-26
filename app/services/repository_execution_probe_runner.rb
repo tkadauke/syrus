@@ -75,7 +75,7 @@ class RepositoryExecutionProbeRunner
     output = +""
     result = ProcessRunner.new(
       env: probe_env, command: [ "bash", "-c", command ], mounts: ProcessRunner.mounts(path),
-      network: "prepare", timeout:, kind: "repository_execution_probe",
+      network: "prepare", timeout:, kind: "diagnostic",
       on_output_chunk: ->(chunk) { output << chunk; output = output.byteslice(-OUTPUT_LIMIT, OUTPUT_LIMIT) if output.bytesize > OUTPUT_LIMIT }
     ).run
     entry = {
@@ -85,8 +85,30 @@ class RepositoryExecutionProbeRunner
       "output_tail" => output.scrub.strip.presence,
       "could_not_start" => result.exit_status.to_i.in?([ 126, 127 ])
     }.compact
+    entry["missing_executable"] = unresolvable_executable(command) if entry["could_not_start"]
+    entry.compact!
     @commands << entry
     entry
+  end
+
+  # Exit 126/127 says only that some command inside `bash -c` could not start,
+  # not which one (a script or wrapper can propagate it from a nested call).
+  # So the executable is named only when the command is one plain single-line
+  # word sequence AND a preflight in the same environment shows its first word
+  # does not resolve to anything runnable.
+  def unresolvable_executable(command)
+    command = command.to_s.strip
+    return unless command.match?(SIMPLE_COMMAND) && !command.match?(ENV_ASSIGNMENT)
+
+    word = command.split(" ").first
+    resolved = ProcessRunner.new(
+      env: probe_env, command: [ "bash", "-c", 'command -v -- "$1" >/dev/null', "preflight", word ],
+      mounts: ProcessRunner.mounts(path), network: "prepare", timeout: 30, kind: "diagnostic"
+    ).run
+    # Only `command -v`'s own not-found answer (exit 1, no exceptional flags)
+    # names the word; a timeout, kill or backend failure proves nothing.
+    word if resolved.exit_status == 1 && !resolved.timed_out? && !resolved.stopped? &&
+            !resolved.silent_timed_out? && !resolved.operator_killed? && !resolved.aliveness_failed?
   end
 
   def probe_env
@@ -121,19 +143,20 @@ class RepositoryExecutionProbeRunner
     })
   end
 
-  def missing_executables(commands)
-    commands.filter_map do |entry|
-      next unless entry["could_not_start"]
+  SIMPLE_COMMAND = %r{\A[A-Za-z0-9_./+@-]+(?:[ \t]+[A-Za-z0-9_./+=:@,%-]+)*\z}
+  ENV_ASSIGNMENT = /\A[A-Za-z_][A-Za-z0-9_]*=/
 
-      entry["output_tail"].to_s[/\b([A-Za-z0-9_.-]+): command not found\b/, 1] || entry["command"].to_s.split.first
-    end.uniq
+  def missing_executables(commands)
+    commands.filter_map { |entry| entry["missing_executable"].presence }.uniq
   end
 
+  # Only worth reporting when a command failed: a needed service that is down
+  # is then a plausible cause. Needs and reachability are probed, not read
+  # from output (see ServiceProbe).
   def missing_services(commands)
-    text = commands.filter_map { |entry| entry["output_tail"] }.join("\n")
-    %w[postgresql mysql redis docker elasticsearch minio].select do |service|
-      text.match?(/(?:connection refused|could not connect|not running|cannot connect)[^\n]{0,120}\b#{Regexp.escape(service)}\b|\b#{Regexp.escape(service)}\b[^\n]{0,120}(?:connection refused|could not connect|not running|cannot connect)/i)
-    end
+    return [] if commands.all? { |entry| entry["success"] }
+
+    ServiceProbe.missing(path)
   end
 
   def cleanup!

@@ -440,10 +440,23 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     expect(checkout.path.join(".syrus/deps/bundle/attempts").read.lines.size).to eq(2)
   end
 
-  # The grader's dependency install declares why it failed from its own
-  # output, the same way the mutable prepare step does, so the grader Run is
+  # The grader's dependency install declares why it failed at the source,
+  # the same way the mutable prepare step does, so the grader Run is
   # never classified from its logs.
-  it "declares a registry failure that survives the retry retryable network noise" do
+  it "declares a prepare failure retryable network noise when the registry probe fails" do
+    allow(PrepareNetworkProbe).to receive(:reachable?).and_return(false)
+    update_remote_config(<<~YAML)
+      prepare:
+        - exit 1
+    YAML
+    checkout = described_class.new(step)
+
+    expect { checkout.setup }.to raise_error(Steps::Base::StepFailed) { |error|
+      expect(error.problem.code).to eq("prepare_network_transient")
+    }
+  end
+
+  it "does not read a network error in the output as network noise while the registries are reachable" do
     update_remote_config(<<~YAML)
       prepare:
         - echo "npm error code ECONNRESET" && exit 1
@@ -451,7 +464,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     checkout = described_class.new(step)
 
     expect { checkout.setup }.to raise_error(Steps::Base::StepFailed) { |error|
-      expect(error.problem.code).to eq("prepare_network_transient")
+      expect(error.problem.code).to eq("prepare_install_failed")
     }
   end
 

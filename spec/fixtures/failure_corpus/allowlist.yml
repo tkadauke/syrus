@@ -39,12 +39,15 @@
     - eb2a243e2075-cf1e88c70eda2beb
 
 - status: intentional
-  to: prepare_network_transient/retryable
+  to: application_error/final
   reason: >-
-    An immutable-source `npm ci` that failed with ECONNRESET is now a
-    retryable prepare_network_transient. It used to read as
-    provider_auth_or_config because "webauthn" in the install log matched a
-    bare `auth`.
+    A recorded immutable-source `npm ci` that failed with ECONNRESET is no
+    longer retryable network noise recovered from its log text. A prepare
+    failure is network transient only when the step's preflight network
+    probe found no registry reachable, and rows recorded before that probe
+    carry no such evidence. The row was recorded with no declared problem,
+    so it replays as a final application error; new failures declare
+    prepare_network_transient (or prepare_install_failed) at the source.
   cases:
     - 8c865d05fcdf-8bca6791ea0678c5
 
@@ -129,6 +132,17 @@
     unclassified application error, which is what it is.
   cases:
     - fe9bfa95fd37-26fad93c2fec9f09
+
+- status: intentional
+  to: application_error/final
+  reason: >-
+    A connection failure recorded before GitHub requests carried a typed
+    boundary marker is no longer classified from a hostname in exception
+    prose. New failures declare github_api_transient at the source; this
+    already-recorded row has no structured evidence that GitHub was the
+    failing service.
+  cases:
+    - 24416060af4c-51d5e09f5d5862c5
 
 - status: intentional
   to: application_error/final

@@ -15,6 +15,10 @@ RSpec.describe FailureProblems::Prepare do
 
   def classify(...) = described_class.for(failure(...))
 
+  # What PrepareNetworkProbe records after a failed command.
+  def unreachable = { "reachable" => false, "hosts" => { "registry.npmjs.org" => false } }
+  def reachable = { "reachable" => true, "hosts" => { "registry.npmjs.org" => true } }
+
   # The tail a production worker without the zstd client library produced for
   # every mysql2 install, verbatim apart from the workspace path. It was
   # classified provider_transient (a wrapped backtrace frame read as
@@ -167,51 +171,48 @@ RSpec.describe FailureProblems::Prepare do
     expect(problem.evidence).to include(failure_kind: "missing_executable", subject: "bin/setup-deps")
   end
 
-  it "declares an npm registry connection reset a retryable network failure" do
-    tail = <<~TAIL
-      npm warn deprecated @github/webauthn-json@2.1.1: Deprecated: Modern browsers support built-in WebAuthn JSON methods.
-      npm error code ECONNRESET
-      npm error network aborted
-      npm error network This is a problem related to network connectivity.
-    TAIL
+  it "declares a failed command a retryable network failure when the preflight probe found no registry reachable" do
+    problem = classify("npm error code ECONNRESET", exit_status: 1, network_probe: unreachable)
 
-    problem = classify(tail, exit_status: 1)
     expect(problem.code).to eq("prepare_network_transient")
     expect(problem).to be_retryable
-    expect(problem.evidence[:network_error]).to eq("ECONNRESET")
+    expect(problem.evidence[:network_probe]).to eq(unreachable)
   end
 
-  it "declares a RubyGems fetch timeout a retryable network failure" do
+  it "does not read the command's network-looking output when the probe says the registries are reachable" do
     tail = <<~TAIL
-      Fetching source index from https://rubygems.org/
-      Retrying fetcher due to error (2/4): Bundler::HTTPError Could not fetch specs from https://rubygems.org/ due to underlying error <Net::OpenTimeout: Failed to open TCP connection to rubygems.org:443 (execution expired)>
+      npm error code ECONNRESET
+      npm error network aborted
+      Net::OpenTimeout getaddrinfo: Temporary failure in name resolution
     TAIL
 
-    expect(classify(tail).code).to eq("prepare_network_transient")
+    expect(classify(tail, exit_status: 1, network_probe: reachable).code).to eq("prepare_install_failed")
   end
 
-  it "declares a registry 5xx a retryable network failure" do
-    tail = "npm error 503 Service Unavailable - GET https://registry.npmjs.org/left-pad"
+  it "does not read the command's network-looking output when no probe was recorded" do
+    problem = classify("npm error code ECONNRESET", exit_status: 1)
 
-    expect(classify(tail, exit_status: 1).code).to eq("prepare_network_transient")
+    expect(problem.code).to eq("prepare_install_failed")
+    expect(problem.evidence).to include(failure_kind: "unrecognized")
   end
 
-  it "declares DNS failures retryable" do
-    tail = "Could not fetch specs from https://rubygems.org/ due to underlying error <Gem::RemoteFetcher::UnknownHostError: getaddrinfo: Temporary failure in name resolution>"
+  it "declares a failed command network transient without any network text in its output" do
+    expect(classify("exit 1", exit_status: 1, network_probe: unreachable).code).to eq("prepare_network_transient")
+  end
 
-    expect(classify(tail).code).to eq("prepare_network_transient")
+  it "still reports a deterministic build failure when the network is down" do
+    problem = classify("Gem::Ext::BuildError: ERROR: Failed to build gem native extension.", network_probe: unreachable)
+
+    expect(problem.code).to eq("prepare_install_failed")
   end
 
   # pip prints "No matching distribution" for a package that does not exist,
-  # and also when it could not reach the index at all.
-  it "reads an ambiguous 'not found' as network when the tail shows the connection failing" do
-    tail = <<~TAIL
-      WARNING: Retrying (Retry(total=0)) after connection broken by 'NewConnectionError('<urllib3.connection.HTTPSConnection object>: Failed to establish a new connection: [Errno 111] Connection refused')': /simple/requests/
-      ERROR: Could not find a version that satisfies the requirement requests (from versions: none)
-      ERROR: No matching distribution found for requests
-    TAIL
+  # and also when it could not reach the index at all; only the probe can tell.
+  it "reads an ambiguous 'not found' as network only when the probe failed" do
+    tail = "ERROR: No matching distribution found for requests"
 
-    expect(classify(tail, exit_status: 1).code).to eq("prepare_network_transient")
+    expect(classify(tail, exit_status: 1, network_probe: unreachable).code).to eq("prepare_network_transient")
+    expect(classify(tail, exit_status: 1, network_probe: reachable).code).to eq("prepare_install_failed")
   end
 
   it "reads the same 'not found' as deterministic when nothing failed to connect" do
@@ -269,7 +270,7 @@ RSpec.describe FailureProblems::Prepare do
       expect(classify("", exit_status: 127).provenance).to eq("structured")
       expect(classify("some opaque failure").provenance).to eq("structured")
 
-      expect(classify("npm error network aborted\nnpm error network ECONNRESET").provenance).to eq("text_fallback")
+      expect(classify("npm error network aborted\nnpm error network ECONNRESET").provenance).to eq("structured")
       expect(classify(mysql2_zstd_tail).provenance).to eq("text_fallback")
     end
   end

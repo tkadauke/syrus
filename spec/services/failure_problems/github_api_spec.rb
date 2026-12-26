@@ -44,10 +44,10 @@ RSpec.describe FailureProblems::GithubApi do
     expect(unprocessable).not_to be_retryable
   end
 
-  it "keeps the no-commits-between PR refusal on its retryable checkpoint path" do
+  it "does not read a 422's message to decide it was a no-commits refusal" do
     error = octokit_error(422, body: { message: "Validation Failed", errors: [ { message: "No commits between main and feature" } ] }.to_json)
 
-    expect(described_class.for(error).code).to eq("pr_open_no_commits_between")
+    expect(described_class.for(error).code).to eq("github_api_rejected")
   end
 
   it "never declares a GitHub failure as the agent provider's" do
@@ -56,15 +56,15 @@ RSpec.describe FailureProblems::GithubApi do
     expect(codes).not_to include("provider_transient", "rate_limited")
   end
 
-  it "reads the class and status as structured, and the message as text_fallback" do
+  it "reads only the error class and status as structured signals" do
     expect(described_class.for(octokit_error(503)).provenance).to eq("structured")
     expect(described_class.for(octokit_error(404)).provenance).to eq("structured")
 
     no_commits = octokit_error(422, body: { message: "Validation Failed", errors: [ { message: "No commits between a and b" } ] }.to_json)
-    expect(described_class.for(no_commits).code).to eq("pr_open_no_commits_between")
-    expect(described_class.for(no_commits).provenance).to eq("text_fallback")
+    expect(described_class.for(no_commits).code).to eq("github_api_rejected")
+    expect(described_class.for(no_commits).provenance).to eq("structured")
 
-    connection = Faraday::ConnectionFailed.new("Failed to open TCP connection to api.github.com:443")
-    expect(described_class.for_connection(connection).provenance).to eq("text_fallback")
+    connection = Faraday::ConnectionFailed.new("opaque transport failure").extend(GithubClient::GithubConnectionFailure)
+    expect(described_class.for_connection(connection).provenance).to eq("structured")
   end
 end

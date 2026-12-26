@@ -912,18 +912,17 @@ RSpec.describe RunFailureClassifier, :ci_only do
     grader_run
   end
 
-  it "classifies a dependency install that lost its registry connection as retryable network noise" do
+  # The step declares prepare_network_transient from a failed network probe
+  # (FailureProblems::Prepare); the log text of an undeclared failure no
+  # longer decides it.
+  it "does not classify an undeclared prepare failure as network noise from its log text" do
     grader_run = failed_prepare_grader_run(<<~LOG)
-      npm warn deprecated @github/webauthn-json@2.1.1: Deprecated: Modern browsers support built-in WebAuthn JSON methods.
       npm error code ECONNRESET
       npm error network aborted
       FAIL: Steps::Base::StepFailed: immutable source prepare command failed: npm ci
     LOG
 
-    result = described_class.persist!(grader_run)
-
-    expect(result.classification).to eq("prepare_network_transient")
-    expect(result.retryable).to eq(true)
+    expect(described_class.persist!(grader_run).classification).not_to eq("prepare_network_transient")
     expect(Steps::GraderCollect::INFRASTRUCTURE_FAILURE_CLASSIFICATIONS).to include("prepare_network_transient")
   end
 
@@ -1523,10 +1522,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.classification).not_to eq("workspace_lost")
   end
 
-  # Regression: once the bare word "timeout" stopped counting, a recorded
-  # GitHub connection failure lost the retry it only ever got from its
-  # backtrace's `Timeout.timeout` frames.
-  it "classifies a recorded connection failure to GitHub as a retryable GitHub API failure" do
+  it "does not infer a GitHub API failure from a legacy connection error's message" do
     run.update!(state: "failed")
     run.create_run_diagnostic!(
       error_class: "Faraday::ConnectionFailed",
@@ -1534,7 +1530,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
       error_backtrace: "/gems/timeout-0.6.1/lib/timeout.rb:304:in 'Timeout.timeout'"
     )
 
-    expect(classification).to have_attributes(classification: "github_api_transient", retryable: true)
+    expect(classification.classification).not_to eq("github_api_transient")
   end
 
   # Rows recorded before git failures declared their kind at the source were
@@ -1744,7 +1740,7 @@ RSpec.describe RunFailureClassifier, :ci_only do
     expect(classification.classification).to eq("validation_or_user_error")
   end
 
-  it "classifies GitHub no-commits PR-open failures as retryable checkpoint publication loss" do
+  it "classifies legacy undeclared GitHub no-commits PR-open rows as retryable checkpoint publication loss" do
     run.step.update!(kind: "pr_open")
     run.update!(state: "failed")
     diagnostic(
