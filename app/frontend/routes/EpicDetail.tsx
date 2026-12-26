@@ -44,6 +44,7 @@ import {
 } from "../api/epics"
 import { useConfirm } from "../hooks/useConfirm"
 import { Markdown } from "../lib/Markdown"
+import { stripEpicMarker } from "../lib/stripEpicMarker"
 import { CopyableSlug } from "../components/CopyableSlug"
 import { SlugHoverCard } from "../components/SlugHoverCard"
 import { PrHoverCard } from "../components/PrHoverCard"
@@ -101,6 +102,7 @@ export function EpicDetail({ payload, prefix }: { payload: EpicDetailPayload; pr
   const queryKey = ["epics", String(payload.epic.id)] as const
   const [notice, setNotice] = useState<string | null>(payload.message || null)
   const [activeTab, setActiveTab] = useState<EpicDetailTab>("overview")
+  const description = stripEpicMarker(payload.epic.description)
   const history = useQuery({
     queryKey: ["epics", String(payload.epic.id), "history"],
     queryFn: ({ signal }) => fetchEpicHistory(payload.epic.id, { signal }),
@@ -314,10 +316,10 @@ export function EpicDetail({ payload, prefix }: { payload: EpicDetailPayload; pr
       {activeTab === "overview" ? (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,31fr)_minmax(0,19fr)]">
           <div className="min-w-0">
-            {payload.epic.description.trim() ? (
+            {description ? (
               <section className="rounded border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
                 <SectionHeading>{t("description")}</SectionHeading>
-                <Markdown className="chat-prose mt-2 text-sm text-gray-700 dark:text-gray-300" text={payload.epic.description} />
+                <Markdown className="chat-prose mt-2 text-sm text-gray-700 dark:text-gray-300" text={description} />
               </section>
             ) : (
               <section className="rounded border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">

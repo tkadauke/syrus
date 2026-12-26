@@ -4,7 +4,6 @@ import { InlineMath } from "../components/InlineMath"
 import { containsSlug, linkifySlugs } from "./linkifySlugs"
 import { CodeBlock } from "../components/CodeBlock"
 import { detectFenceLanguage } from "./highlighter"
-import { stripEpicMarker } from "./stripEpicMarker"
 
 type InlineToken = string | ReactNode
 export type MarkdownLinkHandler = (href: string, event: MouseEvent<HTMLAnchorElement>) => void
@@ -69,7 +68,7 @@ export function Markdown({
   slugHrefOverrides,
   slugTone
 }: MarkdownProps) {
-  const preview = safeMarkdownPreview(stripEpicMarker(text) ?? "")
+  const preview = safeMarkdownPreview(text)
 
   return (
     <div className={["chat-prose", className].filter(Boolean).join(" ")}>
@@ -94,7 +93,7 @@ export function PlainText({ className, highlightTerms, text, linkifyUrls = false
 // emphasis (bold/italic/inline code) still renders via the same inline
 // tokenizer `Markdown` uses; math rendering is skipped.
 export function renderLightMarkdown(text: string, options: Omit<RenderInlineOptions, "renderMath"> = {}): ReactNode[] {
-  const flattened = flattenLightMarkdown(stripEpicMarker(text) ?? "")
+  const flattened = flattenLightMarkdown(text)
   return renderInline(flattened, { ...options, renderMath: false })
 }
 
