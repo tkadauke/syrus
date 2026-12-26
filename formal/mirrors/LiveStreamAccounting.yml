@@ -1,0 +1,36 @@
+models:
+- model: LiveStreamAccounting.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/live_stream_accounting_conformance_spec.rb
+    domain: >-
+      One real per-process registry, concurrent attaches and closes, and a
+      response body whose session becomes terminal. The spec forces the cap
+      and last-viewer boundaries through run_concurrent_writers. Monotonic
+      time progress and finite codec, database, queue, and response-block
+      calls are the liveness assumptions.
+  mirrors:
+  - path: app/services/runtime_sessions/live_stream/registry.rb
+    owner: Registry
+    method: attach
+    sha: fef691630cba71a5
+  - path: app/services/runtime_sessions/live_stream/registry.rb
+    owner: Registry
+    method: reserve
+    sha: 6587a5b65fb7953a
+  - path: app/services/runtime_sessions/live_stream/registry.rb
+    owner: Registry
+    method: release
+    sha: 01153c2a111860e3
+  - path: app/services/runtime_sessions/live_stream/registry.rb
+    owner: Viewer
+    method: close
+    sha: 0a030faa89ec2a32
+  - path: app/services/runtime_sessions/live_stream/registry.rb
+    owner: Channel
+    method: add
+    sha: d405b3074ad5417d
+  - path: app/services/runtime_sessions/live_stream/body.rb
+    owner: Body
+    method: each
+    sha: 3619c7cec22ccfca
