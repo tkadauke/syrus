@@ -323,6 +323,7 @@ module WorkEngine
       issues.concat(classify_closed_jobs_with_active_runtime_work)
       issues.concat(classify_closed_jobs_with_active_work_units)
       issues.concat(classify_closed_jobs_with_requested_work_intents)
+      issues.concat(classify_landed_jobs_with_open_source_issues)
       issues.concat(classify_superseded_active_runtime_work)
       issues.concat(classify_terminal_workflows_with_active_descendants)
       issues.concat(classify_active_runs_on_terminal_steps)
@@ -532,8 +533,13 @@ module WorkEngine
         Job.where(id: Run.where(id: run_id).select(:job_id))
       else
         active_job_ids = WorkUnits::Ownership.all_active_job_ids.to_a
+        landed_issue_job_ids = Job.where(state: "closed", kind: "issue", investigation: false)
+          .where(source_issue_closed_at: nil).where.not(issue_number: nil)
+          .where("landed_sha IS NOT NULL AND landed_sha != '' OR closure_reason = ?", "pr_merged")
+          .select(:id)
         Job.where(id: Job.open_threads.select(:id))
            .or(Job.where(id: active_job_ids))
+           .or(Job.where(id: landed_issue_job_ids))
       end
     end
 
@@ -2371,6 +2377,29 @@ module WorkEngine
             explanation: "Closed #{job_label(job)} still has requested WorkIntent ##{intent.id}; that desired work is obsolete."
           )
         end
+      end
+    end
+
+    def classify_landed_jobs_with_open_source_issues
+      jobs.filter_map do |job|
+        next unless job.closed? && job.issue? && !job.investigation? && job.issue_number.present?
+        next if job.source_issue_closed_at.present?
+        next unless job.landed_sha.present? || job.closure_reason == "pr_merged"
+
+        issue(
+          kind: :landed_job_open_source_issue,
+          severity: :warning,
+          affected_ids: ids_for(job),
+          safe_to_auto_repair: true,
+          recommended_repair_action: "close_landed_job_source_issue",
+          evidence: {
+            job_id: job.id,
+            issue_number: job.issue_number,
+            landed_sha: job.landed_sha,
+            closure_reason: job.closure_reason
+          },
+          explanation: "Landed #{job_label(job)} may still have an open source issue; GitHub state must be reconciled."
+        )
       end
     end
 
