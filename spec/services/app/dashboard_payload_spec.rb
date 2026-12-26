@@ -293,6 +293,30 @@ RSpec.describe App::DashboardPayload, :ci_only do
       expect(per_row_latest_workflow_queries).to be_empty
     end
 
+    it "does not query latest Workflow identity once per retry-state row" do
+      3.times do
+        job = Factories.job_record(user: user, repository: repo, state: "failed", failure_count: 1)
+        workflow = Workflow.create!(job: job, user: user, trigger_kind: "initial", state: "failed", finished_at: 1.minute.ago)
+        workflow.steps.create!(kind: "implement", position: 0, state: "failed", finished_at: 1.minute.ago)
+      end
+
+      queries = []
+      callback = lambda do |_name, _started, _finished, _id, payload|
+        next if payload[:name] == "SCHEMA" || payload[:cached]
+
+        queries << payload[:sql].to_s.squish
+      end
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        call(subject: "job", section: "rows")
+      end
+
+      per_row_latest_id_queries = queries.grep(
+        /SELECT MAX\(["`]?workflows["`]?\.["`]?id["`]?\).*WHERE ["`]?workflows["`]?\.["`]?job_id["`]? =/i
+      )
+      expect(per_row_latest_id_queries).to be_empty
+    end
+
     it "preloads lightweight Kanban job row associations" do
       policy = instance_double(
         DeliveryPolicy,
@@ -1915,7 +1939,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
       expect(in_progress[:items].map { |row| row[:id] }).to include(job.id)
     end
 
-    it "does not treat queued Runs as active dashboard work" do
+    it "does not offer failed-step Retry while a queued Workflow is current" do
       job = Factories.job_record(user: user, repository: repo, state: "failed", failure_count: 1)
       queued_workflow = Workflow.create!(job: job, trigger_kind: "retry", state: "queued", created_at: 3.minutes.ago)
       queued_step = queued_workflow.steps.create!(kind: "prepare", position: 1, state: "queued")
@@ -1943,8 +1967,8 @@ RSpec.describe App::DashboardPayload, :ci_only do
 
       expect(item[:summary_state]).to eq("failed")
       expect(item[:retry_state]).to include(
-        retryable: true,
-        state_label: "Retryable failure"
+        retryable: false,
+        state_label: "Waiting for operator"
       )
     end
 

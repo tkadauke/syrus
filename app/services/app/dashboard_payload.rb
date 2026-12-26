@@ -859,6 +859,9 @@ module App
         job_cost_snapshots_by_job_id(job_ids)
       end
       @job_runtime_latest_runs_by_job_id = PerformanceLogging.phase("dashboard_jobs.preload.latest_runs", count: job_ids.size) { latest_runs_for_jobs(jobs) }
+      @job_runtime_latest_workflow_ids_by_job_id = PerformanceLogging.phase("dashboard_jobs.preload.latest_workflow_ids", count: job_ids.size) do
+        job_ids.empty? ? {} : Workflow.where(job_id: job_ids).group(:job_id).maximum(:id)
+      end
       @job_runtime_latest_workflows_by_job_id = PerformanceLogging.phase("dashboard_jobs.preload.latest_workflows", count: job_ids.size) { latest_workflows_for_jobs(jobs) }
       run_ids = @job_runtime_latest_runs_by_job_id.values.map(&:id)
       @job_runtime_run_diagnostics_by_run_id = PerformanceLogging.phase("dashboard_jobs.preload.run_diagnostics", count: run_ids.size) do
