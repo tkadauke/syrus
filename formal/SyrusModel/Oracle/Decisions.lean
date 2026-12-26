@@ -1431,6 +1431,8 @@ def roleEscalation : Model :=
 structure RetryOfferInput where
   stored_allows : Bool
   failed_workflow : Bool
+  failed_run : Bool
+  retry_available : Bool
   exhausted : Bool
   non_retryable : Bool
   job_open : Bool
@@ -1448,21 +1450,23 @@ structure RetryOfferOutput where
 def retryOfferInputs : List RetryOfferInput :=
   [false, true].flatMap fun stored =>
     [false, true].flatMap fun workflow =>
-      [false, true].flatMap fun exhausted =>
-        [false, true].flatMap fun nonRetryable =>
-          [false, true].flatMap fun opened =>
-            [false, true].flatMap fun active =>
-              [false, true].flatMap fun preflight =>
-                [false, true].flatMap fun step =>
-                  [false, true].map fun eligible =>
-                    ⟨stored, workflow, exhausted, nonRetryable, opened, active,
-                      preflight, step, eligible⟩
+      [false, true].flatMap fun run =>
+        [false, true].flatMap fun available =>
+          [false, true].flatMap fun exhausted =>
+            [false, true].flatMap fun nonRetryable =>
+              [false, true].flatMap fun opened =>
+                [false, true].flatMap fun active =>
+                  [false, true].flatMap fun preflight =>
+                    [false, true].flatMap fun step =>
+                      [false, true].map fun eligible =>
+                        ⟨stored, workflow, run, available, exhausted, nonRetryable, opened, active,
+                          preflight, step, eligible⟩
 
 def retryOffer : Model :=
   Model.ofFn "retry_offer" .fixture
     (fun (i : RetryOfferInput) =>
       let input : RetryOffer.Input :=
-        ⟨i.stored_allows, i.failed_workflow, i.exhausted, i.non_retryable,
+        ⟨i.stored_allows, i.failed_workflow, i.failed_run, i.retry_available, i.exhausted, i.non_retryable,
           i.job_open, i.active_run, i.preflight_clear, i.failed_step, i.resume_eligible⟩
       ({ retryable := RetryOffer.retryable input,
          executor_accepts := RetryOffer.executorAccepts input } : RetryOfferOutput))
@@ -1476,7 +1480,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 512, 32, 64, 32, 392]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392]
 
 end Oracle
 end SyrusModel
