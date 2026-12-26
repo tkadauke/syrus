@@ -1,16 +1,13 @@
 models:
 - model: RepairVocabulary.lean
   conformance:
-    mode: sampled
-    oracle: repair_vocabulary_availability
-    spec: spec/requests/api/v1/app/repair_availability_conformance_spec.rb
-    domain: 'The request matrix generates one accepted and one refused state for each
-      executable A1 operation and compares the serialized offer with the real HTTP
-      executor. It also pins every later-child operation as hidden while no executor
-      exists. Individual retry/resume gate reasons have focused service and request
-      regressions; persistence, authorization, worker heartbeats, and concurrent
-      post-render changes remain outside this snapshot oracle and are rechecked by
-      executor transactions.'
+    mode: none
+    reason: side_effect
+    note: The Ruby decision is inseparable from database state and mutating HTTP
+      executors, so it has no pure Lean fixture. The generated request matrix in
+      spec/requests/api/v1/app/repair_availability_conformance_spec.rb creates an
+      accepted and refused state for every executable A1 operation, compares the
+      serialized offer with the real executor, and pins later-child operations hidden.
   mirrors:
   - path: app/services/repairs/availability.rb
     owner: Availability
