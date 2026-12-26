@@ -162,4 +162,16 @@ RSpec.describe RuntimeSession, type: :model do
       expect(session.agent_input_lease_active?).to be false
     end
   end
+
+  it "clears its relay byte channel when the session finishes" do
+    session = build_session(
+      state: "running",
+      metadata: { described_class::RELAY_WORKER_METADATA_KEY => "worker-1" }
+    )
+    RuntimeRelay::ByteChannel.append(session.relay_worker_key, session.id, "runtime output")
+
+    session.update!(state: "stopped")
+
+    expect(RuntimeRelay::ByteChannel.read(session.relay_worker_key, session.id)[:chunks]).to be_empty
+  end
 end
