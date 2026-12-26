@@ -17,12 +17,18 @@ RSpec.describe "RetryOffer model conformance" do
         Workflow, failed?: true, retry_available?: example.fetch("retry_available")
       ) : nil
       run = instance_double(Run, failed?: example.fetch("failed_run"))
-      state = App::RetryState.new(job, latest_workflow: workflow, latest_run: run,
-        any_active_run: example.fetch("active_run"))
-
-      allow(state).to receive(:first_present).and_return(example.fetch("stored_allows") ? nil : false)
-      allow(state).to receive(:auto_retry_exhausted?).and_return(example.fetch("exhausted"))
-      allow(state).to receive(:non_retryable_failure?).and_return(example.fetch("non_retryable"))
+      states = [
+        App::RetryState.new(job, latest_workflow: workflow, latest_run: run,
+          any_active_run: example.fetch("active_run")),
+        App::RetryState.new(job, latest_workflow: workflow,
+          latest_workflow_is_latest: example.fetch("retry_available"), latest_run: run,
+          any_active_run: example.fetch("active_run"))
+      ]
+      states.each do |state|
+        allow(state).to receive(:first_present).and_return(example.fetch("stored_allows") ? nil : false)
+        allow(state).to receive(:auto_retry_exhausted?).and_return(example.fetch("exhausted"))
+        allow(state).to receive(:non_retryable_failure?).and_return(example.fetch("non_retryable"))
+      end
 
       blocker = example["preflight_clear"] ? nil : RetryFailedStepEnqueuer::Blocker.new(
         reason_code: "active_work_lock", workflow_id: 1, workflow_slug: nil, work_unit_id: 1
@@ -38,10 +44,9 @@ RSpec.describe "RetryOffer model conformance" do
           .with(workflow:, failed_step: step).and_return(eligibility)
       end
 
-      ruby_retryable = state.send(:retryable?)
       executor_accepts = workflow.present? && workflow.retry_available? && blocker.nil? && step.present? && eligibility.eligible?
 
-      expect(ruby_retryable).to eq(example.fetch("retryable"))
+      states.each { |state| expect(state.send(:retryable?)).to eq(example.fetch("retryable")) }
       expect(executor_accepts).to eq(example.fetch("executor_accepts"))
     end
   end
