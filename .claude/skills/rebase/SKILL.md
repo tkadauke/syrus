@@ -15,7 +15,9 @@ Your job is to make it mergeable again. Specifically:
    already on the branch specified in the context).
 3. If conflicts come up, **resolve them mechanically** — preserve both intents
    where possible, prefer minimal edits, never delete code that looks like real
-   work just to make the rebase clean.
+   work just to make the rebase clean. For modify/delete conflicts and branches
+   that replace sources with generated output, follow the
+   [generated-output rebase pitfall](../../../docs/engineering/pitfalls/workspace-and-execution.md#keeping-generated-output-across-a-rebase).
 4. Continue the rebase (`git add <resolved files> && git rebase --continue`)
    until it completes.
 5. Do NOT make functional changes beyond what conflict resolution requires.

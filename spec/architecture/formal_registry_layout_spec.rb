@@ -24,6 +24,16 @@ RSpec.describe "Formal registry layout" do
     expect(coverage.fetch("needs_you").size).to eq(55)
   end
 
+  it "records decisions for questions about completed coverage items" do
+    coverage = Syrus::FormalCoverage.load(Rails.root.join("formal/coverage"))
+    done_item_ids = coverage.fetch("items").filter_map { |item| item.fetch("id") if item["status"] == "done" }
+    unanswered = coverage.fetch("needs_you").select do |question|
+      done_item_ids.include?(question.fetch("item")) && question["decision"].to_s.strip.empty?
+    end
+
+    expect(unanswered).to be_empty, "completed coverage items still need decisions: #{unanswered.map { |question| question.fetch("id") }.join(", ")}"
+  end
+
   it "uses per-model manifests for every bundled plugin" do
     legacy = Dir.glob(Rails.root.join("plugins/*/formal/mirrors.yml"))
     manifests = Dir.glob(Rails.root.join("plugins/*/formal/mirrors/*.yml")).reject { |path| File.basename(path).start_with?("_") }
