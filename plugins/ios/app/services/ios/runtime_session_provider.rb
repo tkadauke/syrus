@@ -235,15 +235,15 @@ module Ios
       }
     end
 
-    # Shuts the device down only when this session booted it; always releases
-    # the companion. An unreachable worker cannot be told to stop: the session
-    # is released anyway (the idle reaper recovers a device left booted).
+    # Releases this session's worker-side device claim. Session stop never
+    # shuts a simulator down because a separate Run may be using the same
+    # worker device; the host-idle reaper checks both Runs and sessions before
+    # shutdown. A pre-booted device's companion stops after its final claim.
     def stop_session(session_id)
       runtime_session = find_runtime_session(session_id)
       return true if runtime_session.relay_worker_key.blank?
 
-      params = { simulator_udid: runtime_session.metadata["simulator_udid"],
-                 booted_by_session: runtime_session.metadata["booted_by_session"] == true }.compact
+      params = { simulator_udid: runtime_session.metadata["simulator_udid"] }.compact
       begin
         call_handler(runtime_session, "stop_session", params, deadline: CALL_DEADLINE)
       ensure
