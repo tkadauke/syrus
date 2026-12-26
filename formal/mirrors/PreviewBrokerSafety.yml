@@ -1,0 +1,37 @@
+# Which Ruby methods the brokered-preview safety proof mirrors. Hashes are
+# maintained by bin/formal-mirrors --update after conformance passes.
+models:
+- model: PreviewBrokerSafety.lean
+  conformance:
+    mode: fixture
+    oracle: preview_broker_safety
+    spec: spec/formal/preview_broker_safety_conformance_spec.rb
+    domain: The proof ranges over arbitrary finite redirect chains and abstract origin
+      and method identities. Each hop carries the result of NetworkGuard's concrete
+      URL, application-host and resolved-address checks. The fixture exhausts safe/unsafe,
+      same/cross-origin, same/rewritten-method and granted/ ungranted categories for
+      one redirect using representative HTTP URLs. URI syntax variants, the complete
+      forbidden address registry, DNS failures, redirect-count bounds and grant lifetime
+      consumption remain covered by their focused Ruby specs rather than the finite
+      fixture.
+  mirrors:
+  - path: app/services/preview_session/broker/fetch.rb
+    owner: Fetch
+    method: call
+    sha: 01bd4bfc3cc58aa5
+  - path: app/services/preview_session/capability.rb
+    owner: MethodAndOrigin
+    method: self.parse
+    sha: eb5e9f2f43370ccd
+  - path: app/services/preview_session/network_guard.rb
+    owner: NetworkGuard
+    method: parse!
+    sha: f64c50068fa363df
+  - path: app/services/preview_session/network_guard.rb
+    owner: NetworkGuard
+    method: forbidden_app_host?
+    sha: 39df823c7824891c
+  - path: app/controllers/api/v1/app/preview_capabilities_controller.rb
+    owner: PreviewCapabilitiesController
+    method: fetch
+    sha: bb6c714c5a574b61
