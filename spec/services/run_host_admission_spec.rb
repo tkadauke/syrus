@@ -35,6 +35,8 @@ RSpec.describe RunHostAdmission do
   it "defers compute work on a critically pressured worker, even with admission control disabled" do
     AppSetting.current.update!(workflow_admission_control_enabled: false)
     worker_sample(cpu_pressure_some: 55.0, cpu_pressure_full: 6.0, worker_storage_key: "storage-critical")
+    # A grader: pinned non-grader steps are not deferred for CPU alone.
+    run.update!(step: Step.create!(workflow: workflow, kind: "grader", position: 50))
 
     decision = described_class.call(run: run)
 
@@ -50,6 +52,41 @@ RSpec.describe RunHostAdmission do
     run.update!(step: workflow.steps.find_by!(kind: "implement"))
 
     expect(described_class.call(run: run)).to be_admit
+  end
+
+  # Regression: graders kept a workspace's host at 100% CPU, and the agent
+  # steps pinned to that workspace (test_plan, visual_review) were deferred
+  # for over an hour, though they could run nowhere else.
+  it "does not let CPU pressure defer an agent step pinned to its workflow's workspace" do
+    worker_sample(cpu_used_percent: 100.0, cpu_pressure_some: 60.0, cpu_pressure_full: 8.0)
+    workflow.update!(state: "running")
+    step = workflow.steps.find_by!(kind: "implement")
+    expect(step.placement_policy).to eq(Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE)
+    run.update!(step: step)
+
+    expect(described_class.call(run: run)).to be_admit
+  end
+
+  it "still defers a pinned agent step for critical memory" do
+    worker_sample(cpu_used_percent: 100.0, memory_used_percent: 97.0)
+    workflow.update!(state: "running")
+    run.update!(step: workflow.steps.find_by!(kind: "implement"))
+
+    decision = described_class.call(run: run)
+
+    expect(decision).to be_defer
+    expect(decision.reason).to eq("local_worker_pressure_critical")
+  end
+
+  it "still defers a grader for critical CPU" do
+    worker_sample(cpu_used_percent: 100.0, cpu_pressure_some: 60.0, cpu_pressure_full: 8.0)
+    grader_step = Step.create!(workflow: workflow, kind: "grader", position: 50)
+    run.update!(step: grader_step)
+
+    decision = described_class.call(run: run)
+
+    expect(decision).to be_defer
+    expect(decision.reason).to eq("local_worker_pressure_critical")
   end
 
   it "defers guarded work while memory is actually stalling" do
