@@ -33,16 +33,16 @@ module Api
         end
 
         def confirm_passkey
-          challenge = PasskeyChallenge.valid.for_type("sudo").find_by(user: Current.user, challenge: params[:challenge])
-          return render_error("invalid_credential", I18n.t("api.account_security.invalid_passkey"), status: :unprocessable_content) unless challenge
+          challenge = params[:challenge].to_s
+          claimed = PasskeyChallenge.claim(type: "sudo", challenge:, user: Current.user)
+          return render_error("invalid_credential", I18n.t("api.account_security.invalid_passkey"), status: :unprocessable_content) unless claimed
 
           credential = WebAuthn::Credential.from_get(params.require(:credential).to_unsafe_h)
           passkey = Current.user.passkeys.find_by(external_id: credential.id)
           return render_error("invalid_credential", I18n.t("api.account_security.invalid_passkey"), status: :unprocessable_content) unless passkey
 
-          credential.verify(challenge.challenge, public_key: passkey.public_key, sign_count: passkey.sign_count)
+          credential.verify(challenge, public_key: passkey.public_key, sign_count: passkey.sign_count)
           passkey.update!(sign_count: credential.sign_count, last_used_at: Time.current)
-          challenge.destroy!
           confirm_identity
           render json: security_state
         rescue WebAuthn::Error
