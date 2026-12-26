@@ -1,0 +1,36 @@
+models:
+- model: AchievementsModel/ReconciliationLease.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/reconciliation_lease_conformance_spec.rb
+    domain: >-
+      Two workers contend for one catalog-version marker. The spec forces the
+      first worker's lease to expire, lets the second claim and complete, then
+      resumes the first worker's stale release. The two-definition Lean trace
+      represents an arbitrary finite registry by tracking whether each member
+      has been applied; duplicate-award safety is the separate UnlockOnce premise.
+  mirrors:
+  - path: app/models/achievements/reconciliation.rb
+    owner: Reconciliation
+    method: claim!
+    sha: ae5ebb6d2704d5c2
+  - path: app/models/achievements/reconciliation.rb
+    owner: Reconciliation
+    method: renew!
+    sha: df4c13fabfb469d2
+  - path: app/models/achievements/reconciliation.rb
+    owner: Reconciliation
+    method: release!
+    sha: 8f6141702ea5c034
+  - path: app/models/achievements/reconciliation.rb
+    owner: Reconciliation
+    method: complete!
+    sha: e4681b035d0ba835
+  - path: app/models/achievements/reconciliation.rb
+    owner: Reconciliation
+    method: record_progress!
+    sha: fc589d3a7712b4c8
+  - path: app/services/achievements/historical/reconciler.rb
+    owner: Reconciler
+    method: call
+    sha: b6c598ba246b463c
