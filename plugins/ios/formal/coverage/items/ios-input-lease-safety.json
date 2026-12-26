@@ -1,0 +1,17 @@
+{
+  "id": "ios-input-lease-safety",
+  "area": "ios-simulator",
+  "title": "Input reaches the simulator only under its sender's active input lease",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Ios::RuntimeSessionProvider#input",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "InputLease",
+  "notes": "delivered_event_has_senders_lease proves delivery records the exact sender and lease generation admitted by the critical section; takeover_waits_for_delivery proves takeover cannot interleave; agent_cannot_claim_operator_identity proves the MCP boundary overwrites a claimed user identity. old_user_check_then_takeover preserves the former operator-path race. The forced Ruby interleaving checks the concrete provider and session-row lock. Relay failures and lease expiry caused solely by wall-clock passage during an admitted synchronous relay call are outside the finite transition model."
+}
