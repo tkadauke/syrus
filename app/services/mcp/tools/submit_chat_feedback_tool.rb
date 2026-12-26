@@ -82,9 +82,9 @@ module Mcp::Tools
           state: pending_action.reload.state,
           message: if job.failed?
             autonomous ? "Chat feedback saved and will be applied on recovery." : "Chat feedback requires operator confirmation and will be applied on recovery."
-          else
+                   else
             autonomous ? "Chat feedback submitted." : "Chat feedback requires operator confirmation."
-          end
+                   end
         )
       rescue ActiveRecord::RecordInvalid => e
         Mcp::Tools.invalid(e.record.errors.full_messages.to_sentence)
