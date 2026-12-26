@@ -1,0 +1,17 @@
+{
+  "id": "monitors-stall-safety",
+  "area": "monitors",
+  "title": "A run within every validated step budget is never interrupted as stalled",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "StallSafety",
+  "notes": "preFixAcceptedStepCanStall preserves the accepted 600-second step versus 300-second silence-limit counterexample. acceptedStepNeverLooksStalled proves periodic reports at half the stall interval remain fresh for both the local channel and the two-interval sweep. The fixture pins every step type's real budget fields and all constants."
+}

@@ -9,10 +9,14 @@ import { executeRun, loadExecutors } from "./lib/execute_run.mjs";
 import { openRpc } from "./lib/rpc.mjs";
 
 const rpc = openRpc();
+const heartbeatIntervalMs = Number.parseInt(process.env.MONITOR_HEARTBEAT_INTERVAL_MS ?? "", 10);
+const heartbeatBudgetMs = Number.parseInt(process.env.MONITOR_HEARTBEAT_BUDGET_MS ?? "", 10);
 // A script gets `ctx.page` when the monitor has a browser step; the definition
 // arrives with the run's start.
 const api = {
   ...rpc,
+  heartbeatIntervalMs,
+  heartbeatBudgetMs,
   start: async () => {
     const run = await rpc.start();
     setPageAvailable(usesBrowser(run.definition));
