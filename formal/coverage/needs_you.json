@@ -713,6 +713,6 @@
       "C. By design: the operation is the unit an owner approves. Keep the registry check with this pair listed as reviewed."
     ],
     "recommendation": "A. Listing chats and reading a chat's messages are different things to approve, and a separate operation fixes it where the permission model already draws its lines, with no fingerprint change. The registry check keeps any future tool from sharing an operation unreviewed.",
-    "decision": null
+    "decision": "A (2026-12-19, answered on the lean-plan site): read_chat_messages has its own operation; the registry check keeps two tools of a surface from sharing one."
   }
 ]
