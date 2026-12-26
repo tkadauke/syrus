@@ -26,18 +26,14 @@ module Monitors
     tick_interval 1.minute
     home_queue :control_plane
     lifecycle callback_providers: "Monitors::Callbacks"
-    provides admin_pages: "Monitors::AdminPages"
+    provides sidebar_pages: "Monitors::SidebarPages"
     surface filter_subjects: { monitors: { model: "Monitors::Monitor", chips: FILTER_CHIPS } }
 
-    route :get, "/api/v1/app/admin/monitors", to: "api/v1/app/admin/monitors#index"
-    route :get, "/api/v1/app/admin/monitors/in_flight", to: "api/v1/app/admin/monitors#in_flight"
-    route :get, "/api/v1/app/admin/monitors/runs/:id", to: "api/v1/app/admin/monitor_runs#show"
-    route :post, "/api/v1/app/admin/monitors/runs/:id/run_again", to: "api/v1/app/admin/monitor_runs#run_again"
-    route :get, "/api/v1/app/admin/monitors/runs/:run_id/artifacts/:id", to: "api/v1/app/admin/monitor_runs#artifact"
-    # The admin pages are single-page-app shells: declaring the browser paths
-    # lets the plugin route resolver serve them.
-    route :get, "/admin/monitors", to: "spa#show"
-    route :get, "/admin/monitors/runs/:id", to: "spa#show"
+    route :get, "/api/v1/app/monitors", to: "api/v1/app/monitors#index"
+    route :get, "/api/v1/app/monitors/in_flight", to: "api/v1/app/monitors#in_flight"
+    route :get, "/api/v1/app/monitors/runs/:id", to: "api/v1/app/monitor_runs#show"
+    route :post, "/api/v1/app/monitors/runs/:id/run_again", to: "api/v1/app/monitor_runs#run_again"
+    route :get, "/api/v1/app/monitors/runs/:run_id/artifacts/:id", to: "api/v1/app/monitor_runs#artifact"
 
     frontend routes: { "monitors/MonitorsPage" => "app/frontend/routes/MonitorsPage.tsx" },
              i18n: [ "app/frontend/i18n/locales/*/monitors.json" ]
