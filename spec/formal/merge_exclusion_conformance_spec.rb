@@ -35,20 +35,18 @@ RSpec.describe "MergeExclusion model conformance" do
   # Writer index of the handler or lander now running, and the event log.
   let(:recorder) { { events: [], current: nil } }
 
-  def holder(writers)
+  def holder(writers, statement)
     # This runs after every one of the 27,552 model turns. Read the same
     # persisted lock state without constructing an Active Record relation and
     # result object for every observation.
     # The emergency writer's unit is created inside the lander, so it is
     # matched by the holding unit's kind; a lock held by any other unknown
     # unit must stay unattributed (nil) and fail the comparison.
-    connection = WorkUnitLock.connection
-    work_unit_id, work_unit_kind = connection.select_rows(<<~SQL.squish).first
-      SELECT work_unit_locks.work_unit_id, work_units.kind FROM work_unit_locks
-      INNER JOIN work_units ON work_units.id = work_unit_locks.work_unit_id
-      WHERE work_unit_locks.released_at IS NULL AND work_unit_locks.lock_key = #{connection.quote(key)}
-      LIMIT 1
-    SQL
+    result = statement.execute(key)
+    row = result.next
+    work_unit_id = row&.fetch("work_unit_id")
+    work_unit_kind = row&.fetch("kind")
+    result.reset
     return nil unless work_unit_id
 
     work_unit_id = work_unit_id.to_i
@@ -188,7 +186,7 @@ RSpec.describe "MergeExclusion model conformance" do
     end)
   end
 
-  def replay(writer_template, schedule)
+  def replay(writer_template, schedule, holder_statement)
     # Rollback restores the database after every schedule, but not attributes
     # cached by Active Record objects. Marshal the fully loaded graph once and
     # copy it per replay so every handler still receives isolated records
@@ -212,8 +210,21 @@ RSpec.describe "MergeExclusion model conformance" do
       expect(taken.map(&:first)).to all(eq(index))
       expect(taken.size).to be <= 1
       event = taken.empty? ? result.to_s : taken.first.last
-      [ event, holder(writers) ]
+      [ event, holder(writers, holder_statement) ]
     end
+  end
+
+  def with_replay_savepoint
+    connection = ActiveRecord::Base.connection
+    # Active Record's transaction manager and callbacks add bookkeeping to
+    # every replay even though each one is deliberately discarded. A native
+    # savepoint provides the same database isolation for this read-after-write
+    # conformance check without changing the code exercised inside it.
+    connection.execute("SAVEPOINT merge_exclusion_replay")
+    yield
+  ensure
+    connection.execute("ROLLBACK TO SAVEPOINT merge_exclusion_replay")
+    connection.execute("RELEASE SAVEPOINT merge_exclusion_replay")
   end
 
   it "covers every writer kind and every schedule of six turns" do
@@ -225,6 +236,12 @@ RSpec.describe "MergeExclusion model conformance" do
 
   it "takes the model's turns for every writer combination under every schedule" do
     mismatches = []
+    holder_statement = WorkUnitLock.connection.raw_connection.prepare(<<~SQL.squish)
+      SELECT work_unit_locks.work_unit_id, work_units.kind FROM work_unit_locks
+      INNER JOIN work_units ON work_units.id = work_unit_locks.work_unit_id
+      WHERE work_unit_locks.released_at IS NULL AND work_unit_locks.lock_key = ?
+      LIMIT 1
+    SQL
 
     cases.group_by { |c| c["writers"] }.each do |writers, examples|
       # Keep each writer combination isolated while avoiding seven repetitions
@@ -241,9 +258,8 @@ RSpec.describe "MergeExclusion model conformance" do
 
         examples.each do |example|
           observed = nil
-          ActiveRecord::Base.transaction(requires_new: true, joinable: false) do
-            observed = replay(writer_template, example["schedule"])
-            raise ActiveRecord::Rollback
+          with_replay_savepoint do
+            observed = replay(writer_template, example["schedule"], holder_statement)
           end
           expected = example["events"].zip(example["holders"])
           mismatches << { writers:, schedule: example["schedule"], expected:, observed: } unless observed == expected
@@ -254,5 +270,7 @@ RSpec.describe "MergeExclusion model conformance" do
     end
 
     expect(mismatches.first(3)).to eq([])
+  ensure
+    holder_statement&.close
   end
 end
