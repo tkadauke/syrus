@@ -40,7 +40,7 @@ models:
   - path: app/services/work_units/launcher.rb
     owner: Launcher
     method: instantiate
-    sha: a51efff1241cfcfd
+    sha: 40538f472d1c6690
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: execution_owner_consistent?

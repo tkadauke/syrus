@@ -968,7 +968,6 @@ class Job < ApplicationRecord
   # "preempted" path where Syrus discovered an external PR already
   # targeting this issue and recorded the Job for the operator's
   # awareness without scheduling any agent work.
-  before_save :restore_new_stack_parent_branch, if: :will_save_change_to_parent_job_id?
   after_create :seed_parsed_dependencies
   after_create :resolve_pending_dependencies_targeting_self
   after_create_commit :broadcast_app_job_created
@@ -984,7 +983,14 @@ class Job < ApplicationRecord
   # before the Job is written (NY40, parents before children). Same condition,
   # before the save.
   before_save :lock_epic_for_rollup!,
-              if: -> { epic_id.present? && (will_save_change_to_state? || will_save_change_to_validity? || will_save_change_to_epic_id? || will_save_change_to_closure_reason?) }
+              if: -> {
+                epic_id.present? &&
+                  (will_save_change_to_state? || will_save_change_to_validity? || will_save_change_to_epic_id? ||
+                    will_save_change_to_closure_reason? || will_save_change_to_parent_job_id?)
+              }
+  # A stack parent is a Job lock, so restore it only after the Epic lock above
+  # has been acquired (the global order is Epic -> Job).
+  before_save :restore_new_stack_parent_branch, if: :will_save_change_to_parent_job_id?
   after_commit :reopen_recent_closed_epic, if: :saved_change_to_epic_id?
   after_commit :suggest_stale_closed_epic_assignment, if: :stale_closed_epic_assignment?
 
@@ -2607,7 +2613,9 @@ class Job < ApplicationRecord
   end
 
   def lock_epic_for_rollup!
-    Epic.lock.where(id: epic_id).to_a
+    epic_ids = [ epic_id ]
+    epic_ids << parent_job.epic_id if will_save_change_to_parent_job_id? && parent_job
+    Epic.lock.where(id: epic_ids.compact.uniq).order(:id).to_a
   end
 
   # Kinds declared issueless (cron fires, direct prompts, infrastructure
