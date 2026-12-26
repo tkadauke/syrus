@@ -1,0 +1,17 @@
+{
+  "id": "ios-simulator-device-claim-safety",
+  "area": "ios-simulator",
+  "title": "A simulator and its companion stop only after the final user releases the device",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "SimulatorDeviceClaims",
+  "notes": "session_stop_never_shuts_down makes simulator shutdown the host-idle reaper's responsibility, where active Runs and runtime sessions are both checked; companion_stops_only_without_other_users proves relay teardown requires an empty remaining claim set. old_stop_shuts_down_under_another_session preserves the previous per-session ownership counterexample; the fake-driver fixture and forced two-start interleaving cover the Ruby implementation."
+}
