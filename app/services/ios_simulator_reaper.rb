@@ -95,7 +95,7 @@ class IosSimulatorReaper
   # :unknown when a session is active but has not yet recorded its device.
   def runtime_session_devices
     sessions = RuntimeSession.active.for_provider(RUNTIME_PROVIDER_KEY).to_a
-    sessions = sessions.select { |session| session.relay_worker_key.nil? || session.relay_worker_key == worker_key }
+    sessions = sessions.select { |session| session.relay_worker_key == worker_key }
     return :unknown if sessions.any? { |session| session.metadata[UDID_METADATA_KEY].blank? }
 
     sessions.map { |session| session.metadata[UDID_METADATA_KEY] }
