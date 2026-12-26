@@ -3,6 +3,8 @@ module BranchCleanup
   # necessary. The row lock protects the claim transition; the durable claim
   # covers the interval in which the GitHub request runs without that lock.
   class DeletionFence
+    class UnexpectedBranchHead < StandardError; end
+
     CLAIM_TIMEOUT = 5.minutes
     WAIT_INTERVAL = 0.05
 
@@ -67,9 +69,11 @@ module BranchCleanup
         rescue Octokit::UnprocessableEntity
           # A concurrent GitHub actor may already have recreated the ref.
           expected_sha = job.head_sha.presence || job.branch_deleted_sha.presence
-          if client.branch_head_sha(job.repository.slug, job.branch_name) == expected_sha
-            job.update_columns(branch_deleted_at: nil, branch_deleted_sha: nil)
-          end
+          remote_sha = client.branch_head_sha(job.repository.slug, job.branch_name)
+          raise UnexpectedBranchHead,
+            "cannot restore #{job.branch_name}: expected #{expected_sha}, found #{remote_sha}" unless remote_sha == expected_sha
+
+          job.update_columns(branch_deleted_at: nil, branch_deleted_sha: nil)
           :restored
         end
 
@@ -83,6 +87,12 @@ module BranchCleanup
       return false unless stale_claim?(job, now:)
 
       remote_sha = client.branch_head_sha(job.repository.slug, job.branch_name)
+      claimed_sha = job.branch_deletion_claimed_sha
+      if remote_sha.present? && remote_sha != claimed_sha
+        raise UnexpectedBranchHead,
+          "cannot recover deletion claim for #{job.branch_name}: expected #{claimed_sha}, found #{remote_sha}"
+      end
+
       job.update_columns(
         branch_deleted_at: (remote_sha.blank? ? now : job.branch_deleted_at),
         branch_deleted_sha: (remote_sha.blank? ? job.branch_deletion_claimed_sha : job.branch_deleted_sha),
