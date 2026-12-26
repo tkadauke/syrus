@@ -689,11 +689,15 @@ module Steps
       return @retrying_transient_only_failure if defined?(@retrying_transient_only_failure)
       return @retrying_transient_only_failure = false if step.loop_id.blank? || step.iteration <= 1
 
-      prior_collect = workflow.steps.find_by(
+      # Pick the id, then load the row: steps.details holds grader output, and
+      # sorting whole rows under the association's ORDER BY ran MySQL out of
+      # sort memory.
+      prior_collect_id = workflow.steps.where(
         kind: "grader_collect",
         loop_id: step.loop_id,
         iteration: step.iteration - 1
-      )
+      ).pick(:id)
+      prior_collect = prior_collect_id && Step.find_by(id: prior_collect_id)
       @retrying_transient_only_failure =
         prior_collect&.details.to_h[Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY] == true
     end

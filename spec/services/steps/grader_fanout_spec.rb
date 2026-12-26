@@ -2656,8 +2656,13 @@ RSpec.describe Steps::GraderFanout, :ci_only do
         details: { Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY => true }
       )
 
-      build_iteration_two_handler.call
+      # Regression: the prior collect was looked up as a whole row under the
+      # steps association's ORDER BY. steps.details holds grader output, and
+      # MySQL failed the fanout with "Out of sort memory".
+      collect_lookups = whole_row_sorted_statements("steps") { build_iteration_two_handler.call }
+        .select { |sql| sql.include?("loop_id") && sql.include?("iteration") && sql.match?(/\blimit\b/i) }
 
+      expect(collect_lookups).to be_empty
       expect(workflow.steps.where(kind: "grader", iteration: 2).pluck(:details)).to contain_exactly(
         include("name" => "tests")
       )
