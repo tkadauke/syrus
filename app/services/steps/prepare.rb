@@ -220,15 +220,16 @@ module Steps
         return true if attempt_shell(cmd) == :ok
       end
 
-      failure = @last_prepare_failure
+      failure = PrepareNetworkProbe.attach(@last_prepare_failure)
       if guessed
         record_prepare_soft_failure!(failure)
         false
       else
         record_prepare_failure!(failure)
         message = prepare_failure_message(failure)
-        # Decided here, from this command's exit status and its own output
-        # tail, rather than downstream from the Run's logs: the classifier
+        # Decided here, from this command's exit status, direct probes and its
+        # own output tail, rather than downstream from the Run's logs: the
+        # classifier
         # used to read a gem named `timeout` as a timed-out install and a
         # wrapped backtrace frame as a transient provider failure.
         problem = FailureProblems::Prepare.for(
