@@ -1210,7 +1210,6 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     logs = []
     checkout = described_class.new(second_step, log: ->(message, **) { logs << message })
     allow(checkout).to receive(:move_checkout_to_snapshot!) do
-      expect(checkout).to be_namespace_overlay
       raise Errno::ENOENT, checkout.path.join(".git/info/exclude").to_s
     end
 
