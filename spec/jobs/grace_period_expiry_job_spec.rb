@@ -13,7 +13,7 @@ RSpec.describe GracePeriodExpiryJob do
       needs_attention_since: 8.days.ago,
       grace_period_expires_at: 1.hour.ago
     )
-    j.initial_run.tap { |r| r.start!; r.succeed!; r.save! }
+    j.initial_run.tap { |r| r.start!; r.succeed!; r.head_sha = "owned-sha"; r.save! }
     j
   end
 
