@@ -87,29 +87,58 @@ structure ValidationEvidence where
 inductive LandOutcome where | baseMovedRecovery | evidenceBlocked | inactive | merged
   deriving DecidableEq, Repr
 
+structure LandingState where
+  builtBase : Sha
+  currentBase : Sha
+  integration : Sha
+  evidence : ValidationEvidence
+  runActive : Bool
+  deriving DecidableEq, Repr
+
 /-- The downstream land Step compares the built and current base before
 requiring validation evidence for the exact integration SHA and merging. -/
-def land (builtBase currentBase integration : Sha) (evidence : ValidationEvidence)
-    (runActive : Bool) : LandOutcome :=
-  if builtBase != currentBase then .baseMovedRecovery
-  else if evidence.sha != some integration then .evidenceBlocked
-  else if !runActive then .inactive
+def land (state : LandingState) : LandOutcome :=
+  if state.builtBase != state.currentBase then .baseMovedRecovery
+  else if state.evidence.sha != some state.integration then .evidenceBlocked
+  else if !state.runActive then .inactive
   else .merged
+
+/-- Base-moved recovery rebuilds on the current base, creates a distinct
+integration commit, and carries no validation evidence across the transition. -/
+def recover (state : LandingState) (integration : Sha) : LandingState :=
+  { state with builtBase := state.currentBase, integration, evidence := ⟨none⟩ }
 
 theorem moved_base_never_merges (integration : Sha) (evidence : ValidationEvidence)
     (runActive : Bool) :
-    land .oldBase .newBase integration evidence runActive = .baseMovedRecovery := by simp [land]
+    land ⟨.oldBase, .newBase, integration, evidence, runActive⟩ = .baseMovedRecovery := by simp [land]
+
+theorem recovery_discards_stale_evidence (evidence : ValidationEvidence) (runActive : Bool) :
+    (recover ⟨.oldBase, .newBase, .staleIntegration, evidence, runActive⟩ .rebasedIntegration).evidence.sha = none := by
+  rfl
 
 /-- After recovery, a merge is possible only when the manifest names the new
 integration SHA. This is the SHA-bound premise checked by
 `MergeTrainLand#enforce_validation_parity!`. -/
 theorem rebased_merge_has_exact_sha_evidence (evidence : ValidationEvidence)
     (runActive : Bool) :
-    land .newBase .newBase .rebasedIntegration evidence runActive = .merged →
+    land ⟨.newBase, .newBase, .rebasedIntegration, evidence, runActive⟩ = .merged →
       evidence.sha = some .rebasedIntegration := by
   intro merged
   simp [land] at merged
   split at merged <;> simp_all
+
+/-- The complete two-attempt protocol: retirement can only reach recovery;
+after rebuilding, the new integration cannot merge until evidence is recorded
+for that exact SHA. -/
+theorem retired_then_recovered_merge_requires_new_evidence
+    (oldEvidence newEvidence : ValidationEvidence) (runActive : Bool) :
+    let stale : LandingState := ⟨.oldBase, .newBase, .staleIntegration, oldEvidence, runActive⟩
+    land stale = .baseMovedRecovery ∧
+      (land { recover stale .rebasedIntegration with evidence := newEvidence } = .merged →
+        newEvidence.sha = some .rebasedIntegration) := by
+  constructor
+  · simp [land]
+  · exact rebased_merge_has_exact_sha_evidence newEvidence runActive
 
 theorem superseding_clears_every_loop_barrier (steps : List Step) :
     noUnsupersededBarrier (supersedeBarriers steps) = true := by
