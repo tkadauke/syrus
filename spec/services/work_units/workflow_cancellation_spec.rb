@@ -1,6 +1,25 @@
 require "rails_helper"
 
 RSpec.describe WorkUnits::WorkflowCancellation do
+  it "keeps cancelled chat feedback pending and notifies its operator once" do
+    job = Factories.job_record(state: "implemented")
+    workflow = Workflow.create!(job: job, trigger_kind: "chat_feedback", state: "queued")
+    feedback = job.job_chat_feedbacks.create!(feedback: "Do not lose this.", status: "pending", workflow: workflow)
+    allow(Syrus::Events).to receive(:publish).and_call_original
+    expect(Syrus::Events).to receive(:publish).with(
+      "job.feedback_workflow_cancelled",
+      hash_including(job_id: job.id, workflow_id: workflow.id, reason: "provider_changed")
+    ).and_call_original
+
+    expect {
+      described_class.cancel!(workflow, reason: "provider_changed", cause: { kind: "provider_rerouting", initiator_class: "system" })
+    }.to change { Notification.where(kind: "chat_feedback_pending", job: job).count }.by(1)
+
+    expect(feedback.reload).to be_pending
+    expect(job.reload.needs_attention_reason).to eq(Job::UNAPPLIED_FEEDBACK_ATTENTION_REASON)
+    described_class.cancel!(workflow.reload, reason: "provider_changed")
+    expect(Notification.where(kind: "chat_feedback_pending", job: job).count).to eq(1)
+  end
   let(:user) { Factories.user }
   let(:repository) { Factories.repository(user: user) }
   let(:job) { Factories.job_record(user: user, repository: repository) }

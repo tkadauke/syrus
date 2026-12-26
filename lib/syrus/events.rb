@@ -30,6 +30,7 @@ module Syrus
       "job.runaway_stopped"   => :async,
       "job.approved"          => :async,
       "job.feedback_created"  => :async,
+      "job.feedback_workflow_cancelled" => :async,
       "job.retry_requested"   => :async,
       "job.reopened"          => :async,
       "workflow.started"      => :async,
