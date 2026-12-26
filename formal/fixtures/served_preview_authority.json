@@ -1,0 +1,18 @@
+{"model": "served_preview_authority", "mode": "fixture", "cases": [
+  {"input":{"live_asset":false,"live_device":false,"token_asset":false,"token_device":false},"output":{"asset":false,"device":false}},
+  {"input":{"live_asset":true,"live_device":false,"token_asset":false,"token_device":false},"output":{"asset":false,"device":false}},
+  {"input":{"live_asset":false,"live_device":false,"token_asset":true,"token_device":false},"output":{"asset":false,"device":false}},
+  {"input":{"live_asset":true,"live_device":false,"token_asset":true,"token_device":false},"output":{"asset":true,"device":false}},
+  {"input":{"live_asset":false,"live_device":true,"token_asset":false,"token_device":false},"output":{"asset":false,"device":false}},
+  {"input":{"live_asset":true,"live_device":true,"token_asset":false,"token_device":false},"output":{"asset":false,"device":false}},
+  {"input":{"live_asset":false,"live_device":true,"token_asset":true,"token_device":false},"output":{"asset":false,"device":false}},
+  {"input":{"live_asset":true,"live_device":true,"token_asset":true,"token_device":false},"output":{"asset":true,"device":false}},
+  {"input":{"live_asset":false,"live_device":false,"token_asset":false,"token_device":true},"output":{"asset":false,"device":false}},
+  {"input":{"live_asset":true,"live_device":false,"token_asset":false,"token_device":true},"output":{"asset":false,"device":false}},
+  {"input":{"live_asset":false,"live_device":false,"token_asset":true,"token_device":true},"output":{"asset":false,"device":false}},
+  {"input":{"live_asset":true,"live_device":false,"token_asset":true,"token_device":true},"output":{"asset":true,"device":false}},
+  {"input":{"live_asset":false,"live_device":true,"token_asset":false,"token_device":true},"output":{"asset":false,"device":true}},
+  {"input":{"live_asset":true,"live_device":true,"token_asset":false,"token_device":true},"output":{"asset":false,"device":true}},
+  {"input":{"live_asset":false,"live_device":true,"token_asset":true,"token_device":true},"output":{"asset":false,"device":true}},
+  {"input":{"live_asset":true,"live_device":true,"token_asset":true,"token_device":true},"output":{"asset":true,"device":true}}
+]}
