@@ -29,6 +29,8 @@ class PreparedWorkspaceArchive
     package-lock.json
     pnpm-lock.yaml
     yarn.lock
+    pyproject.toml
+    uv.lock
   ].freeze
 
   # A prepared tree is reused across revisions only when this fingerprint says
