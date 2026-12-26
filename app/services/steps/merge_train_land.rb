@@ -422,7 +422,7 @@ module Steps
             client: client, parent: member_job, base: train.base_branch,
             skip_job_ids: train.members.map(&:job_id), log: ->(message) { log("merge_train: #{message}") }
           )
-          member_job.update_column(:branch_deleted_at, Time.current) if delete_branch_after_landing(client, member_job.branch_name)
+          BranchCleanup::DeletionFence.delete!(job: member_job, client:, repository:)
         end
         member.update!(state: "merged")
       end
