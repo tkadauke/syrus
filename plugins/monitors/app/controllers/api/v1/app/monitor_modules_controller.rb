@@ -5,7 +5,8 @@ module Api
         # save is a new immutable version, type-checked first.
         class MonitorModulesController < MonitorsApiController
           def index
-            render json: { modules: ::Monitors::SharedModule.order(:name).map { |shared| ::Monitors::ModuleView.call(shared) } }
+            modules = ::Monitors::SharedModule.includes(:current_version).order(:name)
+            render json: { modules: modules.map { |shared| ::Monitors::ModuleView.call(shared) } }
           end
 
           def create
