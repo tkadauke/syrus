@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe "LandingGradeRetirement model conformance" do
+RSpec.describe "LandingGradeRetirement model conformance", :real_landing_validation_gate do
   cases = FormalConformance.cases("landing_grade_retirement")
 
   let(:job) { Factories.job_record }
@@ -30,6 +30,77 @@ RSpec.describe "LandingGradeRetirement model conformance" do
     [Steps::LandingFix.new(run), workflow, repair]
   end
 
+  def exercise_land(workflow, land_step, base_moved:, evidence_binding:, run_active:)
+    old_base = "old-base"
+    new_base = base_moved ? "new-base" : old_base
+    integration_sha = "rebased-integration"
+    evidence_sha = {
+      "none" => nil,
+      "stale" => "stale-integration",
+      "integration" => integration_sha
+    }.fetch(evidence_binding)
+    workflow.set_artifact!(Steps::MergeTrainLand::BASE_SHA_ARTIFACT, old_base)
+    if evidence_sha
+      workflow.set_artifact!(
+        LandingValidationManifest::ARTIFACT_KEY,
+        {
+          "version" => 1,
+          "head_sha" => evidence_sha,
+          "tree_sha" => "integration-tree",
+          "targets" => [],
+          "no_graders_configured" => true
+        }
+      )
+    end
+
+    land_step.update!(state: run_active ? "running" : "cancelled")
+    run = land_step.runs.create!(job: job, trigger_kind: "merge_train", state: run_active ? "running" : "cancelled")
+    handler = Steps::MergeTrainLand.new(run)
+    train = instance_double(
+      MergeTrain,
+      id: 17,
+      base_branch: "main",
+      integration_branch: "syrus/formal-fixture",
+      label: "fixture train",
+      members: []
+    )
+    client = instance_double(GithubClient)
+    git = instance_double(GitRunner)
+    workspace = instance_double(WorkflowWorkspace, path: Pathname.new("/tmp/formal-landing"))
+    pr = OpenStruct.new(number: 42)
+
+    allow(handler).to receive(:fetch_current_base_sha).with(train, client).and_return(new_base)
+    allow(handler).to receive(:integration_branch_already_on_base?).and_return(nil)
+    allow(handler).to receive(:push_integration_branch).with(train, client).and_return(integration_sha)
+    allow(handler).to receive(:streaming_git).and_return(git)
+    allow(handler).to receive(:workspace).and_return(workspace)
+    allow(git).to receive(:run).with("rev-parse", "#{integration_sha}^{tree}", chdir: workspace.path.to_s)
+      .and_return("integration-tree\n")
+    allow(train).to receive(:update!)
+    allow(handler).to receive(:find_or_create_integration_pr).with(train, client).and_return(pr)
+    allow(handler).to receive(:repository).and_return(job.repository)
+    allow(client).to receive(:merge_pull_request).and_return(OpenStruct.new(merged: true, sha: integration_sha))
+    allow(handler).to receive(:record_integration_merge_commit!)
+    allow(handler).to receive(:delete_branch_after_landing)
+    allow(handler).to receive(:reconcile_members_after_landing!).and_return([])
+    allow(handler).to receive(:finish_landed_train!)
+    allow(handler).to receive(:log)
+
+    handler.send(:land, train, client)
+    :merged
+  rescue Steps::MergeTrainLand::BaseMoved
+    :base_moved_recovery
+  rescue Steps::Base::RunEndedExternally => error
+    raise error if run_active
+
+    :inactive
+  rescue Steps::Base::StepFailed => error
+    raise unless error.problem&.code == "landing_validation_unproven"
+    raise error if evidence_binding == "integration"
+
+    :evidence_blocked
+  end
+
   it "covers every chain and fence combination" do
     expect(cases.size).to eq(4 * 2 * 3 * 2)
   end
@@ -42,22 +113,18 @@ RSpec.describe "LandingGradeRetirement model conformance" do
 
       barriers = workflow.steps.where(loop_id: repair.loop_id, kind: "grader_collect")
       tail = land ? workflow.steps.where(position: (repair.position + 1)...land.position) : Step.none
-      integration_sha = "rebased-integration"
-      evidence_sha = {
-        "none" => nil,
-        "stale" => "stale-integration",
-        "integration" => integration_sha
-      }.fetch(example.fetch("evidence_binding"))
-      evidence_matches = evidence_sha == integration_sha
-      outcome = if example.fetch("base_moved")
-        :base_moved_recovery
-      elsif !evidence_matches
-        :evidence_blocked
-      elsif !example.fetch("run_active")
-        :inactive
-      else
-        :merged
-      end
+      evidence_matches = example.fetch("evidence_binding") == "integration"
+      # Negative scan fixtures have no reachable land Step. Use an unlinked
+      # probe Step so their independent landing projection still exercises the
+      # same production method rather than duplicating its decisions here.
+      landing_probe = land || add_step(workflow, "merge_train_land", 100, loop_id: nil, skippable: false)
+      outcome = exercise_land(
+        workflow,
+        landing_probe,
+        base_moved: example.fetch("base_moved"),
+        evidence_binding: example.fetch("evidence_binding"),
+        run_active: example.fetch("run_active")
+      )
 
       expect(!land.nil?).to eq(example.fetch("land_found"))
       expect(barriers.all?(&:retry_until_barrier_superseded?)).to eq(example.fetch("no_unsuperseded_barrier"))
@@ -68,23 +135,4 @@ RSpec.describe "LandingGradeRetirement model conformance" do
     end
   end
 
-  it "checks exact integration-SHA binding through the production manifest verifier" do
-    manifest = {
-      "head_sha" => "stale-integration",
-      "binding" => "exact_head",
-      "no_graders_configured" => true,
-      "targets" => [],
-      "ci_phase_target_set" => []
-    }
-
-    stale = LandingValidationManifest.verify(manifest, expected_sha: "rebased-integration")
-    exact = LandingValidationManifest.verify(
-      manifest.merge("head_sha" => "rebased-integration"),
-      expected_sha: "rebased-integration"
-    )
-
-    expect(stale).not_to be_ok
-    expect(stale.blockers.map(&:code)).to include("sha_mismatch")
-    expect(exact).to be_ok
-  end
 end
