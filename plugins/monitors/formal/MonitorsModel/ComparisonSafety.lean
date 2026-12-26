@@ -124,12 +124,16 @@ def observations : List Observation :=
   [⟨false, .null⟩] ++ values.map (⟨true, ·⟩)
 
 /-- The suspected pre-fix bug is real. -/
-theorem old_exists_to_not_equals_counterexample :
+theorem before_exists_to_not_equals_accepts_missing :
     oldRelaxed .exists (.notEquals .x) = false ∧
     test (.notEquals .x) ⟨false, .null⟩ = true ∧ test .exists ⟨false, .null⟩ = false := by
   decide
 
-/-- On the complete conformance grid, a non-loosening change accepts no new observation. -/
+/--
+On the complete conformance grid, a non-loosening change accepts no new
+observation. The finite `native_decide` search checks all 38 × 38 comparison
+pairs against 10 observations, for a bound of 14,440 triples.
+-/
 theorem non_loosening_accepts_no_more :
     comparisons.all fun old => comparisons.all fun new => observations.all fun observation =>
       relaxed old new || !test new observation || test old observation := by
