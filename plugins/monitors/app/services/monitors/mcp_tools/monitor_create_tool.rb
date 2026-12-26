@@ -22,7 +22,7 @@ module Monitors
           definition: { type: "object", description: "The definition: { steps: [...], teardown: [...] }." },
           settings: {
             type: "object",
-            description: "interval_minutes (1-60), after_deploy, alert_policy (investigate|alert_only), notification_channels, product_regression_handling (offer_fix|file_automatically)."
+            description: "interval_minutes (1-1440), after_deploy, alert_policy (investigate|alert_only), notification_channels, product_regression_handling (offer_fix|file_automatically)."
           }
         },
         required: %w[name target_id definition]
