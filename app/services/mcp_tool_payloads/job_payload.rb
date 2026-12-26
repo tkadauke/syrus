@@ -28,13 +28,26 @@ module McpToolPayloads
         dependencies: job.dependencies.order(:id).filter_map { |dep| dependency_payload(dep) },
         created_at: job.created_at&.iso8601,
         updated_at: job.updated_at&.iso8601
-      }.merge(deployment_stages_payload(job, plan: deployment_stages_plan))
+      }.merge(pending_chat_feedback_payload(job))
+       .merge(deployment_stages_payload(job, plan: deployment_stages_plan))
        .merge(approval_evidence_payload(job))
        .merge(invalidation_evidence_payload(job))
        .merge(landing_blocker_override_payload(job))
       return payload unless include_state_transitions
 
       payload.merge(state_transition_history_payload(job))
+    end
+
+    def pending_chat_feedback_payload(job)
+      feedback = job.job_chat_feedbacks.pending.oldest_first.map do |record|
+        {
+          id: record.id,
+          feedback: record.feedback,
+          workflow_id: record.workflow_id,
+          created_at: record.created_at&.iso8601
+        }
+      end
+      feedback.any? ? { pending_chat_feedback: feedback } : {}
     end
 
     # Compact payload for list_jobs — includes repository_slug but not dependencies.

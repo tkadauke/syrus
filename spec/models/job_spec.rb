@@ -1906,6 +1906,24 @@ describe "running / failed lifecycle (new in this commit)" do
     end
   end
 
+  describe "#enforce_workflow_runaway_limits!" do
+    it "does not count never-started workflows cancelled for provider rerouting" do
+      job = Factories.job_record(state: "running")
+
+      (Job::MAX_TOTAL_WORKFLOWS + 5).times do
+        workflow = Workflow.create!(job: job, trigger_kind: "retry", state: "queued")
+        WorkUnits::WorkflowCancellation.cancel!(
+          workflow,
+          reason: "provider_changed",
+          cause: { kind: "provider_rerouting", initiator_class: "system", control_path: "spec" }
+        )
+      end
+
+      expect(job.reload.runaway_protection).to be_nil
+      expect(job.runaway_counted_workflows.count).to eq(0)
+    end
+  end
+
   describe "#reopen!" do
     it "resets failure_count to 0 on reopen" do
       AppSetting.current.update!(max_job_failures: 3)

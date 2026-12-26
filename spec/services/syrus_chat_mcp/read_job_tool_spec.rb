@@ -92,6 +92,17 @@ RSpec.describe Mcp::Tools::ReadJobTool do
     expect(payload[:transcript][:tail]).to include("tail")
   end
 
+  it "returns unapplied durable chat feedback" do
+    job = Factories.job_record(repository: repository, state: "failed")
+    feedback = job.job_chat_feedbacks.create!(feedback: "Keep this change on recovery.", status: "pending", chat_session: chat_session)
+
+    payload = response_payload(call_tool(job_id: job.id))
+
+    expect(payload.dig(:job, :pending_chat_feedback)).to contain_exactly(
+      include(id: feedback.id, feedback: "Keep this change on recovery.", workflow_id: nil)
+    )
+  end
+
   it "returns the bounded recovery decision and intervention provenance" do
     job = Factories.job_record(user:, repository:, state: "failed")
     workflow = Workflow.create!(job:, trigger_kind: "initial", state: "failed")
