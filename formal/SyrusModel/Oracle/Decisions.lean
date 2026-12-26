@@ -376,6 +376,13 @@ structure BranchCleanupInput where
   coding_checkout : Option String
   job_remote : Bool
   scratch_remote : Bool
+  lifecycle_path : Option String
+  job_closed : Bool
+  correct_repository : Bool
+  pr_closed : Bool
+  no_live_stacked_child : Bool
+  train_terminal : Bool
+  landing_recorded : Bool
   deriving ToJson, FromJson
 
 structure BranchCleanupOutput where
@@ -383,6 +390,7 @@ structure BranchCleanupOutput where
   next_checkout : Option String
   next_job_remote : Bool
   next_scratch_remote : Bool
+  lifecycle_may_delete : Bool
   deriving ToJson, FromJson
 
 def codingBranchOf? : Option String → Option BranchCleanup.CodingBranch
@@ -401,6 +409,16 @@ def codingActionOf : String → BranchCleanup.CodingAction
   | "cancel_workspace" | "cancel_takeover" => .cancel
   | _ => .stutter
 
+def lifecyclePathOf? : Option String → Option BranchCleanup.LifecyclePath
+  | some "grace_expiry" => some .graceExpiry
+  | some "fork_pr_closed" => some .forkPrClosed
+  | some "reset" => some .reset
+  | some "auto_merge" => some .autoMerge
+  | some "train_landed" => some .trainLanded
+  | some "train_failed" => some .trainFailed
+  | some "train_member_landed" => some .trainMemberLanded
+  | _ => none
+
 def branchCleanup : Model :=
   let bools := [true, false]
   Model.ofFn "branch_cleanup" .fixture
@@ -415,19 +433,32 @@ def branchCleanup : Model :=
         { checkout := codingBranchOf? i.coding_checkout, jobRemote := i.job_remote,
           scratchRemote := i.scratch_remote }
       let next := BranchCleanup.codingStep state (codingActionOf i.coding_action)
+      let guard : BranchCleanup.LifecycleGuard :=
+        { jobClosed := i.job_closed, correctRepository := i.correct_repository,
+          prClosed := i.pr_closed, noLiveStackedChild := i.no_live_stacked_child,
+          trainTerminal := i.train_terminal, landingRecorded := i.landing_recorded }
+      let lifecycle := (lifecyclePathOf? i.lifecycle_path).any fun path =>
+        BranchCleanup.lifecycleMayDelete path guard
       ({ may_delete := BranchCleanup.mayDelete facts,
          next_checkout := codingBranchName next.checkout,
          next_job_remote := next.jobRemote,
-         next_scratch_remote := next.scratchRemote } : BranchCleanupOutput))
+         next_scratch_remote := next.scratchRemote,
+         lifecycle_may_delete := lifecycle } : BranchCleanupOutput))
     ((bools.flatMap fun e => bools.flatMap fun n => bools.flatMap fun d =>
       bools.flatMap fun j => bools.flatMap fun w => bools.flatMap fun t =>
       bools.flatMap fun r => bools.map fun p =>
-        ⟨e, n, d, j, w, t, r, p, "decision", none, true, false⟩) ++
+        ⟨e, n, d, j, w, t, r, p, "decision", none, true, false,
+          none, false, false, false, false, false, false⟩) ++
       ([none, some "job", some "scratch"].flatMap fun checkout =>
         bools.flatMap fun jobRemote => bools.flatMap fun scratchRemote =>
           ["takeover", "push", "cancel_workspace", "cancel_takeover"].map fun action =>
             ⟨false, true, false, action != "cancel_workspace" && action != "cancel_takeover",
-              false, false, false, false, action, checkout, jobRemote, scratchRemote⟩))
+              false, false, false, false, action, checkout, jobRemote, scratchRemote,
+              none, false, false, false, false, false, false⟩) ++
+      (["grace_expiry", "fork_pr_closed", "reset", "auto_merge", "train_landed",
+        "train_failed", "train_member_landed"].map fun path =>
+          ⟨false, true, false, false, false, false, false, false, "lifecycle", none,
+            true, false, some path, true, true, true, true, true, true⟩))
 /-! ## `repository_access`: core direct/team repository visibility -/
 
 structure RepositoryAccessInput where
@@ -1807,7 +1838,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 311, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
 
 end Oracle
 end SyrusModel
