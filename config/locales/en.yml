@@ -1390,6 +1390,7 @@ en:
       session_missing: "No resumable agent session is available."
       no_parked_question: "There is no live parked question to answer."
       auto_merge_disabled: "Auto-merge must be enabled before approval."
+      revision_stale: "The Job changed. Review it again before approving."
       transition_not_allowed: "The current state cannot be reopened."
       new_attempt_unavailable: "A new attempt cannot start in the current state."
       not_applicable: "This repair does not apply to the current state."
