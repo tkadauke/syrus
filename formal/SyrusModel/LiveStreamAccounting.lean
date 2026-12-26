@@ -51,7 +51,7 @@ def step (globalCap sessionCap : Nat) (s : State) : Op → State
   | .add =>
     if s.attached < s.reserved then { s with attached := s.attached + 1 } else s
   | .closeReserved =>
-    if s.attached = 0 ∧ 0 < s.reserved then
+    if s.attached < s.reserved then
       { total := s.total - 1, otherReserved := s.otherReserved,
         reserved := s.reserved - 1, attached := s.attached,
         stopped := (s.reserved = 1) }
@@ -79,7 +79,6 @@ theorem step_safe (globalCap sessionCap : Nat) (s : State) (op : Op)
     · exact ⟨total_eq, total_cap, session_cap, attached_le, stopped_iff⟩
   · split
     · rename_i releasable
-      rcases releasable with ⟨no_attached, positive⟩
       simp_all [Safe] <;> omega
     · exact ⟨total_eq, total_cap, session_cap, attached_le, stopped_iff⟩
   · split
@@ -102,16 +101,44 @@ theorem every_interleaving_safe (globalCap sessionCap : Nat) (ops : List Op) :
     Safe globalCap sessionCap (run globalCap sessionCap {} ops) :=
   run_safe globalCap sessionCap {} ops (by simp [Safe])
 
-/-- Remaining clock advances are a ranking function for `Body#each`. -/
-def bodyRun : Nat → Nat
-  | 0 => 0
-  | n + 1 => bodyRun n
+structure BodyState where
+  /-- Monotonic-clock progress quanta until `MAX_DURATION` is exceeded. -/
+  durationRemaining : Nat
+  /-- Progress quanta until `IDLE_TIMEOUT` is exceeded without a frame. -/
+  idleRemaining : Nat
+  sessionActive : Bool := true
+  frameAvailable : Bool := false
+  terminated : Bool := false
+  deriving DecidableEq, Repr
 
-theorem body_each_terminates (remaining : Nat) :
-    bodyRun remaining = 0 := by
-  induction remaining with
+/- One abstract `Body#each` iteration. Calls to the codec, response block,
+`next_frame`, and `session_active?` are assumed finite. Each recursive call
+represents enough monotonic-clock progress to consume one duration quantum;
+a received frame resets the idle budget, while a quiet iteration consumes it.
+The real strict `>` timeout comparison is represented by including its final
+boundary iteration in `durationRemaining` and `idleRemaining`. -/
+def bodyRun (idleLimit : Nat) : Nat → BodyState → BodyState
+  | 0, s => { s with durationRemaining := 0, terminated := true }
+  | n + 1, s =>
+    if s.terminated || !s.sessionActive || s.idleRemaining = 0 then
+      { s with terminated := true }
+    else
+      bodyRun idleLimit n
+        { s with
+          durationRemaining := n
+          idleRemaining := if s.frameAvailable then idleLimit else s.idleRemaining - 1 }
+
+/-- Under finite per-iteration work and eventual monotonic-clock progress,
+`MAX_DURATION` is a ranking function and every modeled `Body#each` ends. -/
+theorem body_each_terminates (idleLimit : Nat) (s : BodyState) :
+    (bodyRun idleLimit s.durationRemaining s).terminated = true := by
+  induction s.durationRemaining generalizing s with
   | zero => rfl
-  | succ n ih => simpa [bodyRun] using ih
+  | succ n ih =>
+    simp only [bodyRun]
+    split
+    · rfl
+    · exact ih _
 
 end LiveStreamAccounting
 end SyrusModel
