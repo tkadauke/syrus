@@ -10,8 +10,10 @@ models:
       row lock is serializable and is held across remote cleanup and restart.
       Remote API failures, external or manual merges outside the landing path,
       multiple resets or landing attempts, and shared or stacked refs are out
-      of scope. The conformance spec forces the real reset and landing methods
-      to contend at their common lock and separately exercises merged refusal.
+      of scope. Restart is modelled as a locked replacement of an eligible
+      retry-exhausted Job; it cannot close a landing or merged source. The
+      conformance spec forces the real reset and landing methods to contend at
+      their common lock and separately exercises merged refusal.
   mirrors:
   - path: app/services/reset_jobs/operation.rb
     owner: Operation
@@ -33,3 +35,15 @@ models:
     owner: LandingQueueProcessor
     method: land
     sha: 1ee8f0cd1910407d
+  - path: app/services/restart_jobs/operation.rb
+    owner: Operation
+    method: self.preflight
+    sha: 245ab8fb1da898d9
+  - path: app/services/restart_jobs/operation.rb
+    owner: Operation
+    method: call
+    sha: 4cd6f41cec8cc659
+  - path: app/services/app/job_detail_payload.rb
+    owner: JobDetailPayload
+    method: actions_json
+    sha: 197d843dea912080
