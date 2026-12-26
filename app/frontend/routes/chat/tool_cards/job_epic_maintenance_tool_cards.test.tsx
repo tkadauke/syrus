@@ -1073,6 +1073,8 @@ describe("Job and Epic maintenance tool cards", () => {
 
   it("hides the machine marker from an updated Epic description", () => {
     const ctx = toolCardContextForExample("update_epic", {
+      id: "description_with_machine_marker",
+      label: "Description with machine marker",
       input: { epic_id: 71, description: "Visible scope" },
       parsedResult: { epic_id: 71, description: "<!-- syrus-epic: Tool cards -->\nVisible scope", state: "ready" }
     })
