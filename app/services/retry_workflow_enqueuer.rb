@@ -14,7 +14,11 @@ class RetryWorkflowEnqueuer
   SELF_RETRYING_TRIGGER_KINDS = %w[ rebase stack_rebase main_branch_repair ].freeze
   ACTIVE_RETRY_MESSAGE = "A retry workflow is already queued or running for this Job.".freeze
 
-  Result = Data.define(:workflow, :error, :circuit) do
+  Result = Data.define(:workflow, :error, :circuit, :reason_code) do
+    def initialize(reason_code: nil, **attributes)
+      super(reason_code: reason_code, **attributes)
+    end
+
     def success? = workflow.present?
   end
 
@@ -86,7 +90,7 @@ class RetryWorkflowEnqueuer
     eligibility = RetryWorkflowEligibility.call(job: job)
     reconcile_ready_pr! if eligibility.code == "pr_ready"
     return failure(eligibility.message) unless eligibility.eligible?
-    return failure("That agent is not available for retry.") unless agent_provider_allowed?
+    return failure("That agent is not available for retry.", reason_code: "agent_unavailable") unless agent_provider_allowed?
     return circuit_failure if automatic? && provider_circuit.open? && !provider_failover_candidate?
 
     job.sync_skip_prepare_from_source!
@@ -117,7 +121,7 @@ class RetryWorkflowEnqueuer
 
     WorkUnits::Launcher.start!(workflow)
     restore_non_failed_retry_state!(original_job_state)
-    Result.new(workflow: workflow, error: nil, circuit: nil)
+    Result.new(workflow: workflow, error: nil, circuit: nil, reason_code: nil)
   rescue WorkUnits::Launcher::LockConflict
     failure(ACTIVE_RETRY_MESSAGE)
   end
@@ -126,7 +130,7 @@ class RetryWorkflowEnqueuer
 
   def retry_outside_pr_ingest
     ingest = ExternalPrIngestRetryEnqueuer.call(job: job)
-    Result.new(workflow: ingest.workflow, error: ingest.error, circuit: nil)
+    Result.new(workflow: ingest.workflow, error: ingest.error, circuit: nil, reason_code: nil)
   end
 
   attr_reader :job, :agent_provider, :artifacts, :provider_validation
@@ -274,7 +278,7 @@ class RetryWorkflowEnqueuer
     SELF_RETRYING_TRIGGER_KINDS.include?(kind) ? kind : "retry"
   end
 
-  def failure(message, circuit: nil)
-    Result.new(workflow: nil, error: message, circuit: circuit)
+  def failure(message, circuit: nil, reason_code: nil)
+    Result.new(workflow: nil, error: message, circuit: circuit, reason_code: reason_code)
   end
 end
