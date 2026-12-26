@@ -5,18 +5,18 @@ module Api
         # credentials they may attach, and how the deployed revision is read.
         class MonitorTargetsController < MonitorsApiController
           def index
-            render json: { targets: ::Monitors::TargetView.all, credentials: ::Monitors::TargetView.credentials }
+            render json: { targets: ::Monitors::TargetView.all, credentials: ::Monitors::TargetView.credentials(user: actor) }
           end
 
           def create
-            result = rules.create_target(body)
+            result = rules.create_target(body, actor: actor)
             return refuse(result.refusals) unless result.ok?
 
             render json: { target: ::Monitors::TargetView.call(result.value) }, status: :created
           end
 
           def update
-            result = rules.update_target(target, body)
+            result = rules.update_target(target, body, actor: actor)
             return refuse(result.refusals) unless result.ok?
 
             render json: { target: ::Monitors::TargetView.call(result.value) }

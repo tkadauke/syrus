@@ -19,8 +19,9 @@ module Monitors
     end
 
     # The credential names a target may reference: names and types only.
-    def self.credentials
-      ::CredentialStore::Credential.active.order(:name).reject(&:expired?).map do |credential|
+    def self.credentials(user: nil)
+      relation = user ? ::CredentialStore::ManagementAuthorization.new(user).visible_scope : ::CredentialStore::Credential.all
+      relation.active.order(:name).reject(&:expired?).map do |credential|
         { name: credential.name, credential_type: credential.credential_type }
       end
     end
