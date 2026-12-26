@@ -566,6 +566,7 @@ class ImmutableSourceCheckout
   def rebuild_relocated_install_artifacts!(snapshot, prepare_cache)
     paths = @relocated_install_artifacts
     log("[immutable_source_checkout] rebuilding relocated install artifacts locally: #{paths.join(', ')}")
+    ImmutableSourceCheckoutLinkTree.privatize!(path, log: ->(message) { log(message) })
     paths.each { |relative| FileUtils.rm_rf(path.join(relative).to_s) }
 
     plan = prepare_cache.plan
