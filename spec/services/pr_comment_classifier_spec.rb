@@ -72,6 +72,22 @@ RSpec.describe PrCommentClassifier do
       expect(result.success?).to be false
       expect(result.error).to match(/invalid JSON/)
     end
+
+    it "keeps the fail-open decision unchanged when only Problem evidence text changes" do
+      results = [ "first wording", "completely different wording" ].map do |reason|
+        judgment = Judgment::Result.new(
+          value: nil, raw_text: nil,
+          problem: Problem[:application_error, evidence: { reason: reason }],
+          cost_usd: nil, spawned_process_id: nil
+        )
+        allow(Judgment).to receive(:call).and_return(judgment)
+
+        described_class.call(body: "hello", user: user, agent_provider: "claude")
+      end
+
+      expect(results.map(&:actionable)).to eq([ true, true ])
+      expect(results.map(&:success?)).to eq([ false, false ])
+    end
   end
 
   describe "prompt hardening" do
