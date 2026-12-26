@@ -28,6 +28,7 @@ import SyrusModel.CascadeReplay
 import SyrusModel.ChannelIsolation
 import SyrusModel.ChatDelivery
 import SyrusModel.ChatOutcomeDelivery
+import SyrusModel.ChatProviderPin
 import SyrusModel.ChatTurns
 import SyrusModel.CheckoutHooks
 import SyrusModel.CheckpointLineage

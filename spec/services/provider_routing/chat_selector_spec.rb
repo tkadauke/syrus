@@ -76,6 +76,25 @@ RSpec.describe ProviderRouting::ChatSelector do
     expect(selection.account_id).to eq(account.public_id)
   end
 
+  it "does not pin a repository rule account that belongs to another user" do
+    repository_owner = Factories.user(email_address: "repository-owner@example.com")
+    shared_repository = Factories.repository(user: repository_owner)
+    account = ProviderAccount.create!(
+      user: repository_owner, provider_key: "claude", authentication_kind: "oauth_token",
+      credential_payload: { "claude_oauth_token" => "owner-token" }, position: 1
+    )
+    usage_rule(
+      candidates: [ { provider: "claude", account_id: account.public_id } ],
+      scope: [ "repository", shared_repository.id ]
+    )
+
+    selection = described_class.call(user: user, repository: shared_repository)
+
+    expect(selection.provider).to eq("codex")
+    expect(selection.account_id).to be_nil
+    expect(selection.source).to eq("default")
+  end
+
   it "lets an explicit provider override routing" do
     usage_rule(candidates: [ { provider: "claude" } ])
 

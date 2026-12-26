@@ -3,6 +3,7 @@ import SyrusModel.BranchCleanup
 import SyrusModel.BranchTruthPublication
 import SyrusModel.BuildEgress
 import SyrusModel.ChatTurns
+import SyrusModel.ChatProviderPin
 import SyrusModel.TrainEvidence
 import SyrusModel.EpicTurn
 import SyrusModel.EpicTransitions
@@ -89,6 +90,59 @@ def relaySessionBinding : Model :=
       workers.map fun worker =>
         ⟨numericRef, runtimeExists, runtimeOwned, workerCallExists, worker,
           if numericRef then "17" else "opaque-session"⟩)
+def chatProviderPinProviderTable : List (ChatProviderPin.Provider × String) :=
+  [(.claude, "claude"), (.codex, "codex"), (.nonChat, "non_chat")]
+instance : ToJson ChatProviderPin.Provider := ⟨enumToJson chatProviderPinProviderTable⟩
+instance : FromJson ChatProviderPin.Provider :=
+  ⟨enumFromJson "chat provider" chatProviderPinProviderTable⟩
+
+def chatProviderPinSourceTable : List (ChatProviderPin.Source × String) :=
+  [(.explicit, "explicit"), (.routingRule, "routing_rule"), (.default, "default")]
+instance : ToJson ChatProviderPin.Source := ⟨enumToJson chatProviderPinSourceTable⟩
+instance : FromJson ChatProviderPin.Source :=
+  ⟨enumFromJson "chat provider source" chatProviderPinSourceTable⟩
+
+structure ChatProviderPinInput where
+  explicit_provider : Option ChatProviderPin.Provider
+  valid_context : Bool
+  matching_rule : Bool
+  hold : Bool
+  panel : Bool
+  candidate : ChatProviderPin.Provider
+  candidate_available : Bool
+  account_allowed : Bool
+  routing_error : Bool
+  default_provider : ChatProviderPin.Provider
+  deriving ToJson, FromJson
+
+structure ChatProviderPinOutput where
+  provider : ChatProviderPin.Provider
+  source : ChatProviderPin.Source
+  deriving ToJson, FromJson
+
+/-- Representative inputs covering every exit of the routing decision. -/
+def chatProviderPin : Model :=
+  Model.ofFn "chat_provider_pin" .fixture
+    (fun (i : ChatProviderPinInput) =>
+      let selected := ChatProviderPin.select {
+        explicit := i.explicit_provider, validContext := i.valid_context,
+        matchingRule := i.matching_rule, hold := i.hold, panel := i.panel,
+        candidate := i.candidate, candidateAvailable := i.candidate_available,
+        accountAllowed := i.account_allowed, routingError := i.routing_error,
+        defaultProvider := i.default_provider }
+      ({ provider := selected.provider, source := selected.source } : ChatProviderPinOutput))
+    [ ⟨some .claude, false, false, true, true, .nonChat, false, false, true, .codex⟩,
+      ⟨some .codex, true, true, false, false, .claude, true, true, false, .claude⟩,
+      ⟨none, false, true, false, false, .claude, true, true, false, .codex⟩,
+      ⟨none, true, false, false, false, .claude, true, true, false, .codex⟩,
+      ⟨none, true, true, true, false, .claude, true, true, false, .codex⟩,
+      ⟨none, true, true, false, true, .claude, true, true, false, .codex⟩,
+      ⟨none, true, true, false, false, .claude, false, true, false, .codex⟩,
+      ⟨none, true, true, false, false, .claude, true, false, false, .codex⟩,
+      ⟨none, true, true, false, false, .nonChat, true, true, false, .codex⟩,
+      ⟨none, true, true, false, false, .claude, true, true, true, .codex⟩,
+      ⟨none, true, true, false, false, .claude, true, true, false, .codex⟩,
+      ⟨none, true, true, false, false, .codex, true, true, false, .claude⟩ ]
 
 def workspaceRequirementTable : List (WorkspaceCheckoutSource.Requirement × String) :=
   [(.fresh, "fresh"), (.followUp, "follow_up"), (.checkpoint, "checkpoint"),
@@ -1644,13 +1698,13 @@ def retryOffer : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    sourceTransfer, sourceFingerprint, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32]
 
 end Oracle
 end SyrusModel

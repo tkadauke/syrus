@@ -1,0 +1,22 @@
+models:
+- model: ChatProviderPin.lean
+  conformance:
+    mode: fixture
+    oracle: chat_provider_pin
+    spec: spec/formal/chat_provider_pin_conformance_spec.rb
+    domain: The fixture covers explicit overrides and each routed-selection rejection,
+      including an account not usable by the chat user. The availability selector's
+      real user-scoped account lookup is covered by the ChatSelector regression spec.
+  mirrors:
+  - path: app/services/provider_routing/chat_selector.rb
+    owner: ChatSelector
+    method: call
+    sha: 01dde17c96df2735
+  - path: app/services/provider_routing/chat_selector.rb
+    owner: ChatSelector
+    method: routed_selection
+    sha: 45bc5a8fc7dabd7d
+  - path: app/services/provider_routing/chat_selector.rb
+    owner: ChatSelector
+    method: default_selection
+    sha: 946b96eeb4070cdc
