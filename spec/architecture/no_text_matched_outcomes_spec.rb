@@ -132,12 +132,37 @@ RSpec.describe "text-matched outcomes" do
     "lib/failure_corpus/replay.rb" => 1
   }.freeze
 
+  # Problem evidence may cross a storage/serialization boundary or be rendered
+  # for diagnostics, but it must not become an input to an outcome decision.
+  # Source parsers are discovered from their registry and exempted separately.
+  PROBLEM_EVIDENCE_READ = /(?:\b(?:problem|declared|failure_problem)&?\.evidence\b|\b\w+&?\.problem&?\.evidence\b)/
+  PROBLEM_EVIDENCE_CARRIERS = {
+    "app/models/step/failure_carrier.rb" => { count: 1, reason: "persists the typed Problem on a Step without inspecting its evidence" },
+    "app/models/workflow/failure_carrier.rb" => { count: 1, reason: "persists the typed Problem on a Workflow without inspecting its evidence" },
+    "app/services/immutable_source_checkout.rb" => { count: 1, reason: "copies a parsed Problem into the raised failure carrier" },
+    "app/services/run_failure_classifier.rb" => { count: 1, reason: "copies declared evidence into the classifier result and persisted Problem" },
+    "app/services/steps/prepare.rb" => { count: 1, reason: "copies a parsed Problem into the Step failure carrier" },
+    "app/services/steps/prepare_target_execution.rb" => { count: 1, reason: "copies a parsed Problem into the Step failure carrier" }
+  }.freeze
+  PROBLEM_EVIDENCE_DIAGNOSTICS = {
+    "app/services/capture_run_diagnostic.rb" => { count: 1, reason: "serializes evidence into a Run diagnostic and never chooses an outcome from it" },
+    "app/services/judgment.rb" => { count: 1, reason: "renders the Problem reason for callers that decide failure from Result#failed?" }
+  }.freeze
+  # Temporary exceptions belong here only when they are neither parsers,
+  # carriers nor diagnostics. This ratchet is intentionally empty: a decision
+  # reader must instead use code, retryability and provenance.
+  PROBLEM_EVIDENCE_ALLOWLIST = {}.freeze
+
   def self.text_match?(line)
     !line.match?(/\A\s*#/) && line.match?(TEXT_MATCH)
   end
 
   def self.consumer_match?(line)
     !line.match?(/\A\s*#/) && line.match?(CONSUMER_MATCH)
+  end
+
+  def self.problem_evidence_read?(line)
+    !line.match?(/\A\s*#/) && line.match?(PROBLEM_EVIDENCE_READ)
   end
 
   # Every module under failure_problems/ is a source parser and registers.
@@ -181,6 +206,15 @@ RSpec.describe "text-matched outcomes" do
     count_sites(repository_sources, registered_parser_files).first
   end
 
+  def problem_evidence_counts(sources = repository_sources, parser_files = registered_parser_files)
+    sources.each_with_object({}) do |(path, source), counts|
+      next if parser_files.include?(path)
+
+      count = source.lines.count { |line| self.class.problem_evidence_read?(line) }
+      counts[path] = count if count.positive?
+    end
+  end
+
   describe "detector" do
     it "flags regex and substring matches on error, output and agent text" do
       [
@@ -204,6 +238,18 @@ RSpec.describe "text-matched outcomes" do
         "states.include?(run.state)",
         '# error.message.match?(/rate limit/i)'
       ].each { |line| expect(self.class.text_match?(line)).to be(false), line }
+    end
+
+    it "finds direct and chained reads of Problem evidence" do
+      [
+        "problem.evidence.to_h",
+        "problem&.evidence&.dig(:reason)",
+        "declared.evidence",
+        "run.failure_problem.evidence"
+      ].each { |line| expect(self.class.problem_evidence_read?(line)).to be(true), line }
+
+      expect(self.class.problem_evidence_read?("# problem.evidence")).to be(false)
+      expect(self.class.problem_evidence_read?("diagnostic.problem_evidence")).to be(false)
     end
   end
 
@@ -273,6 +319,33 @@ RSpec.describe "text-matched outcomes" do
       expect(entry[:reason]).to be_present, path
       expect(entry[:reason]).not_to include("\n"), path
     end
+  end
+
+  it "restricts Problem evidence reads to parsers, carriers and diagnostics" do
+    classified = PROBLEM_EVIDENCE_CARRIERS.merge(PROBLEM_EVIDENCE_DIAGNOSTICS).merge(PROBLEM_EVIDENCE_ALLOWLIST)
+    actual = problem_evidence_counts
+    added = actual.keys - classified.keys
+    stale = classified.keys - actual.keys
+
+    classified.each do |path, entry|
+      expect(entry[:count]).to be_a(Integer).and(be_positive), path
+      expect(entry[:reason]).to be_present, path
+      expect(entry[:reason]).not_to include("\n"), path
+    end
+    changed = classified.filter_map do |path, entry|
+      count = actual.fetch(path, 0)
+      "#{path}: #{count} site(s), #{entry[:count]} classified" unless count == entry[:count]
+    end
+    expect(added).to be_empty, <<~MESSAGE
+      These files read Problem#evidence outside a registered source parser.
+      Classify non-decision reads as carriers or diagnostics. A decision reader
+      must decide from Problem#code, #retryable? and #provenance instead. Do not
+      add decision readers to PROBLEM_EVIDENCE_ALLOWLIST.
+
+      #{added.join("\n")}
+    MESSAGE
+    expect(stale).to be_empty, "Delete these stale Problem evidence classifications:\n#{stale.join("\n")}"
+    expect(changed).to be_empty, "Update these Problem evidence read counts only after classifying the changed sites:\n#{changed.join("\n")}"
   end
 
   it "has no new consumer of a stored reason or execution error, and no stale entry" do
