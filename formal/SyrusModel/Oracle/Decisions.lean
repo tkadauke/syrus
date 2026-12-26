@@ -733,6 +733,20 @@ def landingRetirementShapeTable : List (LandingRetirementShape × String) :=
 instance : ToJson LandingRetirementShape := ⟨enumToJson landingRetirementShapeTable⟩
 instance : FromJson LandingRetirementShape := ⟨enumFromJson "chain_shape" landingRetirementShapeTable⟩
 
+inductive EvidenceBinding where | none | stale | integration
+  deriving DecidableEq, Repr
+
+def evidenceBindingTable : List (EvidenceBinding × String) :=
+  [(.none, "none"), (.stale, "stale"), (.integration, "integration")]
+
+instance : ToJson EvidenceBinding := ⟨enumToJson evidenceBindingTable⟩
+instance : FromJson EvidenceBinding := ⟨enumFromJson "evidence_binding" evidenceBindingTable⟩
+
+def validationEvidence : EvidenceBinding → LandingGradeRetirement.ValidationEvidence
+  | .none => ⟨none⟩
+  | .stale => ⟨some .staleIntegration⟩
+  | .integration => ⟨some .rebasedIntegration⟩
+
 def retirementStep (kind : LandingGradeRetirement.Kind) (inLoop skippable : Bool) : LandingGradeRetirement.Step :=
   { kind, inLoop, skippable }
 
@@ -749,7 +763,7 @@ def retirementChain : LandingRetirementShape → List LandingGradeRetirement.Ste
 structure LandingRetirementInput where
   chain_shape : LandingRetirementShape
   base_moved : Bool
-  evidence_bound : Bool
+  evidence_binding : EvidenceBinding
   run_active : Bool
   deriving ToJson, FromJson
 
@@ -758,6 +772,7 @@ structure LandingRetirementOutput where
   no_unsuperseded_barrier : Bool
   stale_tail_clear : Bool
   base_moved_recovery : Bool
+  evidence_matches_integration : Bool
   merged : Bool
   deriving ToJson, FromJson
 
@@ -766,15 +781,18 @@ def landingGradeRetirement : Model :=
     (fun (i : LandingRetirementInput) =>
       let chain := retirementChain i.chain_shape
       let after := LandingGradeRetirement.retired i.base_moved chain
-      let outcome := LandingGradeRetirement.land i.base_moved i.evidence_bound i.run_active
+      let builtBase := if i.base_moved then LandingGradeRetirement.Sha.oldBase else .newBase
+      let outcome := LandingGradeRetirement.land builtBase .newBase .rebasedIntegration
+        (validationEvidence i.evidence_binding) i.run_active
       LandingRetirementOutput.mk
         (Option.isSome (LandingGradeRetirement.landAfterLoop chain))
         (LandingGradeRetirement.noUnsupersededBarrier after)
         (LandingGradeRetirement.staleTailClear after)
         (outcome = .baseMovedRecovery)
+        ((validationEvidence i.evidence_binding).sha = some .rebasedIntegration)
         (outcome = .merged))
     (landingRetirementShapeTable.flatMap fun (shape, _) =>
-      [false, true].flatMap fun moved => [false, true].flatMap fun evidence =>
+      [false, true].flatMap fun moved => evidenceBindingTable.flatMap fun (evidence, _) =>
         [false, true].map fun active => ⟨shape, moved, evidence, active⟩)
 
 /-! ## `epic_turn`: `StepDispatcher.epic_sibling_blocking?` -/
@@ -1493,7 +1511,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 32, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 32, 64, 32, 392]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 32, 64, 32, 392]
 
 end Oracle
 end SyrusModel
