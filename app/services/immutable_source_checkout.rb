@@ -583,6 +583,8 @@ class ImmutableSourceCheckout
 
   def record_prepared!(snapshot, plan, prepare_cache)
     FileUtils.mkdir_p(prepared_marker.dirname)
+    # Later checkouts reuse this tree from another directory.
+    PythonVenvRelocator.relocate!(path)
     prepared_marker.write(JSON.pretty_generate(
       "source_snapshot_id" => snapshot.id,
       "workflow_id" => @workflow.id,
