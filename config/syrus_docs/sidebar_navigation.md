@@ -24,13 +24,15 @@ rather than an enabled list, so newly added plugin pages appear by default.
 
 ## Edit mode
 
-The pencil "Customize sidebar" control enters edit mode. On a collapsed sidebar,
-hover to open the expanded peek, where the control is available. Edit mode shows the
-enabled items and a "Hidden" list below them. Every item except Dashboard has a
-keyboard-accessible hide/show button that moves it between the lists; enabled
-items can be dragged to reorder. Click "Done" to exit. Changes are saved
-immediately. To restore hidden items, enter edit mode and use each item's show
-button. Static elements (New Chat, Search, user menu) are not editable.
+Open the account menu at the bottom of an expanded sidebar or mobile drawer and
+choose "Customize sidebar" to enter edit mode. A collapsed sidebar does not show
+this action; hover to open the expanded peek, where the account-menu action is
+available. Edit mode shows the enabled items and a "Hidden" list below them.
+Every item except Dashboard has a keyboard-accessible hide/show button that moves
+it between the lists; enabled items can be dragged to reorder. Click "Done" to
+exit. Changes are saved immediately. To restore hidden items, enter edit mode and
+use each item's show button. Static elements (New Chat, Search, user menu) are not
+editable.
 
 ## API
 

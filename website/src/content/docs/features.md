@@ -360,12 +360,14 @@ than enabled ones, newly added plugin pages show up by default. Dashboard can
 never be hidden. The sidebar-order API accepts `order` and `hidden`
 independently; omitting either leaves the saved value unchanged.
 
-To hide or restore items, click the pencil "Customize sidebar" button, which is
-always visible and can't be hidden. Edit mode shows an enabled list and a
-"Hidden" list; each item except Dashboard has a hide or show button that moves
-it between them, and enabled items can still be dragged to reorder. Click
-"Done" to exit. Items wiggle in edit mode unless your system prefers reduced
-motion. A collapsed sidebar has no pencil control; hover it to open the expanded peek and customize from there.
+To hide or restore items, open the account menu at the bottom of an expanded
+sidebar or mobile drawer and choose "Customize sidebar." Edit mode shows an
+enabled list and a "Hidden" list; each item except Dashboard has a hide or show
+button that moves it between them, and enabled items can still be dragged to
+reorder. Click "Done" to exit. Items wiggle in edit mode unless your system
+prefers reduced motion. A collapsed sidebar does not show the customization
+action; hover it to open the expanded peek and use the action in its account
+menu.
 
 ## Terminal
 
