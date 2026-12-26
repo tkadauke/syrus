@@ -13,23 +13,40 @@ RSpec.describe "live-stream accounting model conformance", :ci_only do
     stub_const("RuntimeSessions::LiveStream::MAX_VIEWERS_TOTAL", 1)
     viewers = Queue.new
     failures = Queue.new
-    attach = lambda do |barrier|
-      barrier.wait(:attach)
-      viewers << registry.attach(1, source)
-    rescue RuntimeSessions::LiveStream::CapacityExceeded => error
-      failures << error.scope
+    attach = lambda do |session_id|
+      lambda do |barrier|
+        barrier.wait(:attach)
+        viewers << registry.attach(session_id, source)
+      rescue RuntimeSessions::LiveStream::CapacityExceeded => error
+        failures << error.scope
+      end
     end
 
-    run_concurrent_writers([ attach, attach ], checkout_connections: false)
+    run_concurrent_writers([ attach.call(1), attach.call(2) ], checkout_connections: false)
 
     expect(viewers.size).to eq(1)
     expect(failures.size).to eq(1)
     expect(failures.pop).to eq(:global)
     expect(registry.viewer_count).to eq(1)
+    expect(registry.instance_variable_get(:@channels).values.sum(&:viewer_count)).to eq(1)
     viewer = viewers.pop
     run_concurrent_writers([ ->(barrier) { barrier.wait(:close); viewer.close },
       ->(barrier) { barrier.wait(:close); viewer.close } ], checkout_connections: false)
     expect(registry.viewer_count).to eq(0)
+  end
+
+  it "keeps total equal to reservations while distinct channels close concurrently" do
+    stub_const("RuntimeSessions::LiveStream::MAX_VIEWERS_TOTAL", 2)
+    viewers = [ registry.attach(1, source), registry.attach(2, source) ]
+    channels = registry.instance_variable_get(:@channels)
+
+    expect(registry.viewer_count).to eq(channels.values.sum(&:viewer_count)).and eq(2)
+
+    run_concurrent_writers(viewers.map do |viewer|
+      ->(barrier) { barrier.wait(:close_channels); viewer.close }
+    end, checkout_connections: false)
+
+    expect(registry.viewer_count).to eq(channels.values.sum(&:viewer_count)).and eq(0)
   end
 
   it "admits only one simultaneous viewer to a session at its cap" do
