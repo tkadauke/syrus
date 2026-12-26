@@ -1021,8 +1021,15 @@ module Api
             WorkUnits::Ownership.active_units_by_job_id(job_ids)
           end
           @repository_detail_active_job_ids = @repository_detail_active_units_by_job_id.keys.index_with(true)
+          @repository_detail_latest_workflow_ids_by_job_id = PerformanceLogging.phase("repository_detail.preload.latest_workflow_ids", job_count: job_ids.size) do
+            job_ids.empty? ? {} : Workflow.where(job_id: job_ids).group(:job_id).maximum(:id)
+          end
           @repository_detail_latest_workflows_by_job_id = PerformanceLogging.phase("repository_detail.preload.latest_workflows", job_count: job_ids.size) do
-            latest_workflows_by_job_id(job_ids, active_units_by_job_id: @repository_detail_active_units_by_job_id)
+            latest_workflows_by_job_id(
+              job_ids,
+              active_units_by_job_id: @repository_detail_active_units_by_job_id,
+              latest_ids: @repository_detail_latest_workflow_ids_by_job_id
+            )
           end
           @repository_detail_run_diagnostics_by_run_id = PerformanceLogging.phase("repository_detail.preload.run_diagnostics", run_count: @repository_detail_latest_runs_by_job_id.size) do
             RunDiagnostic
@@ -1106,10 +1113,10 @@ module Api
             .index_by(&:job_id)
         end
 
-        def latest_workflows_by_job_id(job_ids, active_units_by_job_id: nil)
+        def latest_workflows_by_job_id(job_ids, active_units_by_job_id: nil, latest_ids: nil)
           return {} if job_ids.empty?
 
-          latest_ids = Workflow.where(job_id: job_ids).group(:job_id).maximum(:id)
+          latest_ids ||= Workflow.where(job_id: job_ids).group(:job_id).maximum(:id)
           active_units_by_job_id ||= WorkUnits::Ownership.active_units_by_job_id(job_ids)
           latest_active_ids = active_units_by_job_id.transform_values { |unit| unit.workflow&.id }.compact
           selected_ids = latest_ids.merge(latest_active_ids).values
@@ -1176,9 +1183,11 @@ module Api
           return ::App::RetryState.for(job) unless defined?(@repository_detail_latest_runs_by_job_id)
 
           latest_run = @repository_detail_latest_runs_by_job_id[job.id]
+          latest_workflow = @repository_detail_latest_workflows_by_job_id[job.id]
           ::App::RetryState.for(
             job,
-            latest_workflow: @repository_detail_latest_workflows_by_job_id[job.id],
+            latest_workflow: latest_workflow,
+            latest_workflow_is_latest: latest_workflow&.id == @repository_detail_latest_workflow_ids_by_job_id[job.id],
             latest_run: latest_run,
             latest_run_diagnostic: latest_run && @repository_detail_run_diagnostics_by_run_id[latest_run.id],
             any_active_run: @repository_detail_active_job_ids.key?(job.id)

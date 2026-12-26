@@ -18,19 +18,23 @@ module App
 
     UNSET = Object.new.freeze
 
-    def self.for(job, latest_workflow: UNSET, latest_run: UNSET, latest_run_diagnostic: UNSET, any_active_run: UNSET)
+    def self.for(job, latest_workflow: UNSET, latest_workflow_is_latest: UNSET, latest_run: UNSET,
+                 latest_run_diagnostic: UNSET, any_active_run: UNSET)
       new(
         job,
         latest_workflow: latest_workflow,
+        latest_workflow_is_latest: latest_workflow_is_latest,
         latest_run: latest_run,
         latest_run_diagnostic: latest_run_diagnostic,
         any_active_run: any_active_run
       ).as_json
     end
 
-    def initialize(job, latest_workflow: UNSET, latest_run: UNSET, latest_run_diagnostic: UNSET, any_active_run: UNSET)
+    def initialize(job, latest_workflow: UNSET, latest_workflow_is_latest: UNSET, latest_run: UNSET,
+                   latest_run_diagnostic: UNSET, any_active_run: UNSET)
       @job = job
       @latest_workflow_override = latest_workflow
+      @latest_workflow_is_latest_override = latest_workflow_is_latest
       @latest_run_override = latest_run
       @latest_run_diagnostic_override = latest_run_diagnostic
       @any_active_run_override = any_active_run
@@ -112,7 +116,14 @@ module App
       # A stored flag is classification evidence only: it can withhold Retry
       # but never grants it past the executor's own checks below.
       return false if boolean_value(first_present(RETRYABLE_KEYS)) == false
-      return false unless latest_failed_workflow&.retry_available?
+      workflow = latest_failed_workflow
+      return false unless workflow
+      retry_available = if @latest_workflow_is_latest_override.equal?(UNSET)
+        workflow.retry_available?
+      else
+        workflow.retry_available?(latest_for_job: @latest_workflow_is_latest_override)
+      end
+      return false unless retry_available
       return false if auto_retry_exhausted?
       return false if non_retryable_failure?
       return false unless job.open? && !any_active_run?

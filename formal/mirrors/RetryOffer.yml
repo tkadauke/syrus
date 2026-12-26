@@ -14,17 +14,19 @@ models:
       previously accepted by RetryState; retry_available covers workspace availability
       and latest-Workflow identity. preflight_clear is the absence of active_work_blocker; failed_step
       and resume_eligible are the two outcomes used by retry_unavailable_message.
+      The fixture exercises both the executor's direct latest-identity lookup and
+      the collection serializers' batched latest-identity input.
       Step/Run mutation after acceptance is covered by the existing StepRuns and LockedCleanup
       models.
   mirrors:
   - path: app/models/workflow.rb
     owner: Workflow
     method: retry_available?
-    sha: de116056e7c50591
+    sha: acbb1160530df1d3
   - path: app/services/app/retry_state.rb
     owner: RetryState
     method: retryable?
-    sha: 9105fd8677683b23
+    sha: f22a840e92125467
   - path: app/services/app/retry_state.rb
     owner: RetryState
     method: retry_blocker

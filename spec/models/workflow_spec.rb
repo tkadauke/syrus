@@ -1338,6 +1338,18 @@ RSpec.describe Workflow, :ci_only do
       expect(new_wf.retry_available?).to eq(true)
     end
 
+    it "uses a precomputed latest-workflow identity when supplied" do
+      wf = described_class.create!(job: job, trigger_kind: "initial")
+      wf.update_columns(state: "failed", finished_at: Time.current)
+      expect(wf.job).not_to receive(:workflows)
+
+      expect(wf.retry_available?(latest_for_job: true)).to eq(true)
+      expect(wf.retry_available?(latest_for_job: false)).to eq(false)
+
+      wf.update_columns(cleaned_up_at: Time.current)
+      expect(wf.retry_available?(latest_for_job: true)).to eq(false)
+    end
+
     it "latest_for_job? returns true when this is the only workflow" do
       wf = described_class.create!(job: job, trigger_kind: "initial")
       expect(wf.latest_for_job?).to eq(true)
