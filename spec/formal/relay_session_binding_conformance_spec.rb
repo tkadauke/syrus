@@ -14,7 +14,7 @@ RSpec.describe "RelaySessionBinding model conformance" do
     it "matches ownership and namespace case #{index}" do
       worker = example.fetch("worker")
       session_ref = example.fetch("session")
-      link = RuntimeRelay::Hub::Link.new(authorized_key: worker, transmit: ->(_frame) {})
+      link = RuntimeRelay::Hub::Link.new(authorized_key: worker, transmit: ->(_frame) { })
       link.instance_variable_set(:@worker_key, worker)
 
       runtime_scope = class_double(RuntimeSession).as_stubbed_const
