@@ -9,6 +9,10 @@
 # migrations use external dependencies or application code.
 #
 # It's strongly recommended that you check this file into your version control system.
+#
+# Syrus uses this dump for SQLite development and test databases. Production
+# MySQL schema authority is the migration history; do not load this SQLite
+# snapshot into MySQL.
 
 # Syrus uses this dump for SQLite development and test databases. Production
 # MySQL schema authority is the migration history; do not load this SQLite

@@ -49,7 +49,6 @@ class ChatFeedbackSubmission
         job: job,
         artifacts: artifacts
       )
-      feedback_record.update!(workflow: workflow)
     end
     WorkUnits::Launcher.start!(workflow)
     actor_id = Current.user&.id || chat_session&.user_id
