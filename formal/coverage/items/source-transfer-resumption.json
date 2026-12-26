@@ -1,0 +1,9 @@
+{
+  "id": "source-transfer-resumption", "area": "runtime",
+  "title": "Interrupted source transfers resume and commit verified trees",
+  "kind": "property", "issue_kinds": [], "classifiers": [], "class": "a",
+  "safety_or_liveness": "both", "producer": "RuntimeRelay source store and delivery",
+  "prod_applied": 0, "prod_skipped": 0, "simulator": [], "status": "done",
+  "done_by": "SourceTransfer.interrupted_transfer_eventually_commits",
+  "notes": "A valid partial byte offset is reported and reused, so a fair retry sends the finite suffix and reaches commit. Commit requires the announced fingerprint. The real-store fixture injects a mid-blob disconnection. Permanent failures and source mutation are outside fairness. The named before_status_omitted_partial_and_retry_was_rejected theorem retains the former deadlock."
+}
