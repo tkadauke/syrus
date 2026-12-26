@@ -39,6 +39,11 @@ module BranchCleanup
       result = call_remote_delete
       deleted = result.deleted?
       result
+    rescue Octokit::NotFound
+      # A missing ref is the completed-deletion state from the fence's point
+      # of view. Record it so the next need-creator restores the branch.
+      deleted = true
+      raise
     ensure
       DeletionFence.resolve(job: owner_job, deleted: deleted) if claimed
     end

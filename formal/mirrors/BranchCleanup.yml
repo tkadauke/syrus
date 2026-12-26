@@ -8,7 +8,7 @@ models:
   - path: app/services/branch_cleanup/reconciler.rb
     owner: Reconciler
     method: call_with_fence
-    sha: 9d81c470110ac65f
+    sha: 38cd825f433bc360
   - path: app/services/branch_cleanup/deletion_fence.rb
     owner: DeletionFence
     method: self.delete!
@@ -105,14 +105,14 @@ models:
     mode: interleaving
     oracle: branch_cleanup
     spec: spec/formal/branch_deletion_fence_interleaving_spec.rb
-    domain: "The fixture exhausts all 256 combinations of the eight facts read by
-      Reconciler#unsafe_reason. Repository/branch equality is a caller premise:
+    domain: "The interleaving spec forces deletion and a concurrent need-creator
+      across the durable claim boundary. Repository/branch equality is a caller premise:
       the four deletion paths pass job.repository and job.branch_name, verified by
       this conformance spec. That premise does not establish that Syrus created the
       remote ref; creation provenance is assumed. Remote SHA movement, final-snapshot materialization,
-      API failure, dry runs and already-missing refs can prevent a deletion but
-      cannot enable one, so they are abstracted away. The proof covers every input
-      in this lookup-snapshot domain. The model separately exhibits the reachable
+      API failure and dry runs can prevent a deletion but cannot enable one, while
+      already-missing refs are recorded as deleted for later restoration. These
+      outcomes are abstracted from the schedule theorem. The model separately exhibits the reachable
       historical schedule where a concurrent user appears after its lookup and before GitHub
       deletion. The deletion claim and need-creator restore now close that schedule
       for Syrus-managed work. The pre-fix theorem
@@ -124,5 +124,4 @@ models:
       Job remains nonterminal (and therefore visible to live_job_branch?)
       throughout. Push is an explicit environment transition that publishes
       the recorded checkout; the fixture conforms takeover and both cancellation
-      entry points against Ruby. Other actors and cross-system races remain in
-      the partial cleanup result above."
+      entry points against Ruby."

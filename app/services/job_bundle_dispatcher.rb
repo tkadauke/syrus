@@ -32,6 +32,11 @@ class JobBundleDispatcher
     result = LandingBundleAssembler.for_repository(@repository)
     return unless result.ready?
 
+    # Drain an in-flight deletion before taking the member locks. Recheck
+    # below while holding those locks so a deletion that races this preflight
+    # must resolve before dispatch makes the branches necessary.
+    result.members.sort_by(&:id).each { |job| BranchCleanup::DeletionFence.ensure_present!(job:) }
+
     workflow = nil
     MergeTrain.transaction do
       # Ids ascending, as Lineage.lock_all! takes Jobs: locking in bundle
