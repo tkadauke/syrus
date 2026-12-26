@@ -307,6 +307,54 @@ RSpec.describe WorkIntents::Scheduler do
     expect(workflow.reload).not_to be_cancelled
   end
 
+  it "does not replace the same logical work twice for an unchanged routed provider" do
+    job.update!(agent_provider: "codex", job_provider_setting: "codex", state: "running")
+    original = WorkUnits::Launcher.instantiate(kind: "initial", job: job, agent_provider: "claude", idempotency_key: "bounded-provider-relaunch")
+    original.work_unit.block!(reason: WorkUnits::Gates::ProviderAvailability::REASON)
+    intent = original.work_unit.work_intent
+
+    expect(WorkUnits::StaleProviderRelauncher.release!(original.work_unit.reload)).to be(true)
+    replacement = WorkUnits::Launcher.instantiate_intent!(intent, agent_provider: "claude")
+    replacement.work_unit.block!(reason: WorkUnits::Gates::ProviderAvailability::REASON)
+
+    expect(WorkUnits::StaleProviderRelauncher.release!(replacement.work_unit.reload)).to be(false)
+    expect(replacement.reload).not_to be_cancelled
+    expect(intent.reload.payload_artifact(WorkUnits::StaleProviderRelauncher::RELAUNCH_GUARD_ARTIFACT)).to include(
+      "last_desired_provider" => "codex",
+      "relaunch_count" => 1
+    )
+  end
+
+  it "bounds provider relaunches when routing decisions keep changing" do
+    job.update!(agent_provider: "codex", job_provider_setting: "codex", state: "running")
+    decisions = %w[codex codex claude claude codex codex].each
+    allow(ProviderRouting::AvailabilitySelector).to receive(:call) do
+      provider = decisions.next
+      ProviderRouting::AvailabilitySelector::Decision.new(
+        candidate: ProviderRouting::AvailabilitySelector.candidate(provider: provider),
+        original_candidate: ProviderRouting::AvailabilitySelector.candidate(provider: "codex"),
+        reason: "matched_rule", availability: nil, candidate_availability: nil,
+        decided_at: Time.current, exhausted: false, routing_resolution: nil
+      )
+    end
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job, agent_provider: "claude", idempotency_key: "capped-provider-relaunch")
+    intent = workflow.work_unit.work_intent
+
+    %w[codex claude].each do |replacement_provider|
+      workflow.work_unit.block!(reason: WorkUnits::Gates::ProviderAvailability::REASON)
+      expect(WorkUnits::StaleProviderRelauncher.release!(workflow.work_unit.reload)).to be(true)
+      workflow = WorkUnits::Launcher.instantiate_intent!(intent, agent_provider: replacement_provider)
+    end
+    workflow.work_unit.block!(reason: WorkUnits::Gates::ProviderAvailability::REASON)
+
+    expect(WorkUnits::StaleProviderRelauncher.release!(workflow.work_unit.reload)).to be(false)
+    expect(workflow.reload).not_to be_cancelled
+    expect(intent.reload.payload_artifact(WorkUnits::StaleProviderRelauncher::RELAUNCH_GUARD_ARTIFACT)).to include(
+      "last_desired_provider" => "claude",
+      "relaunch_count" => WorkUnits::StaleProviderRelauncher::MAX_RELAUNCHES_PER_INTENT
+    )
+  end
+
   it "returns waiting instead of launching when intent gates block" do
     blocker = Factories.job_record(user: user, repository: repository, state: "implemented", issue_number: 99)
     JobDependency.create!(job: job, depends_on_job: blocker, source: "manual")
