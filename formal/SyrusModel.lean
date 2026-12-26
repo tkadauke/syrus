@@ -134,6 +134,7 @@ import SyrusModel.Oracle.JobStateReapproval
 import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled
+import SyrusModel.Oracle.ServedPreviewAuthority
 import SyrusModel.Oracle.Simulated
 import SyrusModel.Oracle.WorkflowSuccess
 import SyrusModel.OutcomeOverrideOnce
@@ -184,6 +185,7 @@ import SyrusModel.RuntimeResultFence
 import SyrusModel.RuntimeSessionUniqueness
 import SyrusModel.ScopeMatching
 import SyrusModel.ScopedDelivery
+import SyrusModel.ServedPreviewAuthority
 import SyrusModel.SevereRevocation
 import SyrusModel.SignerPrefix
 import SyrusModel.SlotCapacity
