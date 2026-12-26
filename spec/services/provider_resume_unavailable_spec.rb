@@ -3,13 +3,17 @@ require "rails_helper"
 RSpec.describe ProviderResumeUnavailable do
   def failed?(**overrides)
     described_class.failed_before_session?(
-      **{ resume_requested: true, is_error: true, outcome: "error", session_id: nil }.merge(overrides)
+      **{ resume_requested: true, resume_available: false, is_error: true, outcome: "error", session_id: nil }.merge(overrides)
     )
   end
 
   it "names an unavailable resume from a requested resume that errored before any session" do
     expect(failed?).to be(true)
     expect(failed?(outcome: nil)).to be(true)
+  end
+
+  it "keeps a generic failure of a resume whose session is available" do
+    expect(failed?(resume_available: true)).to be(false)
   end
 
   it "needs a resume request, an error and no reported session" do
