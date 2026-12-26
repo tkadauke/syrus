@@ -462,10 +462,10 @@ RSpec.describe App::ProviderAvailability do
     )
   end
 
-  it "does not extract generic prose words as exhausted Codex models" do
+  it "never extracts an exhausted model from message prose" do
     expect(ProviderUsageLimit.extract_model("invoking agent for direct job failed")).to be_nil
-    expect(ProviderUsageLimit.extract_model("provider usage limit exhausted for model for")).to be_nil
-    expect(ProviderUsageLimit.extract_model("provider usage limit exhausted for model gpt-5.5", legacy: true)).to eq("gpt-5.5")
+    expect(ProviderUsageLimit.extract_model("provider usage limit exhausted for model gpt-5.5")).to be_nil
+    expect(ProviderUsageLimit.extract_model("prose", fallback: "gpt-5.5")).to eq("gpt-5.5")
   end
 
   it "does not show exhausted Codex availability for model metadata decode failures" do
