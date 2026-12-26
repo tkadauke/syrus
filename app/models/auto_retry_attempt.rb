@@ -139,21 +139,35 @@ class AutoRetryAttempt < ApplicationRecord
   def self.pending_in_place_step_retry_in?(workflow)
     return false unless workflow
 
-    pending.where(
-      run_id: Run.where(step_id: workflow.steps.active.select(:id)).select(:id),
-      retry_kind: "failed_step",
-      failure_classification: IN_PLACE_STEP_CLASSIFICATIONS
-    ).exists?
+    pending_in_place_step_retry_among?(Run.where(step_id: workflow.steps.active.select(:id)))
   end
 
   def self.pending_in_place_step_retry_for?(step)
     return false unless step
 
-    pending.where(
-      run_id: step.runs.select(:id),
-      retry_kind: "failed_step",
-      failure_classification: IN_PLACE_STEP_CLASSIFICATIONS
-    ).exists?
+    pending_in_place_step_retry_among?(step.runs)
+  end
+
+  # The in-place retry is scheduled from the Step kind's recovery
+  # declaration, so the hold must recognize every classification that
+  # declaration retries in place, not only a fixed list: a grader whose
+  # worker died under resource pressure was retried in place, then failed by
+  # the reconciler before the retry fired.
+  def self.pending_in_place_step_retry_among?(runs)
+    pending.where(run_id: runs.select(:id), retry_kind: "failed_step")
+      .includes(run: :step).any? do |attempt|
+        in_place_step_classification?(attempt.failure_classification, attempt.run&.step&.kind)
+      end
+  end
+
+  def self.in_place_step_classification?(classification, step_kind)
+    return true if classification.in?(IN_PLACE_STEP_CLASSIFICATIONS)
+    return false if step_kind.blank?
+
+    declaration = Step::Kind.recovery_handler_for(step_kind).recovery_for(classification)
+    !declaration.equal?(Steps::Base::UNDECLARED) && declaration.in_place?
+  rescue ArgumentError, KeyError
+    false
   end
 
   def self.outage_classification?(classification)
