@@ -12,4 +12,8 @@ class PasskeyChallenge < ApplicationRecord
       expires_at: ttl.from_now
     )
   end
+
+  def self.claim(type:, challenge:, user: nil)
+    valid.for_type(type).where(user:, challenge:).delete_all.positive?
+  end
 end
