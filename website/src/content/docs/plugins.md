@@ -985,7 +985,7 @@ Opening a monitor shows its **monitor page**: the steps and assertions,
 schedule, alert policy and enabled state, run history, per-step durations,
 incidents, and saved versions with structured diffs that flag loosened checks.
 
-Administrators also create and change monitors there. The **editor** covers
+Signed-in users also create and change monitors there. The **editor** covers
 steps, assertions, extracts, TypeScript scripts, teardown, schedule, alert
 policy, target and credentials, and every save goes through the same rule
 service the MCP tools use, so the UI accepts and refuses exactly what a tool
