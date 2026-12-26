@@ -12,4 +12,6 @@ import MonitorsModel.ScriptOutcome
 import MonitorsModel.StallSafety
 import MonitorsModel.Teardown
 import MonitorsModel.CancellationLiveness
+import MonitorsModel.LostRunLiveness
+import MonitorsModel.RunnerPoolSafety
 import MonitorsModel.Conformance

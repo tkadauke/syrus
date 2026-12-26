@@ -1,0 +1,17 @@
+{
+  "id": "monitors-runner-pool-safety",
+  "area": "monitors",
+  "title": "A worker never exceeds its runner pool and one run has one executor",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RunnerPoolSafety",
+  "notes": "duplicateClaimInterruptsExecutor preserves the pre-fix same-host duplicate-delivery counterexample. claimPreservesCapacity proves an atomic claim cannot take a worker beyond pool_size, while claimedRunRejectsDuplicate and oneRunHasOneExecutor prove an owned run cannot acquire a second executor. The interleaving conformance spec overlaps two real ExecuteRunJobs for the same run and host."
+}

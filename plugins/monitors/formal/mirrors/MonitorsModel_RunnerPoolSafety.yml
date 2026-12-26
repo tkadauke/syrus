@@ -1,0 +1,30 @@
+---
+models:
+- model: MonitorsModel/RunnerPoolSafety.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/runner_pool_safety_conformance_spec.rb
+    domain: 'Two ExecuteRunJobs for one queued run overlap on one worker. Only
+      one may claim the run and open a channel; the duplicate must not interrupt
+      the executor that started it.'
+  mirrors:
+  - path: app/jobs/monitors/execute_run_job.rb
+    owner: ExecuteRunJob
+    method: claim_slot
+    sha: b001d7010d5be085
+  - path: app/jobs/monitors/execute_run_job.rb
+    owner: ExecuteRunJob
+    method: can_take?
+    sha: 08cb9dd05eec500b
+  - path: app/services/monitors/runner_api.rb
+    owner: RunnerApi
+    method: start
+    sha: 03c065a75b45658f
+  - path: app/services/monitors/run_channel.rb
+    owner: RunChannel
+    method: call
+    sha: d161387a1b9e9727
+  - path: app/services/monitors/interruption.rb
+    owner: Interruption
+    method: self.interrupt!
+    sha: bad96a8df69c88b7

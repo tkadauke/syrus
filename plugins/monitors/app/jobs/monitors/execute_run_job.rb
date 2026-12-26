@@ -37,7 +37,7 @@ module Monitors
         held = Run.where(state: %w[queued running], worker_hostname: hostname).where.not(id: run.id).count
         next false unless held < RunSettings.pool_size
 
-        Run.where(id: run.id, state: "queued", worker_hostname: [ nil, hostname ]).update_all(worker_hostname: hostname) == 1
+        Run.where(id: run.id, state: "queued", worker_hostname: nil).update_all(worker_hostname: hostname) == 1
       end
     end
 
