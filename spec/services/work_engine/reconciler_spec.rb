@@ -6046,6 +6046,42 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(next_step.reload.runs).to be_empty
   end
 
+  # Regression: a grader shard's worker died under resource pressure. Its
+  # in-place retry was scheduled from the grader's recovery declaration, but
+  # the reconciler's guard only knew a fixed classification list, failed the
+  # Step before the retry fired, and failed the whole grading with it.
+  it "leaves a running Step alone while an in-place retry for a worker that died under resource pressure is pending" do
+    next_step = Step.create!(workflow: workflow, kind: "grader", position: 1)
+    step.update!(kind: "grader", next_step: next_step)
+    workflow.update_columns(state: "running", started_at: 10.minutes.ago)
+    step.update_columns(state: "running", started_at: 10.minutes.ago, finished_at: nil)
+    next_step.update_columns(state: "queued", started_at: nil, finished_at: nil)
+    run.update_columns(state: "failed", started_at: 10.minutes.ago, finished_at: 3.minutes.ago)
+    RunFailureClassification.create!(
+      run: run,
+      classification: "worker_died_under_resource_pressure",
+      retryable: true,
+      confidence: 0.95,
+      reason: "worker disappeared under memory pressure",
+      classified_at: 3.minutes.ago
+    )
+    AutoRetryAttempt.create!(
+      job: job,
+      workflow: workflow,
+      run: run,
+      agent_provider: "claude",
+      failure_classification: "worker_died_under_resource_pressure",
+      retry_kind: "failed_step",
+      attempt_number: 1,
+      scheduled_at: 2.minutes.from_now
+    )
+
+    result = reconcile_and_execute(workflow_id: workflow.id)
+
+    expect(kind(result, :running_step_with_terminal_runs)).to be_nil
+    expect(step.reload).to be_running
+  end
+
   # The same hold on a Workflow's last Step: its only Run is failed, so the
   # projected Step state is terminal and the Workflow looked as if nothing
   # were left. The repair then reported "No terminal outcome could be
