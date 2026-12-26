@@ -11,8 +11,6 @@ module Steps
     OUTPUT_TAIL_BYTES = 8.kilobytes
 
     CREDENTIAL_DIR = ".syrus/deploy-credentials".freeze
-    REDACTION = "[credential redacted]".freeze
-
     # Redacts secrets from streamed output even when a secret is split across
     # callback chunks: it withholds the trailing text that could still be the
     # start of a secret until the next chunk (or `finish`) resolves it.
@@ -39,7 +37,15 @@ module Steps
       private
 
       def redact(text)
-        @secrets.reduce(text) { |t, secret| t.gsub(secret, REDACTION) }
+        loop do
+          redacted = @secrets.reduce(text) { |value, secret| value.gsub(secret, "") }
+          return text if redacted == text
+
+          # Deleting one match can join its neighbours into another protected
+          # value, so continue to the fixed point. Every pass which continues
+          # strictly shortens the string, guaranteeing termination.
+          text = redacted
+        end
       end
 
       # Longest suffix of text that is a proper prefix of some secret.
