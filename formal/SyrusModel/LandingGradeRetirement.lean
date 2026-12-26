@@ -10,6 +10,13 @@ loop superseded.  The land Step still performs its own base check before the
 SHA-bound validation and irreversible merge fences modelled by `TrainEvidence`
 and `MergeFence`.
 
+The landing decision below keeps the built base, current base, integration
+commit, and validation-manifest commit distinct.  Recovery updates the built
+base and creates a new integration commit; only evidence naming that exact
+integration commit permits the later merge.  `TrainEvidence` remains the
+independent post-merge member-reconciliation witness, while `MergeFence`
+supplies the active-Run witness at the irreversible merge call.
+
 There is no suspected Ruby bug: the implementation deliberately supersedes
 barriers from every iteration (not merely the tail after `landing_fix`), and
 `MergeTrainLand#land` checks the base before it can consult evidence or merge.
@@ -70,18 +77,39 @@ def staleTailClear (steps : List Step) : Bool :=
   | none => false
   | some landIndex => (steps.take landIndex).all fun step => !step.skippable || step.skipped
 
+inductive Sha where | oldBase | newBase | staleIntegration | rebasedIntegration
+  deriving DecidableEq, Repr
+
+structure ValidationEvidence where
+  sha : Option Sha
+  deriving DecidableEq, Repr
+
 inductive LandOutcome where | baseMovedRecovery | evidenceBlocked | inactive | merged
   deriving DecidableEq, Repr
 
-/-- The downstream land Step checks the base before SHA evidence and merge. -/
-def land (baseMoved evidenceBound runActive : Bool) : LandOutcome :=
-  if baseMoved then .baseMovedRecovery
-  else if !evidenceBound then .evidenceBlocked
+/-- The downstream land Step compares the built and current base before
+requiring validation evidence for the exact integration SHA and merging. -/
+def land (builtBase currentBase integration : Sha) (evidence : ValidationEvidence)
+    (runActive : Bool) : LandOutcome :=
+  if builtBase != currentBase then .baseMovedRecovery
+  else if evidence.sha != some integration then .evidenceBlocked
   else if !runActive then .inactive
   else .merged
 
-theorem moved_base_never_merges (evidenceBound runActive : Bool) :
-    land true evidenceBound runActive = .baseMovedRecovery := by simp [land]
+theorem moved_base_never_merges (integration : Sha) (evidence : ValidationEvidence)
+    (runActive : Bool) :
+    land .oldBase .newBase integration evidence runActive = .baseMovedRecovery := by simp [land]
+
+/-- After recovery, a merge is possible only when the manifest names the new
+integration SHA. This is the SHA-bound premise checked by
+`MergeTrainLand#enforce_validation_parity!`. -/
+theorem rebased_merge_has_exact_sha_evidence (evidence : ValidationEvidence)
+    (runActive : Bool) :
+    land .newBase .newBase .rebasedIntegration evidence runActive = .merged →
+      evidence.sha = some .rebasedIntegration := by
+  intro merged
+  simp [land] at merged
+  split at merged <;> simp_all
 
 theorem superseding_clears_every_loop_barrier (steps : List Step) :
     noUnsupersededBarrier (supersedeBarriers steps) = true := by
@@ -105,16 +133,20 @@ theorem retirement_clears_every_loop_barrier (steps : List Step) :
 /-- A successful merge retains both existing safety witnesses: member evidence
 and an active-run merge fence. The moved-base theorem above makes this branch
 unreachable after retirement. -/
-def witnessedMerge (outcome : LandOutcome) (member : TrainEvidence.Member)
-    (fence : MergeFence.S) : Bool :=
-  outcome = .merged && TrainEvidence.evidence member && fence.merged && fence.mergedWhileActive
+def witnessedMerge (outcome : LandOutcome) (evidence : ValidationEvidence)
+    (integration : Sha) (member : TrainEvidence.Member)
+    (fence : MergeFence.S) : Prop :=
+  outcome = .merged ∧ evidence.sha = some integration ∧ TrainEvidence.evidence member = true ∧
+    fence.merged = true ∧ fence.mergedWhileActive = true
 
 theorem witnessed_merge_has_sha_evidence (outcome : LandOutcome)
-    (member : TrainEvidence.Member) (fence : MergeFence.S) :
-    witnessedMerge outcome member fence → TrainEvidence.evidence member = true ∧ fence.mergedWhileActive = true := by
+    (evidence : ValidationEvidence) (integration : Sha) (member : TrainEvidence.Member)
+    (fence : MergeFence.S) :
+    witnessedMerge outcome evidence integration member fence →
+      evidence.sha = some integration ∧ TrainEvidence.evidence member = true ∧
+        fence.mergedWhileActive = true := by
   intro witness
-  simp only [witnessedMerge, Bool.and_eq_true] at witness ⊢
-  exact ⟨witness.1.1.2, witness.2⟩
+  exact ⟨witness.2.1, witness.2.2.1, witness.2.2.2.2⟩
 
 end LandingGradeRetirement
 end SyrusModel

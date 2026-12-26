@@ -5,10 +5,11 @@ models:
     oracle: landing_grade_retirement
     spec: spec/formal/landing_grade_retirement_conformance_spec.rb
     domain: Four representative Step-chain shapes cover both land kinds, a foreign
-      Step that terminates the scan, and a missing land Step. Booleans cover base
-      movement, SHA-bound evidence, and the final active-Run fence. The spec runs
-      the real private chain helpers; evidence and merge are boundary inputs already
-      covered independently by TrainEvidence and MergeFence.
+      Step that terminates the scan, and a missing land Step. Inputs distinguish
+      absent, stale-SHA, and exact-integration-SHA validation evidence. The spec
+      runs the real private chain helpers and the production validation-manifest
+      verifier. The irreversible active-Run fence and post-merge member evidence
+      are covered independently by MergeFence and TrainEvidence.
   mirrors:
   - path: app/services/steps/landing_fix.rb
     owner: LandingFix
@@ -30,3 +31,19 @@ models:
     owner: Step
     method: retry_until_barrier_superseded?
     sha: 534bff18af078044
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: land
+    sha: 865cbded6d8b41ae
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: ensure_base_unchanged!
+    sha: 4a7c8e446cf8347b
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: enforce_validation_parity!
+    sha: e1e04f618ebef78a
+  - path: app/services/landing_validation_manifest.rb
+    owner: LandingValidationManifest
+    method: verify
+    sha: 21d457ee4ba56b2c
