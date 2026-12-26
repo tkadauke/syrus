@@ -8,12 +8,19 @@ candidate is available and is a registered chat provider, and an
 account-specific candidate names an enabled account belonging to the chat's
 user. Every other result, including a routing exception, is the user's default.
 
+`ChatSelector#routed_selection` also checks `decision.held?` after it has
+already rejected `resolution.held?`. The model abstracts away that second
+guard because `AvailabilitySelector::Decision#held?` delegates to the same
+`routing_resolution.held?`; therefore it is always false on every path that
+reaches the decision guard. The earlier `hold` input models both observations
+of that single routing-resolution state.
+
 The suspected repository-rule account bug does not reproduce. Although such a
 rule is owned and validated against the repository owner,
 `AvailabilitySelector#select_account` resolves its `account_id` through the
 chat user's `enabled_provider_accounts`. An account owned only by the
 repository owner therefore exhausts that candidate, and `ChatSelector` uses
-the default. `repository_account_from_another_user_falls_back` records that
+the default. `before_repository_account_from_another_user_falls_back` records that
 case explicitly.
 -/
 
@@ -85,7 +92,7 @@ theorem routing_error_never_blocks (i : Input) (h : i.routingError = true) :
     (select { i with explicit := none }).source = .default := by
   simp [select, routedUsable, h]
 
-theorem repository_account_from_another_user_falls_back :
+theorem before_repository_account_from_another_user_falls_back :
     select {
       explicit := none
       validContext := true
