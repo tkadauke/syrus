@@ -1,0 +1,9 @@
+{
+  "id": "retry-offer-executor-agreement",
+  "area": "retries",
+  "title": "Retry is offered only when the executor accepts it",
+  "safety_or_liveness": "safety",
+  "status": "proved",
+  "done_by": "RetryOffer.offered_implies_executor_accepts, RetryOffer.stored_false_withholds, RetryOffer.stored_true_never_grants",
+  "notes": "RetryState shares RetryFailedStepEnqueuer's preflight and resume-eligibility decisions. The proof exhaustively abstracts every UI guard and establishes that a stored retryable flag is only a veto: it cannot bypass either executor gate. The fixture compares all 512 Boolean combinations with Ruby. StepRuns and LockedCleanup retain responsibility for safe mutation after the decision boundary."
+}

@@ -31,6 +31,7 @@ import SyrusModel.PendingActionMoot
 import SyrusModel.PushProtectionRecovery
 import SyrusModel.PushOwnership
 import SyrusModel.RoleEscalation
+import SyrusModel.RetryOffer
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -1427,15 +1428,55 @@ def roleEscalation : Model :=
         changed.map fun (before, requested) =>
           ⟨surface, repositoryAdmin, teamOwner, before, requested⟩)
 
+structure RetryOfferInput where
+  stored_allows : Bool
+  failed_workflow : Bool
+  exhausted : Bool
+  non_retryable : Bool
+  job_open : Bool
+  active_run : Bool
+  preflight_clear : Bool
+  failed_step : Bool
+  resume_eligible : Bool
+  deriving ToJson, FromJson
+
+structure RetryOfferOutput where
+  retryable : Bool
+  executor_accepts : Bool
+  deriving ToJson, FromJson
+
+def retryOfferInputs : List RetryOfferInput :=
+  [false, true].flatMap fun stored =>
+    [false, true].flatMap fun workflow =>
+      [false, true].flatMap fun exhausted =>
+        [false, true].flatMap fun nonRetryable =>
+          [false, true].flatMap fun opened =>
+            [false, true].flatMap fun active =>
+              [false, true].flatMap fun preflight =>
+                [false, true].flatMap fun step =>
+                  [false, true].map fun eligible =>
+                    ⟨stored, workflow, exhausted, nonRetryable, opened, active,
+                      preflight, step, eligible⟩
+
+def retryOffer : Model :=
+  Model.ofFn "retry_offer" .fixture
+    (fun (i : RetryOfferInput) =>
+      let input : RetryOffer.Input :=
+        ⟨i.stored_allows, i.failed_workflow, i.exhausted, i.non_retryable,
+          i.job_open, i.active_run, i.preflight_clear, i.failed_step, i.resume_eligible⟩
+      ({ retryable := RetryOffer.retryable input,
+         executor_accepts := RetryOffer.executorAccepts input } : RetryOfferOutput))
+    retryOfferInputs
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, wakeupDelivery, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting]
+   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 32, 64, 32, 392]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 512, 32, 64, 32, 392]
 
 end Oracle
 end SyrusModel

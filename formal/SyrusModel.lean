@@ -170,6 +170,7 @@ import SyrusModel.RepositoryAccess
 import SyrusModel.RepositoryContentChain
 import SyrusModel.RepositoryRoles
 import SyrusModel.RetryBudget
+import SyrusModel.RetryOffer
 import SyrusModel.RetryTermination
 import SyrusModel.ReviewBarrier
 import SyrusModel.ReviewPanelAggregation

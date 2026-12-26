@@ -1,0 +1,38 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: RetryOffer.lean
+  conformance:
+    mode: fixture
+    oracle: retry_offer
+    spec: spec/formal/retry_offer_conformance_spec.rb
+    domain: Exhaustive over the nine Boolean facts read by RetryState. stored_allows
+      collapses an absent or true stored retryable flag to true and a stored false
+      to false. failed_workflow is the failed-attempt invariant at the RetryFailedStepEnqueuer
+      boundary. preflight_clear is the absence of active_work_blocker; failed_step
+      and resume_eligible are the two outcomes used by retry_unavailable_message.
+      Step/Run mutation after acceptance is covered by the existing StepRuns and LockedCleanup
+      models.
+  mirrors:
+  - path: app/services/app/retry_state.rb
+    owner: RetryState
+    method: retryable?
+    sha: 681a01a1ef768515
+  - path: app/services/app/retry_state.rb
+    owner: RetryState
+    method: retry_blocker
+    sha: 43bebd6d6a21367f
+  - path: app/services/app/retry_state.rb
+    owner: RetryState
+    method: non_retryable_failure?
+    sha: 726e82212bec82fb
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: self.preflight
+    sha: 9b913997c17b7adc
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: self.resume_eligibility
+    sha: 047a769efbc13273
