@@ -77,7 +77,9 @@ class ImmutableSourceCheckout
     end
     prepare_cache = build_prepare_cache(snapshot)
     record_prepare_fingerprint!(snapshot, prepare_cache)
-    if restored_from_prepare_cache && prepare_cache.hit?
+    if @relocated_install_artifacts.present?
+      rebuild_relocated_install_artifacts!(snapshot, prepare_cache)
+    elsif restored_from_prepare_cache && prepare_cache.hit?
       record_prepare_cache!(prepare_cache, "hit")
       log("[immutable_source_checkout] prepare cache hit: #{prepare_cache.short_cache_key}")
     elsif restored_from_archive && prepared_archive_matches_prepare_cache?(snapshot, prepare_cache)
@@ -555,6 +557,28 @@ class ImmutableSourceCheckout
     publish_prepared_archive!(snapshot, prepare_cache)
   end
 
+  # Some install outputs are valid only at the path where they were created.
+  # In particular, uv's console scripts carry absolute shebangs into `.venv`.
+  # Rebuild those artifacts in this grader's private checkout, while retaining
+  # the relocatable files materialized from the shared layer. The rebuilt tree
+  # is deliberately not published: doing so would replace one path-bound
+  # shared layer with another and could mutate hard-linked files used by peers.
+  def rebuild_relocated_install_artifacts!(snapshot, prepare_cache)
+    paths = @relocated_install_artifacts
+    log("[immutable_source_checkout] rebuilding relocated install artifacts locally: #{paths.join(', ')}")
+    paths.each { |relative| FileUtils.rm_rf(path.join(relative).to_s) }
+
+    plan = prepare_cache.plan
+    fail_on_prepare_plan_error!(plan) if plan.error?
+    plan.commands.each_with_index do |command, index|
+      next if run_prepare_command_with_retry(command, occurrence: index + 1)
+
+      raise_prepare_failure!(command)
+    end
+    record_prepared!(snapshot, plan, prepare_cache)
+    record_prepare_cache!(prepare_cache, "relocation_rebuild")
+  end
+
   def fail_on_prepare_plan_error!(plan)
     message = "invalid prepare configuration in #{plan.source} at #{path}: #{plan.error}"
     log("[immutable_source_checkout] prepare failure: #{message}")
@@ -729,6 +753,9 @@ class ImmutableSourceCheckout
     verify_head!(snapshot)
     ensure_base_ref!
     ensure_exclude_entry
+    detect_relocated_install_artifacts!
+    return true if @relocated_install_artifacts.present?
+
     record_prepared!(snapshot, prepare_cache.plan, prepare_cache)
     prepare_cache.store_from!(path)
     true
@@ -825,7 +852,11 @@ class ImmutableSourceCheckout
     verify_head!(snapshot)
     ensure_base_ref!
     ensure_exclude_entry
-    raise "restored prepare cache artifacts failed validation" unless InstallArtifactManifest.valid?(path)
+    manifest = InstallArtifactManifest.from_marker(path)
+    @relocated_install_artifacts = manifest.relocation_rebuild_paths
+    unless @relocated_install_artifacts.present? || manifest.matches?
+      raise "restored prepare cache artifacts failed validation"
+    end
 
     log("[immutable_source_checkout] restored checkout from local prepare cache before fetching source snapshot")
     true
@@ -854,6 +885,7 @@ class ImmutableSourceCheckout
     verify_head!(snapshot)
     ensure_base_ref!
     ensure_exclude_entry
+    detect_relocated_install_artifacts!
     log("[immutable_source_checkout] restored checkout from prepared archive before fetching source snapshot")
     true
   rescue StandardError => e
@@ -889,6 +921,7 @@ class ImmutableSourceCheckout
     verify_head!(snapshot)
     ensure_base_ref!
     ensure_exclude_entry
+    detect_relocated_install_artifacts!
     log("[immutable_source_checkout] restored checkout from prepared archive overlay lower before fetching source snapshot")
     true
   rescue StandardError => e
@@ -1244,8 +1277,10 @@ class ImmutableSourceCheckout
   end
 
   def record_prepare_cache!(prepare_cache, status)
+    details = prepare_cache.details(status)
+    details["relocated_artifacts"] = @relocated_install_artifacts if status == "relocation_rebuild"
     @step.update!(details: @step.details.to_h.merge(
-      "prepare_cache" => prepare_cache.details(status)
+      "prepare_cache" => details
     ))
     return if @prepare_outcome_recorded
 
@@ -1254,7 +1289,11 @@ class ImmutableSourceCheckout
     WorkspaceReuseOutcomes::Recorder.record(
       run: current_run,
       kind: "prepare",
-      outcome: status == "miss" ? "rebuilt" : "reused_from_archive"
+      outcome: case status
+               when "miss" then "rebuilt"
+               when "relocation_rebuild" then "relocation_rebuild"
+               else "reused_from_archive"
+               end
     ) do
       archive = prepare_cache.snapshot.prepared_workspace_archive
       {
@@ -1264,6 +1303,10 @@ class ImmutableSourceCheckout
         duration_seconds: @setup_started_at && Process.clock_gettime(Process::CLOCK_MONOTONIC) - @setup_started_at
       }
     end
+  end
+
+  def detect_relocated_install_artifacts!
+    @relocated_install_artifacts = InstallArtifactManifest.from_marker(path).relocation_rebuild_paths
   end
 
   def record_checkout_details!(snapshot)
@@ -1534,24 +1577,72 @@ class ImmutableSourceCheckout
       false
     end
 
+    def self.from_marker(root)
+      root = Pathname.new(root)
+      marker = root.join(PREPARED_MARKER)
+      new(root, marker.file? ? JSON.parse(marker.read)["install_artifacts"] : nil)
+    rescue JSON::ParserError
+      new(root, nil)
+    end
+
     def initialize(root, manifest = nil)
       @root = Pathname.new(root)
       @manifest = manifest
     end
 
     def capture
-      { "node" => node_manifest }.compact
+      { "node" => node_manifest, "python" => python_manifest }.compact
     end
 
     def matches?
       return !node_artifacts_expected? unless @manifest.is_a?(Hash)
 
-      node_matches?(@manifest["node"])
+      node_matches?(@manifest["node"]) && python_matches?(@manifest["python"])
+    end
+
+    def relocation_rebuild_paths
+      return [] unless @manifest.is_a?(Hash)
+
+      python = @manifest["python"]
+      return [] unless python.is_a?(Hash) && python["path_bound"]
+      return [] if python["prepared_root"] == root.expand_path.to_s
+
+      [ python.fetch("path", ".venv") ]
     end
 
     private
 
     attr_reader :root
+
+    def python_manifest
+      venv = root.join(".venv")
+      return nil unless venv.directory?
+
+      scripts = Dir.glob(venv.join("bin", "*").to_s).filter_map do |script|
+        next unless File.file?(script)
+
+        first_line = File.open(script, "rb", &:gets).to_s
+        Pathname.new(script).relative_path_from(root).to_s if first_line.start_with?("#!#{venv.expand_path}/")
+      rescue ArgumentError, Errno::EACCES
+        nil
+      end
+      return nil if scripts.empty?
+
+      {
+        "path" => ".venv",
+        "prepared_root" => root.expand_path.to_s,
+        "path_bound" => true,
+        "scripts" => scripts.sort
+      }
+    end
+
+    def python_matches?(manifest)
+      return true if manifest.nil?
+      return false unless manifest.is_a?(Hash)
+      return false if relocation_rebuild_paths.any?
+
+      Array(manifest["scripts"]).all? { |script| relative_path_exists?(script) }
+    end
 
     def node_manifest
       return nil unless node_artifacts_expected?
