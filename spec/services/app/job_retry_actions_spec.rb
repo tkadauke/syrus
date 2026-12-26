@@ -81,12 +81,16 @@ RSpec.describe App::JobRetryActions do
     expect(service.send(:recovery_action)).to be_nil
   end
 
-  it "identifies an answer-question resume in the request body" do
-    service = described_class.new(Factories.job_record(user: user, repository: repo, state: "failed"))
-    allow(service).to receive(:recovery_decision).and_return(recovery_decision("answer_question"))
+  it "routes answer-question recovery to the live parked question" do
+    job = Factories.job_record(user: user, repository: repo, state: "failed")
+    workflow, step = build_failed_workflow(job)
+    run = step.runs.create!(job:, trigger_kind: workflow.trigger_kind, state: "failed")
+    question = AgentQuestion.create!(run:, questions: [ { "question" => "Which database?", "options" => nil, "multiple" => false } ], asked_at: Time.current)
+    service = described_class.new(job)
+    allow(service).to receive(:recovery_decision).and_return(recovery_decision("answer_question", source_run_id: run.id))
 
     expect(service.send(:recovery_action)).to include(
-      body: { source_run_id: 123, recovery_action: "answer_question" }
+      path: "/api/v1/app/agent_questions/#{question.id}/answer", body: { answer_question: true }
     )
   end
 
