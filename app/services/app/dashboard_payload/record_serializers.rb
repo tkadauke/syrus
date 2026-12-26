@@ -243,9 +243,11 @@ module App
         return ::App::RetryState.for(job) unless defined?(@job_runtime_latest_runs_by_job_id)
 
         latest_run = @job_runtime_latest_runs_by_job_id[job.id]
+        latest_workflow = @job_runtime_latest_workflows_by_job_id[job.id]
         ::App::RetryState.for(
           job,
-          latest_workflow: @job_runtime_latest_workflows_by_job_id[job.id],
+          latest_workflow: latest_workflow,
+          latest_workflow_is_latest: latest_workflow&.id == @job_runtime_latest_workflow_ids_by_job_id[job.id],
           latest_run: latest_run,
           latest_run_diagnostic: latest_run && @job_runtime_run_diagnostics_by_run_id[latest_run.id],
           any_active_run: @job_runtime_active_job_ids.key?(job.id)
