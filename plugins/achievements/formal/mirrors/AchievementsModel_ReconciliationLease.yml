@@ -6,9 +6,11 @@ models:
     domain: >-
       Two workers contend for one catalog-version marker. The spec forces the
       first worker's lease to expire, lets the second claim and complete, then
-      resumes the first worker's stale release. The two-definition Lean trace
-      represents an arbitrary finite registry by tracking whether each member
-      has been applied; duplicate-award safety is the separate UnlockOnce premise.
+      resumes the first worker's stale release. It also runs the real Reconciler
+      against a three-definition registry after an expired partial pass. Lean
+      models the registry as an arbitrary finite list; liveness assumes a worker
+      is fairly scheduled for one complete call inside its lease window.
+      Duplicate-award safety is the separate UnlockOnce premise.
   mirrors:
   - path: app/models/achievements/reconciliation.rb
     owner: Reconciliation
