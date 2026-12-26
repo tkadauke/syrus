@@ -1,12 +1,12 @@
 require "base64"
 
 module Monitors
-  # The narrow API a runner uses to report one run: start it, record a step
-  # result, attach an artifact and finish it. It is bound to one run, so a
-  # runner can only ever write to the run it was started for, and it has no
-  # other public operation. Every value it stores is redacted first.
+  # The narrow API a runner uses to report one run: start it, keep its lease
+  # alive, record a step result, attach an artifact and finish it. It is bound
+  # to one run, so a runner can only ever write to the run it was started for,
+  # and it has no other public operation. Every value it stores is redacted first.
   class RunnerApi
-    OPERATIONS = %w[start record_step_result attach_artifact finish].freeze
+    OPERATIONS = %w[start heartbeat record_step_result attach_artifact finish].freeze
     FINISH_OUTCOMES = %w[completed cancelled].freeze
 
     def initialize(run, worker_hostname: nil, redactor: Redactor.new, revision_reader: RevisionReader.new)
@@ -28,6 +28,14 @@ module Monitors
       end
     end
 
+    # Keeps a long, bounded step distinguishable from a runner that stopped.
+    def heartbeat
+      with_run(expected: "running") do |run|
+        touch_heartbeat(run)
+        Result.ok(cancel_requested: run.cancel_requested_at.present?)
+      end
+    end
+
     # Records the typed outcome of one step. The value says whether
     # cancellation was requested, so the runner can stop between steps.
     def record_step_result(step_id:, outcome:, fields:, duration_ms:, position:, phase: "steps", started_at: nil)
@@ -41,7 +49,7 @@ module Monitors
         )
         next Result.refused(invalid(result)) unless result.save
 
-        heartbeat(run)
+        touch_heartbeat(run)
         Result.ok(cancel_requested: run.cancel_requested_at.present?)
       end
     end
@@ -60,7 +68,7 @@ module Monitors
         next Result.refused(artifact) if artifact.is_a?(Refusal)
         next Result.refused(invalid(artifact)) unless artifact.save
 
-        heartbeat(run)
+        touch_heartbeat(run)
         Result.ok(artifact_id: artifact.id)
       end
     end
@@ -165,7 +173,7 @@ module Monitors
       end
     end
 
-    def heartbeat(run) = run.update_columns(last_heartbeat_at: Time.current)
+    def touch_heartbeat(run) = run.update_columns(last_heartbeat_at: Time.current)
 
     def step_result_refusal(run, step_id, phase, outcome, fields)
       return Refusal.new(:outcome_invalid, outcome: outcome) unless Outcomes.fetch(outcome)

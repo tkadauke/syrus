@@ -6,6 +6,7 @@ import MonitorsModel.MonitorLaunch
 import MonitorsModel.MonitorScheduler
 import MonitorsModel.ScriptOutcome
 import MonitorsModel.Teardown
+import MonitorsModel.StallSafety
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -21,6 +22,38 @@ namespace MonitorsModel
 namespace Conformance
 
 open Lean SyrusModel.Oracle
+
+/-! ## `stall_safety`: real step fields and run-stall constants -/
+
+structure StallSafetyInput where
+  step_type : String
+  budget_fields : List String
+  deriving ToJson, FromJson, BEq
+
+structure StallSafetyOutput where
+  field_budget_ms : Nat
+  stall_ms : Nat
+  heartbeat_interval_ms : Nat
+  sweep_threshold_ms : Nat
+  safe : Bool
+  deriving ToJson, FromJson
+
+def stallSafetyCases : List StallSafetyInput :=
+  [ ⟨"http", ["timeout_ms"]⟩, ⟨"browser", ["timeout_ms"]⟩,
+    ⟨"poll", ["deadline_ms"]⟩, ⟨"email", ["timeout_ms"]⟩,
+    ⟨"tcp", ["timeout_ms"]⟩, ⟨"tls", ["timeout_ms"]⟩,
+    ⟨"wait", ["duration_ms"]⟩, ⟨"script", ["timeout_ms"]⟩ ]
+
+def stallSafetyAnswer (_i : StallSafetyInput) : StallSafetyOutput :=
+  { field_budget_ms := StallSafety.fieldBudgetMs
+    stall_ms := StallSafety.stallMs
+    heartbeat_interval_ms := StallSafety.heartbeatIntervalMs
+    sweep_threshold_ms := StallSafety.sweepThresholdMs
+    safe := StallSafety.heartbeatIntervalMs < StallSafety.stallMs &&
+      StallSafety.heartbeatIntervalMs < StallSafety.sweepThresholdMs }
+
+def stallSafety : Model :=
+  Model.ofFn "stall_safety" .fixture stallSafetyAnswer stallSafetyCases
 
 /-! ## `loosening_approval`: `Diff`, `RuleService#update_monitor` and `#decide` -/
 
@@ -428,7 +461,7 @@ def escalationCases : List EscalationInput :=
 def investigationEscalation : Model :=
   Model.ofPartial "investigation_escalation" .fixture escalationAnswer escalationCases
 
-def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation]
+def models : List Model := [stallSafety, looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation]
 
 end Conformance
 end MonitorsModel
