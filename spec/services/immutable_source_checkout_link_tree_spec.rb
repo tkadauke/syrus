@@ -66,6 +66,17 @@ RSpec.describe ImmutableSourceCheckoutLinkTree do
     end
   end
 
+  it "gives a path-bound Python virtualenv a private copy" do
+    write(source.join(".venv/bin/python"), "python")
+    write(source.join(".venv/bin/pytest"), "#!#{source}/.venv/bin/python\n")
+
+    result = described_class.link(source: source, destination: destination)
+
+    expect(result.unshared_paths).to include(".venv")
+    expect(File.stat(destination.join(".venv/bin/pytest")).ino)
+      .not_to eq(File.stat(source.join(".venv/bin/pytest")).ino)
+  end
+
   it "keeps the prepared tree intact under the writes a graded run performs" do
     described_class.link(source: source, destination: destination)
     before = manifest(source)
