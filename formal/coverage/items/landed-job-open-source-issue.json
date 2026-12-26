@@ -1,0 +1,17 @@
+{
+  "id": "landed-job-open-source-issue",
+  "area": "merge-trains",
+  "title": "A landed issue Job may retain an open GitHub source issue",
+  "kind": "issue_kind",
+  "issue_kinds": ["landed_job_open_source_issue"],
+  "classifiers": ["classify_landed_jobs_with_open_source_issues"],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "Legacy merge-train member cleanup or a transient GitHub cleanup failure",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "Source-issue landing cleanup",
+  "notes": "The repair re-checks GitHub before closing, applies only to non-investigation issue Jobs with final landing evidence, and leaves cancelled or otherwise unlanded Jobs untouched."
+}

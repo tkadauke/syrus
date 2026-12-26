@@ -247,8 +247,9 @@ previous merge and graded again), the train integrates all of the Epic's
 children — topologically sorted by dependency — into a single integration
 branch, runs the graders **once** on the combined tree, lets the agent
 commit reconciliation fixes if needed, and then lands the whole branch in
-a **single atomic merge**. The child PRs are closed with a back-link to
-the integration merge and their Jobs marked merged. If a retry rebuilds
+a **single atomic merge**. The child PRs and source issues are closed with a
+back-link to the integration merge, and their Jobs are marked merged. Members
+whose commits cannot be verified on the landed integration remain open. If a retry rebuilds
 the same integration SHA or the same integration tree that already passed
 required graders for the same base and grader configuration, Syrus reuses
 that signal and proceeds directly to landing.
@@ -404,7 +405,7 @@ stale request from advancing the Workflow.
 | `merge_train_reconcile` | Yes | Reconcile cross-Job inconsistencies on the integration branch before validation |
 | `merge_train_rebase` | No | Try a deterministic integration-branch rebase when the base branch moves during landing |
 | `merge_train_agent_rebase` | Yes | Resolve a conflicting merge-train integration rebase before re-validation |
-| `merge_train_land` | No | Atomically merge the integration branch and close member PRs |
+| `merge_train_land` | No | Atomically merge the integration branch and close verified members' PRs and source issues |
 | `merge_train_land_after_rebase` | No | Land a merge train after base-moved recovery and validation |
 | `manual` | Yes | Run an operator-supplied prompt |
 

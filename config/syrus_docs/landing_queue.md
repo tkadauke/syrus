@@ -223,6 +223,11 @@ the normal landing queue path intact.
 
 After graders pass, Syrus pushes any repair commits and calls the GitHub merge API. The merge method (merge, squash, or rebase) is configured per-repository.
 
+When a merge train lands, Syrus closes each verified issue-kind member's source
+issue as well as its member PR and records the integration PR or landed commit
+in a comment. The integration PR also carries `Closes #…` directives as a
+GitHub-native fallback. Members without positive landing evidence are left open.
+
 Immediately before merging, Syrus reads the base branch head again and compares it with the base the landing graders validated. A landing always grades the tree it merges, so a moved base never merges on the old grade. Without `trust_clean_rebase_grade`, Syrus defers and the next landing attempt grades again. With it, Syrus rebases the PR onto the new base; if the rebase is clean and the new base is the graded base commit or has the same tree, the grade still holds and the merge goes ahead. Otherwise the landing grade loop (graders, repaired by `landing_fix`) runs on the rebased head, the result is pushed, and a fresh `auto_merge` merges it. A base that keeps moving repeats this up to three times, then the landing defers and grades from the start on its next attempt. If the base cannot be read (a GitHub error or an empty answer), or no validated base was recorded for the landing, Syrus defers too, keeping the approval, and re-checks shortly; it never merges onto a base it could not confirm.
 
 ### Transient failures

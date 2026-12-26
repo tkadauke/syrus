@@ -1216,6 +1216,8 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(client).to receive(:add_issue_comment)
       allow(client).to receive(:close_pull_request)
       allow(client).to receive(:branch_head_sha).and_return("member-head")
+      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "open"))
+      allow(client).to receive(:close_issue)
       allow(client).to receive(:delete_branch).and_return(true)
     end
 
@@ -1677,11 +1679,17 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       handler.call
 
       expect(client).to have_received(:create_pull_request)
-        .with("acme/widgets", hash_including(base: "master", head: train.integration_branch))
+        .with("acme/widgets", hash_including(
+          base: "master",
+          head: train.integration_branch,
+          body: a_string_including("Closes #1", "Closes #2")
+        ))
       expect(client).to have_received(:merge_pull_request)
         .with("acme/widgets", 777, hash_including(merge_method: "merge", sha: "intsha999"))
       expect(client).to have_received(:close_pull_request).with("acme/widgets", a.pr_number)
       expect(client).to have_received(:close_pull_request).with("acme/widgets", b.pr_number)
+      expect(client).to have_received(:close_issue).with("acme/widgets", a.issue_number)
+      expect(client).to have_received(:close_issue).with("acme/widgets", b.issue_number)
       apply_pending_job_closures!
       expect(a.reload).to be_closed
       expect(a.closure_reason).to eq("pr_merged")

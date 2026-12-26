@@ -2501,6 +2501,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.integer "filed_by_coworker_id"
     t.boolean "bug_fix", default: false, null: false
     t.bigint "scheduled_task_occurrence_id"
+    t.datetime "source_issue_closed_at"
     t.datetime "branch_deletion_claimed_at"
     t.string "branch_deletion_claimed_sha"
     t.string "branch_deleted_sha"

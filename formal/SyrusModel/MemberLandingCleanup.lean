@@ -30,24 +30,37 @@ namespace MemberLandingCleanup
 
 inductive Path where | landStep | reconcilerRepair | failureSelfHeal deriving DecidableEq, Repr
 
-inductive Action where | closePr | retargetChildren | deleteBranch deriving DecidableEq, Repr
+inductive Action where | closePr | closeIssue | retargetChildren | deleteBranch deriving DecidableEq, Repr
 
-def allActions : List Action := [.closePr, .retargetChildren, .deleteBranch]
+def branchActions : List Action := [.closePr, .retargetChildren, .deleteBranch]
 
 def before : Path → List Action
-  | .landStep => allActions
-  | .reconcilerRepair => allActions
+  | .landStep => branchActions
+  | .reconcilerRepair => branchActions
   | .failureSelfHeal => [.closePr]
 
-/-- `MergeTrainMemberLandedCleanup` for the two off-step paths. -/
-def after : Path → List Action
-  | .landStep => allActions
-  | _ => allActions
+/-- Final cleanup runs only after positive landing evidence. Issue Jobs also
+close their source issue; direct and cron Jobs do not have one to close. -/
+def after (landed issueKind : Bool) (_path : Path) : List Action :=
+  if !landed then [] else if issueKind then .closeIssue :: branchActions else branchActions
 
 theorem self_heal_incomplete : Action.retargetChildren ∉ before .failureSelfHeal := by decide
 
-theorem after_uniform (p : Path) (a : Action) : a ∈ after p := by
-  cases p <;> cases a <;> decide
+theorem landed_pr_closed (p : Path) (issueKind : Bool) :
+    .closePr ∈ after true issueKind p := by
+  cases p <;> cases issueKind <;> decide
+
+theorem landed_issue_job_closes_issue (p : Path) :
+    .closeIssue ∈ after true true p := by
+  cases p <;> decide
+
+theorem unlanded_never_closes_issue (p : Path) (issueKind : Bool) :
+    .closeIssue ∉ after false issueKind p := by
+  cases p <;> cases issueKind <;> decide
+
+theorem non_issue_never_closes_issue (p : Path) (landed : Bool) :
+    .closeIssue ∉ after landed false p := by
+  cases p <;> cases landed <;> decide
 
 end MemberLandingCleanup
 end SyrusModel

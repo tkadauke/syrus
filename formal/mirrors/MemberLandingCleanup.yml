@@ -4,11 +4,19 @@ models:
   - path: app/services/merge_train_member_landed_cleanup.rb
     owner: MergeTrainMemberLandedCleanup
     method: call
-    sha: 9b8930bd0d08ed7c
+    sha: 0c3f7874becd8fbf
   - path: app/services/merge_train_member_landed_cleanup.rb
     owner: MergeTrainMemberLandedCleanup
     method: reconcile_pull_request
     sha: 0caca8663e05afd9
+  - path: app/services/merge_train_member_landed_cleanup.rb
+    owner: MergeTrainMemberLandedCleanup
+    method: reconcile_source_issue
+    sha: 034123c286cfa1ff
+  - path: app/services/landed_source_issue_closer.rb
+    owner: LandedSourceIssueCloser
+    method: call
+    sha: 1014f2b303163b2b
   - path: app/services/merge_train_member_landed_cleanup.rb
     owner: MergeTrainMemberLandedCleanup
     method: clean_up_branch
@@ -16,7 +24,7 @@ models:
   - path: app/services/steps/merge_train_land.rb
     owner: MergeTrainLand
     method: reconcile_members!
-    sha: f02f14a13d4f3f4d
+    sha: 9c54e57668b50e42
   - path: app/services/merge_train_failure_handler.rb
     owner: MergeTrainFailureHandler
     method: complete_landing!

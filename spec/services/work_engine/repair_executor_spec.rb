@@ -720,7 +720,16 @@ RSpec.describe WorkEngine::RepairExecutor do
   end
 
   describe "repair_merge_train_member_reconciliation" do
-    let(:client) { instance_double(GithubClient, add_issue_comment: true, close_pull_request: true, delete_branch: true) }
+    let(:client) do
+      instance_double(
+        GithubClient,
+        add_issue_comment: true,
+        close_pull_request: true,
+        fetch_issue: OpenStruct.new(state: "open"),
+        close_issue: true,
+        delete_branch: true
+      )
+    end
     let(:member_job) do
       Factories.job_record(user: job.user, repository: job.repository, issue_number: 778).tap do |j|
         j.update_columns(state: "landing", approved_at: Time.current, pr_number: 4242, branch_name: "syrus/direct-4242")
@@ -755,8 +764,10 @@ RSpec.describe WorkEngine::RepairExecutor do
       expect(member_job.reload).to be_closed
       expect(client).to have_received(:add_issue_comment).with(job.repository.slug, 4242, a_string_including("merge-train"))
       expect(client).to have_received(:close_pull_request).with(job.repository.slug, 4242)
+      expect(client).to have_received(:close_issue).with(job.repository.slug, member_job.issue_number)
       expect(client).to have_received(:delete_branch).with(job.repository.slug, "syrus/direct-4242")
       expect(member_job.branch_deleted_at).to be_present
+      expect(member_job.source_issue_closed_at).to be_present
     end
 
     it "still closes the member when GitHub cleanup fails" do
@@ -766,6 +777,16 @@ RSpec.describe WorkEngine::RepairExecutor do
 
       expect(member_job.reload).to be_closed
       expect(member_job.branch_deleted_at).to be_nil
+    end
+
+    it "keeps the landing final when closing the source issue fails" do
+      allow(client).to receive(:close_issue).and_raise(Octokit::ServerError)
+
+      reconcile!
+
+      expect(member_job.reload).to be_closed
+      expect(member_job.closure_reason).to eq("pr_merged")
+      expect(member_job.source_issue_closed_at).to be_nil
     end
   end
 

@@ -864,6 +864,24 @@ module WorkEngine
         end
       end
 
+      class LandedJobOpenSourceIssue < Base
+        def plan
+          automatic_plan(
+            "close_landed_job_source_issue",
+            primary_job,
+            "The Job has final landing evidence, so reconcile its source issue with GitHub and close it if it is still open.",
+            execution_steps: [ "LandedSourceIssueCloser.call" ],
+            preconditions: {
+              job_state: "closed",
+              job_kind: "issue",
+              issue_number: issue.evidence["issue_number"],
+              landed_sha: issue.evidence["landed_sha"],
+              closure_reason: issue.evidence["closure_reason"]
+            }
+          )
+        end
+      end
+
       class ClosedJobActiveWorkUnit < Base
         def plan
           automatic_plan(
