@@ -150,6 +150,7 @@ import SyrusModel.PrCommentExactlyOnce
 import SyrusModel.PrestartSlot
 import SyrusModel.PrivilegedWindows
 import SyrusModel.Proofs
+import SyrusModel.ProviderProbeResult
 import SyrusModel.ProviderRoutingHolds
 import SyrusModel.PushOwnership
 import SyrusModel.PushProtectionRecovery
