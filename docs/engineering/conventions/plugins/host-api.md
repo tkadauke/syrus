@@ -3804,6 +3804,17 @@ Supported members:
 - `detect?`
 - `suspicious_model?`
 
+### `Syrus::Host::PublicController`
+
+Since: `0.1.16`
+
+Bases deliberately credential-free plugin API controllers; core implementation details are not promised. Only the listed members are supported.
+
+Supported members:
+
+- `params`
+- `render`
+
 ### `Syrus::Host::PurgeContributor`
 
 Since: `0.1.16`
