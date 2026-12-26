@@ -167,6 +167,7 @@ class RunJob < ApplicationJob
       # An inline successor this process cannot run goes back to the queue
       # through the ordinary hand-back, for a worker that provides its kind.
       next_run = nil if next_run && !step_kind_provided_here?(next_run.step)
+      next_run = nil if next_run && successor_waits_for_agent_slot?(next_run)
       # Read once: a stop between deciding to keep the successor held and
       # deciding to run it left it neither handed back nor run (F162).
       draining = shutdown_requested?
@@ -257,21 +258,48 @@ class RunJob < ApplicationJob
   # signal stale or keep main broken while the landing queue is paused.
   # Landing Runs are not capped either: an agentic step inside a landing
   # (a merge train's landing_fix) holds the lane, so the definition exempts it.
+  #
+  # Slots go to waiting Runs in the order they were first turned away
+  # (Admission::AgentSlotQueue), so new work cannot overtake a Run that has
+  # been waiting.
   def defer_for_agent_concurrency?(run_id)
-    return false unless AdmissionControl.enabled?
+    run = ::Run.find_by(id: run_id)
+    decision = agent_slot_decision(run)
+    return false if decision.nil? || decision.admit?
+
+    Admission::AgentSlotQueue.record_wait!(run)
+    Rails.logger.info(
+      "[RunJob] agent concurrency #{decision.active}/#{decision.limit} reached" \
+        "#{" with #{decision.ahead} waiting ahead" if decision.ahead} — deferring Run ##{run_id} by #{AGENT_CONCURRENCY_RETRY_DELAY.inspect}"
+    )
+    defer_run(run_id, AGENT_CONCURRENCY_RETRY_DELAY)
+    true
+  end
+
+  # nil when the cap does not apply to this Run.
+  def agent_slot_decision(run)
+    return nil unless AdmissionControl.enabled?
 
     limit = AppSetting.max_concurrent_agent_runs
-    return false if limit <= 0
+    return nil if limit <= 0
+    return nil unless run && !run.terminal? && run.agentic_step?
+    return nil if work_definition_for_run(run).agent_concurrency_exempt?
 
-    run = ::Run.find_by(id: run_id)
-    return false unless run && !run.terminal? && run.agentic_step?
-    return false if work_definition_for_run(run).agent_concurrency_exempt?
+    Admission::AgentSlotQueue.decide(run, limit: limit)
+  end
 
-    active = ::Run.running_agent_runs.where.not(id: run_id).count
-    return false if active < limit
+  # The cap was checked only when a RunJob started, so an agent step that
+  # followed another inline ran without asking and the cap leaked. A successor
+  # the cap would turn away is handed back instead; its own RunJob then waits
+  # its turn.
+  def successor_waits_for_agent_slot?(next_run)
+    decision = agent_slot_decision(next_run)
+    return false if decision.nil? || decision.admit?
 
-    Rails.logger.info("[RunJob] agent concurrency #{active}/#{limit} reached — deferring Run ##{run_id} by #{AGENT_CONCURRENCY_RETRY_DELAY.inspect}")
-    defer_run(run_id, AGENT_CONCURRENCY_RETRY_DELAY)
+    Rails.logger.info(
+      "[RunJob] agent concurrency #{decision.active}/#{decision.limit} reached — " \
+        "handing successor Run ##{next_run.id} back to the queue instead of running it inline"
+    )
     true
   end
 
@@ -1560,6 +1588,7 @@ class RunJob < ApplicationJob
   def continue_inline_after_controlled_failure
     loop do
       next_run = next_inline_run
+      next_run = nil if next_run && successor_waits_for_agent_slot?(next_run)
       draining = shutdown_requested?
       release_inline_held_runs!(except: draining ? nil : next_run)
       break unless next_run

@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_26_185949) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_230959) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -4477,6 +4477,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_185949) do
     t.text "agent_pr_body"
     t.string "agent_pr_title"
     t.string "agent_provider", default: "claude", null: false
+    t.datetime "agent_slot_deferred_at"
+    t.datetime "agent_slot_waiting_since"
     t.text "agent_summary"
     t.integer "agent_turns"
     t.bigint "cache_creation_input_tokens"
@@ -4530,6 +4532,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_185949) do
     t.index ["provider_account_id"], name: "index_runs_on_provider_account_id"
     t.index ["started_at", "id"], name: "idx_runs_started_latest"
     t.index ["state", "agent_provider", "finished_at", "updated_at", "id"], name: "idx_runs_provider_failed_recent"
+    t.index ["state", "agent_slot_deferred_at"], name: "idx_runs_agent_slot_waiters"
     t.index ["state", "finished_at", "step_id"], name: "idx_runs_throughput_state_finished"
     t.index ["state", "finished_at"], name: "idx_runs_state_finished_at"
     t.index ["state", "job_id", "updated_at"], name: "idx_runs_state_job_updated"
