@@ -87,6 +87,7 @@ module Ios
       attr_reader :driver
 
       INSPECT_POLL_INTERVAL = 0.25
+      MAX_SNAPSHOT_RECORD_ATTEMPTS = 4
       MAX_WAIT_MS = 30_000
       DEFAULT_WAIT_MS = 5_000
 
@@ -315,6 +316,7 @@ module Ios
 
         started = @clock.call
         recorded = nil
+        record_attempts = 0
         screen = nil
         satisfied = nil
         loop do
@@ -327,6 +329,11 @@ module Ios
             screen = measure_scale(udid, elements, observation.scale)
             recorded = @snapshots.record(ref, elements, screen, now: @clock.call, observed_at: observation)
             break if recorded
+
+            record_attempts += 1
+            if cancelled?(context) || record_attempts >= MAX_SNAPSHOT_RECORD_ATTEMPTS
+              raise CommandTimeout.new("inspect could not record a current snapshot because concurrent screen reads kept replacing it")
+            end
           end
 
           @sleeper.call(INSPECT_POLL_INTERVAL)
