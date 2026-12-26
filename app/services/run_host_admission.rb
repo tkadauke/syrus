@@ -49,6 +49,9 @@ class RunHostAdmission
   LIGHTWEIGHT_STEP_KINDS = %w[mergeability_preflight].freeze
   IO_BOUND_DIMENSIONS = %i[io_pressure].freeze
   CPU_DIMENSIONS = %i[cpu cpu_pressure].freeze
+  # Steps that run test suites: they make the CPU load, so they still defer
+  # for it even when pinned to a workspace.
+  CPU_BOUND_GRADER_STEP_KINDS = %w[grader preflight_grader].freeze
   BACKGROUND_TRIGGER_KINDS = %w[main_grader main_branch_repair agent_insight].freeze
   BUSY_REASON = "host_resource_semaphore_busy".freeze
 
@@ -293,13 +296,27 @@ class RunHostAdmission
 
   # IO pressure is produced by the disk-bound work on a host. An agent turn
   # spends nearly all of its wall time waiting on a provider API, so IO
-  # pressure alone does not defer it; memory, disk space and CPU still defer
-  # everything, because their overshoot kills a process instead of slowing it.
+  # pressure alone does not defer it. Memory and disk space defer everything,
+  # because their overshoot kills a process instead of slowing it.
+  #
+  # CPU saturation only slows work down. A step pinned to this workflow's
+  # workspace can run nowhere else, so it is not deferred for CPU: graders are
+  # movable and kept the workspace's host at 100% CPU, and deferring there
+  # held agent steps (test_plan, visual_review) for over an hour while every
+  # Job stacked behind them waited. Graders still defer for CPU.
   def critical_local_pressure?
     return false unless local_health["level"] == "critical"
-    return true unless provider_bound_candidate?
 
-    (critical_health_dimensions - IO_BOUND_DIMENSIONS).any?
+    ignored = []
+    ignored |= IO_BOUND_DIMENSIONS if provider_bound_candidate?
+    ignored |= CPU_DIMENSIONS if pinned_to_workspace_non_grader?
+    return true if ignored.empty?
+
+    (critical_health_dimensions - ignored).any?
+  end
+
+  def pinned_to_workspace_non_grader?
+    step.placement_policy == Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE && !step.kind.in?(CPU_BOUND_GRADER_STEP_KINDS)
   end
 
   def critical_health_dimensions
