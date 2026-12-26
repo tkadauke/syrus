@@ -214,6 +214,18 @@ RSpec.describe RetryWorkflowEligibility do
       expect(result.code).not_to eq("initial_not_run")
     end
 
+    # Regression: an ingested outside PR opens with its grader workflow, so a
+    # failed ingest could never be retried ("initial workflow has not run").
+    it "counts an outside PR Job's ingest workflow as its initial attempt" do
+      job = make_job
+      Workflow.create!(job: job, trigger_kind: "external_pr_ingest", state: "failed",
+        started_at: 2.hours.ago, finished_at: 1.hour.ago)
+
+      result = described_class.call(job: job)
+
+      expect(result.code).not_to eq("initial_not_run")
+    end
+
     it "is ineligible when there is no initial workflow at all" do
       job = make_job
 

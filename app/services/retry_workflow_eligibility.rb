@@ -113,7 +113,7 @@ class RetryWorkflowEligibility
   # refused as "initial_not_run" and rescheduled an hour later, forever -- and
   # since no new repair is spawned for a main SHA a failed repair already
   # covers, one failed repair left main broken until main moved.
-  OPENING_TRIGGER_KINDS = %w[ initial main_branch_repair ].freeze
+  OPENING_TRIGGER_KINDS = %w[ initial main_branch_repair external_pr_ingest ].freeze
 
   def initial_workflow_ran?
     initial = job.workflows.where(trigger_kind: OPENING_TRIGGER_KINDS).order(:created_at, :id).first
