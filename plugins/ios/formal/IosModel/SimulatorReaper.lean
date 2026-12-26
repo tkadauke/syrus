@@ -7,6 +7,24 @@ UDID or, while it is still choosing a device, blocks every shutdown on this
 worker. Sessions assigned elsewhere and sessions with no assigned worker do
 not block this worker.
 
+The mirrored Ruby methods contain mechanics outside this claim. `busy?` is a
+conservative process guard: either of `call`'s busy checks can only prevent a
+shutdown, so the safety proof considers the branch where both checks are
+false. Likewise, an empty/failed/invalid device listing, an empty initial
+`booted - owned` subtraction, and a failed shutdown can only remove devices
+from the successfully reaped result; device enumeration, JSON parsing, result
+status/logging, ordering, and shell success are therefore abstracted away.
+The initial owned-device subtraction and the final per-device re-check use the
+same `protects` decision represented by `mayReap`; proving the final check is
+enough for the claim because every shutdown passes through it.
+
+`record_metadata!` reloads the row and merges metadata before one database
+update. The model abstracts that implementation to the atomic transition from
+`choosing worker` to `recorded worker device`: unrelated metadata fields do
+not participate in the reaper decision, and the forced Ruby interleaving
+checks that the completed update is visible at the final re-check. Concurrent
+metadata writers and database failure are outside this claim.
+
 `old_unassigned_session_blocks_unrelated_worker` preserves the pre-fix
 counterexample: the old worker predicate treated a missing worker as matching
 every worker. The fixed predicate requires an exact worker match. The reaper
@@ -61,18 +79,21 @@ theorem choosing_session_blocks_its_worker (before after : List Session) (worker
     mayReap (before ++ choosing worker :: after) worker device = false := by
   simp [mayReap, protects, belongsTo, choosing]
 
-theorem unassigned_session_does_not_block (worker device : Nat) :
-    mayReap [unassigned] worker device = true := by
+theorem unassigned_session_does_not_block (before after : List Session) (worker device : Nat) :
+    mayReap (before ++ unassigned :: after) worker device = mayReap (before ++ after) worker device := by
   simp [mayReap, protects, belongsTo, unassigned]
 
-theorem ended_session_does_not_block (worker device : Nat) :
-    mayReap [{ active := false, worker := some worker, udid := none }] worker device = true := by
+theorem ended_session_does_not_block (before after : List Session) (worker device : Nat) :
+    mayReap (before ++ { active := false, worker := some worker, udid := none } :: after) worker device =
+      mayReap (before ++ after) worker device := by
   simp [mayReap, protects, belongsTo]
 
-theorem recorded_other_device_allows_progress (worker claimed candidate : Nat)
+theorem recorded_other_device_does_not_block (before after : List Session) (worker claimed candidate : Nat)
     (different : claimed ≠ candidate) :
-    mayReap [recorded worker claimed] worker candidate = true := by
-  simp [mayReap, protects, belongsTo, recorded, different]
+    mayReap (before ++ recorded worker claimed :: after) worker candidate =
+      mayReap (before ++ after) worker candidate := by
+  have unequal : (claimed == candidate) = false := beq_eq_false_iff_ne.mpr different
+  simp [mayReap, protects, belongsTo, recorded, unequal]
 
 theorem record_before_recheck_protects_device (worker device : Nat) :
     mayReap [recorded worker device] worker device = false := by
