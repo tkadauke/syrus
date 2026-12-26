@@ -11,7 +11,7 @@ module Monitors
     # "none" when it was never tried.
     def self.call(target:, definition:, now: Time.current)
       runs = Run.dry_runs.where(target_id: target.id, definition_digest: DefinitionDigest.of(definition))
-      proved = runs.where(state: "passed", finished_at: (now - VALIDITY)..).any? do |run|
+      proved = runs.where(state: "passed", finished_at: (now - VALIDITY)..).includes(:step_results).any? do |run|
         executed_enabled_steps?(run)
       end
       return nil if proved
@@ -22,7 +22,9 @@ module Monitors
     def self.executed_enabled_steps?(run)
       finished_at = run.finished_at || Time.current
       definition = run.dry_run_definition
-      executed = run.step_results.where.not(outcome: "skipped").pluck(:phase, :step_id).to_set
+      executed = run.step_results.filter_map do |result|
+        [ result.phase, result.step_id ] unless result.outcome == "skipped"
+      end.to_set
 
       %w[steps teardown].all? do |phase|
         definition.fetch(phase, []).all? do |step|
