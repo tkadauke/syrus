@@ -698,6 +698,7 @@ function DesignDocEditor({
   const [focusedThreadId, setFocusedThreadId] = useState<number | null>(null)
   const [focusedSuggestionId, setFocusedSuggestionId] = useState<number | null>(null)
   const [replyBodies, setReplyBodies] = useState<Record<number, string>>({})
+  const replyPendingRef = useRef(false)
   const [collaborators, setCollaborators] = useState(doc.collaborators.map((user) => user.id).join(", "))
   const [repoIds, setRepoIds] = useState(doc.repositories.map((repository) => String(repository.id)))
   const [repositoryPickerOpen, setRepositoryPickerOpen] = useState(false)
@@ -1610,6 +1611,7 @@ function DesignDocEditor({
             railContainerRef={railContainerRef}
             railStackRef={railStackRef}
             replyBodies={replyBodies}
+            replyPending={replyMutation.isPending}
             selection={selection}
             suggestionRefs={suggestionRefs}
             threadRefs={threadRefs}
@@ -1620,7 +1622,17 @@ function DesignDocEditor({
             onComment={(body, onSuccess) => commentMutation.mutate(body, { onSuccess })}
             onReply={(threadId) => {
               const body = replyBodies[threadId]?.trim()
-              if (body) replyMutation.mutate({ threadId, body })
+              if (!body || replyPendingRef.current) return
+
+              replyPendingRef.current = true
+              replyMutation.mutate(
+                { threadId, body },
+                {
+                  onSettled: () => {
+                    replyPendingRef.current = false
+                  }
+                }
+              )
             }}
             onReplyChange={(threadId, body) => setReplyBodies((current) => ({ ...current, [threadId]: body }))}
             onResolve={(threadId) => resolveMutation.mutate(threadId)}
@@ -2444,6 +2456,7 @@ function ThreadPanel({
   railStackRef,
   readOnly,
   replyBodies,
+  replyPending,
   selection,
   suggestionRefs,
   threadRefs,
@@ -2476,6 +2489,7 @@ function ThreadPanel({
   railStackRef: React.MutableRefObject<HTMLDivElement | null>
   readOnly: boolean
   replyBodies: Record<number, string>
+  replyPending: boolean
   selection: SelectionRange
   suggestionRefs: React.MutableRefObject<Record<number, HTMLDivElement | null>>
   threadRefs: React.MutableRefObject<Record<number, HTMLDivElement | null>>
@@ -2588,6 +2602,7 @@ function ThreadPanel({
                   key={entry.id}
                   readOnly={interactionsReadOnly}
                   replyBody={replyBodies[entry.thread.id] ?? ""}
+                  replyPending={replyPending}
                   thread={entry.thread}
                   threadRefs={threadRefs}
                   onFocus={onFocus}
@@ -2602,6 +2617,7 @@ function ThreadPanel({
                   key={entry.id}
                   readOnly={interactionsReadOnly}
                   replyBody={entry.suggestion.thread ? (replyBodies[entry.suggestion.thread.id] ?? "") : ""}
+                  replyPending={replyPending}
                   suggestion={entry.suggestion}
                   suggestionRefs={suggestionRefs}
                   onFocus={onFocusSuggestion}
@@ -2646,6 +2662,7 @@ function ThreadPanel({
                   key={entry.id}
                   readOnly={interactionsReadOnly}
                   replyBody={replyBodies[entry.thread.id] ?? ""}
+                  replyPending={replyPending}
                   style={viewingHistory ? undefined : { marginTop: index === 0 ? 0 : railLayout.margins[entry.id] }}
                   thread={entry.thread}
                   threadRefs={threadRefs}
@@ -2661,6 +2678,7 @@ function ThreadPanel({
                   key={entry.id}
                   readOnly={interactionsReadOnly}
                   replyBody={entry.suggestion.thread ? (replyBodies[entry.suggestion.thread.id] ?? "") : ""}
+                  replyPending={replyPending}
                   style={viewingHistory ? undefined : { marginTop: index === 0 ? 0 : railLayout.margins[entry.id] }}
                   suggestion={entry.suggestion}
                   suggestionRefs={suggestionRefs}
@@ -2708,6 +2726,7 @@ function CommentThreadCard({
   focused,
   readOnly = false,
   replyBody,
+  replyPending,
   style,
   thread,
   threadRefs,
@@ -2719,6 +2738,7 @@ function CommentThreadCard({
   focused: boolean
   readOnly?: boolean
   replyBody: string
+  replyPending: boolean
   style?: React.CSSProperties
   thread: DesignDocThread
   threadRefs: React.MutableRefObject<Record<number, HTMLDivElement | null>>
@@ -2770,6 +2790,7 @@ function CommentThreadCard({
         <ThreadReplyForm
           label={t("reply_to_thread", { id: thread.id })}
           replyBody={replyBody}
+          replyPending={replyPending}
           threadId={thread.id}
           onReply={onReply}
           onReplyChange={onReplyChange}
@@ -2784,6 +2805,7 @@ function SuggestionThreadCard({
   focused,
   readOnly = false,
   replyBody,
+  replyPending,
   style,
   suggestion,
   suggestionRefs,
@@ -2796,6 +2818,7 @@ function SuggestionThreadCard({
   focused: boolean
   readOnly?: boolean
   replyBody: string
+  replyPending: boolean
   style?: React.CSSProperties
   suggestion: DesignDocSuggestion
   suggestionRefs: React.MutableRefObject<Record<number, HTMLDivElement | null>>
@@ -2840,6 +2863,7 @@ function SuggestionThreadCard({
         <ThreadReplyForm
           label={t("reply_to_suggestion", { id: suggestion.id })}
           replyBody={replyBody}
+          replyPending={replyPending}
           threadId={thread.id}
           onReply={onReply}
           onReplyChange={onReplyChange}
@@ -2951,12 +2975,14 @@ function ThreadAgentRunStatus({ run }: { run: DesignDocThread["agent_run"] }) {
 function ThreadReplyForm({
   label,
   replyBody,
+  replyPending,
   threadId,
   onReply,
   onReplyChange
 }: {
   label: string
   replyBody: string
+  replyPending: boolean
   threadId: number
   onReply: (threadId: number) => void
   onReplyChange: (threadId: number, body: string) => void
@@ -2965,7 +2991,7 @@ function ThreadReplyForm({
 
   function submitReplyOnShortcut(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Enter" || (!event.metaKey && !event.ctrlKey)) return
-    if (replyBody.trim().length === 0) return
+    if (replyPending || replyBody.trim().length === 0) return
 
     event.preventDefault()
     event.stopPropagation()
@@ -2983,7 +3009,7 @@ function ThreadReplyForm({
         value={replyBody}
       />
       <Button
-        disabled={replyBody.trim().length === 0}
+        disabled={replyPending || replyBody.trim().length === 0}
         onClick={(event) => {
           event.stopPropagation()
           onReply(threadId)
