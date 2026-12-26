@@ -16,6 +16,10 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
 
   def perform(run) = described_class.perform_now(run.id, hostname: "worker-1")
 
+  def browser_step
+    { "id" => "shot", "type" => "browser", "config" => { "actions" => {}, "timeout_ms" => 60_000 }, "assertions" => [] }
+  end
+
   it "runs on the runs queue" do
     expect(described_class.new.queue_name).to eq("runs")
   end
@@ -37,7 +41,8 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
   end
 
   it "offers the run again when this worker lacks a needed capability" do
-    needy = create_run(create_monitor_with_version(name: "needy"), required_capabilities: { "runtime" => [ "browser" ] })
+    needy_monitor = create_monitor_with_version(name: "needy", definition: definition(health_step, browser_step))
+    needy = create_run(needy_monitor, required_capabilities: { "runtime" => [ "browser" ] })
 
     expect { perform(needy) }.to have_enqueued_job(described_class).with(needy.id)
     expect(channel).not_to have_received(:call)
@@ -46,11 +51,30 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
 
   it "runs a run on a worker that has the capability" do
     InstanceVersion.where(hostname: "worker-1").update_all(capabilities: { "runtime" => [ "browser" ] }.to_json)
-    needy = create_run(create_monitor_with_version(name: "needy"), required_capabilities: { "runtime" => [ "browser" ] })
+    needy_monitor = create_monitor_with_version(name: "needy", definition: definition(health_step, browser_step))
+    needy = create_run(needy_monitor, required_capabilities: { "runtime" => [ "browser" ] })
 
     perform(needy)
 
     expect(channel).to have_received(:call)
+  end
+
+  it "rechecks capabilities when a temporary disable expires before execution" do
+    queued_at = Time.zone.local(2027, 1, 4, 12, 0, 0)
+    browser_step = {
+      "id" => "shot", "type" => "browser", "enabled" => false,
+      "disabled_until" => (queued_at + 5.minutes).iso8601,
+      "config" => { "actions" => {}, "timeout_ms" => 60_000 }, "assertions" => []
+    }
+    monitor = create_monitor_with_version(definition: definition(health_step, browser_step))
+    needy = create_run(monitor, required_capabilities: {}, queued_at: queued_at)
+
+    travel_to(queued_at + 6.minutes) do
+      expect { perform(needy) }.to have_enqueued_job(described_class).with(needy.id)
+    end
+
+    expect(channel).not_to have_received(:call)
+    expect(needy.reload).to be_queued
   end
 
   describe "the runner pool" do
