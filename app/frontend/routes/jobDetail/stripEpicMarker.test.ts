@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { stripEpicMarker } from "./stripEpicMarker"
+import { stripEpicMarker } from "../../lib/stripEpicMarker"
 
 describe("stripEpicMarker", () => {
   it("removes an inline epic reference marker", () => {
