@@ -97,12 +97,7 @@ RSpec.describe Steps::TestPlan do
     allow(handler).to receive(:run_agent) do |**kwargs|
       calls << kwargs
       if calls.one?
-        JobLog.append!(
-          run: run,
-          chunk: "[codex resume] resume for session 019f-missing did not complete successfully: thread/resume failed: no rollout found for thread id 019f-missing",
-          kind: "system"
-        )
-        raise Steps::Base::StepFailed, "agent reported error"
+        raise Steps::Base::StepFailed.new("agent reported error", problem_code: "agent_resume_unavailable")
       end
 
       workflow.set_artifact!("test_plan", { steps: [ "Run bin/rspec" ], notes: nil })
