@@ -5,5 +5,8 @@ project:
 
 grade:
   - type: rspec
+    # A change adding monitors specs pushed the focused suite past the
+    # default 15-minute limit on the one CPU a plugin grader is granted.
+    timeout_minutes: 30
     deps:
       - "//:plugin-api"
