@@ -21,6 +21,8 @@ class RuntimeSession < ApplicationRecord
   validates :state, inclusion: { in: STATES }
   validate :execution_ownership_is_consistent
 
+  after_update_commit :clear_finished_relay_byte_channel, if: :relay_session_just_finished?
+
   scope :active, -> { where.not(state: %w[failed stopped]) }
   scope :primary, -> { where(primary: true) }
   scope :for_provider, ->(provider_key) { where(provider_key: provider_key) }
@@ -63,6 +65,14 @@ class RuntimeSession < ApplicationRecord
   def runtime_operation_logs = RuntimeSessions::Operation.logs(self)
 
   private
+
+  def relay_session_just_finished?
+    saved_change_to_state? && state.in?(%w[failed stopped]) && relay_worker_key.present?
+  end
+
+  def clear_finished_relay_byte_channel
+    RuntimeRelay::ByteChannel.clear(relay_worker_key, id)
+  end
 
   def execution_ownership_is_consistent
     return if job.nil? && workflow.nil? && run.nil?
