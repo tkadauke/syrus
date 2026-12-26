@@ -281,6 +281,21 @@ RSpec.describe Mcp::Tools::SubmitChatFeedbackTool do
     expect(job.workflows.where(trigger_kind: "chat_feedback")).to be_empty
   end
 
+  it "stores confirmed feedback on a failed job for its next recovery" do
+    job = Factories.job_record(repository: repository, state: "failed")
+
+    response = call_tool(job_id: job.id, feedback: "Preserve the operator's requested fallback.")
+    pending_action = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    pending_action.confirm!(user: user)
+
+    expect(response.dig(:result, :isError)).to be_falsey
+    expect(job.job_chat_feedbacks.pending.sole).to have_attributes(
+      feedback: "Preserve the operator's requested fallback.",
+      workflow_id: nil
+    )
+    expect(job.workflows.where(trigger_kind: "chat_feedback")).to be_empty
+  end
+
   it "rejects duplicate active chat_feedback workflows" do
     job = Factories.job_record(repository: repository, state: "implemented")
     attach_work_unit(Workflow.create!(job: job, trigger_kind: "chat_feedback", state: "running"))

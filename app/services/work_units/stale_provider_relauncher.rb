@@ -40,7 +40,9 @@ module WorkUnits
     end
 
     def release!
+      provider_before_release = desired_provider
       return false unless stale?
+      return false unless stable_provider_decision?(provider_before_release)
 
       WorkUnits::WorkflowCancellation.cancel!(
         workflow,
@@ -77,6 +79,11 @@ module WorkUnits
     private
 
     attr_reader :work_unit
+
+    def stable_provider_decision?(expected_provider)
+      remove_instance_variable(:@desired_provider) if defined?(@desired_provider)
+      desired_provider == expected_provider
+    end
 
     def workflow
       @workflow ||= work_unit.workflow

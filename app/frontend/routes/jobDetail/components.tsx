@@ -477,6 +477,11 @@ export function NeedsAttentionBanner({ job, command }: { job: JobDetailPayload["
       <Text as="p" tone="warning">
         {message}
       </Text>
+      {job.pending_chat_feedback?.map((feedback) => (
+        <Text as="p" key={feedback.id} tone="warning">
+          {feedback.feedback}
+        </Text>
+      ))}
       {gracePeriodText ? (
         <Text className="mt-1" tone="warning">
           {gracePeriodText}

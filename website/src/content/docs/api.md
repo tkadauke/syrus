@@ -383,7 +383,7 @@ list. Access follows the parent Job's visibility rules.
 `POST /api/v1/app/jobs/:id/chat_feedback` lets the authenticated job owner
 submit follow-up feedback directly, without confirming a chat pending action.
 The Job must belong to the token user and be in `implemented` or `failed`
-state. Syrus creates a `chat_feedback` Workflow on the existing branch.
+state. Syrus stores confirmed feedback on the Job until a workflow applies it successfully, so provider rerouting or cancellation cannot discard it. On a failed Job, feedback waits for the next retry or recovery; otherwise Syrus creates a `chat_feedback` Workflow on the existing branch.
 
 ```bash
 curl -X POST https://syrus.example.com/api/v1/app/jobs/123/chat_feedback \

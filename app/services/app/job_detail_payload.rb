@@ -479,6 +479,9 @@ module App
         delivery_target_ref: delivery_policy.job_landing_branch(@job),
         needs_attention: @job.needs_attention?,
         needs_attention_reason: @job.needs_attention_reason,
+        pending_chat_feedback: @job.job_chat_feedbacks.pending.oldest_first.map { |feedback|
+          { id: feedback.id, feedback: feedback.feedback, workflow_id: feedback.workflow_id, created_at: iso8601(feedback.created_at) }
+        },
         has_open_agent_question: AgentQuestion.active.joins(:run).where(runs: { job_id: @job.id }).exists?,
         question_eagerness: question_policy.eagerness,
         question_eagerness_source: question_policy.eagerness_source,

@@ -2231,6 +2231,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.index ["user_id"], name: "index_job_approvals_on_user_id"
   end
 
+  create_table "job_chat_feedbacks", force: :cascade do |t|
+    t.integer "job_id", null: false
+    t.integer "workflow_id"
+    t.text "feedback", null: false
+    t.string "status", null: false
+    t.datetime "applied_at"
+    t.datetime "cancellation_notified_at"
+    t.integer "chat_session_id"
+    t.json "metadata"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["chat_session_id"], name: "index_job_chat_feedbacks_on_chat_session_id"
+    t.index ["job_id"], name: "index_job_chat_feedbacks_on_job_id"
+    t.index ["workflow_id"], name: "index_job_chat_feedbacks_on_workflow_id"
+  end
+
   create_table "job_classification_attempts", force: :cascade do |t|
     t.integer "job_id", null: false
     t.datetime "started_at", null: false

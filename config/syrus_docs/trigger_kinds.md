@@ -74,7 +74,7 @@ Syrus records which comments the workflow is addressing and marks them handled o
 
 **Step chain:** Same as `pr_comment`.
 
-Structurally identical to `pr_comment` but triggered from the chat interface rather than a GitHub review comment. Confirmed feedback is rejected only when another `chat_feedback` workflow is already queued or running for the Job; unrelated active work such as visual review leaves the feedback workflow queued behind the active Job lock. When chat feedback originated from a pending PR comment, the source comment is tied to the workflow and becomes retryable from the pending-feedback panel if handling fails before success.
+Structurally identical to `pr_comment` but triggered from the chat interface rather than a GitHub review comment. Confirmed operator feedback is stored durably on the Job until a workflow that received it succeeds. Cancelling or replacing a workflow therefore leaves its feedback pending, visible on the Job, and available to the replacement. Feedback submitted while a Job is failed is accepted and attached to its next retry or recovery. Confirmed feedback is rejected only when another `chat_feedback` workflow is already queued or running for the Job; unrelated active work such as visual review leaves the feedback workflow queued behind the active Job lock. When chat feedback originated from a pending PR comment, the source comment is tied to the workflow and becomes retryable from the pending-feedback panel if handling fails before success.
 
 ## ci_failure
 

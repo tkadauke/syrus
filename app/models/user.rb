@@ -186,6 +186,7 @@ class User < ApplicationRecord
     "main_inconclusive" => true,
     "main_recovered" => true,
     "external_pr_feedback" => true,
+    "chat_feedback_pending" => true,
     "investigation_escalated" => true,
     "chat_mention" => true,
     "approval_request" => true,

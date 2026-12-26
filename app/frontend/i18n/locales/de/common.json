@@ -658,6 +658,7 @@
     "main_recovered": "Main-Branch wiederhergestellt",
     "upstream_pr_closed": "Upstream-PR geschlossen",
     "external_pr_feedback": "Feedback zum externen PR",
+    "chat_feedback_pending": "Ausstehendes Chat-Feedback",
     "investigation_escalated": "Untersuchung eskaliert",
     "monitor_incident_opened": "Monitor-Vorfall eröffnet",
     "monitor_teardown_failed": "Monitor-Aufräumen fehlgeschlagen",

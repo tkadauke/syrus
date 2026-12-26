@@ -10,6 +10,17 @@ module PendingActions
         return BlockedImplementationFeedback.retry!(job, feedback: payload.fetch("feedback"))
       end
 
+
+      if job.failed?
+        progress!("Saving feedback for #{job.slug}'s recovery...")
+        return job.job_chat_feedbacks.create!(
+          feedback: payload.fetch("feedback"),
+          status: "pending",
+          chat_session: chat_session,
+          metadata: { "feedback_source" => payload["feedback_source"] }.compact
+        )
+      end
+
       progress!("Creating feedback workflow for #{job.slug}...")
       result = ChatFeedbackSubmission.call(
         job: job,

@@ -118,6 +118,7 @@ class Job < ApplicationRecord
   belongs_to :target_repository, class_name: "Repository", optional: true
   belongs_to :pr_repository, class_name: "Repository", optional: true
   belongs_to :linked_chat, class_name: "ChatSession", optional: true
+  has_many :job_chat_feedbacks, dependent: :destroy
   has_many :job_approvals, dependent: :destroy
   has_many :pr_links, class_name: "JobPrLink", dependent: :destroy
   has_many :pr_review_comments, dependent: :destroy
@@ -1630,7 +1631,7 @@ class Job < ApplicationRecord
     return if closed?
     return if runaway_protection.present?
 
-    total = workflows_since_latest_reopen.count
+    total = runaway_counted_workflows.count
     return close_for_workflow_runaway!("too_many_workflows", created_workflow || failed_workflow, total: total) if total >= MAX_TOTAL_WORKFLOWS
     return unless failed_workflow
 
@@ -1641,12 +1642,25 @@ class Job < ApplicationRecord
   end
 
   def consecutive_failed_workflows_count
-    workflows_since_latest_reopen.reorder(created_at: :desc, id: :desc)
+    runaway_counted_workflows.reorder(created_at: :desc, id: :desc)
              .limit(MAX_CONSECUTIVE_FAILED_WORKFLOWS)
              .select(:id, :state, :failure_reason, :trigger_kind)
              .preload(:workflow_artifact_values)
              .take_while { |workflow| workflow.failed? && !landing_start_blocker_workflow?(workflow) }
              .count
+  end
+
+  def runaway_counted_workflows
+    workflows_since_latest_reopen.where.not(id: system_rerouted_unstarted_workflows.select(:id))
+  end
+
+  def system_rerouted_unstarted_workflows
+    workflows_since_latest_reopen
+      .where(state: "cancelled")
+      .where.not(id: Step.where.not(started_at: nil).select(:workflow_id))
+      .joins(:workflow_artifact_values)
+      .where(workflow_artifact_values: { key: Workflows::CancellationAttribution::ARTIFACT_KEY })
+      .where("workflow_artifact_values.value LIKE ?", "%provider_rerouting%")
   end
 
   def landing_start_blocker_workflow?(workflow)

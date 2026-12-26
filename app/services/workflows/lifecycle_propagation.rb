@@ -31,6 +31,7 @@ module Workflows
       workflow.propagate_succeed_to_job!
       workflow.cancel_superseded_retry_workflows!
       dispatch_hook(:after_success)
+      apply_durable_chat_feedback!
     end
 
     def failed!
@@ -101,6 +102,15 @@ module Workflows
 
     def dispatch_hook(name)
       workflow.send(:dispatch_hook, name)
+    end
+
+    def apply_durable_chat_feedback!
+      ids = Array(workflow.artifact("job_chat_feedback_ids"))
+      return if ids.empty?
+      return unless workflow.steps.where(kind: %w[implement respond], state: "succeeded").exists?
+
+      workflow.job.job_chat_feedbacks.pending.where(id: ids).find_each { |feedback| feedback.apply!(workflow: workflow) }
+      workflow.job.clear_needs_attention!(reason: Job::UNAPPLIED_FEEDBACK_ATTENTION_REASON) unless workflow.job.job_chat_feedbacks.pending.exists?
     end
   end
 end
