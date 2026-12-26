@@ -1,0 +1,12 @@
+# The iOS plugin's Lean models. The package depends on core by path and is
+# discovered by the formal tooling, so deleting the plugin removes it cleanly.
+name = "ios_model"
+version = "0.1.0"
+defaultTargets = ["IosModel"]
+
+[[require]]
+name = "syrus_model"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "IosModel"
