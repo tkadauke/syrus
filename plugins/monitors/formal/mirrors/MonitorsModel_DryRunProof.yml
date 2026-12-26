@@ -1,0 +1,33 @@
+models:
+- model: MonitorsModel/DryRunProof.lean
+  conformance:
+    mode: fixture
+    oracle: dry_run_proof
+    spec: spec/formal/dry_run_proof_conformance_spec.rb
+    domain: >-
+      The fixture exhausts two steps (one main and one teardown) across matching
+      and mismatching targets and definition digests, passing and failing states,
+      recent and expired completion times, and every enabled/executed combination.
+      Ruby queries all candidate runs and accepts when any one qualifies; one run
+      is sufficient to exercise the per-candidate predicate modelled here.
+  mirrors:
+  - path: app/services/monitors/dry_run_proof.rb
+    owner: DryRunProof
+    method: self.call
+    sha: 97ca20ce358b3139
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: create_monitor
+    sha: eafd639d68edae15
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: apply_update
+    sha: 84a79dc680e0f44f
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: set_step_enabled
+    sha: 667e8fdbd0ce18d8
+  - path: app/services/monitors/run_launcher.rb
+    owner: RunLauncher
+    method: dry_run
+    sha: 930bc0a266a9b1f1

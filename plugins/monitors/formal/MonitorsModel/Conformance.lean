@@ -1,6 +1,7 @@
 import MonitorsModel.Incidents
 import MonitorsModel.InvestigationEscalation
 import MonitorsModel.LooseningApproval
+import MonitorsModel.DryRunProof
 import MonitorsModel.MonitorRuns
 import MonitorsModel.MonitorLaunch
 import MonitorsModel.MonitorScheduler
@@ -86,6 +87,36 @@ def looseningApprovalCases : List LooseningApprovalInput :=
 
 def looseningApproval : Model :=
   Model.ofPartial "loosening_approval" .fixture looseningApprovalAnswer looseningApprovalCases
+
+/-! ## `dry_run_proof`: `DryRunProof.call` over a candidate run -/
+
+structure DryRunProofInput where
+  same_target : Bool
+  same_definition : Bool
+  passed : Bool
+  recent : Bool
+  enabled : List Bool
+  executed : List Bool
+  deriving ToJson, FromJson, BEq
+
+structure DryRunProofOutput where
+  proved : Bool
+  deriving ToJson, FromJson
+
+def dryRunProofAnswer (i : DryRunProofInput) : Except String DryRunProofOutput := do
+  let candidate : DryRunProof.Candidate :=
+    ⟨i.same_target, i.same_definition, i.passed, i.recent, i.enabled, i.executed⟩
+  pure { proved := DryRunProof.proves candidate }
+
+def dryRunProofCases : List DryRunProofInput :=
+  let bs := [false, true]
+  let stepStates := bs.flatMap fun a => bs.map fun b => [a, b]
+  bs.flatMap fun t => bs.flatMap fun d => bs.flatMap fun p => bs.flatMap fun r =>
+    stepStates.flatMap fun enabled => stepStates.map fun executed =>
+      ⟨t, d, p, r, enabled, executed⟩
+
+def dryRunProof : Model :=
+  Model.ofPartial "dry_run_proof" .fixture dryRunProofAnswer dryRunProofCases
 
 /-! ## `monitor_run_transitions`: the AASM events of `Monitors::Run` -/
 
@@ -428,7 +459,7 @@ def escalationCases : List EscalationInput :=
 def investigationEscalation : Model :=
   Model.ofPartial "investigation_escalation" .fixture escalationAnswer escalationCases
 
-def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation]
+def models : List Model := [looseningApproval, dryRunProof, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation]
 
 end Conformance
 end MonitorsModel

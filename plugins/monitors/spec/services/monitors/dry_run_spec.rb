@@ -18,6 +18,15 @@ RSpec.describe Monitors::RuleService, :monitors do
   def dry_run_in(state, definition = candidate, on: target)
     run = rules.dry_run(definition, target: on).value
     run.update_columns(state: state, in_flight_monitor_id: nil, finished_at: (Time.current if Monitors::Run::TERMINAL_STATES.include?(state)))
+    if state == "passed"
+      run.dry_run_definition.slice("steps", "teardown").each do |phase, steps|
+        steps.each_with_index do |step, position|
+          next unless Monitors::StepState.enabled?(step, now: run.finished_at)
+
+          run.step_results.create!(step_id: step["id"], phase: phase, position: position, outcome: "passed", fields: {}, duration_ms: 1)
+        end
+      end
+    end
     run
   end
 
@@ -151,6 +160,13 @@ RSpec.describe Monitors::RuleService, :monitors do
       expect(result.value.version.definition).to eq(normalized(candidate))
     end
 
+    it "is refused when a passing dry run omitted an enabled step" do
+      run = dry_run_in("passed")
+      run.step_results.delete_all
+
+      expect(save.codes).to eq([ :dry_run_required ])
+    end
+
     it "is accepted when the definition keys come in another order" do
       dry_run_in("passed")
 
@@ -205,11 +221,25 @@ RSpec.describe Monitors::RuleService, :monitors do
         expect(monitor.reload.interval_minutes).to eq(15)
       end
 
-      it "needs no dry run to disable or enable a step" do
+      it "needs no dry run to disable a step" do
         disabled = rules.set_step_enabled(monitor, step_id: "health", enabled: false, reason: "flaky", until_time: 1.day.from_now, actor: actor)
 
         expect(disabled).to be_ok
         expect(monitor.reload.versions.count).to eq(2)
+      end
+
+      it "refuses to enable a step that the passing dry run did not execute" do
+        isolated_target = create_target(name: "isolated")
+        disabled_definition = definition(health_step("enabled" => false, "disabled_reason" => "flaky"))
+        dry_run_in("passed", disabled_definition, on: isolated_target)
+        isolated_monitor = rules.create_monitor(name: "isolated", target: isolated_target, definition: disabled_definition, actor: actor).value.monitor
+        enabled_definition = isolated_monitor.definition.deep_dup
+        enabled_definition["steps"].first.merge!("enabled" => true, "disabled_reason" => nil, "disabled_until" => nil)
+
+        expect(rules.set_step_enabled(isolated_monitor, step_id: "health", enabled: true).codes).to eq([ :dry_run_required ])
+
+        dry_run_in("passed", enabled_definition, on: isolated_target)
+        expect(rules.set_step_enabled(isolated_monitor.reload, step_id: "health", enabled: true)).to be_ok
       end
     end
   end
