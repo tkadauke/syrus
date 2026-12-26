@@ -1,4 +1,5 @@
 import MonitorsModel.LooseningApproval
+import MonitorsModel.CapabilityPlacement
 import MonitorsModel.Incidents
 import MonitorsModel.InvestigationEscalation
 import MonitorsModel.MonitorRuns

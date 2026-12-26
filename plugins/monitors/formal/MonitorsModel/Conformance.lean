@@ -1,5 +1,6 @@
 import MonitorsModel.Incidents
 import MonitorsModel.InvestigationEscalation
+import MonitorsModel.CapabilityPlacement
 import MonitorsModel.LooseningApproval
 import MonitorsModel.MonitorRuns
 import MonitorsModel.MonitorLaunch
@@ -21,6 +22,38 @@ namespace MonitorsModel
 namespace Conformance
 
 open Lean SyrusModel.Oracle
+
+/-! ## `capability_placement`: queue-time versus execution-time step state -/
+
+structure CapabilityPlacementInput where
+  disable : String
+  worker_offers : Bool
+  deriving ToJson, FromJson, BEq
+
+structure CapabilityPlacementOutput where
+  queue_snapshot_accepts : Bool
+  claim_accepts : Bool
+  execution_safe : Bool
+  deriving ToJson, FromJson
+
+def disableTable : List ((Bool × Bool) × String) :=
+  [((false, false), "permanent"), ((false, true), "expires_between"),
+   ((true, true), "enabled")]
+
+def capabilityPlacementAnswer (i : CapabilityPlacementInput) : Except String CapabilityPlacementOutput := do
+  let states ← enumFromJson "disable" disableTable (toJson i.disable)
+  let s : CapabilityPlacement.Situation := ⟨states.1, states.2, i.worker_offers⟩
+  pure {
+    queue_snapshot_accepts := CapabilityPlacement.queueSnapshotAccepts s
+    claim_accepts := CapabilityPlacement.claimAccepts s
+    execution_safe := !states.2 || i.worker_offers
+  }
+
+def capabilityPlacementCases : List CapabilityPlacementInput :=
+  disableTable.flatMap fun state => [false, true].map fun offered => ⟨state.2, offered⟩
+
+def capabilityPlacement : Model :=
+  Model.ofPartial "capability_placement" .fixture capabilityPlacementAnswer capabilityPlacementCases
 
 /-! ## `loosening_approval`: `Diff`, `RuleService#update_monitor` and `#decide` -/
 
@@ -428,7 +461,7 @@ def escalationCases : List EscalationInput :=
 def investigationEscalation : Model :=
   Model.ofPartial "investigation_escalation" .fixture escalationAnswer escalationCases
 
-def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation]
+def models : List Model := [capabilityPlacement, looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation]
 
 end Conformance
 end MonitorsModel
