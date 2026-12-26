@@ -1,0 +1,17 @@
+{
+  "id": "automatic-recovery-retryability",
+  "area": "retries",
+  "title": "Automatic retry recoveries are declared only for retryable Problems",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Step recovery declarations and canonical Problem kinds",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RecoveryRetryability.automatic_retry_requires_retryable, automatic_nonretryable_is_named_branch",
+  "notes": "The fixture checks every registered Step handler against every canonical Problem. Automatic retry_step, rerun_iteration, and restart_grade_loop actions require retryable Problems. branch is the complete named non-retry automatic exception set and represents repair after the publication world moved, not repetition of the failed action."
+}
