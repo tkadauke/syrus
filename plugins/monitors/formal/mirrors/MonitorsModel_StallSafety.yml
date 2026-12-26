@@ -8,13 +8,13 @@ models:
     mode: fixture
     spec: spec/formal/stall_safety_conformance_spec.rb
     fixture: fixtures/stall_safety.json
-    domain: Every step type's real duration field limits and the real channel, heartbeat,
-      and sweep constants.
+    domain: Every step type's real duration field limits, the script assertion limit,
+      and the real channel, heartbeat, and sweep constants.
   mirrors:
   - path: app/services/monitors/run_channel.rb
     owner: RunChannel
     method: converse
-    sha: 4497dc8defebc25c
+    sha: 61c5791468917ad4
   - path: app/services/monitors/run_channel.rb
     owner: RunChannel
     constant: HEARTBEAT_FRACTION
@@ -25,7 +25,7 @@ models:
     sha: d53e91b044e152f0
   - path: runner/lib/execute_run.mjs
     function: executeStep
-    sha: 5181a72624760525
+    sha: c446ff86a4fcd867
   - path: app/services/monitors/interruption.rb
     owner: Interruption
     method: self.sweep!
@@ -74,3 +74,7 @@ models:
     owner: Script
     method: fields
     sha: 135297e46432375b
+  - path: app/services/monitors/assertion_types.rb
+    owner: Script
+    method: validate_fields
+    sha: 189ffb2b5065636c
