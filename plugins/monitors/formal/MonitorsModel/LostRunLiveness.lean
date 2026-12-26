@@ -18,6 +18,19 @@ run is terminal at the next tick and the monitor has an in-flight replacement.
 Worker boot applies the same interruption transition immediately. The model
 does not impose a deadline on the control-plane queue; "eventually" here means
 the first tick that actually executes.
+
+`sweepLost` deliberately abstracts two other branches of `Interruption.sweep!`.
+The runner-stalled branch is irrelevant to this SIGKILL trace because the
+worker-lost branch interrupts the same running run first; a later stalled pass
+cannot change that now-terminal run. The queue-deadline branch applies only to
+queued runs, while the run in this property was already `running` when its
+worker disappeared.
+
+`ExecuteRunJob#perform` is mirrored because it was the only pre-fix caller of
+`sweep!`, but it has no transition in this model: after the SIGKILL no new
+`ExecuteRunJob` executes. That absence is precisely why the old scheduler can
+collide forever and why moving the sweep into the independently recurring tick
+restores liveness.
 -/
 
 namespace MonitorsModel
