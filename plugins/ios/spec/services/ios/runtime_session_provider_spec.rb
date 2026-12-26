@@ -398,10 +398,10 @@ RSpec.describe Ios::RuntimeSessionProvider do
         end,
         lambda do |barrier|
           barrier.wait(:checked_lease)
-          runtime_session.with_lock do
-            runtime_session.runtime_control_leases.active.held_by("user").for_mode("input").first.release!
-            RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "agent takeover")
-          end
+          RuntimeControlLease.release_control!(
+            runtime_session: runtime_session, owner: "user", owner_ref: user.id.to_s
+          )
+          RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "agent takeover")
           takeover_acquired << true
           order << :takeover
         end
@@ -435,13 +435,13 @@ RSpec.describe Ios::RuntimeSessionProvider do
         end,
         lambda do |barrier|
           barrier.wait(:controller_check_complete)
-          runtime_session.with_lock do
-            runtime_session.runtime_control_leases.active.for_mode("input").first.release!
-            RuntimeControlLease.acquire!(
-              runtime_session: runtime_session, owner: "user", owner_ref: second_owner_ref,
-              mode: "input", reason: "second operator"
-            )
-          end
+          RuntimeControlLease.release_control!(
+            runtime_session: runtime_session, owner: "user", owner_ref: first_owner_ref
+          )
+          RuntimeControlLease.acquire!(
+            runtime_session: runtime_session, owner: "user", owner_ref: second_owner_ref,
+            mode: "input", reason: "second operator"
+          )
           replacement_complete << true
         end
       ]

@@ -168,6 +168,18 @@ class RuntimeControlLease < ApplicationRecord
     end
   end
 
+  # Release only the named controller's leases while holding the same session
+  # row lock used by input delivery. An input release therefore either wins
+  # before admission or waits until an admitted device mutation has returned.
+  def self.release_control!(runtime_session:, owner:, owner_ref:)
+    raise ArgumentError, "unknown runtime control owner #{owner.inspect}" unless owner.in?(%w[user agent])
+
+    transaction do
+      runtime_session.lock!
+      runtime_session.runtime_control_leases.active.held_by(owner).where(owner_ref: owner_ref).map(&:release!)
+    end
+  end
+
   # Resolves the exact, still-active agent lease authorizing a provider
   # mutation. Ownership includes owner_ref: a lease acquired by a different
   # chat/Run is not transferable merely because both controllers are agents.

@@ -7,7 +7,8 @@ identity. `RuntimeSessionProvider.input` then resolves that exact principal's
 active input lease and keeps both the check and
 `deliver_input` inside the host's session-row critical section. A takeover can
 therefore happen before an event is admitted or after it is delivered, never
-between those operations.
+between those operations. Controller and MCP release paths use that same
+critical section, so explicitly giving up a lease obeys the same ordering.
 
 `old_user_check_then_takeover` preserves the pre-fix counterexample: the old
 operator path checked its lease without entering the critical section, an
@@ -92,6 +93,11 @@ theorem takeover_waits_for_delivery (s : State) (sender contender : Sender)
     (hactive : s.activeDelivery = some sender) :
     takeOver s contender = s := by
   simp [takeOver, hactive]
+
+theorem release_waits_for_delivery (s : State) (sender : Sender)
+    (hactive : s.activeDelivery = some sender) :
+    takeOver s sender = s := by
+  exact takeover_waits_for_delivery s sender sender hactive
 
 def controllerTagsUser (_claimed authenticated : Sender) : Sender := authenticated
 def mcpTagsAgent (_claimed resolved : Sender) : Sender := resolved
