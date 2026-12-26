@@ -1,0 +1,7 @@
+{"model": "codex_failure_outcome", "mode": "fixture", "cases": [
+  {"input":{"code":"token_expired","incoming":"structured","prior":"","status":0},"output":{"action":"escalate","outcome":"provider_auth_expired"}},
+  {"input":{"code":"","incoming":"structured","prior":"","status":401},"output":{"action":"escalate","outcome":"provider_auth_expired"}},
+  {"input":{"code":"usage_limit_reached","incoming":"structured","prior":"","status":0},"output":{"action":"defer","outcome":"provider_usage_limit"}},
+  {"input":{"code":"server_error","incoming":"structured","prior":"","status":500},"output":{"action":"fail","outcome":"turn_failed"}},
+  {"input":{"code":"","incoming":"generic","prior":"provider_auth_expired","status":0},"output":{"action":"escalate","outcome":"provider_auth_expired"}}
+]}

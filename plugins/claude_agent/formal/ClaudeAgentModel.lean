@@ -1,2 +1,3 @@
 import ClaudeAgentModel.SessionLineage
+import ClaudeAgentModel.FailureOutcome
 import ClaudeAgentModel.Conformance

@@ -1,4 +1,5 @@
 import CodexAgentModel.RolloutPath
+import CodexAgentModel.FailureOutcome
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -68,8 +69,35 @@ def rolloutPath : Model :=
   Model.ofFn "codex_rollout_path" .fixture rolloutPathAnswer
     ((shortIds ++ adversarialIds).map fun s => ⟨s⟩)
 
+structure FailureInput where
+  code : String
+  status : Nat
+  prior : String
+  incoming : String
+  deriving ToJson, FromJson
+
+structure FailureOutput where
+  outcome : String
+  action : String
+  deriving ToJson, FromJson
+
+def outcomeName : FailureOutcome.Outcome → String
+  | .usage => "provider_usage_limit" | .auth => "provider_auth_expired" | .generic => "turn_failed"
+
+def failureAnswer (i : FailureInput) : FailureOutput :=
+  let classified := FailureOutcome.classify i.code i.status
+  let prior := if i.prior == "provider_auth_expired" then FailureOutcome.Outcome.auth else if i.prior == "provider_usage_limit" then .usage else .generic
+  let incoming := if i.incoming == "generic" then .generic else classified
+  let outcome := FailureOutcome.merge prior incoming
+  { outcome := outcomeName outcome, action := FailureOutcome.action outcome }
+
+def failureOutcome : Model := Model.ofFn "codex_failure_outcome" .fixture failureAnswer [
+  ⟨"token_expired", 0, "", "structured"⟩, ⟨"", 401, "", "structured"⟩,
+  ⟨"usage_limit_reached", 0, "", "structured"⟩, ⟨"server_error", 500, "", "structured"⟩,
+  ⟨"", 0, "provider_auth_expired", "generic"⟩ ]
+
 /-- The codex_agent models, in fixture order. -/
-def models : List Model := [rolloutPath]
+def models : List Model := [rolloutPath, failureOutcome]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 #guard rolloutPath.fixtureInputs.length == 133 + adversarialIds.length

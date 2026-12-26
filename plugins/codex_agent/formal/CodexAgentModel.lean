@@ -1,2 +1,3 @@
 import CodexAgentModel.RolloutPath
+import CodexAgentModel.FailureOutcome
 import CodexAgentModel.Conformance

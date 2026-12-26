@@ -1,0 +1,25 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: CodexAgentModel/FailureOutcome.lean
+  conformance:
+    mode: fixture
+    oracle: codex_failure_outcome
+    spec: spec/formal/codex_failure_outcome_conformance_spec.rb
+    domain: Recorded structured code/status payloads and a structured outcome followed
+      by a generic event.
+  mirrors:
+  - path: app/services/codex_error_classifier.rb
+    owner: CodexErrorClassifier
+    method: outcome
+    sha: 97d7d1e2815c5334
+  - path: app/services/codex_error_classifier.rb
+    owner: CodexErrorClassifier
+    method: error_bodies
+    sha: 4c9a2f32f4ae94ca
+  - path: app/services/codex_invocation.rb
+    owner: CodexInvocation
+    method: merge_event_update!
+    sha: c3aa97ace45714af

@@ -1,0 +1,16 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: MuseAgentModel/FailureOutcome.lean
+  conformance:
+    mode: fixture
+    oracle: muse_failure_outcome
+    spec: spec/formal/muse_failure_outcome_conformance_spec.rb
+    domain: Recorded terminal code/error_type payloads plus a process that never started.
+  mirrors:
+  - path: app/services/muse_invocation.rb
+    owner: MuseInvocation
+    method: structured_failure_outcome
+    sha: 8fae2e1499ec3102

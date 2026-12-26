@@ -996,6 +996,19 @@ RSpec.describe CodexInvocation do
   end
 
   describe "process_event usage limits" do
+    it "does not let a later generic event overwrite a structured outcome" do
+      invocation = described_class.new("/tmp/wkt", prompt: "P", api_key: "sk-test")
+      metadata = { is_error: false, outcome: nil, final_text: nil }
+      sink = ->(_line, **_) { }
+
+      structured = { type: "error", message: { "status" => 401, "error" => { "message" => "denied" } }.to_json }.to_json
+      generic = { type: "turn.failed", error: "turn failed" }.to_json
+      invocation.send(:merge_event_update!, metadata, invocation.send(:process_event, structured, sink))
+      invocation.send(:merge_event_update!, metadata, invocation.send(:process_event, generic, sink))
+
+      expect(metadata).to include(is_error: true, outcome: "provider_auth_expired", final_text: "turn failed")
+    end
+
     it "captures Codex turn failures with exhausted model quota as a distinct outcome" do
       events = []
       invocation = described_class.new(

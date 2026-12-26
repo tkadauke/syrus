@@ -1,2 +1,3 @@
 import MuseAgentModel.SessionPath
+import MuseAgentModel.FailureOutcome
 import MuseAgentModel.Conformance
