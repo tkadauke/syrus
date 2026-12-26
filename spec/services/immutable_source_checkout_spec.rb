@@ -440,8 +440,8 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     expect(checkout.path.join(".syrus/deps/bundle/attempts").read.lines.size).to eq(2)
   end
 
-  # The grader's dependency install declares why it failed from its own
-  # output, the same way the mutable prepare step does, so the grader Run is
+  # The grader's dependency install declares why it failed at the source,
+  # the same way the mutable prepare step does, so the grader Run is
   # never classified from its logs.
   it "declares a prepare failure retryable network noise when the registry probe fails" do
     allow(PrepareNetworkProbe).to receive(:reachable?).and_return(false)
