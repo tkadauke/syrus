@@ -33,7 +33,7 @@ describe("MonitorsPage", () => {
   it("opens the monitors list with tabs for the list and the runs in flight", async () => {
     mockApi()
 
-    renderAt("/admin/monitors")
+    renderAt("/monitors")
 
     expect(await screen.findByRole("table", { name: "Monitors" })).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Monitors" })).toBeInTheDocument()
@@ -45,7 +45,7 @@ describe("MonitorsPage", () => {
   it("opens the run inspector for a run path, with or without the app-shell prefix", async () => {
     mockApi()
 
-    renderAt("/app-shell/admin/monitors/runs/31")
+    renderAt("/app-shell/monitors/runs/31")
 
     expect(await screen.findByRole("heading", { name: "Run #31" })).toBeInTheDocument()
   })
