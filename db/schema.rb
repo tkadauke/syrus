@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_26_131849) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_173916) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -3148,9 +3148,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_131849) do
     t.datetime "last_skipped_at"
     t.integer "flake_count", default: 0, null: false
     t.datetime "last_flake_at"
+    t.integer "template_id"
+    t.json "template_variables"
     t.index ["enabled", "disabled_until"], name: "idx_monitors_monitors_disable_expiry"
     t.index ["name"], name: "index_monitors_monitors_on_name", unique: true
     t.index ["target_id"], name: "index_monitors_monitors_on_target_id"
+    t.index ["template_id"], name: "index_monitors_monitors_on_template_id"
   end
 
   create_table "monitors_runs", force: :cascade do |t|
@@ -3230,6 +3233,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_131849) do
     t.datetime "observed_revision_at"
     t.bigint "repository_id"
     t.index ["name"], name: "index_monitors_targets_on_name", unique: true
+  end
+
+  create_table "monitors_template_versions", force: :cascade do |t|
+    t.integer "template_id", null: false
+    t.integer "number", null: false
+    t.json "definition", null: false
+    t.json "variable_names", null: false
+    t.bigint "created_by_user_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["template_id", "number"], name: "idx_monitors_template_versions_number", unique: true
+  end
+
+  create_table "monitors_templates", force: :cascade do |t|
+    t.string "name", null: false
+    t.bigint "current_version_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_monitors_templates_on_name", unique: true
   end
 
   create_table "mysql_connections", force: :cascade do |t|

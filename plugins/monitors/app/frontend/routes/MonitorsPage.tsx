@@ -5,6 +5,7 @@ import { MonitorModulesPage } from "./MonitorModulesPage"
 import { MonitorRunInspector } from "./MonitorRunInspector"
 import { MonitorsOverview } from "./MonitorsOverview"
 import { MonitorTargetsPage } from "./MonitorTargetsPage"
+import { MonitorTemplatesPage } from "./MonitorTemplatesPage"
 
 const RUN_PATH = /^\/admin\/monitors\/runs\/(\d+)\/?$/
 const EDIT_PATH = /^\/admin\/monitors\/(\d+)\/edit\/?$/
@@ -22,6 +23,7 @@ export default function MonitorsPage() {
   if (/^\/admin\/monitors\/new\/?$/.test(path)) return <MonitorEditorPage />
   if (/^\/admin\/monitors\/targets\/?$/.test(path)) return <MonitorTargetsPage />
   if (/^\/admin\/monitors\/modules\/?$/.test(path)) return <MonitorModulesPage />
+  if (/^\/admin\/monitors\/templates\/?$/.test(path)) return <MonitorTemplatesPage />
   const edit = EDIT_PATH.exec(path)
   if (edit) return <MonitorEditorPage monitorId={Number(edit[1])} />
 
