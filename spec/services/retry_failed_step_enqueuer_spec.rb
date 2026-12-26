@@ -439,6 +439,33 @@ RSpec.describe RetryFailedStepEnqueuer do
     expect(downstream.reload).to be_failed
   end
 
+  # Regression: a failed collect restarts its grade loop from the succeeded
+  # fanout. The retry mode and the admin retry endpoint hand that fanout back
+  # as the explicit target, and refusing it raised an ArgumentError (a 500).
+  it "accepts the grade-loop fanout failed_step_for picked as an explicit target" do
+    job = Factories.job_record(state: "failed")
+    workflow = Workflow.create!(job: job, trigger_kind: "initial", chain_template: grade_retry_chain_template)
+    workflow.update_columns(state: "failed", started_at: 10.minutes.ago, finished_at: 1.minute.ago)
+
+    fanout = Step.create!(workflow: workflow, kind: "grader_fanout", position: 4, state: "succeeded", iteration: 1, loop_id: "grade-loop")
+    grader = Step.create!(workflow: workflow, kind: "grader", position: 5, state: "failed", iteration: 1, loop_id: "grade-loop",
+      details: { "name" => "tests", "required" => true })
+    collect = Step.create!(workflow: workflow, kind: "grader_collect", position: 6, state: "failed", iteration: 1, loop_id: "grade-loop")
+    fanout.update!(next_step: grader)
+    grader.update!(next_step: collect, depends_on_ids: [ fanout.id ])
+    collect.update!(depends_on_ids: [ grader.id ])
+    fanout.runs.create!(job: job, trigger_kind: "initial", state: "succeeded")
+    grader.runs.create!(job: job, trigger_kind: "initial", state: "failed")
+    collect.runs.create!(job: job, trigger_kind: "initial", state: "failed")
+
+    expect(described_class.failed_step_for(workflow)).to eq(fanout)
+
+    result = described_class.call(workflow: workflow, failed_step: fanout)
+
+    expect(result).to be_success
+    expect(result.step).to have_attributes(kind: "grader_fanout", state: "queued")
+  end
+
   it "ignores cancelled graders from an earlier iteration when the latest iteration completed" do
     job = Factories.job_record(state: "failed")
     workflow = Workflow.create!(job: job, trigger_kind: "initial", chain_template: grade_retry_chain_template)
