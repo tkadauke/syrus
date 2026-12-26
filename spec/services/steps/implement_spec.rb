@@ -245,7 +245,7 @@ RSpec.describe Steps::Implement do
       allow(client).to receive(:issue_comments).with(job.repository.slug, job.issue_number).and_return([
         comment_struct.new(user_struct.new("tkadauke-syrus[bot]"), "Syrus internal bookkeeping", later),
         comment_struct.new(user_struct.new("octavia"), "First clarification", earlier),
-        comment_struct.new(user_struct.new("tkadauke-syrus[bot]"), "Syrus on behalf of @lucius\n\nSecond clarification", later)
+        comment_struct.new(user_struct.new("tkadauke-syrus[bot]"), "<!-- syrus-relayed-comment -->\nSyrus on behalf of @lucius\n\nSecond clarification", later)
       ])
       allow(GithubClient).to receive(:for).and_return(client)
       allow(handler).to receive(:fetch_initial_issue_comments).and_call_original
@@ -255,7 +255,7 @@ RSpec.describe Steps::Implement do
       comments = workflow.reload.artifact("initial_issue_comments")
       expect(comments.map { |comment| comment["body"] }).to eq([
         "First clarification",
-        "Syrus on behalf of @lucius\n\nSecond clarification"
+        "<!-- syrus-relayed-comment -->\nSyrus on behalf of @lucius\n\nSecond clarification"
       ])
       expect(run.reload.prompt).not_to include("Syrus internal bookkeeping")
     end

@@ -3,13 +3,6 @@ class RunCompletionReconciler
     def reconciled? = reconciled
   end
 
-  PR_OPENED_PATTERN = /pr_open: opened PR #(?<number>\d+)/.freeze
-  UPSTREAM_PR_OPENED_PATTERN = /pr_open: opened upstream PR \S+#(?<number>\d+)/.freeze
-  FORK_REVIEW_PR_OPENED_PATTERN = /pr_open: opened fork review PR #(?<number>\d+)/.freeze
-  EXISTING_PR_PUSHED_PATTERN = /pr_open: branch pushed for existing PR #(?<number>\d+)/.freeze
-  EXISTING_FORK_REVIEW_PR_PUSHED_PATTERN =
-    /pr_open: branch pushed for existing fork review PR #(?<number>\d+)/.freeze
-  PR_OPEN_RECOVERY_LOG_LIMIT = 200
   TERMINAL_RECOVERY_STEP_KINDS = %w[
     auto_merge
     external_pr_merge
@@ -146,51 +139,19 @@ class RunCompletionReconciler
   end
 
   def pr_open_completion_event
-    run.job_logs.reorder(sequence: :desc).limit(PR_OPEN_RECOVERY_LOG_LIMIT).pluck(:chunk).each do |chunk|
-      text = chunk.to_s
-
-      if (match = text.match(PR_OPENED_PATTERN))
-        return {
-          number: match[:number].to_i,
-          number_attribute: :pr_number,
-          reason: "pr_open already opened PR ##{match[:number]}"
-        }
-      end
-
-      if (match = text.match(UPSTREAM_PR_OPENED_PATTERN))
-        return {
-          number: match[:number].to_i,
-          number_attribute: :pr_number,
-          reason: "pr_open already opened upstream PR ##{match[:number]}"
-        }
-      end
-
-      if (match = text.match(FORK_REVIEW_PR_OPENED_PATTERN))
-        return {
-          number: match[:number].to_i,
-          number_attribute: :fork_review_pr_number,
-          reason: "pr_open already opened fork review PR ##{match[:number]}"
-        }
-      end
-
-      if (match = text.match(EXISTING_PR_PUSHED_PATTERN))
-        return {
-          number: match[:number].to_i,
-          number_attribute: :pr_number,
-          reason: "pr_open already pushed existing PR ##{match[:number]}"
-        }
-      end
-
-      if (match = text.match(EXISTING_FORK_REVIEW_PR_PUSHED_PATTERN))
-        return {
-          number: match[:number].to_i,
-          number_attribute: :fork_review_pr_number,
-          reason: "pr_open already pushed existing fork review PR ##{match[:number]}"
-        }
-      end
-    end
+    local_number = JobPrLink.find_by(job: job, role: JobPrLink::ROLE_LOCAL)&.pr_number || job.pr_number
+    return completion_event(local_number, :pr_number) if local_number.present?
+    return completion_event(job.fork_review_pr_number, :fork_review_pr_number) if job.fork_review_pr_number.present?
 
     nil
+  end
+
+  def completion_event(number, number_attribute)
+    {
+      number: number.to_i,
+      number_attribute: number_attribute,
+      reason: "pr_open already recorded #{number_attribute} ##{number}"
+    }
   end
 
   def reconcile_auto_merge

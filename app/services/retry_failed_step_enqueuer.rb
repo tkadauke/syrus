@@ -23,9 +23,13 @@ class RetryFailedStepEnqueuer
     end
   end
 
-  Result = Data.define(:run, :workflow, :step, :error) do
+  Result = Data.define(:run, :workflow, :step, :error, :reason_code) do
+    def initialize(reason_code: nil, **attributes)
+      super(reason_code: reason_code, **attributes)
+    end
+
     def success? = run.present?
-    def active_work_lock? = error.to_s.start_with?("#{ACTIVE_WORK_LOCK_ERROR}:")
+    def active_work_lock? = reason_code == ACTIVE_WORK_LOCK_ERROR
   end
 
   ResumeEligibility = Data.define(:step, :source_step, :remediation) do
@@ -337,7 +341,7 @@ class RetryFailedStepEnqueuer
     return rebuild_merge_train if remediation.rebuild_unit?
     return failure(eligibility.message) unless eligibility.eligible?
     if (blocker = active_work_blocker)
-      return failure("#{ACTIVE_WORK_LOCK_ERROR}: #{blocker.message}")
+      return failure("#{ACTIVE_WORK_LOCK_ERROR}: #{blocker.message}", reason_code: blocker.reason_code)
     end
     # A linear Epic implements one child at a time. A failed child does not
     # hold the turn, so a sibling may be running; reopening this Workflow now
@@ -360,13 +364,13 @@ class RetryFailedStepEnqueuer
       end
 
       run = create_run_for!(restart_step)
-      return Result.new(run: run, workflow: workflow, step: restart_step, error: nil)
+      return Result.new(run: run, workflow: workflow, step: restart_step, error: nil, reason_code: nil)
     end
 
     if grade_loop_failure?(failed_step)
       recover_grade_loop_iteration!(failed_step)
       run = create_run_for!(failed_step)
-      return Result.new(run: run, workflow: workflow, step: failed_step, error: nil)
+      return Result.new(run: run, workflow: workflow, step: failed_step, error: nil, reason_code: nil)
     end
 
     sibling_graders = self.class.failed_grader_siblings(failed_step)
@@ -390,7 +394,7 @@ class RetryFailedStepEnqueuer
     rewound_branch.drop(1).each { |step| create_run_for!(step) }
     sibling_graders.each { |sibling| create_run_for!(sibling) }
 
-    Result.new(run: run, workflow: workflow, step: failed_step, error: nil)
+    Result.new(run: run, workflow: workflow, step: failed_step, error: nil, reason_code: nil)
   end
 
   def targeted_failed_step
@@ -947,7 +951,7 @@ class RetryFailedStepEnqueuer
     run = rebuilt_workflow.latest_run
     return failure("Merge-train rebuild did not enqueue a run.") unless run
 
-    Result.new(run: run, workflow: rebuilt_workflow, step: run.step, error: nil)
+    Result.new(run: run, workflow: rebuilt_workflow, step: run.step, error: nil, reason_code: nil)
   end
 
   def merge_train_for_lock_order
@@ -992,7 +996,7 @@ class RetryFailedStepEnqueuer
     train&.state.in?(%w[failed cancelled])
   end
 
-  def failure(message)
-    Result.new(run: nil, workflow: workflow, step: nil, error: message)
+  def failure(message, reason_code: nil)
+    Result.new(run: nil, workflow: workflow, step: nil, error: message, reason_code: reason_code)
   end
 end

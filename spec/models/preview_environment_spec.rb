@@ -70,6 +70,7 @@ RSpec.describe PreviewEnvironment, :ci_only, type: :model do
       create_env
       second = build_env
       expect(second).not_to be_valid
+      expect(second.errors.added?(:base, :active_owner_conflict)).to be(true)
       expect(second.errors[:base]).to include("already has an active preview environment")
     end
 
