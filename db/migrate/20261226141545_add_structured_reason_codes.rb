@@ -20,6 +20,12 @@ class AddStructuredReasonCodes < ActiveRecord::Migration[8.1]
       END
       WHERE skipped_reason IS NOT NULL AND skipped_reason_code IS NULL
     SQL
+    execute <<~SQL.squish
+      UPDATE chat_pending_actions
+      SET execution_error_code = 'ChatPendingAction::ConfirmationStalled'
+      WHERE execution_error LIKE 'ChatPendingAction::ConfirmationStalled:%'
+        AND execution_error_code IS NULL
+    SQL
   end
 
   def down

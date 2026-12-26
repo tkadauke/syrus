@@ -4280,6 +4280,7 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(stale.reload).to be_cancelled
     expect(stale.first_step.runs.first.reload).to be_cancelled
     expect(attempt.reload.skipped_reason).to eq("source workflow was already superseded")
+    expect(attempt.skipped_reason_code).to eq("source_workflow_superseded")
   end
 
   it "keeps a queued repair retry when only an unrelated later workflow succeeded" do
@@ -9934,6 +9935,16 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
       reason: "provider usage exhausted",
       classified_at: run.finished_at
     )
+    stale_attempt = AutoRetryAttempt.create!(
+      job: job,
+      workflow: workflow,
+      run: run,
+      agent_provider: "claude",
+      failure_classification: "provider_usage_limit",
+      retry_kind: "failed_step",
+      attempt_number: 1,
+      scheduled_at: 1.hour.from_now
+    )
 
     now = Time.zone.parse("2026-08-01 10:00:00 UTC")
     expect {
@@ -9944,6 +9955,9 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     attempt = AutoRetryAttempt.last
     expect(attempt).to have_attributes(workflow: workflow, run: run, agent_provider: "codex", retry_kind: "failed_step")
     expect(attempt.scheduled_at.to_i).to eq(now.to_i)
+    expect(stale_attempt.reload).to have_attributes(
+      skipped_reason_code: "default_provider_changed"
+    )
   end
 
   it "does not execute safe retry plans while the provider circuit is open" do

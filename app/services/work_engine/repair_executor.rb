@@ -441,6 +441,7 @@ module WorkEngine
             .find_each do |attempt|
               attempt.skip_stale_pending!(
                 "default provider changed from #{previous_provider} to #{current_provider}; reconciler will retry with #{current_provider}",
+                reason_code: "default_provider_changed",
                 disposition: AutoRetryAttempt::WAIT_DISPOSITION
               )
             end
@@ -1438,7 +1439,7 @@ module WorkEngine
               reason: "stale_auto_retry",
               artifacts: workflow.artifacts
             )
-            attempt.skip!("source workflow was already superseded", disposition: AutoRetryAttempt::WAIT_DISPOSITION) if attempt.skipped_reason.blank?
+            attempt.skip!("source workflow was already superseded", reason_code: "source_workflow_superseded", disposition: AutoRetryAttempt::WAIT_DISPOSITION) if attempt.skipped_reason.blank?
             cancel_requesting_intent!(workflow)
           end
           WorkEngine::Reconciler.request(source: self.class.name, job: workflow.job)
@@ -1640,6 +1641,38 @@ module WorkEngine
 
             success("cancelled #{workflow_label(workflow)} because #{job_label(workflow.job)} is closed")
           end
+        end
+      end
+
+      class CloseLandedJobSourceIssue < Base
+        def perform
+          job = target_job
+          return skipped("Job no longer exists") unless job
+          return skipped("Job is not a landed issue Job") unless eligible?(job)
+
+          client = GithubClient.for_authorship(repository: job.repository, job: job)
+          reference = job.landed_sha.present? ? "landed commit #{job.landed_sha}" : "the recorded landing"
+          result = LandedSourceIssueCloser.call(
+            client: client,
+            job: job,
+            comment: "Landed via Syrus (#{reference}). #{job.slug}.",
+            log: ->(message, **) { Rails.logger.warn("[CloseLandedJobSourceIssue] #{message}") }
+          )
+
+          case result
+          when :closed then success("closed source issue ##{job.issue_number} for #{job.slug}")
+          when :already_closed then skipped("source issue ##{job.issue_number} is already closed")
+          when :failed then failure("GitHub could not close source issue ##{job.issue_number}")
+          else skipped("source issue is not eligible for closing")
+          end
+        end
+
+        private
+
+        def eligible?(job)
+          job.closed? && job.issue? && !job.investigation? && job.issue_number.present? &&
+            job.source_issue_closed_at.nil? &&
+            (job.landed_sha.present? || job.closure_reason == "pr_merged")
         end
       end
 
@@ -2254,7 +2287,7 @@ module WorkEngine
           return skipped("MergeTrain ##{train.id} is #{train.state}, not succeeded") unless train.state == "succeeded"
           return skipped("MergeTrain ##{train.id} has no integration SHA") if train.integration_sha.blank?
 
-          repaired = repair_members!(train)
+          repaired = with_transition_reason { repair_members!(train) }
 
           return skipped("no merge-train members repaired") if repaired.zero?
 
