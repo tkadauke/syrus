@@ -396,8 +396,22 @@ RSpec.describe ClaudeInvocation do
       it "maps authentication errors by status or type, not text" do
         expect(invocation.send(:process_event, api_error(apiErrorStatus: 401), sink)).to include(outcome: "provider_auth_expired")
         expect(invocation.send(:process_event, api_error(error: "authentication_failed"), sink)).to include(outcome: "provider_auth_expired")
-        expect(invocation.send(:process_event, api_error(text: "401 unauthorized sign in again", apiErrorStatus: 500), sink))
+        expect(invocation.send(:process_event, api_error(text: "401 unauthorized sign in again", apiErrorStatus: 400), sink))
           .to include(outcome: "api_error")
+      end
+
+      it "maps overloaded and 5xx API errors to server_error by type or status, not text" do
+        expect(invocation.send(:process_event, api_error(error: "overloaded_error"), sink)).to include(outcome: "server_error")
+        expect(invocation.send(:process_event, api_error(apiErrorStatus: 529), sink)).to include(outcome: "server_error")
+        expect(invocation.send(:process_event, api_error(text: "overloaded, temporary 503", apiErrorStatus: 400), sink))
+          .to include(outcome: "api_error")
+      end
+
+      it "maps an error result carrying a 401 or 5xx api_error_status" do
+        auth = { type: "result", subtype: "success", is_error: true, api_error_status: 401, result: "x" }.to_json
+        expect(invocation.send(:process_event, auth, sink)).to include(outcome: "provider_auth_expired")
+        down = { type: "result", subtype: "success", is_error: true, api_error_status: 500, result: "x" }.to_json
+        expect(invocation.send(:process_event, down, sink)).to include(outcome: "server_error")
       end
 
       it "maps an invalid model error to provider_model_unsupported" do
@@ -952,6 +966,37 @@ RSpec.describe ClaudeInvocation do
       expect(idx).not_to be_nil, "expected --resume in cmd: #{cmd.inspect}"
       expect(cmd[idx + 1]).to eq("abc-123")
       expect(cmd[idx + 2]).to start_with("--"), "arg after resume id must be another flag — got #{cmd[idx + 2].inspect}"
+    end
+
+    it "reports an unavailable resume when a resumed run errors before any session is reported" do
+      invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", resume_session_id: "gone-1",
+                                       log_sink: ->(_msg, **) { })
+      line = { type: "result", subtype: "error_during_execution", is_error: true, result: "No conversation found" }.to_json
+      allow(Open3).to receive(:popen2e) do |_env, *_args, **_opts, &blk|
+        rd, wr = IO.pipe
+        wr.puts(line)
+        wr.close
+        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(1), 0)
+        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
+        rd.close
+      end
+
+      expect(invocation.run.outcome).to eq("agent_resume_unavailable")
+    end
+
+    it "does not read resume wording as an unavailable resume when no resume was requested" do
+      invocation = described_class.new("/tmp", prompt: "P", oauth_token: "x", log_sink: ->(_msg, **) { })
+      line = { type: "result", subtype: "error_during_execution", is_error: true, result: "No conversation found" }.to_json
+      allow(Open3).to receive(:popen2e) do |_env, *_args, **_opts, &blk|
+        rd, wr = IO.pipe
+        wr.puts(line)
+        wr.close
+        fake_wait = Struct.new(:value, :pid).new(Struct.new(:exitstatus).new(1), 0)
+        blk.call(File.open(File::NULL, "w"), rd, fake_wait)
+        rd.close
+      end
+
+      expect(invocation.run.outcome).to eq("error_during_execution")
     end
 
     it "passes --disallowedTools before the output flags when tools are denied" do
