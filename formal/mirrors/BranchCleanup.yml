@@ -24,11 +24,11 @@ models:
   - path: app/services/branch_cleanup/deletion_fence.rb
     owner: DeletionFence
     method: self.ensure_present!
-    sha: 90de68e1cde31be0
+    sha: 32aefbe84f2b5665
   - path: app/services/branch_cleanup/deletion_fence.rb
     owner: DeletionFence
     method: self.recover_stale_claim!
-    sha: abe6c561e243b155
+    sha: 22e031b91248c139
   - path: app/services/pull_request_merge_closer.rb
     owner: PullRequestMergeCloser
     method: delete_branch
