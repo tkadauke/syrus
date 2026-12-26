@@ -40,6 +40,7 @@ class ImmutableSourceCheckoutOverlay
   # memory, and deleting that state also disarms the wrapper.
   NamespaceMount = Data.define(:lower_path, :upper_path, :work_path, :mount_path) do
     MARKER = "namespace.json".freeze
+    VERIFIER_PURPOSE = :immutable_source_checkout_overlay_lower_path
     CHECKOUT_MARKER_SEGMENT = "/immutable-checkouts/steps/".freeze
     MAX_DEPTH = 12
     # If a worker admitted user-namespace overlays but this particular mount
@@ -77,23 +78,30 @@ class ImmutableSourceCheckoutOverlay
     end
 
     # The marker sits where the graded command can write, so nothing in it is
-    # trusted for the paths the host acts on: the mount point is the validated
-    # checkout path and the upper/work directories are derived from it. Only
-    # the lower directory is read back, and it is checked to be a plain,
-    # delimiter-free absolute path. It may have disappeared so the wrapper can
-    # return the structured workspace failure instead of silently running in
-    # the empty mount point. A marker that fails any other check is
+    # trusted for the paths the host acts on: the mount point is validated,
+    # the upper/work directories are derived from it, and the lower path is
+    # authenticated with a token bound to this mount point. The lower directory
+    # may have disappeared so the wrapper can return the structured workspace
+    # failure instead of silently running in the empty mount point. A marker
+    # that fails any check is
     # treated as absent (the command then runs unwrapped, in the empty mount
     # point, and fails rather than touching anything else).
     def self.from_marker(marker, mount_path)
       mount_path = Pathname.new(mount_path.to_s)
       root = mount_path.dirname.join(".#{mount_path.basename}.overlay")
-      lower = JSON.parse(marker.read)["lower_path"].to_s
+      payload = JSON.parse(marker.read)
+      lower = verifier.verify(payload["signed_lower_path"], purpose: verifier_purpose(mount_path)).to_s
       return nil unless safe_path?(lower) && safe_dir?(mount_path.to_s)
 
       new(lower_path: lower, upper_path: root.join("upper").to_s,
           work_path: root.join("work").to_s, mount_path: mount_path.to_s)
+    rescue ActiveSupport::MessageVerifier::InvalidSignature, TypeError
+      nil
     end
+
+    def self.verifier = Rails.application.message_verifier(VERIFIER_PURPOSE)
+
+    def self.verifier_purpose(mount_path) = "lower-path:#{Pathname.new(mount_path.to_s).expand_path}"
 
     def self.safe_dir?(path)
       safe_path?(path) && Pathname.new(path).directory? && !Pathname.new(path).symlink?
@@ -107,7 +115,11 @@ class ImmutableSourceCheckoutOverlay
     def write_marker!
       marker = self.class.marker_path_for(mount_path)
       FileUtils.mkdir_p(marker.dirname)
-      marker.write(JSON.generate(to_h.stringify_keys))
+      signed_lower_path = self.class.verifier.generate(
+        lower_path.to_s,
+        purpose: self.class.verifier_purpose(mount_path)
+      )
+      marker.write(JSON.generate("signed_lower_path" => signed_lower_path))
     end
 
     # The host-side mount directory is layered on top of the lower tree, so
