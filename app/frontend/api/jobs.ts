@@ -1151,6 +1151,10 @@ export type JobActions = {
   recovery_decision?: JobRecoveryDecision | null
   recovery_timeline?: JobRecoveryIntervention[]
   recovery_action?: JobRetryAction | null
+  repair_availability?: Record<
+    string,
+    { operation: string; status: "available" | "disabled" | "hidden"; available: boolean; reason_code?: string; message?: string }
+  >
   can_override_planned_execution?: boolean
   planned_execution_override_blocked_reason?: string | null
   can_submit_feedback?: boolean
