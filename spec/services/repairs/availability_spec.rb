@@ -72,4 +72,12 @@ RSpec.describe Repairs::Availability do
     closed = Factories.job_record(user:, repository:, state: "closed")
     expect(described_class.new(closed).reopen.available?).to eq(closed.may_reopen?)
   end
+
+  it "disables approval when the loaded Job revision is stale" do
+    job = Factories.job_record(user:, repository:, state: "implemented")
+    stale_job = Job.find(job.id)
+    job.update!(branch_name: "changed-after-render")
+
+    expect(described_class.new(stale_job).approve).to have_attributes(status: "disabled", reason_code: "revision_stale")
+  end
 end

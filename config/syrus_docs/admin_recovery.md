@@ -47,6 +47,14 @@ outcome. Solid Queue execution remains asynchronous; a successful recovery
 request means the repair was accepted, not that every downstream transition
 has already completed.
 
+Job detail payloads expose `actions.repair_availability`, with one entry for
+each repair operation. An entry is `available`, `disabled`, or `hidden` and a
+non-available entry includes a stable `reason_code` plus a localized message.
+The Job header, workflow actions, Recovery card, Run resume control, approval,
+and reopen control use this common preflight. Availability is advisory: every
+mutation repeats its authoritative checks, including approval revision
+freshness, under the executor's normal locking boundary.
+
 Restart mechanics and deployed recovery procedures live in [admin recovery
 operations](../../docs/engineering/operations/admin-recovery.md). Admin React
 mutation-feedback internals live in [admin recovery
