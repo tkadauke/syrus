@@ -251,9 +251,8 @@ module Api
         end
 
         def record_bulk_retry_intervention(result)
-          source = result.job.latest_workflow
           RecoveryIntervention.create!(
-            job: result.job, source_workflow: source, resulting_workflow: result.workflow,
+            job: result.job, source_workflow: result.source_workflow, resulting_workflow: result.workflow,
             resulting_step: result.run&.step, resulting_run: result.run,
             actor_type: "operator", actor_id: Current.user.id, actor_display: Current.user.display_name,
             origin: "dashboard", action: "retry", recovery_kind: result.success? ? result.action.to_s : "refused",
