@@ -158,6 +158,26 @@ RSpec.describe Monitors::RunnerApi, :monitors do
         expect(value[:credentials]).to eq({})
         expect(value[:secrets]).not_to include("constrained-secret")
       end
+
+      it "treats an explicitly empty credential host allow-list as deny-all" do
+        constrained = CredentialStore::Credential.create!(
+          name: "deny-all-token", credential_type: "api_token", scope_type: "instance",
+          payload: "deny-all-secret", created_by: user,
+          target_constraints: { "allowed_hosts" => [] }
+        )
+        constrained_target = create_target(
+          name: "deny-all-#{SecureRandom.hex(3)}", base_url: "https://target.example.test",
+          credential_refs: [ { "name" => "api", "credential" => constrained.name } ]
+        )
+        constrained_monitor = create_monitor_with_version(target: constrained_target, definition: definition(
+          { "id" => "one", "type" => "http", "config" => { "method" => "GET", "path" => "/", "credential" => "api" }, "assertions" => [] }
+        ))
+
+        value = described_class.new(create_run(constrained_monitor)).start.value
+
+        expect(value[:credentials]).to eq({})
+        expect(value[:secrets]).not_to include("deny-all-secret")
+      end
     end
 
     it "refuses a run that is not queued" do
