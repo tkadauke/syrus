@@ -27,6 +27,19 @@ RSpec.describe WorkUnits::Launcher do
     expect(workflow.steps.pluck(:kind)).to eq(%w[prepare visual_review])
   end
 
+  it "restores a deleted branch before materializing workflow ownership" do
+    observed_workflow_counts = []
+    allow(BranchCleanup::DeletionFence).to receive(:ensure_present!) do |job:|
+      observed_workflow_counts << job.workflows.count
+      :restored
+    end
+
+    workflow = described_class.instantiate(kind: "manual_visual_review", job: job)
+
+    expect(observed_workflow_counts).to eq([ 0 ])
+    expect(workflow).to be_persisted
+  end
+
   it "creates a shadow work intent and unit for the workflow attempt" do
     workflow = described_class.instantiate(kind: "manual_visual_review", job: job)
     unit = workflow.work_unit
