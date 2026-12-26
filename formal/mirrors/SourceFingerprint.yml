@@ -1,0 +1,28 @@
+models:
+- model: SourceFingerprint.lean
+  conformance:
+    mode: fixture
+    oracle: source_fingerprint
+    spec: spec/formal/source_fingerprint_conformance_spec.rb
+    domain: Real SourceStore installs in temporary directories with injected failures
+      immediately before and after the tree swap. The fixture compares every non-null
+      status fingerprint with the visible installed file. The model covers failures at
+      every install boundary; validation and file assembly are abstracted because the
+      marker already suppresses status and those paths cannot install an unvalidated tree.
+  mirrors:
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: install!
+    sha: af4e6e464164160c
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: swap!
+    sha: 0bd33d304766f19e
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: write_manifest
+    sha: 0501c213dc8d3e2b
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: read_manifest
+    sha: e6b28a3ddc5faf4c

@@ -14,6 +14,7 @@ import SyrusModel.PluginRemoval
 import SyrusModel.PlatformIdentityLinking
 import SyrusModel.SignerPrefix
 import SyrusModel.SourceTransfer
+import SyrusModel.SourceFingerprint
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
 import SyrusModel.LocalModeConfirmation
@@ -1045,6 +1046,26 @@ def sourceTransfer : Model :=
          committed := retried.committed } : SourceTransferOutput))
     [⟨3, 1, true, true⟩, ⟨3, 2, true, true⟩]
 
+/-! ## `source_fingerprint`: interrupted tree/manifest installation -/
+
+structure SourceFingerprintInput where
+  fail_after_swap : Bool
+  deriving ToJson, FromJson
+
+structure SourceFingerprintOutput where
+  tree_new : Bool
+  status_suppressed : Bool
+  deriving ToJson, FromJson
+
+def sourceFingerprint : Model :=
+  Model.ofFn "source_fingerprint" .fixture
+    (fun (i : SourceFingerprintInput) =>
+      let started := SourceFingerprint.step SourceFingerprint.initial .beginInstall
+      let stopped := if i.fail_after_swap then SourceFingerprint.step started .swap else started
+      ({ tree_new := stopped.treeNew,
+         status_suppressed := stopped.installing } : SourceFingerprintOutput))
+    [⟨false⟩, ⟨true⟩]
+
 /-! ## `runtime_result_fence`: `RuntimeSessions::ResultFence#settle` -/
 
 def runtimeStateTable : List (RuntimeResultFence.SessionState × String) :=
@@ -1587,12 +1608,12 @@ def retryOffer : Model :=
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   sourceTransfer, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification]
+   sourceTransfer, sourceFingerprint, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192]
 
 end Oracle
 end SyrusModel
