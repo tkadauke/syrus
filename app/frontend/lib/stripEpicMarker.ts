@@ -1,5 +1,6 @@
-// The epic marker (`<!-- syrus-epic: ... -->`) is machine metadata that some
-// renderers show as literal text; it is meaningless to a reader of the issue.
+// The epic marker is machine metadata embedded in descriptions and issue
+// bodies. Keep it available in forms and API payloads, but never show it to
+// readers when the surrounding prose is rendered.
 const EPIC_MARKER_PATTERN = /<!--\s*syrus-epic\b[\s\S]*?-->[ \t]*(?:\r?\n)?/gi
 
 export function stripEpicMarker(text: string | null | undefined): string | null {
