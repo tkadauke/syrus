@@ -3780,7 +3780,7 @@ Supported members:
 
 Since: `0.1.16`
 
-Names the OUTCOME a run records when the provider could not resume the requested session, and decides from the adapter's structural facts (resume requested, error, no session id reported) whether a failure was an unavailable resume. Only the listed members are supported.
+Names the OUTCOME a run records when the provider could not resume the requested session, and decides from the adapter's structural facts (resume requested, no restorable session, error, no session id reported) whether a failure was an unavailable resume. Only the listed members are supported.
 
 Supported members:
 
