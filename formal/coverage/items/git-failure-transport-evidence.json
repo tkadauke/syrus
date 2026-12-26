@@ -1,0 +1,17 @@
+{
+  "id": "git-failure-transport-evidence",
+  "area": "retry",
+  "title": "Git transport retries require structured transport evidence",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": ["git_failure_transport"],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "GitFailureDiagnosis; GitPushResult",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "GitFailureClassification.lean",
+  "notes": "transient_has_evidence proves that :transport_transient requires an unreachable endpoint, a 5xx/429 evidence class, or a failed read whose remote now answers. endpoint_refusal_never_transient and refused_push_is_not_retryable prove observed refusals stay permanent, including the ref-less GitPushResult path. push_read_probe_was_transient retains the old read-only-token counterexample. The 192-case fixture stubs the real git.capture and HTTP probe seams and compares both Ruby classifiers with the model."
+}
