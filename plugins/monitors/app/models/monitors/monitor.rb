@@ -7,7 +7,7 @@ module Monitors
 
     ALERT_POLICIES = %w[investigate alert_only].freeze
     PRODUCT_REGRESSION_HANDLING = %w[offer_fix file_automatically].freeze
-    INTERVAL_RANGE = (1..60)
+    INTERVAL_RANGE = (1..1_440)
     NAME_MAX_LENGTH = 120
     CHANNEL_PATTERN = /\A[a-z][a-z0-9_]*\z/
 

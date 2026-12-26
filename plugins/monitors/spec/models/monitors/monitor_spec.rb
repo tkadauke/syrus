@@ -30,8 +30,8 @@ RSpec.describe Monitors::Monitor, :monitors do
   end
 
   it "limits the interval to 1 to 60 minutes" do
-    [ 0, 61, -3 ].each { |minutes| expect(build_monitor(interval_minutes: minutes)).not_to be_valid }
-    [ 1, 30, 60 ].each { |minutes| expect(build_monitor(interval_minutes: minutes)).to be_valid }
+    [ 0, 1_441, -3 ].each { |minutes| expect(build_monitor(interval_minutes: minutes)).not_to be_valid }
+    [ 1, 30, 60, 120, 1_440 ].each { |minutes| expect(build_monitor(interval_minutes: minutes)).to be_valid }
     expect(build_monitor(interval_minutes: 1.5)).not_to be_valid
   end
 
