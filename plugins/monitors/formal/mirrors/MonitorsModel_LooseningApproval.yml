@@ -19,6 +19,11 @@ models:
       since the version was proposed (version_not_based_on_current), or because the
       stored definition no longer validates; both refuse the approval, so they can
       only keep a version from becoming current, never make one current without approval.
+      The UI controllers are a second path to the same operations: PATCH /monitors/:id
+      saves the edit through RuleService#update_monitor, the step controls through
+      #set_step_enabled, and the version endpoints decide through #approve and #reject.
+      The controllers add no rule of their own; the same fixture is replayed through them
+      by the second example group of the conformance spec.
 
       '
   mirrors:
@@ -62,3 +67,23 @@ models:
     owner: Monitor
     method: current_version_is_approved
     sha: 9e20ec70816250af
+  - path: app/controllers/api/v1/app/monitor_edits_controller.rb
+    owner: MonitorEditsController
+    method: update
+    sha: a11a51aac828eb21
+  - path: app/controllers/api/v1/app/monitor_edits_controller.rb
+    owner: MonitorEditsController
+    method: change_step
+    sha: be36a77386d8d816
+  - path: app/controllers/api/v1/app/monitor_edits_controller.rb
+    owner: MonitorEditsController
+    method: render_update
+    sha: 2fd5ff30283c1157
+  - path: app/controllers/api/v1/app/monitor_versions_controller.rb
+    owner: MonitorVersionsController
+    method: approve
+    sha: e48691f48b02c5b1
+  - path: app/controllers/api/v1/app/monitor_versions_controller.rb
+    owner: MonitorVersionsController
+    method: reject
+    sha: c6933baf5b3aa49c

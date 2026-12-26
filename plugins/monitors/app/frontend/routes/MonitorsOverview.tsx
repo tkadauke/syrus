@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
-import { useLocation } from "react-router-dom"
+import { Link, useLocation } from "react-router-dom"
 import { Page, PageHeading } from "@app/components/ui"
 import { UnderlineTabs } from "@app/components/Tabs"
 import { useT } from "@app/hooks/useT"
 import { usePageTitle } from "@app/hooks/usePageTitle"
+import { routePrefix, withRoutePrefix } from "@app/lib/routing"
 import { fetchInFlightRuns } from "../api/monitors"
 import { MONITORS_QUERY_KEY, useMonitorRunEvents } from "../api/monitorsLive"
 import { InFlightRuns } from "../components/InFlightRuns"
@@ -28,6 +29,7 @@ export function MonitorsOverview() {
   usePageTitle(t("heading"))
   useMonitorRunEvents()
   const location = useLocation()
+  const prefix = routePrefix(location.pathname)
   const tab = tabFrom(location.search)
   const inFlight = useQuery({ queryKey: [...MONITORS_QUERY_KEY, "in_flight"], queryFn: fetchInFlightRuns, staleTime: 30_000 })
   const count = inFlight.data?.runs.length ?? 0
@@ -47,6 +49,17 @@ export function MonitorsOverview() {
       <Page.Header>
         <PageHeading>{t("heading")}</PageHeading>
         <Page.Description className="max-w-2xl">{t("description")}</Page.Description>
+        <nav aria-label={t("manage_aria")} className="flex flex-wrap gap-4 text-sm">
+          <Link className="text-brand hover:underline" to={withRoutePrefix("/monitors/new", prefix)}>
+            {t("new_monitor")}
+          </Link>
+          <Link className="text-brand hover:underline" to={withRoutePrefix("/monitors/targets", prefix)}>
+            {t("manage_targets")}
+          </Link>
+          <Link className="text-brand hover:underline" to={withRoutePrefix("/monitors/modules", prefix)}>
+            {t("manage_modules")}
+          </Link>
+        </nav>
       </Page.Header>
       <Page.Nav>
         <UnderlineTabs activeKey={tab} ariaLabel={t("tabs_aria")} items={items} />

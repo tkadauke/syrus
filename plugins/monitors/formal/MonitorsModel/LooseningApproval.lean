@@ -18,6 +18,15 @@ produce each kind (a lower minimum, a longer timeout) is `Diff`'s business and
 is checked by the rule-service specs; this model is about what the rule
 service does with the answer.
 
+The editor controllers add no approval transition of their own. The save and
+step-control endpoints delegate to `RuleService#update_monitor` or
+`#set_step_enabled`, and the version endpoints delegate to `#approve` or
+`#reject`. `uiFinalState` and `uiIsCurrent` model that controller path, while
+`ui_path_matches_rule_service` and `ui_loosening_needs_approval` prove that it
+has exactly the rule-service result and preserves the same approval barrier.
+The controller conformance examples replay every generated fixture through
+those HTTP endpoints, establishing the delegation premise against Ruby.
+
 Proved for every change and every sequence of decisions: a loosening change
 produces a current version only when some decision approved it
 (`loosening_needs_approval`); with no decision it never becomes current
@@ -77,6 +86,23 @@ saved (not required) or when approved. -/
 def isCurrent (c : Change) (decisions : List Bool) : Bool :=
   usableAsCurrent (finalState c decisions)
 
+/-- The editor-controller path after its request parsing succeeds. The
+controllers delegate saving and decisions to the same rule-service operations,
+so the path has no additional approval-state transition. -/
+def uiFinalState (c : Change) (decisions : List Bool) : Approval :=
+  finalState c decisions
+
+/-- Whether the version submitted through the editor-controller path is
+current after the operator decisions submitted through its version endpoints. -/
+def uiIsCurrent (c : Change) (decisions : List Bool) : Bool :=
+  usableAsCurrent (uiFinalState c decisions)
+
+/-- The UI path and direct rule-service path produce the same approval state
+and current-version decision for every change and decision sequence. -/
+theorem ui_path_matches_rule_service (c : Change) (ds : List Bool) :
+    uiFinalState c ds = finalState c ds ∧ uiIsCurrent c ds = isCurrent c ds := by
+  constructor <;> rfl
+
 theorem rejected_stays_rejected (ds : List Bool) :
     ds.foldl decide .rejected = .rejected := by
   induction ds with
@@ -103,6 +129,12 @@ theorem loosening_needs_approval (c : Change) (ds : List Bool)
   unfold isCurrent finalState initialState at hc
   simp [hl] at hc
   exact pending_usable_needs_approval ds hc
+
+/-- A loosening edit submitted through the UI controller path cannot become
+current unless an operator decision approved it. -/
+theorem ui_loosening_needs_approval (c : Change) (ds : List Bool)
+    (hl : loosening c = true) (hc : uiIsCurrent c ds = true) : true ∈ ds := by
+  exact loosening_needs_approval c ds hl hc
 
 /-- With no decision at all, a loosening change is not current. -/
 theorem loosening_not_current_without_decision (c : Change) (hl : loosening c = true) :

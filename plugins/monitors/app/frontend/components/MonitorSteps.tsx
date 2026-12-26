@@ -1,6 +1,13 @@
+import { useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { Button } from "@app/components/Button"
+import { Notice } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
-import type { MonitorStepDefinition } from "../api/monitors"
+import { disableStep, enableStep, type MonitorStepDefinition, type SaveOutcome } from "../api/monitors"
+import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
+import { DisableForm } from "./DisableForm"
 import { formatValue } from "./format"
+import { RefusalList } from "./RefusalList"
 
 // One assertion as a single readable line: its type, then every other field.
 // The definition holds only structured values, so nothing here is parsed.
@@ -11,7 +18,50 @@ function assertionSummary(assertion: Record<string, unknown>) {
     .join(" · ")
 }
 
-function StepDefinition({ step }: { step: MonitorStepDefinition }) {
+// Disable or enable one step. A disable with an expiry takes effect at once;
+// one without loosens the check, so the server holds it for approval and the
+// step stays enabled until then.
+function StepControls({ monitorId, step }: { monitorId: number; step: MonitorStepDefinition }) {
+  const { t } = useT("monitors")
+  const queryClient = useQueryClient()
+  const [disabling, setDisabling] = useState(false)
+  const [outcome, setOutcome] = useState<SaveOutcome | null>(null)
+  const settle = async (result: SaveOutcome) => {
+    setOutcome(result)
+    setDisabling(false)
+    await queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY })
+  }
+  const disable = useMutation({ mutationFn: (body: Parameters<typeof disableStep>[2]) => disableStep(monitorId, step.id, body), onSuccess: settle })
+  const enable = useMutation({ mutationFn: () => enableStep(monitorId, step.id), onSuccess: settle })
+
+  return (
+    <div className="mt-2 space-y-2">
+      {step.enabled ? (
+        <Button aria-label={t("disable_step_aria", { step: step.id })} onClick={() => setDisabling(true)} size="sm" variant="secondary">
+          {t("disable_step")}
+        </Button>
+      ) : (
+        <Button aria-label={t("enable_step_aria", { step: step.id })} disabled={enable.isPending} onClick={() => enable.mutate()} size="sm" variant="secondary">
+          {t("enable_step")}
+        </Button>
+      )}
+      {disabling ? (
+        <DisableForm
+          error={disable.error}
+          label={t("disable_step_form", { step: step.id })}
+          noExpiryHint={t("disable_step_no_expiry_hint")}
+          onCancel={() => setDisabling(false)}
+          onSubmit={(body) => disable.mutate(body)}
+          pending={disable.isPending}
+        />
+      ) : null}
+      {enable.isError ? <RefusalList error={enable.error} fallback={t("enable_error")} /> : null}
+      {outcome?.held_for_approval ? <Notice tone="warning">{t("step_change_held", { number: outcome.version?.number ?? 0 })}</Notice> : null}
+    </div>
+  )
+}
+
+function StepDefinition({ monitorId, step }: { monitorId?: number; step: MonitorStepDefinition }) {
   const { t } = useT("monitors")
   const config = Object.entries(step.config ?? {})
 
@@ -36,6 +86,7 @@ function StepDefinition({ step }: { step: MonitorStepDefinition }) {
           ))}
         </dl>
       ) : null}
+      {monitorId !== undefined ? <StepControls monitorId={monitorId} step={step} /> : null}
       <div className="mt-2">
         <h4 className="text-xs font-medium uppercase tracking-wide text-text-muted">{t("section_assertions")}</h4>
         {step.assertions.length === 0 ? (
@@ -55,14 +106,14 @@ function StepDefinition({ step }: { step: MonitorStepDefinition }) {
   )
 }
 
-export function MonitorSteps({ steps, teardown }: { steps: MonitorStepDefinition[]; teardown: MonitorStepDefinition[] }) {
+export function MonitorSteps({ monitorId, steps, teardown }: { monitorId?: number; steps: MonitorStepDefinition[]; teardown: MonitorStepDefinition[] }) {
   const { t } = useT("monitors")
 
   return (
     <div className="space-y-4">
       <ol aria-label={t("section_steps")} className="space-y-3">
         {steps.map((step) => (
-          <StepDefinition key={step.id} step={step} />
+          <StepDefinition key={step.id} monitorId={monitorId} step={step} />
         ))}
       </ol>
       {teardown.length > 0 ? (
@@ -70,7 +121,7 @@ export function MonitorSteps({ steps, teardown }: { steps: MonitorStepDefinition
           <h3 className="mb-2 text-sm font-medium text-text-primary">{t("section_teardown")}</h3>
           <ol aria-label={t("section_teardown")} className="space-y-3">
             {teardown.map((step) => (
-              <StepDefinition key={step.id} step={step} />
+              <StepDefinition key={step.id} monitorId={monitorId} step={step} />
             ))}
           </ol>
         </div>
