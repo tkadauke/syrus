@@ -30,6 +30,14 @@ models:
     owner: RelayHandler
     method: handle_stop_session
     sha: ab8283069ea0c05a
+  - path: lib/ios/simulator/relay_handler.rb
+    owner: RelayHandler
+    method: claim_device
+    sha: 4b9dda0ed0f89c3a
+  - path: lib/ios/simulator/relay_handler.rb
+    owner: RelayHandler
+    method: release_device
+    sha: 0fda75170f89e195
   - path: app/services/ios/runtime_session_provider.rb
     owner: RuntimeSessionProvider
     method: start_session
