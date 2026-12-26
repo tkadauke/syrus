@@ -107,7 +107,9 @@ describe("monitor controls", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Disable step health" }))
 
     const form = screen.getByRole("form", { name: "Disable step health" })
-    expect(within(form).getByText("Without an expiry, disabling this step loosens the check, so the change waits for an operator's approval.")).toBeInTheDocument()
+    expect(
+      within(form).getByText("Without an expiry, disabling this step loosens the check, so the change waits for an operator's approval.")
+    ).toBeInTheDocument()
     fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "flaky upstream" } })
     fireEvent.click(within(form).getByRole("button", { name: "Disable" }))
 
