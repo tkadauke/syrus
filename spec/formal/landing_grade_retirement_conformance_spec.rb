@@ -134,5 +134,4 @@ RSpec.describe "LandingGradeRetirement model conformance", :real_landing_validat
       expect(outcome == :merged).to eq(example.fetch("merged"))
     end
   end
-
 end
