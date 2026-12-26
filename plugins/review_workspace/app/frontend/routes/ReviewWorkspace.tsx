@@ -1,6 +1,8 @@
 import { fetchJobDetail, fetchJobTab, isApprovalRetryableError, postJobCommand, submitJobFeedback, type JobDetailPayload } from "@app/api/jobs"
 import { Button } from "@app/components/Button"
 import { CloseIcon } from "@app/components/CloseIcon"
+import { CopyableSlug } from "@app/components/CopyableSlug"
+import { SlugHoverCard } from "@app/components/SlugHoverCard"
 import { Notice } from "@app/components/ui"
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
@@ -644,8 +646,12 @@ function JobReview({
   return (
     <section aria-label={t("evidence")} className="min-w-0 bg-page p-4 sm:p-6 lg:overflow-y-auto">
       <div className="mb-5 touch-none">
-        <p className="text-xs text-text-secondary">
-          {job.slug} · {job.repository.slug}
+        <p className="flex items-center text-xs text-text-secondary">
+          <SlugHoverCard id={job.id} kind="job">
+            <CopyableSlug className="-ml-1 text-xs" slug={job.slug} />
+          </SlugHoverCard>
+          <span aria-hidden="true">·</span>
+          <span className="ml-1">{job.repository.slug}</span>
         </p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">{job.title}</h1>
       </div>
@@ -946,7 +952,10 @@ function DecisionPanel({
     const shortcut = (event: KeyboardEvent) => {
       if (event.key !== "Escape" && (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) return
       const key = event.key.toLowerCase()
-      if (key === "a" && canApprove) setConfirming(true)
+      if (key === "a" && canApprove) {
+        if (isDesktop) requestApproval()
+        else setConfirming(true)
+      }
       if (key === "f") setFeedbackOpen(true)
       if (key === "j") onMove(1)
       if (key === "k") onMove(-1)
@@ -960,7 +969,7 @@ function DecisionPanel({
     }
     window.addEventListener("keydown", shortcut)
     return () => window.removeEventListener("keydown", shortcut)
-  }, [canApprove, confirming, feedbackOpen, onEvidenceMove, onExit, onMove])
+  }, [canApprove, confirming, feedbackOpen, isDesktop, onEvidenceMove, onExit, onMove])
   useEffect(() => {
     if (gestureIntent?.jobId !== job.id || !canApprove || handledGestureSequence.current === gestureIntent.sequence) return
     handledGestureSequence.current = gestureIntent.sequence
@@ -981,28 +990,14 @@ function DecisionPanel({
         </section>
       </div>
       <div className={MOBILE_ACTION_BAR_CLASS}>
-        {confirming && isDesktop ? (
-          <div className="col-span-3 rounded border border-brand/30 bg-brand-subtle p-3 max-lg:order-2">
-            <p className="text-sm font-medium">{t("approve_confirm", { slug: job.slug })}</p>
-            <div className="mt-3 flex gap-2">
-              <Button disabled={approve.isPending} onClick={() => setConfirming(false)} variant="secondary">
-                {t("common:cancel")}
-              </Button>
-              <Button disabled={approve.isPending} onClick={requestApproval} variant="primary">
-                {t("approve")}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <Button
-            className="w-full max-lg:order-2 max-lg:col-span-2 max-lg:min-h-11"
-            disabled={!canApprove}
-            onClick={() => setConfirming(true)}
-            variant="primary"
-          >
-            {t(isDesktop ? "approve_shortcut" : "approve_mobile")}
-          </Button>
-        )}
+        <Button
+          className="w-full max-lg:order-2 max-lg:col-span-2 max-lg:min-h-11"
+          disabled={!canApprove || approve.isPending}
+          onClick={isDesktop ? requestApproval : () => setConfirming(true)}
+          variant="primary"
+        >
+          {t(isDesktop ? "approve_shortcut" : "approve_mobile")}
+        </Button>
         <Button aria-label={t("feedback")} className="w-full max-lg:order-3 max-lg:min-h-11" onClick={() => setFeedbackOpen(true)} variant="secondary">
           <span className="max-lg:hidden">{t(isDesktop ? "feedback_shortcut" : "feedback")}</span>
           <FeedbackIcon className="hidden size-5 max-lg:block" />
