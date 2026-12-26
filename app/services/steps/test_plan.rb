@@ -94,7 +94,7 @@ module Steps
     end
 
     def mcp_sidecar_failure?(error)
-      error.message.include?("mcp_sidecar_failed")
+      error.problem&.code == "mcp_sidecar_failure"
     end
 
     def write_fallback_test_plan!

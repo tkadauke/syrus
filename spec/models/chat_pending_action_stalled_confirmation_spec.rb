@@ -91,8 +91,16 @@ RSpec.describe ChatPendingAction, "stalled confirmations" do
       expect(action.reload.fail_stalled_confirmation!).to be_truthy
 
       expect(action.reload).to be_failed
+      expect(action.execution_error_code).to eq("ChatPendingAction::ConfirmationStalled")
       expect(action.execution_error).to include("ConfirmationStalled")
       expect(action.execution_error).to include("Starting CI repair rerun...")
+    end
+
+    it "does not treat matching error copy as a stalled confirmation" do
+      action = confirming_action
+      action.update!(state: "failed", execution_error: "ChatPendingAction::ConfirmationStalled: copy only", execution_error_code: "RuntimeError")
+
+      expect(action.send(:stalled_confirmation_failure?)).to be(false)
     end
 
     it "leaves a confirmation that is still running alone" do

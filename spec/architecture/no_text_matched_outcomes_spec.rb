@@ -53,9 +53,7 @@ RSpec.describe "text-matched outcomes" do
   )
 
   TEXT_ALLOWLIST = {
-    "app/jobs/classify_issue_job.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/admin/overview_payload.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/models/auto_retry_attempt.rb" => { count: 2, reason: TEXT_PARSING },
     "app/models/user.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/agentic_waiting_no_diff_detector.rb" => { count: 3, reason: TEXT_OUTCOME },
     "app/services/app/dashboard_payload.rb" => { count: 1, reason: TEXT_PARSING },
@@ -73,8 +71,6 @@ RSpec.describe "text-matched outcomes" do
     "app/services/github_push_protection.rb" => { count: 2, reason: TEXT_OUTCOME },
     "app/services/immutable_source_checkout_overlay.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/job_coding_mode/takeover.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/services/ingestion_classifier.rb" => { count: 2, reason: TEXT_OUTCOME },
-    "app/services/landing_queue_reentry.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/manual_agentic_run/github_access.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/mcp/tools/search_repository_code_tool.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/mcp_tool_usage_recorder.rb" => { count: 1, reason: TEXT_PARSING },
@@ -85,16 +81,14 @@ RSpec.describe "text-matched outcomes" do
     "app/services/provider_routing/availability_selector.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/provider_usage_limit.rb" => { count: 4, reason: TEXT_OUTCOME },
     "app/services/repository_readiness.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/retry_failed_step_enqueuer.rb" => { count: 1, reason: TEXT_OUTCOME },
-    "app/services/run_completion_reconciler.rb" => { count: 5, reason: TEXT_OUTCOME },
     "app/services/run_failure_classifier.rb" => { count: 19, reason: TEXT_OUTCOME },
     "app/services/runtime_images/builds/log_capture.rb" => { count: 3, reason: TEXT_PARSING },
     "app/services/runtime_images/builds/runner.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/runtime_images/oci_registry/diagnostics.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/skills/add_ci_workflow.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/services/steps/test_plan.rb" => { count: 1, reason: TEXT_OUTCOME },
+    "app/services/steps/base.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/syrus_mcp/submit_visual_artifact_tool.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/services/work_engine/reconciler.rb" => { count: 3, reason: TEXT_OUTCOME },
+    "app/services/work_engine/reconciler.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/work_engine/repair_executor.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/worker_capabilities.rb" => { count: 2, reason: TEXT_PARSING },
     "app/services/workflow_admission_capacity_wakeup.rb" => { count: 1, reason: TEXT_OUTCOME },
@@ -131,10 +125,8 @@ RSpec.describe "text-matched outcomes" do
   # rule. They are decided from a Problem where one exists; the list only shrinks.
   CONSUMER_ALLOWLIST = {
     "app/jobs/poll_pull_request_job.rb" => 1,
-    "app/models/chat_pending_action.rb" => 1,
     "app/services/admin/stuck_job_explainer.rb" => 1,
     "app/services/landing_queue_processor.rb" => 1,
-    "app/services/landing_queue_reentry.rb" => 1,
     "app/services/work_engine/reconciler.rb" => 1,
     "app/services/work_engine/repair_executor.rb" => 1,
     "app/services/workflow_admission_capacity_wakeup.rb" => 1,

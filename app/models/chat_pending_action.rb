@@ -392,6 +392,7 @@ class ChatPendingAction < ApplicationRecord
         execution_status: status,
         execution_step: step,
         execution_error: nil,
+        execution_error_code: nil,
         execution_started_at: nil,
         execution_finished_at: nil
       )
@@ -454,7 +455,8 @@ class ChatPendingAction < ApplicationRecord
       else
         updates = {
           execution_status: "waiting", execution_step: "Waiting for refresh workflow to finish...",
-          execution_error: nil
+          execution_error: nil,
+          execution_error_code: nil
         }
         updates[:result] = record if record
         update!(updates)
@@ -482,6 +484,7 @@ class ChatPendingAction < ApplicationRecord
         execution_status: outcome,
         execution_step: step,
         execution_error: nil,
+        execution_error_code: nil,
         execution_finished_at: Time.current
       }
       updates[:result] = record if record
@@ -538,6 +541,7 @@ class ChatPendingAction < ApplicationRecord
           execution_status: "rejected",
           execution_step: "Withdrawn: the request lapsed before it was approved.",
           execution_error: "#{error.class}: #{error.message}",
+          execution_error_code: error.class.name,
           execution_finished_at: Time.current
         )
       end
@@ -547,6 +551,7 @@ class ChatPendingAction < ApplicationRecord
         execution_status: rejected ? "rejected" : "failed",
         execution_step: rejected ? "Rejected after eligibility revalidation." : "Failed.",
         execution_error: "#{error.class}: #{error.message}",
+        execution_error_code: error.class.name,
         execution_finished_at: Time.current
       )
     end
@@ -615,6 +620,7 @@ class ChatPendingAction < ApplicationRecord
         execution_step: "Failed.",
         execution_error: "#{ConfirmationStalled}: confirmation stopped without recording an outcome; " \
           "last progress was #{execution_step.presence || 'none'}",
+        execution_error_code: ConfirmationStalled.name,
         execution_finished_at: Time.current
       )
     end
@@ -957,7 +963,7 @@ class ChatPendingAction < ApplicationRecord
   end
 
   def stalled_confirmation_failure?
-    failed? && execution_error.to_s.start_with?(ConfirmationStalled.name)
+    failed? && execution_error_code == ConfirmationStalled.name
   end
 
   def record_late_confirmation!(record, outcome:, step:)
