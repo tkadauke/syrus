@@ -5,6 +5,7 @@ import type { EpicPreviewPayload } from "../api/epics"
 import { fetchEpicPreview } from "../api/epics"
 import { useT } from "../hooks/useT"
 import { renderLightMarkdown } from "../lib/Markdown"
+import { stripEpicMarker } from "../lib/stripEpicMarker"
 import { Card, Skeleton } from "./Card"
 import { CopyableSlug } from "./CopyableSlug"
 import { EpicDeploymentStagePipeline } from "./DeploymentStagePipeline"
@@ -46,7 +47,7 @@ export function EpicPreviewCard({ id, compact = false, slug }: { id: number; com
   if (!data) return null
 
   const { epic, jobs } = data
-  const description = epic.description ?? ""
+  const description = stripEpicMarker(epic.description) ?? ""
   const epicPath = epic.epic_path ?? `/epics/${epicRef}`
   const totalCount = epic.jobs_count
 

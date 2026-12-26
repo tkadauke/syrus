@@ -2,6 +2,7 @@ import { isValidElement, type ReactNode } from "react"
 import type { ToolCardContext, ToolCardRenderer } from "@app/pluginToolCards"
 import { isPlainObject } from "../../toolCardParsing"
 import { MarkdownPreview } from "./toolCardMarkdown"
+import { stripEpicMarker } from "../../lib/stripEpicMarker"
 import { Badge, CardShell, displayValue, EntityReference, numberValue, Row, SectionLabel, StatePill } from "./toolCardUi"
 
 type SubjectKind = "job" | "epic"
@@ -549,7 +550,9 @@ export function parseJobEpicMaintenanceResult(context: ToolCardContext): Mainten
     prNumber,
     prUrl,
     updateDescription: definition.showsUpdate
-      ? (displayValue(context.resultError ? objectValue(context.input, "description") : result.description) ?? null)
+      ? definition.subjectKind === "epic"
+        ? stripEpicMarker(displayValue(context.resultError ? objectValue(context.input, "description") : result.description))
+        : (displayValue(context.resultError ? objectValue(context.input, "description") : result.description) ?? null)
       : null,
     updateDescriptionSupplied: Boolean(
       definition.showsUpdate && (context.resultError ? hasObjectKey(context.input, "description") : hasObjectKey(result, "description"))

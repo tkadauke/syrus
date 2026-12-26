@@ -1,6 +1,7 @@
 import i18n from "@app/i18n"
 import { isPlainObject, type ToolCardContext, type ToolCardExample, type ToolCardRenderer } from "@app/pluginToolCards"
 import { DataTable } from "../../../components/ui"
+import { stripEpicMarker } from "../../../lib/stripEpicMarker"
 import { Table, TBody, Td, THead } from "../adminToolCard"
 import { MarkdownPreview } from "../toolCardMarkdown"
 import { EmptyState, EntityReference, StatePill } from "../toolCardUi"
@@ -38,7 +39,7 @@ function parseEpicRow(value: unknown): EpicRow | null {
   return {
     key: id,
     title: displayValue(value.title) || `EPIC-${id}`,
-    description: displayValue(value.description),
+    description: stripEpicMarker(displayValue(value.description)),
     state,
     repositorySlug: displayValue(value.repository_slug),
     childJobCount: numberValue(value.child_job_count),

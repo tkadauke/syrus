@@ -105,7 +105,7 @@ describe("read_epic tool card", () => {
         state: "running",
         repository: "tkadauke/syrus",
         github_issue_url: "https://github.com/tkadauke/syrus/issues/9",
-        description: { text: "Epic **markdown** description", truncated: true, bytes: 40_000, omitted_bytes: 7_232 },
+        description: { text: "<!-- syrus-epic: Tool cards -->\nEpic **markdown** description", truncated: true, bytes: 40_000, omitted_bytes: 7_232 },
         auto_approve_mode: "after_review",
         goal_provenance: { chat_goal_id: 55, prompt_snapshot: { prompt: "Complete the **goal**" } },
         max_commits_behind_base: 7,
@@ -133,6 +133,7 @@ describe("read_epic tool card", () => {
     render(<>{readEpicToolCard.renderExpanded(context({ parsedResult }))}</>)
 
     expect(screen.getAllByTestId("markdown-preview-content")[0]).toHaveTextContent("Epic markdown description")
+    expect(screen.queryByText(/syrus-epic/)).not.toBeInTheDocument()
     expect(screen.getAllByTestId("markdown-preview-content")[2]).toHaveTextContent("Child markdown body")
     expect(screen.getAllByText(/Source text was truncated/)).toHaveLength(2)
     expect(screen.getByRole("link", { name: "tkadauke/syrus" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus")

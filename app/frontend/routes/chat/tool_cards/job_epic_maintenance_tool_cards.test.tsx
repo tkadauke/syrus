@@ -1071,6 +1071,18 @@ describe("Job and Epic maintenance tool cards", () => {
     expect(within(screen.getByRole("dialog", { name: "Updated Epic description" })).getByText("Updated scope")).toBeInTheDocument()
   })
 
+  it("hides the machine marker from an updated Epic description", () => {
+    const ctx = toolCardContextForExample("update_epic", {
+      input: { epic_id: 71, description: "Visible scope" },
+      parsedResult: { epic_id: 71, description: "<!-- syrus-epic: Tool cards -->\nVisible scope", state: "ready" }
+    })
+
+    render(<>{updateEpicCard.renderExpanded(ctx)}</>)
+
+    expect(screen.getByText("Visible scope")).toBeInTheDocument()
+    expect(screen.queryByText(/syrus-epic/)).not.toBeInTheDocument()
+  })
+
   it("shows attempted update fields when the tool fails", () => {
     const ctx = toolCardContextForExample("update_epic", updateEpicExamples[1])
 
