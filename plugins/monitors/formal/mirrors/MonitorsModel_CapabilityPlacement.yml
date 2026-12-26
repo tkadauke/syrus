@@ -12,7 +12,7 @@ models:
   - path: app/services/monitors/run_capabilities.rb
     owner: RunCapabilities
     method: self.required_for
-    sha: 93042eb8d1153a65
+    sha: 91fb4a5cfe697acd
   - path: app/services/monitors/run_capabilities.rb
     owner: RunCapabilities
     method: self.satisfied?
@@ -25,6 +25,10 @@ models:
     owner: StepState
     method: self.enabled?
     sha: 9546429e6ec54d64
+  - path: app/services/monitors/step_state.rb
+    owner: StepState
+    method: self.temporarily_disabled?
+    sha: 92636f85f8a78d1d
   - path: runner/lib/step_state.mjs
     function: stepEnabled
     sha: 7aa1c950d55c73cb
