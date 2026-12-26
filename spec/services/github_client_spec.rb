@@ -1365,7 +1365,11 @@ RSpec.describe GithubClient do
     it "prepends on-behalf-of attribution when a user triggered the comment" do
       user.update!(github_handle: "ada")
       stub = stub_request(:post, "https://api.github.com/repos/acme/widgets/issues/42/comments")
-        .with(body: { body: "Syrus on behalf of @ada\n\nLooks good." }.to_json)
+        .with do |request|
+          JSON.parse(request.body) == {
+            "body" => "<!-- syrus-relayed-comment -->\nSyrus on behalf of @ada\n\nLooks good."
+          }
+        end
         .to_return(status: 201, headers: { "Content-Type" => "application/json" },
                    body: { id: 1, body: "ok" }.to_json)
 
