@@ -37,7 +37,7 @@ describe("list_epics tool card", () => {
           id: 291,
           repository_slug: "tkadauke/syrus",
           title: "Tier 1 Custom Tool Cards That Wrap Instead Of Truncating",
-          description: "Supports **rich descriptions**.",
+          description: "<!-- syrus-epic: Tool cards -->\nSupports **rich descriptions**.",
           state: "running",
           child_job_count: 4,
           open_job_count: 1,
@@ -53,6 +53,7 @@ describe("list_epics tool card", () => {
     expect(screen.getByRole("button", { name: "Copy tkadauke/syrus to clipboard" })).toBeInTheDocument()
     expect(screen.getByText("Tier 1 Custom Tool Cards That Wrap Instead Of Truncating")).toHaveClass("break-words")
     expect(screen.getByText("rich descriptions", { exact: false })).toBeInTheDocument()
+    expect(screen.queryByText(/syrus-epic/)).not.toBeInTheDocument()
     expect(screen.getByText("3/4 done")).toBeInTheDocument()
     expect(screen.getAllByText("Created")).toHaveLength(2)
     expect(screen.getByText(/2026/)).toBeInTheDocument()
