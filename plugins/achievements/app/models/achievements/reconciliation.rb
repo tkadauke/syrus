@@ -31,26 +31,54 @@ module Achievements
     # Takes the lease unless another worker holds an unexpired one. Atomic: the
     # conditional UPDATE is what decides a race.
     def claim!(now: Time.current)
+      token = SecureRandom.uuid
       claimed = self.class.where(id: id).where.not(state: "completed")
         .where("lease_expires_at IS NULL OR lease_expires_at < ?", now)
-        .update_all(state: "running", lease_expires_at: now + LEASE, updated_at: now)
+        .update_all(state: "running", lease_token: token, lease_expires_at: now + LEASE, updated_at: now)
       reload
       claimed == 1
     end
 
-    def renew!(now: Time.current) = update!(lease_expires_at: now + LEASE)
+    def renew!(now: Time.current)
+      fenced_update(now:, lease_expires_at: now + LEASE)
+    end
 
-    def release! = update!(state: "pending", lease_expires_at: nil)
+    def release!(now: Time.current)
+      fenced_update(now:, state: "pending", lease_token: nil, lease_expires_at: nil)
+    end
 
-    def record_progress!(key, skips_for_key)
+    def record_progress!(key, skips_for_key, now: Time.current)
+      token = lease_token
       with_lock do
+        return false unless lease_held?(token, now:)
+
         update!(
           completed_keys: (completed_key_list | [ key ]),
           skips: skip_list.reject { |entry| entry["definition_key"] == key } + skips_for_key
         )
       end
+      true
     end
 
-    def complete!(now: Time.current) = update!(state: "completed", completed_at: now, lease_expires_at: nil)
+    def complete!(now: Time.current)
+      fenced_update(now:, state: "completed", completed_at: now, lease_token: nil, lease_expires_at: nil)
+    end
+
+    private
+
+    def fenced_update(now:, **attributes)
+      token = lease_token
+      return false if token.blank?
+
+      updated = self.class.where(id:, state: "running", lease_token: token)
+        .where("lease_expires_at >= ?", now)
+        .update_all(attributes.merge(updated_at: now))
+      reload
+      updated == 1
+    end
+
+    def lease_held?(token, now:)
+      state == "running" && token.present? && lease_token == token && lease_expires_at && lease_expires_at >= now
+    end
   end
 end

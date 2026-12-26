@@ -34,7 +34,7 @@ module Achievements
           next if marker.completed_key_list.include?(definition.key)
 
           unless Achievements.enabled?
-            marker.release!
+            marker.release!(now: @now)
             return Outcome.new(status: :interrupted, created:)
           end
 
@@ -44,17 +44,22 @@ module Achievements
           skips << Skip.new(definition_key: definition.key, reason: "no_reconstructor", detail: {}).to_h unless reconstructor
           created.concat(apply(definition, result)) if result
           log_skips(skips)
-          marker.record_progress!(definition.key, skips)
-          marker.renew!
+          return lost_lease(marker, created) unless marker.record_progress!(definition.key, skips, now: @now)
+          return lost_lease(marker, created) unless marker.renew!(now: @now)
         end
-        marker.complete!
+        return lost_lease(marker, created) unless marker.complete!(now: @now)
         Outcome.new(status: :completed, created:)
       rescue StandardError
-        marker&.release! unless marker&.completed?
+        marker&.release!(now: @now) unless marker&.completed?
         raise
       end
 
       private
+
+      def lost_lease(marker, created)
+        status = marker.reload.completed? ? :completed : :leased
+        Outcome.new(status:, created:)
+      end
 
       def apply(definition, result)
         result.claims.filter_map do |claim|
