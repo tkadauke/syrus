@@ -486,8 +486,8 @@ fails. If a token response is lost or unreadable and Syrus cannot know whether
 the provider invalidated the stored token, the credential state explicitly
 requires an operator to paste a replacement kubeconfig. These states never
 expose secret material.
-| Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Team Directory, Theming Tools, Whiteboard |
-| Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Monitors, Syrus Dev, Whisper speech-to-text |
+| Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Monitors, Team Directory, Theming Tools, Whiteboard |
+| Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Syrus Dev, Whisper speech-to-text |
 
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`
