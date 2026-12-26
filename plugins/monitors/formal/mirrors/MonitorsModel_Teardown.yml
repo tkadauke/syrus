@@ -19,7 +19,7 @@ models:
   mirrors:
   - path: runner/lib/execute_run.mjs
     function: executeRun
-    sha: cedce009a781c45d
+    sha: 49adbf262f5de595
   - path: app/services/monitors/runner_api.rb
     owner: RunnerApi
     method: finish

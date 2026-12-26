@@ -102,11 +102,21 @@ RSpec.describe Monitors::RunChannel, :monitors do
   end
 
   it "interrupts a runner that stops reporting" do
-    run = drive(run_for(step("one", "hang")), stall_seconds: 1)
+    run = drive(run_for(step("one", "hang")), stall_seconds: 1, heartbeat_budget_seconds: 1)
 
     expect(run).to be_interrupted
     expect(run.interruption_reason).to eq("runner_stalled")
     expect(run.counts_as_failure?).to be(false)
+  end
+
+  # Regression: a valid operation may take longer than the channel's silence
+  # threshold. The runner must distinguish that work from a dead process.
+  it "keeps a long step alive with heartbeats" do
+    run = drive(run_for(step("one", "delay", "config" => { "behavior" => "delay", "duration_ms" => 1_500 })),
+      stall_seconds: 1, heartbeat_budget_seconds: 2)
+
+    expect(run).to be_passed
+    expect(run.interruption_reason).to be_nil
   end
 
   it "interrupts the run when the worker is stopped under it" do
@@ -119,7 +129,7 @@ RSpec.describe Monitors::RunChannel, :monitors do
     expect(run.interruption_reason).to eq("worker_lost")
   end
 
-  it "answers only the four runner operations" do
+  it "answers only the runner operations" do
     run = run_for(step("one", "pass"))
     channel = described_class.new(run, worker_hostname: "worker-1")
 
