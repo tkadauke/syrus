@@ -1,0 +1,7 @@
+{"model": "counter_once", "mode": "fixture", "cases": [
+  {"input":{"actions":[{"events":[1],"kind":"observe"},{"events":[1,2],"kind":"seed"}],"threshold":3},"output":{"observations":[1,2],"value":2}},
+  {"input":{"actions":[{"events":[1,2],"kind":"seed"},{"events":[1],"kind":"observe"}],"threshold":3},"output":{"observations":[1,2],"value":2}},
+  {"input":{"actions":[{"events":[2],"kind":"observe"},{"events":[1,2,2],"kind":"seed"},{"events":[3],"kind":"observe"}],"threshold":3},"output":{"observations":[1,2,3],"value":3}},
+  {"input":{"actions":[{"events":[1,2,3],"kind":"seed"},{"events":[3],"kind":"observe"}],"threshold":2},"output":{"observations":[1,2],"value":2}},
+  {"input":{"actions":[{"events":[3],"kind":"observe"},{"events":[1,2,3],"kind":"seed"}],"threshold":2},"output":{"observations":[1,2,3],"value":2}}
+]}
