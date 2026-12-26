@@ -26,7 +26,6 @@ module Monitors
           result = rules.set_step_enabled(monitor, step_id: step_id, enabled: false, reason: params["reason"].to_s, until_time: expiry, actor: actor)
         else
           result = rules.set_monitor_enabled(monitor, enabled: false, reason: params["reason"].to_s, until_time: expiry)
-          rules.cancel_runs_of(monitor, reason: "operator_request") if result.ok?
         end
         return result unless result.ok?
 

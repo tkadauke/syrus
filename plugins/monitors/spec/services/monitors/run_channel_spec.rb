@@ -74,22 +74,23 @@ RSpec.describe Monitors::RunChannel, :monitors do
   end
 
   it "records setup_failed for a step type the runner cannot execute" do
-    unknown = { "id" => "one", "type" => "unknown", "config" => {}, "assertions" => [] }
+    unknown = { "id" => "one", "type" => "not_a_step", "config" => {}, "assertions" => [] }
     run = drive(run_for(unknown))
 
     expect(run).to be_failed
-    expect(run.step_results.first).to have_attributes(outcome: "setup_failed", fields: { "subject" => "step_type:unknown" })
+    expect(run.step_results.first).to have_attributes(outcome: "setup_failed", fields: { "subject" => "step_type:not_a_step" })
   end
 
-  it "stops the remaining steps and cancels when cancellation is requested" do
+  it "interrupts before the next step result when cancellation is already requested" do
     run = run_for(step("one", "pass"), step("two", "pass"))
-    run.update_columns(cancel_requested_at: Time.current) # observed with the first result
+    run.update_columns(cancel_requested_at: Time.current)
     run.update_columns(state: "queued")
 
     drive(run)
 
-    expect(run).to be_cancelled
-    expect(run.step_results.map(&:outcome)).to eq(%w[passed skipped])
+    expect(run).to be_interrupted
+    expect(run.interruption_reason).to eq("cancel_requested")
+    expect(run.step_results).to be_empty
   end
 
   it "interrupts, and does not fail, a run whose runner dies without finishing" do
