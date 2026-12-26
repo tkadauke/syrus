@@ -137,18 +137,23 @@ class ImmutableSourceCheckoutOverlay
     # mirrored: the host sees only inputs and outputs, never the whole tree.
     def export_outputs!
       upper = Pathname.new(upper_path)
-      return 0 unless upper.directory? && !upper.symlink? && !Pathname.new(mount_path).symlink?
+      mount = Pathname.new(mount_path)
+      return 0 unless upper.directory? && !upper.symlink? && !mount.symlink?
+
+      mount_root = mount.realpath
 
       count = 0
       Find.find(upper.to_s) do |entry|
         next if entry == upper.to_s
 
         stat = File.lstat(entry)
-        dest = Pathname.new(mount_path).join(Pathname.new(entry).relative_path_from(upper))
-        next if dest.dirname.exist? && !dest.dirname.realpath.to_s.start_with?("#{Pathname.new(mount_path).realpath}")
+        dest = mount.join(Pathname.new(entry).relative_path_from(upper))
+        next if dest.dirname.exist? && !contained_path?(dest.dirname.realpath, mount_root)
         if stat.directory?
           FileUtils.mkdir_p(dest)
         elsif stat.symlink?
+          next unless exported_symlink_contained?(File.readlink(entry), dest, mount_root)
+
           FileUtils.rm_f(dest)
           File.symlink(File.readlink(entry), dest)
           count += 1
@@ -164,6 +169,36 @@ class ImmutableSourceCheckoutOverlay
         end
       end
       count
+    end
+
+    def contained_path?(path, root)
+      path = path.to_s
+      root = root.to_s
+      path == root || path.start_with?("#{root}/")
+    end
+
+    def exported_symlink_contained?(target, dest, mount_root)
+      target_path = Pathname.new(target)
+      target_path = dest.dirname.join(target_path) unless target_path.absolute?
+      contained_path?(resolved_path(target_path), mount_root)
+    end
+
+    # Resolve every existing component so a target cannot escape through an
+    # input symlink. A dangling target is checked from its deepest existing
+    # ancestor, preserving safe links to outputs exported later in the walk.
+    def resolved_path(path)
+      missing = []
+      cursor = path.expand_path
+      until cursor.exist? || cursor.symlink?
+        missing.unshift(cursor.basename)
+        parent = cursor.dirname
+        return cursor if parent == cursor
+
+        cursor = parent
+      end
+      missing.reduce(cursor.realpath) { |resolved, segment| resolved.join(segment) }.cleanpath
+    rescue Errno::ENOENT, Errno::ELOOP
+      nil
     end
 
     # The command that runs +command+ inside the overlay, as an argv. It must
