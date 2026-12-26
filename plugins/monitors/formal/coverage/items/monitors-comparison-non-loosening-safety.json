@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "ComparisonSafety",
-  "notes": "non_loosening_accepts_no_more checks every comparison pair and observation in the conformance grid. A fixture compares the model with the real Ruby classifier and JavaScript runner. old_exists_to_not_equals_counterexample preserves the pre-fix counterexample where not_equals accepted a missing path that exists rejected."
+  "notes": "non_loosening_accepts_no_more checks every comparison pair and observation in the conformance grid. A fixture compares the model with the real Ruby classifier and JavaScript runner. before_exists_to_not_equals_accepts_missing preserves the pre-fix counterexample where not_equals accepted a missing path that exists rejected."
 }
