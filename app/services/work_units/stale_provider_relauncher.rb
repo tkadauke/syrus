@@ -49,7 +49,7 @@ module WorkUnits
       released = false
       WorkIntent.transaction do
         Lineage.lock!(workflow)
-        intent = work_unit.work_intent.reload
+        intent = work_unit.work_intent.reload(lock: true)
         next unless claim_provider_decision!(intent, provider_before_release)
 
         WorkUnits::WorkflowCancellation.cancel!(
