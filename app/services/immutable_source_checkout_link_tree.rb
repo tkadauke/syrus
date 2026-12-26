@@ -1,4 +1,5 @@
 require "fileutils"
+require "securerandom"
 
 # Materializes a grader's checkout as a farm of hard links into the prepared
 # tree instead of a byte-for-byte copy of it.
@@ -52,6 +53,42 @@ class ImmutableSourceCheckoutLinkTree
   ].freeze
 
   def self.link(...) = new(...).link
+
+  # A relocation rebuild reruns the repository's complete prepare plan, whose
+  # writes are not constrained to UNSHARED_PATHS. Break every remaining file
+  # link before that command runs so an in-place write cannot reach the shared
+  # prepared layer. Ordinary grader materialization retains the link farm.
+  def self.privatize!(root, log: nil)
+    root = Pathname.new(root)
+    count = privatize_children!(root)
+    log&.call("[immutable_source_checkout] privatized #{count} hard-linked file(s) before prepare rebuild")
+    count
+  end
+
+  def self.privatize_children!(root)
+    root.children.sum do |path|
+      if path.symlink?
+        0
+      elsif path.directory?
+        privatize_children!(path)
+      elsif path.file? && path.stat.nlink > 1
+        privatize_file!(path)
+        1
+      else
+        0
+      end
+    end
+  end
+  private_class_method :privatize_children!
+
+  def self.privatize_file!(path)
+    temporary = path.dirname.join(".#{path.basename}.syrus-private-#{SecureRandom.hex(6)}")
+    FileUtils.copy_file(path.to_s, temporary.to_s, true)
+    File.rename(temporary.to_s, path.to_s)
+  ensure
+    FileUtils.rm_f(temporary.to_s) if temporary
+  end
+  private_class_method :privatize_file!
 
   def initialize(source:, destination:, log: nil)
     @source = Pathname.new(source)
