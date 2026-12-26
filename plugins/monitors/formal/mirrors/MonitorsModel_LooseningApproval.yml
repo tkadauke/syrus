@@ -67,23 +67,23 @@ models:
     owner: Monitor
     method: current_version_is_approved
     sha: 9e20ec70816250af
-  - path: app/controllers/api/v1/app/admin/monitor_edits_controller.rb
+  - path: app/controllers/api/v1/app/monitor_edits_controller.rb
     owner: MonitorEditsController
     method: update
     sha: a11a51aac828eb21
-  - path: app/controllers/api/v1/app/admin/monitor_edits_controller.rb
+  - path: app/controllers/api/v1/app/monitor_edits_controller.rb
     owner: MonitorEditsController
     method: change_step
     sha: be36a77386d8d816
-  - path: app/controllers/api/v1/app/admin/monitor_edits_controller.rb
+  - path: app/controllers/api/v1/app/monitor_edits_controller.rb
     owner: MonitorEditsController
     method: render_update
     sha: 2fd5ff30283c1157
-  - path: app/controllers/api/v1/app/admin/monitor_versions_controller.rb
+  - path: app/controllers/api/v1/app/monitor_versions_controller.rb
     owner: MonitorVersionsController
     method: approve
     sha: e48691f48b02c5b1
-  - path: app/controllers/api/v1/app/admin/monitor_versions_controller.rb
+  - path: app/controllers/api/v1/app/monitor_versions_controller.rb
     owner: MonitorVersionsController
     method: reject
     sha: c6933baf5b3aa49c

@@ -41,18 +41,15 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
   end
 
   describe "access" do
-    it "forbids non-administrators on every write and answers not found while the plugin is off" do
+    it "lets a signed-in member use the operator surface and answers not found while the plugin is off" do
       monitor = create_monitor_with_version(name: "guarded")
       sign_in_as(member)
+      prove(monitor.target, monitor.definition)
 
-      send_json(:post, base, name: "x")
-      expect(response).to have_http_status(:forbidden)
       send_json(:patch, "#{base}/#{monitor.id}", settings: {})
-      expect(response).to have_http_status(:forbidden)
-      send_json(:post, "#{base}/#{monitor.id}/versions/1/approve")
-      expect(response).to have_http_status(:forbidden)
-      send_json(:post, "#{base}/targets", name: "t")
-      expect(response).to have_http_status(:forbidden)
+      expect(response).to have_http_status(:ok)
+      send_json(:post, "#{base}/targets", name: "member-target", base_url: "https://member.example.test", allowed_hosts: [ "member.example.test" ])
+      expect(response).to have_http_status(:created)
 
       PluginRecord.find_by!(name: "monitors").update!(enabled: false)
       sign_in_as(admin)
