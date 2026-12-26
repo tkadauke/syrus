@@ -30,6 +30,16 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       .find_each { |unit| unit.mark_terminal!("succeeded") }
   end
 
+  def make_restart_eligible(job_record)
+    workflow = job_record.latest_workflow
+    step = workflow.steps.order(:position).last
+    step.update!(kind: "summarize", state: "failed", finished_at: 1.minute.ago)
+    step.latest_run&.update!(state: "failed", finished_at: 1.minute.ago)
+    workflow.update!(state: "failed", cleaned_up_at: Time.current, finished_at: 1.minute.ago)
+    job_record.update!(state: "failed")
+    finish_work_units_for(job_record)
+  end
+
   def attach_work_unit(workflow, member_jobs: [ workflow.job ], kind: workflow.trigger_kind, state: "running")
     primary = member_jobs.first
     intent = WorkIntent.create!(
@@ -607,6 +617,28 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(retry_workflow.artifact("branch_divergence_recovery")).to be_nil
   end
 
+  it "rolls back run-again when the branch-divergence choice is refused" do
+    job.latest_workflow.update!(state: "failed", finished_at: 1.minute.ago)
+    job.update!(state: "failed")
+    finish_work_units_for(job)
+    source = job.latest_workflow
+    source.set_artifact!("branch_divergence", { "remote_sha" => "remote", "local_sha" => "local" })
+    allow(BranchDivergenceRecovery).to receive(:retry_from_current_pr_branch!).and_return(
+      BranchDivergenceRecovery::Result.new(error: "The divergence was already resolved.")
+    )
+
+    workflow_count = job.workflows.count
+    intervention_count = RecoveryIntervention.count
+    expect {
+      post app_job_path(job, "run_again"), params: { branch_divergence_workflow_id: source.id }, as: :json
+    }.not_to change { job.reload.workflows.count }
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "code")).to eq("repair_unavailable")
+    expect(job.reload.workflows.count).to eq(workflow_count)
+    expect(RecoveryIntervention.count).to eq(intervention_count)
+  end
+
   it "retries a completed job with another configured agent provider" do
     user.update!(claude_oauth_token: "claude-token", codex_auth_mode: "api_key", codex_api_key: "sk-test")
     job.update!(agent_provider: "claude")
@@ -645,6 +677,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
   it "restarts a job with a replacement job" do
     job.initial_run.tap { |run| run.start!; run.succeed!; run.save! }
+    make_restart_eligible(job)
     original_id = job.id
     source_workflow = job.latest_workflow
 
@@ -676,8 +709,22 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     expect(parse_body).not_to have_key("actions")
   end
 
+  it "refuses restart when another repair remains available" do
+    job.update!(state: "failed")
+    job.latest_workflow.update!(state: "failed", finished_at: 1.minute.ago)
+    job.latest_workflow.steps.last.update!(state: "failed", finished_at: 1.minute.ago)
+    finish_work_units_for(job)
+
+    expect {
+      post app_job_path(job, "restart"), as: :json
+    }.not_to change(Job, :count)
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "code")).to eq("repair_unavailable")
+  end
+
   it "restarts a direct job preserving kind, title, body, and agent_provider" do
-    direct = Job.create!(
+    direct = Factories.job(
       user: user,
       repository: repo,
       kind: "direct",
@@ -686,6 +733,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       issue_body: "Please tighten all the bolts.",
       agent_provider: "claude"
     )
+    make_restart_eligible(direct)
 
     expect {
       post app_job_path(direct, "restart"), as: :json
@@ -706,7 +754,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
 
   it "restarts a direct investigation job preserving investigation routing, planned execution, and dependencies" do
     planned_capabilities = { "os" => [ "macos" ] }
-    direct = Job.create!(
+    direct = Factories.job(
       user: user,
       repository: repo,
       kind: "direct",
@@ -725,6 +773,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
       planned_execution_capabilities: planned_capabilities,
       planned_execution_source: "explicit"
     )
+    make_restart_eligible(direct)
     dependent = Factories.job(repository: repo, issue_number: 43)
     dependency = dependent.dependencies.create!(depends_on_job: direct, source: "manual")
     original_id = direct.id
@@ -775,6 +824,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     epic = Factories.epic(user: user, repository: repo)
     job.update!(epic: epic)
     job.initial_run.tap { |run| run.start!; run.succeed!; run.save! }
+    make_restart_eligible(job)
 
     expect {
       post app_job_path(job, "restart"), as: :json
@@ -789,6 +839,7 @@ RSpec.describe "App API job lifecycle commands", :ci_only, type: :request do
     dependent = Factories.job(repository: repo, issue_number: 43)
     dependency = dependent.dependencies.create!(depends_on_job: job, source: "manual")
     job.initial_run.tap { |run| run.start!; run.succeed!; run.save! }
+    make_restart_eligible(job)
 
     expect {
       post app_job_path(job, "restart"), as: :json

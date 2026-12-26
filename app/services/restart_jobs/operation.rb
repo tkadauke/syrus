@@ -1,5 +1,21 @@
 module RestartJobs
   class Operation
+    def self.preflight(job)
+      return "A Run is already in progress." if job.active_runtime_work?
+      return "Backlog Jobs cannot be restarted." if job.backlog?
+      return "Scheduled Jobs cannot be restarted." if job.cron?
+      return "Jobs completed without changes cannot be restarted." if job.no_change_needed?
+      return if job.closed? && job.infrastructure?
+      return "Only failed Jobs without another repair can be restarted." unless job.failed?
+      return "Retry the failed landing instead." if job.landing_failure_reason.present?
+
+      availability = Repairs::Availability.new(job)
+      return "Retry the failed step instead." if availability.retry_step.available?
+      return "Start a new attempt instead." if availability.new_attempt.available?
+
+      nil
+    end
+
     def initialize(job:, user:)
       @job = job
       @user = user
@@ -7,6 +23,11 @@ module RestartJobs
 
     def call
       Job.transaction do
+        job.epic&.lock!
+        job.lock!
+        refusal = self.class.preflight(job)
+        raise ArgumentError, refusal if refusal
+
         job.cancel_active_execution! if job.open?
         skip_prepare = job.sync_skip_prepare_from_source!
         replacement = user.jobs.create!(replacement_attributes(skip_prepare:))

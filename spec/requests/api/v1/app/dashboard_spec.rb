@@ -2396,6 +2396,28 @@ RSpec.describe "App API dashboard commands", :ci_only, type: :request do
       expect(response).to have_http_status(:ok)
       expect(parse_body["message"]).to eq("Retry enqueued for 2 jobs.")
       expect(parse_body["affected_job_ids"]).to contain_exactly(first.id, second.id)
+      expect(RecoveryIntervention.where(job_id: [ first.id, second.id ], origin: "dashboard", recovery_mode: "bulk").count).to eq(2)
+    end
+
+    it "does not let an open provider circuit skip an operator bulk retry" do
+      job = Factories.job(repository: repo, issue_number: 3, agent_provider: "codex")
+      finish_initial_work(job, provider: "codex")
+      allow(ProviderCircuitBreaker).to receive(:call).and_return(
+        ProviderCircuitBreaker::Decision.new(
+          provider: "codex", open: true, reason: "provider transient failures",
+          retry_after: 10.minutes.from_now, failure_count: 5, job_count: 3, signature: nil
+        )
+      )
+
+      expect {
+        post "/api/v1/app/dashboard/jobs/bulk",
+             params: { job_ids: [ job.id ], bulk_action: "retry" }, as: :json
+      }.to change { job.reload.workflows.where(trigger_kind: "retry").count }.by(1)
+        .and change { RecoveryIntervention.where(job: job, origin: "dashboard").count }.by(1)
+
+      expect(response).to have_http_status(:ok)
+      expect(parse_body["affected_job_ids"]).to eq([ job.id ])
+      expect(parse_body.dig("retry_summary", "skipped", "provider circuit")).to be_nil
     end
 
     it "retries approved jobs with landing failures through the landing path" do

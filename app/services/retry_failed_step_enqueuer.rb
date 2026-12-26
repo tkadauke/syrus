@@ -280,7 +280,7 @@ class RetryFailedStepEnqueuer
   end
 
   def initialize(workflow:, parent_session_id: nil, prompt: nil, agent_provider: nil, disable_session_resume: false,
-                 restart_grade_loop: true, failed_step: nil, rebuild_unit: false)
+                 restart_grade_loop: true, failed_step: nil, rebuild_unit: false, availability_operation: :retry_step)
     @workflow = workflow
     @parent_session_id = parent_session_id
     @prompt = prompt
@@ -293,6 +293,7 @@ class RetryFailedStepEnqueuer
     # failed Step, and the failed-step lookup may find none (only superseded
     # loop iterations failed).
     @rebuild_unit = rebuild_unit
+    @availability_operation = availability_operation
   end
 
   def call
@@ -321,6 +322,9 @@ class RetryFailedStepEnqueuer
     :restart_grade_loop, :failed_step
 
   def call_with_locked_job
+    availability = Repairs::Availability.new(workflow.job).public_send(@availability_operation)
+    return failure(availability.message) unless availability.available?
+
     return failure("Workflow is not in a failed state.") unless workflow.failed?
     return failure(WORKSPACE_CLEANED_UP_MESSAGE) unless workflow.retry_available?
     return rebuild_merge_train if @rebuild_unit && workflow.trigger_kind == "merge_train"

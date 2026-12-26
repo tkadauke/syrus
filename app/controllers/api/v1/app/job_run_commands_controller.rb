@@ -209,6 +209,22 @@ module Api
             job:, source_workflow_id: workflow.id, retry_context: params[:retry_context],
             recovery_action: params[:recovery_action]
           )
+          preflight = mode.preflight
+          unless preflight.eligible?
+            blocker = RetryFailedStepEnqueuer.preflight(workflow: workflow)
+            if blocker&.reason_code == RetryFailedStepEnqueuer::ACTIVE_WORK_LOCK_ERROR
+              render json: {
+                error: {
+                  code: RetryFailedStepEnqueuer::ACTIVE_WORK_LOCK_ERROR,
+                  message: blocker.message,
+                  blocker: blocker.as_json
+                }
+              }, status: :conflict
+              return
+            end
+            render_error("repair_unavailable", preflight.message, status: :unprocessable_content)
+            return
+          end
           result = RecoveryInterventions::Perform.call(
             job:, source_workflow: workflow,
             action: mode.recovery_action,

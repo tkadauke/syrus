@@ -225,9 +225,10 @@ module Api
           result = SmartRetryEnqueuer.call_many(
             jobs: writable_jobs(jobs).to_a,
             agent_provider: agent_provider,
-            automatic: true,
+            automatic: false,
             by_user: Current.user
           )
+          result.results.each { |retry_result| record_bulk_retry_intervention(retry_result) }
 
           if result.affected_job_ids.empty?
             render_error("validation_failed", dashboard_t("none_retryable"), status: :unprocessable_content)
@@ -247,6 +248,18 @@ module Api
               }
             )
           end
+        end
+
+        def record_bulk_retry_intervention(result)
+          source = result.job.latest_workflow
+          RecoveryIntervention.create!(
+            job: result.job, source_workflow: source, resulting_workflow: result.workflow,
+            resulting_step: result.run&.step, resulting_run: result.run,
+            actor_type: "operator", actor_id: Current.user.id, actor_display: Current.user.display_name,
+            origin: "dashboard", action: "retry", recovery_kind: result.success? ? result.action.to_s : "refused",
+            recovery_mode: "bulk", failure_evidence: { "reason_code" => result.reason&.to_s }.compact,
+            performed_at: Time.current
+          )
         end
 
         def bulk_close_jobs(jobs)

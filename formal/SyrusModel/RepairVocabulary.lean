@@ -78,6 +78,17 @@ theorem offered_iff_accepted (operation : Operation) (state : State) :
     offered operation state = executorAccepts operation state := by
   exact firstFailure_none_iff_all (gates operation) state
 
+/-- A locked executor observes the same state as the earlier availability read
+    when no writer committed between them. The locked recheck therefore accepts
+    exactly the repairs that the read-side service offered. -/
+def lockedObservation (read current : State) (interveningWrite : Bool) : State :=
+  if interveningWrite then current else read
+
+theorem accepted_under_lock_iff_offered_at_read
+    (operation : Operation) (read current : State) :
+    executorAccepts operation (lockedObservation read current false) = offered operation read := by
+  simpa [lockedObservation] using (offered_iff_accepted operation read).symm
+
 theorem disabled_reason_is_failing_gate (checks : List Gate) (state : State) (gate : Gate)
     (h : firstFailure checks state = some gate) : state.passes gate = false := by
   induction checks with

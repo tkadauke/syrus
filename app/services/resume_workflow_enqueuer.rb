@@ -15,7 +15,13 @@ class ResumeWorkflowEnqueuer
     return failure("Source Run not found.") unless source_run
     return failure("Source Run does not belong to this Job.") unless source_run.job_id == job.id
     return failure("Only failed or cancelled Runs are resumable.") unless source_run.failed? || source_run.cancelled?
-    return failure("A Run is already in progress - wait for it to finish.") if job.active_runtime_work?
+
+    availability = Repairs::Availability.new(job).resume_session
+    unless availability.available?
+      message = availability.reason_code == "session_missing" ? "No agent session captured for that Run - try Retry instead." : availability.message
+      return failure(message)
+    end
+    return failure("The selected Run is no longer the resumable session.") unless availability_source_run_id == source_run.id
 
     session = source_run.provider_session
     return failure("No agent session captured for that Run - try Retry instead.") unless session
@@ -26,9 +32,9 @@ class ResumeWorkflowEnqueuer
     retry_result = RetryFailedStepEnqueuer.call(
       workflow: failed_workflow,
       parent_session_id: session.session_id,
-      prompt: Prompts::Resume.new(guidance:).to_s
+      prompt: Prompts::Resume.new(guidance:).to_s,
+      availability_operation: :resume_session
     )
-
     return failure(retry_result.error) unless retry_result.success?
 
     Result.new(run: retry_result.run, workflow: retry_result.workflow, step: retry_result.step, error: nil)
@@ -37,6 +43,10 @@ class ResumeWorkflowEnqueuer
   private
 
   attr_reader :job, :source_run, :guidance
+
+  def availability_source_run_id
+    Repairs::Availability.new(job).resume_source_run&.id
+  end
 
   def failure(message)
     Result.new(run: nil, workflow: nil, step: nil, error: message)

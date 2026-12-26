@@ -1329,11 +1329,7 @@ module App
           retry_failed_step_action: writable ? retry_actions[:failed_step] : nil,
           retry_implementation_action: writable ? retry_actions[:implementation] : nil,
           repair_availability: retry_actions[:availability],
-          can_restart: writable && !active_runtime_work && !@job.backlog? && !@job.cron? && !@job.no_change_needed? &&
-            (
-              (@job.closed? && @job.infrastructure?) ||
-              (@job.failed? && retry_actions[:implementation].blank? && retry_actions[:failed_step].blank? && @job.landing_failure_reason.blank?)
-            ),
+          can_restart: writable && RestartJobs::Operation.preflight(@job).nil?,
           reset_job_action: reset_job_action(writable),
           retry_agent_options: @job.retry_with_agent_providers(
             configured_agent_providers: configured_agent_providers

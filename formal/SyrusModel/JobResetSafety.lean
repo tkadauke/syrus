@@ -38,6 +38,28 @@ structure State where
 
 def protectedJob (job : JobState) : Bool := job == .landing || job == .merged
 
+/-- Restart is available only for a terminal/retry-exhausted Job, represented
+    by `queued` in this finite model. Its locked commit closes the source and
+    creates a replacement, but cannot touch a landing or merged Job. -/
+def restartEligible (job : JobState) : Bool := job == .queued
+
+structure RestartResult where
+  source : JobState
+  sourceClosed : Bool
+  replacementCreated : Bool
+  deriving DecidableEq, Repr
+
+def restartCommit (job : JobState) : RestartResult :=
+  if restartEligible job then
+    { source := .queued, sourceClosed := true, replacementCreated := true }
+  else
+    { source := job, sourceClosed := false, replacementCreated := false }
+
+theorem restart_never_closes_landing_or_merged (job : JobState)
+    (hProtected : protectedJob job = true) :
+    (restartCommit job).sourceClosed = false := by
+  cases job <;> simp [protectedJob, restartCommit, restartEligible] at hProtected ⊢
+
 def resetStep (s : State) : State :=
   match s.resetPc with
   | 0 => { s with resetPc := 1, preflightPassed := s.job == .approved }
