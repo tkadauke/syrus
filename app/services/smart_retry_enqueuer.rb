@@ -17,7 +17,7 @@ class SmartRetryEnqueuer
     not_retryable: "not retryable"
   }.freeze
 
-  Result = Data.define(:job, :action, :workflow, :run, :error, :reason, :circuit) do
+  Result = Data.define(:job, :source_workflow, :action, :workflow, :run, :error, :reason, :circuit) do
     def success? = action.present?
     def skipped? = !success?
   end
@@ -72,6 +72,7 @@ class SmartRetryEnqueuer
   end
 
   def call
+    latest_workflow
     return skipped(:closed, closed_job_message) if job.closed?
     return skipped(:no_change_needed, "Job has no changes to retry.") if job.no_change_needed?
     return skipped(:pr_ready, "PR is already current and checks are passing.") if pr_ready?
@@ -266,6 +267,7 @@ class SmartRetryEnqueuer
     end
     Result.new(
       job: job,
+      source_workflow: latest_workflow,
       action: action,
       workflow: workflow || result&.workflow,
       run: result.respond_to?(:run) ? result.run : nil,
@@ -276,6 +278,9 @@ class SmartRetryEnqueuer
   end
 
   def skipped(reason, error, circuit: nil)
-    Result.new(job: job, action: nil, workflow: nil, run: nil, error: error, reason: reason, circuit: circuit)
+    Result.new(
+      job: job, source_workflow: latest_workflow, action: nil, workflow: nil, run: nil,
+      error: error, reason: reason, circuit: circuit
+    )
   end
 end
