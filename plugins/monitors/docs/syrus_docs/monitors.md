@@ -132,10 +132,11 @@ they occur as structured outcomes.
 Monitors → Templates**. A template declares lowercase variable names and uses
 them as `{{name}}` placeholders. Creating a monitor from the UI or
 `monitor_create` supplies `template_id` and exactly one value for every
-variable. Saving a template atomically creates a new rendered version of every
-monitor made from it through the same rule service and dry-run gate. A rendered
-change that loosens a check becomes a pending monitor version and still needs
-operator approval.
+variable. When variable names change, the editor collects an updated value row
+for every derived monitor; removed variables are pruned. Saving a template
+atomically validates and creates a new rendered version of every monitor made
+from it through the same rule service. A rendered change that loosens a check
+becomes a pending monitor version and still needs operator approval.
 
 **Browser steps.** A `browser` step drives a headless Chromium (Playwright) in
 the run's own Node process. Its `actions` run in order:

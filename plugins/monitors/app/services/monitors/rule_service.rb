@@ -98,29 +98,46 @@ module Monitors
     # loosening approval classification. Template validation checks the rendered
     # definition before propagation, so callers do not need to manufacture a
     # separate dry-run proof for every derived monitor.
-    def update_template(template, definition:, variable_names:, actor: nil)
+    def update_template(template, definition:, variable_names:, monitor_variables: {}, actor: nil)
       refusals = template_refusals(definition, variable_names)
+      unless monitor_variables.is_a?(Hash) && monitor_variables.values.all? { |values| values.is_a?(Hash) }
+        refusals << Refusal.new(:template_variables_invalid, path: [ "monitor_variables" ])
+      end
       return Result.refused(refusals) if refusals.any?
 
       result = nil
       Template.transaction do
         template.lock!
-        if template.current_version&.definition == definition && template.current_version&.variable_names == variable_names
+        monitors = template.monitors.to_a
+        rows = monitor_variables.stringify_keys.transform_values(&:stringify_keys)
+        unknown_monitor_ids = rows.keys - monitors.map { |monitor| monitor.id.to_s }
+        if unknown_monitor_ids.any?
+          result = Result.refused(unknown_monitor_ids.map { |id| Refusal.new(:monitor_unknown, id: id) })
+          raise ActiveRecord::Rollback
+        end
+        rows_changed = monitors.any? { |monitor| rows.key?(monitor.id.to_s) && rows[monitor.id.to_s] != monitor.template_variables.to_h }
+        if template.current_version&.definition == definition && template.current_version&.variable_names == variable_names && !rows_changed
           result = Result.refused([ Refusal.new(:no_change) ])
           raise ActiveRecord::Rollback
         end
         version = template.versions.create!(number: (template.versions.maximum(:number) || 0) + 1, definition: definition, variable_names: variable_names, created_by_user_id: actor_id(actor))
         template.update!(current_version: version)
         outcomes = []
-        template.monitors.find_each do |monitor|
-          variables = monitor.template_variables.to_h
+        monitors.each do |monitor|
+          variables = rows.fetch(monitor.id.to_s, monitor.template_variables.to_h.slice(*variable_names)).stringify_keys
           missing = variable_names - variables.keys
-          if missing.any?
-            result = Result.refused(missing.map { |name| Refusal.new(:template_variable_missing, path: [ "variables", name ], name: name) })
+          extra = variables.keys - variable_names
+          if missing.any? || extra.any?
+            issues = missing.map { |name| Refusal.new(:template_variable_missing, path: [ "monitor_variables", monitor.id.to_s, name ], name: name) }
+            issues += extra.map { |name| Refusal.new(:template_variable_unknown, path: [ "monitor_variables", monitor.id.to_s, name ], name: name) }
+            result = Result.refused(issues)
             raise ActiveRecord::Rollback
           end
+          monitor.update!(template_variables: variables)
           updated = apply_update(monitor, definition: TemplateRenderer.call(definition, variables), settings: {}, actor: actor, proof_required: false)
           unless updated.ok?
+            next if updated.refusals.map(&:code) == [ :no_change ]
+
             result = updated
             raise ActiveRecord::Rollback
           end

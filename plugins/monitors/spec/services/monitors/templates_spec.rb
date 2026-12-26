@@ -58,6 +58,43 @@ RSpec.describe "Monitor templates", :monitors do
     expect(monitor.reload.current_version.definition.dig("steps", 0, "config", "path")).to eq("/accounts/one/health")
   end
 
+  it "updates each monitor's variable row when template variables change" do
+    template = rules.create_template(name: "Regions", definition: template_definition, variable_names: [ "tenant" ]).value.template
+    monitor = rules.create_monitor_from_template(name: "Region one", target: target, template: template, variables: { "tenant" => "one" }).value.monitor
+    changed = Marshal.load(Marshal.dump(template_definition))
+    changed["steps"][0]["config"]["path"] = "/regions/{{region}}/health"
+
+    outcome = rules.update_template(template, definition: changed, variable_names: [ "region" ], monitor_variables: { monitor.id.to_s => { "region" => "eu" } })
+
+    expect(outcome).to be_ok
+    expect(monitor.reload.template_variables).to eq("region" => "eu")
+    expect(monitor.current_version.definition.dig("steps", 0, "config", "path")).to eq("/regions/eu/health")
+  end
+
+  it "updates one row without rejecting unchanged derived monitors" do
+    template = rules.create_template(name: "Rows", definition: template_definition, variable_names: [ "tenant" ]).value.template
+    changed = rules.create_monitor_from_template(name: "Changed row", target: target, template: template, variables: { "tenant" => "one" }).value.monitor
+    unchanged = rules.create_monitor_from_template(name: "Unchanged row", target: target, template: template, variables: { "tenant" => "two" }).value.monitor
+
+    outcome = rules.update_template(template, definition: template_definition, variable_names: [ "tenant" ], monitor_variables: { changed.id.to_s => { "tenant" => "new" }, unchanged.id.to_s => { "tenant" => "two" } })
+
+    expect(outcome).to be_ok
+    expect(changed.reload.current_version.definition.dig("steps", 0, "config", "path")).to eq("/tenants/new/health")
+    expect(unchanged.reload.current_version.number).to eq(1)
+  end
+
+  it "prunes removed variables from existing monitor rows" do
+    template = rules.create_template(name: "No tenant", definition: template_definition, variable_names: [ "tenant" ]).value.template
+    monitor = rules.create_monitor_from_template(name: "Former tenant", target: target, template: template, variables: { "tenant" => "one" }).value.monitor
+    changed = Marshal.load(Marshal.dump(template_definition))
+    changed["steps"][0]["config"]["path"] = "/health"
+
+    outcome = rules.update_template(template, definition: changed, variable_names: [])
+
+    expect(outcome).to be_ok
+    expect(monitor.reload.template_variables).to eq({})
+  end
+
   it "localizes the requirement for variables to belong to a template" do
     monitor = Monitors::Monitor.new(name: "Detached", target: target, template_variables: { "tenant" => "one" })
 

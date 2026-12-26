@@ -966,10 +966,11 @@ test-inbox JSON endpoint. Email results expose their body, links and JSON fields
 to later assertions and extracts.
 
 Reusable **monitor templates** are versioned definitions with named variables.
-An administrator supplies one row of values when creating each monitor. When a
-template changes, the rule service renders and versions every monitor made from
-it; any rendered change that loosens a check remains pending until an operator
-approves it. Templates are managed beside targets and shared modules, and
+An administrator supplies one row of values when creating each monitor and
+updates those rows when the template's variable names change. When a template
+changes, the rule service renders and versions every monitor made from it; any
+rendered change that loosens a check remains pending until an operator approves
+it. Templates are managed beside targets and shared modules, and
 agents can instantiate them with `monitor_create` by passing `template_id` and
 `variables`.
 
