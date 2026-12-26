@@ -11,7 +11,7 @@
   "prod_applied": 0,
   "prod_skipped": 0,
   "simulator": [],
-  "status": "partial",
+  "status": "done",
   "done_by": "FailureEvidence.lean",
-  "notes": "every_fail_transition_typed proves a fail transition ends with a typed carrier (declared kept, undeclared marked inferred); spec/architecture/fail_sites_carry_a_problem_spec.rb enumerates the call sites. no_handler_reads_text (a corollary of handler_ignores_evidence) proves a decision made from a Problem's code, retryability and provenance is unaffected by its evidence, text included; text-built carriers are marked text_fallback and unknown provenance names are refused. Partial: the Ruby side enforces no text matching outside registered source parsers and no matching on failure_reason, reason or execution_error (11-file consumer allowlist that only shrinks), but does not yet restrict consumers reading Problem#evidence (for example Judgment#error), so the premise that handlers decide from the view alone is not enforced. Conformance mode is pending."
+  "notes": "every_fail_transition_typed proves a fail transition ends with a typed carrier (declared kept, undeclared marked inferred); spec/architecture/fail_sites_carry_a_problem_spec.rb enumerates the call sites. no_handler_reads_text (a corollary of handler_ignores_evidence) proves a decision made from a Problem's code, retryability and provenance is unaffected by its evidence, text included; text-built carriers are marked text_fallback and unknown provenance names are refused. spec/architecture/no_text_matched_outcomes_spec.rb enforces the Ruby premise by restricting Problem evidence reads to registered source parsers, persistence/serialization carriers and display/diagnostic code; its explicit exception allowlist contains no decision readers. Conformance is structural (mode none)."
 }

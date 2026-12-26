@@ -5,14 +5,13 @@
 models:
 - model: FailureEvidence.lean
   conformance:
-    mode: pending
-    note: The claim is structural, so no oracle comparison exists yet. Held on
-      the Ruby side only in part. spec/architecture/no_text_matched_outcomes_spec.rb
-      limits text matching to registered FailureProblems::SourceParser files and
-      keeps a shrinking allowlist (11 files) of consumers of failure_reason,
-      reason or execution_error. It does not restrict reads of Problem#evidence,
-      which source parsers fill with text. spec/models/problem_spec.rb covers
-      provenance names and refusal of an unknown one.
+    mode: none
+    reason: structural
+    note: spec/architecture/no_text_matched_outcomes_spec.rb structurally restricts
+      Problem evidence reads to registered source parsers, persistence/serialization
+      carriers and display/diagnostic code, with an explicit shrinking allowlist.
+      It also restricts text matching and stored-reason consumers. There is no
+      runtime decision result for an oracle to compare.
   mirrors:
   - path: app/models/problem.rb
     owner: Problem
