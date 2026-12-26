@@ -1,0 +1,17 @@
+{
+  "id": "monitors-dry-run-proof",
+  "area": "monitors",
+  "title": "An enabled step is never activated without a matching dry run that executed it",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "DryRunProof",
+  "notes": "The proof requires the same target and definition digest, a passing run inside the proof window, and a non-skipped result for every enabled main and teardown step. The model retains the previous proof-bypassing enable path as old_enable_counterexample and proves the fixed enable transition for arbitrary step lists. A fixture exhausts the real proof check over two steps."
+}
