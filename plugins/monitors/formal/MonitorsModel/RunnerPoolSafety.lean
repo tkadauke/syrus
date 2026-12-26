@@ -6,11 +6,16 @@ import MonitorsModel.MonitorRuns
 This model follows `ExecuteRunJob#can_take?` and `#claim_slot`,
 `RunnerApi#start`, `RunChannel#call`, and `Interruption.interrupt!`.
 
+`ExecuteRunJob#can_take?` checks whether the worker's advertised capabilities
+satisfy the run before `claim_slot` executes. A failed check exits without
+claiming a slot or opening a channel, so it cannot change the pool count or run
+ownership and has no transition in this model.
+
 The pre-fix claim accepted both an unowned run and a run already owned by the
-same hostname. `duplicateClaimInterruptsExecutor` preserves the resulting
-counterexample: a duplicate delivery opens a second channel, its start is
-refused because the first executor made the run `running`, and channel exit
-interrupts the run that first executor is still executing.
+same hostname. `beforeFixDuplicateClaimInterruptsExecutor` preserves the
+resulting counterexample: a duplicate delivery opens a second channel, its
+start is refused because the first executor made the run `running`, and
+channel exit interrupts the run that first executor is still executing.
 
 The fixed claim is a one-time ownership transition from no worker to this
 worker. `claimPreservesCapacity` proves that a worker starting within its pool
@@ -53,7 +58,7 @@ def refusedChannelExit (state : ClaimState) : ClaimState :=
   if isInFlight state.runState then { state with runState := .interrupted } else state
 
 /-- Named pre-fix counterexample: the duplicate claim can end the live run. -/
-theorem duplicateClaimInterruptsExecutor :
+theorem beforeFixDuplicateClaimInterruptsExecutor :
     let queued : ClaimState := ⟨.queued, false, 0⟩
     let (firstClaim, _) := oldClaim 1 queued
     let (_, duplicateAccepted) := oldClaim 1 firstClaim
