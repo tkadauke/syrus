@@ -201,7 +201,8 @@ module Ios
     # goes blank.
     def stream_keepalive(session_id)
       runtime_session = find_runtime_session(session_id)
-      return nil unless runtime_session.active? && runtime_session.metadata["simulator_udid"].present?
+      return nil if runtime_session.state.in?(%w[failed stopping stopped])
+      return nil unless runtime_session.metadata["simulator_udid"].present?
 
       status = call_handler(runtime_session, "watch_video", {}, deadline: LIVENESS_DEADLINE).to_h
       record_video_state!(runtime_session, status)
