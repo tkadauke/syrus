@@ -134,6 +134,22 @@ RSpec.describe ResetJobs::Operation do
     expect(RunCheckpoint.where(job:)).to be_empty
   end
 
+  it "preserves the branch when GitHub refuses to close the Job's pull request" do
+    job = Factories.job_record(
+      user:, repository:, state: "implemented", branch_name: "syrus/still-open", pr_number: 14
+    )
+    allow(client).to receive(:close_pull_request).and_return(false)
+
+    expect {
+      described_class.new(job:, user:, reason: "Start clean", pending_action: action).call
+    }.to raise_error(/preserving its branch/)
+
+    expect(client).not_to have_received(:delete_branch)
+    expect(job.reload).to have_attributes(
+      state: "implemented", pr_number: 14, branch_name: "syrus/still-open"
+    )
+  end
+
   it "refuses a reset that becomes ineligible before destructive work begins" do
     job = Factories.job_with_run(user:, repository:, state: "implemented", branch_name: "syrus/landing", pr_number: 13,
       workflow_attrs: { state: "running", trigger_kind: "auto_merge" },
