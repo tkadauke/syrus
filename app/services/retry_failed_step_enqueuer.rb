@@ -398,7 +398,8 @@ class RetryFailedStepEnqueuer
     return failed_step if failed_step.workflow_id == workflow.id &&
       (failed_step.failed? || failed_step.cancelled? || declared_recovery_target?(failed_step) ||
         self.class.unstarted_retry_behind_failure?(failed_step) ||
-        cancelled_grade_loop_restart_target?(failed_step))
+        cancelled_grade_loop_restart_target?(failed_step) ||
+        self.class.failed_step_for(workflow)&.id == failed_step.id)
 
     raise ArgumentError, "targeted retry Step must be failed, cancelled, or a declared recovery target in Workflow ##{workflow.id}"
   end
