@@ -647,11 +647,13 @@ function JobReview({
     <section aria-label={t("evidence")} className="min-w-0 bg-page p-4 sm:p-6 lg:overflow-y-auto">
       <div className="mb-5 touch-none">
         <p className="flex items-center text-xs text-text-secondary">
-          <SlugHoverCard id={job.id} kind="job">
-            <CopyableSlug className="-ml-1 text-xs" slug={job.slug} />
-          </SlugHoverCard>
+          <span className="shrink-0">
+            <SlugHoverCard id={job.id} kind="job">
+              <CopyableSlug className="-ml-1 whitespace-nowrap text-xs" slug={job.slug} />
+            </SlugHoverCard>
+          </span>
           <span aria-hidden="true">·</span>
-          <span className="ml-1">{job.repository.slug}</span>
+          <span className="ml-1 min-w-0 truncate">{job.repository.slug}</span>
         </p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">{job.title}</h1>
       </div>
