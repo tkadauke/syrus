@@ -32,6 +32,9 @@ class PreviewCapabilityGrant < ApplicationRecord
   # Atomically claims a once-grant: of two concurrent uses (or a replay) one
   # wins and the other sees false.
   def consume!
-    self.class.where(id: id, consumed_at: nil, revoked_at: nil).update_all(consumed_at: Time.current).positive?
+    now = Time.current
+    self.class.where(id: id, consumed_at: nil, revoked_at: nil)
+      .where("expires_at IS NULL OR expires_at > ?", now)
+      .update_all(consumed_at: now).positive?
   end
 end

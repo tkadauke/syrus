@@ -153,6 +153,7 @@ import SyrusModel.PluginDisableRecovery
 import SyrusModel.PluginRemoval
 import SyrusModel.PrCommentExactlyOnce
 import SyrusModel.PrestartSlot
+import SyrusModel.PreviewCapabilityGrants
 import SyrusModel.PrivilegedWindows
 import SyrusModel.ProbeWait
 import SyrusModel.Proofs

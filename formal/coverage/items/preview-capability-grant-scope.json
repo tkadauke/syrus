@@ -1,0 +1,17 @@
+{
+  "id": "preview-capability-grant-scope",
+  "area": "authorization",
+  "title": "Preview capability grants authorize at most their duration and identity scope",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "PreviewSession::GrantAuthority and PreviewCapabilityGrant#consume!",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "PreviewCapabilityGrants.lean",
+  "notes": "Proves that a once grant succeeds no more than once and only while unexpired, session grants match the exact user/panel/viewer/capability scope, and always grants match the exact user plus the chat's deterministic current repository or the repository-less chat. The DB conformance fixture covers the real Ruby scopes and a forced two-writer consume interleaving. The model retains the former missing-expiry-check counterexample."
+}

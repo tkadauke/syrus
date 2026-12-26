@@ -85,7 +85,9 @@ class PreviewSession
     private
 
     def repository
-      @repository ||= panel.chat_session.attached_repositories.first
+      return @repository if defined?(@repository)
+
+      @repository = panel.chat_session.repository
     end
 
     def expiry_for(duration)
