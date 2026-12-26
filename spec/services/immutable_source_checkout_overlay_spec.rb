@@ -341,8 +341,10 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       victim = @root.join("victim")
       FileUtils.mkdir_p(victim)
       marker = described_class::NamespaceMount.marker_path_for(mount)
-      marker.write(JSON.generate(lower_path: lower.to_s, upper_path: victim.to_s,
-                                 work_path: victim.to_s, mount_path: victim.to_s))
+      payload = JSON.parse(marker.read).merge(
+        "upper_path" => victim.to_s, "work_path" => victim.to_s, "mount_path" => victim.to_s
+      )
+      marker.write(JSON.generate(payload))
 
       overlay = described_class::NamespaceMount.for(mount)
 
@@ -351,13 +353,17 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       expect(overlay.options).not_to include(victim.to_s)
     end
 
-    it "treats a marker with an unsafe lower path as absent" do
+    it "rejects a forged lower path instead of copying worker files on mount fallback" do
       mount = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "10")
       described_class.mount(lower_path: lower, mount_path: mount)
+      victim = @root.join("victim").tap { |path| FileUtils.mkdir_p(path) }
+      File.write(victim.join("secret"), "worker secret")
       marker = described_class::NamespaceMount.marker_path_for(mount)
-      marker.write(JSON.generate(lower_path: "#{lower},upperdir=/etc"))
+      forged = Rails.application.message_verifier(:attacker_controlled).generate(victim.to_s)
+      marker.write(JSON.generate("signed_lower_path" => forged))
 
       expect(described_class::NamespaceMount.for(mount)).to be_nil
+      expect(mount.join("secret")).not_to exist
     end
 
     it "exports what a command wrote to the upperdir onto the host mount directory, keeping inputs" do
