@@ -1,0 +1,50 @@
+models:
+- model: ServedPreviewAuthority.lean
+  conformance:
+    mode: fixture
+    oracle: served_preview_authority
+    spec: spec/formal/served_preview_authority_conformance_spec.rb
+    domain: >-
+      The fixture exhausts all sixteen combinations of captured and currently
+      live device and external-asset authority for a valid interactive token.
+      Middleware regression examples cover invalid signatures, panel/session/
+      version/mode mismatches, public bare-host defaults, and static mode. The
+      model abstracts cryptographic strength, file resolution, and the exact
+      syntax of CSP and Permissions-Policy once the capability sets are chosen.
+  mirrors:
+  - path: app/services/preview_session/token_minter.rb
+    owner: TokenMinter
+    method: issue
+    sha: 43975ebdd1475d5f
+  - path: app/services/preview_panel/access_token.rb
+    owner: AccessToken
+    method: self.issue
+    sha: 463baa440fbe695d
+  - path: app/services/preview_panel/access_token.rb
+    owner: AccessToken
+    method: self.devices_for
+    sha: d90720bfce825c29
+  - path: app/services/preview_panel/access_token.rb
+    owner: AccessToken
+    method: self.asset_origins_for
+    sha: fc29322b7a428798
+  - path: app/services/preview_panel/access_token.rb
+    owner: AccessToken
+    method: self.user_id_for
+    sha: 3c7e6dbc7e63aa37
+  - path: app/middleware/preview_proxy_middleware.rb
+    owner: PreviewProxyMiddleware
+    method: serve_panel
+    sha: e717a3238f4e6edc
+  - path: app/middleware/preview_proxy_middleware.rb
+    owner: PreviewProxyMiddleware
+    method: panel_access_token
+    sha: 9a90cc247edb3457
+  - path: app/middleware/preview_proxy_middleware.rb
+    owner: PreviewProxyMiddleware
+    method: live_panel_grants
+    sha: 3dcbc8dc7e993352
+  - path: app/controllers/api/v1/app/preview_capabilities_controller.rb
+    owner: PreviewCapabilitiesController
+    method: end_session
+    sha: 3b9de164fbed3fd0

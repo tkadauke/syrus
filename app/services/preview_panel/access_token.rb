@@ -1,8 +1,8 @@
 # Short-lived signed token (panel id + expiry) that authorizes cross-origin
 # access to a private PreviewPanel. Stateless (ActiveSupport::MessageVerifier)
-# rather than a DB-backed token: the panel id is the only claim, and
-# MessageVerifier's own expires_in enforces the TTL, so there is nothing to
-# revoke or prune. PreviewProxyMiddleware verifies the same token whether it
+# rather than a DB-backed token: MessageVerifier's own expires_in enforces the
+# TTL, so there is no token row to revoke or prune. PreviewProxyMiddleware
+# verifies the same token whether it
 # arrives as the iframe's `?token=` query param or as the follow-up cookie
 # (see #config/syrus_docs/preview_panels.md).
 class PreviewPanel::AccessToken
@@ -26,17 +26,19 @@ class PreviewPanel::AccessToken
   # only the trusted toolbar control can mint a token (and so a fresh
   # disposable origin) for another mode.
   #
-  # Interactive tokens also carry the trusted chrome's viewer id (the identity
-  # session-scoped grants hang off, which survives the origin change of a
-  # reload) and the exact device features and external asset origins the user
-  # granted, so the response headers can be widened by nothing but a signed
-  # claim the chrome asked the server to mint. Static tokens carry none.
-  def self.issue(panel, version: nil, session_id: SecureRandom.hex(8), mode: nil, viewer_id: nil, devices: [], asset_origins: [])
+  # Interactive tokens also carry the trusted chrome's user and viewer ids
+  # (the identity session-scoped grants hang off, which survives the origin
+  # change of a reload) and the exact device features and external asset
+  # origins granted at mint time. Those claims are ceilings: middleware
+  # intersects them with live standing grants before widening response
+  # headers. Static tokens carry none.
+  def self.issue(panel, version: nil, session_id: SecureRandom.hex(8), mode: nil, viewer_id: nil, user_id: nil, devices: [], asset_origins: [])
     version ||= panel.current_version
     mode = PreviewSession::Policy.normalize_mode(mode)
     claims = { "panel_id" => panel.id, "exp" => TTL.from_now.to_i, "sid" => session_id, "ver" => version&.id, "mode" => mode }
     if mode == "interactive"
       claims["vid"] = viewer_id.to_s if viewer_id.to_s.match?(VIEWER_ID_FORMAT)
+      claims["uid"] = user_id if user_id.present?
       claims["dev"] = Array(devices).map(&:to_s) & PreviewSession::Capability::DEVICE_FEATURES
       claims["ast"] = Array(asset_origins).map(&:to_s)
     end
@@ -47,6 +49,9 @@ class PreviewPanel::AccessToken
 
   # The trusted chrome's viewer id this token was minted for, if any.
   def self.viewer_id_for(token) = claim_for(token, "vid")
+
+  # The user whose standing grants were captured when the token was minted.
+  def self.user_id_for(token) = claim_for(token, "uid")
 
   # Permissions-Policy features this token was minted with grants for.
   def self.devices_for(token) = Array(claim_for(token, "dev")).map(&:to_s) & PreviewSession::Capability::DEVICE_FEATURES

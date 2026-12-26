@@ -287,11 +287,12 @@ class PreviewProxyMiddleware
     end
     return panel_not_found_response unless version
 
+    devices, asset_origins = live_panel_grants(panel, access_token)
     session = PreviewSession::ForPanel.build(panel, version: version, mode: mode, request: request,
                                           expires_at: PreviewPanel::AccessToken.expires_at_for(access_token),
                                           session_id: host_session_id,
-                                          devices: PreviewPanel::AccessToken.devices_for(access_token),
-                                          asset_origins: PreviewPanel::AccessToken.asset_origins_for(access_token))
+                                          devices: devices,
+                                          asset_origins: asset_origins)
     return panel_unauthorized_response if session.expired? || !session.serves_host?(request.host)
 
     file = begin
@@ -310,6 +311,26 @@ class PreviewProxyMiddleware
     Syrus::Plugin::DataPolicy.preview_panel_retentions.any? do |provider|
       provider.retained_preview_panel?(panel)
     end
+  end
+
+  # A signed claim is an upper bound, not durable authority. Re-read standing
+  # grants for the token's user and viewer on every response so revocation,
+  # expiry, and ending a session narrow an already-minted bearer immediately.
+  def live_panel_grants(panel, access_token)
+    return [ [], [] ] unless access_token
+
+    user = User.find_by(id: PreviewPanel::AccessToken.user_id_for(access_token))
+    viewer_id = PreviewPanel::AccessToken.viewer_id_for(access_token)
+    return [ [], [] ] unless user && viewer_id.present?
+
+    authority = PreviewSession::GrantAuthority.new(
+      user: user, panel: panel, viewer_id: viewer_id,
+      expires_at: PreviewPanel::AccessToken.expires_at_for(access_token)
+    )
+    [
+      PreviewPanel::AccessToken.devices_for(access_token) & authority.device_features,
+      PreviewPanel::AccessToken.asset_origins_for(access_token) & authority.asset_origins
+    ]
   end
 
   def resolve_panel_version(panel, version_param)
