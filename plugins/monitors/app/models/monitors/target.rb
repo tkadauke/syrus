@@ -39,6 +39,10 @@ module Monitors
       credential_refs.find { |ref| ref["name"] == ref_name }&.dig("credential")
     end
 
+    def credential_id_for(ref_name)
+      credential_refs.find { |ref| ref["name"] == ref_name }&.dig("credential_id")
+    end
+
     def host_allowed?(host)
       allowed_hosts.include?(host.to_s.downcase)
     end

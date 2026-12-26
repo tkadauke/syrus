@@ -139,8 +139,8 @@ module Monitors
         StepTypes.fetch(step["type"])&.credential_refs(step["config"].to_h) || []
       end
       refs.uniq.each_with_object({}) do |ref, resolved|
-        credential_name = target.credential_name_for(ref)
-        found = credential_name && CredentialLookup.resolve(credential_name)
+        credential_id = target.credential_id_for(ref)
+        found = credential_id && CredentialLookup.resolve(credential_id, target: target)
         resolved[ref] = found if found
       end
     end

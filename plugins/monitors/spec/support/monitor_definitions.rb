@@ -12,7 +12,12 @@ module MonitorDefinitions
   end
 
   def create_target(**attributes)
-    build_target(**attributes).tap(&:save!)
+    target = build_target(**attributes)
+    target.credential_refs = target.credential_refs.map do |ref|
+      credentials = CredentialStore::Credential.active.where(name: ref["credential"]).where("expires_at IS NULL OR expires_at > ?", Time.current).limit(2).to_a
+      credentials.one? ? ref.merge("credential_id" => credentials.first.id) : ref
+    end
+    target.tap(&:save!)
   end
 
   # A credential lookup that finds every credential.

@@ -306,33 +306,47 @@ module Monitors
 
     # Every credential a target names must exist in the credential store.
     def target_credential_refusals(target, actor:)
-      statuses = credential_statuses(target.credential_refs, actor: actor)
-      Array(target.credential_refs).each_with_index.filter_map do |ref, index|
+      bindings = credential_bindings(target.credential_refs, actor: actor)
+      refusals = Array(target.credential_refs).each_with_index.filter_map do |ref, index|
         next unless ref.is_a?(Hash) && ref["credential"].present?
 
         path = [ "credential_refs", index, "credential" ]
-        case statuses.fetch(ref["credential"].to_s)
+        case bindings.fetch(ref["credential"].to_s).fetch(:status)
         when :missing then Refusal.new(:credential_unresolved, path: path, name: ref["name"].to_s, credential: ref["credential"])
         when :ambiguous then Refusal.new(:credential_ambiguous, path: path, name: ref["name"].to_s, credential: ref["credential"])
         end
       end
+      pin_target_credentials(target, bindings) if refusals.empty?
+      refusals
     end
 
     # Binding a credential to a long-lived target is a management operation.
     # Authenticated callers may name only credentials they can manage; internal
     # rule-service callers without an actor retain the existing lookup seam.
-    def credential_statuses(refs, actor:)
+    def credential_bindings(refs, actor:)
       names = Array(refs).filter_map { |ref| ref["credential"].to_s if ref.is_a?(Hash) && ref["credential"].present? }.uniq
-      return names.index_with { |name| @credential_lookup.call(name) } unless actor
+      unless actor
+        return names.index_with do |name|
+          matches = ::CredentialStore::Credential.active.where(name: name).limit(2).to_a.reject(&:expired?)
+          status = matches.one? ? :ok : (matches.empty? ? @credential_lookup.call(name) : :ambiguous)
+          { status: status, id: matches.one? ? matches.first.id : nil }
+        end
+      end
 
       matches = ::CredentialStore::ManagementAuthorization.new(actor).visible_scope
         .active.where(name: names).to_a.reject(&:expired?).group_by(&:name)
       names.index_with do |name|
-        case matches.fetch(name, []).size
-        when 0 then :missing
-        when 1 then :ok
-        else :ambiguous
-        end
+        credentials = matches.fetch(name, [])
+        status = credentials.one? ? :ok : (credentials.empty? ? :missing : :ambiguous)
+        { status: status, id: credentials.one? ? credentials.first.id : nil }
+      end
+    end
+
+    def pin_target_credentials(target, bindings)
+      target.credential_refs = Array(target.credential_refs).map do |ref|
+        next ref unless ref.is_a?(Hash) && ref["credential"].present?
+
+        ref.merge("credential_id" => bindings.fetch(ref["credential"].to_s).fetch(:id))
       end
     end
 
