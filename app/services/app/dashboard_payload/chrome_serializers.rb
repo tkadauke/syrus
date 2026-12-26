@@ -178,7 +178,7 @@ module App
           SQL
           feedback_excluded_states: %w[ triaging queued running landing ],
           failed_state: "failed",
-          start_blocker_prefix: "#{LandingQueueReentry::START_BLOCKER_PREFIX}%",
+          start_blocker_prefix: "#{LandingFailureCode::LEGACY_START_BLOCKER_PREFIX}%",
           landing_start_blocked_code: LandingFailureCode::LANDING_START_BLOCKED,
           review_validities: %w[ duplicate already_implemented ],
           implemented_state: "implemented"

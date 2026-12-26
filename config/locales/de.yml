@@ -17,6 +17,9 @@ de:
   errors:
     messages:
       active_owner_conflict: "hat bereits eine aktive Vorschauumgebung"
+    attributes:
+      base:
+        active_owner_conflict: "hat bereits eine aktive Vorschauumgebung"
       prerequisites_unhealthy: "kann erst aktiviert werden, wenn alle Voraussetzungen fehlerfrei sind"
   agent_questions:
     recorded: "Frage(n) gespeichert. Beende jetzt deinen Durchlauf."
