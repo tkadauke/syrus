@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "RunnerPoolSafety",
-  "notes": "duplicateClaimInterruptsExecutor preserves the pre-fix same-host duplicate-delivery counterexample. claimPreservesCapacity proves an atomic claim cannot take a worker beyond pool_size, while claimedRunRejectsDuplicate and oneRunHasOneExecutor prove an owned run cannot acquire a second executor. The interleaving conformance spec overlaps two real ExecuteRunJobs for the same run and host."
+  "notes": "beforeFixDuplicateClaimInterruptsExecutor preserves the pre-fix same-host duplicate-delivery counterexample. claimPreservesCapacity assumes the worker starts within pool_size; this is the inductive invariant maintained by the real claim_slot, whose locked count rejects a claim unless held < pool_size and whose successful atomic update adds exactly one held run. Under that invariant, claimPreservesCapacity proves an atomic claim cannot take a worker beyond pool_size, while claimedRunRejectsDuplicate and oneRunHasOneExecutor prove an owned run cannot acquire a second executor. The interleaving conformance spec overlaps two real ExecuteRunJobs for the same run and host."
 }
