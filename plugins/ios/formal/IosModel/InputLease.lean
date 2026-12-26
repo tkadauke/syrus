@@ -53,12 +53,34 @@ def deliver (s : State) (sender : Sender) : State :=
 def deliveredUnder (event : Event) (lease : Lease) : Bool :=
   event.sender == lease.owner && event.generation == lease.generation
 
-theorem delivered_event_has_senders_lease (s : State) (sender : Sender)
-    (hactive : s.activeDelivery = some sender) (howner : s.lease.owner = sender) :
-    match (deliver s sender).delivered with
-    | event :: _ => deliveredUnder event s.lease = true
-    | [] => False := by
-  simp [deliver, hactive, howner, deliveredUnder]
+inductive TakeoverTiming where
+  | beforeAdmission
+  | afterAdmission
+  deriving DecidableEq, Repr
+
+def runInput (s : State) (sender contender : Sender) (timing : TakeoverTiming) : State :=
+  match timing with
+  | .beforeAdmission => deliver (beginInput (takeOver s contender) sender) sender
+  | .afterAdmission => deliver (takeOver (beginInput s sender) contender) sender
+
+/--
+For either possible ordering of a competing takeover, every event newly added
+by the complete input protocol has the sender and generation of the lease that
+is still current at delivery. The only premise is the critical section being
+free before either caller starts; unlike the old path, authorization is not an
+assumption but is performed by `beginInput` inside the modeled schedule.
+-/
+theorem input_protocol_delivers_only_under_senders_lease
+    (s : State) (sender contender : Sender) (timing : TakeoverTiming)
+    (hidle : s.activeDelivery = none) :
+    let result := runInput s sender contender timing
+    result.delivered ≠ s.delivered →
+      match result.delivered with
+      | event :: _ => deliveredUnder event result.lease = true
+      | [] => False := by
+  rcases s with ⟨⟨owner, generation⟩, activeDelivery, delivered⟩
+  cases sender <;> cases contender <;> cases timing <;> cases owner <;>
+    simp_all [runInput, beginInput, takeOver, deliver, deliveredUnder]
 
 theorem takeover_waits_for_delivery (s : State) (sender contender : Sender)
     (hactive : s.activeDelivery = some sender) :
