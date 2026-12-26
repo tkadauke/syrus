@@ -16,10 +16,9 @@ Ruby.
 The rendered media and byte names use `:` and `/` delimiters.  Their
 injectivity therefore has the explicit premise supplied by
 `Protocol::KEY_PATTERN`: worker keys contain neither delimiter.  Session
-references are represented below as opaque atoms; at the protocol boundary
-they are separate frame fields, so the constructors are the delimiter-safe
-parse of the rendered strings.  The fixture additionally compares the real
-renderings for representative valid keys and session references.
+references may contain either delimiter; delimiter safety is required only of
+worker keys.  The fixture additionally compares the real renderings for
+representative valid keys and session references.
 -/
 
 namespace SyrusModel
@@ -45,29 +44,69 @@ theorem accepted_only_when_owned (i : OwnershipInput) :
     acceptsMedia i = true ∨ acceptsBytes i = true → sessionOwned i = true := by
   simp [acceptsMedia, acceptsBytes]
 
-/-- Parsed names after applying the delimiter-safety premise.  Distinct
-constructors reflect the distinct `:` media namespace and `/` byte scope. -/
-inductive ScopedName (Worker Session : Type) where
-  | media (worker : Worker) (session : Session)
-  | bytes (worker : Worker) (session : Session)
-  deriving DecidableEq, Repr
-
-theorem media_name_injective {Worker Session : Type} [DecidableEq Worker] [DecidableEq Session]
-    (w w' : Worker) (s s' : Session)
-    (h : ScopedName.media w s = ScopedName.media w' s') : w = w' ∧ s = s' := by
-  cases h
-  exact ⟨rfl, rfl⟩
-
-theorem byte_scope_injective {Worker Session : Type} [DecidableEq Worker] [DecidableEq Session]
-    (w w' : Worker) (s s' : Session)
-    (h : ScopedName.bytes w s = ScopedName.bytes w' s') : w = w' ∧ s = s' := by
-  cases h
-  exact ⟨rfl, rfl⟩
-
 def mediaName (worker session : String) : String :=
   "runtime_relay:media:" ++ worker ++ ":" ++ session
 
 def byteScope (worker session : String) : String := worker ++ "/" ++ session
+
+/-- The part of `Protocol::KEY_PATTERN` needed by namespace rendering. -/
+def DelimiterFree (delimiter : Char) (worker : String) : Prop :=
+  delimiter ∉ worker.toList
+
+/-- A delimiter uniquely separates two delimiter-free prefixes, even when the
+suffix itself contains the delimiter. -/
+private theorem delimited_list_injective (delimiter : Char)
+    (w w' s s' : List Char) (hw : delimiter ∉ w) (hw' : delimiter ∉ w')
+    (h : w ++ delimiter :: s = w' ++ delimiter :: s') : w = w' ∧ s = s' := by
+  induction w generalizing w' with
+  | nil =>
+      cases w' with
+      | nil => simp at h; exact ⟨rfl, h⟩
+      | cons b bs =>
+          simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
+          simp only [List.mem_cons, not_or] at hw'
+          exact (hw'.1 h.1).elim
+  | cons a as ih =>
+      cases w' with
+      | nil =>
+          simp only [List.cons_append, List.nil_append, List.cons.injEq] at h
+          simp only [List.mem_cons, not_or] at hw
+          exact (hw.1 h.1.symm).elim
+      | cons b bs =>
+          simp only [List.cons_append, List.cons.injEq] at h
+          rcases h with ⟨rfl, h⟩
+          have hwas : delimiter ∉ as := fun member => hw (List.mem_cons_of_mem a member)
+          have hwbs : delimiter ∉ bs := fun member => hw' (List.mem_cons_of_mem a member)
+          have result := ih bs hwas hwbs h
+          exact ⟨congrArg (List.cons a) result.1, result.2⟩
+
+theorem media_name_injective (w w' s s' : String)
+    (hw : DelimiterFree ':' w) (hw' : DelimiterFree ':' w')
+    (h : mediaName w s = mediaName w' s') : w = w' ∧ s = s' := by
+  have rendered := congrArg String.toList h
+  simp only [mediaName, String.toList_append] at rendered
+  have rendered' : "runtime_relay:media:".toList ++ (w.toList ++ ":".toList ++ s.toList) =
+      "runtime_relay:media:".toList ++ (w'.toList ++ ":".toList ++ s'.toList) := by
+    simpa only [List.append_assoc] using rendered
+  have rendered := List.append_cancel_left rendered'
+  have colon : ":".toList = [':'] := rfl
+  rw [colon] at rendered
+  have rendered' : w.toList ++ ':' :: s.toList = w'.toList ++ ':' :: s'.toList := by
+    simpa only [List.append_assoc, List.cons_append, List.nil_append] using rendered
+  have separated := delimited_list_injective ':' w.toList w'.toList s.toList s'.toList hw hw' rendered'
+  exact ⟨String.ext separated.1, String.ext separated.2⟩
+
+theorem byte_scope_injective (w w' s s' : String)
+    (hw : DelimiterFree '/' w) (hw' : DelimiterFree '/' w')
+    (h : byteScope w s = byteScope w' s') : w = w' ∧ s = s' := by
+  have rendered := congrArg String.toList h
+  simp only [byteScope, String.toList_append] at rendered
+  have slash : "/".toList = ['/'] := rfl
+  rw [slash] at rendered
+  have rendered' : w.toList ++ '/' :: s.toList = w'.toList ++ '/' :: s'.toList := by
+    simpa only [List.append_assoc, List.cons_append, List.nil_append] using rendered
+  have separated := delimited_list_injective '/' w.toList w'.toList s.toList s'.toList hw hw' rendered'
+  exact ⟨String.ext separated.1, String.ext separated.2⟩
 
 end RelaySessionBinding
 end SyrusModel
