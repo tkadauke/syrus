@@ -111,6 +111,8 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
       send_json(:post, "#{base}/targets", name: "member-target-with-credential", base_url: "https://member.example.test",
         credential_refs: [ { name: "api", credential: "member-token" } ])
       expect(response).to have_http_status(:created)
+      expect(Monitors::Target.find_by!(name: "member-target-with-credential").credential_refs.first)
+        .to include("credential_id" => CredentialStore::Credential.find_by!(name: "member-token").id)
     end
   end
 
