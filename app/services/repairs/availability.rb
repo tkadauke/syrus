@@ -1,9 +1,10 @@
 module Repairs
   class Availability
     OPERATIONS = %w[
-      retry_step retry_from_source resume_session rerun_graders repair_ci new_attempt rebase
+      retry_step retry_from_source resume_session answer_question rerun_graders repair_ci new_attempt rebase
       resolve_divergence rebuild_train eject_member release_lock recheck_external switch_provider
       override_placement override_gate hold close_no_change abandon reconcile fix_config deploy_fix wait break_glass
+      approve reopen
     ].freeze
 
     Entry = Data.define(:operation, :status, :reason_code, :message) do
@@ -75,6 +76,7 @@ module Repairs
     def approve
       return hidden(:approve, :not_implemented) unless job.implemented? && !job.investigation?
       return disabled(:approve, :auto_merge_disabled) unless job.auto_merge_enabled?
+      return disabled(:approve, :revision_stale) unless current_entity_revision == job.entity_revision
 
       available(:approve)
     end
@@ -126,6 +128,10 @@ module Repairs
 
     def active_question
       @active_question ||= AgentQuestion.active.joins(:run).find_by(runs: { job_id: job.id })
+    end
+
+    def current_entity_revision
+      @current_entity_revision ||= Job.where(id: job.id).pick(:entity_revision)
     end
 
     def resume_unavailable_problem?
