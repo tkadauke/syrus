@@ -263,6 +263,8 @@ describe("RecoveryCard", () => {
     expect(screen.queryByRole("heading", { name: "Recovery history" })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Retry with ..." }))
+    expect(screen.getByText("Pick a provider and add the feedback required for this retry prompt.")).toBeVisible()
+    expect(screen.getAllByRole("button", { name: "Retry with ..." }).at(-1)).toBeDisabled()
     fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Try a fresh implementation." } })
     fireEvent.click(screen.getAllByRole("button", { name: "Retry with ..." }).at(-1)!)
     expect(recoveryCommand.mutate).toHaveBeenCalledWith(
