@@ -1,7 +1,7 @@
 # A provider that could not resume the session Syrus asked it to continue.
 # Only a provider adapter names this, from what it observed structurally: the
 # resume transcript could not be restored, or a requested resume ended in an
-# error before the provider ever started a session. It is never inferred from
+# error before the provider ever started a session, with no stored session to resume. It is never inferred from
 # what the agent or the provider wrote.
 class ProviderResumeUnavailable
   OUTCOME = "agent_resume_unavailable".freeze
@@ -15,10 +15,12 @@ class ProviderResumeUnavailable
     outcome.to_s == OUTCOME
   end
 
-  # A resume was requested, the provider failed with nothing more specific, and
-  # it never reported a session id: the resume itself is what failed.
-  def self.failed_before_session?(resume_requested:, is_error:, outcome:, session_id:)
-    resume_requested && is_error && session_id.blank? &&
+  # A resume was requested, the adapter found the session's transcript nowhere
+  # it could restore it from, and the provider then failed with nothing more
+  # specific before reporting a session id. A generic failure of a resume whose
+  # session does exist is not an unavailable resume.
+  def self.failed_before_session?(resume_requested:, resume_available:, is_error:, outcome:, session_id:)
+    resume_requested && !resume_available && is_error && session_id.blank? &&
       (outcome.blank? || GENERIC_FAILURE_OUTCOMES.include?(outcome.to_s))
   end
 end
