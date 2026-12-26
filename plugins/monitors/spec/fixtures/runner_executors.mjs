@@ -24,6 +24,9 @@ export const executors = {
         case "hang":
           await new Promise(() => {});
           return null;
+        case "delay":
+          await new Promise((resolve) => setTimeout(resolve, step.config.duration_ms));
+          return { outcome: "passed", fields: {} };
         case "exit":
           process.exit(3);
           return null;

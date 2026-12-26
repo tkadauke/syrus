@@ -23,9 +23,23 @@ RSpec.describe Monitors::RunnerApi, :monitors do
     api
   end
 
-  it "has exactly the four operations of the runner API" do
-    expect(described_class::OPERATIONS).to eq(%w[start record_step_result attach_artifact finish])
+  it "exposes only the runner operations" do
+    expect(described_class::OPERATIONS).to eq(%w[start heartbeat record_step_result attach_artifact finish])
     expect(described_class.public_instance_methods(false).map(&:to_s)).to match_array(described_class::OPERATIONS)
+  end
+
+  describe "#heartbeat" do
+    it "refreshes a running run and reports cancellation" do
+      started_api
+      old = 1.hour.ago
+      run.update_columns(last_heartbeat_at: old, cancel_requested_at: Time.current)
+
+      outcome = api.heartbeat
+
+      expect(outcome).to be_ok
+      expect(outcome.value).to eq(cancel_requested: true)
+      expect(run.reload.last_heartbeat_at).to be > old
+    end
   end
 
   describe "#start" do
