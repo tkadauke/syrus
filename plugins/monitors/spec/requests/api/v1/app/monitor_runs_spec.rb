@@ -1,7 +1,7 @@
 require "rails_helper"
-require_relative "../../../../../support/monitor_definitions"
-require_relative "../../../../../support/monitor_runs"
-require_relative "../../../../../support/monitor_ui"
+require_relative "../../../../support/monitor_definitions"
+require_relative "../../../../support/monitor_runs"
+require_relative "../../../../support/monitor_ui"
 
 RSpec.describe "API: /api/v1/app/monitors/runs", :monitors, type: :request do
   include ActiveJob::TestHelper
