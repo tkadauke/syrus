@@ -42,7 +42,7 @@ def step (threshold : Nat) (state : State) : Action → State
       ⟨seen, observations, count threshold seen⟩
   | .seed events =>
       let seen := addAll state.seen events
-      ⟨seen, addAll state.observations (events.take threshold), count threshold seen⟩
+      ⟨seen, addAll state.observations ((distinct events).take threshold), count threshold seen⟩
 
 def run (threshold : Nat) : State → List Action → State
   | state, [] => state
