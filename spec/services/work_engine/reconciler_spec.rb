@@ -9867,7 +9867,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
         retry_kind: "failed_step",
         attempt_number: i + 1,
         scheduled_at: Time.current,
-        skipped_reason: "Claude appears degraded; automatic retries are paused."
+        skipped_reason: "Claude appears degraded; automatic retries are paused.",
+        skipped_reason_code: "claude_degraded"
       )
     end
     allow(File).to receive(:directory?).and_call_original
@@ -10395,22 +10396,15 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(repair_plan.preconditions["step_repair_semantics"]).to eq("publication")
   end
 
-  it "refreshes stale validation classifications for pr_open no-commits failures into retryable checkpoint recovery" do
+  it "uses the declared pr_open no-commits problem for retryable checkpoint recovery" do
     step.update_columns(kind: "pr_open", state: "failed", finished_at: Time.current)
     workflow.update_columns(state: "failed", finished_at: Time.current)
     run.update_columns(state: "failed", finished_at: Time.current)
     run.create_run_diagnostic!(
       error_class: "Octokit::UnprocessableEntity",
-      error_message: "POST https://api.github.com/repos/tkadauke/syrus/pulls: 422 - Validation Failed: No commits between main and syrus/direct-872"
-    )
-    replace_failure_classification!(
-      run,
-      classification: "validation_or_user_error",
-      retryable: false,
-      confidence: 0.75,
-      reason: "old classifier treated GitHub 422 as user validation",
-      diagnostic_summary: "Octokit::UnprocessableEntity: No commits between main and syrus/direct-872",
-      classified_at: 1.hour.ago
+      error_message: "GitHub rejected the PR because its refs have no commits between them",
+      problem_code: "pr_open_no_commits_between",
+      problem_provenance: "structured"
     )
 
     result = reconcile(run_id: run.id)
