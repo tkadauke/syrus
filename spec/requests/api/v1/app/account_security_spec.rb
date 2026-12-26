@@ -109,4 +109,35 @@ RSpec.describe "API: /api/v1/app/account_security", type: :request do
     expect(passkey.reload.sign_count).to eq(2)
     expect(PasskeyChallenge.exists?(challenge.id)).to be(false)
   end
+
+  it "rejects an expired passkey challenge without refreshing the window" do
+    sign_in_as(user)
+    travel 11.minutes
+    challenge = PasskeyChallenge.create_for!(type: "sudo", challenge: "expired-challenge", user: user, ttl: -1.second)
+
+    post "/api/v1/app/account_security/confirm_passkey",
+         params: { challenge: challenge.challenge, credential: { id: "security-key" } }, as: :json
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(body.dig("error", "code")).to eq("invalid_credential")
+
+    get "/api/v1/app/account_security"
+    expect(body.fetch("sudo_mode")).to be(false)
+  end
+
+  it "rejects another user's passkey challenge without refreshing the window" do
+    other_user = Factories.user(email_address: "other@example.com", password: "supersecret")
+    sign_in_as(user)
+    travel 11.minutes
+    challenge = PasskeyChallenge.create_for!(type: "sudo", challenge: "other-user-challenge", user: other_user)
+
+    post "/api/v1/app/account_security/confirm_passkey",
+         params: { challenge: challenge.challenge, credential: { id: "security-key" } }, as: :json
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(body.dig("error", "code")).to eq("invalid_credential")
+
+    get "/api/v1/app/account_security"
+    expect(body.fetch("sudo_mode")).to be(false)
+  end
 end
