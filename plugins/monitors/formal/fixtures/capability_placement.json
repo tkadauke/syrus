@@ -1,8 +1,10 @@
 {"model": "capability_placement", "mode": "fixture", "cases": [
-  {"input":{"disable":"permanent","worker_offers":false},"output":{"claim_accepts":true,"execution_safe":true,"queue_snapshot_accepts":true}},
-  {"input":{"disable":"permanent","worker_offers":true},"output":{"claim_accepts":true,"execution_safe":true,"queue_snapshot_accepts":true}},
-  {"input":{"disable":"expires_between","worker_offers":false},"output":{"claim_accepts":false,"execution_safe":false,"queue_snapshot_accepts":true}},
-  {"input":{"disable":"expires_between","worker_offers":true},"output":{"claim_accepts":true,"execution_safe":true,"queue_snapshot_accepts":true}},
-  {"input":{"disable":"enabled","worker_offers":false},"output":{"claim_accepts":false,"execution_safe":false,"queue_snapshot_accepts":false}},
-  {"input":{"disable":"enabled","worker_offers":true},"output":{"claim_accepts":true,"execution_safe":true,"queue_snapshot_accepts":true}}
+  {"input":{"disable":"permanent","worker_offers":false},"output":{"claim_time_accepts":true,"execution_enabled":false,"execution_safe":true,"fixed_claim_accepts":true,"queue_snapshot_accepts":true}},
+  {"input":{"disable":"permanent","worker_offers":true},"output":{"claim_time_accepts":true,"execution_enabled":false,"execution_safe":true,"fixed_claim_accepts":true,"queue_snapshot_accepts":true}},
+  {"input":{"disable":"enabled_at_queue","worker_offers":false},"output":{"claim_time_accepts":false,"execution_enabled":true,"execution_safe":false,"fixed_claim_accepts":false,"queue_snapshot_accepts":false}},
+  {"input":{"disable":"enabled_at_queue","worker_offers":true},"output":{"claim_time_accepts":true,"execution_enabled":true,"execution_safe":true,"fixed_claim_accepts":true,"queue_snapshot_accepts":true}},
+  {"input":{"disable":"expires_before_claim","worker_offers":false},"output":{"claim_time_accepts":false,"execution_enabled":true,"execution_safe":false,"fixed_claim_accepts":false,"queue_snapshot_accepts":true}},
+  {"input":{"disable":"expires_before_claim","worker_offers":true},"output":{"claim_time_accepts":true,"execution_enabled":true,"execution_safe":true,"fixed_claim_accepts":true,"queue_snapshot_accepts":true}},
+  {"input":{"disable":"expires_after_claim","worker_offers":false},"output":{"claim_time_accepts":true,"execution_enabled":true,"execution_safe":false,"fixed_claim_accepts":false,"queue_snapshot_accepts":true}},
+  {"input":{"disable":"expires_after_claim","worker_offers":true},"output":{"claim_time_accepts":true,"execution_enabled":true,"execution_safe":true,"fixed_claim_accepts":true,"queue_snapshot_accepts":true}}
 ]}

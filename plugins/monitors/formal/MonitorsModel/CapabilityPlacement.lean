@@ -1,46 +1,79 @@
 /-!
 # Capability-safe monitor placement
 
-`RunCapabilities.required_for` computes the capabilities of the steps enabled
-at a given time. The runner uses the same time-sensitive enabled decision when
-it executes. `ExecuteRunJob#can_take?` must therefore recompute requirements
-when a worker tries to claim the run, rather than trust the queue-time snapshot.
+`RunCapabilities.required_for` reserves capabilities for enabled steps and for
+every step with a valid temporary disable. That reservation is conservative:
+the disable may expire while the run waits, while the runner starts, or while
+an earlier step executes. Permanently disabled steps need no capability.
 
-`queueSnapshotCounterexample` keeps the pre-fix behavior as a named witness: a
-browser step is disabled while queueing, its disable expires while it waits,
-and a worker without a browser can be accepted even though the runner executes
-that step. `claim_safe` proves the fixed decision accepts a worker only if it
-offers every capability needed by the steps enabled at execution time.
+`queueSnapshotCounterexample` keeps the original behavior as a named witness:
+a browser step disabled while queueing expires before execution, and a worker
+without a browser is accepted. `claimTimeCounterexample` records the incomplete
+first fix: recomputing only at claim time remains unsafe when expiry occurs
+after the claim. `claim_safe` proves the fixed decision for every modeled
+expiry schedule, including expiry after claim but before the step executes.
 -/
 
 namespace MonitorsModel
 namespace CapabilityPlacement
 
+inductive DisableSchedule where
+  | permanent
+  | enabledAtQueue
+  | expiresBeforeClaim
+  | expiresAfterClaim
+  deriving DecidableEq, Repr
+
 structure Situation where
-  enabledAtQueue : Bool
-  enabledAtExecution : Bool
+  schedule : DisableSchedule
   workerOffers : Bool
   deriving DecidableEq, Repr
 
-def required (enabled : Bool) : Bool := enabled
+def enabledAtQueue : DisableSchedule → Bool
+  | .enabledAtQueue => true
+  | _ => false
+
+def enabledAtClaim : DisableSchedule → Bool
+  | .enabledAtQueue | .expiresBeforeClaim => true
+  | _ => false
+
+def enabledAtExecution : DisableSchedule → Bool
+  | .permanent => false
+  | _ => true
+
+def temporarilyDisabled : DisableSchedule → Bool
+  | .expiresBeforeClaim | .expiresAfterClaim => true
+  | _ => false
+
+def accepts (required workerOffers : Bool) : Bool := !required || workerOffers
 
 def queueSnapshotAccepts (s : Situation) : Bool :=
-  !required s.enabledAtQueue || s.workerOffers
+  accepts (enabledAtQueue s.schedule) s.workerOffers
 
-def claimAccepts (s : Situation) : Bool :=
-  !required s.enabledAtExecution || s.workerOffers
+def claimTimeAccepts (s : Situation) : Bool :=
+  accepts (enabledAtClaim s.schedule) s.workerOffers
+
+def fixedClaimAccepts (s : Situation) : Bool :=
+  accepts (enabledAtClaim s.schedule || temporarilyDisabled s.schedule) s.workerOffers
 
 def executionSafe (s : Situation) : Prop :=
-  required s.enabledAtExecution = true → s.workerOffers = true
+  enabledAtExecution s.schedule = true → s.workerOffers = true
 
 theorem queueSnapshotCounterexample :
-    queueSnapshotAccepts ⟨false, true, false⟩ = true ∧
-    ¬executionSafe ⟨false, true, false⟩ := by
-  constructor <;> simp [queueSnapshotAccepts, required, executionSafe]
+    queueSnapshotAccepts ⟨.expiresBeforeClaim, false⟩ = true ∧
+    ¬executionSafe ⟨.expiresBeforeClaim, false⟩ := by
+  simp [queueSnapshotAccepts, accepts, enabledAtQueue, executionSafe, enabledAtExecution]
 
-theorem claim_safe (s : Situation) (h : claimAccepts s = true) : executionSafe s := by
-  rcases s with ⟨queued, enabled, offered⟩
-  cases enabled <;> cases offered <;> simp_all [claimAccepts, required, executionSafe]
+theorem claimTimeCounterexample :
+    claimTimeAccepts ⟨.expiresAfterClaim, false⟩ = true ∧
+    ¬executionSafe ⟨.expiresAfterClaim, false⟩ := by
+  simp [claimTimeAccepts, accepts, enabledAtClaim, executionSafe, enabledAtExecution]
+
+theorem claim_safe (s : Situation) (h : fixedClaimAccepts s = true) : executionSafe s := by
+  rcases s with ⟨schedule, offered⟩
+  cases schedule <;> cases offered <;>
+    simp_all [fixedClaimAccepts, accepts, enabledAtClaim, temporarilyDisabled,
+      executionSafe, enabledAtExecution]
 
 end CapabilityPlacement
 end MonitorsModel

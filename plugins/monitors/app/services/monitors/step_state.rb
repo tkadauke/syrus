@@ -15,5 +15,18 @@ module Monitors
     rescue ArgumentError
       false
     end
+
+    # A temporary disable can expire at any point while a run is waiting or
+    # executing. Placement must therefore reserve the step's capabilities for
+    # the whole run, even when the step is disabled at the instant we check.
+    def self.temporarily_disabled?(step)
+      return false unless step["enabled"] == false
+      return false if step["disabled_until"].nil?
+
+      Time.iso8601(step["disabled_until"].to_s)
+      true
+    rescue ArgumentError
+      false
+    end
   end
 end

@@ -77,6 +77,24 @@ RSpec.describe Monitors::ExecuteRunJob, :monitors do
     expect(needy.reload).to be_queued
   end
 
+  it "reserves capabilities when a temporary disable expires after the worker claim" do
+    claimed_at = Time.zone.local(2027, 1, 4, 12, 0, 0)
+    browser_step = {
+      "id" => "shot", "type" => "browser", "enabled" => false,
+      "disabled_until" => (claimed_at + 1.second).iso8601,
+      "config" => { "actions" => {}, "timeout_ms" => 60_000 }, "assertions" => []
+    }
+    monitor = create_monitor_with_version(definition: definition(health_step, browser_step))
+    needy = create_run(monitor, required_capabilities: {}, queued_at: claimed_at - 1.minute)
+
+    travel_to(claimed_at) do
+      expect { perform(needy) }.to have_enqueued_job(described_class).with(needy.id)
+    end
+
+    expect(channel).not_to have_received(:call)
+    expect(needy.reload).to be_queued
+  end
+
   describe "the runner pool" do
     def configure_pool(size)
       record = Syrus::Host::PluginRecords.ensure!("monitors")
