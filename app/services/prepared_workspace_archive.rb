@@ -19,7 +19,9 @@ class PreparedWorkspaceArchive
   COMPRESSION_LEVEL = 1
   READ_CHUNK_SIZE = 1.megabyte
   ERROR_TAIL_BYTES = 64.kilobytes
-  PREPARE_CACHE_FORMAT_VERSION = 3
+  # 4: venv console scripts are relocatable; earlier trees named the
+  # interpreter of the workspace they were built in.
+  PREPARE_CACHE_FORMAT_VERSION = 4
   PREPARE_INPUT_FILES = %w[
     Gemfile
     Gemfile.lock
