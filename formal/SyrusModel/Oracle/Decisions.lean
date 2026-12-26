@@ -14,6 +14,7 @@ import SyrusModel.ReadySet
 import SyrusModel.PluginDeletion
 import SyrusModel.PluginRemoval
 import SyrusModel.PlatformIdentityLinking
+import SyrusModel.PreviewBrokerSafety
 import SyrusModel.SignerPrefix
 import SyrusModel.SourceTransfer
 import SyrusModel.SourceFingerprint
@@ -1674,6 +1675,32 @@ def gitFailureClassification : Model :=
       gitEndpointTable.flatMap fun (endpoint, _) => [false, true].map fun refPresent =>
         ⟨command, exit, ahead, listing, endpoint, refPresent⟩)
 
+/-! ## `preview_broker_safety`: authorization of every redirect pair -/
+
+structure PreviewBrokerSafetyInput where
+  network_safe : Bool
+  same_origin : Bool
+  same_method : Bool
+  redirect_granted : Bool
+  deriving ToJson, FromJson
+
+structure PreviewBrokerSafetyOutput where
+  accepted : Bool
+  deriving ToJson, FromJson
+
+def previewBrokerSafety : Model :=
+  Model.ofFn "preview_broker_safety" .fixture
+    (fun (i : PreviewBrokerSafetyInput) =>
+      let initial : PreviewBrokerSafety.Pair := ⟨1, 1⟩
+      let destination : PreviewBrokerSafety.Pair :=
+        ⟨if i.same_origin then 1 else 2, if i.same_method then 1 else 2⟩
+      ({ accepted := PreviewBrokerSafety.hopAllowed initial
+          ⟨destination, i.network_safe, i.redirect_granted⟩ } : PreviewBrokerSafetyOutput))
+    ([false, true].flatMap fun networkSafe =>
+      [false, true].flatMap fun sameOrigin =>
+        [false, true].flatMap fun sameMethod =>
+          [false, true].map fun granted => ⟨networkSafe, sameOrigin, sameMethod, granted⟩)
+
 /-! ## `role_escalation`: role-changing controller actions -/
 
 def roleEscalationSurfaceTable : List (RoleEscalation.Surface × String) :=
@@ -1775,12 +1802,12 @@ def retryOffer : Model :=
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   sourceTransfer, sourceFingerprint, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding]
+   sourceTransfer, sourceFingerprint, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
 
 end Oracle
 end SyrusModel

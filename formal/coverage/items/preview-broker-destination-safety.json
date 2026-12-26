@@ -1,0 +1,17 @@
+{
+  "id": "preview-broker-destination-safety",
+  "area": "security",
+  "title": "Every brokered preview request hop passes network checks and is authorized for its effective method and origin",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "PreviewSession::Broker::Fetch and PreviewSession::NetworkGuard",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "PreviewBrokerSafety.lean",
+  "notes": "PreviewBrokerSafety.accepted_hops_are_safe_and_authorized proves the property for redirect chains of arbitrary length over abstract origins, methods and NetworkGuard results. old_same_origin_303 records the pre-fix counterexample where an authorized POST was rewritten to an unauthorized same-origin GET. The exhaustive categorical fixture drives representative destinations through the real Ruby broker."
+}

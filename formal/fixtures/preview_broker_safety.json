@@ -1,0 +1,18 @@
+{"model": "preview_broker_safety", "mode": "fixture", "cases": [
+  {"input":{"network_safe":false,"redirect_granted":false,"same_method":false,"same_origin":false},"output":{"accepted":false}},
+  {"input":{"network_safe":false,"redirect_granted":true,"same_method":false,"same_origin":false},"output":{"accepted":false}},
+  {"input":{"network_safe":false,"redirect_granted":false,"same_method":true,"same_origin":false},"output":{"accepted":false}},
+  {"input":{"network_safe":false,"redirect_granted":true,"same_method":true,"same_origin":false},"output":{"accepted":false}},
+  {"input":{"network_safe":false,"redirect_granted":false,"same_method":false,"same_origin":true},"output":{"accepted":false}},
+  {"input":{"network_safe":false,"redirect_granted":true,"same_method":false,"same_origin":true},"output":{"accepted":false}},
+  {"input":{"network_safe":false,"redirect_granted":false,"same_method":true,"same_origin":true},"output":{"accepted":false}},
+  {"input":{"network_safe":false,"redirect_granted":true,"same_method":true,"same_origin":true},"output":{"accepted":false}},
+  {"input":{"network_safe":true,"redirect_granted":false,"same_method":false,"same_origin":false},"output":{"accepted":false}},
+  {"input":{"network_safe":true,"redirect_granted":true,"same_method":false,"same_origin":false},"output":{"accepted":true}},
+  {"input":{"network_safe":true,"redirect_granted":false,"same_method":true,"same_origin":false},"output":{"accepted":false}},
+  {"input":{"network_safe":true,"redirect_granted":true,"same_method":true,"same_origin":false},"output":{"accepted":true}},
+  {"input":{"network_safe":true,"redirect_granted":false,"same_method":false,"same_origin":true},"output":{"accepted":false}},
+  {"input":{"network_safe":true,"redirect_granted":true,"same_method":false,"same_origin":true},"output":{"accepted":true}},
+  {"input":{"network_safe":true,"redirect_granted":false,"same_method":true,"same_origin":true},"output":{"accepted":true}},
+  {"input":{"network_safe":true,"redirect_granted":true,"same_method":true,"same_origin":true},"output":{"accepted":true}}
+]}

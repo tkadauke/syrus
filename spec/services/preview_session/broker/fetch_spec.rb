@@ -129,6 +129,19 @@ RSpec.describe PreviewSession::Broker::Fetch do
       expect(fetch(url: "https://api.example.com/form", method: "POST", authorize_origin: get_ok).body).to eq("ok")
     end
 
+    it "authorizes a same-origin hop when the redirect rewrites the method" do
+      stub_request(:post, "https://api.example.com/form").to_return(status: 303, headers: { "Location" => "/done" })
+      stub_request(:get, "https://api.example.com/done").to_return(status: 200, body: "ok")
+      seen = []
+
+      expect(failure_code(
+        url: "https://api.example.com/form",
+        method: "POST",
+        authorize_origin: ->(origin, method) { seen << [ origin, method ]; false }
+      )).to eq(:redirect_not_granted)
+      expect(seen).to eq([ [ "https://api.example.com", "GET" ] ])
+    end
+
     it "gives up on redirect loops" do
       stub_request(:get, "https://api.example.com/loop").to_return(status: 302, headers: { "Location" => "/loop" })
 
@@ -139,7 +152,8 @@ RSpec.describe PreviewSession::Broker::Fetch do
       stub_request(:post, "https://api.example.com/form").to_return(status: 303, headers: { "Location" => "/done" })
       stub_request(:get, "https://api.example.com/done").with { |request| request.body.to_s.empty? }.to_return(status: 200, body: "done")
 
-      expect(fetch(url: "https://api.example.com/form", method: "POST", body: Base64.strict_encode64("secret=1")).body).to eq("done")
+      allow_get = ->(_origin, method) { method == "GET" }
+      expect(fetch(url: "https://api.example.com/form", method: "POST", body: Base64.strict_encode64("secret=1"), authorize_origin: allow_get).body).to eq("done")
     end
   end
 
