@@ -1,0 +1,17 @@
+{
+  "id": "relay-session-binding",
+  "area": "runtime-sessions",
+  "title": "Relay media and bytes are accepted only for sessions bound to their worker, with injective stream and chunk names",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RuntimeRelay::Hub::Link, RuntimeRelay::MediaBus and RuntimeRelay::ByteChannel",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RelaySessionBinding.lean",
+  "notes": "The ownership theorem covers both media and byte acceptance. Namespace injectivity explicitly relies on Protocol::KEY_PATTERN excluding ':' and '/' from worker keys; fixture conformance checks the Ruby decision and rendered names."
+}
