@@ -48,9 +48,11 @@ class ImmutableSourceCheckoutOverlay
     # and disarm the marker before running the command. The fallback is chosen
     # from mount's exit status, never from its prose output. Exit 126 means
     # neither strategy could establish a workspace.
-    SCRIPT = "opts=$1; lower=$2; state=$3; mnt=$4; dir=$5; shift 5; " \
+    SCRIPT = "lower=$1; upper=$2; work=$3; state=$4; mnt=$5; dir=$6; shift 6; " \
+             'cd -P -- "$lower" || exit 126; test "$(pwd -P)" = "$lower" || exit 126; ' \
+             'opts="lowerdir=$mnt:/proc/self/cwd,upperdir=$upper,workdir=$work"; ' \
              'mount -t overlay overlay -o "$opts" "$mnt" || { ' \
-             'test -d "$lower" && cp -an "$lower"/. "$mnt"/ && rm -rf "$state" || exit 126; }; ' \
+             'cp -an . "$mnt"/ && rm -rf "$state" || exit 126; }; ' \
              'cd "$dir" || exit 126; exec "$@"'.freeze
 
     def self.marker_path_for(mount_path)
@@ -171,7 +173,7 @@ class ImmutableSourceCheckoutOverlay
     def wrap(command, chdir:)
       [
         "unshare", "--user", "--map-root-user", "--mount", "--propagation", "unchanged",
-        "sh", "-c", SCRIPT, "syrus-overlay", options, lower_path.to_s,
+        "sh", "-c", SCRIPT, "syrus-overlay", lower_path.to_s, upper_path.to_s, work_path.to_s,
         self.class.marker_path_for(mount_path).dirname.to_s, mount_path.to_s, chdir.to_s, *command
       ]
     end
@@ -509,9 +511,10 @@ class ImmutableSourceCheckoutOverlay
       return fallback("user-namespace overlay paths must not contain commas, colons or whitespace")
     end
 
-    NamespaceMount.new(lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s).write_marker!
-    log&.call("[immutable_source_checkout] user-namespace overlay workspace prepared at #{mount_path} with lower #{lower_path}")
-    Result.new(true, nil, lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s, :user_namespace)
+    physical_lower_path = lower_path.realpath
+    NamespaceMount.new(physical_lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s).write_marker!
+    log&.call("[immutable_source_checkout] user-namespace overlay workspace prepared at #{mount_path} with lower #{physical_lower_path}")
+    Result.new(true, nil, physical_lower_path.to_s, upper_path.to_s, work_path.to_s, mount_path.to_s, :user_namespace)
   end
 
   def mount_options
