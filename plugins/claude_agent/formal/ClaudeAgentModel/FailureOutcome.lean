@@ -1,4 +1,16 @@
-/-! # Structured Claude failure outcomes -/
+/-!
+# Structured Claude failure outcomes
+
+This model proves the issue's authentication and exhausted-usage-window
+property. `ClaudeInvocation#api_error_outcome` also returns
+`model_unsupported`, `prompt_too_long`, and `policy_refusal`; those branches
+are intentionally represented by `generic` because they are outside this
+property's defer/escalate claim. In particular, the provider-message check
+used only by `prompt_too_long` is excluded, while the structured `error`,
+`apiErrorStatus`, rate-limit status, and rate-limit type fields used by this
+property are modeled directly. Recorded-payload conformance covers the Ruby
+field extraction.
+-/
 namespace ClaudeAgentModel.FailureOutcome
 
 inductive Outcome where | generic | auth | usage deriving DecidableEq, Repr

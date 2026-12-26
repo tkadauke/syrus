@@ -1,4 +1,15 @@
-/-! # Structured Muse failure outcomes -/
+/-!
+# Structured Muse failure outcomes
+
+This model proves the issue's never-started, authentication, and usage-limit
+claims. `MuseInvocation#structured_failure_outcome` also maps
+`context_length_exceeded`, `context_window_exceeded`, and `prompt_too_long` to
+`context_exhausted`, plus `session_not_found` and `unknown_session` to
+`session_not_found`. Those outcomes are intentionally represented by
+`generic`: they are outside the defer/escalate property proved here, while the
+recorded-payload conformance fixture checks the Ruby extraction from both
+structured `code` and `error_type` fields.
+-/
 namespace MuseAgentModel.FailureOutcome
 
 inductive Outcome where | generic | auth | usage | neverStarted deriving DecidableEq, Repr
