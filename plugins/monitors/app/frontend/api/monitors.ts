@@ -526,6 +526,12 @@ export function createTemplate(body: { name: string; variable_names: string[]; d
   return postJson<{ template: MonitorTemplate }>(`${BASE}/templates`, body)
 }
 
-export function updateTemplate(templateId: number, body: { variable_names: string[]; definition: MonitorDefinition; monitor_variables: Record<string, Record<string, unknown>> }) {
-  return patchJson<{ template: MonitorTemplate; monitor_versions: Array<{ monitor_id: number; version: number | null; held_for_approval: boolean }> }>(`${BASE}/templates/${templateId}`, body)
+export function updateTemplate(
+  templateId: number,
+  body: { variable_names: string[]; definition: MonitorDefinition; monitor_variables: Record<string, Record<string, unknown>> }
+) {
+  return patchJson<{ template: MonitorTemplate; monitor_versions: Array<{ monitor_id: number; version: number | null; held_for_approval: boolean }> }>(
+    `${BASE}/templates/${templateId}`,
+    body
+  )
 }
