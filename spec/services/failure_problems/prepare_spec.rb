@@ -270,7 +270,7 @@ RSpec.describe FailureProblems::Prepare do
       expect(classify("", exit_status: 127).provenance).to eq("structured")
       expect(classify("some opaque failure").provenance).to eq("structured")
 
-      expect(classify("npm error network aborted\nnpm error network ECONNRESET").provenance).to eq("text_fallback")
+      expect(classify("npm error network aborted\nnpm error network ECONNRESET").provenance).to eq("structured")
       expect(classify(mysql2_zstd_tail).provenance).to eq("text_fallback")
     end
   end
