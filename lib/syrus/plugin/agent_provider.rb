@@ -10,6 +10,7 @@ module Syrus
     #   .available?     → bool    – true when the provider is configured
     #   .credential_attributes → Array<Symbol> – user credentials affecting availability
     #   #invoke(job:, step:, workspace:, &block) – streams agent output
+    #   .probe(request) – runs the provider's real one-shot path for a host probe
     #
     module AgentProvider
       # Describes one selectable model for a provider's `.available_models`
@@ -24,6 +25,8 @@ module Syrus
       end
 
       module ClassMethods
+        def probe(_request) = raise NotImplementedError, "#{name} must implement .probe"
+
         # Optional provider-specific hooks. Concrete providers can override
         # these; the defaults keep minimal plugin providers usable.
         def mcp_tool_name(_tool_name, server_name:)
