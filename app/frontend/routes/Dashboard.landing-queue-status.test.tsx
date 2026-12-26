@@ -377,6 +377,34 @@ describe("landing queue status column", () => {
     expect(status?.className).not.toContain("bg-warning-surface")
   })
 
+  it("renders a neutral string reason with informational styling", () => {
+    renderTable([
+      jobItem({
+        id: 5,
+        landing_queue_blocked_reason: "Merge train queued: urgent job active",
+        landing_queue_wait_reason: null
+      })
+    ])
+
+    const status = screen.getByText("Merge train queued: urgent job active").closest("[data-status-pill]")
+    expect(status?.className).toContain("bg-info-surface")
+    expect(status?.className).not.toContain("bg-danger-surface")
+  })
+
+  it("keeps an error string reason styled as a problem", () => {
+    renderTable([
+      jobItem({
+        id: 6,
+        landing_queue_blocked_reason: "Landing state drift: no active workflow",
+        landing_queue_wait_reason: null
+      })
+    ])
+
+    const status = screen.getByText("Landing state drift: no active workflow").closest("[data-status-pill]")
+    expect(status?.className).toContain("bg-danger-surface")
+    expect(status?.className).not.toContain("bg-warning-surface")
+  })
+
   it("renders blocked-folder reasons with copyable slug buttons", () => {
     renderTable(
       [

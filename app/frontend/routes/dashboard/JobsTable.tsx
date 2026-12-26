@@ -1478,8 +1478,13 @@ function LandingQueueStatusBadges({
 }
 
 function landingQueueBlockedReasonTone(reason: DashboardJobItem["landing_queue_blocked_reason"]) {
-  if (typeof reason !== "object" || !reason?.key) return "amber"
+  if (typeof reason === "string") return LANDING_QUEUE_BLOCKED_REASON_TEXT_TONES[reason] ?? "red"
+  if (!reason?.key) return "amber"
   return LANDING_QUEUE_BLOCKED_REASON_TONES[reason.key] ?? "amber"
+}
+
+const LANDING_QUEUE_BLOCKED_REASON_TEXT_TONES: Record<string, PillTone> = {
+  "Merge train queued: urgent job active": "blue"
 }
 
 const LANDING_QUEUE_BLOCKED_REASON_TONES: Record<string, PillTone> = {
