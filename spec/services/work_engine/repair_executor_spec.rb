@@ -34,6 +34,43 @@ RSpec.describe WorkEngine::RepairExecutor do
     )
   end
 
+  it "codes a pending retry skipped after the default provider changes" do
+    run = workflow.latest_run
+    job.user.update_columns(agent_provider: "codex", codex_api_key: "ck-test")
+    job.update!(job_provider_setting: "default")
+    workflow.update_columns(state: "failed", agent_provider: "claude", finished_at: 1.minute.ago)
+    run.step.update_columns(state: "failed", finished_at: workflow.finished_at)
+    run.update_columns(state: "failed", agent_provider: "claude", agent_outcome: "provider_usage_limit", finished_at: workflow.finished_at)
+    RunFailureClassification.create!(
+      run: run,
+      classification: "provider_usage_limit",
+      retryable: false,
+      confidence: 0.95,
+      reason: "provider usage exhausted",
+      classified_at: run.finished_at
+    )
+    stale_attempt = AutoRetryAttempt.create!(
+      job: job,
+      workflow: workflow,
+      run: run,
+      agent_provider: "claude",
+      failure_classification: "provider_usage_limit",
+      retry_kind: "failed_step",
+      attempt_number: 1,
+      scheduled_at: 1.hour.from_now
+    )
+
+    execution = described_class.call(
+      result: RepairResult.new([ repair_plan(action: "retry_failed_step", target: run) ])
+    ).sole
+
+    expect(execution.status).to eq("applied")
+    expect(stale_attempt.reload).to have_attributes(
+      skipped_reason_code: "default_provider_changed"
+    )
+    expect(workflow.auto_retry_attempts.pending.sole.agent_provider).to eq("codex")
+  end
+
   describe "reopen_cancelled_retry_until_barrier" do
     # The classifier only flags the latest barrier a manual grade-loop restart
     # has not superseded. A restart committed between the classifier's read
