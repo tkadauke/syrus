@@ -67,8 +67,8 @@ module RuntimeRelay
 
     def tree_path(session) = session_dir(session).join("tree")
 
-    # { fingerprint, shas, local_path }: what the worker already holds, so the
-    # sender ships only blobs it lacks.
+    # { fingerprint, shas, partials, local_path }: what the worker already
+    # holds, so the sender ships only missing bytes and resumes partial blobs.
     def status(session)
       touch(session)
       sweep_expired!
@@ -76,7 +76,8 @@ module RuntimeRelay
       have = Array(manifest&.fetch("entries", nil)).map { |entry| entry["sha256"] }
       have |= incoming_shas(session)
       current = manifest && tree_path(session).directory?
-      { "fingerprint" => current ? manifest["fingerprint"] : nil, "shas" => have.uniq, "local_path" => tree_path(session).to_s }
+      { "fingerprint" => current ? manifest["fingerprint"] : nil, "shas" => have.uniq,
+        "partials" => incoming_part_offsets(session), "local_path" => tree_path(session).to_s }
     end
 
     # Receives one part of one blob. Parts must arrive in order; the final part
@@ -236,6 +237,17 @@ module RuntimeRelay
       return [] unless dir.directory?
 
       dir.children.map { |child| child.basename.to_s }.select { |name| name.match?(SourceTree::SHA256) }
+    end
+
+    def incoming_part_offsets(session)
+      dir = incoming_dir(session)
+      return {} unless dir.directory?
+
+      dir.children.each_with_object({}) do |child, offsets|
+        name = child.basename.to_s
+        sha = name.delete_suffix(".part") if name.end_with?(".part")
+        offsets[sha] = child.size if sha&.match?(SourceTree::SHA256) && child.file?
+      end
     end
 
     def incoming_bytes(dir) = dir.children.sum { |child| child.file? ? child.size : 0 }

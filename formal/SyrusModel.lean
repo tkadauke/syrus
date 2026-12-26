@@ -194,6 +194,7 @@ import SyrusModel.SevereRevocation
 import SyrusModel.SignerPrefix
 import SyrusModel.SlotCapacity
 import SyrusModel.SmartDecision
+import SyrusModel.SourceTransfer
 import SyrusModel.StackConflictRecovery
 import SyrusModel.StackReplayRestore
 import SyrusModel.StepReopen

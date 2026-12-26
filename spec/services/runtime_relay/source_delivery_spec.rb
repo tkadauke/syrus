@@ -222,6 +222,30 @@ RSpec.describe RuntimeRelay::SourceDelivery, :runtime_source do
       expect(deliver).to have_attributes(unchanged: false) # a retry completes from what already arrived
       expect(tree.join("More.swift").read).to eq("more")
     end
+
+    it "resumes an interrupted blob from the stored offset and commits it" do
+      stub_const("RuntimeRelay::SourceStore::MAX_PART_BYTES", 16)
+      content = "0123456789abcdef" * 3
+      write_file(repo, "Big.swift", content)
+      content_sha = Digest::SHA256.hexdigest(content)
+      sent = 0
+      relay.before_call = lambda do |method, params|
+        next unless method == "put_part" && params[:sha256] == content_sha
+
+        raise RuntimeRelay::Disconnected, "connection dropped" if (sent += 1) == 2
+      end
+
+      expect { deliver }.to raise_error(RuntimeRelay::Disconnected)
+
+      relay.before_call = nil
+      relay.calls.clear
+      result = deliver
+
+      big_parts = relay.calls.select { |call| call[:method] == "put_part" && call[:params][:sha256] == content_sha }
+      expect(big_parts.first[:params][:offset]).to eq(16)
+      expect(result.fingerprint).to eq(RuntimeRelay::SourceTree.build(repo).fingerprint)
+      expect(tree.join("Big.swift").read).to eq(content)
+    end
   end
 
   describe ".release!" do

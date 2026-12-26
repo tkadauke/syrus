@@ -84,10 +84,11 @@ module RuntimeRelay
       end
 
       have = Array(status["shas"]).to_set
+      partials = status.fetch("partials", {})
       sent_blobs = 0
       sent_bytes = 0
       tree.entries.reject { |entry| have.include?(entry.sha256) }.uniq(&:sha256).each do |entry|
-        sent_bytes += send_blob(tree, entry)
+        sent_bytes += send_blob(tree, entry, offset: Integer(partials.fetch(entry.sha256, 0)))
         sent_blobs += 1
       end
 
@@ -105,16 +106,25 @@ module RuntimeRelay
 
     private
 
-    def send_blob(tree, entry)
+    def send_blob(tree, entry, offset: 0)
       digest = Digest::SHA256.new
-      offset = 0
+      sent = 0
       tree.open_file(entry.path) do |file|
+        remaining_prefix = offset
+        while remaining_prefix.positive?
+          chunk = file.read([ remaining_prefix, SourceStore::MAX_PART_BYTES ].min)
+          raise SourceChanged, "#{entry.path} changed while it was being sent; retry" unless chunk
+
+          digest << chunk
+          remaining_prefix -= chunk.bytesize
+        end
         loop do
           chunk = file.read(SourceStore::MAX_PART_BYTES) || ""
           digest << chunk
           final = chunk.bytesize < SourceStore::MAX_PART_BYTES || offset + chunk.bytesize >= entry.size
           call("put_part", { sha256: entry.sha256, offset: offset, data: Base64.strict_encode64(chunk), final: final })
           offset += chunk.bytesize
+          sent += chunk.bytesize
           break if final
         end
       end
@@ -122,7 +132,7 @@ module RuntimeRelay
         raise SourceChanged, "#{entry.path} changed while it was being sent; retry"
       end
 
-      offset
+      sent
     rescue SourceTree::UnsafePath
       raise SourceChanged, "#{entry.path} was replaced by a link or moved outside the workspace while it was being sent"
     rescue Errno::ENOENT
