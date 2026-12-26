@@ -146,7 +146,7 @@ RSpec.describe Runs::LifecyclePropagation, :ci_only do
   it "records refused-model evidence for the provider default without reading the model from prose" do
     job = Factories.job(agent_provider: "codex")
     run = job.initial_run
-    run.update!(state: "failed", agent_provider: "codex", agent_outcome: "turn_failed", step: nil, finished_at: Time.current)
+    run.update!(state: "failed", agent_provider: "codex", agent_outcome: ProviderModelUnsupported::OUTCOME, step: nil, finished_at: Time.current)
     record = run.run_failure_classification || run.build_run_failure_classification
     record.update!(
       classification: ProviderModelUnsupported::CLASSIFICATION,
