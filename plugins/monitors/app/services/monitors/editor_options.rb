@@ -10,7 +10,7 @@ module Monitors
         product_regression_handling: Monitor::PRODUCT_REGRESSION_HANDLING,
         interval_range: { min: Monitor::INTERVAL_RANGE.min, max: Monitor::INTERVAL_RANGE.max },
         targets: TargetView.all,
-        modules: SharedModule.order(:name).map { |shared| { name: shared.name, version_number: shared.current_version&.number } }
+        modules: SharedModule.includes(:current_version).order(:name).map { |shared| { name: shared.name, version_number: shared.current_version&.number } }
       }
     end
   end
