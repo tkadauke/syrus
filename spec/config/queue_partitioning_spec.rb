@@ -280,6 +280,22 @@ RSpec.describe "queue partitioning" do
     expect(queues_for("config/queue.home.yml")[:dispatch]).to be_empty
   end
 
+  # Solid Queue claims from a worker's queues in the order listed. A resume
+  # queue holds Runs that need this data root and can run nowhere else; the
+  # dispatch queue holds reroutes that can be refused and sent elsewhere. With
+  # the dispatch queue first, a grader burst kept every run thread busy and a
+  # merge train's storage-pinned landing_fix sat ready behind it.
+  it "claims the resume queue before the dispatch queue and fresh work" do
+    %w[config/queue.yml config/queue.compute.yml].each do |config|
+      run_worker = Array(load_config(config, capabilities: "os:linux").dig("default", "workers"))
+        .find { |worker| Array(worker["queues"]).map(&:to_s).include?(WorkerStorageIdentity.dispatch_queue_name) }
+      queues = Array(run_worker["queues"]).map(&:to_s)
+
+      expect(queues.first(2)).to eq([ WorkerStorageIdentity.queue_name, WorkerStorageIdentity.dispatch_queue_name ]),
+        "#{config} run worker queue order: #{queues.inspect}"
+    end
+  end
+
   describe "runtime image build plane partitioning" do
     def build_workers(config, capabilities: nil)
       Array(load_config(config, capabilities: capabilities).dig("default", "workers"))

@@ -52,13 +52,17 @@ default: &default
     # POD, so total concurrency across the cluster is JOB_CONCURRENCY ×
     # (compute pod count); a cluster-wide ceiling lives in
     # AppSetting.max_concurrent_agent_runs. Listed first with this pod's
-    # `worker-<hostname>` and `resume-<worker-storage-key>` queues so targeted
-    # reroutes and operator resumes land ahead of fresh work.
+    # `resume-<worker-storage-key>` and `worker-<hostname>` queues so operator
+    # resumes and targeted reroutes land ahead of fresh work. Resume comes
+    # first: its Runs need this pod's workspace and can run nowhere else, while
+    # a reroute can be refused and sent to another host. With the reroute queue
+    # first, a grader burst kept every thread busy and a merge train's
+    # storage-pinned landing_fix sat ready behind it.
     # Multi-queue workers MUST be a YAML array: Solid Queue 1.4 does NOT split a
     # space-joined string (`Array("resume-x runs")` is one literal queue), so a
     # string here would claim zero agent jobs.
     - queues:
-<% ([WorkerStorageIdentity.dispatch_queue_name, WorkerStorageIdentity.queue_name] + run_queues).each do |queue_name| %>
+<% ([WorkerStorageIdentity.queue_name, WorkerStorageIdentity.dispatch_queue_name] + run_queues).each do |queue_name| %>
         - "<%= queue_name %>"
 <% end %>
       threads: <%= run_threads %>

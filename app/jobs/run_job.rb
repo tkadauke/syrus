@@ -255,7 +255,8 @@ class RunJob < ApplicationJob
   # not a hard lock. 0 = unlimited. Main-branch graders and repair jobs also
   # run on `:runs`, but are exempt so user Job bursts cannot make the health
   # signal stale or keep main broken while the landing queue is paused.
-  # Landing/merge Runs are not capped (different queues, isolated pools).
+  # Landing Runs are not capped either: an agentic step inside a landing
+  # (a merge train's landing_fix) holds the lane, so the definition exempts it.
   def defer_for_agent_concurrency?(run_id)
     return false unless AdmissionControl.enabled?
 

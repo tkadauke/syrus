@@ -2767,6 +2767,24 @@ RSpec.describe RunJob, :ci_only do
       expect(repair_run.reload.state).to eq("queued")
     end
 
+    # Regression: a merge train's landing_fix sat queued for 45 minutes,
+    # re-deferred every 15 seconds, while implement and review Runs kept the
+    # cap full. It holds the landing lane, so every Job behind the train waited.
+    it "does not defer a merge train's agentic landing fix when user work saturates the cap" do
+      AppSetting.current.update!(max_concurrent_agent_runs: 1)
+      running_agent_run!
+      workflow = Workflow.create!(job: job, user: user, trigger_kind: "merge_train", agent_provider: job.agent_provider)
+      step = Step.create!(workflow: workflow, kind: "landing_fix", position: 0)
+      landing_fix_run = Run.create!(job: job, step: step, user: user, trigger_kind: "merge_train", agent_provider: job.agent_provider)
+      expect(landing_fix_run.agentic_step?).to be(true)
+
+      clear_enqueued_jobs
+      expect {
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, landing_fix_run.id)).to be(false)
+        expect(RunJob.new.send(:defer_for_actor_share?, landing_fix_run.id)).to be(false)
+      }.not_to have_enqueued_job(RunJob)
+    end
+
     it "preserves main_grader priority when delayed re-enqueue is needed" do
       main_grader_run = main_grader_run!
       urgent_priority = Job::PRIORITY_TO_SQ["urgent"]
