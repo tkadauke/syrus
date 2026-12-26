@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "LandingGradeRetirement.lean",
-  "notes": "The model proves that a moved base selects recovery rather than merge, retirement supersedes every loop barrier, and any witnessed merge retains TrainEvidence and MergeFence evidence. Fixture conformance exercises representative Ruby Step chains. No suspected bug reproduced: Ruby supersedes barriers from every iteration and the land step checks the base before validation or merge."
+  "notes": "The model proves that a moved base selects recovery rather than merge, retirement supersedes every loop barrier, and a post-recovery merge requires validation evidence naming the exact rebased integration SHA plus the independent TrainEvidence and MergeFence witnesses. Fixture conformance exercises representative Ruby Step chains and LandingValidationManifest.verify's exact-SHA decision. The model assumes the mirrored MergeTrainLand#land ordering (base check, then validation parity, then merge) and relies on MergeFence's separately mirrored active-Run proof. No suspected bug reproduced: Ruby supersedes barriers from every iteration and checks the base before exact-integration-SHA validation or merge."
 }
