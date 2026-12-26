@@ -57,19 +57,28 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
   end
 
   describe "access" do
-    it "forbids a signed-in non-admin and answers not found to an admin while the plugin is off" do
+    it "lets a signed-in non-admin use the editor, targets and controls, and stays unavailable while the plugin is off" do
       monitor = create_monitor_with_version(name: "guarded")
       sign_in_as(member)
       prove(monitor.target, monitor.definition)
 
+      get "#{base}/options"
+      expect(response).to have_http_status(:ok)
+      get "#{base}/#{monitor.id}/definition"
+      expect(response).to have_http_status(:ok)
+
       send_json(:patch, "#{base}/#{monitor.id}", settings: {})
-      expect(response).to have_http_status(:forbidden)
+      expect(response).to have_http_status(:ok)
       send_json(:post, "#{base}/targets", name: "member-target", base_url: "https://member.example.test", allowed_hosts: [ "member.example.test" ])
-      expect(response).to have_http_status(:forbidden)
-      expect(Monitors::Target.where(name: "member-target")).not_to exist
+      expect(response).to have_http_status(:created)
+      expect(Monitors::Target.where(name: "member-target")).to exist
+
+      send_json(:post, "#{base}/#{monitor.id}/disable", reason: "maintenance")
+      expect(response).to have_http_status(:ok)
+      send_json(:post, "#{base}/#{monitor.id}/enable")
+      expect(response).to have_http_status(:ok)
 
       PluginRecord.find_by!(name: "monitors").update!(enabled: false)
-      sign_in_as(admin)
       send_json(:post, "#{base}/#{monitor.id}/run_now")
       expect(response).to have_http_status(:not_found)
     end
@@ -174,7 +183,7 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
     it "keeps a loosening edit pending, and the monitor on its old version, until it is approved" do
       loose = loosened(monitor)
       prove(monitor.target, loose)
-      sign_in_as(admin)
+      sign_in_as(member)
 
       send_json(:patch, "#{base}/#{monitor.id}", definition: loose)
 
@@ -189,7 +198,7 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
       expect(response).to have_http_status(:ok)
       expect(parse_body.fetch("version")).to include("approval_state" => "approved", "current" => true)
       expect(monitor.reload.current_version.number).to eq(2)
-      expect(monitor.current_version.decided_by_user_id).to eq(admin.id)
+      expect(monitor.current_version.decided_by_user_id).to eq(member.id)
     end
 
     it "leaves the monitor on its old version when the held version is rejected, and records the reason" do
