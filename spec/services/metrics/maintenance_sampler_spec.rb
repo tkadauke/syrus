@@ -200,7 +200,10 @@ RSpec.describe Metrics::MaintenanceSampler do
       travel_to(t0) { sample! } # bootstrap
 
       travel_to(t0 + 1.minute) {
-        create_attempt(skipped_reason: "failure classification changed from turn_failed to worker_died before retry")
+        create_attempt(
+          skipped_reason: "copy can change freely",
+          skipped_reason_code: "failure_classification_changed"
+        )
       }
 
       travel_to(t0 + 2.minutes) { sample! }
@@ -222,7 +225,7 @@ RSpec.describe Metrics::MaintenanceSampler do
       travel_to(t0) { sample! } # bootstrap
 
       travel_to(t0 + 1.minute) {
-        create_attempt(skipped_reason: "#{AutoRetryAttempt::NOT_RETRYABLE_SKIP_PREFIX}: worker_died_under_resource_pressure")
+        create_attempt(skipped_reason: "non-retryable copy", skipped_reason_code: "not_retryable")
       }
 
       travel_to(t0 + 2.minutes) { sample! }
@@ -357,7 +360,7 @@ RSpec.describe Metrics::MaintenanceSource do
     it "reads only attempts that settled inside the updated_at window" do
       t0 = Time.current
       skipped_in_window = travel_to(t0 + 1.minute) {
-        create_attempt(skipped_reason: "job is terminal")
+        create_attempt(skipped_reason: "copy can change", skipped_reason_code: "job_terminal")
       }
       travel_to(t0 + 2.minutes) {
         create_attempt(performed_at: Time.current)
@@ -366,13 +369,13 @@ RSpec.describe Metrics::MaintenanceSource do
         create_attempt
       }
       old_settled = travel_to(t0 - 1.minute) {
-        create_attempt(skipped_reason: "source workflow was already superseded")
+        create_attempt(skipped_reason: "old copy", skipped_reason_code: "source_workflow_superseded")
       }
 
       reasons = described_class.new.settled_auto_retry_attempts(after: t0, through: t0 + 5.minutes)
 
-      expect(reasons).to contain_exactly(skipped_in_window.skipped_reason, nil)
-      expect(reasons).not_to include(old_settled.skipped_reason)
+      expect(reasons).to contain_exactly(skipped_in_window.skipped_reason_code, nil)
+      expect(reasons).not_to include(old_settled.skipped_reason_code)
     end
   end
 

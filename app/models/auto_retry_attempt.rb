@@ -46,16 +46,10 @@ class AutoRetryAttempt < ApplicationRecord
   # anything had changed. Runs 121870/121914 produced ~460,000 attempts at two
   # per second before anyone noticed. That skip now writes
   # NOT_RETRYABLE_SKIP_PREFIX, which is deliberately absent from this list.
-  BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES = [
-    "That agent is not available",
-    "Claude appears degraded",
-    "Codex appears degraded",
-    "job is terminal",
-    "source workflow was already superseded",
-    "failure classification changed",
-    "default provider changed",
-    "branch divergence recovered",
-    "job branch was rewritten"
+  BUDGET_EXEMPT_SKIPPED_REASON_CODES = %w[
+    agent_unavailable claude_degraded codex_degraded job_terminal
+    source_workflow_superseded failure_classification_changed
+    default_provider_changed branch_divergence_recovered branch_rewritten
   ].freeze
 
   # The job's branch head moved after the source run recorded its workspace
@@ -77,19 +71,15 @@ class AutoRetryAttempt < ApplicationRecord
   # instrument for BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES staying correct: a
   # permanent condition wrongly added to that list shows up here as a
   # specific, spiking category instead of disappearing into "other".
-  SKIP_REASON_CATEGORIES = BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES.index_with { |prefix|
-    prefix.parameterize(separator: "_")
-  }.freeze
-
-  # `skipped_reason` -> a small, bounded category for metrics/reporting.
+  # `skipped_reason_code` -> a small, bounded category for metrics/reporting.
   # `nil` (not skipped -- still pending, or already performed) categorizes as
   # "none".
-  def self.skip_reason_category(skipped_reason)
-    return "none" if skipped_reason.blank?
-    return "not_retryable" if skipped_reason.start_with?(NOT_RETRYABLE_SKIP_PREFIX)
+  def self.skip_reason_category(skipped_reason_code)
+    return "none" if skipped_reason_code.blank?
+    return skipped_reason_code if BUDGET_EXEMPT_SKIPPED_REASON_CODES.include?(skipped_reason_code)
+    return "not_retryable" if skipped_reason_code == "not_retryable"
 
-    _prefix, category = SKIP_REASON_CATEGORIES.find { |prefix, _| skipped_reason.start_with?(prefix) }
-    category || "other"
+    "other"
   end
 
   belongs_to :job
@@ -116,9 +106,9 @@ class AutoRetryAttempt < ApplicationRecord
   # half an hour, which exhausted the Job's `timeout` budget, and a later
   # transient failure in the operator's retry was left for operator review
   # with no attempt ever made.
-  SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES = [
-    "source step superseded by a later loop iteration",
-    "source step already recovered"
+  SOURCE_RUN_MOOT_SKIPPED_REASON_CODES = [
+    "source_step_superseded",
+    "source_step_recovered"
   ].freeze
 
   # `run:` is the Run the budget is being spent for; omitted, every
@@ -129,17 +119,14 @@ class AutoRetryAttempt < ApplicationRecord
       agent_provider: agent_provider,
       failure_classification: failure_classification
     )
-    exempt_clauses = BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES.map { "skipped_reason NOT LIKE ?" }.join(" AND ")
-    exempt_values = BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES.map { |prefix| "#{sanitize_sql_like(prefix)}%" }
-
-    scope = scope.where(skipped_reason: nil).or(scope.where(exempt_clauses, *exempt_values))
+    counted_skips = scope.where.not(skipped_reason: nil).where(skipped_reason_code: nil)
+      .or(scope.where.not(skipped_reason: nil).where.not(skipped_reason_code: BUDGET_EXEMPT_SKIPPED_REASON_CODES))
+    scope = scope.where(skipped_reason: nil).or(counted_skips)
     next scope unless run
 
-    moot_clauses = SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.map { "skipped_reason LIKE ?" }.join(" OR ")
-    moot_values = SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.map { |prefix| "#{sanitize_sql_like(prefix)}%" }
     scope.where(
-      "skipped_reason IS NULL OR run_id = ? OR NOT (#{moot_clauses})",
-      run.id, *moot_values
+      "skipped_reason IS NULL OR run_id = ? OR skipped_reason_code NOT IN (?) OR skipped_reason_code IS NULL",
+      run.id, SOURCE_RUN_MOOT_SKIPPED_REASON_CODES
     )
   }
 
@@ -226,7 +213,7 @@ class AutoRetryAttempt < ApplicationRecord
         reason = attempt.stale_pending_reason
         next unless reason
 
-        attempt.skip_stale_pending!(reason)
+        attempt.skip_stale_pending!(reason, reason_code: attempt.stale_pending_reason_code)
         count += 1
       end
 
@@ -249,6 +236,16 @@ class AutoRetryAttempt < ApplicationRecord
     nil
   end
 
+  def stale_pending_reason_code
+    return "job_terminal" if job&.state.in?(Job::TERMINAL_STATES)
+    return "source_workflow_superseded" if superseded_by_successful_workflow? || Workflows::AutoRetrySupersession.later_job_attempt_for(workflow)
+    return "source_step_recovered" if run&.step&.state.in?(%w[succeeded skipped])
+    return "source_step_superseded" if run&.step&.superseded_by_later_loop_iteration?
+    return "branch_rewritten" if same_attempt_retry? && branch_head_moved?
+
+    nil
+  end
+
   ENQUEUE_FAILED_SKIP_REASON = "auto-retry job could not be enqueued".freeze
 
   # Enqueues the AutoRetryJob that drives this attempt. Every enqueue goes
@@ -267,8 +264,8 @@ class AutoRetryAttempt < ApplicationRecord
     false
   end
 
-  def skip_stale_pending!(reason)
-    update!(skipped_reason: reason)
+  def skip_stale_pending!(reason, reason_code: nil)
+    update!(skipped_reason: reason, skipped_reason_code: reason_code)
     WorkUnits::AutoRetryBackoff.clear!(self)
     request_reconciliation if reason == BRANCH_REWRITTEN_SKIP_REASON
   end
