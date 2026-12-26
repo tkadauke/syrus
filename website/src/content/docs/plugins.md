@@ -964,7 +964,7 @@ failures, the duration of each step over time, an incidents panel (empty until
 incidents arrive), and its saved versions with a structured diff between any
 two of them, where a loosening version waiting for approval is marked pending.
 
-Administrators also create and change monitors there. The **editor** covers
+Signed-in users also create and change monitors there. The **editor** covers
 steps, assertions, extracts, TypeScript scripts, teardown, schedule, alert
 policy, target and credentials, and every save goes through the same rule
 service the MCP tools use, so the UI accepts and refuses exactly what a tool
