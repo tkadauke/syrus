@@ -1,0 +1,4 @@
+{"model": "video_lease", "mode": "fixture", "cases": [
+  {"input":{"driverIdleTimeout":7,"driverReturnedAt":32,"lastKeepalive":0,"ttl":25},"output":{"driverCalls":1,"stopped":true,"stoppedAt":32}},
+  {"input":{"driverIdleTimeout":7,"driverReturnedAt":40,"lastKeepalive":8,"ttl":25},"output":{"driverCalls":1,"stopped":true,"stoppedAt":40}}
+]}
