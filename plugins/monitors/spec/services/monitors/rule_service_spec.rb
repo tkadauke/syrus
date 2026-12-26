@@ -63,6 +63,18 @@ RSpec.describe Monitors::RuleService, :monitors do
       expect(described_class.new.create_target(attributes)).to be_ok
       expect(described_class.new.create_target(attributes.merge(name: "other", credential_refs: [ { "name" => "api", "credential" => "no-such-credential" } ])).codes).to eq([ :credential_unresolved ])
     end
+
+    it "limits actor-initiated target bindings to manageable credentials" do
+      admin = Factories.user(admin: true)
+      member = Factories.user(admin: false)
+      CredentialStore::Credential.create!(
+        name: "staging-api-token", credential_type: "token", scope_type: "instance",
+        created_by: admin, payload: "secret", last_rotated_at: 1.hour.ago
+      )
+
+      expect(described_class.new.create_target(attributes, actor: member).codes).to eq([ :credential_unresolved ])
+      expect(described_class.new.create_target(attributes, actor: admin)).to be_ok
+    end
   end
 
   describe "validating a definition" do

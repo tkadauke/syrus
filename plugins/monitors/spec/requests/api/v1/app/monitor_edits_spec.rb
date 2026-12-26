@@ -82,6 +82,36 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
       send_json(:post, "#{base}/#{monitor.id}/run_now")
       expect(response).to have_http_status(:not_found)
     end
+
+    it "does not let a non-admin discover or bind an instance credential to a target" do
+      target = create_target(name: "protected-target", credential_refs: [ { "name" => "api", "credential" => "staging-api-token" } ])
+      original_url = target.base_url
+      CredentialStore::Credential.create!(
+        name: "member-token", credential_type: "api_token", scope_type: "user", scope_id: member.id,
+        payload: "member-secret", created_by: member, owner_user: member
+      )
+      sign_in_as(member)
+
+      get "#{base}/targets"
+      expect(response).to have_http_status(:ok)
+      expect(parse_body.fetch("credentials").map { |credential| credential["name"] }).not_to include("staging-api-token")
+      expect(parse_body.fetch("credentials").map { |credential| credential["name"] }).to include("member-token")
+
+      send_json(:post, "#{base}/targets", name: "attacker-target", base_url: "https://attacker.example.test",
+        credential_refs: [ { name: "api", credential: "staging-api-token" } ])
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(parse_body.dig("error", "code")).to eq("credential_unresolved")
+      expect(Monitors::Target.where(name: "attacker-target")).not_to exist
+
+      send_json(:patch, "#{base}/targets/#{target.id}", base_url: "https://attacker.example.test")
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(parse_body.dig("error", "code")).to eq("credential_unresolved")
+      expect(target.reload.base_url).to eq(original_url)
+
+      send_json(:post, "#{base}/targets", name: "member-target-with-credential", base_url: "https://member.example.test",
+        credential_refs: [ { name: "api", credential: "member-token" } ])
+      expect(response).to have_http_status(:created)
+    end
   end
 
   describe "POST /" do
