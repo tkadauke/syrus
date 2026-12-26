@@ -7,4 +7,5 @@ import MonitorsModel.MonitorScheduler
 import MonitorsModel.ScriptOutcome
 import MonitorsModel.Teardown
 import MonitorsModel.LostRunLiveness
+import MonitorsModel.RunnerPoolSafety
 import MonitorsModel.Conformance
