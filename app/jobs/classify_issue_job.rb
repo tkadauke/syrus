@@ -158,8 +158,7 @@ class ClassifyIssueJob < ApplicationJob
 
     def pruned_failed_jobs(concurrency_key)
       failed_jobs_for_key(concurrency_key).select do |solid_queue_job|
-        error = solid_queue_job.failed_execution&.error
-        error.to_s.include?("ProcessPrunedError")
+        solid_queue_job.failed_execution&.exception_class == "SolidQueue::Processes::ProcessPrunedError"
       end
     end
 
