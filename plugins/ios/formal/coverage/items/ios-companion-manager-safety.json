@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "CompanionManager",
-  "notes": "successful_start_records_pid, failed_start_leaves_no_entry and every_spawn_is_recorded_or_killed prove startup ownership; same_device_start_is_serialized and slow_start_does_not_block_other_device prove lock scope. old_global_lock_blocks_other_device preserves the previous global-mutex counterexample. Injected process-control fixtures force the corresponding Ruby interleavings."
+  "notes": "at_most_one_entry and every_spawn_is_recorded_or_killed prove ownership for every finite ensure_running request sequence; failed_start_leaves_no_entry covers every failure branch. held_device_cannot_acquire_twice and slow_start_does_not_block_other_device quantify over every finite acquire/poll/release schedule prefix. before_global_lock_blocks_other_device preserves the previous global-mutex counterexample. The run_concurrent_writers fixture forces the corresponding Ruby overlap. Ports, addresses, polling duration and exception classes are the only abstractions."
 }
