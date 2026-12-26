@@ -36,6 +36,15 @@ RSpec.describe BranchCleanup::DeletionFence do
     expect(job.reload.branch_deleted_at).to be_nil
   end
 
+  it "refuses to release work when a concurrent actor recreated the branch at another SHA" do
+    allow(client).to receive(:create_branch_at_sha).and_raise(Octokit::UnprocessableEntity)
+    allow(client).to receive(:branch_head_sha).and_return("unexpected-sha")
+
+    expect { described_class.ensure_present!(job:, client:) }
+      .to raise_error(described_class::UnexpectedBranchHead, /expected head-sha, found unexpected-sha/)
+    expect(job.reload).to have_attributes(branch_deleted_at: be_present)
+  end
+
   it "recovers an expired claim when the remote ref still exists" do
     job.update_columns(
       branch_deleted_at: nil,
@@ -49,6 +58,25 @@ RSpec.describe BranchCleanup::DeletionFence do
       branch_deleted_at: nil,
       branch_deletion_claimed_at: nil,
       branch_deletion_claimed_sha: nil
+    )
+  end
+
+  it "preserves an expired claim when the remote ref is at another SHA" do
+    claimed_at = 6.minutes.ago
+    job.update_columns(
+      branch_deleted_at: nil,
+      branch_deletion_claimed_at: claimed_at,
+      branch_deletion_claimed_sha: "head-sha"
+    )
+    claimed_at = job.reload.branch_deletion_claimed_at
+    allow(client).to receive(:branch_head_sha).and_return("unexpected-sha")
+
+    expect { described_class.ensure_present!(job:, client:) }
+      .to raise_error(described_class::UnexpectedBranchHead, /expected head-sha, found unexpected-sha/)
+    expect(job.reload).to have_attributes(
+      branch_deleted_at: nil,
+      branch_deletion_claimed_at: claimed_at,
+      branch_deletion_claimed_sha: "head-sha"
     )
   end
 
