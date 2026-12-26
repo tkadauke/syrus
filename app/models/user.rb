@@ -1,4 +1,5 @@
 class User < ApplicationRecord
+  has_many :provider_probes, dependent: :delete_all
   has_many :live_activities, dependent: :destroy
   include HasAgentQuestionPolicy
   # The User ranks first in the row-lock order (NY40); its dependents'

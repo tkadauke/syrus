@@ -743,6 +743,8 @@ de:
     user_time_zones:
       invalid_mode: "Der Modus muss automatic oder manual sein"
     admin:
+      provider_probes:
+        invalid: "Wähle einen aktivierten Agentenanbieter und ein unterstütztes Worker-Betriebssystem."
       invariants:
         unknown_invariant: "Unbekannte Invariante: %{key}. Bekannte Invarianten: %{known}."
       plugin_disable:

@@ -162,6 +162,7 @@ import SyrusModel.PreviewCapabilityGrants
 import SyrusModel.PrivilegedWindows
 import SyrusModel.ProbeWait
 import SyrusModel.Proofs
+import SyrusModel.ProviderProbeResult
 import SyrusModel.ProviderRoutingHolds
 import SyrusModel.PushOwnership
 import SyrusModel.PushProtectionRecovery

@@ -1,0 +1,10 @@
+models:
+- model: ProviderProbeResult.lean
+  mirrors:
+  - path: app/services/provider_probes/result_mapper.rb
+    owner: ResultMapper
+    method: self.call
+    sha: df3d0ba92407f1c7
+  conformance:
+    mode: none
+    reason: The Ruby mapper has exhaustive focused examples for every finite branch; the Lean model proves the ordered decision independently.
