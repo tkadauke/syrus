@@ -5481,9 +5481,7 @@ describe("Job detail navigation", () => {
           ...baseJob(),
           needs_attention: true,
           needs_attention_reason: "unapplied_chat_feedback",
-          pending_chat_feedback: [
-            { id: 1, feedback: "Keep the fallback visible after recovery.", workflow_id: 42, created_at: "2026-12-26T12:00:00Z" }
-          ]
+          pending_chat_feedback: [{ id: 1, feedback: "Keep the fallback visible after recovery.", workflow_id: 42, created_at: "2026-12-26T12:00:00Z" }]
         }
       })
     )
