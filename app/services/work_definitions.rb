@@ -182,8 +182,10 @@ module WorkDefinitions
 
   def lane_status_for_keys(repository, keys)
     configured = landing_lane_count(repository)
+    # One lookup for every lane, not one per lane key.
+    owners = WorkUnits::Ownership.active_units_for_lock_keys(keys, kinds: landing_lock_kinds)
     keys.each_with_index.filter_map do |key, index|
-      unit = WorkUnits::Ownership.active_unit_for_lock_key(key, kinds: landing_lock_kinds)
+      unit = owners[key.to_s]
       next if unit.nil? && index >= configured
 
       {
