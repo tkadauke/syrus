@@ -174,6 +174,7 @@ import SyrusModel.RecoveryRetryability
 import SyrusModel.RelaySessionBinding
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.RepairReuse
+import SyrusModel.RepairVocabulary
 import SyrusModel.RepositoryAccess
 import SyrusModel.RepositoryContentChain
 import SyrusModel.RepositoryRoles

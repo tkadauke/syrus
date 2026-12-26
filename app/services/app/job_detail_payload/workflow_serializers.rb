@@ -961,7 +961,7 @@ module App
           agent_session: agent_session_json(session),
           can_stop: run.may_cancel?,
           can_diagnose: run.queued? || run.running?,
-          can_resume: %w[failed cancelled].include?(run.state) && session.present? && !job_has_active_runtime_work?,
+          can_resume: run.id == repair_availability.resume_source_run&.id && repair_availability.resume_session.available?,
           grade_log_available: app_grade_log_path(run, workflow: workflow, step: step).present?,
           test_failure_summary: test_failure_summary_json(run, step)
         }
@@ -1383,10 +1383,11 @@ module App
       end
 
       def workflow_retry_available?(workflow)
-        return false unless workflow.failed? && workflow.cleaned_up_at.nil? && workflow.id == latest_workflow_id
+        workflow.id == latest_workflow_id && repair_availability.retry_step.available?
+      end
 
-        failed_step = RetryFailedStepEnqueuer.failed_step_for(workflow)
-        failed_step.present? && RetryFailedStepEnqueuer.resumable?(workflow:, failed_step:)
+      def repair_availability
+        @repair_availability ||= Repairs::Availability.new(@job)
       end
 
       def latest_workflow_id

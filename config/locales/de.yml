@@ -1310,3 +1310,15 @@ de:
     chat_title: "MCP-Brücke: %{name}"
     unauthorized: "Ein gültiges MCP-Brücken-Token ist erforderlich."
     name_required: "Gib dem Token einen Namen."
+  repairs:
+    availability:
+      available: "Verfügbar"
+      unavailable: "Diese Reparatur ist im aktuellen Zustand nicht verfügbar."
+      workspace_lost: "Der Workflow-Arbeitsbereich ist nicht mehr verfügbar."
+      no_capable_worker: "Kein aktiver Worker erfüllt die Platzierungsanforderungen."
+      active_run: "Aktive Arbeit muss beendet sein, bevor diese Reparatur ausgeführt werden kann."
+      active_work_lock: "Eine andere WorkUnit besitzt diese Arbeit derzeit."
+      session_missing: "Es ist keine fortsetzbare Agentensitzung verfügbar."
+      resume_unavailable: "Die Provider-Sitzung kann nicht fortgesetzt werden."
+      auto_merge_disabled: "Auto-Merge muss vor der Freigabe aktiviert sein."
+      transition_not_allowed: "Der aktuelle Zustand kann nicht wieder geöffnet werden."
