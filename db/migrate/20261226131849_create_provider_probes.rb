@@ -1,7 +1,7 @@
 class CreateProviderProbes < ActiveRecord::Migration[8.1]
   def change
-    create_table :provider_probes do |t|
-      t.references :user, null: false, foreign_key: true
+    create_table :provider_probes, if_not_exists: true do |t|
+      t.references :user, null: false, foreign_key: false
       t.string :provider, null: false
       t.string :worker_os, null: false
       t.string :state, null: false, default: "queued"
@@ -14,6 +14,6 @@ class CreateProviderProbes < ActiveRecord::Migration[8.1]
       t.timestamps
     end
 
-    add_index :provider_probes, [ :user_id, :created_at ]
+    add_index :provider_probes, [ :user_id, :created_at ] unless index_exists?(:provider_probes, [ :user_id, :created_at ])
   end
 end
