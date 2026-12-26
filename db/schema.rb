@@ -14,8 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_24_055058) do
-
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_195710) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -2473,6 +2472,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_24_055058) do
     t.integer "filed_by_coworker_id"
     t.boolean "bug_fix", default: false, null: false
     t.bigint "scheduled_task_occurrence_id"
+    t.datetime "branch_deletion_claimed_at"
+    t.string "branch_deletion_claimed_sha"
+    t.string "branch_deleted_sha"
     t.index ["approved_by_user_id"], name: "index_jobs_on_approved_by_user_id"
     t.index ["canonical_job_id"], name: "index_jobs_on_canonical_job_id"
     t.index ["chat_goal_id", "created_at"], name: "index_jobs_on_chat_goal_id_and_created_at"
