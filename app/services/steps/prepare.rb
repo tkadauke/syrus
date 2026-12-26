@@ -220,7 +220,7 @@ module Steps
         return true if attempt_shell(cmd) == :ok
       end
 
-      failure = @last_prepare_failure
+      failure = PrepareNetworkProbe.attach(@last_prepare_failure)
       if guessed
         record_prepare_soft_failure!(failure)
         false

@@ -219,6 +219,7 @@ RSpec.describe WorkEngine::Simulation::Runner do
             job:prepare:
               - status: failure
                 failure_code: provider_transient
+                agent_outcome: server_error
                 error_message: simulated provider transient failure
               - success
         success_states:

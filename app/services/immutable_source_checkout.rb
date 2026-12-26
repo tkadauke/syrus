@@ -566,10 +566,11 @@ class ImmutableSourceCheckout
   # guess from the grader's logs. The message stays as it was.
   def raise_prepare_failure!(command)
     message = "immutable source prepare command failed: #{command}"
-    problem = @last_prepare_failure && FailureProblems::Prepare.for(
-      @last_prepare_failure,
+    failure = @last_prepare_failure && PrepareNetworkProbe.attach(@last_prepare_failure)
+    problem = failure && FailureProblems::Prepare.for(
+      failure,
       missing_tool: ToolProbe.missing_for(
-        @last_prepare_failure, env: prepare_env, mounts: ProcessRunner.mounts(path),
+        failure, env: prepare_env, mounts: ProcessRunner.mounts(path),
         run: Thread.current[:syrus_current_run] || @step.latest_run, workflow: @workflow
       )
     )
