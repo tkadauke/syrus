@@ -362,6 +362,53 @@ RSpec.describe Ios::RuntimeSessionProvider do
       expect(provider.input(runtime_session.id, event)).to include(delivered: true)
       expect(driver.calls).to include([ :tap, udid, 5.0, 6.0 ])
     end
+
+    it "finishes admitted operator input before another controller can take the lease", :ci_only do
+      start_booted!
+      RuntimeControlLease.acquire!(
+        runtime_session: runtime_session, owner: "user", owner_ref: user.id.to_s,
+        mode: "input", reason: "operator"
+      )
+      order = Queue.new
+      takeover_acquired = Queue.new
+      input_result = nil
+      callers = [
+        lambda do |barrier|
+          allow(relay).to receive(:call).and_wrap_original do |original, *args, **kwargs|
+            if args[1] == "input"
+              barrier.wait(:checked_lease)
+              # Before the fix, takeover can acquire here and signal before
+              # delivery. With the session lock held, it cannot signal until
+              # this synchronous delivery returns.
+              begin
+                Timeout.timeout(0.05) { takeover_acquired.pop }
+              rescue Timeout::Error
+                nil
+              end
+            end
+            original.call(*args, **kwargs).tap { order << :delivered if args[1] == "input" }
+          end
+          input_result = provider.input(runtime_session.id, {
+            "type" => "tap", "x" => 5, "y" => 6, "_runtime_control_owner" => "user"
+          })
+        end,
+        lambda do |barrier|
+          barrier.wait(:checked_lease)
+          runtime_session.with_lock do
+            runtime_session.runtime_control_leases.active.held_by("user").for_mode("input").first.release!
+            RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "agent takeover")
+          end
+          takeover_acquired << true
+          order << :takeover
+        end
+      ]
+
+      run_concurrent_writers(callers) do
+        expect(input_result).to include(delivered: true)
+        expect([ order.pop, order.pop ]).to eq(%i[delivered takeover])
+        expect(runtime_session.reload.active_agent_input_lease).to be_present
+      end
+    end
   end
 
   describe "#stop_session" do

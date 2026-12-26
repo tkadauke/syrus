@@ -147,9 +147,19 @@ class RuntimeControlLease < ApplicationRecord
   # operator aborts. A takeover therefore either wins before delivery starts,
   # or waits for an already-authorized event to finish before it returns.
   def self.with_agent_input_control(runtime_session)
+    with_input_control(runtime_session, owner: "agent") { |lease| yield lease }
+  end
+
+  # Keep provider authorization and delivery in the same session-row lock for
+  # every caller identity. Besides making operator input atomic with a later
+  # controller acquisition, resolving by owner here prevents a caller from
+  # borrowing the other side's lease.
+  def self.with_input_control(runtime_session, owner:)
+    raise ArgumentError, "unknown runtime control owner #{owner.inspect}" unless owner.in?(%w[user agent])
+
     transaction do
       runtime_session.lock!
-      lease = runtime_session.active_agent_input_lease
+      lease = runtime_session.runtime_control_leases.active.held_by(owner).for_mode("input").first
       return unless lease
 
       yield lease
