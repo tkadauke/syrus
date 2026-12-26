@@ -1,0 +1,29 @@
+models:
+- model: IosModel/InputLease.lean
+  conformance:
+    mode: interleaving
+    spec: spec/services/ios/runtime_session_provider_spec.rb
+    domain: 'The fake relay forces operator input and an agent takeover to meet immediately after lease authorization. The assertion observes delivery before takeover, exact owner isolation, and rejection when only the other owner holds the lease. The Lean model covers both sender identities and arbitrary lease generations. Relay failures and wall-clock-only expiry during an admitted synchronous call are outside the model.'
+  mirrors:
+  - path: app/services/ios/runtime_session_provider.rb
+    owner: RuntimeSessionProvider
+    method: input
+    sha: f81606aecfe553d6
+  - path: app/services/ios/runtime_session_provider.rb
+    owner: RuntimeSessionProvider
+    method: user_input_lease_for
+    sha: ba96d617cc1f9400
+  - path: app/services/ios/runtime_session_provider.rb
+    owner: RuntimeSessionProvider
+    method: deliver_input
+    sha: 61b6cd208f93d854
+  - scope: core
+    path: app/controllers/api/v1/app/runtime_sessions_controller.rb
+    owner: RuntimeSessionsController
+    method: input
+    sha: b2126bcc3874e5a6
+  - scope: core
+    path: app/services/mcp/tools/runtime_input_tool.rb
+    owner: RuntimeInputTool
+    method: call
+    sha: aae0f92008e36004
