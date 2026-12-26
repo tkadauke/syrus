@@ -21,7 +21,13 @@ module Api
             target = ::Monitors::Target.find_by(id: body["target_id"])
             return refuse_with(:target_unknown, path: [ "target_id" ], id: body["target_id"].to_s) unless target
 
-            result = rules.create_monitor(name: body["name"].to_s, target: target, definition: body["definition"], settings: settings, actor: actor)
+            result = if body["template_id"]
+              template = ::Monitors::Template.find_by(id: body["template_id"])
+              return refuse_with(:template_unknown, path: [ "template_id" ], id: body["template_id"].to_s) unless template
+              rules.create_monitor_from_template(name: body["name"].to_s, target: target, template: template, variables: body["variables"] || {}, settings: settings, actor: actor)
+            else
+              rules.create_monitor(name: body["name"].to_s, target: target, definition: body["definition"], settings: settings, actor: actor)
+            end
             render_update(result, status: :created)
           end
 
