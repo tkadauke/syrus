@@ -245,6 +245,7 @@ module Monitors
       return Result.refused(refusals) if refusals.any?
 
       monitor.save!
+      cancel_runs_of(monitor, reason: "monitor_disabled") unless enabled
       Result.ok(monitor)
     end
 
@@ -423,6 +424,7 @@ module Monitors
         end
         monitor.current_version = version if version&.usable_as_current?
         monitor.save!
+        cancel_runs_of(monitor, reason: "monitor_changed") if version&.usable_as_current?
         Result.ok(UpdateOutcome.new(monitor: monitor, version: version, diff: diff))
       end
     end
@@ -470,7 +472,10 @@ module Monitors
           next Result.refused(revalidated.refusals) unless revalidated.ok?
         end
         version.update!(approval_state: state, decided_by_user_id: actor_id(actor), decided_at: Time.current, decision_reason: reason)
-        monitor.update!(current_version: version) if state == "approved"
+        if state == "approved"
+          monitor.update!(current_version: version)
+          cancel_runs_of(monitor, reason: "monitor_changed")
+        end
         Result.ok(version)
       end
     end

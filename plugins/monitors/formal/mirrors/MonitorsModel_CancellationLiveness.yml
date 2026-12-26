@@ -1,0 +1,39 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: MonitorsModel/CancellationLiveness.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/cancellation_liveness_conformance_spec.rb
+    domain: A running run whose current step has not completed, interleaved with either
+      a direct cancellation or disabling its monitor. The shared concurrent writer
+      barrier places the request after ProcessRunner has entered the step. Its next
+      stop poll must observe the database request, terminate the child and leave the
+      run interrupted. RuleService specs separately cover a newly current version
+      and an approved pending version requesting cancellation.
+  mirrors:
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: cancel_run
+    sha: f4aa2f7b82d21c47
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: cancel_runs_of
+    sha: 3d56d55321b79800
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: set_monitor_enabled
+    sha: 23a990232b6938bc
+  - path: app/services/monitors/runner_api.rb
+    owner: RunnerApi
+    method: record_step_result
+    sha: 74f18dd59d173e7a
+  - path: app/services/monitors/run_channel.rb
+    owner: RunChannel
+    method: stop_requested?
+    sha: 53c1bc53f87462d1
+  - path: runner/lib/execute_run.mjs
+    function: executeRun
+    sha: cedce009a781c45d

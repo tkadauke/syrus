@@ -8,4 +8,5 @@ import MonitorsModel.MonitorScheduler
 import MonitorsModel.Retention
 import MonitorsModel.ScriptOutcome
 import MonitorsModel.Teardown
+import MonitorsModel.CancellationLiveness
 import MonitorsModel.Conformance

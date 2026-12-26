@@ -1,0 +1,17 @@
+{
+  "id": "monitors-cancellation-liveness",
+  "area": "monitors",
+  "title": "Cancellation, disabling, or replacing a version promptly ends an in-flight run",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "CancellationLiveness",
+  "notes": "cancel_ends_on_next_poll proves that every cancellation source reaches interrupted at the next fair RunChannel poll without completing the current step. old_poll_can_leave_cancelled_run_running preserves the pre-fix counterexample. The interleaving spec cancels and disables after the channel enters an in-flight step and requires the stop callback to observe each request."
+}

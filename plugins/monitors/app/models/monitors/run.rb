@@ -16,7 +16,7 @@ module Monitors
     DECIDED_STATES = %w[passed failed].freeze
     CONFIRMATION_STATES = %w[pending flake confirmed].freeze
     CANCELLATION_REASONS = %w[operator_request monitor_disabled monitor_changed superseded].freeze
-    INTERRUPTION_REASONS = %w[worker_lost runner_exited runner_stalled no_capable_worker not_dispatched].freeze
+    INTERRUPTION_REASONS = %w[worker_lost runner_exited runner_stalled cancel_requested no_capable_worker not_dispatched].freeze
 
     # A dry run belongs to no monitor and no version: it executes an unsaved
     # definition (`dry_run_definition`) against `target`.
