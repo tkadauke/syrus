@@ -69,6 +69,22 @@ RSpec.describe BranchCleanup::Reconciler do
     expect(client).not_to have_received(:delete_branch)
   end
 
+  it "records a GitHub 404 as deleted so the branch is restored before reuse" do
+    job = Factories.job(user:, repository:, branch_name: "syrus/missing").tap do |record|
+      record.runs.update_all(head_sha: "owned-sha")
+      record.workflows.update_all(state: "failed")
+      record.update_column(:state, "closed")
+    end
+    allow(client).to receive(:branch_head_sha).and_raise(Octokit::NotFound)
+
+    expect(reconcile(branch: job.branch_name, owner_job: job).status).to eq(:deleted)
+    expect(job.reload).to have_attributes(branch_deleted_at: be_present, branch_deleted_sha: "owned-sha")
+
+    allow(client).to receive(:branch_head_sha).and_return("owned-sha")
+    expect(BranchCleanup::DeletionFence.ensure_present!(job:)).to eq(:restored)
+    expect(client).to have_received(:create_branch_at_sha).with(repository.slug, job.branch_name, "owned-sha")
+  end
+
   it "protects a ref whose SHA moved" do
     allow(client).to receive(:branch_head_sha).and_return("different-sha")
     expect(reconcile.status).to eq(:protected)

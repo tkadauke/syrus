@@ -58,6 +58,7 @@ RSpec.describe JobBundleDispatcher do
   it "creates a bundle-backed train, locks members into :landing, and starts the workflow" do
     a = approved_job(1)
     b = approved_job(2)
+    allow(BranchCleanup::DeletionFence).to receive(:ensure_present!).and_call_original
 
     expect(described_class.blocker_reason(repository)).to be_nil
     workflow = described_class.try_dispatch!(repository)
@@ -82,6 +83,8 @@ RSpec.describe JobBundleDispatcher do
     expect(a.reload.state).to eq("landing")
     expect(b.reload.state).to eq("landing")
     expect(StepDispatcher).to have_received(:start_workflow).with(workflow)
+    expect(BranchCleanup::DeletionFence).to have_received(:ensure_present!).with(job: a).at_least(:twice)
+    expect(BranchCleanup::DeletionFence).to have_received(:ensure_present!).with(job: b).at_least(:twice)
   end
 
   # A main-branch grade starts after every landing and used to inherit the
