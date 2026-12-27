@@ -34,6 +34,18 @@ RSpec.describe FlushObservabilityEventsJob do
     expect(remaining_ids.size).to eq(1)
   end
 
+  it "bounds browser error index pruning per run" do
+    stub_const("FlushObservabilityEventsJob::DELETE_BATCH_SIZE", 2)
+    stub_const("FlushObservabilityEventsJob::MAX_DELETE_BATCHES", 2)
+    index = double("browser error index", prune_before: 2)
+
+    described_class.new.send(:prune_expired_index, index, 1.day.ago)
+
+    expect(index).to have_received(:prune_before)
+      .with(kind_of(ActiveSupport::TimeWithZone), limit: 2)
+      .exactly(2).times
+  end
+
   it "deletes expired backend exception events" do
     stale = BackendExceptionEvent.create!(occurred_at: BackendExceptionEvent::RETENTION.ago - 1.hour, source: "active_job", exception_class: "RuntimeError", message: "old")
     fresh = BackendExceptionEvent.create!(occurred_at: 1.hour.ago, source: "active_job", exception_class: "RuntimeError", message: "new")
