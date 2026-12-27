@@ -17,11 +17,12 @@ than reimplemented as a JSON parser in Lean.
 -/
 namespace CodexAgentModel.FailureOutcome
 
-inductive Outcome where | generic | auth | usage deriving DecidableEq, Repr
+inductive Outcome where | generic | auth | usage | serverError deriving DecidableEq, Repr
 
 def classify (code : String) (status : Nat) : Outcome :=
   if ["usage_limit_reached", "insufficient_quota", "usage_not_included"].contains code then .usage
   else if ["token_expired", "token_invalidated", "invalid_api_key", "authentication_error", "unauthorized"].contains code || status == 401 then .auth
+  else if status >= 500 then .serverError
   else .generic
 
 def merge (prior incoming : Outcome) : Outcome :=
@@ -30,11 +31,12 @@ def merge (prior incoming : Outcome) : Outcome :=
 def action : Outcome → String
   | .usage => "defer"
   | .auth => "escalate"
+  | .serverError => "fail"
   | .generic => "fail"
 
 def beforeGenericOverwrite (_prior incoming : Outcome) : Outcome := incoming
 
-theorem structured_only : classify "server_error" 500 = .generic := by decide
+theorem structured_server_error : classify "server_error" 500 = .serverError := by decide
 theorem usage_defers : action (classify "usage_limit_reached" 0) = "defer" := by decide
 theorem auth_escalates : action (classify "" 401) = "escalate" := by decide
 theorem specific_survives_generic (o : Outcome) (h : o != .generic) : merge o .generic = o := by simp [merge, h]
