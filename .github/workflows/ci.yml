@@ -46,6 +46,12 @@ jobs:
           node-version: 22
           cache: npm
 
+      # The immutable-workspace specs exercise relocation of a real uv-created
+      # virtualenv, including its absolute console-script shebangs.
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.3"
+
       - name: Install Node dependencies
         run: npm ci
 

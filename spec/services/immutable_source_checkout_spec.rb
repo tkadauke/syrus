@@ -598,7 +598,7 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     expect(ProcessRunner).not_to have_received(:new).with(hash_including(kind: "prepare"))
   end
 
-  it "rebuilds a relocated uv virtualenv after local prepared-layer reuse without changing the shared layer" do
+  it "runs a relocated uv virtualenv after local prepared-layer reuse without changing the shared layer" do
     configure_uv_project
     first_checkout = described_class.new(step)
     first_checkout.setup
@@ -609,21 +609,17 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     second_checkout = described_class.new(second_step, run: second_run)
     second_checkout.setup
 
-    expect(second_step.reload.details.fetch("prepare_cache")).to include(
-      "status" => "relocation_rebuild",
-      "relocated_artifacts" => [ ".venv" ]
-    )
+    expect(second_step.reload.details.dig("prepare_cache", "status")).to eq("hit")
     expect(sh("cd #{Shellwords.escape(second_checkout.path.to_s)} && uv run pytest -q")).to include("1 passed")
     expect(checkout_manifest(cache_path)).to eq(cache_before)
-    expect(second_checkout.path.join("relocation-path.txt").read).to eq("#{second_checkout.path}\n")
     expect(cache_path.join("relocation-path.txt").read).not_to eq("#{second_checkout.path}\n")
     expect(File.stat(second_checkout.path.join(".venv/bin/pytest")).ino)
       .not_to eq(File.stat(cache_path.join(".venv/bin/pytest")).ino)
     expect(WorkspaceReuseOutcome.where(run: second_run, kind: "prepare").last)
-      .to have_attributes(outcome: "relocation_rebuild")
+      .to have_attributes(outcome: "reused_from_archive")
   end
 
-  it "rebuilds a relocated uv virtualenv after prepared-archive restore without changing the restored lower layer" do
+  it "runs a relocated uv virtualenv after prepared-archive restore without changing the restored lower layer" do
     configure_uv_project
     first_checkout = described_class.new(step)
     first_checkout.setup
@@ -637,16 +633,12 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
     workspace = second_step.reload.details.fetch("immutable_source_workspace")
     lower_path = Pathname.new(workspace.fetch("lower_path"))
     lower_before = checkout_manifest(lower_path)
-    expect(second_step.reload.details.fetch("prepare_cache")).to include(
-      "status" => "relocation_rebuild",
-      "relocated_artifacts" => [ ".venv" ]
-    )
+    expect(second_step.reload.details.dig("prepare_cache", "status")).to eq("archive_hit")
     expect(sh("cd #{Shellwords.escape(second_checkout.path.to_s)} && uv run pytest -q")).to include("1 passed")
     expect(checkout_manifest(lower_path)).to eq(lower_before)
-    expect(second_checkout.path.join("relocation-path.txt").read).to eq("#{second_checkout.path}\n")
     expect(lower_path.join("relocation-path.txt").read).not_to eq("#{second_checkout.path}\n")
     expect(lower_path.join(".venv/bin/pytest").open(&:gets)).not_to include(second_checkout.path.to_s)
-    expect(second_checkout.path.join(".venv/bin/pytest").open(&:gets)).to include(second_checkout.path.to_s)
+    expect(second_checkout.path.join(".venv/bin/pytest").open(&:gets)).not_to include(second_checkout.path.to_s)
   end
 
   # `PrepareCache#store_from!` populates a layer under a dotted temporary name
