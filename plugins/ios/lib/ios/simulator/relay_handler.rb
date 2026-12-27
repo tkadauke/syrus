@@ -222,6 +222,10 @@ module Ios
         udid = require_udid!(params)
         ref = session_ref(context, params)
         streamer = @lock.synchronize do
+          unless @claimed_devices[ref] == udid
+            raise InvalidConfiguration.new("simulator session #{ref} is not active")
+          end
+
           current = @videos[ref]
           if current&.running?
             current.renew!
