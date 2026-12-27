@@ -8,7 +8,7 @@ models:
   - path: app/services/agent_questions/resume.rb
     owner: Resume
     method: transition!
-    sha: ea7a710fe222c5e9
+    sha: 03b23293dffc5c74
   - path: app/models/workflow.rb
     owner: Workflow
     method: cancel_active_descendants!

@@ -40,6 +40,7 @@ module AgentQuestions
         workflow.resume_from_answer! if workflow.may_resume_from_answer?
         @run.resume_from_answer!
         step.resume_from_answer!
+        clear_answered_cannot_proceed!(workflow)
       end
       true
     end
@@ -47,6 +48,16 @@ module AgentQuestions
     def reenqueue! = @run.reenqueue!
 
     private
+
+    # The answer resolves this Run's cannot-proceed report. The resumed turn
+    # is the same Run, and a step treats a report naming its Run as this
+    # turn's outcome, so a stale one re-blocked a resumed agent that had
+    # finished the work, and asked the operator the same question again.
+    def clear_answered_cannot_proceed!(workflow)
+      return unless workflow.artifact("cannot_proceed").to_h["run_id"].to_i == @run.id
+
+      workflow.set_artifact!("cannot_proceed", nil)
+    end
 
     def resumable_session?
       @run.provider_session&.session_id.present?
