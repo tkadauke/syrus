@@ -1,12 +1,16 @@
 /-!
 # Source sweeps preserve active and starting sessions
 
-The server-driven sweep is a two-boundary protocol. The worker first records a
-marker, the server then reads its authoritative live-session list, and deletion
+The server-driven sweep is a two-boundary protocol. The worker first advances a
+process-local monotonic generation and records an independent wall-clock age
+cutoff. The server then reads its authoritative live-session list, and deletion
 finally rechecks each source under its per-session mutex. A session already
 active or starting at the live read is listed. A session that starts after the
-read creates or touches its source after the marker, so it is not eligible for
-that sweep. `SourceStore#status` no longer invokes expiry for unrelated
+read creates or touches its source in the marker's generation or a later one,
+so it is not eligible for that sweep even if the wall clock moves backwards.
+`touchedAfterMarker` abstracts the Ruby comparison between the session's saved
+touch generation and the sweep generation; wall-clock age affects only
+`oldAtMarker`. `SourceStore#status` no longer invokes expiry for unrelated
 sessions; the age-based sweep requires the same live list and marker.
 
 `expireBefore` retains the former mtime-only expiry behavior. Its named

@@ -34,7 +34,7 @@ models:
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: with_session
-    sha: f52591ff29f18d51
+    sha: e417d4f37696c4bb
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: session_mutex

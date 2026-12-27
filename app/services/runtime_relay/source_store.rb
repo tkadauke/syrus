@@ -64,6 +64,8 @@ module RuntimeRelay
       @max_file_bytes = max_file_bytes
       @clock = clock
       @mutexes = Hash.new { |hash, key| hash[key] = Mutex.new }
+      @touch_generations = {}
+      @sweep_generation = 0
       @guard = Mutex.new
     end
 
@@ -166,20 +168,25 @@ module RuntimeRelay
 
     # Removes session directories that are neither in `live` nor recently
     # used. Bounded per call so a large backlog cannot stall a request.
-    def sweep(live:, cutoff:, grace: LIVE_GRACE)
-      sweep_expired!(live: live, cutoff: cutoff, ttl: grace)
+    def sweep(live:, cutoff:, generation:, grace: LIVE_GRACE)
+      sweep_expired!(live: live, cutoff: cutoff, generation: generation, ttl: grace)
     end
 
-    # Captures the worker clock before the server reads its live-session list.
-    # A later sweep cannot remove a source touched after this boundary, even
-    # when the RPC is delayed longer than the ordinary grace period.
-    def sweep_marker = @clock.call
+    # Captures an age cutoff and advances a worker-local ordering boundary
+    # before the server reads its live-session list. The generation, unlike a
+    # wall clock, cannot move backwards while the worker process is alive.
+    def sweep_marker
+      @guard.synchronize do
+        @sweep_generation += 1
+        { "cutoff" => @clock.call, "generation" => @sweep_generation }
+      end
+    end
 
     # Age-based orphan sweep. The authoritative live list and its preceding
-    # worker-clock boundary are required: an unrelated status request must not
+    # worker-local generation boundary are required: an unrelated status request must not
     # expire an active idle session, and a concurrent start touches its source
     # after the boundary. The per-session mutex closes the check/delete race.
-    def sweep_expired!(live:, cutoff:, ttl: ORPHAN_TTL)
+    def sweep_expired!(live:, cutoff:, generation:, ttl: ORPHAN_TTL)
       live = Array(live).map(&:to_s)
       removed = []
       each_session_dir do |dir|
@@ -190,7 +197,7 @@ module RuntimeRelay
 
         session_mutex(name).synchronize do
           next unless dir.directory?
-          next if mtime(dir) > cutoff || (cutoff - mtime(dir)) < ttl
+          next if touched_since?(name, generation) || (cutoff - mtime(dir)) < ttl
 
           FileUtils.rm_rf(dir)
           removed << name
@@ -214,6 +221,7 @@ module RuntimeRelay
     def with_session(session, &block)
       session_mutex(session).synchronize do
         FileUtils.mkdir_p(session_dir(session))
+        touch(session)
         block.call
       end
     end
@@ -225,7 +233,14 @@ module RuntimeRelay
 
     def touch(session)
       dir = session_dir(session)
-      FileUtils.touch(dir) if dir.exist?
+      return unless dir.exist?
+
+      FileUtils.touch(dir)
+      @guard.synchronize { @touch_generations[session.to_s] = @sweep_generation }
+    end
+
+    def touched_since?(session, generation)
+      @guard.synchronize { @touch_generations.fetch(session.to_s, -1) >= Integer(generation) }
     end
 
     def mtime(path) = File.mtime(path)
