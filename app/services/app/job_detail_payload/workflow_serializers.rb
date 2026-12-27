@@ -36,12 +36,15 @@ module App
       # payload and follows membership rather than Workflow#job_id.
       def active_affecting_workflows_json
         visible_job_ids = visible_affecting_job_ids
-
-        work_unit_members_for_job.filter_map do |member|
+        entries = work_unit_members_for_job.filter_map do |member|
           unit = member.work_unit
           workflow = unit.workflow
-          next unless workflow && visible_job_ids.include?(workflow.job_id)
+          [ unit, workflow ] if workflow && visible_job_ids.include?(workflow.job_id)
+        end.uniq { |_unit, workflow| workflow.id }
+        navigation_pages = affecting_workflow_navigation_pages(entries.map(&:last))
+        visible_scopes = visible_affecting_scopes(entries.map(&:first))
 
+        entries.map do |unit, workflow|
           other_members = affecting_members_by_unit_id.fetch(unit.id, [])
             .map { |candidate| { id: candidate.job_id, slug: candidate.job.slug, path: job_path(candidate.job_id) } }
           visible_other_count = affecting_member_counts_by_unit_id.fetch(unit.id, 0)
@@ -50,7 +53,7 @@ module App
           {
             workflow_id: workflow.id,
             workflow_slug: workflow.slug,
-            workflow_path: workflow_navigation_path(workflow),
+            workflow_path: workflow_navigation_path(workflow, page: navigation_pages.fetch(workflow.id)),
             workflow_kind: workflow.trigger_kind,
             workflow_label: Workflow::TriggerKind.label_for(workflow.trigger_kind),
             workflow_state: workflow.state,
@@ -61,7 +64,8 @@ module App
             responsible_for_summary_state: summary_state(@job) != @job.state,
             summary_state: summary_state(@job),
             owning_job: { id: workflow.job_id, slug: workflow.job.slug, path: job_path(workflow.job_id) },
-            scope: App::AffectingWorkflowScope.for(unit.scope_type).new(unit: unit, current_job: @job, user: @user).as_json,
+            scope: App::AffectingWorkflowScope.for(unit.scope_type)
+              .new(unit: unit, current_job: @job, visible_scopes: visible_scopes).as_json,
             current_step: current_step,
             progress_label: current_step ? "#{current_step[:display_name]} · #{current_step[:state].to_s.humanize}" : workflow.state.humanize,
             blocked_reason: unit.blocked_reason,
@@ -71,7 +75,7 @@ module App
             other_members_count: visible_other_count,
             other_members_truncated: visible_other_count > other_members.length
           }
-        end.uniq { |item| item[:workflow_id] }
+        end
       end
 
       def workflows_json
@@ -350,6 +354,39 @@ module App
         end
       end
 
+      def visible_affecting_scopes(units)
+        epic_ids = units.filter_map { |unit| unit.scope_id if unit.scope_type == "epic" }.uniq
+        return {} if epic_ids.empty?
+
+        Epic.accessible_to(@user).where(id: epic_ids).index_by { |epic| [ "epic", epic.id ] }
+      end
+
+      def affecting_workflow_navigation_pages(workflows)
+        return {} if workflows.empty?
+
+        workflow_ids = workflows.map(&:id).map { |id| Integer(id) }
+        job_ids = workflows.map(&:job_id).compact.uniq.map { |id| Integer(id) }
+        rows = ApplicationRecord.connection.select_all(<<~SQL.squish)
+          SELECT id, syrus_workflow_rank
+          FROM (
+            SELECT
+              workflows.id,
+              ROW_NUMBER() OVER (
+                PARTITION BY workflows.job_id
+                ORDER BY workflows.created_at DESC, workflows.id DESC
+              ) AS syrus_workflow_rank
+            FROM workflows
+            WHERE workflows.job_id IN (#{job_ids.join(",")})
+          ) ranked_affecting_workflows
+          WHERE id IN (#{workflow_ids.join(",")})
+        SQL
+
+        rows.to_h do |row|
+          rank = row.fetch("syrus_workflow_rank").to_i
+          [ row.fetch("id").to_i, ((rank - 1) / App::WorkflowNavigation::PER_PAGE) + 1 ]
+        end
+      end
+
       def affecting_workflows_fingerprint
         unit_ids = WorkUnitMember.joins(:work_unit)
           .where(job_id: @job.id, work_units: { state: WorkUnits::Ownership::ACTIVE_STATES })
@@ -506,7 +543,7 @@ module App
       def workflow_navigation_path(workflow, page: nil)
         unless workflow.job_id == @job.id
           query = { tab: "workflows" }
-          page = workflow_navigation_page(workflow)
+          page ||= workflow_navigation_page(workflow)
           query[:workflows_page] = page if page.to_i > 1
 
           return "#{job_path(workflow.job_id)}?#{query.to_query}#workflow-#{workflow.id}"
