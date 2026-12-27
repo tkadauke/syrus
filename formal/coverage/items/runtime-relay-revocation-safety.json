@@ -1,0 +1,17 @@
+{
+  "id": "runtime-relay-revocation-safety",
+  "area": "concurrency",
+  "title": "A relay link belongs to its credential worker and cannot remain ready after revocation",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RuntimeRelay credential matching, hello, revocation, and inbound-frame interleavings",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RuntimeRelayRevocationSafety.lean · runtime_relay_revocation_safety_spec",
+  "notes": "Hello and inbound frame acceptance serialize with revocation on the daemon row; durable readiness requires an unrevoked row owned by the credential worker. Revocation is permanent per worker key because credentials carry no independent token id."
+}
