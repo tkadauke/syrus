@@ -1,0 +1,6 @@
+[
+  {"authorized":"worker-a","claimed":"worker-a","matches":true},
+  {"authorized":"worker-a","claimed":"worker-b","matches":false},
+  {"authorized":"worker-a","claimed":"worker-aa","matches":false},
+  {"authorized":"","claimed":"","matches":true}
+]
