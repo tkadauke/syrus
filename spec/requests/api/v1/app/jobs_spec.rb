@@ -1401,6 +1401,32 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     expect(App::JobDetailPayload.workflows_etag(job: member, user: user)).not_to eq(work_unit_etag)
   end
 
+  it "loads affecting Workflow scopes and navigation positions with constant query counts" do
+    member = Factories.job_record(user: user, repository: repo, state: "implemented")
+    first_epic = Factories.epic(user: user, repository: repo)
+    first_owner = Factories.job_record(user: user, repository: repo, epic: first_epic)
+    first_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: first_owner)
+    first_workflow.work_unit.update!(scope_type: "epic", scope_id: first_epic.id)
+    first_workflow.work_unit.work_unit_members.create!(job: member, role: "member")
+    second_epic = Factories.epic(user: user, repository: repo)
+    second_owner = Factories.job_record(user: user, repository: repo, epic: second_epic)
+    second_workflow = WorkUnits::Launcher.instantiate(kind: "job_bundle", job: second_owner, member_jobs: [ second_owner, member ])
+    second_workflow.work_unit.update!(scope_type: "epic", scope_id: second_epic.id)
+
+    queries = capture_sql do
+      get "/api/v1/app/jobs/#{member.id}/workflows"
+    end
+
+    expect(response).to have_http_status(:ok)
+    scopes = parse_body.fetch("active_affecting_workflows").to_h do |item|
+      [ item.fetch("workflow_id"), item.dig("scope", "id") ]
+    end
+    expect(scopes).to include(first_workflow.id => first_epic.id, second_workflow.id => second_epic.id)
+    expect(queries.grep(/ranked_affecting_workflows/i).size).to eq(1)
+    expect(queries.grep(/FROM ["`]?epics["`]?/i).size).to eq(1)
+    expect(queries.grep(/COUNT\(\*\).*workflows.*created_at >/i)).to be_empty
+  end
+
   it "returns only collapsed workflow summaries and pagination for live refreshes" do
     run = job.initial_run
     if (unit = run.workflow.work_unit)
