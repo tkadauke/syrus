@@ -13,7 +13,7 @@ module GitMirror
     # its token itself, so by default it is derived from secret_key_base:
     # stable across restarts, never stored, and different per installation.
     def token
-      ENV["SYRUS_GIT_MIRROR_TOKEN"].presence ||
+      ENV["SYRUS_GIT_MIRROR_TOKEN"]&.split(",")&.map(&:strip)&.find(&:present?) ||
         Rails.application.key_generator.generate_key("syrus.git_mirror.token", 32).unpack1("H*")
     end
 

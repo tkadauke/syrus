@@ -41,14 +41,23 @@ and set, on both the mirror and the Syrus web and worker pods:
 
 | Variable | Where | Value |
 | --- | --- | --- |
-| `GIT_MIRROR_TOKEN` | mirror | a random string of 32+ characters |
-| `SYRUS_GIT_MIRROR_TOKEN` | Syrus | the same string |
+| `GIT_MIRROR_TOKEN` | mirror | one or more comma-separated random strings of 32+ characters |
+| `SYRUS_GIT_MIRROR_TOKEN` | Syrus | one active token from the mirror's list |
 | `SYRUS_PLUGIN_SERVICE_GIT_MIRROR_URL` | Syrus | e.g. `http://git-mirror:8080` |
 
 The mirror needs outbound HTTPS to your git host; it needs no route to Syrus.
 If you deploy with `bin/deploy`, any workload running
 `ghcr.io/tkadauke/syrus-plugin-git-mirror` is pinned to the deploy's SHA along
 with Syrus itself, so the mirror and Syrus stay on the same commit.
+
+To rotate the bearer token without interrupting clients:
+
+1. Set the mirror's `GIT_MIRROR_TOKEN` to `new,old`, then restart only the mirror.
+2. Change `SYRUS_GIT_MIRROR_TOKEN` to `new`; clients can pick it up whenever they next restart.
+3. Set the mirror's `GIT_MIRROR_TOKEN` to `new`, then restart the mirror again.
+
+Whitespace around mirror token entries is ignored. Syrus clients always send
+one token, never the comma-separated mirror configuration.
 
 Optional on the mirror: `GIT_MIRROR_SYNC_INTERVAL` (default `30s`) and
 `GIT_MIRROR_FETCH_TIMEOUT` (default `10m`). On Syrus, `SYRUS_GIT_MIRROR_IMAGE`
