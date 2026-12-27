@@ -478,6 +478,43 @@ RSpec.describe "Mcp::Tools admin tools" do
     )
   end
 
+  it "refuses cancel_stale_work before creating a card when shared availability disables it" do
+    workflow = Factories.job(user: admin, repository: repository).initial_run.step.workflow
+    unavailable = Repairs::Availability::Entry.new(
+      operation: "cancel_stale_work", status: "disabled", reason_code: "no_stale_work", message: "No stale work remains."
+    )
+    allow(Repairs::Availability).to receive(:check).and_return(unavailable)
+
+    expect {
+      @response = call_tool(admin_session, "cancel_stale_work", {
+        job_id: workflow.job.id, workflow_ids: [ workflow.id ], reason: "Cancel stale work."
+      })
+    }.not_to change(ChatPendingAction, :count)
+
+    expect(@response.dig(:result, :isError)).to be(true)
+    expect(error_text(@response)).to include("No stale work remains.")
+  end
+
+  it "refuses reconcile_job_state before creating a card when shared availability disables it" do
+    job = Factories.job_record(user: admin, repository: repository, state: "running")
+    unavailable = Repairs::Availability::Entry.new(
+      operation: "reconcile", status: "disabled", reason_code: "state_already_consistent", message: "State is already consistent."
+    )
+    allow(RepairPreflight).to receive(:reconcile_job_state).and_return(
+      RepairEligibility.new(status: "eligible", operation: "reconcile_job_state")
+    )
+    allow(Repairs::Availability).to receive(:check).and_return(unavailable)
+
+    expect {
+      @response = call_tool(admin_session, "reconcile_job_state", {
+        job_id: job.id, mode: "auto", reason: "Repair state drift."
+      })
+    }.not_to change(ChatPendingAction, :count)
+
+    expect(@response.dig(:result, :isError)).to be(true)
+    expect(error_text(@response)).to include(job.slug, "State is already consistent.")
+  end
+
   it "creates one cancel_stale_work group with each target's selections" do
     workflow_one = Factories.job(user: admin, repository: repository).initial_run.step.workflow
     workflow_two = Factories.job(user: admin, repository: repository).initial_run.step.workflow

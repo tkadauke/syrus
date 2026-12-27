@@ -116,11 +116,11 @@ module Repairs
 
     def cancel_stale_work_availability(workflow_ids: nil, run_ids: nil)
       result = RepairPreflight.cancel_stale_work(job: job, workflow_ids: workflow_ids, run_ids: run_ids)
-      return available(:reconcile) if result.eligible?
+      return available(:cancel_stale_work) if result.eligible?
 
-      disabled(:reconcile, :no_stale_work)
+      disabled(:cancel_stale_work, :no_stale_work)
     rescue ArgumentError
-      disabled(:reconcile, :stale_work_changed)
+      disabled(:cancel_stale_work, :stale_work_changed)
     end
 
     def reconcile_job_state_availability(mode:)
@@ -133,18 +133,18 @@ module Repairs
     end
 
     def cleanup_workspace_availability(workflow:)
-      workflow.cleanup_blocked_by_active_descendants? ? disabled(:retry_from_source, :workspace_in_use) : available(:retry_from_source)
+      workflow.cleanup_blocked_by_active_descendants? ? disabled(:cleanup_workspace, :workspace_in_use) : available(:cleanup_workspace)
     end
 
     def reenqueue_work_availability(workflow_id: nil, run_id: nil)
       run = run_id.present? ? job.runs.find_by(id: run_id) : job.runs.where(state: "queued").order(id: :desc).first
-      return available(:reconcile) if run&.queued? && (run.workflow&.queued? || run.workflow&.running?)
+      return available(:reenqueue_work) if run&.queued? && (run.workflow&.queued? || run.workflow&.running?)
 
       workflow = workflow_id.present? ? job.active_runtime_workflows.find { |candidate| candidate.id == workflow_id.to_i } : job.active_runtime_workflows.last
-      return disabled(:reconcile, :queued_work_missing) unless workflow
-      return available(:reconcile) if workflow.queued? && workflow.first_step&.awaiting_run?
+      return disabled(:reenqueue_work, :queued_work_missing) unless workflow
+      return available(:reenqueue_work) if workflow.queued? && workflow.first_step&.awaiting_run?
 
-      disabled(:reconcile, :queued_work_missing)
+      disabled(:reenqueue_work, :queued_work_missing)
     end
 
     def resume_source_run = resumable_run

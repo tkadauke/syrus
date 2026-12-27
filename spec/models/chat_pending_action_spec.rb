@@ -168,6 +168,25 @@ RSpec.describe ChatPendingAction, :ci_only do
     expect(action.execution_error_code).to eq("not_closed")
   end
 
+  it "cancels a stale-work confirmation as moot when the selected work changes" do
+    admin = Factories.user(admin: true)
+    repository = Factories.repository(user: admin)
+    session = ChatSession.create!(user: admin, repository: repository)
+    workflow = Factories.job(user: admin, repository: repository).initial_run.step.workflow
+    action = session.pending_actions.create!(
+      action: "cancel_stale_work",
+      payload: { "job_id" => workflow.job.id, "workflow_ids" => [ workflow.id ], "run_ids" => [], "reconcile" => false },
+      reason: "Cancel stale work.",
+      requested_by: "agent"
+    )
+    workflow.update!(state: "succeeded", finished_at: Time.current)
+
+    expect { action.confirm! }.to raise_error(PendingActions::PreconditionMoot)
+    expect(action.reload).to be_cancelled
+    expect(action.execution_status).to eq("moot")
+    expect(action.execution_error_code).to eq("stale_work_changed")
+  end
+
   it "requires queued actions to be job scoped" do
     action = chat_session.pending_actions.build(
       action: "submit_chat_feedback",

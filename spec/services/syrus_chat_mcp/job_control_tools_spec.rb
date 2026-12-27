@@ -265,6 +265,22 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(group.reason).to eq("Recover from shared base drift.")
   end
 
+  it "collapses a bulk rebase request to one pending action per stack" do
+    parent = Factories.job_record(repository: repository, pr_number: 41, branch_name: "stack-parent")
+    child = Factories.job_record(repository: repository, issue_number: 43, pr_number: 42, branch_name: "stack-child")
+    independent = Factories.job_record(repository: repository, issue_number: 44, pr_number: 43, branch_name: "independent")
+    child.update!(parent_job: parent)
+
+    response = call_tool(
+      "rebase_job",
+      job_ids: [ parent.id, child.id, independent.id ],
+      reason: "Recover each affected stack from shared base drift."
+    )
+    group = PendingActionGroup.find(payload(response).fetch(:pending_action_group_id))
+
+    expect(group.chat_pending_actions.map { |action| action.payload.fetch("job_id") }).to eq([ parent.id, independent.id ])
+  end
+
   it "rejects normal bulk rebases when a selected stack already has a rebase" do
     job = Factories.job_record(repository: repository, pr_number: 41)
     other = Factories.job_record(repository: repository, issue_number: 43, pr_number: 42)

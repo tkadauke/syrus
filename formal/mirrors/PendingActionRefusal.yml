@@ -34,7 +34,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: cancel_stale_work_availability
-    sha: 8103fadfe3ee1bb6
+    sha: eee8721b11820055
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: reconcile_job_state_availability
@@ -46,11 +46,11 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: cleanup_workspace_availability
-    sha: 4cc3c7294eb0c621
+    sha: eaa97eefeba2f705
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: reenqueue_work_availability
-    sha: 7f9e794e593d0c5f
+    sha: 4865e56a54bd570d
   - path: app/services/mcp/tools/bulk_pending_action_tool_support.rb
     owner: BulkPendingActionToolSupport
     method: repair_availability_error
@@ -74,7 +74,7 @@ models:
   - path: app/services/pending_actions/cancel_stale_work.rb
     owner: CancelStaleWork
     method: perform
-    sha: 170555a483c9fd23
+    sha: a6cef5eddc939851
   - path: app/services/pending_actions/reconcile_job_state.rb
     owner: ReconcileJobState
     method: perform
