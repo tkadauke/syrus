@@ -95,9 +95,17 @@ async function openLargeReview(page: Page, viewport: { width: number; height: nu
   // unrelated chrome motion out of the two sequential captures while they
   // exercise hollowing. Visibility preserves the sidebar's layout so the
   // review surface still renders at its normal desktop width.
+  //
+  // The two captures are sequential and a full one takes over a minute on a
+  // loaded grader worker, long enough for transient chrome to change between
+  // them: a production main grader failed twice on a "Reconnected" toast that
+  // appeared in one capture only and on "7 minutes ago" turning into "8
+  // minutes ago". Neither is hollowing, so hide notice toasts and freeze the
+  // page clock that relative timestamps read.
   await page.addStyleTag({
-    content: "*, *::before, *::after { animation: none !important; transition: none !important; } [data-testid='desktop-sidebar'] { visibility: hidden !important; }"
+    content: "*, *::before, *::after { animation: none !important; transition: none !important; } [data-testid='desktop-sidebar'], [data-testid='notice-toast'] { visibility: hidden !important; }"
   })
+  await page.clock.setFixedTime(new Date())
   // Large file diffs start collapsed; expand them all so the page is as heavy
   // as a real long review.
   const loadButtons = page.getByRole("button", { name: "Load diff for this file" })
