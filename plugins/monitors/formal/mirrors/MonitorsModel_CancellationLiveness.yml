@@ -31,11 +31,11 @@ models:
   - path: app/services/monitors/runner_api.rb
     owner: RunnerApi
     method: record_step_result
-    sha: 74f18dd59d173e7a
+    sha: c9949e0716b8161e
   - path: app/services/monitors/run_channel.rb
     owner: RunChannel
     method: stop_requested?
     sha: 53c1bc53f87462d1
   - path: runner/lib/execute_run.mjs
     function: executeRun
-    sha: cedce009a781c45d
+    sha: 4073201d936e7f7c

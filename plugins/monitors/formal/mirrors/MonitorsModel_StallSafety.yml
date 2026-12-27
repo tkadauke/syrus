@@ -14,7 +14,7 @@ models:
   - path: app/services/monitors/run_channel.rb
     owner: RunChannel
     method: converse
-    sha: 61c5791468917ad4
+    sha: 836bba07290f9372
   - path: app/services/monitors/run_channel.rb
     owner: RunChannel
     constant: HEARTBEAT_FRACTION

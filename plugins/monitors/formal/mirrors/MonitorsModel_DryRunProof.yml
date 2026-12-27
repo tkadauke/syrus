@@ -22,7 +22,7 @@ models:
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: apply_update
-    sha: 84a79dc680e0f44f
+    sha: b5e0470820f56a5f
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: set_step_enabled
