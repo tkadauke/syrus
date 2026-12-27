@@ -1,0 +1,17 @@
+{
+  "id": "runtime-relay-daemon-safety",
+  "area": "concurrency",
+  "title": "Relay daemon bounds in-flight calls and cancelled contexts stop emitting",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RuntimeRelay daemon request admission and context cancellation",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RuntimeRelayDaemonSafety.lean · runtime_relay_daemon_safety_spec",
+  "notes": "Admission preserves inflight <= max_inflight for every schedule; cancellation is atomic with media and byte emission. The named pre-fix counterexample demonstrates the former check-then-enqueue race."
+}
