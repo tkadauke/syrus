@@ -1353,7 +1353,7 @@ describe("App dashboard tables", () => {
         },
         items: [
           dashboardEpicItem({
-            description: "Epic: Extend filter framework to Epics Make Syrus's chip-bar filter framework work for Epics."
+            description: "<!-- syrus-epic: Filters -->\nEpic: Extend filter framework to Epics Make Syrus's chip-bar filter framework work for Epics."
           })
         ]
       })
@@ -1376,6 +1376,7 @@ describe("App dashboard tables", () => {
       expect(within(row).getByText("EPIC-7")).toBeInTheDocument()
       expect(within(row).getByText("Raise the forum")).toBeInTheDocument()
       expect(within(row).getByText(/chip-bar filter framework/)).toBeInTheDocument()
+      expect(within(row).queryByText(/syrus-epic/)).not.toBeInTheDocument()
       expect(within(row).getByText("acme/widgets")).toBeInTheDocument()
       expect(within(row).queryByText("View")).not.toBeInTheDocument()
       expect(screen.queryByRole("table")).not.toBeInTheDocument()

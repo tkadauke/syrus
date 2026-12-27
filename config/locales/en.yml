@@ -291,6 +291,7 @@ en:
 
   errors:
     messages:
+      active_owner_conflict: "already has an active preview environment"
       inclusion: "is not included in the list"
       review_evidence_run_lineage: "must match the Run lineage"
       review_evidence_provenance_immutable: "review evidence provenance is immutable: %{attributes}"

@@ -9,7 +9,6 @@
 # migrations use external dependencies or application code.
 #
 # It's strongly recommended that you check this file into your version control system.
-
 # Syrus uses this dump for SQLite development and test databases. Production
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
@@ -399,6 +398,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.datetime "failed_worker_retry_deferred_until"
     t.json "failed_worker_retry_context"
     t.string "retry_workflow_uniqueness_key"
+    t.string "skipped_reason_code"
     t.index ["failed_worker_hostname", "failed_worker_retry_deferred_until"], name: "idx_auto_retry_attempts_failed_worker_retry"
     t.index ["job_id", "agent_provider", "failure_classification", "skipped_reason"], name: "idx_auto_retry_attempts_budget_skipped"
     t.index ["job_id", "agent_provider", "failure_classification"], name: "index_auto_retry_attempts_on_budget"
@@ -837,6 +837,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.integer "outcome_message_id"
     t.datetime "outcome_wake_enqueued_at"
     t.boolean "legacy_outcome", default: false, null: false
+    t.string "execution_error_code"
     t.index ["chat_message_id"], name: "index_chat_pending_actions_on_chat_message_id"
     t.index ["chat_session_id", "state", "confirmed_at"], name: "idx_chat_pending_actions_payload_confirmed"
     t.index ["chat_session_id", "state", "created_at"], name: "index_chat_pending_actions_on_session_state"
@@ -2226,6 +2227,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.index ["user_id"], name: "index_job_approvals_on_user_id"
   end
 
+  create_table "job_chat_feedbacks", force: :cascade do |t|
+    t.integer "job_id", null: false
+    t.integer "workflow_id"
+    t.text "feedback", null: false
+    t.string "status", null: false
+    t.datetime "applied_at"
+    t.datetime "cancellation_notified_at"
+    t.integer "chat_session_id"
+    t.json "metadata"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["chat_session_id"], name: "index_job_chat_feedbacks_on_chat_session_id"
+    t.index ["job_id"], name: "index_job_chat_feedbacks_on_job_id"
+    t.index ["workflow_id"], name: "index_job_chat_feedbacks_on_workflow_id"
+  end
+
   create_table "job_classification_attempts", force: :cascade do |t|
     t.integer "job_id", null: false
     t.datetime "started_at", null: false
@@ -2481,6 +2498,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.integer "filed_by_coworker_id"
     t.boolean "bug_fix", default: false, null: false
     t.bigint "scheduled_task_occurrence_id"
+    t.datetime "branch_deletion_claimed_at"
+    t.string "branch_deletion_claimed_sha"
+    t.string "branch_deleted_sha"
     t.index ["approved_by_user_id"], name: "index_jobs_on_approved_by_user_id"
     t.index ["canonical_job_id"], name: "index_jobs_on_canonical_job_id"
     t.index ["chat_goal_id", "created_at"], name: "index_jobs_on_chat_goal_id_and_created_at"

@@ -61,7 +61,9 @@ RSpec.describe Steps::TestPlan do
   end
 
   it "writes a fallback test plan when the MCP sidecar is unavailable" do
-    allow(handler).to receive(:run_agent).and_raise(Steps::Base::StepFailed, "agent reported mcp_sidecar_failed")
+    allow(handler).to receive(:run_agent).and_raise(
+      Steps::Base::StepFailed.new("sidecar unavailable", problem_code: "mcp_sidecar_failure")
+    )
 
     expect { handler.call }.not_to raise_error
 
@@ -83,7 +85,9 @@ RSpec.describe Steps::TestPlan do
         "required" => true
       }
     )
-    allow(handler).to receive(:run_agent).and_raise(Steps::Base::StepFailed, "agent reported mcp_sidecar_failed")
+    allow(handler).to receive(:run_agent).and_raise(
+      Steps::Base::StepFailed.new("sidecar unavailable", problem_code: "mcp_sidecar_failure")
+    )
 
     handler.call
 
@@ -97,12 +101,7 @@ RSpec.describe Steps::TestPlan do
     allow(handler).to receive(:run_agent) do |**kwargs|
       calls << kwargs
       if calls.one?
-        JobLog.append!(
-          run: run,
-          chunk: "[codex resume] resume for session 019f-missing did not complete successfully: thread/resume failed: no rollout found for thread id 019f-missing",
-          kind: "system"
-        )
-        raise Steps::Base::StepFailed, "agent reported error"
+        raise Steps::Base::StepFailed.new("agent reported error", problem_code: "agent_resume_unavailable")
       end
 
       workflow.set_artifact!("test_plan", { steps: [ "Run bin/rspec" ], notes: nil })

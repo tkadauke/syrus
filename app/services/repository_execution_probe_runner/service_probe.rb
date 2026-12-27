@@ -8,6 +8,7 @@ class RepositoryExecutionProbeRunner
   # on its default local port.
   module ServiceProbe
     CONNECT_TIMEOUT = 1.0
+    LOCKFILE_MAX_BYTES = 5.megabytes
 
     # service => [Gemfile.lock gem, default port]
     SERVICES = {
@@ -24,10 +25,25 @@ class RepositoryExecutionProbeRunner
     end
 
     def needed(workspace_path)
-      lockfile = File.join(workspace_path.to_s, "Gemfile.lock")
-      return [] unless File.file?(lockfile)
+      return [] unless File.const_defined?(:NOFOLLOW)
 
-      contents = File.read(lockfile)
+      real_workspace = File.realpath(workspace_path.to_s)
+      lockfile = File.join(real_workspace, "Gemfile.lock")
+      contents = File.open(lockfile, File::RDONLY | File::NOFOLLOW) do |file|
+        stat = file.stat
+        next unless stat.file? && stat.size <= LOCKFILE_MAX_BYTES
+
+        resolved = File.realpath(lockfile)
+        next unless resolved.start_with?(real_workspace + File::SEPARATOR)
+
+        current = File.stat(resolved)
+        next unless current.ino == stat.ino && current.dev == stat.dev
+
+        bytes = file.read(LOCKFILE_MAX_BYTES + 1)
+        bytes if bytes.bytesize <= LOCKFILE_MAX_BYTES
+      end
+      return [] unless contents
+
       SERVICES.select { |_service, (gem_name, _port)| contents.match?(/^    #{Regexp.escape(gem_name)} \(/) }.keys
     rescue SystemCallError
       []

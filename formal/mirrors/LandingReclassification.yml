@@ -1,13 +1,18 @@
 models:
 - model: LandingReclassification.lean
   conformance:
-    mode: pending
-    note: The model is the locked critical section of reevaluate_landing! plus two
-      interleaved landing writers (restart, failure). The Ruby spec
-      spec/services/failure_reclassification_spec.rb exercises each guard (no stored
-      code, Job landing, same code, pause kept vs released) and a landing restarted
-      after the repair loaded the Job, on one connection; a two-connection
-      interleaving spec and an oracle fixture are not written yet.
+    mode: fixture
+    oracle: landing_reclassification
+    spec: spec/formal/landing_reclassification_conformance_spec.rb
+    domain: >-
+      The fixture exhausts the model's stored-code, replacement-code, Job-state,
+      owner-pause, other-pausing-Job and deferral inputs. Ruby landing codes are
+      projected to the three behavioral combinations that can reach the mirrored
+      methods: infrastructure pauses and defers, transient only defers, and an
+      attributable failure does neither. Invalid codes and a replacement Problem
+      with no landing mapping return before the locked decision. A separate CI-only
+      spec forces the four modelled concurrent writers through two MySQL connections
+      under the production User-then-Job lock order.
   mirrors:
   - path: app/services/failure_reclassification.rb
     owner: FailureReclassification

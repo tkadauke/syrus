@@ -84,7 +84,8 @@ class ClaudeInvocation
                      stop_requested: -> { false }, process_started: ->(_process) { },
                      on_session_id: ->(_session_id) { }, workload_policy: nil)
     env = agent_env(oauth_token: oauth_token, workspace_path: workspace_path).merge(env || {})
-    ensure_session_on_disk(resume_session_id, workspace_path, log_sink) if resume_session_id.present?
+    resume_session_on_disk =
+      resume_session_id.present? && ensure_session_on_disk(resume_session_id, workspace_path, log_sink)
     cmd = [ "claude", "--print" ]
     # The prompt is fed to claude over stdin (`stdin_data:` below), NOT as a
     # positional arg. A large prompt on argv — e.g. an adversarial_review step
@@ -161,6 +162,16 @@ class ClaudeInvocation
       metadata[:is_error] = true
       metadata[:outcome] = "mcp_sidecar_failed"
       metadata[:final_text] = nil
+    end
+    # `--resume` of a session whose transcript exists neither on disk nor in the
+    # database fails before Claude's init event. That structure -- the missing
+    # session file, not the error text -- is what says the resume was unavailable.
+    if Syrus::Host::ProviderResumeUnavailable.failed_before_session?(
+         resume_requested: resume_session_id.present?, resume_available: resume_session_on_disk,
+         is_error: !!metadata[:is_error],
+         outcome: metadata[:outcome], session_id: metadata[:session_id]
+       )
+      metadata[:outcome] = Syrus::Host::ProviderResumeUnavailable::OUTCOME
     end
     if metadata[:outcome].blank? && !runner_result.success?
       metadata[:is_error] = true
@@ -242,16 +253,18 @@ class ClaudeInvocation
       cwd: workspace_path,
       session_id: session_id
     )
-    return if File.exist?(path)
+    return true if File.exist?(path)
 
     session = Syrus::Host::ProviderSession.find_by(session_id: session_id)
-    return unless session&.transcript_jsonl.present?
+    return false unless session&.transcript_jsonl.present?
 
     FileUtils.mkdir_p(File.dirname(path))
     File.write(path, session.transcript_jsonl)
     log_sink.call("[ClaudeInvocation] restored session #{session_id} from DB to #{path}", kind: "system")
+    true
   rescue StandardError => e
     log_sink.call("[ClaudeInvocation] session restore failed for #{session_id}: #{e.message}", kind: "system")
+    File.exist?(path.to_s)
   end
 
   def agent_env(oauth_token:, workspace_path:)
@@ -461,6 +474,12 @@ class ClaudeInvocation
   def result_outcome(event)
     return Syrus::Host::ProviderPolicyRefusal::OUTCOME if event["stop_reason"].to_s == "refusal"
 
+    if event["is_error"]
+      status = event["api_error_status"].to_i
+      return Syrus::Host::ProviderAuthFailure::OUTCOME if status == 401
+      return "server_error" if status >= 500
+    end
+
     event["subtype"]
   end
 
@@ -475,6 +494,7 @@ class ClaudeInvocation
     return Syrus::Host::ProviderModelUnsupported::OUTCOME if error == "model_not_found" || error == "invalid_model"
     return Syrus::Host::ProviderPromptTooLong::OUTCOME if %w[invalid_request invalid_request_error].include?(error) && provider_error_message(event).match?(/prompt is too long/i)
     return Syrus::Host::ProviderPolicyRefusal::OUTCOME if event.dig("message", "stop_reason").to_s == "refusal"
+    return "server_error" if status >= 500 || %w[overloaded overloaded_error server_error].include?(error)
 
     error.presence || "api_error"
   end

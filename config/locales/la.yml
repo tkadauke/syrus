@@ -261,6 +261,7 @@ la:
 
   errors:
     messages:
+      active_owner_conflict: "iam ambitum praemonstationis activum habet"
       inclusion: "non est in indice valorum permissorum"
       review_evidence_run_lineage: "cum origine cursus congruere debet"
       review_evidence_provenance_immutable: "origo testimonii recensionis immutabilis est: %{attributes}"

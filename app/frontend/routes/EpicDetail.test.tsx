@@ -93,6 +93,20 @@ function renderDetail(payload: EpicDetailPayload) {
 }
 
 describe("EpicDetail", () => {
+  it("hides the machine marker from the Epic description", () => {
+    renderDetail(detailPayload({ description: "<!-- syrus-epic: Onboarding -->\nVisible scope" }))
+
+    expect(screen.getByText("Visible scope")).toBeInTheDocument()
+    expect(screen.queryByText(/syrus-epic/)).not.toBeInTheDocument()
+  })
+
+  it("shows the empty state when the Epic description contains only a machine marker", () => {
+    renderDetail(detailPayload({ description: "<!-- syrus-epic: Onboarding -->" }))
+
+    expect(screen.getByText("(empty)")).toBeInTheDocument()
+    expect(screen.queryByText(/syrus-epic/)).not.toBeInTheDocument()
+  })
+
   it("canonicalizes slug routes so mutations update the displayed payload", async () => {
     const started = { message: "Started", epic: { id: 5, state: "in_progress", startable: false } }
     const initial = detailPayload({ id: 5, display_number: "EPIC-5" })

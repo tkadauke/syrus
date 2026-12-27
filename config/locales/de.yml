@@ -261,6 +261,7 @@ de:
 
   errors:
     messages:
+      active_owner_conflict: "hat bereits eine aktive Vorschauumgebung"
       inclusion: "ist kein gültiger Wert"
       review_evidence_run_lineage: "muss zur Herkunft des Laufs passen"
       review_evidence_provenance_immutable: "Die Herkunft des Review-Nachweises ist unveränderlich: %{attributes}"

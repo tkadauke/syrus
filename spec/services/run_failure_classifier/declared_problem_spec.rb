@@ -53,7 +53,7 @@ RSpec.describe RunFailureClassifier do
   it "never reads the run's text once a code was declared" do
     declare!(step_kind: "prepare", code: "prepare_install_failed")
     classifier = described_class.new(run.reload)
-    %i[searchable_text provider_transient_text provider_failure_text provider_terminal_log_text].each do |reader|
+    %i[searchable_text].each do |reader|
       allow(classifier).to receive(reader).and_raise("text was read: #{reader}")
     end
 

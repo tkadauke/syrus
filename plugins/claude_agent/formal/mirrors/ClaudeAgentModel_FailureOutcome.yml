@@ -13,7 +13,7 @@ models:
   - path: app/services/claude_invocation.rb
     owner: ClaudeInvocation
     method: api_error_outcome
-    sha: 5d4541372c6348c1
+    sha: 8be07d164efcba6e
   - path: app/services/claude_invocation.rb
     owner: ClaudeInvocation
     method: usage_window_exhausted?

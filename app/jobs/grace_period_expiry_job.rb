@@ -36,8 +36,7 @@ class GracePeriodExpiryJob < ApplicationJob
     return unless job.branch_name.present?
 
     client = GithubClient.for(repository: job.repository, user: job.user)
-    client.delete_branch(job.repository.slug, job.branch_name)
-    job.update_column(:branch_deleted_at, Time.current)
+    BranchCleanup::DeletionFence.delete!(job:, client:)
   rescue StandardError => e
     Rails.logger.warn("[GracePeriodExpiryJob] Branch deletion failed for #{job.slug}: #{e.message}")
   end

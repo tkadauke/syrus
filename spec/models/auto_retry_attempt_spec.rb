@@ -119,9 +119,10 @@ RSpec.describe AutoRetryAttempt, type: :model do
       end
 
       before do
-        AutoRetryAttempt::SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.each_with_index do |reason, index|
+        AutoRetryAttempt::SOURCE_RUN_MOOT_SKIPPED_REASON_CODES.each_with_index do |reason_code, index|
           described_class.create!(valid_attrs(run: superseded_run, failure_classification: "timeout",
-                                              attempt_number: index + 1, skipped_reason: reason))
+                                              attempt_number: index + 1, skipped_reason: "source stopped mattering",
+                                              skipped_reason_code: reason_code))
         end
       end
 
@@ -134,7 +135,7 @@ RSpec.describe AutoRetryAttempt, type: :model do
       end
 
       it "still charges those attempts to their own source Run, so its re-planning stops" do
-        expect(budget(superseded_run).count).to eq(AutoRetryAttempt::SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.size)
+        expect(budget(superseded_run).count).to eq(AutoRetryAttempt::SOURCE_RUN_MOOT_SKIPPED_REASON_CODES.size)
       end
 
       it "still charges every other Run for performed and other skipped attempts" do
@@ -142,19 +143,20 @@ RSpec.describe AutoRetryAttempt, type: :model do
                                                         attempt_number: 3, performed_at: Time.current))
         not_retryable = described_class.create!(valid_attrs(run: superseded_run, failure_classification: "timeout",
                                                             attempt_number: 4,
-                                                            skipped_reason: "#{described_class::NOT_RETRYABLE_SKIP_PREFIX}: timeout"))
+                                                            skipped_reason: "#{described_class::NOT_RETRYABLE_SKIP_PREFIX}: timeout",
+                                                            skipped_reason_code: "not_retryable"))
 
         expect(budget(run)).to contain_exactly(performed, not_retryable)
       end
 
       it "counts every non-exempt attempt Job-wide when no Run is given" do
         expect(described_class.budget_scope_for(job: job, agent_provider: "claude", failure_classification: "timeout").count)
-          .to eq(AutoRetryAttempt::SOURCE_RUN_MOOT_SKIPPED_REASON_PREFIXES.size)
+          .to eq(AutoRetryAttempt::SOURCE_RUN_MOOT_SKIPPED_REASON_CODES.size)
       end
     end
 
     it "excludes skipped attempts from retry budget accounting" do
-      described_class.create!(valid_attrs(skipped_reason: "That agent is not available for retry."))
+      described_class.create!(valid_attrs(skipped_reason: "arbitrary copy", skipped_reason_code: "agent_unavailable"))
 
       scope = described_class.budget_scope_for(
         job: job,
@@ -172,7 +174,8 @@ RSpec.describe AutoRetryAttempt, type: :model do
     # written for a verdict that had not changed and never would.
     it "counts a not-retryable skip against the budget so the loop terminates" do
       attempt = described_class.create!(
-        valid_attrs(skipped_reason: "#{described_class::NOT_RETRYABLE_SKIP_PREFIX}: worker_died_under_resource_pressure")
+        valid_attrs(skipped_reason: "#{described_class::NOT_RETRYABLE_SKIP_PREFIX}: worker_died_under_resource_pressure",
+                    skipped_reason_code: "not_retryable")
       )
 
       scope = described_class.budget_scope_for(
@@ -185,9 +188,7 @@ RSpec.describe AutoRetryAttempt, type: :model do
     end
 
     it "keeps the not-retryable prefix out of the budget exemptions" do
-      expect(described_class::BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES).not_to include(
-        a_string_starting_with(described_class::NOT_RETRYABLE_SKIP_PREFIX)
-      )
+      expect(described_class::BUDGET_EXEMPT_SKIPPED_REASON_CODES).not_to include("not_retryable")
     end
 
     it "counts retry launch rejections against retry budget accounting" do
@@ -208,7 +209,8 @@ RSpec.describe AutoRetryAttempt, type: :model do
       described_class.create!(
         valid_attrs(
           failure_classification: "turn_failed",
-          skipped_reason: "failure classification changed from turn_failed to provider_auth_expired; provider_auth_expired is not retryable"
+          skipped_reason: "copy does not drive the exemption",
+          skipped_reason_code: "failure_classification_changed"
         )
       )
 
@@ -223,20 +225,18 @@ RSpec.describe AutoRetryAttempt, type: :model do
   end
 
   describe ".skip_reason_category" do
-    it "categorizes a nil skipped_reason as none" do
+    it "categorizes a nil skipped_reason_code as none" do
       expect(described_class.skip_reason_category(nil)).to eq("none")
       expect(described_class.skip_reason_category("")).to eq("none")
     end
 
     it "categorizes a not-retryable skip separately from the budget-exempt categories" do
-      reason = "#{described_class::NOT_RETRYABLE_SKIP_PREFIX}: worker_died_under_resource_pressure"
-
-      expect(described_class.skip_reason_category(reason)).to eq("not_retryable")
+      expect(described_class.skip_reason_category("not_retryable")).to eq("not_retryable")
     end
 
-    it "categorizes every budget-exempt prefix into its own bounded slug" do
-      expect(described_class.skip_reason_category("That agent is not available for retry.")).to eq("that_agent_is_not_available")
-      expect(described_class.skip_reason_category("job is terminal")).to eq("job_is_terminal")
+    it "categorizes every budget-exempt code into its own bounded slug" do
+      expect(described_class.skip_reason_category("agent_unavailable")).to eq("agent_unavailable")
+      expect(described_class.skip_reason_category("job_terminal")).to eq("job_terminal")
     end
 
     it "categorizes an unrecognized skipped_reason as other" do
@@ -252,10 +252,8 @@ RSpec.describe AutoRetryAttempt, type: :model do
     # CLAUDE.md "Failure resilience"). A rate spike on this exact category is
     # the direct instrument for that regression recurring.
     it "categorizes the historically-buggy 'failure classification changed' skip into its own budget-exempt category" do
-      reason = "failure classification changed from turn_failed to worker_died before retry"
-
-      expect(described_class.skip_reason_category(reason)).to eq("failure_classification_changed")
-      expect(AutoRetryAttempt::BUDGET_EXEMPT_SKIPPED_REASON_PREFIXES).to include(a_string_starting_with("failure classification changed"))
+      expect(described_class.skip_reason_category("failure_classification_changed")).to eq("failure_classification_changed")
+      expect(AutoRetryAttempt::BUDGET_EXEMPT_SKIPPED_REASON_CODES).to include("failure_classification_changed")
     end
   end
 

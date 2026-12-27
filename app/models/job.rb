@@ -118,6 +118,7 @@ class Job < ApplicationRecord
   belongs_to :target_repository, class_name: "Repository", optional: true
   belongs_to :pr_repository, class_name: "Repository", optional: true
   belongs_to :linked_chat, class_name: "ChatSession", optional: true
+  has_many :job_chat_feedbacks, dependent: :destroy
   has_many :job_approvals, dependent: :destroy
   has_many :pr_links, class_name: "JobPrLink", dependent: :destroy
   has_many :pr_review_comments, dependent: :destroy
@@ -982,7 +983,14 @@ class Job < ApplicationRecord
   # before the Job is written (NY40, parents before children). Same condition,
   # before the save.
   before_save :lock_epic_for_rollup!,
-              if: -> { epic_id.present? && (will_save_change_to_state? || will_save_change_to_validity? || will_save_change_to_epic_id? || will_save_change_to_closure_reason?) }
+              if: -> {
+                epic_id.present? &&
+                  (will_save_change_to_state? || will_save_change_to_validity? || will_save_change_to_epic_id? ||
+                    will_save_change_to_closure_reason? || will_save_change_to_parent_job_id?)
+              }
+  # A stack parent is a Job lock, so restore it only after the Epic lock above
+  # has been acquired (the global order is Epic -> Job).
+  before_save :restore_new_stack_parent_branch, if: :will_save_change_to_parent_job_id?
   after_commit :reopen_recent_closed_epic, if: :saved_change_to_epic_id?
   after_commit :suggest_stale_closed_epic_assignment, if: :stale_closed_epic_assignment?
 
@@ -1630,7 +1638,7 @@ class Job < ApplicationRecord
     return if closed?
     return if runaway_protection.present?
 
-    total = workflows_since_latest_reopen.count
+    total = runaway_counted_workflows.count
     return close_for_workflow_runaway!("too_many_workflows", created_workflow || failed_workflow, total: total) if total >= MAX_TOTAL_WORKFLOWS
     return unless failed_workflow
 
@@ -1641,12 +1649,25 @@ class Job < ApplicationRecord
   end
 
   def consecutive_failed_workflows_count
-    workflows_since_latest_reopen.reorder(created_at: :desc, id: :desc)
+    runaway_counted_workflows.reorder(created_at: :desc, id: :desc)
              .limit(MAX_CONSECUTIVE_FAILED_WORKFLOWS)
              .select(:id, :state, :failure_reason, :trigger_kind)
              .preload(:workflow_artifact_values)
              .take_while { |workflow| workflow.failed? && !landing_start_blocker_workflow?(workflow) }
              .count
+  end
+
+  def runaway_counted_workflows
+    workflows_since_latest_reopen.where.not(id: system_rerouted_unstarted_workflows.select(:id))
+  end
+
+  def system_rerouted_unstarted_workflows
+    workflows_since_latest_reopen
+      .where(state: "cancelled")
+      .where.not(id: Step.where.not(started_at: nil).select(:workflow_id))
+      .joins(:workflow_artifact_values)
+      .where(workflow_artifact_values: { key: Workflows::CancellationAttribution::ARTIFACT_KEY })
+      .where("workflow_artifact_values.value LIKE ?", "%provider_rerouting%")
   end
 
   def landing_start_blocker_workflow?(workflow)
@@ -1949,7 +1970,7 @@ class Job < ApplicationRecord
   end
 
   PULL_REQUEST_IDENTITY_ATTRIBUTES = %i[
-    pr_number pr_repository_id branch_name branch_deleted_at
+    pr_number pr_repository_id branch_name branch_deleted_at branch_deleted_sha
     pr_mergeable pr_mergeable_checked_at pr_checks_sha pr_checks_state
   ].freeze
 
@@ -1959,6 +1980,10 @@ class Job < ApplicationRecord
     return unless AbandonedJobCleanup.closed_pull_request?(self)
 
     PULL_REQUEST_IDENTITY_ATTRIBUTES.each { |attribute| self[attribute] = nil }
+  end
+
+  def restore_new_stack_parent_branch
+    BranchCleanup::DeletionFence.ensure_present!(job: parent_job) if parent_job
   end
 
   def saved_change_to_closed_abandoned_work?
@@ -2588,7 +2613,9 @@ class Job < ApplicationRecord
   end
 
   def lock_epic_for_rollup!
-    Epic.lock.where(id: epic_id).to_a
+    epic_ids = [ epic_id ]
+    epic_ids << parent_job.epic_id if will_save_change_to_parent_job_id? && parent_job
+    Epic.lock.where(id: epic_ids.compact.uniq).order(:id).to_a
   end
 
   # Kinds declared issueless (cron fires, direct prompts, infrastructure
