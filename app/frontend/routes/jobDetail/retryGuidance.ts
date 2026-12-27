@@ -21,3 +21,11 @@ export function failedStepRetryRequiresGuidance(payload: JobDetailPayload) {
   const decision = payload.actions.recovery_decision
   return decision?.mode === "failed_step" && decision.guidance === "required"
 }
+
+export function failedStepHeaderAction(payload: JobDetailPayload) {
+  if (failedStepRetryRequiresGuidance(payload) && payload.actions.recovery_action) {
+    return payload.actions.recovery_action
+  }
+
+  return payload.actions.retry_failed_step_action
+}
