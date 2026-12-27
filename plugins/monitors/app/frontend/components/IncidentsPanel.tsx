@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Link, useLocation } from "react-router-dom"
@@ -16,19 +15,10 @@ import { RefusalList } from "./RefusalList"
 // failure, is extended by further confirmed failures with the same fingerprint
 // (failing step and outcome code) and closes after two passing runs in a row.
 export function IncidentsPanel({ incidents, monitorId }: { incidents: IncidentsPanelData; monitorId: number }) {
-=======
-import { useT } from "@app/hooks/useT"
-import type { IncidentsPanel as IncidentsPanelData } from "../api/monitors"
-
-// Open and past incidents of a monitor. Incident records are added with
-// confirmation and incidents; until a monitor has any, the panel is empty.
-export function IncidentsPanel({ incidents }: { incidents: IncidentsPanelData }) {
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
   const { t } = useT("monitors")
   const count = incidents.open.length + incidents.past.length
 
   return (
-<<<<<<< HEAD
     <div aria-label={t("incidents_aria")} className="space-y-3" role="group">
       {count === 0 ? <p className="text-sm text-text-muted">{t("incidents_empty")}</p> : null}
       {incidents.open.length > 0 ? (
@@ -142,10 +132,3 @@ function AcknowledgeForm({ incidentId, monitorId, onDone }: { incidentId: number
     </form>
   )
 }
-=======
-    <div aria-label={t("incidents_aria")} role="group">
-      {count === 0 ? <p className="text-sm text-text-muted">{t("incidents_empty")}</p> : null}
-    </div>
-  )
-}
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
