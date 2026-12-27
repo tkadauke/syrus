@@ -8,6 +8,14 @@ is structurally valid and not excluded, its resolved parent remains below the
 real staging directory, and the bytes at the destination have the manifest's
 size and digest.
 
+`SourceTree.fingerprint_for` is pinned because `SourceStore#commit` uses it as
+the aggregate-manifest integrity precondition before these per-entry guards.
+This model deliberately abstracts that deterministic serialization and hash:
+it begins with one validated manifest entry and proves the safety of placing
+that entry.  The serialization's ordering and field binding cannot change the
+per-file implication after `commit` accepts the manifest; Ruby commit specs
+separately check that a recomputed fingerprint mismatch rejects the commit.
+
 No suspected bug reproduced in the mirrored Ruby.  In particular, manifest
 validation runs before staging is created, `place_file` checks the real parent
 after creating it (so a planted symlink cannot redirect the write), and both
