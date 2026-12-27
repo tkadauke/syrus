@@ -89,6 +89,10 @@ class ImmutableSourceCheckout
       prepare_with_cache!(snapshot, prepare_cache)
     end
     refresh_target_fingerprints!
+    # Prepare commands and target-fingerprint refreshes may persist Step
+    # details through other model instances. Record the relocation outcome
+    # after those writers so it remains the final cache diagnostic.
+    record_prepare_cache!(prepare_cache, "relocation_rebuild") if @relocated_install_artifacts.present?
     record_checkout_details!(snapshot)
     record_run_source_snapshot!(snapshot)
   end
@@ -577,7 +581,6 @@ class ImmutableSourceCheckout
       raise_prepare_failure!(command)
     end
     record_prepared!(snapshot, plan, prepare_cache)
-    record_prepare_cache!(prepare_cache, "relocation_rebuild")
   end
 
   def fail_on_prepare_plan_error!(plan)
@@ -608,8 +611,6 @@ class ImmutableSourceCheckout
 
   def record_prepared!(snapshot, plan, prepare_cache)
     FileUtils.mkdir_p(prepared_marker.dirname)
-    # Later checkouts reuse this tree from another directory.
-    PythonVenvRelocator.relocate!(path)
     prepared_marker.write(JSON.pretty_generate(
       "source_snapshot_id" => snapshot.id,
       "workflow_id" => @workflow.id,
@@ -1311,6 +1312,11 @@ class ImmutableSourceCheckout
   end
 
   def record_checkout_details!(snapshot)
+    # Command-span and reuse-outcome recording can touch this Step through a
+    # separate ActiveRecord instance. Merge the checkout summary into the
+    # persisted details so a relocation-rebuild diagnostic is not replaced by
+    # the cache-hit details loaded before the local rebuild.
+    @step.reload
     prepare_cache_details = @step.details.to_h["prepare_cache"].to_h
     @step.update!(details: @step.details.to_h.merge(
       "immutable_source_checkout" => {
