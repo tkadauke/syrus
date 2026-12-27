@@ -6,6 +6,7 @@ models:
 - model: RuntimeRelayCallLiveness.lean
   conformance:
     mode: fixture
+    oracle: runtime_relay_call_liveness
     spec: spec/formal/runtime_relay_call_liveness_spec.rb
     domain: A simulated clock exercises never-connected, disconnected, connected-unanswered,
       and connected-successful calls. The proof is unbounded in deadline and poll interval;
