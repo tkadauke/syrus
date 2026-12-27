@@ -145,10 +145,11 @@ RSpec.describe "API: /api/v1/app/preview_capabilities", type: :request do
       expect(response).to have_http_status(:forbidden)
 
       static = PreviewPanel::AccessToken.issue(panel, mode: "static", viewer_id: viewer_id)
-      post "#{base}/grants", params: { token: static, capability: "camera", duration: "session" }
+      expect {
+        post "#{base}/grants", params: { token: static, capability: "camera", duration: "session" }
+      }.not_to change(PreviewCapabilityGrant, :count)
       expect(response).to have_http_status(:forbidden)
       expect(JSON.parse(response.body).dig("error", "code")).to eq("static_mode")
-      expect(PreviewCapabilityGrant.count).to eq(0)
 
       stranger_chat = ChatSession.create!(user: Factories.user(email_address: "other@example.com"))
       foreign = PreviewPanel.create!(chat_session: stranger_chat, title: "Private")
