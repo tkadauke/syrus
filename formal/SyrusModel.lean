@@ -210,6 +210,7 @@ import SyrusModel.SignerPrefix
 import SyrusModel.SlotCapacity
 import SyrusModel.SmartDecision
 import SyrusModel.SourceFingerprint
+import SyrusModel.SourceInstallSafety
 import SyrusModel.SourceSweep
 import SyrusModel.SourceTransfer
 import SyrusModel.StackConflictRecovery

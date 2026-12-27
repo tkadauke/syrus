@@ -1,6 +1,7 @@
 import SyrusModel.LandingUnitCycle
 import SyrusModel.LandingOrder
 import SyrusModel.SlotCapacity
+import SyrusModel.SourceInstallSafety
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -190,13 +191,57 @@ def rebaseSlots : Model :=
     sample := fun seed count => (sampleFrom seed count drawRebaseSlots).map toJson
     committed := (3, 150) }
 
+/-! ## `source_install_safety`: source manifest path and placement guards -/
+
+inductive SourcePathKind
+  | ordinary | traversal | absolute | excluded | credential | unicode | symlinkParent | wrongDigest
+  deriving DecidableEq, Repr
+
+def sourcePathKindTable : List (SourcePathKind × String) :=
+  [(.ordinary, "ordinary"), (.traversal, "traversal"), (.absolute, "absolute"),
+   (.excluded, "excluded"), (.credential, "credential"), (.unicode, "unicode"),
+   (.symlinkParent, "symlink_parent"), (.wrongDigest, "wrong_digest")]
+
+instance : ToJson SourcePathKind := ⟨enumToJson sourcePathKindTable⟩
+instance : FromJson SourcePathKind := ⟨enumFromJson "source path kind" sourcePathKindTable⟩
+
+structure SourceInstallInput where
+  kind : SourcePathKind
+  variant : Nat
+  deriving ToJson, FromJson
+
+structure SourceInstallOutput where
+  installed : Bool
+  deriving ToJson, FromJson
+
+def sourceInstallAnswer (i : SourceInstallInput) : SourceInstallOutput :=
+  let candidate : SourceInstallSafety.Candidate :=
+    { validPath := i.kind != .traversal && i.kind != .absolute
+      excluded := i.kind == .excluded || i.kind == .credential
+      parentUnderStaging := i.kind != .symlinkParent
+      digestMatches := i.kind != .wrongDigest }
+  { installed := (SourceInstallSafety.place candidate).installed }
+
+def drawSourceInstall (g : Rng) : SourceInstallInput × Rng :=
+  let (kind, g) := g.below sourcePathKindTable.length
+  let (variant, g) := g.below 16
+  (⟨(sourcePathKindTable.getD kind (.ordinary, "")).1, variant⟩, g)
+
+def sourceInstallBoundary : List SourceInstallInput :=
+  sourcePathKindTable.map fun (kind, _) => ⟨kind, 0⟩
+
+def sourceInstall : Model :=
+  { Model.ofFn "source_install_safety" .sampled sourceInstallAnswer sourceInstallBoundary with
+    sample := fun seed count => (sampleFrom seed count drawSourceInstall).map toJson
+    committed := (7985, 128) }
+
 /-- The sampled models, in fixture order. -/
-def sampledModels : List Model := [landingUnitCycle, landingOrder, rebaseSlots]
+def sampledModels : List Model := [landingUnitCycle, landingOrder, rebaseSlots, sourceInstall]
 
 -- Every committed input has an answer: a sampled draw never leaves a model's
 -- hypotheses.
 #guard sampledModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard sampledModels.map (·.fixtureInputs.length) == [205, 205, 157]
+#guard sampledModels.map (·.fixtureInputs.length) == [205, 205, 157, 136]
 -- The header's deadlock is rejected; the same edge reversed is not.
 #guard (landingUnitCycleAnswer ⟨[1, 0, 1, 0], [(1, 0)], (2, 1)⟩).toOption.map (·.rejected) == some true
 #guard (landingUnitCycleAnswer ⟨[1, 0, 1, 0], [(2, 0)], (1, 0)⟩).toOption.map (·.rejected) == some false
