@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "RuntimeRelayDaemonSafety.lean · runtime_relay_daemon_safety_spec",
-  "notes": "Admission preserves inflight <= max_inflight for every schedule; cancellation is atomic with media and byte emission. The named pre-fix counterexample demonstrates the former check-then-enqueue race. R1 assumes that an already-started RPC response write may race cancellation and reach a later transport; RuntimeRelayCallSafety separately proves the dispatched-row database fence that makes such a late response harmless."
+  "notes": "Admission preserves inflight <= max_inflight for every schedule, including duplicate request IDs, which the daemon rejects while the original context remains active. Named pre-fix counterexamples demonstrate the duplicate-ID overwrite and former check-then-enqueue races. Cancellation is atomic with media and byte emission. R1 assumes that an already-started RPC response write may race cancellation and reach a later transport; RuntimeRelayCallSafety separately proves the dispatched-row database fence that makes such a late response harmless."
 }
