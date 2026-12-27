@@ -159,23 +159,19 @@ export function WorkflowsTab({
   )
 }
 
-export function AffectingWorkflowsPanel({
-  workflows,
-  prefix,
-  summary = false
-}: {
-  workflows: JobAffectingWorkflow[]
-  prefix: string
-  summary?: boolean
-}) {
+export function AffectingWorkflowsPanel({ workflows, prefix, summary = false }: { workflows: JobAffectingWorkflow[]; prefix: string; summary?: boolean }) {
   const { t } = useT("jobs")
   if (workflows.length === 0) return null
 
   return (
     <Section.Root padding="none" data-testid={summary ? "summary-affecting-workflows" : "affecting-workflows"}>
       <div className="border-b border-border px-4 py-3">
-        <Text as="h3" variant="heading-sm">{t("affecting_workflows_title")}</Text>
-        <Text className="mt-1" variant="muted">{t("affecting_workflows_description")}</Text>
+        <Text as="h3" variant="heading-sm">
+          {t("affecting_workflows_title")}
+        </Text>
+        <Text className="mt-1" variant="muted">
+          {t("affecting_workflows_description")}
+        </Text>
       </div>
       <div className="divide-y divide-border">
         {workflows.map((item) => (
@@ -192,7 +188,11 @@ export function AffectingWorkflowsPanel({
                 <p className="mt-1 text-sm text-text-secondary">{item.progress_label}</p>
                 {item.blocked_label ? <p className="mt-1 text-sm text-danger">{t("affecting_workflows_blocked", { reason: item.blocked_label })}</p> : null}
               </div>
-              {item.responsible_for_summary_state ? <TonePill active tone="blue">{t("affecting_workflows_drives_state")}</TonePill> : null}
+              {item.responsible_for_summary_state ? (
+                <TonePill active tone="blue">
+                  {t("affecting_workflows_drives_state")}
+                </TonePill>
+              ) : null}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
               <span>{item.scope.label}</span>
@@ -201,15 +201,23 @@ export function AffectingWorkflowsPanel({
               ) : (
                 <span>{t("affecting_workflows_direct")}</span>
               )}
-              {item.started_at ? <span>{t("affecting_workflows_started")} <RelativeTimestamp value={item.started_at} /></span> : null}
+              {item.started_at ? (
+                <span>
+                  {t("affecting_workflows_started")} <RelativeTimestamp value={item.started_at} />
+                </span>
+              ) : null}
             </div>
             {item.other_members_count > 0 ? (
               <div className="mt-2 flex flex-wrap gap-1 text-xs text-text-muted">
                 <span>{t("affecting_workflows_other_members")}</span>
                 {item.other_members.map((member) => (
-                  <Link className="font-mono text-brand hover:underline" key={member.id} to={withRoutePrefix(member.path, prefix)}>{member.slug}</Link>
+                  <Link className="font-mono text-brand hover:underline" key={member.id} to={withRoutePrefix(member.path, prefix)}>
+                    {member.slug}
+                  </Link>
                 ))}
-                {item.other_members_truncated ? <span>{t("affecting_workflows_more_members", { count: item.other_members_count - item.other_members.length })}</span> : null}
+                {item.other_members_truncated ? (
+                  <span>{t("affecting_workflows_more_members", { count: item.other_members_count - item.other_members.length })}</span>
+                ) : null}
               </div>
             ) : null}
           </div>
