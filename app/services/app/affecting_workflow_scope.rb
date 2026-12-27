@@ -10,10 +10,10 @@ module App
       }.fetch(type.to_s, OtherScope)
     end
 
-    def initialize(unit:, current_job:, user:)
+    def initialize(unit:, current_job:, visible_scopes: {})
       @unit = unit
       @current_job = current_job
-      @user = user
+      @visible_scopes = visible_scopes
     end
 
     class JobScope < AffectingWorkflowScope
@@ -24,7 +24,7 @@ module App
 
     class EpicScope < AffectingWorkflowScope
       def as_json
-        epic = Epic.accessible_to(@user).find_by(id: @unit.scope_id)
+        epic = @visible_scopes.fetch([ "epic", @unit.scope_id ], nil)
         { type: "epic", id: epic&.id, label: epic&.display_number, path: epic ? epic_path(epic) : nil }
       end
     end
