@@ -6,6 +6,7 @@ import { ApiError } from "../../api/client"
 import * as jobsApi from "../../api/jobs"
 import type { JobDetailPayload } from "../../api/jobs"
 import { ShortcutsProvider } from "../../contexts/ShortcutsContext"
+import { jobDetailPayload } from "../../test/app/jobPayloads"
 import { useJobCommand } from "./command"
 import { HeaderActions, PlacementConfirmationModal, PlacementOverrideModal, headerActions } from "./JobHeader"
 
@@ -237,5 +238,101 @@ describe("HeaderActions Reset Job interaction", () => {
     renderHarness(payloadFor("implemented", false))
     fireEvent.click(screen.getByRole("button", { name: "More actions" }))
     expect(screen.queryByRole("menuitem", { name: "Reset Job" })).toBeNull()
+  })
+})
+
+describe("HeaderActions guided failed-step retry", () => {
+  function guidedPayload() {
+    const base = jobDetailPayload() as JobDetailPayload
+    return {
+      ...base,
+      job: { ...base.job, state: "failed" as const, summary_state: "failed" },
+      actions: {
+        ...base.actions,
+        can_write: true,
+        retry_agent_options: [],
+        recovery_decision: {
+          kind: "grader_loop_no_progress" as const,
+          recommended_action: "repair_with_guidance" as const,
+          mode: "failed_step" as const,
+          guidance: "required" as const,
+          explanation: "No measurable progress.",
+          measured_failures: ["frontend renders recovery"],
+          evidence: {}
+        },
+        retry_failed_step_action: {
+          key: "repair_with_guidance",
+          label: "Repair with guidance",
+          path: "/retry-failed-step",
+          body: { recovery_action: "repair_with_guidance" }
+        },
+        retry_implementation_action: null
+      }
+    }
+  }
+
+  function renderGuidedHeader() {
+    const command = { mutate: vi.fn(), isPending: false }
+    render(
+      <ShortcutsProvider>
+        <HeaderActions command={command as never} onToggleFeedbackPanel={() => {}} payload={guidedPayload()} />
+      </ShortcutsProvider>
+    )
+    return command
+  }
+
+  it("opens, cancels, and reopens required guidance before preserving the declared retry action", () => {
+    const command = renderGuidedHeader()
+
+    fireEvent.click(screen.getByRole("button", { name: "Repair with guidance" }))
+    expect(command.mutate).not.toHaveBeenCalled()
+    expect((screen.getByLabelText("Feedback") as HTMLTextAreaElement).value).toContain("Persistent failures to address")
+    expect(screen.getByLabelText("Feedback")).toBeRequired()
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Repair with guidance" }))
+    fireEvent.change(screen.getByLabelText("Feedback"), { target: { value: "Fix the remaining recovery assertion." } })
+    fireEvent.click(screen.getAllByRole("button", { name: "Retry" }).at(-1)!)
+
+    expect(command.mutate).toHaveBeenCalledOnce()
+    expect(command.mutate).toHaveBeenCalledWith(
+      {
+        method: "post",
+        path: "/retry-failed-step",
+        body: { recovery_action: "repair_with_guidance", retry_context: "Fix the remaining recovery assertion." }
+      },
+      expect.any(Object)
+    )
+  })
+
+  it("routes the Alt+R shortcut through the same required-guidance dialog", () => {
+    const command = renderGuidedHeader()
+
+    fireEvent.keyDown(window, { key: "r", code: "KeyR", altKey: true })
+
+    expect(screen.getByRole("dialog")).toBeVisible()
+    expect(screen.getByLabelText("Feedback")).toBeRequired()
+    expect(command.mutate).not.toHaveBeenCalled()
+  })
+
+  it("keeps an ordinary failed-step retry as an immediate command", () => {
+    const payload = guidedPayload()
+    payload.actions.recovery_decision = { ...payload.actions.recovery_decision!, guidance: "optional" }
+    const command = { mutate: vi.fn(), isPending: false }
+    render(
+      <ShortcutsProvider>
+        <HeaderActions command={command as never} onToggleFeedbackPanel={() => {}} payload={payload} />
+      </ShortcutsProvider>
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Repair with guidance" }))
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(command.mutate).toHaveBeenCalledWith({
+      method: "post",
+      path: "/retry-failed-step",
+      body: { recovery_action: "repair_with_guidance" }
+    })
   })
 })
