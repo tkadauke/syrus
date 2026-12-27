@@ -42,6 +42,8 @@ var packageField = func(field string) *regexp.Regexp {
 	return regexp.MustCompile(`(?m)spec\.` + field + `\s*=\s*["']([^"']+)["']`)
 }
 
+var rubyConstantAssignment = regexp.MustCompile(`(?m)^\s*([A-Z][A-Za-z0-9_:]*)\s*=\s*["']([^"']+)["']`)
+
 func newPluginPackCommand() *cobra.Command {
 	var output, version, checkout string
 	command := &cobra.Command{Use: "pack [DIR]", Short: "Validate and build a deterministic plugin package", Args: cobra.MaximumNArgs(1), RunE: func(command *cobra.Command, args []string) error {
@@ -111,6 +113,7 @@ func runFrontendBuild(command *cobra.Command, directory, version, checkout strin
 func inspectPluginPackage(root string) (packageManifest, map[string][]byte, error) {
 	files := map[string][]byte{}
 	var gemspec []byte
+	gemspecCount := 0
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -136,14 +139,15 @@ func inspectPluginPackage(root string) (packageManifest, map[string][]byte, erro
 		files[key] = data
 		if strings.HasSuffix(rel, ".gemspec") {
 			gemspec = data
+			gemspecCount++
 		}
 		return nil
 	})
 	if err != nil {
 		return packageManifest{}, nil, err
 	}
-	if gemspec == nil {
-		return packageManifest{}, nil, fmt.Errorf("plugin must contain one gemspec")
+	if gemspecCount != 1 {
+		return packageManifest{}, nil, fmt.Errorf("plugin must contain exactly one gemspec (found %d)", gemspecCount)
 	}
 	get := func(field string) string {
 		m := packageField(field).FindSubmatch(gemspec)
@@ -152,12 +156,28 @@ func inspectPluginPackage(root string) (packageManifest, map[string][]byte, erro
 		}
 		return ""
 	}
-	req := regexp.MustCompile(`requires_syrus["']\]\s*=\s*["']([^"']+)`).FindSubmatch(gemspec)
-	requires := ""
-	if len(req) > 1 {
-		requires = string(req[1])
+	version := get("version")
+	if version == "" {
+		versionReference := regexp.MustCompile(`(?m)spec\.version\s*=\s*([A-Z][A-Za-z0-9_:]*)\s*$`).FindSubmatch(gemspec)
+		if len(versionReference) > 1 {
+			version = resolveRubyConstant(files, string(versionReference[1]))
+		}
 	}
-	m := packageManifest{FormatVersion: 1, Name: get("name"), Version: get("version"), RequiresSyrus: requires, Roles: []string{}, ExtensionPoints: []string{}, Routes: []string{}, CredentialTypes: []string{}, CLICommands: []string{}, Frontend: map[string]string{}, Locales: []string{}, PublicHostAPIs: []string{}}
+	if version == "" {
+		return packageManifest{}, nil, fmt.Errorf("cannot determine plugin version from gemspec: use a string literal or a constant assigned to a string literal")
+	}
+	req := regexp.MustCompile(`(?s)requires_syrus["']\s*=>\s*["']([^"']+)|requires_syrus["']\]\s*=\s*["']([^"']+)`).FindSubmatch(gemspec)
+	requires := ""
+	if len(req) > 2 {
+		requires = string(req[1])
+		if requires == "" {
+			requires = string(req[2])
+		}
+	}
+	if requires == "" {
+		return packageManifest{}, nil, fmt.Errorf("cannot determine requires_syrus from gemspec metadata")
+	}
+	m := packageManifest{FormatVersion: 1, Name: get("name"), Version: version, RequiresSyrus: requires, Roles: []string{}, ExtensionPoints: []string{}, Routes: []string{}, CredentialTypes: []string{}, CLICommands: []string{}, Frontend: map[string]string{}, Locales: []string{}, PublicHostAPIs: []string{}}
 	for path, data := range files {
 		sum := sha256.Sum256(data)
 		m.Files = append(m.Files, packageFile{path, hex.EncodeToString(sum[:])})
@@ -201,6 +221,34 @@ func inspectPluginPackage(root string) (packageManifest, map[string][]byte, erro
 	sort.Strings(m.PublicHostAPIs)
 	m.PublicHostAPIs = unique(m.PublicHostAPIs)
 	return m, files, nil
+}
+
+func resolveRubyConstant(files map[string][]byte, reference string) string {
+	wanted := reference[strings.LastIndex(reference, ":")+1:]
+	paths := make([]string, 0, len(files))
+	for path := range files {
+		if !strings.HasSuffix(path, ".rb") {
+			continue
+		}
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	values := map[string]struct{}{}
+	for _, path := range paths {
+		data := files[path]
+		for _, assignment := range rubyConstantAssignment.FindAllSubmatch(data, -1) {
+			name := string(assignment[1])
+			if name == reference || name[strings.LastIndex(name, ":")+1:] == wanted {
+				values[string(assignment[2])] = struct{}{}
+			}
+		}
+	}
+	if len(values) == 1 {
+		for value := range values {
+			return value
+		}
+	}
+	return ""
 }
 func unique(v []string) []string {
 	if len(v) == 0 {
