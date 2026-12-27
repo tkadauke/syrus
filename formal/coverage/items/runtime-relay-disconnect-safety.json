@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "RuntimeRelayDisconnectSafety.lean · runtime_relay_disconnect_safety_spec",
-  "notes": "Calls persist the dispatching connection id; ownership changes before old-call cleanup, and disconnect cleanup is scoped to that id. The model assumes SecureRandom.uuid does not reissue a live or prior connection id and represents generation with a fresh monotonic token."
+  "notes": "Calls persist the dispatching connection id; ownership changes before old-call cleanup, and disconnect cleanup is scoped to that id. Both replacement and socket closure end the affected logical connection before producing the disconnected outcome. The real-code premises are that SecureRandom.uuid does not reissue a live or prior connection id and disconnected! runs only on a Link created by a successful handshake; the model represents these with a monotonic token and permits disconnect only for the current or a previously ended connection id."
 }
