@@ -104,6 +104,8 @@ RSpec.describe Ios::RuntimeSessionProvider do
       expect(runtime_session.reload.metadata).to include(
         "relay_worker_key" => "mac-1", "simulator_udid" => udid, "booted_by_session" => true, "simulator_name" => "iPhone 16"
       )
+      expect(relay.calls.select { |call| call[:handler] == "runtime_source" }.last(2).map { |call| call[:method] })
+        .to eq(%w[sweep_marker sweep])
     end
 
     it "fails clearly without a relay worker" do
