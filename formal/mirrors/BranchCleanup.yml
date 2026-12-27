@@ -8,15 +8,15 @@ models:
   - path: app/services/branch_cleanup/reconciler.rb
     owner: Reconciler
     method: call_with_fence
-    sha: 38cd825f433bc360
+    sha: b176898ee45f88fd
   - path: app/services/branch_cleanup/deletion_fence.rb
     owner: DeletionFence
     method: self.delete!
-    sha: 1c6dc63f10b7f1a8
+    sha: c04200d4aebb142c
   - path: app/services/branch_cleanup/deletion_fence.rb
     owner: DeletionFence
     method: self.claim
-    sha: 09fb58ba14112609
+    sha: 71b7a572a5e8dfc9
   - path: app/services/branch_cleanup/deletion_fence.rb
     owner: DeletionFence
     method: self.resolve
@@ -24,7 +24,7 @@ models:
   - path: app/services/branch_cleanup/deletion_fence.rb
     owner: DeletionFence
     method: self.ensure_present!
-    sha: 32aefbe84f2b5665
+    sha: 054cab5d777e9d34
   - path: app/services/branch_cleanup/deletion_fence.rb
     owner: DeletionFence
     method: self.recover_stale_claim!
