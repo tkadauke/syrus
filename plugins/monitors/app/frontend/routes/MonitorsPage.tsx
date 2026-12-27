@@ -1,6 +1,6 @@
 import { useLocation } from "react-router-dom"
 import { MonitorEditorPage } from "./MonitorEditorPage"
-import { MonitorIncidentsPage } from "./MonitorIncidentsPage"
+import MonitorIncidentsPage from "./MonitorIncidentsPage"
 import { MonitorDetailPage } from "./MonitorDetailPage"
 import { MonitorModulesPage } from "./MonitorModulesPage"
 import { MonitorRunInspector } from "./MonitorRunInspector"

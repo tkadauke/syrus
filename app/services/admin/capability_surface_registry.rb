@@ -171,6 +171,7 @@ module Admin
       mark_ci_repair_noop
       monitor_acknowledge
       monitor_create
+      monitor_investigate
       monitor_pause
       monitor_resume
       monitor_run_now

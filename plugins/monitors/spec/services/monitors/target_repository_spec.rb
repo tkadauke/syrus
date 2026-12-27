@@ -39,11 +39,11 @@ RSpec.describe "A target's repository link", :monitors, type: :request do
   it "is set from the Targets page endpoints, which list the repositories to choose from" do
     sign_in_as(admin)
 
-    post "/api/v1/app/admin/monitors/targets", params: attributes(repository_id: repository.id).to_json, headers: { "CONTENT_TYPE" => "application/json" }
+    post "/api/v1/app/monitors/targets", params: attributes(repository_id: repository.id).to_json, headers: { "CONTENT_TYPE" => "application/json" }
     expect(response).to have_http_status(:created)
     expect(JSON.parse(response.body).dig("target", "repository", "slug")).to eq(repository.slug)
 
-    get "/api/v1/app/admin/monitors/targets"
+    get "/api/v1/app/monitors/targets"
     expect(JSON.parse(response.body).fetch("repositories")).to include("id" => repository.id, "slug" => repository.slug)
   end
 end
