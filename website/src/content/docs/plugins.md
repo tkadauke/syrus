@@ -1050,6 +1050,31 @@ settings: step results are kept for 90 days and artifacts (screenshots, bodies
 and logs) for 14 days by default. The runs themselves are kept, so history and
 pass rates survive.
 
+A **browser** step drives a headless Chromium (Playwright) through `visit`,
+`fill`, `select`, `click`, `wait_for` and `screenshot` actions, and its
+`element` (visible, hidden, text, count) and `url` assertions look at the page
+as the step left it. The browser lasts for the whole run, so later steps and
+scripts (`ctx.page`) continue on the same page. Every request, redirect hop and
+WebSocket is held to the target's allow-list: a navigation to another host ends
+the step with `setup_failed` naming it, and a blocked sub-request is marked in
+the network log. Each browser step keeps its console log, network log and a
+screenshot as evidence, shown in the run inspector. A run with a browser step
+goes only to a worker that advertises the `browser` runtime, which workers with
+the worker image's Chromium do.
+
+A target can have a **revision source**: a request and a JSON path (for example
+`GET /version` and `$.build.sha`) that report the revision it is deployed at.
+Every run records that revision when it starts. Each scheduler tick reads the
+revision of every target that has a monitor set to run after each deploy; the
+first revision read is only a baseline, and a later, different one records a
+deploy (old revision, new revision, time) and starts those monitors. A deploy
+pipeline can announce a deploy instead with
+`POST /api/v1/admin/monitors/targets/<id>/deploys` and the body
+`{"revision": "<revision>"}`, authenticated with an administrator's API token;
+it records the same deploy, and announcing the revision the target is already at
+records nothing. A failed run, an incident and the monitor page show the deploys
+between the last passing run and the failure.
+
 A **script** covers whatever the built-in steps and assertions do not. A
 `script` step, or a `script` assertion on any step, is a TypeScript module that
 exports one async function. It receives a context with `ctx.http` (requests to
@@ -1057,7 +1082,7 @@ hosts on the target's allow-list, with the target credentials the step lists
 attached by name), `ctx.vars` (variables of the run, readable and writable, and
 kept for later steps and teardown), `ctx.expect` (an expectation that records
 the expected and the actual value), `ctx.log` (lines kept as evidence) and
-`ctx.page` (null until browser steps arrive). A script step passes when the
+`ctx.page` (the run's browser page when the monitor has a browser step, otherwise null). A script step passes when the
 function returns. A failed expectation is `assertion_failed`, an overrun of its
 deadline is `timeout`, a refused or failed request keeps its own typed outcome,
 and any other throw is `script_error` with the error class and stack. A script

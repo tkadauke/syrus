@@ -34,12 +34,15 @@ module Monitors
         acknowledged: incident.acknowledged?,
         acknowledged_at: incident.acknowledged_at&.iso8601,
         acknowledged_by_id: incident.acknowledged_by_id,
-        acknowledgement_reason: incident.acknowledgement_reason
+        acknowledgement_reason: incident.acknowledgement_reason,
+        deploys: DeploysBetween.for_incident(incident),
+        investigation: InvestigationView.call(incident.investigation),
+        can_investigate: InvestigationView.startable?(incident)
       }
     end
 
     private
 
-    def scope = Incident.where(monitor_id: @monitor.id)
+    def scope = Incident.where(monitor_id: @monitor.id).includes(:investigation, monitor: :target)
   end
 end

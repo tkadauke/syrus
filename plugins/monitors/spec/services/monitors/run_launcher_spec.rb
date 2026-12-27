@@ -27,7 +27,7 @@ RSpec.describe Monitors::RunLauncher, :monitors do
 
     run = launcher.call(browser_monitor, trigger: "manual").value.run
 
-    expect(run.required_capabilities).to eq("feature" => [ "browser" ])
+    expect(run.required_capabilities).to eq("runtime" => [ "browser" ])
   end
 
   it "needs a current version" do

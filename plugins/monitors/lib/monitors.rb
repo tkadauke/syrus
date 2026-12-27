@@ -29,6 +29,7 @@ module Monitors
     toolkit chat_tools: "Monitors::ChatToolSet", permissions: "Monitors::PermissionProvider"
     provides sidebar_pages: "Monitors::SidebarPages",
              system_alert_provider: "Monitors::IncidentAlertProvider"
+    worker_capability_probe dimension: "runtime", token: "browser", probe: "Monitors::BrowserProbe"
     surface filter_subjects: { monitors: { model: "Monitors::Monitor", chips: FILTER_CHIPS } }
 
     route :get, "/api/v1/app/monitors", to: "api/v1/app/monitors#index"
@@ -39,6 +40,8 @@ module Monitors
     route :get, "/api/v1/app/monitors/targets", to: "api/v1/app/monitor_targets#index"
     route :post, "/api/v1/app/monitors/targets", to: "api/v1/app/monitor_targets#create"
     route :patch, "/api/v1/app/monitors/targets/:id", to: "api/v1/app/monitor_targets#update"
+    # Operator API, token only: a deploy pipeline announces a deploy here.
+    route :post, "/api/v1/admin/monitors/targets/:id/deploys", to: "api/v1/admin/monitor_deploys#create"
     route :get, "/api/v1/app/monitors/modules", to: "api/v1/app/monitor_modules#index"
     route :post, "/api/v1/app/monitors/modules", to: "api/v1/app/monitor_modules#create"
     route :patch, "/api/v1/app/monitors/modules/:id", to: "api/v1/app/monitor_modules#update"

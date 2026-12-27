@@ -24,7 +24,7 @@ RSpec.describe Monitors::Alerts, :monitors do
       PlatformDelivery::Registry.register(platform, adapter_for.call(platform))
       PlatformIdentity.new(user: admin, platform: platform, external_id: "#{platform}-1", linked_at: Time.current).save!(validate: false)
     end
-    monitor.update!(notification_channels: %w[telegram discord mail])
+    monitor.update!(notification_channels: %w[telegram discord mail], alert_policy: "alert_only")
   end
 
   after { PlatformDelivery::Registry.instance_variable_set(:@runtime_adapters, @registered) }
@@ -41,7 +41,7 @@ RSpec.describe Monitors::Alerts, :monitors do
       expect(delivered["discord"].size).to eq(1)
       expect(mails.size).to eq(1)
       expect(delivered["telegram"].first.last).to eq("Monitor checkout has a confirmed failure at step health: assertion failed.")
-      expect(notifications("monitor_incident_opened").sole.target_path).to eq("/admin/monitors/incidents")
+      expect(notifications("monitor_incident_opened").sole.target_path).to eq("/monitors/incidents")
     end
 
     it "uses only the channels the alert policy chose" do

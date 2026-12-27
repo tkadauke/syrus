@@ -1,0 +1,84 @@
+---
+models:
+- model: MonitorsModel/InvestigationEscalation.lean
+  conformance:
+    mode: fixture
+    oracle: investigation_escalation
+    spec: spec/formal/investigation_escalation_conformance_spec.rb
+    domain: 'Every sequence of up to two events of one incident over policy_start, policy_start_unlinked,
+      operator_start, five reports (a product regression with a fix Job, filed by hand and by the
+      policy, a monitor change, a rollback and an inconclusive verdict), job_failed, accept and
+      reject, and eighteen longer ones, through the real Starter, Submission, Decision and
+      Subscribers. The model leaves out the validation of a report (starter_spec.rb, submission_spec.rb
+      cover each refusal), the rule service''s own refusals of an accepted monitor change
+      (decision_spec.rb), the Job that the investigation runs as, and a start the operator asked
+      for with no repository linked, which is refused and records nothing (starter_spec.rb).'
+  mirrors:
+  - path: app/services/monitors/investigations/starter.rb
+    owner: Starter
+    method: start_by_policy
+    sha: f5256b2ced2a80f1
+  - path: app/services/monitors/investigations/starter.rb
+    owner: Starter
+    method: start
+    sha: 100335a6c8a6db9a
+  - path: app/services/monitors/investigations/starter.rb
+    owner: Starter
+    method: create
+    sha: e2ed927d38e1fb72
+  - path: app/services/monitors/investigations/starter.rb
+    owner: Starter
+    method: record_failure
+    sha: bbcf39f0b07ae45a
+  - path: app/services/monitors/investigations/submission.rb
+    owner: Submission
+    method: call
+    sha: 5e74ee3ed07309e7
+  - path: app/services/monitors/investigations/submission.rb
+    owner: Submission
+    method: record
+    sha: 533ca3619d29b93d
+  - path: app/services/monitors/investigations/submission.rb
+    owner: Submission
+    method: follow_up
+    sha: 4de0a14d9b696466
+  - path: app/services/monitors/investigations/submission.rb
+    owner: Submission
+    method: file_automatically?
+    sha: 5a94bba920118c72
+  - path: app/services/monitors/investigations/submission.rb
+    owner: Submission
+    method: file_automatically
+    sha: ad2a2916443e58f4
+  - path: app/services/monitors/investigations/decision.rb
+    owner: Decision
+    method: accept
+    sha: 8b834298f5a36bb2
+  - path: app/services/monitors/investigations/decision.rb
+    owner: Decision
+    method: reject
+    sha: 0d66f8ca0bd9f993
+  - path: app/services/monitors/investigations/decision.rb
+    owner: Decision
+    method: decide
+    sha: 9f8c64fa8fbcffff
+  - path: app/services/monitors/investigations/decision.rb
+    owner: Decision
+    method: accept_fix_job
+    sha: 7a4f36f1636c651d
+  - path: app/services/monitors/investigations/decision.rb
+    owner: Decision
+    method: accept_monitor_change
+    sha: 39a5246b6469647d
+  - path: app/services/monitors/investigations/decision.rb
+    owner: Decision
+    method: accept_rollback
+    sha: 88adfc0fb7a29cb7
+  - path: app/services/monitors/investigations/escalation.rb
+    owner: Escalation
+    method: call
+    sha: 279ef0f518627f12
+  - path: app/services/monitors/investigations/subscribers.rb
+    owner: Subscribers
+    method: self.fail_unreported
+    sha: eed92c23bee6cd41

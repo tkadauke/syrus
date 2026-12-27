@@ -11,6 +11,7 @@ import { usePageTitle } from "@app/hooks/usePageTitle"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
 import { fetchMonitor, fetchMonitorHistory, type HistoryRun, type MonitorDetail, type MonitorHistory } from "../api/monitors"
 import { MONITORS_QUERY_KEY, useMonitorRunEvents } from "../api/monitorsLive"
+import { DeploysList } from "../components/DeploysList"
 import { IncidentsPanel } from "../components/IncidentsPanel"
 import { formatPercent } from "../components/format"
 import { MonitorControls } from "../components/MonitorControls"
@@ -100,6 +101,11 @@ function MonitorBody({ detail, monitorId }: { detail: MonitorDetail; monitorId: 
           </Fact>
         </dl>
       </section>
+
+      <Section title={t("section_deploys")}>
+        <DeploysList deploys={detail.deploys_since_last_pass} label={t("deploys_since_last_pass")} />
+        {detail.deploys.length > 0 ? <DeploysList deploys={detail.deploys} label={t("deploys_recent")} /> : <Notice>{t("deploys_empty")}</Notice>}
+      </Section>
 
       <Section title={t("section_steps")}>
         <MonitorSteps monitorId={monitorId} steps={detail.steps} teardown={detail.teardown} />

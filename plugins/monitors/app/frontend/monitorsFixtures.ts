@@ -6,6 +6,7 @@ import type {
   HistoryRun,
   IncidentEntry,
   IncidentListEntry,
+  InvestigationEntry,
   InFlightPayload,
   MonitorDetail,
   MonitorHistory,
@@ -115,6 +116,7 @@ export function runInspection(overrides: Partial<RunInspection> = {}): RunInspec
       version_number: 3,
       repeat_of_run_id: null,
       target_revision: "abc1234",
+      deploys: [],
       worker_hostname: "worker-1",
       interruption_reason: null,
       cancellation_reason: null,
@@ -214,6 +216,8 @@ export function monitorDetail(overrides: Partial<MonitorDetail> = {}): MonitorDe
     ],
     teardown: [],
     pending_versions: 1,
+    deploys: [],
+    deploys_since_last_pass: [],
     incidents: { available: true, open: [], past: [] },
     ...overrides
   }
@@ -237,6 +241,31 @@ export function incidentEntry(overrides: Partial<IncidentEntry> = {}): IncidentE
     acknowledged_at: null,
     acknowledged_by_id: null,
     acknowledgement_reason: null,
+    deploys: [],
+    investigation: null,
+    can_investigate: true,
+    ...overrides
+  }
+}
+
+export function investigationEntry(overrides: Partial<InvestigationEntry> = {}): InvestigationEntry {
+  return {
+    id: 5,
+    state: "reported",
+    started_by: "alert_policy",
+    job_id: 812,
+    verdict: "product_regression",
+    summary: "The deploy changed the health endpoint.",
+    evidence: [{ kind: "step_result", id: 91 }],
+    proposal: { kind: "fix_job", title: "Fix the health endpoint", description: "It returns 500 since revision b." },
+    decision: "pending",
+    decided_at: null,
+    fix_job_id: null,
+    escalation_reason: null,
+    needs_decision: false,
+    failure_code: null,
+    reported_at: "2026-12-23T10:20:00Z",
+    can_decide: true,
     ...overrides
   }
 }
@@ -353,6 +382,8 @@ export function targetRecord(overrides: Partial<TargetRecord> = {}): TargetRecor
     allowed_hosts: ["staging.example.com", "api.example.com"],
     credential_refs: [{ name: "api", credential: "staging-api-token" }],
     revision_source: null,
+    repository_id: null,
+    repository: null,
     monitors_count: 2,
     ...overrides
   }

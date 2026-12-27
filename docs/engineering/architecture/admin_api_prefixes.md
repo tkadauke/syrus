@@ -68,6 +68,12 @@ The Monitors list, in-flight, run-inspector, run-again and artifact routes exist
 only to drive its in-app administrator page; live run progress arrives over the
 plugin's admin-only Action Cable channel.
 
+The Monitors deploy announcement, `POST /api/v1/admin/monitors/targets/:id/deploys`,
+is token-only operator automation: a deploy pipeline calls it with an
+administrator's API token to record a deploy of a target and start its
+after-deploy monitors. It has no in-app counterpart; the UI shows the recorded
+deploys through the page-shaped Monitors endpoints.
+
 The development-only permission factory-reset preview and confirmation routes
 are intentionally app-admin-only. They drive the Syrus Dev Permission Model
 screen, including its count digest and typed whole-instance confirmation, and

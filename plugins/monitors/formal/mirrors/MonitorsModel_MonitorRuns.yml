@@ -45,7 +45,7 @@ models:
   - path: app/services/monitors/runner_api.rb
     owner: RunnerApi
     method: start
-    sha: 3a51d5c8d5a5fdbd
+    sha: 03c065a75b45658f
   - path: app/services/monitors/runner_api.rb
     owner: RunnerApi
     method: finish

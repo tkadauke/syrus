@@ -30,8 +30,12 @@ A target is a named place to check. It has:
   credential in Credential Store. Steps use the short name; secrets never sit
   in step data or results. Saving a target checks that each credential exists
   and is usable;
+- an optional **repository**: the repository whose code the target runs.
+  Investigations and the fix Jobs they propose go there, and a target without
+  one cannot be investigated;
 - an optional **revision source**: an HTTP request (`method`, `path`) plus a
-  `json_path` into the response that reports the deployed revision.
+  `json_path` into the response that reports the deployed revision (see
+  [Deploys and revisions](#deploys-and-revisions)).
 
 ## Monitors and versions
 
@@ -73,6 +77,51 @@ Step types: `http`, `browser`, `poll`, `email`, `tcp`, `tls`, `wait`, `script`.
 Assertions: `status`, `header`, `json`, `json_schema`, `body_contains`,
 `latency`, `element`, `url`, `cert_expiry`, `script`. Each applies only to the
 step types it fits; the rule service refuses an assertion that does not.
+
+**Browser steps.** A `browser` step drives a headless Chromium (Playwright) in
+the run's own Node process. Its `actions` run in order:
+
+| Action | Fields | What it does |
+| --- | --- | --- |
+| `visit` | `path` or `url` | Opens a page on the target's base URL, or an absolute URL on an allowed host |
+| `fill` | `selector`, `value` | Types into the first matching field |
+| `select` | `selector`, `value` | Chooses an option of a `<select>` by value |
+| `click` | `selector` | Clicks the first matching element |
+| `wait_for` | `selector` | Waits until the element is visible |
+| `screenshot` | `name` | Keeps a screenshot as evidence |
+
+`{{variable}}` templates are filled in every action. One browser, one page and
+its cookies last for the whole run, so a later browser step, a script's
+`ctx.page` and teardown continue where an earlier step left the page. A step's
+optional `credential` attaches the named credential's headers to its requests.
+`timeout_ms` (default 60000) is the step's deadline; an action that overruns it
+ends the step with `timeout` and the action it was in. `extract` can save the
+final `url` or the `text` of an element (its `path` is the selector).
+
+The `element` assertion looks at the first element matching its `selector`:
+`visible`, `hidden`, `text` (`equals` or `contains`) or `count` (the numeric
+comparisons). A missing element is not visible, has no text and counts zero. The
+`url` assertion compares the `path` or the `full` URL with `equals` or
+`contains`. Selectors are CSS or Playwright selectors, evaluated by the browser,
+not by Syrus. There is no regular-expression operator.
+
+Every request the page makes is held to the target's allow-list, including the
+hops of a redirect, sub-requests and WebSockets. A navigation to a host outside
+it ends the step with `setup_failed` naming the host; a blocked sub-request
+(an image, a script) is kept in the network log marked `blocked`. A navigation
+the network refuses ends the step with `unreachable` naming the host.
+
+Each browser step keeps its **console log** and **network log** (method, URL
+and status or failure of each request; no headers or bodies, capped at 500
+entries each) and a **screenshot** of the page as the step left it, whether the
+step passed or failed. They appear in the run inspector and never decide an
+outcome.
+
+For a script, `ctx.page` offers `goto(target)` (a path or an allowed absolute
+URL), `fill`, `select`, `click`, `waitFor`, `text(selector)`,
+`count(selector)`, `isVisible(selector)`, `url()` and `screenshot()`. Each is
+held to the same allow-list and fails the script step with the same typed
+outcomes.
 
 `json` assertions compare with `equals`, `not_equals`, `exists`, `missing`,
 `contains`, the length comparisons (`length_equals`, `length_at_least`,
@@ -186,8 +235,9 @@ credential references the script may attach. The script receives `ctx`:
   actual values and fails the step with `assertion_failed`, even if the script
   catches the error it throws.
 - `ctx.log(...)` keeps lines as a `script_log` artifact. `ctx.sleep(ms)` waits.
-  `ctx.run` and `ctx.target` describe the run. `ctx.page` is null until browser
-  steps exist.
+  `ctx.run` and `ctx.target` describe the run. `ctx.page` is the run's browser
+  page when the monitor has a browser step, and null otherwise (see Browser
+  steps).
 
 A script step passes when its function returns. It ends with `assertion_failed`
 when an expectation fails, `timeout` when it overruns its deadline,
@@ -262,8 +312,11 @@ outcome. Secrets are redacted from every stored value.
 **The runner.** A run is executed by one Node process on a worker, start to
 finish, from its version's definition. Each worker runs at most
 `runner_pool_size` runs at once. A run goes only to a worker whose capabilities
-satisfy it: once browser steps exist, a run with a browser step needs a worker
-with the `browser` feature. The runner reports through four operations only:
+satisfy it: a run with a browser step (also one a poll repeats, or one in
+teardown) needs a worker with the `browser` runtime capability. A worker
+advertises it when the worker image's Chromium (`/opt/syrus-browser/chromium`,
+or the path in `MONITORS_BROWSER_PATH`) runs. A run needing a browser waits for
+such a worker, and is interrupted with `no_capable_worker` when none is live. The runner reports through four operations only:
 start the run, record a step result, attach an artifact, finish the run.
 
 **Cancelling.** Cancelling a queued run ends it at once. A running run is asked
@@ -319,7 +372,8 @@ A confirmed failure is told to the operators once, and a flake never is.
   decided: the run keeps its result, and the alert links to the run inspector.
 - **The channels are the monitor's notification channels.** Every alert is
   created as an in-app notification for each administrator (kinds
-  `monitor_incident_opened` and `monitor_teardown_failed`, which an operator can
+  `monitor_incident_opened`, `monitor_teardown_failed` and
+  `monitor_investigation_escalated`, which an operator can
   switch off in their notification preferences) and, beside it, goes out on
   each channel the monitor lists: `telegram` and `discord` to the
   administrator's linked account on that platform, and `mail` to their email
@@ -331,6 +385,48 @@ A confirmed failure is told to the operators once, and a flake never is.
   monitors and links to the incidents page, beside other alerts such as
   invariant violations. Acknowledging the incident (or its closing) takes it
   off the banner.
+
+## Investigations
+
+When an incident opens and its monitor's alert policy is `investigate`, Syrus
+starts one investigation-only Job on the target's repository and records it as
+the incident's investigation. With any other policy an operator starts it from
+the incident (**Investigate**) or with `monitor_investigate`, which asks for
+confirmation. An incident has at most one investigation, ever: asking again
+refuses with `investigation_already_started`. An operator's start is refused
+with `target_repository_unlinked` while the target links no repository, and with
+`incident_not_open` once the incident has closed.
+
+The agent gets a short overview in its prompt and reads the rest with
+`read_monitor_investigation_input`: the version with steps, assertions and
+script source; every step result; requests and responses; screenshots, console
+and network logs; script logs and stacks; variables with secrets redacted; the
+confirmation repeats; the last passing run; the flake history; and the revisions
+and deploys in between. It ends with `submit_monitor_investigation`:
+
+- a **verdict**: `product_regression`, `environment`, `provider_outage`,
+  `monitor_defect` or `inconclusive`;
+- a summary and **evidence**, each entry a reference to a step result or an
+  artifact of the monitor's runs (`{ kind: "step_result" | "artifact", id }`);
+- exactly one **proposal**, except for `inconclusive`: a `fix_job` (title and
+  drafted description), a `monitor_change` (a new `definition` and/or
+  `settings`), or a `rollback` of a named `deploy_event_id` of the target.
+
+The investigation never applies its proposal. The incident shows the verdict and
+the proposal with Accept and Reject. Accepting a fix Job files an ordinary Job
+on the target's repository; accepting a monitor change saves it through the
+rule service, so a loosening change is still held for approval and a change that
+needs a passing dry run is refused until it has one (the proposal stays
+pending); accepting a rollback records the decision and notifies the
+administrators, since Syrus does not roll back deploys itself. Rejecting changes
+nothing. A decision is final. A monitor whose `product_regression` handling is
+`file_automatically` files the fix Job of a `product_regression` verdict itself,
+without the accept step.
+
+An `inconclusive` verdict and an investigation that fails (the target has no
+repository, the Job could not be created, or the Job failed or closed without a
+verdict) go to the operator as one `monitor_investigation_escalated`
+notification. They are never retried.
 
 ## The scheduler
 
@@ -344,6 +440,49 @@ counted; because the skip also restarts the interval, a run that stays in flight
 is counted once per interval, not on every tick. A manual run does not move the
 schedule. A disabled monitor is never started; when its disable has expired the
 tick turns it back on first and starts it if it is due.
+
+A tick also reads the revision of every target that has an enabled monitor with
+`after_deploy` set (see below).
+
+## Deploys and revisions
+
+A target with a **revision source** can tell the plugin when it was deployed.
+The source is an HTTP request (`method`, `path`, optional `headers` and a
+`credential` named on the target) and a `json_path` into the response, for
+example `GET /version` and `$.build.sha`. The request goes only to a host on the
+target's allow-list. The revision is a non-empty string or an integer; any
+other value, a response that is not JSON, a non-success status, a missing path
+or a connection failure means the revision could not be read, and nothing is
+recorded.
+
+- **Every run records the revision** its target is at when it starts (the run
+  inspector and the run history show it, and scripts see it as
+  `ctx.run.targetRevision`). A run started by a deploy keeps the revision that
+  deploy was seen at. A run whose revision cannot be read starts without one.
+- **Detection.** On each scheduler tick the revision of every target with an
+  enabled `after_deploy` monitor is read. The target remembers the revision it
+  was last seen at. The first revision ever read is a baseline and records no
+  deploy. A later, different revision records a **deploy event** (old revision,
+  new revision, time and whether it was `detected` or `announced`) and starts
+  every enabled `after_deploy` monitor of the target, with the trigger `deploy`
+  and the new revision. A monitor with a run in flight is skipped and counted,
+  as for any due run. Reading the same revision again records nothing.
+- **Announcing a deploy.** A deploy pipeline can announce a deploy instead of
+  waiting for the next tick: `POST /api/v1/admin/monitors/targets/<id>/deploys`
+  with the JSON body `{"revision": "<revision>"}` and an administrator's API
+  token (`Authorization: Bearer <token>`). It records the same event and starts
+  the same monitors. The answer is `201` with `recorded: true`, the `deploy`
+  and the started `runs`; announcing the revision the target is already at
+  records nothing and answers `200` with `recorded: false`. A blank or
+  non-string revision is refused with the code `revision_invalid`; without a
+  valid token the request is `401`, and for a non-administrator `403`.
+- **Where deploys show.** A failed run in the run inspector, an incident and
+  the monitor page list the deploys of the target between the monitor's last
+  passing run and the failure (the most recent 20). The monitor page also lists
+  the target's recent deploys.
+
+Deploy events are never edited and monitor runs still create no Jobs, Workflows,
+Steps or Runs.
 
 ## Running a monitor now
 
@@ -414,7 +553,7 @@ The **run inspector** (`/monitors/runs/<id>`) shows one run:
   and so on. Each step also shows its timing, its assertions and its request
   (the step's configuration and the request body, if one was kept), the
   response body, **script log** lines (numbered), browser console and network
-  logs, and screenshots, once steps that produce them are available. Text
+  logs, and screenshots. Text
   evidence is shown redacted, and cut after 64 KB with a link to download the
   rest. Failed and pending steps open by default;
 - the **teardown** results, kept apart from the steps; a failed teardown is
@@ -458,6 +597,19 @@ page's incidents panel.
 | Endpoint | Returns |
 | --- | --- |
 | `GET /api/v1/app/monitors/incidents` | `open`, `acknowledged` and `closed` incidents of all monitors, each with its `status`, its `monitor` and its `first_run_id` and `last_run_id`, and `closed_limit`. |
+
+The **incidents page** (`/admin/monitors/incidents`, linked from the Monitors
+page) lists the incidents of every monitor in three groups: **open** (not yet
+acknowledged), **acknowledged** (still open, with the reason) and the 50 most
+recently **closed**. Each row names its monitor, its failing step and outcome
+code, how many confirmed failures it has and when it opened or closed, links to
+its first and latest run, and offers **Acknowledge** while it is open and
+unacknowledged. The same links and Acknowledge action are in the monitor
+page's incidents panel.
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/v1/app/admin/monitors/incidents` | `open`, `acknowledged` and `closed` incidents of all monitors, each with its `status`, its `monitor` and its `first_run_id` and `last_run_id`, and `closed_limit`. |
 
 Live updates arrive on the `MonitorsChannel` Action Cable channel, which only
 signed-in users can subscribe to.
@@ -557,6 +709,106 @@ the UI; the answer says `held_for_approval`. Pausing a monitor also asks its
 in-flight runs to stop. Nothing a tool does creates a Job, Workflow, Step or
 Run.
 
+
+## Creating and editing monitors
+
+Administrators create and change monitors in the UI. Every action goes to the
+same rule service the MCP tools use, so the UI accepts exactly what a tool
+would accept and refuses exactly what it would refuse. A refusal is shown as a
+list of typed reasons, each at its place in the definition; a part of the
+editor that is not valid JSON is reported before anything is sent.
+
+- **New monitor** (`/admin/monitors/new`) and **Edit monitor**
+  (`/admin/monitors/<id>/edit`, from the monitor page) hold the name, target,
+  interval, after-deploy run, alert policy, notification channels and
+  `product_regression` handling, then the **steps** and **teardown steps**. A
+  step has an id, a type, an enabled state (with a reason and optional expiry
+  when disabled), its config, assertions and extracts, typed as JSON because
+  their shape depends on the type, and, for a `script` step, its TypeScript
+  source. Steps can be added, removed and reordered. Shared module references
+  and variables are edited as JSON below the steps.
+- A **dry run** is required before a changed definition can be saved. **Run dry
+  run** starts one against the target and shows the result in the run inspector
+  layout (each step's outcome, expected and actual values, timings and
+  evidence), updating as steps finish. The dry run counts only for the exact
+  definition and target it ran: changing anything afterwards starts over and
+  disables **Save** again. Changing only a monitor's settings needs no dry run.
+- A change that **loosens a check** is saved as a pending version and does not
+  take effect. The editor says so and the monitor keeps running its previous
+  version. The monitor page lists the pending version under **Awaiting
+  approval** with its diff and **Approve** and **Reject** buttons (a rejection
+  takes an optional reason). Approving makes the version current; a version
+  that is no longer pending, or no longer based on the current version, is
+  refused.
+- **Targets** (`/admin/monitors/targets`) creates and edits targets: the base
+  URL, the allow-list of hosts (one per line; the base URL's host is always
+  allowed), credential references (a short name mapped to a Credential Store
+  credential chosen from a list of names; secrets are never shown) and the
+  optional revision source (request and JSON path).
+- **Shared modules** (`/admin/monitors/modules`) creates modules and saves new
+  versions of a module's TypeScript source, which is type-checked first.
+- **Controls** on the monitor page: **Run now** (refused with the run in the
+  way when one is in flight), **Disable monitor** with a required reason and an
+  optional expiry (it also asks an in-flight run to stop) and **Enable
+  monitor**, and **Disable step** / **Enable step** on each step. A step
+  disabled with an expiry is skipped until it expires; one disabled without an
+  expiry loosens the check, so it is held for approval.
+
+The write endpoints, all for administrators and answering refusals with the
+typed error `code` and an `issues` list of `{ code, path, fields, message }`:
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /api/v1/app/admin/monitors/options` | The step and assertion types, setting values, targets and modules the editor offers. |
+| `GET /api/v1/app/admin/monitors/:id/definition` | The current definition and settings, and the pending version number. |
+| `POST /api/v1/app/admin/monitors` | Creates a monitor (`name`, `target_id`, `definition`, `settings`). `422` with the refusals, for example `dry_run_required`. |
+| `PATCH /api/v1/app/admin/monitors/:id` | Saves `settings` and/or a `definition`. The answer says whether the version is `held_for_approval`. |
+| `POST /api/v1/app/admin/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`201`, read through the run endpoint). |
+| `POST /api/v1/app/admin/monitors/:id/run_now` | Starts a manual run (`201`, or `409 run_in_flight`). |
+| `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Disables (`reason`, optional ISO 8601 `until`) or enables the monitor. |
+| `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; a disable without `until` is held for approval. |
+| `POST /api/v1/app/admin/monitors/:id/versions/:number/approve` / `reject` | Decides a pending version (`409` when it is not pending). |
+| `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/targets` | Lists, creates and edits targets. |
+| `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/modules` | Lists, creates and saves new versions of shared modules. |
+
+
+## MCP tools
+
+Chat agents that are administrators get twelve typed tools, all calling the
+same rule service as the UI, so a change the UI accepts is a change a tool
+accepts and the reverse. A refused call returns an error whose `code` and
+`issues` list (`{ code, path, fields, message }`) are the typed reasons; branch
+on the code, never on the message.
+
+| Tool | Does |
+| --- | --- |
+| `monitor_list`, `monitor_show` | Read monitors (optional `query` and `state` filters) and one monitor with its current definition, incidents and the number of versions waiting for approval. |
+| `monitor_runs` | With `monitor_id`: run history with step durations. With `run_id`: one run, dry runs included, with every step's typed outcome. |
+| `monitor_targets` | Read targets; credentials appear by name only. |
+| `monitor_dry_run` | Validates a `definition` for a `target_id` and queues a dry run. Read the result with `monitor_runs`. |
+| `monitor_create`, `monitor_update` | Save a monitor or a new version. |
+| `monitor_pause`, `monitor_resume` | Disable or enable a monitor, or one step with `step_id`; a pause needs a `reason` and may carry an ISO 8601 `until`. |
+| `monitor_run_now` | Start a run outside the schedule. |
+| `monitor_acknowledge` | Mark an open incident as known, with a `reason`. |
+| `monitor_investigate` | Starts the investigation of an open incident (`incident_id`) after a confirmation card. Refuses with `incident_not_open`, `investigation_already_started` or `target_repository_unlinked`. |
+
+Every write tool checks the change first, exactly as the editor does (the
+definition is valid, scripts type-check, variables and credentials resolve and
+a passing dry run of that definition exists), and refuses with a typed reason
+before any confirmation card is shown. Only a change that passes gets a
+confirmation card, and confirming it runs the same rule service again. A change
+that loosens a check (removes an assertion or step, widens a deadline or
+latency budget, relaxes a comparison, or disables a step without an expiry) is
+saved as a pending version that needs operator approval, from the tool as from
+the UI; the answer says `held_for_approval`. Pausing a monitor also asks its
+in-flight runs to stop. Nothing a tool does creates a Job, Workflow, Step or
+Run.
+
+
+Two further tools exist only for the agent of an investigation Job:
+`read_monitor_investigation_input` (the failing run's input by section, or one
+artifact by `artifact_id`) and `submit_monitor_investigation` (see
+[Investigations](#investigations)).
 
 ## Retention
 
