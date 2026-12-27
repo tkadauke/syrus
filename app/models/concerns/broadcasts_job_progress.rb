@@ -79,9 +79,25 @@ module BroadcastsJobProgress
       revision: entity_revision,
       payload: { fields: job_progress_patch_fields }
     )
+    broadcast_affecting_job_invalidations(owner_job)
 
     owner_job.broadcast_app_chat_job_status_updates
     broadcast_landing_lanes_changed(owner_job) if landing_lane_progress?
+  end
+
+  def broadcast_affecting_job_invalidations(owner_job)
+    workflow = respond_to?(:workflow) ? self.workflow : self
+    return unless workflow&.work_unit
+
+    workflow.work_unit.work_unit_members.where.not(job_id: owner_job.id).distinct.pluck(:job_id).each do |job_id|
+      AppEvents.broadcast_job_resource(
+        job_id:,
+        type: "job.updated",
+        resource: "job",
+        id: job_id,
+        changed: [ "#{self.class.name.underscore}.updated", *saved_changes.keys.map(&:to_s) ]
+      )
+    end
   end
 
   def landing_lane_progress?
