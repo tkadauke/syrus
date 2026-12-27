@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { jsonResponse } from "@app/testSupport"
 import type { AdminInvariantsPayload, InvariantViolationRow } from "../api/adminInvariants"
-import { AdminInvariants, subjectPath } from "./AdminInvariants"
+import { AdminInvariants, subjectLabel, subjectPath } from "./AdminInvariants"
 
 describe("AdminInvariants", () => {
   afterEach(() => vi.restoreAllMocks())
@@ -94,6 +94,15 @@ describe("AdminInvariants", () => {
 
     expect(await screen.findByText("No invariant violations are open.")).toBeInTheDocument()
     expect(screen.getByText("Nothing was resolved recently.")).toBeInTheDocument()
+  })
+})
+
+describe("subjectLabel", () => {
+  it("names a formal coverage item by the item id in its details, not the integer subject id", () => {
+    expect(subjectLabel({ subject_type: "FormalCoverageItem", subject_id: 0, details: { item_id: "active-unit-without-workflow" } })).toBe(
+      "FormalCoverageItem active-unit-without-workflow"
+    )
+    expect(subjectLabel({ subject_type: "Job", subject_id: 5, details: {} })).toBe("Job 5")
   })
 })
 
