@@ -18,7 +18,14 @@ class ResumeWorkflowEnqueuer
 
     availability = Repairs::Availability.new(job).resume_session
     unless availability.available?
-      message = availability.reason_code == "session_missing" ? "No agent session captured for that Run - try Retry instead." : availability.message
+      message = case availability.reason_code
+      when "session_missing"
+        "No agent session captured for that Run - try Retry instead."
+      when "active_run"
+        "A Run is already in progress - wait for it to finish."
+      else
+        availability.message
+      end
       return failure(message)
     end
     return failure("The selected Run is no longer the resumable session.") unless availability_source_run_id == source_run.id

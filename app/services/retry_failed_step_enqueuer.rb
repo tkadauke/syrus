@@ -280,7 +280,7 @@ class RetryFailedStepEnqueuer
   end
 
   def initialize(workflow:, parent_session_id: nil, prompt: nil, agent_provider: nil, disable_session_resume: false,
-                 restart_grade_loop: true, failed_step: nil, rebuild_unit: false, availability_operation: :retry_step)
+                 restart_grade_loop: true, failed_step: nil, rebuild_unit: false, availability_operation: nil)
     @workflow = workflow
     @parent_session_id = parent_session_id
     @prompt = prompt
@@ -322,8 +322,10 @@ class RetryFailedStepEnqueuer
     :restart_grade_loop, :failed_step
 
   def call_with_locked_job
-    availability = Repairs::Availability.new(workflow.job).public_send(@availability_operation)
-    return failure(availability.message) unless availability.available?
+    if @availability_operation
+      availability = Repairs::Availability.new(workflow.job).public_send(@availability_operation)
+      return failure(availability.message, reason_code: availability.reason_code) unless availability.available?
+    end
 
     return failure("Workflow is not in a failed state.") unless workflow.failed?
     return failure(WORKSPACE_CLEANED_UP_MESSAGE) unless workflow.retry_available?
