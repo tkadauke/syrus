@@ -125,6 +125,27 @@ RSpec.describe Syrus::PluginPackage::Validator do
     expect(described_class.new(archive(constant_entries)).call).to be_valid
   end
 
+  it "rejects an unrelated version constant" do
+    constant_gemspec = gemspec.sub('spec.version = "1.2.3"', "spec.version = Weather::VERSION")
+    unrelated_entries = entries.merge(
+      "plugin/weather.gemspec" => { data: constant_gemspec },
+      "plugin/lib/other.rb" => { data: "module Other\n  VERSION = \"1.2.3\"\nend\n" }
+    )
+
+    expect(described_class.new(archive(unrelated_entries)).call.errors).to include("manifest version does not match gemspec")
+  end
+
+  it "rejects conflicting definitions of the referenced version constant" do
+    constant_gemspec = gemspec.sub('spec.version = "1.2.3"', "spec.version = Weather::VERSION")
+    conflicting_entries = entries.merge(
+      "plugin/weather.gemspec" => { data: constant_gemspec },
+      "plugin/lib/weather/version.rb" => { data: "module Weather\n  VERSION = \"1.2.3\"\nend\n" },
+      "plugin/lib/conflict.rb" => { data: "Weather::VERSION = \"9.9.9\"\n" }
+    )
+
+    expect(described_class.new(archive(conflicting_entries)).call.errors).to include("manifest version does not match gemspec")
+  end
+
   it "accepts plugin constants whose names start with core constant names" do
     prefixed = entries.merge("plugin/lib/runner.rb" => { data: "module Weather; class Runner; end; end\n" })
 
