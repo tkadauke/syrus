@@ -1,0 +1,42 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: IosModel/RuntimeWorkerRouting.lean
+  conformance:
+    mode: fixture
+    oracle: ios_runtime_worker_routing
+    spec: spec/formal/runtime_worker_routing_conformance_spec.rb
+    domain: The fixture enumerates all 48 idb/idb_companion presence combinations
+      for two connected macOS simulator workers and no preference or either preferred
+      worker. It obtains the complete requirement from RuntimeSessionProvider.worker_requirements
+      and asks the production WorkerSelector to choose. Worker connectivity, OS and
+      ios_simulator runtime are fixed true because the model concerns the plugin-specific
+      tools; generic dimension, wildcard, disconnection and load-balancing behavior
+      remains covered by the core selector spec. Probe execution and provider startup
+      failures after placement are outside this pure routing decision.
+  mirrors:
+  - scope: core
+    path: app/services/runtime_relay/worker_selector.rb
+    owner: WorkerSelector
+    method: select
+    sha: 8964581a7d438077
+  - scope: core
+    path: app/services/runtime_relay/worker_selector.rb
+    owner: WorkerSelector
+    method: satisfies?
+    sha: 52aa173f52dfb2e3
+  - path: app/services/ios/runtime_session_provider.rb
+    owner: RuntimeSessionProvider
+    method: worker_requirements
+    sha: ce1e0ea0c90cdd47
+  - path: lib/ios/idb_capability_probe.rb
+    owner: IdbCapabilityProbe
+    method: capability_probes
+    sha: d895fe79019a58d1
+  - scope: core
+    path: app/services/mcp/tools/runtime_start_tool.rb
+    owner: RuntimeStartTool
+    method: assign_relay_worker!
+    sha: 719efca7bfd5f54c

@@ -1,0 +1,17 @@
+{
+  "id": "ios-runtime-worker-routing",
+  "area": "ios-simulator",
+  "title": "Runtime sessions route only to workers advertising every provider tool",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Ios::RuntimeSessionProvider.worker_requirements",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RuntimeWorkerRouting",
+  "notes": "selected_worker_has_every_required_tool proves that every selected worker has idb and idb_companion, the two tools advertised by the plugin probes and used during startup. preferred_worker_is_kept_only_while_qualified proves stickiness cannot retain a worker after either tool disappears. The fixture enumerates all 48 tool-presence and preference combinations for two connected, otherwise matching workers through the real provider requirement and core selector. old_idb_only_routes_to_incomplete_worker preserves the pre-fix counterexample. Connectivity, OS and runtime are fixed true in the fixture because core selector coverage owns those generic dimensions."
+}
