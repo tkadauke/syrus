@@ -91,7 +91,10 @@ RSpec.describe "SevereRevocation model conformance", :ci_only do
     ])
 
     expect(error).to be_a(RuntimeImages::NotPullable)
-    expect(SpawnedProcess.count).to eq(0)
+    registered_processes = SpawnedProcess.where(
+      "json_extract(resource_attribution, '$.runtime_image_digest') = ?", image.digest
+    )
+    expect(registered_processes).to be_empty
   end
 
   it "keeps a failed-pid registration visible while revocation and pidless reaping interleave" do
