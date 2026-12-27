@@ -4988,7 +4988,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.datetime "completed_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.string "connection_id"
     t.index ["call_id"], name: "index_runtime_relay_calls_on_call_id", unique: true
     t.index ["connection_id", "state"], name: "index_runtime_relay_calls_on_connection_id_and_state"
     t.index ["deadline_at"], name: "index_runtime_relay_calls_on_deadline_at"
