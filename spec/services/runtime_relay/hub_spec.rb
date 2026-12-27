@@ -147,6 +147,16 @@ RSpec.describe RuntimeRelay::Hub::Link do
       expect(RuntimeRelayCall.where(state: "pending").count).to eq(2)
     end
 
+    it "leaves calls pending when this process booted before the ownership column existed" do
+      enqueue("pre-expand-process")
+      allow(RuntimeRelayCall).to receive(:column_names).and_return(RuntimeRelayCall.column_names - [ "connection_id" ])
+
+      link.pump
+
+      expect(RuntimeRelayCall.find_by!(call_id: "pre-expand-process").state).to eq("pending")
+      expect(sent.map { |frame| frame["t"] }).not_to include("request")
+    end
+
     it "expires overdue calls and tells the daemon to cancel the dispatched ones" do
       enqueue("late", deadline: 0.3.seconds.from_now)
       link.pump
@@ -164,6 +174,20 @@ RSpec.describe RuntimeRelay::Hub::Link do
       call = RuntimeRelayCall.find_by!(call_id: "inflight")
       expect(call.state).to eq("failed")
       expect(call.error["code"]).to eq("disconnected")
+    end
+
+    it "does not fail calls dispatched by the connection that superseded it" do
+      newer = described_class.new(authorized_key: key, transmit: ->(_json) { })
+      newer.receive(hello)
+      enqueue("new-connection-call")
+      newer.pump
+
+      call = RuntimeRelayCall.find_by!(call_id: "new-connection-call")
+      expect(call).to have_attributes(state: "dispatched", connection_id: newer.connection_id)
+
+      link.disconnected!
+
+      expect(call.reload.state).to eq("dispatched")
     end
 
     it "closes a superseded link when the daemon reconnects elsewhere" do
