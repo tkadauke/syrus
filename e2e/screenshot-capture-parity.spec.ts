@@ -96,7 +96,20 @@ async function openLargeReview(page: Page, viewport: { width: number; height: nu
   // exercise hollowing. Visibility preserves the sidebar's layout so the
   // review surface still renders at its normal desktop width.
   await page.addStyleTag({
-    content: "*, *::before, *::after { animation: none !important; transition: none !important; } [data-testid='desktop-sidebar'] { visibility: hidden !important; }"
+    content: "*, *::before, *::after { animation: none !important; transition: none !important; } [data-testid='desktop-sidebar'], [data-screenshot-parity-chrome] { visibility: hidden !important; }"
+  })
+  // A capture can take long enough for timestamps and connection controls in
+  // the surrounding Job chrome to update between the full and hollowed
+  // canvases. Hide each sibling outside the viewer without removing its layout
+  // contribution, so this test compares only the surface hollowing can change.
+  await page.evaluate(() => {
+    let branch: Element | null = document.querySelector("[data-testid='agent-diff-viewer']")
+    while (branch?.parentElement) {
+      for (const sibling of branch.parentElement.children) {
+        if (sibling !== branch) sibling.setAttribute("data-screenshot-parity-chrome", "")
+      }
+      branch = branch.parentElement
+    }
   })
   // Large file diffs start collapsed; expand them all so the page is as heavy
   // as a real long review.
