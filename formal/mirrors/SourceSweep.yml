@@ -5,28 +5,30 @@ models:
   conformance:
     mode: interleaving
     spec: spec/formal/source_sweep_conformance_spec.rb
-    domain: One worker-local session source, one server-driven sweep, and one
-      concurrent session start. The real worker marker precedes the real
-      RuntimeSession live-list read; the spec forces the start and source touch
-      after that read but before deletion, with an artificially older mtime to
-      cover wall-clock rollback. The model's touchedAfterMarker boolean is the
-      comparison of monotonic process-local generations in Ruby; wall-clock age
-      is abstracted by oldAtMarker. Filesystem failures stutter, explicit release
-      is outside the property, and worker process restarts invalidate an
-      unfinished sweep rather than preserving its generation.
+    domain: One worker-local session source, one server-driven sweep, one
+      concurrent session start, and worker process restart. The real worker
+      marker precedes the real RuntimeSession live-list read; the spec restarts
+      the store and forces the start and source touch after that read but before
+      deletion, with an artificially older mtime to cover wall-clock rollback.
+      The model's touchedAfterMarker boolean is the comparison of monotonic
+      process-local generations in Ruby; wall-clock age is abstracted by
+      oldAtMarker, and sameIncarnation is the random process-token comparison.
+      The model assumes SecureRandom UUIDs do not collide across worker process
+      incarnations. Filesystem failures stutter and explicit release is outside
+      the property.
   mirrors:
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: sweep
-    sha: 7962610e968c9b86
+    sha: ec4e4fbddad8cff7
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: sweep_expired!
-    sha: 3d00f614f4ffcd36
+    sha: ef7a46117c582725
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: sweep_marker
-    sha: 758eca20a2e6ffe0
+    sha: 34c3e32c9dda4fc5
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: touch
@@ -42,15 +44,15 @@ models:
   - path: app/services/runtime_relay/source_delivery.rb
     owner: SourceDelivery
     method: self.sweep!
-    sha: 754bea3e5457953b
+    sha: 2b901e70d0a0952a
   - path: app/services/runtime_relay/source_handler.rb
     owner: SourceHandler
     method: handle_sweep_marker
-    sha: eb6e1fb3a41df7d5
+    sha: 25cbd139dca383cd
   - path: app/services/runtime_relay/source_handler.rb
     owner: SourceHandler
     method: handle_sweep
-    sha: 400ae55540ad4d43
+    sha: d8f6bcb930c8ce1e
   - path: plugins/ios/app/services/ios/runtime_session_provider.rb
     owner: RuntimeSessionProvider
     method: sweep_orphaned_sources

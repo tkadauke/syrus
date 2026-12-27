@@ -61,7 +61,7 @@ module RuntimeRelay
     # considers active on it (orphans of a crash or a vanished session).
     def self.sweep!(worker_key:, relay: nil)
       delivery = new(worker_key: worker_key, session: "sweep", deadline: CALL_DEADLINE, relay: relay)
-      marker = delivery.call("sweep_marker", {}, session: "sweep").slice("cutoff", "generation")
+      marker = delivery.call("sweep_marker", {}, session: "sweep").slice("cutoff", "generation", "incarnation")
       live = RuntimeSession.active.select { |record| record.relay_worker_key == worker_key.to_s }.map { |record| record.id.to_s }
       delivery.call("sweep", marker.merge("live" => live), session: "sweep")
     rescue RuntimeRelay::Error => e

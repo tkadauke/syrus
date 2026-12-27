@@ -2,16 +2,19 @@
 # Source sweeps preserve active and starting sessions
 
 The server-driven sweep is a two-boundary protocol. The worker first advances a
-process-local monotonic generation and records an independent wall-clock age
-cutoff. The server then reads its authoritative live-session list, and deletion
-finally rechecks each source under its per-session mutex. A session already
+process-local monotonic generation, a random process incarnation, and an
+independent wall-clock age cutoff. The server then reads its authoritative
+live-session list, and deletion finally rechecks each source under its
+per-session mutex. A session already
 active or starting at the live read is listed. A session that starts after the
 read creates or touches its source in the marker's generation or a later one,
 so it is not eligible for that sweep even if the wall clock moves backwards.
 `touchedAfterMarker` abstracts the Ruby comparison between the session's saved
 touch generation and the sweep generation; wall-clock age affects only
-`oldAtMarker`. `SourceStore#status` no longer invokes expiry for unrelated
-sessions; the age-based sweep requires the same live list and marker.
+`oldAtMarker`. `sameIncarnation` is the Ruby equality check that makes a marker
+from a previous worker process stutter. `SourceStore#status` no longer invokes
+expiry for unrelated sessions; the age-based sweep requires the same live list
+and marker.
 
 `expireBefore` retains the former mtime-only expiry behavior. Its named
 counterexample shows an old active session losing its source.
@@ -31,16 +34,17 @@ structure State where
   oldAtMarker : Bool
   liveListed : Bool := false
   touchedAfterMarker : Bool := false
+  sameIncarnation : Bool := true
   deleted : Bool := false
 deriving DecidableEq, Repr
 
-inductive Op | mark | readLive | start | activate | touch | delete
+inductive Op | mark | readLive | start | activate | touch | restart | delete
 deriving DecidableEq, Repr
 
 def isProtected (s : State) : Bool := s.session != .inactive
 
 def step (s : State) : Op → State
-  | .mark => { s with phase := .marked, liveListed := false, touchedAfterMarker := false }
+  | .mark => { s with phase := .marked, liveListed := false, touchedAfterMarker := false, sameIncarnation := true }
   | .readLive =>
       if s.phase = .marked then
         { s with phase := .listed, liveListed := isProtected s }
@@ -49,16 +53,17 @@ def step (s : State) : Op → State
       let started := { s with session := .starting }
       let sourced := { started with source := true }
       let restored := { sourced with deleted := false }
-      { restored with touchedAfterMarker := decide (s.phase != .idle) }
+      { restored with touchedAfterMarker := decide (s.phase != .idle && s.sameIncarnation) }
   | .activate =>
       if s.session = .starting then { s with session := .active } else s
   | .touch =>
       if isProtected s && s.source then
-        { s with touchedAfterMarker := decide (s.phase != .idle) }
+        { s with touchedAfterMarker := decide (s.phase != .idle && s.sameIncarnation) }
       else s
+  | .restart => { s with touchedAfterMarker := false, sameIncarnation := false }
   | .delete =>
       if s.phase = .listed && s.source && s.oldAtMarker &&
-          !s.liveListed && !s.touchedAfterMarker then
+          s.sameIncarnation && !s.liveListed && !s.touchedAfterMarker then
         { s with source := false, deleted := true, phase := .idle }
       else s
 
@@ -68,11 +73,11 @@ def Safe (s : State) : Prop := isProtected s = true → s.deleted = false
 
 def Valid (s : State) : Prop :=
   Safe s ∧ (isProtected s = true → s.phase = .listed →
-    s.liveListed = true ∨ s.touchedAfterMarker = true)
+    s.liveListed = true ∨ s.touchedAfterMarker = true ∨ s.sameIncarnation = false)
 
 theorem step_valid (s : State) (op : Op) (valid : Valid s) : Valid (step s op) := by
   cases s with
-  | mk session phase source oldAtMarker liveListed touchedAfterMarker deleted =>
+  | mk session phase source oldAtMarker liveListed touchedAfterMarker sameIncarnation deleted =>
     cases session <;> cases phase <;> cases op <;>
       simp_all [Valid, Safe, isProtected, step] <;>
       split <;> simp_all

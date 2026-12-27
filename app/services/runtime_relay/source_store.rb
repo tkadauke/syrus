@@ -66,6 +66,7 @@ module RuntimeRelay
       @mutexes = Hash.new { |hash, key| hash[key] = Mutex.new }
       @touch_generations = {}
       @sweep_generation = 0
+      @incarnation = SecureRandom.uuid
       @guard = Mutex.new
     end
 
@@ -168,8 +169,8 @@ module RuntimeRelay
 
     # Removes session directories that are neither in `live` nor recently
     # used. Bounded per call so a large backlog cannot stall a request.
-    def sweep(live:, cutoff:, generation:, grace: LIVE_GRACE)
-      sweep_expired!(live: live, cutoff: cutoff, generation: generation, ttl: grace)
+    def sweep(live:, cutoff:, generation:, incarnation:, grace: LIVE_GRACE)
+      sweep_expired!(live: live, cutoff: cutoff, generation: generation, incarnation: incarnation, ttl: grace)
     end
 
     # Captures an age cutoff and advances a worker-local ordering boundary
@@ -178,15 +179,19 @@ module RuntimeRelay
     def sweep_marker
       @guard.synchronize do
         @sweep_generation += 1
-        { "cutoff" => @clock.call, "generation" => @sweep_generation }
+        { "cutoff" => @clock.call, "generation" => @sweep_generation, "incarnation" => @incarnation }
       end
     end
 
     # Age-based orphan sweep. The authoritative live list and its preceding
-    # worker-local generation boundary are required: an unrelated status request must not
-    # expire an active idle session, and a concurrent start touches its source
-    # after the boundary. The per-session mutex closes the check/delete race.
-    def sweep_expired!(live:, cutoff:, generation:, ttl: ORPHAN_TTL)
+    # worker-local generation boundary are required: an unrelated status
+    # request must not expire an active idle session, and a concurrent start
+    # touches its source after the boundary. An incarnation mismatch makes a
+    # marker from a previous worker process stutter. The per-session mutex
+    # closes the check/delete race.
+    def sweep_expired!(live:, cutoff:, generation:, incarnation:, ttl: ORPHAN_TTL)
+      return { "removed" => [] } unless incarnation.to_s == @incarnation
+
       live = Array(live).map(&:to_s)
       removed = []
       each_session_dir do |dir|
