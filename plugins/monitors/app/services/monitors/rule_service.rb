@@ -215,8 +215,8 @@ module Monitors
       decide(version, actor: actor, state: "rejected", reason: reason)
     end
 
-    # Disables or enables one step of the current definition. Disabling a step
-    # without an expiry loosens the check, so it is held for approval.
+    # Disables or enables one step of the current definition. Every disable and
+    # every extension of its expiry loosens the check and is held for approval.
     def set_step_enabled(monitor, step_id:, enabled:, reason: nil, until_time: nil, actor: nil)
       current = monitor.current_version
       return Result.refused([ Refusal.new(:definition_required) ]) if current.nil?
@@ -231,10 +231,15 @@ module Monitors
       apply_update(monitor, definition: definition, settings: {}, actor: actor, proof_required: enabled)
     end
 
-    # Disables or enables a whole monitor. This is a state of the monitor, not
-    # of a definition, so it creates no version.
-    def set_monitor_enabled(monitor, enabled:, reason: nil, until_time: nil)
+    # Disables or enables a whole monitor. A disable or expiry extension is
+    # recorded as a pending version so it uses the same approval path as every
+    # other loosening; re-enabling and shortening an expiry apply immediately.
+    def set_monitor_enabled(monitor, enabled:, reason: nil, until_time: nil, actor: nil)
       return Result.refused([ Refusal.new(:monitor_not_disabled) ]) if enabled && monitor.enabled?
+
+      if !enabled && monitor_disable_loosening?(monitor, until_time)
+        return hold_monitor_disable(monitor, reason: reason, until_time: until_time, actor: actor)
+      end
 
       monitor.assign_attributes(
         enabled: enabled,
@@ -245,8 +250,7 @@ module Monitors
       return Result.refused(refusals) if refusals.any?
 
       monitor.save!
-      cancel_runs_of(monitor, reason: "monitor_disabled") unless enabled
-      Result.ok(monitor)
+      Result.ok(UpdateOutcome.new(monitor: monitor, version: nil, diff: nil))
     end
 
     # --- checks ------------------------------------------------------------
@@ -441,6 +445,46 @@ module Monitors
       Diff.call(version.base_version&.definition, version.definition)
     end
 
+    def monitor_disable_loosening?(monitor, until_time)
+      return true if monitor.enabled?
+
+      disable_extended?(monitor.disabled_until, until_time)
+    end
+
+    def disable_extended?(before, after)
+      return false if before.nil?
+      return true if after.nil?
+
+      after > before
+    end
+
+    def hold_monitor_disable(monitor, reason:, until_time:, actor:)
+      monitor.with_lock do
+        original = monitor.attributes.slice("enabled", "disabled_reason", "disabled_until")
+        monitor.assign_attributes(enabled: false, disabled_reason: reason, disabled_until: until_time)
+        refusals = record_refusals(monitor, "monitor")
+        monitor.assign_attributes(original)
+        return Result.refused(refusals) if refusals.any?
+
+        base = monitor.current_version
+        kind = monitor.enabled? ? :monitor_disabled : :monitor_disable_extended
+        before = { "enabled" => monitor.enabled?, "disabled_reason" => monitor.disabled_reason, "disabled_until" => monitor.disabled_until&.utc&.iso8601 }
+        after = { "enabled" => false, "disabled_reason" => reason, "disabled_until" => until_time&.utc&.iso8601 }
+        change = Diff::Change.new(kind: kind, section: "monitor", step_id: nil, assertion_id: nil, before: before, after: after)
+        version = monitor.versions.build(
+          number: (monitor.versions.maximum(:number) || 0) + 1,
+          base_version: base,
+          definition: base.definition,
+          loosening: true,
+          approval_state: "pending",
+          changes_summary: [ change.to_h ],
+          created_by_user_id: actor_id(actor)
+        )
+        version.save!
+        Result.ok(UpdateOutcome.new(monitor: monitor, version: version, diff: Diff::Result.new(changes: [ change ])))
+      end
+    end
+
     # A version waits for approval exactly when it loosens a check against the
     # version it was based on. The first version of a monitor loosens nothing.
     def build_version(monitor, definition, base, actor)
@@ -474,7 +518,14 @@ module Monitors
         version.update!(approval_state: state, decided_by_user_id: actor_id(actor), decided_at: Time.current, decision_reason: reason)
         if state == "approved"
           monitor.update!(current_version: version)
-          cancel_runs_of(monitor, reason: "monitor_changed")
+          monitor_change = version.changes_summary.find { |change| %w[monitor_disabled monitor_disable_extended].include?(change["kind"]) }
+          if monitor_change
+            after = monitor_change.fetch("after")
+            monitor.update!(enabled: false, disabled_reason: after["disabled_reason"], disabled_until: after["disabled_until"])
+            cancel_runs_of(monitor, reason: "monitor_disabled")
+          else
+            cancel_runs_of(monitor, reason: "monitor_changed")
+          end
         end
         Result.ok(version)
       end
