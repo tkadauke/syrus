@@ -54,6 +54,36 @@ RSpec.describe "runtime relay daemon safety", :ci_only do
     3.times { release << true } if release
   end
 
+  it "admits only one request when duplicate ids race" do
+    release = Queue.new
+    started = Queue.new
+    handler = lambda do |_method, _params, _context|
+      started << true
+      release.pop
+    end
+    registry = Class.new do
+      define_singleton_method(:fetch) { |_key| handler }
+      define_singleton_method(:keys) { [ "test" ] }
+    end
+    daemon = RuntimeRelay::Daemon.new(url: "ws://localhost/relay", token: "token", worker_key: "worker",
+      connector: ->(*) {}, registry:, max_inflight: 3)
+    requests = 8.times.map do
+      lambda do |barrier|
+        barrier.wait(:duplicate_requests_ready_to_admit)
+        daemon.send(:serve_request, "id" => "duplicate", "handler" => "test", "method" => "run",
+          "deadline_ms" => 10_000)
+      end
+    end
+
+    run_concurrent_writers(requests, checkout_connections: false)
+
+    expect(started.pop(timeout: 1)).to be(true)
+    expect(started.pop(timeout: 0.2)).to be_nil
+    expect(daemon.instance_variable_get(:@inflight).size).to eq(1)
+  ensure
+    8.times { release << true } if release
+  end
+
   it "queues no media or bytes after cancellation returns" do
     recorder = RecordingDaemon.new
     context = RuntimeRelay::Daemon::Context.new(recorder, "session", Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10)

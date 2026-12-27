@@ -249,12 +249,18 @@ module RuntimeRelay
 
     def serve_request(frame)
       id = frame["id"]
+      duplicate = false
       admitted = @inflight_lock.synchronize do
+        if @inflight.key?(id)
+          duplicate = true
+          next false
+        end
         next false if @inflight.size >= @max_inflight
 
         @inflight[id] = Context.new(self, frame["session"], now + (frame["deadline_ms"] / 1000.0))
         true
       end
+      return if duplicate
       return respond_error(id, "overloaded", "daemon has #{@max_inflight} requests in flight", retryable: true) unless admitted
 
       context = @inflight_lock.synchronize { @inflight[id] }
