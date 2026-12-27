@@ -78,6 +78,7 @@ RSpec.describe "iOS simulator live video through the stream endpoint", type: :re
   def stream_with_fake_relay
     session = runtime_session
     media_relay = relay
+    handler.send(:claim_device, session.id.to_s, udid, managed: false)
     RuntimeSessions::LiveStream.source_resolver = lambda do |_|
       source = Object.new
       source.define_singleton_method(:key) { "mac-1:#{session.id}" }

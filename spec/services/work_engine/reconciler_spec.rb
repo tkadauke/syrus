@@ -2358,7 +2358,10 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
     replay_step = Step.create!(workflow: replay, kind: "grader_collect", position: 0, state: "running")
     replay_run = Run.create!(job: closed, step: replay_step, trigger_kind: replay.trigger_kind, agent_provider: "claude", state: "running")
-    closed.update_columns(state: "closed", finished_at: 20.minutes.ago, closure_reason: "pr_merged")
+    closed.update_columns(
+      state: "closed", finished_at: 20.minutes.ago, closure_reason: "pr_merged",
+      source_issue_closed_at: 20.minutes.ago
+    )
 
     result = reconcile_and_execute(job_id: closed.id)
 

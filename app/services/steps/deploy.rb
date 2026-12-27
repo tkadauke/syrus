@@ -11,12 +11,15 @@ module Steps
     OUTPUT_TAIL_BYTES = 8.kilobytes
 
     CREDENTIAL_DIR = ".syrus/deploy-credentials".freeze
+    REDACTION = "[credential redacted]".freeze
     # Redacts secrets from streamed output even when a secret is split across
     # callback chunks: it withholds the trailing text that could still be the
     # start of a secret until the next chunk (or `finish`) resolves it.
     class StreamRedactor
-      def initialize(secrets)
+      def initialize(secrets, replacement: "")
         @secrets = secrets.map(&:to_s).reject(&:empty?).uniq.sort_by { |s| -s.length }
+        @pattern = Regexp.union(@secrets)
+        @replacement = @secrets.any? { |secret| replacement.include?(secret) } ? "" : replacement
         @pending = +""
       end
 
@@ -38,12 +41,12 @@ module Steps
 
       def redact(text)
         loop do
-          redacted = @secrets.reduce(text) { |value, secret| value.gsub(secret, "") }
+          redacted = text.gsub(@pattern, @replacement)
           return text if redacted == text
 
-          # Deleting one match can join its neighbours into another protected
-          # value, so continue to the fixed point. Every pass which continues
-          # strictly shortens the string, guaranteeing termination.
+          # An empty replacement can join neighbours into another protected
+          # value, so continue to the fixed point. A safe public marker cannot
+          # contain a configured secret and stabilizes on the next pass.
           text = redacted
         end
       end
@@ -240,7 +243,7 @@ module Steps
     def run_shell(cmd, credential_env = {})
       buffer = new_log_buffer
       tail = +""
-      redactor = StreamRedactor.new(@secrets.to_a)
+      redactor = StreamRedactor.new(@secrets.to_a, replacement: REDACTION)
       emit = ->(text) {
         next if text.empty?
 
