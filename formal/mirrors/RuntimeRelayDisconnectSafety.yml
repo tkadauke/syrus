@@ -11,7 +11,7 @@ models:
   - path: app/services/runtime_relay/hub.rb
     owner: Link
     method: handle_hello
-    sha: 3486c3d2af5c2e82
+    sha: 15ba9db75489a5e4
   - path: app/services/runtime_relay/hub.rb
     owner: Link
     method: disconnected!
@@ -23,11 +23,11 @@ models:
   - path: app/services/runtime_relay/hub.rb
     owner: Link
     method: owns_connection?
-    sha: 18d5a2a6a4956798
+    sha: 83c319e3b2e47029
   - path: app/services/runtime_relay/hub.rb
     owner: Link
     method: dispatch_pending
-    sha: 5d33444fe87e1d6c
+    sha: 9c886f203f4e4d7e
   - path: app/services/runtime_relay/hub.rb
     owner: Link
     method: fail_dispatched_calls
