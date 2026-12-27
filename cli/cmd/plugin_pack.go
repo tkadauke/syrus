@@ -42,8 +42,6 @@ var packageField = func(field string) *regexp.Regexp {
 	return regexp.MustCompile(`(?m)spec\.` + field + `\s*=\s*["']([^"']+)["']`)
 }
 
-var rubyConstantAssignment = regexp.MustCompile(`(?m)^\s*([A-Z][A-Za-z0-9_:]*)\s*=\s*["']([^"']+)["']`)
-
 func newPluginPackCommand() *cobra.Command {
 	var output, version, checkout string
 	command := &cobra.Command{Use: "pack [DIR]", Short: "Validate and build a deterministic plugin package", Args: cobra.MaximumNArgs(1), RunE: func(command *cobra.Command, args []string) error {
@@ -224,7 +222,16 @@ func inspectPluginPackage(root string) (packageManifest, map[string][]byte, erro
 }
 
 func resolveRubyConstant(files map[string][]byte, reference string) string {
-	wanted := reference[strings.LastIndex(reference, ":")+1:]
+	parts := strings.Split(reference, "::")
+	if len(parts) < 2 {
+		return ""
+	}
+	constant := parts[len(parts)-1]
+	namespace := strings.Join(parts[:len(parts)-1], "::")
+	exactAssignment := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(reference) + `\s*=\s*["']([^"']+)["']`)
+	bareAssignment := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(constant) + `\s*=\s*["']([^"']+)["']`)
+	namespaceDeclaration := regexp.MustCompile(`(?m)^\s*(?:module|class)\s+` + regexp.QuoteMeta(namespace) + `\s*(?:#.*)?$`)
+	expectedSuffix := "/lib/" + rubyConstantPath(parts) + ".rb"
 	paths := make([]string, 0, len(files))
 	for path := range files {
 		if !strings.HasSuffix(path, ".rb") {
@@ -236,10 +243,12 @@ func resolveRubyConstant(files map[string][]byte, reference string) string {
 	values := map[string]struct{}{}
 	for _, path := range paths {
 		data := files[path]
-		for _, assignment := range rubyConstantAssignment.FindAllSubmatch(data, -1) {
-			name := string(assignment[1])
-			if name == reference || name[strings.LastIndex(name, ":")+1:] == wanted {
-				values[string(assignment[2])] = struct{}{}
+		for _, assignment := range exactAssignment.FindAllSubmatch(data, -1) {
+			values[string(assignment[1])] = struct{}{}
+		}
+		if strings.HasSuffix("/"+path, expectedSuffix) && namespaceDeclaration.Match(data) {
+			for _, assignment := range bareAssignment.FindAllSubmatch(data, -1) {
+				values[string(assignment[1])] = struct{}{}
 			}
 		}
 	}
@@ -250,6 +259,25 @@ func resolveRubyConstant(files map[string][]byte, reference string) string {
 	}
 	return ""
 }
+
+func rubyConstantPath(parts []string) string {
+	pathParts := make([]string, 0, len(parts))
+	for _, part := range parts {
+		var converted strings.Builder
+		runes := []rune(part)
+		for i, r := range runes {
+			previousLower := i > 0 && runes[i-1] >= 'a' && runes[i-1] <= 'z'
+			nextLower := i+1 < len(runes) && runes[i+1] >= 'a' && runes[i+1] <= 'z'
+			if i > 0 && r >= 'A' && r <= 'Z' && (previousLower || nextLower) {
+				converted.WriteByte('_')
+			}
+			converted.WriteRune(r)
+		}
+		pathParts = append(pathParts, strings.ToLower(converted.String()))
+	}
+	return strings.Join(pathParts, "/")
+}
+
 func unique(v []string) []string {
 	if len(v) == 0 {
 		return v

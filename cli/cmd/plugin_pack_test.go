@@ -83,6 +83,19 @@ func TestInspectPluginPackageFailsClearlyWhenVersionCannotBeRead(t *testing.T) {
 	}
 }
 
+func TestInspectPluginPackageRejectsUnrelatedVersionConstant(t *testing.T) {
+	root := packageFixture(t)
+	gemspec := filepath.Join(root, "weather.gemspec")
+	data, _ := os.ReadFile(gemspec)
+	os.WriteFile(gemspec, []byte(strings.Replace(string(data), `spec.version = "1.2.3"`, "spec.version = Weather::VERSION", 1)), 0644)
+	os.WriteFile(filepath.Join(root, "lib", "other.rb"), []byte("module Other\n  VERSION = \"1.2.3\"\nend\n"), 0644)
+
+	_, _, err := inspectPluginPackage(root)
+	if err == nil || !strings.Contains(err.Error(), "cannot determine plugin version") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestPluginPackRefusesFailedValidation(t *testing.T) {
 	root := packageFixture(t)
 	runner := &fakePluginRunner{runErr: fmt.Errorf("invalid plugin")}
