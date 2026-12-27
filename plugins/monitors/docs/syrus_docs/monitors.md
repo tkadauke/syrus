@@ -205,8 +205,9 @@ A change **loosens** a check when it:
 
 - removes an assertion or a step,
 - widens a deadline or a latency budget,
-- relaxes a comparison (the new one accepts something the old one rejected), or
-- disables a step without an expiry.
+- relaxes a comparison (the new one accepts something the old one rejected),
+- disables a step or a whole monitor, with or without an expiry, or
+- extends an existing disable's expiry.
 
 A loosening change is saved as a **pending** version. It does not become the
 monitor's current version until an operator approves it; rejecting it leaves
@@ -716,10 +717,11 @@ editor that is not valid JSON is reported before anything is sent.
   versions of a module's TypeScript source, which is type-checked first.
 - **Controls** on the monitor page: **Run now** (refused with the run in the
   way when one is in flight), **Disable monitor** with a required reason and an
-  optional expiry (it also asks an in-flight run to stop) and **Enable
+  optional expiry (after approval it also asks an in-flight run to stop) and **Enable
   monitor**, and **Disable step** / **Enable step** on each step. A step
-  disabled with an expiry is skipped until it expires; one disabled without an
-  expiry loosens the check, so it is held for approval.
+  disable is held for approval whether or not it expires. Once approved, the
+  step is skipped until its expiry. Re-enabling and shortening an expiry apply
+  immediately.
 
 The write endpoints are available to signed-in users through the same top-level
 Monitors surface. They answer refusals with the typed error `code` and an
@@ -733,8 +735,8 @@ Monitors surface. They answer refusals with the typed error `code` and an
 | `PATCH /api/v1/app/monitors/:id` | Saves `settings` and/or a `definition`. The answer says whether the version is `held_for_approval`. |
 | `POST /api/v1/app/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`201`, read through the run endpoint). |
 | `POST /api/v1/app/monitors/:id/run_now` | Starts a manual run (`201`, or `409 run_in_flight`). |
-| `POST /api/v1/app/monitors/:id/disable` / `enable` | Disables (`reason`, optional ISO 8601 `until`) or enables the monitor. |
-| `POST /api/v1/app/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; a disable without `until` is held for approval. |
+| `POST /api/v1/app/monitors/:id/disable` / `enable` | Requests approval to disable (`reason`, optional ISO 8601 `until`) or immediately enables the monitor. |
+| `POST /api/v1/app/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; every disable and expiry extension is held for approval. |
 | `POST /api/v1/app/monitors/:id/versions/:number/approve` / `reject` | Decides a pending version (`409` when it is not pending). |
 | `GET`, `POST`, `PATCH /api/v1/app/monitors/targets` | Lists, creates and edits targets. |
 | `GET`, `POST`, `PATCH /api/v1/app/monitors/modules` | Lists, creates and saves new versions of shared modules. |
@@ -766,10 +768,10 @@ a passing dry run of that definition exists), and refuses with a typed reason
 before any confirmation card is shown. Only a change that passes gets a
 confirmation card, and confirming it runs the same rule service again. A change
 that loosens a check (removes an assertion or step, widens a deadline or
-latency budget, relaxes a comparison, or disables a step without an expiry) is
+latency budget, relaxes a comparison, disables a step or monitor, or extends a disable) is
 saved as a pending version that needs operator approval, from the tool as from
-the UI; the answer says `held_for_approval`. Pausing a monitor also asks its
-in-flight runs to stop. Nothing a tool does creates a Job, Workflow, Step or
+the UI; the answer says `held_for_approval`. An approved monitor pause also asks its
+in-flight runs to stop. Re-enabling and shortening an expiry are immediate. Nothing a tool does creates a Job, Workflow, Step or
 Run.
 
 
@@ -814,8 +816,8 @@ editor that is not valid JSON is reported before anything is sent.
   way when one is in flight), **Disable monitor** with a required reason and an
   optional expiry (it also asks an in-flight run to stop) and **Enable
   monitor**, and **Disable step** / **Enable step** on each step. A step
-  disabled with an expiry is skipped until it expires; one disabled without an
-  expiry loosens the check, so it is held for approval.
+  disable is held for approval with or without an expiry; once approved, it is
+  skipped until expiry. Re-enabling and shortening an expiry are immediate.
 
 The write endpoints, all for administrators and answering refusals with the
 typed error `code` and an `issues` list of `{ code, path, fields, message }`:
@@ -829,7 +831,7 @@ typed error `code` and an `issues` list of `{ code, path, fields, message }`:
 | `POST /api/v1/app/admin/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`201`, read through the run endpoint). |
 | `POST /api/v1/app/admin/monitors/:id/run_now` | Starts a manual run (`201`, or `409 run_in_flight`). |
 | `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Disables (`reason`, optional ISO 8601 `until`) or enables the monitor. |
-| `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; a disable without `until` is held for approval. |
+| `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; every disable and expiry extension is held for approval. |
 | `POST /api/v1/app/admin/monitors/:id/versions/:number/approve` / `reject` | Decides a pending version (`409` when it is not pending). |
 | `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/targets` | Lists, creates and edits targets. |
 | `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/modules` | Lists, creates and saves new versions of shared modules. |
@@ -861,10 +863,10 @@ a passing dry run of that definition exists), and refuses with a typed reason
 before any confirmation card is shown. Only a change that passes gets a
 confirmation card, and confirming it runs the same rule service again. A change
 that loosens a check (removes an assertion or step, widens a deadline or
-latency budget, relaxes a comparison, or disables a step without an expiry) is
+latency budget, relaxes a comparison, disables a step or monitor, or extends a disable) is
 saved as a pending version that needs operator approval, from the tool as from
-the UI; the answer says `held_for_approval`. Pausing a monitor also asks its
-in-flight runs to stop. Nothing a tool does creates a Job, Workflow, Step or
+the UI; the answer says `held_for_approval`. An approved monitor pause also asks its
+in-flight runs to stop. Re-enabling and shortening an expiry are immediate. Nothing a tool does creates a Job, Workflow, Step or
 Run.
 
 
@@ -914,8 +916,8 @@ editor that is not valid JSON is reported before anything is sent.
   way when one is in flight), **Disable monitor** with a required reason and an
   optional expiry (it also asks an in-flight run to stop) and **Enable
   monitor**, and **Disable step** / **Enable step** on each step. A step
-  disabled with an expiry is skipped until it expires; one disabled without an
-  expiry loosens the check, so it is held for approval.
+  disable is held for approval with or without an expiry; once approved, it is
+  skipped until expiry. Re-enabling and shortening an expiry are immediate.
 
 The write endpoints, all for administrators and answering refusals with the
 typed error `code` and an `issues` list of `{ code, path, fields, message }`:
@@ -929,7 +931,7 @@ typed error `code` and an `issues` list of `{ code, path, fields, message }`:
 | `POST /api/v1/app/admin/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`201`, read through the run endpoint). |
 | `POST /api/v1/app/admin/monitors/:id/run_now` | Starts a manual run (`201`, or `409 run_in_flight`). |
 | `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Disables (`reason`, optional ISO 8601 `until`) or enables the monitor. |
-| `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; a disable without `until` is held for approval. |
+| `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; every disable and expiry extension is held for approval. |
 | `POST /api/v1/app/admin/monitors/:id/versions/:number/approve` / `reject` | Decides a pending version (`409` when it is not pending). |
 | `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/targets` | Lists, creates and edits targets. |
 | `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/modules` | Lists, creates and saves new versions of shared modules. |
@@ -961,10 +963,10 @@ a passing dry run of that definition exists), and refuses with a typed reason
 before any confirmation card is shown. Only a change that passes gets a
 confirmation card, and confirming it runs the same rule service again. A change
 that loosens a check (removes an assertion or step, widens a deadline or
-latency budget, relaxes a comparison, or disables a step without an expiry) is
+latency budget, relaxes a comparison, disables a step or monitor, or extends a disable) is
 saved as a pending version that needs operator approval, from the tool as from
-the UI; the answer says `held_for_approval`. Pausing a monitor also asks its
-in-flight runs to stop. Nothing a tool does creates a Job, Workflow, Step or
+the UI; the answer says `held_for_approval`. An approved monitor pause also asks its
+in-flight runs to stop. Re-enabling and shortening an expiry are immediate. Nothing a tool does creates a Job, Workflow, Step or
 Run.
 
 
@@ -1014,8 +1016,8 @@ editor that is not valid JSON is reported before anything is sent.
   way when one is in flight), **Disable monitor** with a required reason and an
   optional expiry (it also asks an in-flight run to stop) and **Enable
   monitor**, and **Disable step** / **Enable step** on each step. A step
-  disabled with an expiry is skipped until it expires; one disabled without an
-  expiry loosens the check, so it is held for approval.
+  disable is held for approval with or without an expiry; once approved, it is
+  skipped until expiry. Re-enabling and shortening an expiry are immediate.
 
 The write endpoints, all for administrators and answering refusals with the
 typed error `code` and an `issues` list of `{ code, path, fields, message }`:
@@ -1029,7 +1031,7 @@ typed error `code` and an `issues` list of `{ code, path, fields, message }`:
 | `POST /api/v1/app/admin/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`201`, read through the run endpoint). |
 | `POST /api/v1/app/admin/monitors/:id/run_now` | Starts a manual run (`201`, or `409 run_in_flight`). |
 | `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Disables (`reason`, optional ISO 8601 `until`) or enables the monitor. |
-| `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; a disable without `until` is held for approval. |
+| `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; every disable and expiry extension is held for approval. |
 | `POST /api/v1/app/admin/monitors/:id/versions/:number/approve` / `reject` | Decides a pending version (`409` when it is not pending). |
 | `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/targets` | Lists, creates and edits targets. |
 | `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/modules` | Lists, creates and saves new versions of shared modules. |

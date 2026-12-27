@@ -82,6 +82,8 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
 
       send_json(:post, "#{base}/#{monitor.id}/disable", reason: "maintenance")
       expect(response).to have_http_status(:ok)
+      expect(parse_body).to include("held_for_approval" => true)
+      Monitors::RuleService.new.approve(monitor.versions.pending.last, actor: member)
       send_json(:post, "#{base}/#{monitor.id}/enable")
       expect(response).to have_http_status(:ok)
 
@@ -318,6 +320,8 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
       send_json(:post, "#{base}/#{monitor.id}/disable", reason: "maintenance", until: expiry)
 
       expect(response).to have_http_status(:ok)
+      expect(parse_body).to include("held_for_approval" => true)
+      Monitors::RuleService.new.approve(monitor.versions.pending.last, actor: admin)
       expect(monitor.reload).to have_attributes(enabled: false, disabled_reason: "maintenance")
       expect(monitor.disabled_until.utc.iso8601).to eq(expiry)
 
@@ -331,6 +335,8 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
 
       send_json(:post, "#{base}/#{monitor.id}/disable", reason: "stop")
 
+      expect(parse_body).to include("held_for_approval" => true)
+      Monitors::RuleService.new.approve(monitor.versions.pending.last, actor: admin)
       expect(run.reload.cancel_requested_at).not_to be_nil
     end
 
@@ -346,12 +352,15 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
       expect(parse_body.dig("error", "code")).to eq("disable_expiry_invalid")
     end
 
-    it "disables a step with an expiry at once, but holds a disable without an expiry for approval" do
+    it "holds step disables with and without an expiry for approval" do
       sign_in_as(admin)
 
       send_json(:post, "#{base}/#{monitor.id}/steps/health/disable", reason: "flaky", until: 1.day.from_now.utc.iso8601)
       expect(response).to have_http_status(:ok)
-      expect(parse_body).to include("held_for_approval" => false)
+      expect(parse_body).to include("held_for_approval" => true)
+      timed = monitor.versions.pending.last
+      expect(monitor.reload.definition["steps"].first["enabled"]).not_to be(false)
+      Monitors::RuleService.new.approve(timed, actor: admin)
       expect(monitor.reload.definition["steps"].first).to include("enabled" => false, "disabled_reason" => "flaky")
 
       enabled_definition = monitor.definition.deep_dup
