@@ -10,7 +10,14 @@ share `@emit_lock`; after `cancel!` returns, media and byte emission are no-ops.
 
 Before the emission lock, a producer could observe `cancelled? = false`, lose
 the race to `cancel_inflight`, and enqueue after cancellation returned.
-`preFixCheckCancelEnqueue` keeps that interleaving as a named counterexample.
+`before_check_cancel_enqueue` keeps that interleaving as a named counterexample.
+
+`call_with_deadline`'s polling, worker bookkeeping, and distinct value,
+cancelled, and deadline return paths are abstracted because they do not mutate
+the modeled in-flight cardinality or output queues directly. Its
+deadline-triggered `Context#cancel!` is the `cancel` action, and every return
+path reaches `run_handler`'s ensure, whose guarded in-flight removal is the
+`finish` action.
 
 R1 assumption: an already-started RPC response write may race cancellation and
 reach a later transport. This model does not claim otherwise. It is harmless
@@ -91,7 +98,7 @@ def preFixEnqueue (s : PreFixState) : PreFixState :=
   if s.checkedOpen then { s with queued := s.queued + 1 } else s
 
 /-- The old check-then-enqueue protocol admits an enqueue after cancellation. -/
-theorem preFixCheckCancelEnqueue :
+theorem before_check_cancel_enqueue :
     let initial : PreFixState := ⟨false, false, 0⟩
     let result := preFixEnqueue (preFixCancel (preFixCheck initial))
     result.cancelled = true ∧ result.queued = 1 := by decide
