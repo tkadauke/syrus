@@ -40,6 +40,25 @@ RSpec.describe PythonVenvRelocator do
     expect(output).to include("ran ")
   end
 
+  it "makes uv's long-path shell console script run from a copy of the tree" do
+    root = Pathname.new(Dir.mktmpdir("venv-built"))
+    script = build_venv(root)
+    python = root.join(".venv", "bin", "python")
+    script.write(<<~SH)
+      #!/bin/sh
+      '''exec' '#{python}' "$0" "$@"
+      ' '''
+      import sys
+      print(sys.argv)
+    SH
+
+    described_class.relocate!(root)
+    output, status = run_moved(root)
+
+    expect(status).to be_success
+    expect(output).to include("ran ")
+  end
+
   it "leaves the script failing when it is not relocated" do
     root = Pathname.new(Dir.mktmpdir("venv-built"))
     build_venv(root)

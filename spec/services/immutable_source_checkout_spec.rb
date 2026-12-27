@@ -1657,6 +1657,9 @@ RSpec.describe ImmutableSourceCheckout, :ci_only do
   end
 
   def enable_grader_fanout_overlay!
+    allow(ImmutableSourceCheckoutOverlay).to receive(:capability).and_return(
+      ImmutableSourceCheckoutOverlay::Capability.new(:direct, nil)
+    )
     Feature.find_or_initialize_by(slug: "grader_fanout_overlay").tap do |feature|
       feature.category = "Operations"
       feature.name = "Grader fan-out overlay"
