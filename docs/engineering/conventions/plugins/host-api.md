@@ -4462,7 +4462,7 @@ Supported members:
 
 Since: `0.1.16`
 
-Reaches a worker's runtime relay daemon from any server process: for_worker(key) returns a handle with connected?, call(handler_key, method, params, session:, deadline:) for deadline-bound RPC, subscribe_media(session_ref) for a bounded drop-oldest frame subscription and read_bytes(session_ref, cursor:) for the byte/text channel; select_worker(requirement) picks a connected worker satisfying os/runtime capability tokens, and the Disconnected, DeadlineExceeded, Overloaded and RemoteError errors describe failures; transport, hub routing and storage are not promised. Only the listed members are supported.
+Reaches a worker's runtime relay daemon from any server process: for_worker(key) returns a handle with connected?, call(handler_key, method, params, session:, deadline:) for deadline-bound RPC, subscribe_media(session_ref) for a bounded drop-oldest frame subscription and read_bytes(session_ref, cursor:) for the byte/text channel; select_worker(requirement) picks a connected worker satisfying os/runtime capability tokens; with_worker_resource_lock serializes provider claims with destructive worker-local cleanup; and the Disconnected, DeadlineExceeded, Overloaded and RemoteError errors describe failures; transport, hub routing and storage are not promised. Only the listed members are supported.
 
 Supported members:
 
@@ -4473,6 +4473,7 @@ Supported members:
 - `connected_workers`
 - `for_worker`
 - `select_worker`
+- `with_worker_resource_lock`
 - `workers_satisfying`
 
 ### `Syrus::Host::RuntimeRelayHandlers`
