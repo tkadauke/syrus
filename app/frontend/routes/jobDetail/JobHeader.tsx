@@ -13,6 +13,7 @@ import { type JobDetailPayload } from "../../api/jobs"
 import { errorMessage } from "../../lib/errorMessage"
 import { CommandButton, useJobCommand, type CommandInput } from "./command"
 import { actionMenuClass, menuButtonClass } from "./formatting"
+import { failedStepRetryRequiresGuidance, retryGuidanceConfig } from "./retryGuidance"
 
 type HeaderAction = {
   key: string
@@ -117,6 +118,7 @@ export function HeaderActions({
   const [primaryKey] = primaryHeaderActionKeys(payload, actions)
   const primaryAction = actions.find((action) => action.key === primaryKey)
   const overflowActions = orderOverflowHeaderActions(actions.filter((action) => action.key !== primaryKey))
+  const guidance = retryGuidanceConfig(payload, t)
   // "Give feedback" covers both giving feedback directly (canSubmitFeedbackDirectly)
   // and opening the Job in Coding Mode with that feedback (can_open_in_coding_mode)
   // -- the panel itself offers whichever of those two actions currently apply.
@@ -162,11 +164,15 @@ export function HeaderActions({
       onApprove()
     } else if (action.key === "accept_triage" && payload.job.triaging_reason === "placement_confirmation") {
       setPlacementConfirmationOpen(true)
-    } else if (action.key === "retry_with") {
+    } else if (opensRetryDialog(action)) {
       openRetryDialog(action)
     } else {
       command.mutate(action.input)
     }
+  }
+
+  function opensRetryDialog(action: HeaderAction) {
+    return action.key === "retry_with" || (action.key === "retry_failed_step" && failedStepRetryRequiresGuidance(payload))
   }
 
   function openRetryDialog(action: HeaderAction) {
@@ -175,10 +181,6 @@ export function HeaderActions({
   }
 
   function handleOverflowActionClick(action: HeaderAction) {
-    if (action.key === "retry_with") {
-      openRetryDialog(action)
-      return
-    }
     handleActionClick(action)
   }
 
@@ -195,8 +197,8 @@ export function HeaderActions({
               <button className={buttonClass(primaryAction.tone)} disabled={command.isPending} onClick={() => setPlacementConfirmationOpen(true)} type="button">
                 {primaryAction.label}
               </button>
-            ) : primaryAction.key === "retry_with" ? (
-              <button className={buttonClass(primaryAction.tone)} disabled={command.isPending} onClick={() => openRetryDialog(primaryAction)} type="button">
+            ) : opensRetryDialog(primaryAction) ? (
+              <button className={buttonClass(primaryAction.tone)} disabled={command.isPending} onClick={() => handleActionClick(primaryAction)} type="button">
                 {primaryAction.label}
               </button>
             ) : (
@@ -226,7 +228,7 @@ export function HeaderActions({
           group={shortcutGroup}
           keys="alt+r"
           onTrigger={() => {
-            if (retryAction.key === "retry_with") openRetryDialog(retryAction)
+            if (opensRetryDialog(retryAction)) openRetryDialog(retryAction)
             else command.mutate({ ...retryAction.input, confirm: t("confirm_retry_shortcut") })
           }}
         />
@@ -249,12 +251,14 @@ export function HeaderActions({
       {retryFeedbackOpen ? (
         <RetryFeedbackDialog
           command={command}
+          initialFeedback={guidance.initialFeedback}
           input={retryFeedbackInput || { method: "post", path: payload.actions.retry_implementation_action?.path || payload.paths.app_run_again_path }}
           onClose={() => {
             setRetryFeedbackOpen(false)
             setRetryFeedbackInput(null)
           }}
           payload={payload}
+          required={guidance.required}
         />
       ) : null}
       {placementConfirmationOpen && payload.job.placement_recommendation ? (
@@ -593,14 +597,14 @@ export function headerActions(payload: JobDetailPayload, t: ReturnType<typeof us
     available.push({
       key: "retry_failed_step",
       label: actions.retry_failed_step_action.label,
-      input: { method: "post", path: actions.retry_failed_step_action.path },
+      input: { method: "post", path: actions.retry_failed_step_action.path, body: actions.retry_failed_step_action.body },
       tone: "primary"
     })
   if (actions.retry_implementation_action)
     available.push({
       key: "retry_with",
       label: t("retry_with"),
-      input: { method: "post", path: actions.retry_implementation_action.path },
+      input: { method: "post", path: actions.retry_implementation_action.path, body: actions.retry_implementation_action.body },
       tone: actions.retry_failed_step_action ? "secondary" : "primary"
     })
   if (actions.can_restart)
