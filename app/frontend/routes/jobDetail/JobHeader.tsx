@@ -912,6 +912,7 @@ export function RetryFeedbackDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (required && !trimmedFeedback) return
 
     const body = { ...(input.body as Record<string, unknown> | undefined) }
     if (provider && provider !== defaultProvider) body.agent_provider = provider
