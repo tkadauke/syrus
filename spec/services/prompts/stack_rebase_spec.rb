@@ -28,5 +28,8 @@ RSpec.describe Prompts::StackRebase do
     expect(out).to match(/git rebase/)
     expect(out).to match(/Do NOT make functional changes/i)
     expect(out).to include("Leave every listed branch as a local branch")
+    expect(out).to include("Syrus has already fetched each listed branch and its base; do not fetch.")
+    expect(out).not_to include("Fetch each listed branch")
+    expect(out).not_to include("Run `git fetch origin")
   end
 end

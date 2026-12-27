@@ -25,6 +25,16 @@ RSpec.describe Prompts::Rebase do
     expect(out).to match(/force-push/)
   end
 
+  # Regression: the prompt ordered `git fetch origin <base>`, which an agent
+  # without GitHub credentials cannot do on a private repository, and an agent
+  # that followed it literally blocked a stack rebase instead of rebasing.
+  it "tells the agent the base is already fetched and not to fetch it" do
+    out = described_class.new(repo_slug: "acme/widgets", branch_name: "b", base_branch: "main", pr_number: 1).to_s
+
+    expect(out).to include("Do not fetch. Syrus has already fetched the latest base")
+    expect(out).not_to include("Run `git fetch origin")
+  end
+
   it "tells the agent to abort rather than push a half-rebased branch" do
     out = described_class.new(repo_slug: "x/y", branch_name: "b", base_branch: "main", pr_number: 1).to_s
     expect(out).to match(/git rebase --abort/)

@@ -17,6 +17,7 @@ module Steps
 
     def call
       workspace.setup
+      refresh_base_ref!
       run.update!(prompt: compose_prompt) if run.prompt.blank?
 
       log("invoking agent for agent_rebase step (#{workflow.slug})")
@@ -38,6 +39,21 @@ module Steps
     end
 
     private
+
+    # The agent rebases onto origin/<base> but cannot fetch it: agents get no
+    # GitHub credentials, so on a private repository an unauthenticated fetch
+    # fails. auto_rebase worked in a throwaway clone, so this workspace's ref is
+    # only as fresh as the workspace. Fetch it here with Syrus's credentials;
+    # the prompt tells the agent the ref is current and not to fetch.
+    def refresh_base_ref!
+      base = RebaseTarget.branch_for(job: job, workflow: workflow)
+      return if base.blank?
+
+      git = streaming_git(env: { "GIT_TERMINAL_PROMPT" => "0" })
+      GithubAuthenticatedGit.run(repository: repository, user: job.user, git: git, operation_type: "git_agent_rebase_fetch", log: method(:log)) do |url|
+        git.run("fetch", url, "+refs/heads/#{base}:refs/remotes/origin/#{base}", chdir: workspace.path.to_s)
+      end
+    end
 
     def compose_prompt
       pr_number = job.pr_number || job.external_pr_number

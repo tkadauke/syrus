@@ -145,10 +145,11 @@ module Skills
         If the pre-scan above found an in-progress rebase/merge, continue
         from that state. Otherwise:
 
-        - `git fetch origin {{branch_name}}`
-        - `git fetch origin` the base branch named above
-        - Check out `{{branch_name}}` locally and rebase it onto the
-          fetched base ref. Confirm you actually hit a conflict — if the
+        - Do not fetch: Syrus has already fetched `{{branch_name}}` and the
+          base branch named above. You have no GitHub credentials, so a
+          fetch fails on a private repository.
+        - Check out `{{branch_name}}` locally and rebase it onto
+          `origin/` plus the base branch named above. Confirm you actually hit a conflict — if the
           rebase completes cleanly, there is nothing for this skill to
           add; say so and stop rather than inventing unrelated changes.
 

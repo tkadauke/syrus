@@ -40,7 +40,8 @@ RSpec.describe AgentEnvironmentSnapshot do
       expect(snapshot).to include('Target prepare options: //:prepare (.syrus.yml, project=repo): "bundle install"')
       expect(snapshot).to include('Graders: .syrus.yml: rspec="bin/rspec" (required)')
       expect(snapshot).to include('Package scripts: test="vitest"; build="vite build"')
-      expect(snapshot).to include("`git fetch` is allowed")
+      expect(snapshot).to include("`git fetch` and `git pull` work only on a public repository")
+      expect(snapshot).not_to include("`git fetch` is allowed")
     end
 
     it "renders nested target prepare commands with their MCP invocation hint" do

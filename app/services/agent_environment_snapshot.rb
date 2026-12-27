@@ -194,7 +194,7 @@ class AgentEnvironmentSnapshot
       "- Dependency signals: #{dependency_summary}",
       "- Graders: #{grader_summary}",
       "- Package scripts: #{package_script_summary}",
-      "- Repository freshness: `git fetch` is allowed; use `git pull --ff-only` only when you intentionally need a current local view."
+      "- Repository freshness: Syrus fetches what each step needs with its own credentials. You have none, so `git fetch` and `git pull` work only on a public repository; never stop work because one fails."
     ]
     lines
   end
