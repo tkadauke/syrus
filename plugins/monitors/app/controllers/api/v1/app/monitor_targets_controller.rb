@@ -5,7 +5,11 @@ module Api
         # credentials they may attach, and how the deployed revision is read.
         class MonitorTargetsController < MonitorsApiController
           def index
-            render json: { targets: ::Monitors::TargetView.all, credentials: ::Monitors::TargetView.credentials(user: actor) }
+            render json: {
+              targets: ::Monitors::TargetView.all,
+              credentials: ::Monitors::TargetView.credentials(user: actor),
+              repositories: ::Monitors::TargetView.repositories
+            }
           end
 
           def create
