@@ -85,6 +85,39 @@ describe("RecoveryCard", () => {
     expect(screen.getByLabelText("Feedback")).toBeRequired()
   })
 
+  it("submits repair guidance with Cmd+Enter while plain Enter remains multiline", () => {
+    const recoveryCommand = command()
+    render(
+      <RecoveryCard
+        command={recoveryCommand}
+        payload={payload({
+          recovery_decision: {
+            kind: "measured_failure",
+            recommended_action: "repair_with_guidance",
+            mode: "failed_step",
+            explanation: "A check failed.",
+            guidance: "required",
+            evidence: {}
+          },
+          retry_failed_step_action: { key: "retry_failed_step", label: "Retry", path: "/retry" }
+        })}
+      />
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Repair with guidance" }))
+    const feedback = screen.getByLabelText("Feedback")
+    fireEvent.change(feedback, { target: { value: "Fix the persistent assertion." } })
+
+    expect(fireEvent.keyDown(feedback, { key: "Enter" })).toBe(true)
+    expect(recoveryCommand.mutate).not.toHaveBeenCalled()
+
+    expect(fireEvent.keyDown(feedback, { key: "Enter", metaKey: true })).toBe(false)
+    expect(recoveryCommand.mutate).toHaveBeenCalledWith(
+      { method: "post", path: "/retry", body: { retry_context: "Fix the persistent assertion." } },
+      expect.any(Object)
+    )
+  })
+
   it("labels infrastructure-only recovery as an unchanged check rerun", () => {
     const recoveryCommand = command()
     render(
