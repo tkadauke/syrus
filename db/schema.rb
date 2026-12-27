@@ -3181,9 +3181,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.datetime "last_skipped_at"
     t.integer "flake_count", default: 0, null: false
     t.datetime "last_flake_at"
+    t.integer "template_id"
+    t.json "template_variables"
     t.index ["enabled", "disabled_until"], name: "idx_monitors_monitors_disable_expiry"
     t.index ["name"], name: "index_monitors_monitors_on_name", unique: true
     t.index ["target_id"], name: "index_monitors_monitors_on_target_id"
+    t.index ["template_id"], name: "index_monitors_monitors_on_template_id"
   end
 
   create_table "monitors_runs", force: :cascade do |t|
@@ -3263,6 +3266,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.datetime "observed_revision_at"
     t.bigint "repository_id"
     t.index ["name"], name: "index_monitors_targets_on_name", unique: true
+  end
+
+  create_table "monitors_template_versions", force: :cascade do |t|
+    t.integer "template_id", null: false
+    t.integer "number", null: false
+    t.json "definition", null: false
+    t.json "variable_names", null: false
+    t.bigint "created_by_user_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["template_id", "number"], name: "idx_monitors_template_versions_number", unique: true
+  end
+
+  create_table "monitors_templates", force: :cascade do |t|
+    t.string "name", null: false
+    t.bigint "current_version_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_monitors_templates_on_name", unique: true
   end
 
   create_table "mysql_connections", force: :cascade do |t|
@@ -4034,6 +4056,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.index ["user_id", "provider", "status", "observed_at", "id"], name: "idx_provider_evidence_user_provider_status_recent"
     t.index ["user_id", "provider", "status", "repair_status", "observed_at", "id"], name: "idx_provider_evidence_user_status_repair_recent"
     t.index ["user_id"], name: "index_provider_availability_evidences_on_user_id"
+  end
+
+  create_table "provider_probes", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "provider", null: false
+    t.string "worker_os", null: false
+    t.string "state", default: "queued", null: false
+    t.string "result_code"
+    t.string "provider_error_code"
+    t.json "details"
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id", "created_at"], name: "index_provider_probes_on_user_id_and_created_at"
+    t.index ["user_id"], name: "index_provider_probes_on_user_id"
   end
 
   create_table "provider_routing_holds", force: :cascade do |t|
