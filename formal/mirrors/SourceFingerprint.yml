@@ -30,7 +30,7 @@ models:
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: status
-    sha: 55cf6034b244e9cd
+    sha: 90f97a3383e0a0ad
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: with_session

@@ -55,16 +55,18 @@ module RuntimeRelay
         Rails.logger.warn("[RuntimeRelay::SourceDelivery] release #{session} on #{worker_key}: #{e.class}: #{e.message}")
         false
       end
+    end
 
-      # Asks the worker to drop source for sessions this server no longer
-      # considers active on it (orphans of a crash or a vanished session).
-      def sweep!(worker_key:, relay: nil)
-        live = RuntimeSession.active.select { |record| record.relay_worker_key == worker_key.to_s }.map { |record| record.id.to_s }
-        new(worker_key: worker_key, session: "sweep", deadline: CALL_DEADLINE, relay: relay).call("sweep", { live: live }, session: "sweep")
-      rescue RuntimeRelay::Error => e
-        Rails.logger.warn("[RuntimeRelay::SourceDelivery] sweep on #{worker_key}: #{e.class}: #{e.message}")
-        nil
-      end
+    # Asks the worker to drop source for sessions this server no longer
+    # considers active on it (orphans of a crash or a vanished session).
+    def self.sweep!(worker_key:, relay: nil)
+      delivery = new(worker_key: worker_key, session: "sweep", deadline: CALL_DEADLINE, relay: relay)
+      cutoff = delivery.call("sweep_marker", {}, session: "sweep").fetch("cutoff")
+      live = RuntimeSession.active.select { |record| record.relay_worker_key == worker_key.to_s }.map { |record| record.id.to_s }
+      delivery.call("sweep", { live: live, cutoff: cutoff }, session: "sweep")
+    rescue RuntimeRelay::Error => e
+      Rails.logger.warn("[RuntimeRelay::SourceDelivery] sweep on #{worker_key}: #{e.class}: #{e.message}")
+      nil
     end
 
     def initialize(worker_key:, session:, deadline: DEFAULT_DEADLINE, relay: nil, clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })

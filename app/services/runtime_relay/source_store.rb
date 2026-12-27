@@ -72,9 +72,8 @@ module RuntimeRelay
     # { fingerprint, shas, partials, local_path }: what the worker already
     # holds, so the sender ships only missing bytes and resumes partial blobs.
     def status(session)
-      touch(session)
-      sweep_expired!
       session_mutex(session).synchronize do
+        touch(session)
         manifest = read_manifest(session)
         have = Array(manifest&.fetch("entries", nil)).map { |entry| entry["sha256"] }
         have |= incoming_shas(session)
@@ -167,34 +166,37 @@ module RuntimeRelay
 
     # Removes session directories that are neither in `live` nor recently
     # used. Bounded per call so a large backlog cannot stall a request.
-    def sweep(live:, grace: LIVE_GRACE)
+    def sweep(live:, cutoff:, grace: LIVE_GRACE)
+      sweep_expired!(live: live, cutoff: cutoff, ttl: grace)
+    end
+
+    # Captures the worker clock before the server reads its live-session list.
+    # A later sweep cannot remove a source touched after this boundary, even
+    # when the RPC is delayed longer than the ordinary grace period.
+    def sweep_marker = @clock.call
+
+    # Age-based orphan sweep. The authoritative live list and its preceding
+    # worker-clock boundary are required: an unrelated status request must not
+    # expire an active idle session, and a concurrent start touches its source
+    # after the boundary. The per-session mutex closes the check/delete race.
+    def sweep_expired!(live:, cutoff:, ttl: ORPHAN_TTL)
       live = Array(live).map(&:to_s)
       removed = []
       each_session_dir do |dir|
         break if removed.size >= SWEEP_BATCH
 
         name = dir.basename.to_s
-        next if live.include?(name) || (@clock.call - mtime(dir)) < grace
+        next if live.include?(name)
 
-        FileUtils.rm_rf(dir)
-        removed << name
+        session_mutex(name).synchronize do
+          next unless dir.directory?
+          next if mtime(dir) > cutoff || (cutoff - mtime(dir)) < ttl
+
+          FileUtils.rm_rf(dir)
+          removed << name
+        end
       end
       { "removed" => removed }
-    end
-
-    # Age-based orphan sweep for sessions the server never asked about again
-    # (crash, vanished sessions). Runs opportunistically from `status`.
-    def sweep_expired!(ttl: ORPHAN_TTL)
-      removed = []
-      each_session_dir do |dir|
-        break if removed.size >= SWEEP_BATCH
-
-        next if (@clock.call - mtime(dir)) < ttl
-
-        FileUtils.rm_rf(dir)
-        removed << dir.basename.to_s
-      end
-      removed
     end
 
     def sessions = each_session_dir.map { |dir| dir.basename.to_s }

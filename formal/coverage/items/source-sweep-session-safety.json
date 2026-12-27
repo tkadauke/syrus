@@ -1,0 +1,17 @@
+{
+  "id": "source-sweep-session-safety",
+  "area": "runtime-relay",
+  "title": "Source sweeps preserve active and starting sessions",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RuntimeRelay::SourceStore#sweep_expired!",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "SourceSweep.lean",
+  "notes": "every_schedule_safe proves the worker-marker/live-list protocol cannot delete a protected session source across any finite schedule. expireBefore retains the former mtime-only expiry counterexample. The interleaving conformance spec forces a real starting RuntimeSession to create source after the live-list read and before worker deletion."
+}

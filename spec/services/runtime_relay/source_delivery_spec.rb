@@ -279,6 +279,7 @@ RSpec.describe RuntimeRelay::SourceDelivery, :runtime_source do
 
       expect(result["removed"]).to eq([ "orphan" ])
       expect(Pathname.new(worker_root).join(live.id.to_s)).to exist
+      expect(relay.methods_called.last(2)).to eq(%w[sweep_marker sweep])
     end
 
     it "swallows an unreachable worker" do
