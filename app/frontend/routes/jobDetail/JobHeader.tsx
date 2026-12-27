@@ -919,6 +919,13 @@ export function RetryFeedbackDialog({
     command.mutate({ ...input, method: "post", body }, { onSuccess: onClose })
   }
 
+  function submitOnShortcut(event: KeyboardEvent<HTMLFormElement>) {
+    if (command.isPending || event.key !== "Enter" || (!event.metaKey && !event.ctrlKey)) return
+
+    event.preventDefault()
+    event.currentTarget.requestSubmit()
+  }
+
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-gray-900/40 p-4" role="presentation">
       <section
@@ -944,7 +951,7 @@ export function RetryFeedbackDialog({
             <CloseIcon className="h-4 w-4" />
           </button>
         </div>
-        <form className="mt-4 space-y-3" onSubmit={submit}>
+        <form className="mt-4 space-y-3" onKeyDown={submitOnShortcut} onSubmit={submit}>
           {showProvider ? (
             <>
               <label className="block text-sm font-medium text-text-secondary" htmlFor="retry-provider">
