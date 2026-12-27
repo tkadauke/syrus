@@ -874,6 +874,7 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       client = instance_double(GithubClient, add_issue_comment: true, close_pull_request: true)
       allow(GithubClient).to receive(:for).and_return(client)
       allow(client).to receive(:delete_branch).and_return(true)
+      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "closed"))
       allow(StackChildPullRequestRetargeter).to receive(:call)
 
       described_class.call(workflow: workflow)
@@ -898,6 +899,7 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       allow(client).to receive(:delete_branch).and_return(true)
       allow(client).to receive(:add_issue_comment).and_raise(Octokit::Error.new)
       allow(client).to receive(:close_pull_request)
+      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "closed"))
 
       expect { described_class.call(workflow: workflow) }.not_to raise_error
 
