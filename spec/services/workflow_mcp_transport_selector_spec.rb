@@ -49,6 +49,38 @@ RSpec.describe WorkflowMcpTransportSelector do
         expect(decision.reason).to match(/\Adaemon_unreachable: /)
       end
 
+      # Regression: on a CPU-starved pod the daemon answered its health check
+      # after the 1.5 s read timeout; the fallback cold-booted sidecars until
+      # the agent's MCP startup budget ran out and the run failed.
+      it "retries a slow daemon once before falling back to stdio" do
+        stub_request(:get, health_url)
+          .to_raise(Net::ReadTimeout)
+          .then.to_return(status: 200, body: { status: "ok", identity: { worker_id: "w1" }, capabilities: [ "workflow_tools" ] }.to_json)
+
+        decision = select
+
+        expect(decision.persistent?).to be true
+        expect(WebMock).to have_requested(:get, health_url).twice
+      end
+
+      it "falls back to stdio when the daemon stays too slow" do
+        stub_request(:get, health_url).to_raise(Net::ReadTimeout)
+
+        decision = select
+
+        expect(decision.stdio?).to be true
+        expect(decision.reason).to match(/\Adaemon_unreachable: Net::ReadTimeout/)
+        expect(WebMock).to have_requested(:get, health_url).twice
+      end
+
+      it "does not retry a daemon that refuses the connection" do
+        stub_request(:get, health_url).to_raise(Errno::ECONNREFUSED)
+
+        select
+
+        expect(WebMock).to have_requested(:get, health_url).once
+      end
+
       it "falls back to stdio with a daemon_unhealthy reason on a non-2xx response" do
         stub_request(:get, health_url).to_return(status: 503, body: "{}")
 
