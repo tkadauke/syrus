@@ -18,7 +18,8 @@ module App
 
     class JobScope < AffectingWorkflowScope
       def as_json
-        { type: "job", id: @unit.scope_id, label: @unit.scope_id == @current_job.id ? @current_job.slug : "JOB-#{@unit.scope_id}" }
+        job = @visible_scopes.fetch([ "job", @unit.scope_id ], nil)
+        { type: "job", id: job&.id, label: job&.slug }
       end
     end
 
