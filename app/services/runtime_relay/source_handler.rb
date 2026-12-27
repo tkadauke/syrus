@@ -6,7 +6,7 @@ module RuntimeRelay
   # worker-local path back.
   class SourceHandler
     HANDLER_KEY = "runtime_source".freeze
-    METHODS = %w[status put_part put_manifest_part commit reset cleanup sweep].freeze
+    METHODS = %w[status put_part put_manifest_part commit reset cleanup sweep_marker sweep].freeze
 
     def self.shared = @shared ||= new
 
@@ -47,7 +47,15 @@ module RuntimeRelay
 
     def handle_reset(session, _params) = @store.reset(required(session))
     def handle_cleanup(session, _params) = @store.cleanup(required(session))
-    def handle_sweep(_session, params) = @store.sweep(live: params["live"])
+    def handle_sweep_marker(_session, _params)
+      marker = @store.sweep_marker
+      { "cutoff" => marker.fetch("cutoff").to_f, "generation" => marker.fetch("generation"),
+        "incarnation" => marker.fetch("incarnation") }
+    end
+    def handle_sweep(_session, params)
+      @store.sweep(live: params["live"], cutoff: Time.at(Float(params.fetch("cutoff"))),
+        generation: Integer(params.fetch("generation")), incarnation: params.fetch("incarnation"))
+    end
 
     def required(session)
       session.presence or raise RemoteError.new("runtime_source calls need a session", code: "invalid_request")

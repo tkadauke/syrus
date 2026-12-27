@@ -13,6 +13,8 @@ import SyrusModel.PluginDeletion
 import SyrusModel.PluginRemoval
 import SyrusModel.PlatformIdentityLinking
 import SyrusModel.SignerPrefix
+import SyrusModel.SourceTransfer
+import SyrusModel.SourceFingerprint
 import SyrusModel.RuntimeResultFence
 import SyrusModel.ExecutionOwnership
 import SyrusModel.LocalModeConfirmation
@@ -20,7 +22,9 @@ import SyrusModel.GraderFailureAcceptance
 import SyrusModel.GraderCollectEvidence
 import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
+import SyrusModel.GitFailureClassification
 import SyrusModel.RecoveryEffectSafety
+import SyrusModel.RecoveryRetryability
 import SyrusModel.RepositoryRoles
 import SyrusModel.RepositoryAccess
 import SyrusModel.RunQueueRouting
@@ -31,6 +35,7 @@ import SyrusModel.PendingActionMoot
 import SyrusModel.PushProtectionRecovery
 import SyrusModel.PushOwnership
 import SyrusModel.RoleEscalation
+import SyrusModel.RetryOffer
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -417,6 +422,36 @@ def recoveryEffectSafety : Model :=
       bools.map fun preservedMergeTrain =>
         ⟨semantics, automatic, inPlace, policyInPlace, policyRecovery, action, retryable, kindAllowsInPlace,
           preservedMergeTrain⟩)
+
+/-! ## `recovery_retryability`: declaration safety -/
+
+def recoveryRetryabilityActionTable : List (RecoveryRetryability.Action × String) :=
+  [(.retryStep, "retry_step"), (.rerunIteration, "rerun_iteration"),
+   (.restartGradeLoop, "restart_grade_loop"), (.branch, "branch"), (.other, "other")]
+instance : ToJson RecoveryRetryability.Action := ⟨enumToJson recoveryRetryabilityActionTable⟩
+instance : FromJson RecoveryRetryability.Action :=
+  ⟨enumFromJson "recovery retryability action" recoveryRetryabilityActionTable⟩
+
+structure RecoveryRetryabilityInput where
+  action : RecoveryRetryability.Action
+  automatic : Bool
+  retryable : Bool
+  deriving ToJson, FromJson
+
+structure RecoveryRetryabilityOutput where
+  retry_action : Bool
+  valid : Bool
+  deriving ToJson, FromJson
+
+def recoveryRetryability : Model :=
+  Model.ofFn "recovery_retryability" .fixture
+    (fun (i : RecoveryRetryabilityInput) =>
+      ({ retry_action := RecoveryRetryability.retryAction i.action,
+         valid := RecoveryRetryability.valid ⟨i.action, i.automatic, i.retryable⟩ }
+        : RecoveryRetryabilityOutput))
+    (recoveryRetryabilityActionTable.flatMap fun (action, _) =>
+      [false, true].flatMap fun automatic =>
+        [false, true].map fun retryable => ⟨action, automatic, retryable⟩)
 /-! ## `platform_identity_linking`: `PlatformIdentityLinking.consume` -/
 
 structure PlatformIdentityLinkingInput where
@@ -987,6 +1022,50 @@ def signerPrefix : Model :=
     ([true, false].flatMap fun isLocal => (none :: prefixes.map some).flatMap fun signer =>
       prefixes.map fun name => ⟨isLocal, signer, name⟩)
 
+/-! ## `source_transfer`: interrupted blob resumption -/
+
+structure SourceTransferInput where
+  total_chunks : Nat
+  stored_chunks : Nat
+  blob_matches : Bool
+  fingerprint_matches : Bool
+  deriving ToJson, FromJson
+
+structure SourceTransferOutput where
+  resume_offset : Nat
+  committed : Bool
+  deriving ToJson, FromJson
+
+def sourceTransfer : Model :=
+  Model.ofFn "source_transfer" .fixture
+    (fun (i : SourceTransferInput) =>
+      let state : SourceTransfer.Transfer :=
+        ⟨i.total_chunks, i.stored_chunks, i.blob_matches, i.fingerprint_matches, false⟩
+      let retried := SourceTransfer.retryFor (i.total_chunks - i.stored_chunks + 1) state
+      ({ resume_offset := SourceTransfer.status state,
+         committed := retried.committed } : SourceTransferOutput))
+    [⟨3, 1, true, true⟩, ⟨3, 2, true, true⟩]
+
+/-! ## `source_fingerprint`: interrupted tree/manifest installation -/
+
+structure SourceFingerprintInput where
+  fail_after_swap : Bool
+  deriving ToJson, FromJson
+
+structure SourceFingerprintOutput where
+  tree_new : Bool
+  status_suppressed : Bool
+  deriving ToJson, FromJson
+
+def sourceFingerprint : Model :=
+  Model.ofFn "source_fingerprint" .fixture
+    (fun (i : SourceFingerprintInput) =>
+      let started := SourceFingerprint.step SourceFingerprint.initial .beginInstall
+      let stopped := if i.fail_after_swap then SourceFingerprint.step started .swap else started
+      ({ tree_new := stopped.treeNew,
+         status_suppressed := stopped.installing } : SourceFingerprintOutput))
+    [⟨false⟩, ⟨true⟩]
+
 /-! ## `runtime_result_fence`: `RuntimeSessions::ResultFence#settle` -/
 
 def runtimeStateTable : List (RuntimeResultFence.SessionState × String) :=
@@ -1373,6 +1452,61 @@ def runQueueRouting : Model :=
       routingSourceTable.flatMap fun (secondSource, _) => routingStatusTable.flatMap fun (secondStatus, _) =>
         [false, true].map fun resume => ⟨firstSource, firstStatus, secondSource, secondStatus, resume⟩)
 
+/-! ## `git_failure_classification`: structured git probes and push retryability -/
+
+def gitCommandTable : List (GitFailureClassification.Command × String) :=
+  [(.read, "read"), (.push, "push")]
+instance : ToJson GitFailureClassification.Command := ⟨enumToJson gitCommandTable⟩
+instance : FromJson GitFailureClassification.Command := ⟨enumFromJson "git command" gitCommandTable⟩
+
+def gitExitTable : List (GitFailureClassification.Exit × String) := [(.one, "one"), (.die, "die")]
+instance : ToJson GitFailureClassification.Exit := ⟨enumToJson gitExitTable⟩
+instance : FromJson GitFailureClassification.Exit := ⟨enumFromJson "git exit" gitExitTable⟩
+
+def gitListingTable : List (GitFailureClassification.Listing × String) :=
+  [(.reachable, "reachable"), (.missing, "missing"), (.failed, "failed")]
+instance : ToJson GitFailureClassification.Listing := ⟨enumToJson gitListingTable⟩
+instance : FromJson GitFailureClassification.Listing := ⟨enumFromJson "git listing" gitListingTable⟩
+
+def gitEndpointTable : List (GitFailureClassification.Endpoint × String) :=
+  [(.unreachable, "unreachable"), (.serverError, "server_error"), (.denied, "denied"), (.other, "other")]
+instance : ToJson GitFailureClassification.Endpoint := ⟨enumToJson gitEndpointTable⟩
+instance : FromJson GitFailureClassification.Endpoint := ⟨enumFromJson "git endpoint" gitEndpointTable⟩
+
+def gitDiagnosisName : GitFailureClassification.Diagnosis → String
+  | .none => "none" | .transportTransient => "transport_transient" | .authDenied => "auth_denied"
+  | .refMissing => "ref_missing" | .pushRejected => "push_rejected"
+
+def gitPushOutcomeName : GitFailureClassification.PushOutcome → String
+  | .notAPush => "not_a_push" | .transport => "transport" | .failed => "failed"
+
+structure GitFailureClassificationInput where
+  command : GitFailureClassification.Command
+  exit : GitFailureClassification.Exit
+  remote_ahead : Bool
+  listing : GitFailureClassification.Listing
+  endpoint : GitFailureClassification.Endpoint
+  ref_present : Bool
+  deriving ToJson, FromJson
+
+structure GitFailureClassificationOutput where
+  diagnosis : String
+  push_outcome : String
+  deriving ToJson, FromJson
+
+def gitFailureClassification : Model :=
+  Model.ofFn "git_failure_classification" .fixture
+    (fun (i : GitFailureClassificationInput) =>
+      let diagnosis := GitFailureClassification.diagnose i.command i.exit i.remote_ahead
+        i.listing i.endpoint i.ref_present
+      ({ diagnosis := gitDiagnosisName diagnosis,
+         push_outcome := gitPushOutcomeName (GitFailureClassification.classifyPush i.command diagnosis) }
+        : GitFailureClassificationOutput))
+    (gitCommandTable.flatMap fun (command, _) => gitExitTable.flatMap fun (exit, _) =>
+      [false, true].flatMap fun ahead => gitListingTable.flatMap fun (listing, _) =>
+      gitEndpointTable.flatMap fun (endpoint, _) => [false, true].map fun refPresent =>
+        ⟨command, exit, ahead, listing, endpoint, refPresent⟩)
+
 /-! ## `role_escalation`: role-changing controller actions -/
 
 def roleEscalationSurfaceTable : List (RoleEscalation.Surface × String) :=
@@ -1427,15 +1561,59 @@ def roleEscalation : Model :=
         changed.map fun (before, requested) =>
           ⟨surface, repositoryAdmin, teamOwner, before, requested⟩)
 
+structure RetryOfferInput where
+  stored_allows : Bool
+  failed_workflow : Bool
+  failed_run : Bool
+  retry_available : Bool
+  exhausted : Bool
+  non_retryable : Bool
+  job_open : Bool
+  active_run : Bool
+  preflight_clear : Bool
+  failed_step : Bool
+  resume_eligible : Bool
+  deriving ToJson, FromJson
+
+structure RetryOfferOutput where
+  retryable : Bool
+  executor_accepts : Bool
+  deriving ToJson, FromJson
+
+def retryOfferInputs : List RetryOfferInput :=
+  [false, true].flatMap fun stored =>
+    [false, true].flatMap fun workflow =>
+      [false, true].flatMap fun run =>
+        [false, true].flatMap fun available =>
+          [false, true].flatMap fun exhausted =>
+            [false, true].flatMap fun nonRetryable =>
+              [false, true].flatMap fun opened =>
+                [false, true].flatMap fun active =>
+                  [false, true].flatMap fun preflight =>
+                    [false, true].flatMap fun step =>
+                      [false, true].map fun eligible =>
+                        ⟨stored, workflow, run, available, exhausted, nonRetryable, opened, active,
+                          preflight, step, eligible⟩
+
+def retryOffer : Model :=
+  Model.ofFn "retry_offer" .fixture
+    (fun (i : RetryOfferInput) =>
+      let input : RetryOffer.Input :=
+        ⟨i.stored_allows, i.failed_workflow, i.failed_run, i.retry_available, i.exhausted, i.non_retryable,
+          i.job_open, i.active_run, i.preflight_clear, i.failed_step, i.resume_eligible⟩
+      ({ retryable := RetryOffer.retryable input,
+         executor_accepts := RetryOffer.executorAccepts input } : RetryOfferOutput))
+    retryOfferInputs
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, wakeupDelivery, recoveryEffectSafety, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting]
+  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+   sourceTransfer, sourceFingerprint, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 32, 64, 32, 392]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192]
 
 end Oracle
 end SyrusModel

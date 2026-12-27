@@ -4,6 +4,7 @@ import SyrusModel.WakeupChain
 import SyrusModel.SupersededCiRepair
 import SyrusModel.InvocationBinding
 import SyrusModel.InvocationLiveness
+import SyrusModel.RuntimeRelayCallLiveness
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -202,11 +203,54 @@ def invocationLiveness : Model :=
         ⟨"chat", i.expired, false, false, i.turnScoped, i.recorded, i.recordedMatches,
           i.live, i.fallbackMatches⟩))
 
+structure RuntimeRelayCallLivenessInput where
+  name : String
+  liveness : String
+  deadline_ms : Nat
+  terminal_at_ms : Option Nat
+  disconnect_at_ms : Option Nat
+  deriving ToJson, FromJson
+
+structure RuntimeRelayCallLivenessOutput where
+  outcome : String
+  returned_by_ms : Nat
+  deriving ToJson, FromJson
+
+def runtimeRelayCallLivenessAnswer (i : RuntimeRelayCallLivenessInput) :
+    RuntimeRelayCallLivenessOutput :=
+  let liveness := if i.liveness == "live" then
+      RuntimeRelayCallLiveness.Liveness.live
+    else RuntimeRelayCallLiveness.Liveness.dead
+  let bound := i.deadline_ms + 250
+  let terminal := i.terminal_at_ms.map fun observedAt =>
+    RuntimeRelayCallLiveness.Observation.terminalRow observedAt true
+  let disconnected := i.disconnect_at_ms.map fun observedAt =>
+    RuntimeRelayCallLiveness.Observation.daemonDisconnected observedAt
+  let schedule := terminal.toList ++ disconnected.toList ++
+    [RuntimeRelayCallLiveness.Observation.awaitPoll bound]
+  let state := RuntimeRelayCallLiveness.run
+    (RuntimeRelayCallLiveness.call i.deadline_ms liveness) schedule
+  { outcome := match state.outcome with
+      | .waiting => "waiting"
+      | .result => "result"
+      | .typedError => if liveness == .live then
+          "RuntimeRelay::DeadlineExceeded"
+        else "RuntimeRelay::Disconnected"
+    returned_by_ms := if liveness == .live then bound else 0 }
+
+def runtimeRelayCallLiveness : Model :=
+  Model.ofFn "runtime_relay_call_liveness" .fixture runtimeRelayCallLivenessAnswer
+    [ ⟨"worker never connected", "never_connected", 1000, none, none⟩,
+      ⟨"worker disconnected before admission", "disconnected", 1000, none, none⟩,
+      ⟨"connected worker never answers", "live", 1000, none, none⟩,
+      ⟨"connected worker disappears while caller waits", "live", 1000, none, some 110⟩,
+      ⟨"connected worker answers", "live", 1000, some 110, none⟩ ]
+
 def gateModels : List Model := [approvalEffect, closedIntent, wakeupChain, supersededCiRepair, invocationBinding,
-  invocationLiveness]
+  invocationLiveness, runtimeRelayCallLiveness]
 
 #guard gateModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard gateModels.map (·.fixtureInputs.length) == [16, 16, 21, 12, 32, 70]
+#guard gateModels.map (·.fixtureInputs.length) == [16, 16, 21, 12, 32, 70, 5]
 -- A human turn starts a chain at depth 1; a wakeup at the limit is refused.
 #guard (wakeupChain.answer (toJson ({ limit := 2, source_depth := none, source_has_child := false } : WakeupChainInput))).toOption ==
   some (toJson ({ depth := some 1 } : WakeupChainOutput))

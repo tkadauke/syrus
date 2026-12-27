@@ -1,0 +1,48 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: SourceTransfer.lean
+  conformance:
+    mode: fixture
+    oracle: source_transfer
+    spec: spec/formal/source_transfer_conformance_spec.rb
+    domain: Real SourceStore instances in temporary directories and real SourceDelivery
+      transfers disconnected and retried at two distinct nonzero offsets of a multi-part
+      blob. The model covers every finite writer/retry schedule and every valid partial
+      offset; fairness means the schedule contains enough retry events for the initially
+      missing chunks and commit. It assumes the session lock linearizes events, stored bytes
+      and the announced fingerprint match; permanent disconnection, deadline exhaustion,
+      disk failure, and source mutation are outside that premise. Pre-write validation
+      failures stutter; digest and commit-validation cleanup paths are outside the matching
+      premises and cannot produce a committed state.
+  mirrors:
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: put_part
+    sha: c0c3946de1b2b720
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: status
+    sha: 90f97a3383e0a0ad
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: commit
+    sha: b8318b83dd40da7c
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: incoming_shas
+    sha: 941a23dd56ad1608
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: incoming_part_offsets
+    sha: d52e492faac58d9e
+  - path: app/services/runtime_relay/source_delivery.rb
+    owner: SourceDelivery
+    method: ensure!
+    sha: d76620d824e41783
+  - path: app/services/runtime_relay/source_delivery.rb
+    owner: SourceDelivery
+    method: send_blob
+    sha: d4ceb6ee67c80692

@@ -55,16 +55,18 @@ module RuntimeRelay
         Rails.logger.warn("[RuntimeRelay::SourceDelivery] release #{session} on #{worker_key}: #{e.class}: #{e.message}")
         false
       end
+    end
 
-      # Asks the worker to drop source for sessions this server no longer
-      # considers active on it (orphans of a crash or a vanished session).
-      def sweep!(worker_key:, relay: nil)
-        live = RuntimeSession.active.select { |record| record.relay_worker_key == worker_key.to_s }.map { |record| record.id.to_s }
-        new(worker_key: worker_key, session: "sweep", deadline: CALL_DEADLINE, relay: relay).call("sweep", { live: live }, session: "sweep")
-      rescue RuntimeRelay::Error => e
-        Rails.logger.warn("[RuntimeRelay::SourceDelivery] sweep on #{worker_key}: #{e.class}: #{e.message}")
-        nil
-      end
+    # Asks the worker to drop source for sessions this server no longer
+    # considers active on it (orphans of a crash or a vanished session).
+    def self.sweep!(worker_key:, relay: nil)
+      delivery = new(worker_key: worker_key, session: "sweep", deadline: CALL_DEADLINE, relay: relay)
+      marker = delivery.call("sweep_marker", {}, session: "sweep").slice("cutoff", "generation", "incarnation")
+      live = RuntimeSession.active.select { |record| record.relay_worker_key == worker_key.to_s }.map { |record| record.id.to_s }
+      delivery.call("sweep", marker.merge("live" => live), session: "sweep")
+    rescue RuntimeRelay::Error => e
+      Rails.logger.warn("[RuntimeRelay::SourceDelivery] sweep on #{worker_key}: #{e.class}: #{e.message}")
+      nil
     end
 
     def initialize(worker_key:, session:, deadline: DEFAULT_DEADLINE, relay: nil, clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
@@ -84,10 +86,11 @@ module RuntimeRelay
       end
 
       have = Array(status["shas"]).to_set
+      partials = status.fetch("partials", {})
       sent_blobs = 0
       sent_bytes = 0
       tree.entries.reject { |entry| have.include?(entry.sha256) }.uniq(&:sha256).each do |entry|
-        sent_bytes += send_blob(tree, entry)
+        sent_bytes += send_blob(tree, entry, offset: Integer(partials.fetch(entry.sha256, 0)))
         sent_blobs += 1
       end
 
@@ -105,16 +108,25 @@ module RuntimeRelay
 
     private
 
-    def send_blob(tree, entry)
+    def send_blob(tree, entry, offset: 0)
       digest = Digest::SHA256.new
-      offset = 0
+      sent = 0
       tree.open_file(entry.path) do |file|
+        remaining_prefix = offset
+        while remaining_prefix.positive?
+          chunk = file.read([ remaining_prefix, SourceStore::MAX_PART_BYTES ].min)
+          raise SourceChanged, "#{entry.path} changed while it was being sent; retry" unless chunk
+
+          digest << chunk
+          remaining_prefix -= chunk.bytesize
+        end
         loop do
           chunk = file.read(SourceStore::MAX_PART_BYTES) || ""
           digest << chunk
           final = chunk.bytesize < SourceStore::MAX_PART_BYTES || offset + chunk.bytesize >= entry.size
           call("put_part", { sha256: entry.sha256, offset: offset, data: Base64.strict_encode64(chunk), final: final })
           offset += chunk.bytesize
+          sent += chunk.bytesize
           break if final
         end
       end
@@ -122,7 +134,7 @@ module RuntimeRelay
         raise SourceChanged, "#{entry.path} changed while it was being sent; retry"
       end
 
-      offset
+      sent
     rescue SourceTree::UnsafePath
       raise SourceChanged, "#{entry.path} was replaced by a link or moved outside the workspace while it was being sent"
     rescue Errno::ENOENT

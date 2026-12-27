@@ -1,0 +1,4 @@
+{"model": "source_fingerprint", "mode": "fixture", "cases": [
+  {"input":{"fail_after_swap":false},"output":{"status_suppressed":true,"tree_new":false}},
+  {"input":{"fail_after_swap":true},"output":{"status_suppressed":true,"tree_new":true}}
+]}

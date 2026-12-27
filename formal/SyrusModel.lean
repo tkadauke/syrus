@@ -58,6 +58,7 @@ import SyrusModel.FluxDeploy
 import SyrusModel.FollowUpFailure
 import SyrusModel.ForcePushLease
 import SyrusModel.GapRecovery
+import SyrusModel.GitFailureClassification
 import SyrusModel.GithubCredentialIdentity
 import SyrusModel.GithubFileAnswer
 import SyrusModel.GithubStandingApprovals
@@ -160,12 +161,14 @@ import SyrusModel.RealtimeCredentialRevocation
 import SyrusModel.RebasedMembers
 import SyrusModel.Reconciler
 import SyrusModel.RecoveryEffectSafety
+import SyrusModel.RecoveryRetryability
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.RepairReuse
 import SyrusModel.RepositoryAccess
 import SyrusModel.RepositoryContentChain
 import SyrusModel.RepositoryRoles
 import SyrusModel.RetryBudget
+import SyrusModel.RetryOffer
 import SyrusModel.RetryTermination
 import SyrusModel.ReviewBarrier
 import SyrusModel.ReviewPanelAggregation
@@ -179,6 +182,9 @@ import SyrusModel.RuntimeAbortBarrier
 import SyrusModel.RuntimeImageGc
 import SyrusModel.RuntimeJobCleanup
 import SyrusModel.RuntimeLivenessVerdict
+import SyrusModel.RuntimeRelayCallLiveness
+import SyrusModel.RuntimeRelayCallSafety
+import SyrusModel.RuntimeRelayDisconnectSafety
 import SyrusModel.RuntimeResultFence
 import SyrusModel.RuntimeSessionUniqueness
 import SyrusModel.ScopeMatching
@@ -187,6 +193,9 @@ import SyrusModel.SevereRevocation
 import SyrusModel.SignerPrefix
 import SyrusModel.SlotCapacity
 import SyrusModel.SmartDecision
+import SyrusModel.SourceFingerprint
+import SyrusModel.SourceSweep
+import SyrusModel.SourceTransfer
 import SyrusModel.StackConflictRecovery
 import SyrusModel.StackReplayRestore
 import SyrusModel.StepReopen

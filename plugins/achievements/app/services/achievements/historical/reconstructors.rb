@@ -58,7 +58,8 @@ module Achievements
           epics = ::Epic.order(:created_at, :id).limit(THRESHOLD).pluck(:id, :created_at, :origin)
           return Result.empty if epics.empty?
 
-          seed = Seed.new(key: "epics_created", owner_key: "instance", event_keys: epics.map { |id, *| id.to_s }, threshold: THRESHOLD)
+          seed = Seed.new(key: "epics_created", owner_key: "instance",
+            event_keys: epics.map { |id, *| "epic.created:#{id}" }, threshold: THRESHOLD)
           return single(nil, seeds: [ seed ]) if epics.size < THRESHOLD
 
           id, at, origin = epics.last
