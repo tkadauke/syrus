@@ -120,7 +120,8 @@ RSpec.describe SmartRetryEnqueuer do
         issue_number: index + 1,
         pr_number: index + 10,
         branch_name: "syrus/issue-#{index + 1}",
-        landing_failure_reason: "landing start blocked: stack dependencies not ready"
+        landing_failure_reason: "landing start blocked: stack dependencies not ready",
+        landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED
       )
     end
 
