@@ -240,6 +240,7 @@ describe("ReviewWorkspaceRoute", () => {
               priority: "high",
               ready_at: "2026-11-19T00:00:00Z",
               dependency_blocked: false,
+              approval: { can_approve: true, path: "/canonical/jobs/42/approve", unavailable_reason: null },
               repository: { id: 1, slug: "acme/widgets" },
               pr_number: 7
             }
@@ -412,9 +413,9 @@ describe("ReviewWorkspaceRoute", () => {
     await waitFor(() => expect(screen.getByText("1 of 2")).toBeInTheDocument())
   })
 
-  it("does not offer approval when the canonical payload denies it", async () => {
+  it("keeps mobile, keyboard, and gesture approval actionable when a concurrent detail response is stale", async () => {
     jobApi.fetchJobDetail.mockResolvedValueOnce({
-      job: { id: 42, summary_state: "implemented" },
+      job: { id: 42, summary_state: "running" },
       actions: { can_approve: false },
       paths: { app_approve_path: "/canonical/jobs/42/approve", job_path: "/jobs/JOB-42" }
     })
@@ -422,9 +423,48 @@ describe("ReviewWorkspaceRoute", () => {
       new Response(JSON.stringify({ count: 1, jobs: [job()] }), { status: 200, headers: { "Content-Type": "application/json" } })
     )
     renderRoute("/review/JOB-42")
-    expect(await screen.findByRole("button", { name: "Approve" })).toBeDisabled()
+
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeEnabled()
     fireEvent.keyDown(window, { key: "a" })
-    expect(screen.queryByText("Approve JOB-42 for landing?")).not.toBeInTheDocument()
+    expect(await screen.findByText("Approve JOB-42 for landing?")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+
+    const card = screen.getByTestId("mobile-review-card")
+    fireEvent.pointerDown(card, { clientX: 80, clientY: 200, pointerId: 81, pointerType: "touch" })
+    fireEvent.pointerMove(card, { clientX: 180, clientY: 200, pointerId: 81, pointerType: "touch" })
+    fireEvent.pointerUp(card, { clientX: 180, clientY: 200, pointerId: 81, pointerType: "touch" })
+    fireEvent.click(await screen.findByRole("button", { name: "Approve for landing" }))
+
+    await waitFor(() => expect(jobApi.postJobCommand).toHaveBeenCalledWith("/canonical/jobs/42/approve", { expected_revision: 3 }))
+  })
+
+  it("uses the refreshed eligibility revision after an event even when refreshed detail actions stay stale", async () => {
+    let workspaceRequests = 0
+    const staleDetail = {
+      job: { id: 42, summary_state: "running" },
+      actions: { can_approve: false },
+      paths: { app_approve_path: "/stale/approve", job_path: "/jobs/JOB-42" }
+    }
+    jobApi.fetchJobDetail.mockResolvedValueOnce(staleDetail).mockResolvedValueOnce(staleDetail)
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input).includes("/summary"))
+        return new Response(JSON.stringify({ change_scope: null }), { status: 200, headers: { "Content-Type": "application/json" } })
+      workspaceRequests += 1
+      const snapshot = {
+        ...job(),
+        revision: workspaceRequests === 1 ? 3 : 4,
+        approval: { can_approve: true, path: workspaceRequests === 1 ? "/canonical/jobs/42/approve" : "/current/jobs/42/approve", unavailable_reason: null }
+      }
+      return new Response(JSON.stringify({ count: 1, jobs: [snapshot] }), { status: 200, headers: { "Content-Type": "application/json" } })
+    })
+    renderRoute("/review/JOB-42", 1280)
+    await screen.findByText("Canonical review evidence for Job 42")
+
+    window.dispatchEvent(new CustomEvent("syrus:app-event", { detail: { resource: "workflow", id: 9, type: "updated" } }))
+    await waitFor(() => expect(screen.getByRole("complementary", { name: "Decision context" })).toHaveAttribute("data-approval-revision", "4"))
+    fireEvent.keyDown(window, { key: "a" })
+
+    await waitFor(() => expect(jobApi.postJobCommand).toHaveBeenLastCalledWith("/current/jobs/42/approve", { expected_revision: 4 }))
   })
 
   it("submits feedback through the canonical chat-feedback endpoint and progresses the stack", async () => {
@@ -1544,6 +1584,7 @@ function job() {
     priority: "high",
     ready_at: "2026-11-19T00:00:00Z",
     dependency_blocked: false,
+    approval: { can_approve: true, path: "/canonical/jobs/42/approve", unavailable_reason: null },
     repository: { id: 1, slug: "acme/widgets" },
     pr_number: 7
   }

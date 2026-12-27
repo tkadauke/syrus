@@ -155,7 +155,10 @@ Job rail, canonical Job review evidence and source diff, and approval and
 feedback controls. Visual evidence, diff versions, annotations, and
 plugin-contributed findings stay identical to Job detail. Keyboard controls
 mirror the visible actions for selecting Jobs, browsing evidence, approving,
-giving feedback, and exiting.
+giving feedback, and exiting. A Job labeled Ready always has an actionable
+approval control; evidence that finishes loading later cannot replace it with
+a stale disabled state. Authorization and the current pull-request revision
+are checked again when approval is submitted.
 
 On phones, each Review card shows a compact decision brief containing only
 signals actually recorded for the Job, such as approval readiness, change scope,
