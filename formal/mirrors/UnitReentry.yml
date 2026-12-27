@@ -24,7 +24,7 @@ models:
   - path: app/models/work_unit.rb
     owner: WorkUnit
     method: resume_for_workflow!
-    sha: 5289051bf98ba359
+    sha: 947c3b9a777473d8
   - path: app/services/work_units/auto_retry_backoff.rb
     owner: AutoRetryBackoff
     method: clear!

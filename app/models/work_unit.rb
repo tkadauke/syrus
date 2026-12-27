@@ -197,11 +197,20 @@ class WorkUnit < ApplicationRecord
   # the runtime state instead of making the WorkUnit look startable again.
   # A queued unit also reclaims any surrendered landing lock before it becomes
   # startable, so its first Run can never bypass repository mutual exclusion.
+  #
+  # Decided under the lineage lock, from the rows as committed: a caller can
+  # hold a copy read while the unit was blocked, then wait on a lock while
+  # the unit is cancelled with its Workflow. Writing from that copy put a
+  # cancelled unit back to running (its finished_at untouched) under a
+  # cancelled parent. A unit that ended meanwhile stays ended.
   def resume_for_workflow!
-    if Workflow.exists?(id: workflow_id, state: "running")
-      mark_running!
-    else
-      transaction do
+    transaction do
+      Lineage.lock!(self)
+      next if terminal?
+
+      if workflow&.running?
+        mark_running!
+      else
         ensure_active_locks!
         unblock!
       end
