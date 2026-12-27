@@ -21,7 +21,7 @@
   "decision_hint": "Facultas approbandi contra caput PR praesens iterum examinatur.",
   "checks": "Probationes",
   "checks_ready": "Probationes approbationis paratae sunt.",
-  "checks_blocked": "Approbatio nunc praesto non est.",
+  "checks_unavailable": "Hoc Opus ad spatium Recognitionis iam non pertinet. Acervum paratum renova.",
   "pull_request_number": "PR #{{number}}",
   "findings": "Pericula et inventa recensionis",
   "approve": "Ad coniunctionem approbare",

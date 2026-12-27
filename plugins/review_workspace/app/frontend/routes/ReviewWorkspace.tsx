@@ -754,7 +754,7 @@ function MobileReviewCard({
     }
   }, [evidenceIndex])
   const evidence = screenshots[evidenceIndex]
-  const canApprove = Boolean(payload.actions.can_approve && payload.job.summary_state.toLowerCase() === "implemented")
+  const canApprove = job.approval.can_approve
   const prefix = routePrefix(useLocation().pathname)
   const prNumber = payload.job.pr_number ?? payload.job.external_pr_number ?? job.pr_number
   const prUrl = payload.job.pr_url ?? payload.job.external_pr_url
@@ -925,7 +925,10 @@ function DecisionPanel({
     void queryClient.invalidateQueries({ queryKey: ["jobs", String(jobId)] })
     await onCompleted(jobId)
   }
-  const canApprove = Boolean(detail?.actions.can_approve && detail.job.summary_state.toLowerCase() === "implemented" && detail.paths.app_approve_path)
+  // The stack response is one authorization-checked, revision-consistent
+  // approval snapshot. Concurrent evidence requests must not override it with
+  // an older action value.
+  const canApprove = job.approval.can_approve && Boolean(job.approval.path)
   const refreshEligibility = (error: unknown) => {
     // Contention leaves the decision eligible. Refetching here can replace the
     // actionable response with a second, generic network failure.
@@ -941,9 +944,9 @@ function DecisionPanel({
     }
   })
   const requestApproval = () => {
-    if (approvalStarted.current) return
+    if (approvalStarted.current || !job.approval.path) return
     approvalStarted.current = true
-    approve.mutate({ jobId: job.id, path: detail!.paths.app_approve_path, revision: job.revision })
+    approve.mutate({ jobId: job.id, path: job.approval.path, revision: job.revision })
   }
   const submitFeedback = useMutation({
     mutationFn: (request: { jobId: number; text: string; revision: number }) => submitJobFeedback(request.jobId, request.text, request.revision),
@@ -982,13 +985,16 @@ function DecisionPanel({
     <aside
       aria-label={t("decision_context")}
       className="border-l border-border bg-surface p-5 max-lg:border-0 max-lg:bg-transparent max-lg:p-0 max-lg:pb-28 lg:overflow-y-auto"
+      data-approval-revision={job.revision}
     >
       <div className="hidden lg:block">
         <h2 className="font-semibold">{t("decision_context")}</h2>
         <p className="mt-2 text-sm text-text-secondary">{t("decision_hint")}</p>
         <section className="mt-5 border-t border-border pt-4" aria-label={t("checks")}>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">{t("checks")}</h3>
-          <p className={`mt-2 text-sm ${canApprove ? "text-success-text" : "text-text-secondary"}`}>{canApprove ? t("checks_ready") : t("checks_blocked")}</p>
+          <p className={`mt-2 text-sm ${canApprove ? "text-success-text" : "text-text-secondary"}`}>
+            {canApprove ? t("checks_ready") : job.approval.unavailable_reason || t("checks_unavailable")}
+          </p>
         </section>
       </div>
       <div className={MOBILE_ACTION_BAR_CLASS}>
