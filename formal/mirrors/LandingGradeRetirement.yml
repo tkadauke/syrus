@@ -35,7 +35,7 @@ models:
   - path: app/services/steps/merge_train_land.rb
     owner: MergeTrainLand
     method: land
-    sha: 865cbded6d8b41ae
+    sha: 5e244ed769a430db
   - path: app/services/steps/merge_train_land.rb
     owner: MergeTrainLand
     method: ensure_base_unchanged!
