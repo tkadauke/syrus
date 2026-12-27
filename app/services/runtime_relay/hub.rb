@@ -100,14 +100,12 @@ module RuntimeRelay
         @connection_id = SecureRandom.uuid
         now = Time.current
         previous_connection_id = nil
-        RuntimeRelayDaemon.transaction do
-          daemon = RuntimeRelayDaemon.find_or_initialize_by(worker_key: worker_key)
-          daemon.lock! if daemon.persisted?
+        RuntimeRelayDaemon.with_worker_lock(worker_key) do |daemon|
           return fail_link("unauthorized", "relay credential has been revoked") if daemon.revoked?
 
           # Hold the daemon row through the ownership change so revocation
           # cannot commit between its check and this write.
-          previous_connection_id = daemon.connection_id if daemon.persisted?
+          previous_connection_id = daemon.connection_id
           daemon.update!(
             connection_id: connection_id, hub_host: @hub_host, hostname: frame["hostname"],
             protocol_version: frame.fetch("protocol", PROTOCOL_VERSION), capabilities: frame.fetch("capabilities", {}),
