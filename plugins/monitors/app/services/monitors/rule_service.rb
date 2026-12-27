@@ -448,14 +448,7 @@ module Monitors
     def monitor_disable_loosening?(monitor, until_time)
       return true if monitor.enabled?
 
-      disable_extended?(monitor.disabled_until, until_time)
-    end
-
-    def disable_extended?(before, after)
-      return false if before.nil?
-      return true if after.nil?
-
-      after > before
+      DisableExpiry.extended?(monitor.disabled_until, until_time)
     end
 
     def hold_monitor_disable(monitor, reason:, until_time:, actor:)
