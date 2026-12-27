@@ -229,8 +229,7 @@ func resolveRubyConstant(files map[string][]byte, reference string) string {
 	constant := parts[len(parts)-1]
 	namespace := strings.Join(parts[:len(parts)-1], "::")
 	exactAssignment := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(reference) + `\s*=\s*["']([^"']+)["']`)
-	bareAssignment := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(constant) + `\s*=\s*["']([^"']+)["']`)
-	namespaceDeclaration := regexp.MustCompile(`(?m)^\s*(?:module|class)\s+` + regexp.QuoteMeta(namespace) + `\s*(?:#.*)?$`)
+	namespacedAssignment := regexp.MustCompile(`(?m)^[ \t]*(?:module|class)[ \t]+` + regexp.QuoteMeta(namespace) + `[ \t]*(?:#.*)?\r?\n(?:[ \t]*#.*\r?\n)*[ \t]*` + regexp.QuoteMeta(constant) + `[ \t]*=[ \t]*["']([^"']+)["']`)
 	expectedSuffix := "/lib/" + rubyConstantPath(parts) + ".rb"
 	paths := make([]string, 0, len(files))
 	for path := range files {
@@ -246,8 +245,8 @@ func resolveRubyConstant(files map[string][]byte, reference string) string {
 		for _, assignment := range exactAssignment.FindAllSubmatch(data, -1) {
 			values[string(assignment[1])] = struct{}{}
 		}
-		if strings.HasSuffix("/"+path, expectedSuffix) && namespaceDeclaration.Match(data) {
-			for _, assignment := range bareAssignment.FindAllSubmatch(data, -1) {
+		if strings.HasSuffix("/"+path, expectedSuffix) {
+			for _, assignment := range namespacedAssignment.FindAllSubmatch(data, -1) {
 				values[string(assignment[1])] = struct{}{}
 			}
 		}
