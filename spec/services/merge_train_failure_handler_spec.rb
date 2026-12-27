@@ -10,7 +10,9 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       user: user, repository: repository, epic: epic,
       issue_number: issue_number, state: state,
       pr_number: 500 + issue_number, branch_name: "syrus/issue-#{issue_number}"
-    )
+    ).tap do |job|
+      job.runs.create!(trigger_kind: "initial", agent_provider: job.agent_provider, head_sha: "member-head-#{issue_number}")
+    end
   end
 
   def build_train(members)
