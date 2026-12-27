@@ -268,3 +268,16 @@ RSpec.describe Monitors::Diff, :monitors do
     end
   end
 end
+
+RSpec.describe Monitors::DisableExpiry, :monitors do
+  it "classifies extensions consistently for normalized strings and times" do
+    earlier = Time.iso8601("2030-01-01T00:00:00Z")
+    later = Time.iso8601("2031-01-01T00:00:00Z")
+
+    expect(described_class.extended?(earlier, later)).to be(true)
+    expect(described_class.extended?(earlier.iso8601, later.iso8601)).to be(true)
+    expect(described_class.extended?(later, earlier)).to be(false)
+    expect(described_class.extended?(earlier, nil)).to be(true)
+    expect(described_class.extended?(nil, later)).to be(false)
+  end
+end

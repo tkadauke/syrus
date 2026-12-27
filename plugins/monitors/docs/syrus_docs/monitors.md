@@ -830,7 +830,7 @@ typed error `code` and an `issues` list of `{ code, path, fields, message }`:
 | `PATCH /api/v1/app/admin/monitors/:id` | Saves `settings` and/or a `definition`. The answer says whether the version is `held_for_approval`. |
 | `POST /api/v1/app/admin/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`201`, read through the run endpoint). |
 | `POST /api/v1/app/admin/monitors/:id/run_now` | Starts a manual run (`201`, or `409 run_in_flight`). |
-| `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Disables (`reason`, optional ISO 8601 `until`) or enables the monitor. |
+| `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Requests approval to disable (`reason`, optional ISO 8601 `until`) or immediately enables the monitor. |
 | `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; every disable and expiry extension is held for approval. |
 | `POST /api/v1/app/admin/monitors/:id/versions/:number/approve` / `reject` | Decides a pending version (`409` when it is not pending). |
 | `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/targets` | Lists, creates and edits targets. |
@@ -930,7 +930,7 @@ typed error `code` and an `issues` list of `{ code, path, fields, message }`:
 | `PATCH /api/v1/app/admin/monitors/:id` | Saves `settings` and/or a `definition`. The answer says whether the version is `held_for_approval`. |
 | `POST /api/v1/app/admin/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`201`, read through the run endpoint). |
 | `POST /api/v1/app/admin/monitors/:id/run_now` | Starts a manual run (`201`, or `409 run_in_flight`). |
-| `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Disables (`reason`, optional ISO 8601 `until`) or enables the monitor. |
+| `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Requests approval to disable (`reason`, optional ISO 8601 `until`) or immediately enables the monitor. |
 | `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; every disable and expiry extension is held for approval. |
 | `POST /api/v1/app/admin/monitors/:id/versions/:number/approve` / `reject` | Decides a pending version (`409` when it is not pending). |
 | `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/targets` | Lists, creates and edits targets. |
@@ -1030,7 +1030,7 @@ typed error `code` and an `issues` list of `{ code, path, fields, message }`:
 | `PATCH /api/v1/app/admin/monitors/:id` | Saves `settings` and/or a `definition`. The answer says whether the version is `held_for_approval`. |
 | `POST /api/v1/app/admin/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`201`, read through the run endpoint). |
 | `POST /api/v1/app/admin/monitors/:id/run_now` | Starts a manual run (`201`, or `409 run_in_flight`). |
-| `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Disables (`reason`, optional ISO 8601 `until`) or enables the monitor. |
+| `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Requests approval to disable (`reason`, optional ISO 8601 `until`) or immediately enables the monitor. |
 | `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; every disable and expiry extension is held for approval. |
 | `POST /api/v1/app/admin/monitors/:id/versions/:number/approve` / `reject` | Decides a pending version (`409` when it is not pending). |
 | `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/targets` | Lists, creates and edits targets. |

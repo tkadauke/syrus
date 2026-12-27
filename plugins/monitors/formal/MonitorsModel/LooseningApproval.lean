@@ -55,7 +55,9 @@ def loosening (c : Change) : Bool :=
   c.assertionRemoved || c.stepRemoved || c.deadlineWidened || c.latencyWidened
     || c.assertionRelaxed || c.disabled || c.disableExtended
 
-/-- A disable can target a single step or the whole monitor. -/
+/-- A disable can target a single step or the whole monitor. The distinction
+matters because malformed text expiry is a StepState branch, while monitor
+expiry is stored as a typed database time and cannot be malformed. -/
 inductive DisableTarget where
   | step | monitor
   deriving DecidableEq, Repr
@@ -194,6 +196,61 @@ theorem disable_needs_approval (target : DisableTarget) (extended : Bool) (ds : 
     cases extended <;> decide
   cases target <;> exact loosening_needs_approval (disableChange extended) ds hl hc
 
+/-- The states read by `StepState.enabled?` and `Monitor#enabled?`. `invalid`
+is reachable only for a step loaded from malformed legacy definition data;
+DefinitionValidator rejects it on every current write path. -/
+inductive DisableState where
+  | enabled
+  | permanent
+  | beforeExpiry
+  | afterExpiry
+  | invalid
+  deriving DecidableEq, Repr
+
+/-- `StepState.enabled?`, including its initial enabled guard, nil-expiry
+branch, time comparison, and `ArgumentError` rescue. -/
+def stepEnabled : DisableState → Bool
+  | .enabled => true
+  | .permanent => false
+  | .beforeExpiry => false
+  | .afterExpiry => true
+  | .invalid => false
+
+/-- `Monitor#enabled?`, including permanent and expiring disables. The
+`invalid` case is enabled because it is unrepresentable for the typed database
+column and is rejected before persistence; this makes the abstraction explicit
+rather than silently treating it as a Ruby monitor state. -/
+def monitorEnabled : DisableState → Bool
+  | .enabled => true
+  | .permanent => false
+  | .beforeExpiry => false
+  | .afterExpiry => true
+  | .invalid => true
+
+def enabledForTarget : DisableTarget → DisableState → Bool
+  | .step => stepEnabled
+  | .monitor => monitorEnabled
+
+/-- The state-changing portion of `RuleService#set_step_enabled`,
+`#set_monitor_enabled`, and `#decide`: until approval, a disable request leaves
+the target enabled; approval applies the requested disabled state. Re-enabling
+is represented by requesting `.enabled` and does not use this barrier. -/
+def applyDisable (approved : Bool) (requested : DisableState) : DisableState :=
+  if approved then requested else .enabled
+
+/-- If either target is disabled after a disable request, approval occurred. -/
+theorem effective_disable_needs_approval (target : DisableTarget)
+    (requested : DisableState) (approved : Bool)
+    (hd : enabledForTarget target (applyDisable approved requested) = false) :
+    approved = true := by
+  cases target <;> cases approved <;>
+    simp [applyDisable, enabledForTarget, stepEnabled, monitorEnabled] at hd ⊢
+
+/-- Both effective-state readers re-enable a temporary disable after expiry. -/
+theorem approved_disable_ends_at_expiry (target : DisableTarget) :
+    enabledForTarget target (applyDisable true .afterExpiry) = true := by
+  cases target <;> decide
+
 /-- Pre-fix counterexample: an expiring disable was classified as plain and
 therefore became current without any approval. -/
 def preFixExpiringDisable : Change :=
@@ -204,15 +261,6 @@ def preFixExpiringDisable : Change :=
 /-- The old classifier admitted an expiring disable immediately. -/
 theorem pre_fix_expiring_disable_counterexample :
     isCurrent preFixExpiringDisable [] = true := by decide
-
-/-- `StepState.enabled?` and `Monitor#enabled?`: after an approved disable's
-expiry, neither target remains effectively disabled. -/
-def effectivelyDisabled (approved : Bool) (expiryPassed : Bool) : Bool :=
-  approved && !expiryPassed
-
-theorem approved_disable_ends_at_expiry (target : DisableTarget) :
-    effectivelyDisabled true true = false := by
-  cases target <;> decide
 
 end LooseningApproval
 end MonitorsModel
