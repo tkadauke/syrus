@@ -62,7 +62,6 @@ module Api
             result = rules.set_monitor_enabled(monitor, enabled: false, reason: body["reason"].to_s, until_time: expiry)
             return refuse(result.refusals) unless result.ok?
 
-            rules.cancel_runs_of(monitor, reason: "operator_request")
             render json: { monitor: { id: monitor.id, enabled: monitor.enabled? } }
           end
 

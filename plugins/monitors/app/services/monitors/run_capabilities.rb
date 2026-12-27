@@ -3,10 +3,12 @@ module Monitors
   # offers it. A worker advertises dimension => tokens; a run needs every
   # token it names.
   module RunCapabilities
-    # The union of what the enabled steps of a version need.
+    # The union of what steps that can execute during the run need. A valid
+    # temporary disable may expire after placement but before its step runs,
+    # so its capabilities are reserved for the entire run.
     def self.required_for(version, now: Time.current)
       (version.steps + version.teardown_steps).each_with_object({}) do |step, needs|
-        next unless StepState.enabled?(step, now: now)
+        next unless StepState.enabled?(step, now: now) || StepState.temporarily_disabled?(step)
 
         type = StepTypes.fetch(step["type"])
         next unless type

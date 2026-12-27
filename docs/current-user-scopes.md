@@ -275,6 +275,8 @@ team-tier:
 public/session:
   - app/controllers/concerns/authentication.rb
   - app/controllers/api/v1/app/auth_controller.rb
+authenticated-instance:
+  - plugins/monitors/app/controllers/api/v1/app/monitors/monitor_incidents_controller.rb
 admin-only:
   - app/controllers/admin/base_controller.rb
   - app/controllers/application_controller.rb

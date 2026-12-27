@@ -40,6 +40,7 @@ export function openRpc({ input = process.stdin, output = process.stdout } = {})
 
   return {
     start: () => call("start"),
+    heartbeat: () => call("heartbeat"),
     recordStepResult: (args) => call("record_step_result", args),
     attachArtifact: (args) => call("attach_artifact", args),
     finish: (args) => call("finish", args),

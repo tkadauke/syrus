@@ -565,8 +565,11 @@ changed definition of one, is refused with `dry_run_required` unless a dry run
 of that exact definition against the same target has passed within the last
 hour. The refusal says what the latest dry run of that definition did
 (`none`, `queued`, `running`, `failed`, `cancelled`, `interrupted`, or
-`passed` when it is too old). A change to settings alone, and disabling or
-enabling a step, need no dry run.
+`passed` when it is too old). The passing dry run must have recorded a
+non-skipped result for every step enabled in that definition. A change to
+settings alone and disabling a step need no dry run. Enabling a step requires
+a passing dry run of the resulting definition that executed that step and
+every other enabled step.
 
 ## The Monitors page
 
