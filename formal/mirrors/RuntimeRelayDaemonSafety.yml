@@ -1,0 +1,38 @@
+# Which Ruby methods the relay daemon safety model mirrors.
+models:
+- model: RuntimeRelayDaemonSafety.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/runtime_relay_daemon_safety_spec.rb
+    domain: Concurrent admission of eight requests against a three-call limit, and
+      cancellation racing one context emitter while it owns the shared emission lock.
+      The spec then attempts both media and byte emission after cancel! returns.
+  mirrors:
+  - path: app/services/runtime_relay/daemon.rb
+    owner: Daemon
+    method: serve_request
+    sha: b532f5731ea9304e
+  - path: app/services/runtime_relay/daemon.rb
+    owner: Daemon
+    method: run_handler
+    sha: 17a5d9b784bae614
+  - path: app/services/runtime_relay/daemon.rb
+    owner: Daemon
+    method: call_with_deadline
+    sha: bba333d074cda5f9
+  - path: app/services/runtime_relay/daemon.rb
+    owner: Daemon
+    method: cancel_inflight
+    sha: 6a282836d930e104
+  - path: app/services/runtime_relay/daemon.rb
+    owner: Context
+    method: cancel!
+    sha: 56ae5c53db1356a6
+  - path: app/services/runtime_relay/daemon.rb
+    owner: Context
+    method: emit_media
+    sha: 2257abd6a35bb779
+  - path: app/services/runtime_relay/daemon.rb
+    owner: Context
+    method: emit_bytes
+    sha: b41361d75a75479f
