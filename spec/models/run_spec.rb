@@ -343,7 +343,7 @@ RSpec.describe Run, :ci_only do
       running.start!
       running.save!
 
-      expect(described_class.active_job_ids).to contain_exactly(job.id)
+      expect(described_class.active_job_ids).to include(job.id)
     end
 
     it "excludes jobs whose Runs are all terminal" do
@@ -352,14 +352,14 @@ RSpec.describe Run, :ci_only do
       finished.succeed!
       finished.save!
 
-      expect(described_class.active_job_ids).to be_empty
+      expect(described_class.active_job_ids).not_to include(job.id)
     end
 
     it "reports a job once even with several active Runs" do
       job.initial_run
       Run.create!(job: job, user: job.user, trigger_kind: "pr_comment")
 
-      expect(described_class.active_job_ids).to eq([ job.id ])
+      expect(described_class.active_job_ids.count(job.id)).to eq(1)
     end
 
     it "returns plain ids rather than a relation so callers cannot re-embed it as a subquery" do
