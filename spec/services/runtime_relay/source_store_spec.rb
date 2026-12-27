@@ -302,7 +302,7 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
       FileUtils.touch(Pathname.new(root).join("1"), mtime: old)
       FileUtils.touch(Pathname.new(root).join("2"), mtime: old)
 
-      result = store.sweep(live: [ "2" ])
+      result = store.sweep(live: [ "2" ], cutoff: store.sweep_marker)
 
       expect(result["removed"]).to eq([ "1" ])
       expect(Pathname.new(root).children.map { |c| c.basename.to_s }).to contain_exactly("2", "3")
@@ -314,7 +314,36 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
 
       store.status(session)
 
-      expect(Pathname.new(root).join("9")).not_to exist
+      expect(Pathname.new(root).join("9")).to exist
+    end
+
+    it "requires an authoritative live list before expiring old source" do
+      now = Time.utc(2026, 1, 2)
+      expiring_store = described_class.new(root: root, clock: -> { now })
+      %w[8 9].each do |id|
+        FileUtils.mkdir_p(Pathname.new(root).join(id, "tree"))
+        FileUtils.touch(Pathname.new(root).join(id), mtime: now - 2.days)
+      end
+
+      result = expiring_store.sweep_expired!(live: [ "8" ], cutoff: now)
+
+      expect(result["removed"]).to eq([ "9" ])
+      expect(Pathname.new(root).join("8")).to exist
+    end
+
+    it "does not delete source touched after the live-list boundary" do
+      now = Time.utc(2026, 1, 2)
+      expiring_store = described_class.new(root: root, clock: -> { now })
+      FileUtils.mkdir_p(Pathname.new(root).join("9", "tree"))
+      FileUtils.touch(Pathname.new(root).join("9"), mtime: now - 2.days)
+      cutoff = expiring_store.sweep_marker
+      now += 1.hour
+
+      expiring_store.status("9")
+      result = expiring_store.sweep_expired!(live: [], cutoff: cutoff, ttl: described_class::LIVE_GRACE)
+
+      expect(result["removed"]).to be_empty
+      expect(Pathname.new(root).join("9")).to exist
     end
 
     it "bounds how many orphans one sweep removes and ignores unrelated directories" do
@@ -322,7 +351,7 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
       FileUtils.mkdir_p(Pathname.new(root).join("not a session!"))
       Pathname.new(root).children.each { |dir| FileUtils.touch(dir, mtime: 2.hours.ago.to_time) }
 
-      expect(store.sweep(live: [])["removed"].size).to eq(described_class::SWEEP_BATCH)
+      expect(store.sweep(live: [], cutoff: store.sweep_marker)["removed"].size).to eq(described_class::SWEEP_BATCH)
       expect(Pathname.new(root).join("not a session!")).to exist
     end
   end
