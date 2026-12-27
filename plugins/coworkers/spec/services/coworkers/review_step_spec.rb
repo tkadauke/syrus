@@ -81,7 +81,9 @@ RSpec.describe Coworkers::ReviewStep do
   end
 
   it "skips an optional gate on an eligible transient execution failure" do
-    allow(handler).to receive(:run_agent).and_raise(StandardError, "prompt is too long")
+    allow(handler).to receive(:run_agent).and_raise(
+      Steps::Base::StepFailed.new("prompt is too long", problem_code: "provider_prompt_too_long")
+    )
 
     expect { handler.call }.to raise_error(Steps::Base::StepSkipped, /prompt is too long/)
     expect(workflow.reload.artifact("coworker_review_iterations").sole).to include(
@@ -91,7 +93,9 @@ RSpec.describe Coworkers::ReviewStep do
 
   it "fails a required gate on the same transient execution failure" do
     allow(handler).to receive(:review_config).and_return(review_config.with(required: true))
-    allow(handler).to receive(:run_agent).and_raise(StandardError, "prompt is too long")
+    allow(handler).to receive(:run_agent).and_raise(
+      Steps::Base::StepFailed.new("prompt is too long", problem_code: "provider_prompt_too_long")
+    )
 
     expect { handler.call }.to raise_error(Steps::Base::StepFailed, /coworker_review review could not execute/)
     expect(workflow.reload.workflow_warnings).to be_empty
