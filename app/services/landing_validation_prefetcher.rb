@@ -27,8 +27,9 @@ class LandingValidationPrefetcher
 
     workflow_to_start = nil
     Workflow.transaction do
-      # Jobs before the Workflow (Syrus::LockOrder).
-      target.jobs.sort_by(&:id).each(&:lock!)
+      # Lock the complete target lineage before the source Workflow. Child
+      # instantiation also locks the target lineage, including its Epic.
+      Lineage.lock_all!(target.jobs)
       workflow.lock!
       if workflow.artifact(ARTIFACT_WORKFLOW_ID).blank? && target.still_eligible?
         workflow_to_start = target.instantiate(artifacts)
