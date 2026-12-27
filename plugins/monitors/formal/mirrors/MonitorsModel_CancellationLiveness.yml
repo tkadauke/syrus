@@ -27,7 +27,7 @@ models:
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: set_monitor_enabled
-    sha: 23a990232b6938bc
+    sha: 9c49154b48c67e14
   - path: app/services/monitors/runner_api.rb
     owner: RunnerApi
     method: record_step_result

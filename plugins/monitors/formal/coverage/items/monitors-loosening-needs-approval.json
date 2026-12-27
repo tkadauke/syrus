@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "LooseningApproval",
-  "notes": "loosening_needs_approval holds for every combination of the six loosening kinds and every sequence of decisions: a version saved from a loosening change is pending and becomes the monitor's current version only through an approval; a rejection is final and a change that loosens nothing is current at once. The fixture covers all 64 combinations of the kinds against seven decision sequences through the real rule service. The model takes the six kinds as given; which edits produce each is Diff's classification, covered by the diff specs."
+  "notes": "loosening_needs_approval holds for every combination of seven loosening classes and every sequence of decisions: a version saved from a loosening change is pending and becomes current only through an approval; a rejection is final and a change that loosens nothing is current at once. The fixture covers all 128 combinations against seven decision sequences through the real rule service. Disable and expiry-extension classes cover both step and whole-monitor targets; the pre-fix expiring-disable behavior remains as a named counterexample."
 }

@@ -2,9 +2,10 @@ import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { Button } from "@app/components/Button"
+import { Notice } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
-import { disableMonitor, enableMonitor, runMonitorNow, type MonitorSettings } from "../api/monitors"
+import { disableMonitor, enableMonitor, runMonitorNow, type MonitorSettings, type SaveOutcome } from "../api/monitors"
 import { MONITORS_QUERY_KEY } from "../api/monitorsLive"
 import { DisableForm } from "./DisableForm"
 import { RefusalList } from "./RefusalList"
@@ -16,6 +17,7 @@ export function MonitorControls({ monitor }: { monitor: MonitorSettings }) {
   const prefix = routePrefix(useLocation().pathname)
   const queryClient = useQueryClient()
   const [disabling, setDisabling] = useState(false)
+  const [outcome, setOutcome] = useState<SaveOutcome | null>(null)
   const refresh = () => queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY })
 
   const runNow = useMutation({
@@ -27,8 +29,9 @@ export function MonitorControls({ monitor }: { monitor: MonitorSettings }) {
   })
   const disable = useMutation({
     mutationFn: (body: Parameters<typeof disableMonitor>[1]) => disableMonitor(monitor.id, body),
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
       setDisabling(false)
+      setOutcome(saved)
       await refresh()
     }
   })
@@ -54,6 +57,7 @@ export function MonitorControls({ monitor }: { monitor: MonitorSettings }) {
         )}
       </div>
       {runNow.isError ? <RefusalList error={runNow.error} fallback={t("run_now_error")} /> : null}
+      {outcome?.held_for_approval ? <Notice tone="warning">{t("monitor_change_held", { number: outcome.version?.number ?? 0 })}</Notice> : null}
       {enable.isError ? <RefusalList error={enable.error} fallback={t("enable_error")} /> : null}
       {disabling ? (
         <DisableForm

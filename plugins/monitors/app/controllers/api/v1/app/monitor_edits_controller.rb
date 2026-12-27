@@ -59,17 +59,17 @@ module Api
             expiry, invalid = parse_time(body["until"])
             return refuse(invalid) if invalid
 
-            result = rules.set_monitor_enabled(monitor, enabled: false, reason: body["reason"].to_s, until_time: expiry)
+            result = rules.set_monitor_enabled(monitor, enabled: false, reason: body["reason"].to_s, until_time: expiry, actor: actor)
             return refuse(result.refusals) unless result.ok?
 
-            render json: { monitor: { id: monitor.id, enabled: monitor.enabled? } }
+            render json: ::Monitors::EditorState.outcome(result.value)
           end
 
           def enable
             result = rules.set_monitor_enabled(monitor, enabled: true)
             return refuse(result.refusals) unless result.ok?
 
-            render json: { monitor: { id: monitor.id, enabled: monitor.enabled? } }
+            render json: ::Monitors::EditorState.outcome(result.value)
           end
 
           def disable_step = change_step(enabled: false)

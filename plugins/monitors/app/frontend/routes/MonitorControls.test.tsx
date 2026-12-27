@@ -66,13 +66,21 @@ describe("monitor controls", () => {
   })
 
   it("disables the monitor with a required reason and an optional expiry", async () => {
-    const spy = renderDetail()
+    const spy = renderDetail(monitorDetail(), (url) =>
+      url.endsWith("/disable")
+        ? jsonResponse({
+            monitor_id: 1,
+            version: { number: 4, approval_state: "pending", pending: true, loosening: true, current: false },
+            held_for_approval: true,
+            changes: []
+          })
+        : undefined
+    )
     fireEvent.click(await screen.findByRole("button", { name: "Disable monitor" }))
 
     const form = screen.getByRole("form", { name: "Disable this monitor" })
     expect(within(form).getByRole("button", { name: "Disable" })).toBeDisabled()
-    expect(within(form).getByText("Without an expiry, this monitor stays disabled until an operator enables it.")).toBeInTheDocument()
-    expect(within(form).queryByText(/loosens the check/)).not.toBeInTheDocument()
+    expect(within(form).getByText("Disabling this monitor waits for an operator's approval, with or without an expiry.")).toBeInTheDocument()
     fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "maintenance" } })
     fireEvent.change(within(form).getByLabelText("Expires (optional)"), { target: { value: "2030-01-01T10:00" } })
     fireEvent.click(within(form).getByRole("button", { name: "Disable" }))
@@ -80,6 +88,7 @@ describe("monitor controls", () => {
     await waitFor(() => expect(writes(spy)).toHaveLength(1))
     expect(writes(spy)[0][0]).toBe("/api/v1/app/monitors/1/disable")
     expect(JSON.parse(String(writes(spy)[0][1].body))).toEqual({ reason: "maintenance", until: new Date("2030-01-01T10:00").toISOString() })
+    expect(await screen.findByText("Approval requested. The monitor stays enabled until version 4 is approved.")).toBeInTheDocument()
   })
 
   it("enables a disabled monitor", async () => {

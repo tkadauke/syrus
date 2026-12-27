@@ -976,10 +976,11 @@ agents can instantiate them with `monitor_create` by passing `template_id` and
 
 All changes go through one rule service, so the UI and agents are held to the
 same checks. A change that loosens a check (removes an assertion or a step,
-widens a deadline or a latency budget, relaxes a comparison, or disables a step
-without an expiry) is saved as a pending version and only becomes current when
-an operator approves it. A disable with an expiry turns itself back on once it
-has passed. Refusals carry a typed reason code and a translated message.
+widens a deadline or a latency budget, relaxes a comparison, disables a step or
+whole monitor, or extends a disable expiry) is saved as a pending version and
+only becomes current when an operator approves it. Re-enabling and shortening
+an expiry are immediate; an approved disable with an expiry turns itself back
+on once it has passed. Refusals carry a typed reason code and a translated message.
 
 The plugin also includes an importable **Syrus staging starter pack**. Import
 collects the target, staging API and GitHub credential names, and enabled
