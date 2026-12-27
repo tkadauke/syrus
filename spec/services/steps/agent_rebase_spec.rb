@@ -19,10 +19,13 @@ RSpec.describe Steps::AgentRebase do
     )
   end
   let(:handler) { described_class.new(run) }
-  let(:workspace) { instance_double(WorkflowWorkspace, setup: nil) }
+  let(:workspace) { instance_double(WorkflowWorkspace, setup: nil, path: Pathname.new("/tmp/workspace")) }
+  let(:git) { instance_double(GitRunner, run: "") }
 
   before do
     allow(handler).to receive(:workspace).and_return(workspace)
+    allow(handler).to receive(:streaming_git).and_return(git)
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://x-access-token:token@github.com/acme/widgets.git")
     allow(handler).to receive(:run_agent)
     allow(handler).to receive(:head_sha).and_return("abc1234567890", "def4567890123")
   end
@@ -37,6 +40,24 @@ RSpec.describe Steps::AgentRebase do
     expect(run.prompt).to include("syrus/parent-branch")
     expect(run.head_sha).to eq("def4567890123")
     expect(run.job_logs.pluck(:chunk).join("\n")).to include("agent_rebase: rebased abc1234")
+  end
+
+  # Regression: the agent was told to fetch the base itself, which fails on a
+  # private repository (agents have no GitHub credentials). The step now
+  # refreshes origin/<base> with Syrus's credentials before the agent starts.
+  it "fetches the base with Syrus's credentials before the agent runs" do
+    calls = []
+    allow(git).to receive(:run) { |*args, **| calls << args.first(3) && "" }
+    allow(handler).to receive(:run_agent) { calls << :agent }
+
+    handler.call
+
+    expect(GithubAuthenticatedGit).to have_received(:run)
+      .with(hash_including(repository: repository, user: job.user, git: git, operation_type: "git_agent_rebase_fetch"))
+    expect(calls).to eq([
+      [ "fetch", "https://x-access-token:token@github.com/acme/widgets.git", "+refs/heads/syrus/parent-branch:refs/remotes/origin/syrus/parent-branch" ],
+      :agent
+    ])
   end
 
   it "publishes a durable checkpoint for the head it records" do
