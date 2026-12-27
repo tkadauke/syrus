@@ -25,7 +25,7 @@ models:
   - path: app/services/runtime_relay/hub.rb
     owner: Link
     method: handle_hello
-    sha: 15ba9db75489a5e4
+    sha: a64d57412f544875
   - path: app/services/runtime_relay/hub.rb
     owner: Link
     method: handle_if_current
@@ -34,6 +34,14 @@ models:
     owner: Link
     method: owns_connection?
     sha: 83c319e3b2e47029
+  - path: app/models/runtime_relay_daemon.rb
+    owner: RuntimeRelayDaemon
+    method: self.with_worker_lock
+    sha: 727d2e470102662e
+  - path: app/models/runtime_relay_daemon.rb
+    owner: RuntimeRelayDaemon
+    method: self.revoke_worker!
+    sha: 9a059fbbd5d8ab7d
   - path: app/models/runtime_relay_daemon.rb
     owner: RuntimeRelayDaemon
     method: connected?
