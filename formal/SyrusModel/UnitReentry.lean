@@ -47,6 +47,10 @@ inductive Op where
   | autoRetryBackoff (free : Bool)
   | unblock
   | markTerminal
+  /-- `resume_for_workflow!`: under the lineage lock, a unit that has ended is
+      left ended; otherwise `mark_running!` for a running Workflow (`free` as
+      there), else `ensure_active_locks!` then `unblock!`. -/
+  | resumeForWorkflow (wfRunning free : Bool)
   deriving DecidableEq, Repr
 
 def step (u : Unit) : Op → Unit
@@ -55,6 +59,10 @@ def step (u : Unit) : Op → Unit
   | .autoRetryBackoff free => if free then { st := .blocked, locked := true } else u
   | .unblock => { u with st := .queued }
   | .markTerminal => { st := .terminal, locked := false }
+  | .resumeForWorkflow wfRunning free =>
+    if u.st = .terminal then u
+    else if wfRunning then (if free then { st := .running, locked := true } else u)
+    else if free then { st := .queued, locked := true } else u
 
 def RunningHoldsLocks (u : Unit) : Prop := u.st = .running → u.locked = true
 
@@ -72,6 +80,11 @@ theorem step_preserves (u : Unit) (o : Op) (h : RunningHoldsLocks u) :
     · intro hs; simp [step] at hs
   | unblock => intro hs; simp [step] at hs
   | markTerminal => intro hs; simp [step] at hs
+  | resumeForWorkflow wfRunning free =>
+    intro hs
+    by_cases ht : u.st = .terminal
+    · simp [step, ht] at hs
+    · cases wfRunning <;> cases free <;> simp_all [step, RunningHoldsLocks]
 
 theorem run_preserves (u : Unit) (ops : List Op) (h : RunningHoldsLocks u) :
     RunningHoldsLocks (ops.foldl step u) := by
@@ -134,6 +147,19 @@ theorem clear_after_keeps (s : WU) : LiveWorkflowOwned (clearAfter s) := by
     cases wfActive
     · intro h; simp [clearAfter, clearBefore] at h
     · intro _; simp [clearAfter, step]
+
+/-! ## Resuming never revives a unit that ended
+
+A caller resumed a unit from a copy read while it was blocked, after waiting
+on a lock while the unit was cancelled with its Workflow: the write put the
+cancelled unit back to running under a cancelled parent, a state the
+reconciler repairs as `terminal_work_unit_active_children`. Deciding under the
+lineage lock, from the committed row, leaves an ended unit ended. -/
+
+theorem resume_keeps_ended (wfRunning free : Bool) (locked : Bool) :
+    step { st := .terminal, locked := locked } (.resumeForWorkflow wfRunning free) =
+      { st := .terminal, locked := locked } := by
+  simp [step]
 
 end UnitReentry
 end SyrusModel

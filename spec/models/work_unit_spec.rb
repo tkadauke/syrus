@@ -378,6 +378,28 @@ RSpec.describe WorkUnit do
       expect(unit.work_unit_locks.active.where(lock_key: original_landing_lock.lock_key)).to exist
       expect(workflow.first_step.runs).to be_empty
     end
+
+    # Regression: a caller held a copy of a blocked unit, then waited on a
+    # lock while the unit was cancelled with its Workflow. Resuming from that
+    # copy put the cancelled unit back to running under a cancelled parent.
+    [ "running", "queued" ].each do |workflow_state|
+      it "leaves a unit cancelled while the caller's copy was blocked ended (workflow #{workflow_state})" do
+        repository = Factories.repository
+        job = Factories.job_record(user: repository.user, repository: repository, state: "landing")
+        workflow = WorkUnits::Launcher.instantiate(kind: "auto_merge", job: job)
+        workflow.update_columns(state: workflow_state)
+        unit = workflow.work_unit
+        unit.block!(reason: "urgent_job_active")
+        stale = described_class.find(unit.id)
+
+        described_class.find(unit.id).preempt!(reason: "terminal_parent_work_unit")
+        stale.resume_for_workflow!
+
+        expect(unit.reload).to be_cancelled
+        expect(unit.finished_at).to be_present
+        expect(unit.work_unit_locks.active).to be_empty
+      end
+    end
   end
 
   # A terminal unit and its intent end together or not at all. The intent sync
