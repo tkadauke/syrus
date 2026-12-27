@@ -431,11 +431,11 @@ export function runMonitorNow(monitorId: number | string) {
 export type DisableBody = { reason: string; until?: string }
 
 export function disableMonitor(monitorId: number | string, body: DisableBody) {
-  return postJson<{ monitor: { id: number; enabled: boolean } }>(`${BASE}/${monitorId}/disable`, body)
+  return postJson<SaveOutcome>(`${BASE}/${monitorId}/disable`, body)
 }
 
 export function enableMonitor(monitorId: number | string) {
-  return postJson<{ monitor: { id: number; enabled: boolean } }>(`${BASE}/${monitorId}/enable`)
+  return postJson<SaveOutcome>(`${BASE}/${monitorId}/enable`)
 }
 
 export function disableStep(monitorId: number | string, stepId: string, body: DisableBody) {

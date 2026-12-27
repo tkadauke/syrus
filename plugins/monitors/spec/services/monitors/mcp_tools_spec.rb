@@ -270,12 +270,16 @@ RSpec.describe "Monitors MCP tools", :monitors do
   end
 
   describe "monitor_pause and monitor_resume" do
-    it "pauses a monitor with a reason and an expiry, cancelling its runs, and resumes it" do
+    it "requests approval to pause a monitor, then resumes an approved pause" do
       expiry = 2.days.from_now.utc.iso8601
 
       _, body = call_tool("monitor_pause", { monitor_id: monitor.id, reason: "deploy freeze", until: expiry })
       expect(body).to include("operation" => "pause", "until" => expiry)
       PendingActions::MonitorPause.new(ChatPendingAction.find(body["pending_action_id"])).execute
+      expect(body).to include("held_for_approval" => true, "loosening" => true)
+      pending = monitor.versions.pending.last
+      expect(monitor.reload.enabled?).to be(true)
+      Monitors::RuleService.new.approve(pending, actor: admin)
       expect(monitor.reload).to have_attributes(enabled: false, disabled_reason: "deploy freeze")
 
       _, resumed = call_tool("monitor_resume", { monitor_id: monitor.id })
@@ -283,12 +287,12 @@ RSpec.describe "Monitors MCP tools", :monitors do
       expect(monitor.reload.enabled?).to be(true)
     end
 
-    it "holds disabling a step without an expiry for approval and accepts one with an expiry" do
+    it "holds every step disable for approval" do
       _, forever = call_tool("monitor_pause", { monitor_id: monitor.id, step_id: "health", reason: "flaky" })
       _, timed = call_tool("monitor_pause", { monitor_id: monitor.id, step_id: "health", reason: "flaky", until: 1.day.from_now.utc.iso8601 })
 
       expect(forever).to include("held_for_approval" => true)
-      expect(timed).to include("held_for_approval" => false)
+      expect(timed).to include("held_for_approval" => true)
     end
 
     it "refuses before any card when the state does not allow it or the input is wrong" do

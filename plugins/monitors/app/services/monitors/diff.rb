@@ -5,11 +5,12 @@ module Monitors
   # what happened to which step or assertion and whether it loosens a check.
   # A change is loosening when it removes an assertion or a step, widens a
   # deadline or a latency budget, relaxes an assertion's comparison, or
-  # disables a step without an expiry. Everything else is informational.
+  # disables a step or extends a disable. Everything else is informational.
   class Diff
     LOOSENING_KINDS = %i[
       assertion_removed step_removed deadline_widened latency_widened
-      assertion_relaxed step_disabled_without_expiry
+      assertion_relaxed step_disabled step_disable_extended
+      monitor_disabled monitor_disable_extended
     ].freeze
 
     Change = Data.define(:kind, :section, :step_id, :assertion_id, :before, :after) do
@@ -141,11 +142,20 @@ module Monitors
 
       if new_enabled
         add(:step_enabled, section, step_id, before: before, after: state)
-      elsif new_step["disabled_until"].nil? && (old_enabled || !old_step["disabled_until"].nil?)
-        add(:step_disabled_without_expiry, section, step_id, before: before, after: state)
-      else
+      elsif old_enabled
         add(:step_disabled, section, step_id, before: before, after: state)
+      elsif disable_extended?(old_step["disabled_until"], new_step["disabled_until"])
+        add(:step_disable_extended, section, step_id, before: before, after: state)
+      else
+        add(:step_disable_changed, section, step_id, before: before, after: state)
       end
+    end
+
+    def disable_extended?(before, after)
+      return false if before.nil?
+      return true if after.nil?
+
+      Time.iso8601(after) > Time.iso8601(before)
     end
   end
 end
