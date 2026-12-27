@@ -135,6 +135,16 @@ RSpec.describe Syrus::PluginPackage::Validator do
     expect(described_class.new(archive(unrelated_entries)).call.errors).to include("manifest version does not match gemspec")
   end
 
+  it "rejects a bare version outside the named namespace in the conventional file" do
+    constant_gemspec = gemspec.sub('spec.version = "1.2.3"', "spec.version = Weather::VERSION")
+    unrelated_entries = entries.merge(
+      "plugin/weather.gemspec" => { data: constant_gemspec },
+      "plugin/lib/weather/version.rb" => { data: "module Weather\nend\nmodule Other\n  VERSION = \"1.2.3\"\nend\n" }
+    )
+
+    expect(described_class.new(archive(unrelated_entries)).call.errors).to include("manifest version does not match gemspec")
+  end
+
   it "rejects conflicting definitions of the referenced version constant" do
     constant_gemspec = gemspec.sub('spec.version = "1.2.3"', "spec.version = Weather::VERSION")
     conflicting_entries = entries.merge(
