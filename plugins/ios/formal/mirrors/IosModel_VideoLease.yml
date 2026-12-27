@@ -11,12 +11,13 @@ models:
       return time. The Ruby fixture runs the real VideoStreamer loop and compares its
       stopped state, final clock and driver-call count with the oracle. Relay-handler
       examples separately exercise one streamer per session, renewal rather than
-      duplication, and discard on video or session stop; the provider regression proves
-      a stopping session cannot reach watch_video. The Lean proofs cover arbitrary
-      natural-number deadlines and session-video states. The liveness theorem models
-      the run loop's post-video_stream return branch for every return time between lease
-      expiry and the configured idle-timeout bound; the driver's compliance with that
-      bound is an explicit assumption. Process scheduling delays and a driver that
+      duplication, discard on video or session stop, and rejection of a delayed watch
+      after the relay has released its device claim; the provider regression proves a
+      stopping session cannot initiate watch_video. The Lean proofs cover arbitrary
+      natural-number deadlines and session-video states. The liveness theorem executes
+      the run loop's post-video_stream return transition after an arbitrary driver idle
+      duration and derives both the stopped state and time bound when that duration is no
+      greater than the configured timeout. Process scheduling delays and a driver that
       violates its configured idle timeout are outside the model.
   mirrors:
   - path: lib/ios/simulator/video_streamer.rb
@@ -34,7 +35,7 @@ models:
   - path: lib/ios/simulator/relay_handler.rb
     owner: RelayHandler
     method: handle_watch_video
-    sha: a750be8d265df1ac
+    sha: fd9ba32f5a813ca5
   - path: lib/ios/simulator/relay_handler.rb
     owner: RelayHandler
     method: discard_video
