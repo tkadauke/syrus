@@ -140,15 +140,14 @@ RSpec.describe "App API job metadata commands", type: :request do
     expect(job.reload.dependencies).to be_empty
   end
 
-  it "does not allow removing parsed dependencies" do
+  it "allows removing parsed dependencies from the Job page" do
     target = Factories.job_record(repository: repo, issue_number: 41)
     dependency = job.dependencies.create!(depends_on_job: target, source: "parsed")
 
     delete app_job_path("/dependencies/#{dependency.id}"), as: :json
 
-    expect(response).to have_http_status(:unprocessable_content)
-    expect(parse_body.dig("error", "message")).to eq("Parsed dependencies are kept for audit.")
-    expect(job.reload.dependencies).to contain_exactly(dependency)
+    expect(response).to have_http_status(:ok)
+    expect(job.reload.dependencies).to be_empty
   end
 
   it "adds and removes manual epic dependencies" do

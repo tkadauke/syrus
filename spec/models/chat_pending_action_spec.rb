@@ -153,6 +153,21 @@ RSpec.describe ChatPendingAction, :ci_only do
     expect(action.reload).to be_cancelled
   end
 
+  it "cancels a confirming repair as moot when its typed precondition lapses" do
+    action = chat_session.pending_actions.create!(
+      action: "reopen_job",
+      payload: { "job_id" => direct_job(state: "closed", closure_reason: "cancelled").id }
+    )
+    action.update!(state: "confirming")
+
+    expect(action.fail_confirmation!(PendingActions::PreconditionMoot.new("Job is no longer closed.", reason_code: :not_closed))).to be true
+
+    expect(action.reload).to be_cancelled
+    expect(action.execution_status).to eq("moot")
+    expect(action.execution_step).to eq("Cancelled as moot: Job is no longer closed.")
+    expect(action.execution_error_code).to eq("not_closed")
+  end
+
   it "requires queued actions to be job scoped" do
     action = chat_session.pending_actions.build(
       action: "submit_chat_feedback",

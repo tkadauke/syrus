@@ -65,6 +65,7 @@ module Mcp::Tools
 
         eligibility = RepairPreflight.cancel_stale_work(job: job, workflow_ids: workflow_ids, run_ids: run_ids)
         return Mcp::Tools.invalid(eligibility.blocking_preconditions.join("; ")) unless eligibility.eligible?
+        Repairs::Availability.check(job, :cancel_stale_work, workflow_ids: workflow_ids, run_ids: run_ids)
 
         create_pending_admin_action(
           server_context: server_context,
@@ -121,7 +122,10 @@ module Mcp::Tools
             workflow_ids: target[:workflow_ids],
             run_ids: target[:run_ids]
           )
-          "#{job.slug}: #{eligibility.blocking_preconditions.join('; ')}" unless eligibility.eligible?
+          next "#{job.slug}: #{eligibility.blocking_preconditions.join('; ')}" unless eligibility.eligible?
+
+          Repairs::Availability.check(job, :cancel_stale_work, workflow_ids: target[:workflow_ids], run_ids: target[:run_ids])
+          nil
         rescue ArgumentError => e
           "#{job.slug}: #{e.message}"
         end

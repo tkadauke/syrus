@@ -62,5 +62,13 @@ module Mcp::Tools
         **extra
       )
     end
+
+    def repair_availability_error(jobs, operation)
+      unavailable = Array(jobs).filter_map do |job|
+        entry = Repairs::Availability.for(job).fetch(operation.to_s)
+        "#{job.slug}: #{entry.message}" unless entry.available?
+      end
+      Mcp::Tools.invalid(unavailable.join(" | ")) if unavailable.any?
+    end
   end
 end

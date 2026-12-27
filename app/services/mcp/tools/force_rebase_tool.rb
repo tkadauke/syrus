@@ -47,6 +47,8 @@ module Mcp::Tools
         jobs = ids.map { |id| Job.find_by(id: id) }
         missing = ids.zip(jobs).select { |_id, job| job.nil? }.map(&:first)
         return Mcp::Tools.invalid("job not found: #{missing.join(', ')}") if missing.any?
+        availability_error = repair_availability_error(jobs, :rebase)
+        return availability_error if availability_error
 
         if !bulk && dry_run
           plan = JobRebasePlan.for(jobs.first, bypass_front_of_queue: bypass_front_of_queue)

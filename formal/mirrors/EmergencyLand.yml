@@ -4,7 +4,7 @@ models:
   - path: app/services/mcp/tools/emergency_land_tool.rb
     owner: EmergencyLandTool
     method: call
-    sha: edb5583ace024594
+    sha: 42a1e54876297767
   - path: app/services/mcp/tools/emergency_land_tool.rb
     owner: EmergencyLandTool
     method: confirmed_head_sha
@@ -12,7 +12,7 @@ models:
   - path: app/jobs/emergency_land_confirm_job.rb
     owner: EmergencyLandConfirmJob
     method: perform
-    sha: d23ab4421cac52e8
+    sha: 674d6de5afe49a11
   - path: app/jobs/emergency_land_confirm_job.rb
     owner: EmergencyLandConfirmJob
     method: snapshot_sha_matches?

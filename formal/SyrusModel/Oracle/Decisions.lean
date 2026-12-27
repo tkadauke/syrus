@@ -446,7 +446,8 @@ def platformIdentityLinking : Model :=
       [0, 1, 2].map fun owner => ⟨fresh, matching, owner⟩)
 
 def pendingActionMootEventTable : List (PendingActionMoot.Event × String) :=
-  [(.withdraw, "withdraw"), (.lapse, "lapse"), (.supersede, "supersede")]
+  [(.withdraw, "withdraw"), (.lapse, "lapse"), (.supersede, "supersede"),
+   (.preconditionLapse, "precondition_lapse")]
 instance : ToJson PendingActionMoot.Event := ⟨enumToJson pendingActionMootEventTable⟩
 instance : FromJson PendingActionMoot.Event :=
   ⟨enumFromJson "pending action moot event" pendingActionMootEventTable⟩
@@ -1435,7 +1436,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 32, 64, 32, 392]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 4, 32, 11, 20, 96, 2304, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 405, 180, 211, 8, 32, 144, 32, 64, 32, 392]
 
 end Oracle
 end SyrusModel

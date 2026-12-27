@@ -12,7 +12,7 @@ module PendingActions
       ApplicationRecord.transaction do
         job.lock!
         eligibility = RepairPreflight.cancel_stale_work(job: job, workflow_ids: workflow_ids, run_ids: run_ids)
-        eligibility.ensure_eligible!
+        precondition_moot!(eligibility.blocking_preconditions.join("; "), reason_code: :stale_work_changed) unless eligibility.eligible?
         cancelled = cancel_work!(job)
       end
       if payload.fetch("reconcile", true)

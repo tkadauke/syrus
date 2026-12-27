@@ -11,7 +11,7 @@ module PendingActions
       progress!("Creating CI repair rerun...")
       job.with_lock do
         job.reload(lock: true)
-        RepairPreflight.ci_repair(job: job).ensure_eligible!
+        require_repair_available!(job, :repair_ci)
         result = CiRepair::ManualRerun.call(
           job: job,
           reason: reason,

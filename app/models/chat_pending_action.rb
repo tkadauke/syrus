@@ -534,14 +534,19 @@ class ChatPendingAction < ApplicationRecord
     with_lock do
       return false unless confirming?
 
-      if error.is_a?(PendingActions::AuthorizationLapsed)
+      if error.is_a?(PendingActions::AuthorizationLapsed) || error.is_a?(PendingActions::PreconditionMoot)
+        message = if error.is_a?(PendingActions::PreconditionMoot)
+          "Cancelled as moot: #{error.message}"
+        else
+          "Withdrawn: the request lapsed before it was approved."
+        end
         return update!(
           state: "cancelled",
           cancelled_at: Time.current,
-          execution_status: "rejected",
-          execution_step: "Withdrawn: the request lapsed before it was approved.",
+          execution_status: error.is_a?(PendingActions::PreconditionMoot) ? "moot" : "rejected",
+          execution_step: message,
           execution_error: "#{error.class}: #{error.message}",
-          execution_error_code: error.class.name,
+          execution_error_code: error.respond_to?(:reason_code) && error.reason_code.present? ? error.reason_code : error.class.name,
           execution_finished_at: Time.current
         )
       end

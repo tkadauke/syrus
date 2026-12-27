@@ -11,8 +11,8 @@ RSpec.describe "PendingActionMoot model conformance" do
   let(:repository) { Factories.repository(user: user) }
   let(:chat_session) { ChatSession.create!(user: user, repository: repository) }
 
-  it "covers withdrawal, lapse, and supersession" do
-    expect(cases.pluck("event")).to match_array(%w[withdraw lapse supersede])
+  it "covers withdrawal, lapse, supersession, and a repair precondition lapse" do
+    expect(cases.pluck("event")).to match_array(%w[withdraw lapse supersede precondition_lapse])
   end
 
   cases.each do |example|
@@ -30,7 +30,12 @@ RSpec.describe "PendingActionMoot model conformance" do
         expect(action.cancel!(user: user)).to be(true)
       else
         expect(action.start_confirmation!(status: "queued", step: "Waiting...")).to be(true)
-        action.fail_confirmation!(PendingActions::AuthorizationLapsed.new("#{event} before approval"))
+        error = if event == "precondition_lapse"
+          PendingActions::PreconditionMoot.new("repair is no longer available", reason_code: :repair_unavailable)
+        else
+          PendingActions::AuthorizationLapsed.new("#{event} before approval")
+        end
+        action.fail_confirmation!(error)
       end
 
       action.reload

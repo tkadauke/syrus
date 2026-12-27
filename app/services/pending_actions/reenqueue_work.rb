@@ -4,6 +4,8 @@ module PendingActions
 
     def perform
       job = repair_action_job
+      availability = Repairs::Availability.check(job, :reenqueue_work, workflow_id: payload["workflow_id"], run_id: payload["run_id"])
+      precondition_moot!(availability.message, reason_code: availability.reason_code) unless availability.available?
       progress!("Finding queued work for #{job.slug}...")
       record = reenqueue!(job)
       progress!("Recording repair audit...")

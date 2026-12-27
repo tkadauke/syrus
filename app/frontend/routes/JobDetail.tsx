@@ -2858,7 +2858,7 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
                     ) : null}
                     {!dependency.succeeded ? <TonePill tone="amber">{t("dependency_not_yet_satisfied")}</TonePill> : null}
                   </span>
-                  {payload.actions.can_manage_execution && dependency.manual && !epicTarget ? (
+                  {payload.actions.can_manage_execution && !epicTarget ? (
                     <button
                       className="text-xs text-red-600 hover:underline"
                       disabled={command.isPending}
@@ -2874,7 +2874,7 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
                       {t("remove_dependency")}
                     </button>
                   ) : null}
-                  {payload.actions.can_manage_execution && dependency.manual && epicTarget ? (
+                  {payload.actions.can_manage_execution && epicTarget ? (
                     <button
                       className="text-xs text-red-600 hover:underline"
                       disabled={command.isPending}

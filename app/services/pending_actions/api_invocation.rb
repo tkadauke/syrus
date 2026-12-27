@@ -41,8 +41,14 @@ module PendingActions
     end
 
     def id = nil
+    def action = action_key
+    def action_type = nil
     def chat_session = nil
     def new_record? = true
+    def pending_action_group_id = nil
+    def chat_session_id = nil
+    def repository_id = repository&.id
+    def requested_by = "operator"
 
     def update!(attrs)
       @payload = attrs[:payload].to_h.deep_stringify_keys if attrs.key?(:payload)
@@ -99,17 +105,9 @@ module PendingActions
       AdminAction.log!(
         user: user,
         action: "pending_action_#{action_key}",
-        params: {
-          source: "api",
-          action: action_key,
-          action_detail: command.action_detail,
-          reason: reason,
-          payload: payload,
-          repository_id: repository&.id,
-          result: result_payload,
-          before_snapshot: before_snapshot,
-          after_snapshot: after_snapshot
-        }
+        params: RepairAuditPayload.build(pending_action: self, record: result, outcome: "applied").merge(
+          source: "api", action_detail: command.action_detail
+        )
       )
     end
 

@@ -23,7 +23,7 @@ namespace PendingActionMoot
 open PendingActionOnce (Phase)
 
 inductive Event where
-  | withdraw | lapse | supersede
+  | withdraw | lapse | supersede | preconditionLapse
   deriving DecidableEq, Repr
 
 structure State where
@@ -33,7 +33,7 @@ structure State where
 
 def before : Event → State
   | .withdraw => ⟨.pending, false⟩
-  | .lapse | .supersede => ⟨.confirming, false⟩
+  | .lapse | .supersede | .preconditionLapse => ⟨.confirming, false⟩
 
 def makeMoot (_ : Event) (s : State) : State :=
   { s with phase := .cancelled }

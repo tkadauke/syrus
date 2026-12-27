@@ -10,6 +10,8 @@ module PendingActions
         raise ArgumentError, "Step '#{step_slug}' is not the retryable failed step on #{workflow.slug}."
       end
 
+      require_repair_available!(workflow.job, :retry_step)
+
       progress!("Retrying #{step_slug} in #{workflow.slug}...")
       mode = RetryJobs::Modes::FailedStep.new(job: workflow.job, source_workflow_id: workflow.id)
       result = RecoveryInterventions::Perform.call(

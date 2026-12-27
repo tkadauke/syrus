@@ -35,6 +35,9 @@ module Mcp::Tools
         if depends_on_job_id
           depends_on_job = job_scope_for(user).find_by(id: depends_on_job_id)
           return Mcp::Tools.invalid("job not found: #{depends_on_job_id}") unless depends_on_job
+        else
+          epic = Epic.accessible_to(user).find_by(id: depends_on_epic_id)
+          return Mcp::Tools.invalid("epic not found: #{depends_on_epic_id}") unless epic
         end
 
         begin

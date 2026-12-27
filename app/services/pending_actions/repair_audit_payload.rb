@@ -65,7 +65,11 @@ module PendingActions
       return unless record
       return record if record.is_a?(Hash)
 
-      { type: record.class.name, id: record.id }
+      {
+        type: record.class.name,
+        id: record.respond_to?(:id) ? record.id : nil,
+        slug: record.respond_to?(:slug) ? record.slug : nil
+      }.compact
     end
 
     def bounded_value(value)

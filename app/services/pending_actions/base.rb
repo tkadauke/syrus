@@ -222,6 +222,17 @@ module PendingActions
       @action.update_confirmation_progress!("running", message)
     end
 
+    def require_repair_available!(job, operation)
+      entry = Repairs::Availability.for(job).fetch(operation.to_s)
+      return entry if entry.available?
+
+      raise PreconditionMoot.new(entry.message, reason_code: entry.reason_code)
+    end
+
+    def precondition_moot!(message, reason_code: nil)
+      raise PreconditionMoot.new(message, reason_code: reason_code)
+    end
+
     def presentation_job_slug(id = payload["job_id"])
       App::Presentation.job_slug(id)
     end

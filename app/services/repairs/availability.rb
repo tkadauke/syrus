@@ -18,6 +18,7 @@ module Repairs
     end
 
     def self.for(job) = new(job).entries
+    def self.check(job, operation, **context) = new(job).public_send("#{operation}_availability", **context)
 
     def initialize(job)
       @job = job
@@ -47,6 +48,11 @@ module Repairs
       return disabled(:retry_step, :no_capable_worker) if placement.blocked?
 
       available(:retry_step)
+    end
+
+    def retry_from_source
+      result = RetryJobs::Modes::Auto.new(job: job).preflight
+      result.eligible? ? available(:retry_from_source) : disabled(:retry_from_source, :retry_unavailable)
     end
 
     def resume_session
@@ -87,6 +93,58 @@ module Repairs
       return disabled(:reopen, :transition_not_allowed) unless job.may_reopen?
 
       available(:reopen)
+    end
+
+    def repair_ci
+      result = RepairPreflight.ci_repair(job: job)
+      result.eligible? ? available(:repair_ci) : disabled(:repair_ci, :repair_ci_unavailable)
+    end
+
+    def rebase
+      return hidden(:rebase, :no_pull_request) unless job.pr_number.present? || job.external_pr_number.present?
+      return disabled(:rebase, :terminal_job) if job.closed? || job.no_change_needed?
+      return disabled(:rebase, :active_rebase) if RebaseWorkflowSelector.active_for_stack?(job)
+      return disabled(:rebase, :active_merge_train) if RebaseWorkflowSelector.active_merge_train_for_stack?(job)
+
+      available(:rebase)
+    end
+
+    def reconcile
+      result = RepairPreflight.reconcile_job_state(job: job, mode: "auto")
+      result.eligible? ? available(:reconcile) : disabled(:reconcile, :state_already_consistent)
+    end
+
+    def cancel_stale_work_availability(workflow_ids: nil, run_ids: nil)
+      result = RepairPreflight.cancel_stale_work(job: job, workflow_ids: workflow_ids, run_ids: run_ids)
+      return available(:reconcile) if result.eligible?
+
+      disabled(:reconcile, :no_stale_work)
+    rescue ArgumentError
+      disabled(:reconcile, :stale_work_changed)
+    end
+
+    def reconcile_job_state_availability(mode:)
+      result = RepairPreflight.reconcile_job_state(job: job, mode: mode)
+      result.eligible? ? available(:reconcile) : disabled(:reconcile, :state_already_consistent)
+    end
+
+    def emergency_land_availability(eligibility:)
+      eligibility.eligible? ? available(:break_glass) : disabled(:break_glass, :github_not_mergeable)
+    end
+
+    def cleanup_workspace_availability(workflow:)
+      workflow.cleanup_blocked_by_active_descendants? ? disabled(:retry_from_source, :workspace_in_use) : available(:retry_from_source)
+    end
+
+    def reenqueue_work_availability(workflow_id: nil, run_id: nil)
+      run = run_id.present? ? job.runs.find_by(id: run_id) : job.runs.where(state: "queued").order(id: :desc).first
+      return available(:reconcile) if run&.queued? && (run.workflow&.queued? || run.workflow&.running?)
+
+      workflow = workflow_id.present? ? job.active_runtime_workflows.find { |candidate| candidate.id == workflow_id.to_i } : job.active_runtime_workflows.last
+      return disabled(:reconcile, :queued_work_missing) unless workflow
+      return available(:reconcile) if workflow.queued? && workflow.first_step&.awaiting_run?
+
+      disabled(:reconcile, :queued_work_missing)
     end
 
     def resume_source_run = resumable_run

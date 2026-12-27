@@ -4,8 +4,12 @@ module PendingActions
 
     def execute
       workflow = Workflow.find(payload.fetch("workflow_id"))
+      availability = Repairs::Availability.check(workflow.job, :cleanup_workspace, workflow: workflow)
+      precondition_moot!(availability.message, reason_code: availability.reason_code) unless availability.available?
       progress!("Cleaning workspace for #{workflow.slug}...")
-      raise ArgumentError, "Workflow workspace is still in use by active steps, runs, or spawned processes." unless workflow.cleanup_workspace!
+      unless workflow.cleanup_workspace!
+        precondition_moot!("Workflow workspace is still in use by active steps, runs, or spawned processes.", reason_code: :workspace_in_use)
+      end
 
       nil
     end

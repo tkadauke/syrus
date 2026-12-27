@@ -56,6 +56,7 @@ module Mcp::Tools
           "#{job.slug}: #{eligibility.blocking_preconditions.join('; ')}" unless eligibility.eligible?
         end
         return Mcp::Tools.invalid(ineligible.join(" | ")) if ineligible.any?
+        jobs.each { |job| Repairs::Availability.check(job, :reconcile_job_state, mode: mode) }
 
         unless bulk
           job = jobs.first

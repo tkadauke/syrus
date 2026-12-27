@@ -31,6 +31,8 @@ module Mcp::Tools
         jobs = ids.map { |id| Job.find_by(id: id) }
         missing = ids.zip(jobs).filter_map { |id, job| id unless job }
         return Mcp::Tools.invalid("job not found: #{missing.join(', ')}") if missing.any?
+        availability_error = repair_availability_error(jobs, :repair_ci)
+        return availability_error if availability_error
 
         reason = reason.to_s.strip
         return Mcp::Tools.invalid("reason is required") if reason.empty?

@@ -34,6 +34,18 @@ module Mcp::Tools
         ids, bulk, error = resolve_ids(id: job_id, ids: job_ids, param_name: "job_id")
         return error if error
         jobs = ids.map { |id| find_job!(id) }
+        if bulk
+          seen_stack_job_ids = Set.new
+          jobs = jobs.select do |job|
+            related_ids = RebaseWorkflowSelector.related_jobs_for(job).map(&:id)
+            next false if related_ids.any? { |id| seen_stack_job_ids.include?(id) }
+
+            seen_stack_job_ids.merge(related_ids)
+            true
+          end
+        end
+        availability_error = repair_availability_error(jobs, :rebase)
+        return availability_error if availability_error
         ineligible = jobs.filter_map do |job|
           if !job.pr_number.present? && !job.external_pr_number.present?
             "#{job.slug}: no PR"

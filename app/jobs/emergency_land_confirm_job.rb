@@ -26,6 +26,14 @@ class EmergencyLandConfirmJob < ApplicationJob
     action.update_confirmation_progress!("running", "Capturing and emergency landing the confirmed change...")
     if payload["job_id"].present?
       job = existing_job!(payload, repository)
+      eligibility = EmergencyLand::Eligibility.call(
+        chat_session: chat, job: job, repository: repository,
+        branch_name: payload["branch_name"], title: payload["title"], description: payload["description"]
+      )
+      availability = Repairs::Availability.check(job, :emergency_land, eligibility: eligibility)
+      unless availability.available?
+        raise PendingActions::PreconditionMoot.new(eligibility.message, reason_code: availability.reason_code)
+      end
     else
       job = capture_direct_job!(payload, chat, user, repository, action)
       direct_capture_created = true
@@ -35,7 +43,9 @@ class EmergencyLandConfirmJob < ApplicationJob
       raise ArgumentError, "The confirmed head moved from #{expected_sha} to #{job.emergency_land_source_sha}; request a new emergency-land confirmation."
     end
     result = EmergencyLand::Lander.land(job: job, user: user, expected_sha: direct_capture_created ? job.emergency_land_source_sha : expected_sha)
-    raise ArgumentError, result.message if result.refused?
+    if result.refused?
+      raise PendingActions::PreconditionMoot.new(result.message, reason_code: :github_not_mergeable)
+    end
     raise StandardError, result.message if result.failure?
     merge_completed = true
 

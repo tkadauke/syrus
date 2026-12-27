@@ -40,6 +40,8 @@ module Mcp::Tools
 
           jobs << job
         end
+        availability_error = repair_availability_error(jobs, :reopen)
+        return availability_error if availability_error
 
         unless bulk
           job = jobs.first

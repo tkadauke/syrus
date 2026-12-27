@@ -1,0 +1,101 @@
+models:
+- model: PendingActionRefusal.lean
+  conformance:
+    mode: none
+    reason: >-
+      This two-state protocol proves the proposal/confirmation composition;
+      focused Ruby specs exercise each concrete repair predicate and the typed
+      confirmation cancellation boundary.
+  mirrors:
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: entries
+    sha: 7bdc0cbf1fe59952
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: self.check
+    sha: 17817e2fd559f2f4
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: retry_from_source
+    sha: 8da4f35de1a55782
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: repair_ci
+    sha: 94a6132591a7657a
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: rebase
+    sha: 7db0e7b6c91bd3ae
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: reconcile
+    sha: a49bf4afb922d178
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: cancel_stale_work_availability
+    sha: 8103fadfe3ee1bb6
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: reconcile_job_state_availability
+    sha: 32f8df843507133a
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: emergency_land_availability
+    sha: 1587b52be4a8d0f9
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: cleanup_workspace_availability
+    sha: 4cc3c7294eb0c621
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: reenqueue_work_availability
+    sha: 7f9e794e593d0c5f
+  - path: app/services/mcp/tools/bulk_pending_action_tool_support.rb
+    owner: BulkPendingActionToolSupport
+    method: repair_availability_error
+    sha: 86c1a85c5596b170
+  - path: app/services/pending_actions/base.rb
+    owner: Base
+    method: require_repair_available!
+    sha: 433089cb22739da6
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: fail_confirmation!
+    sha: b2e93aeb8a54dd85
+  - path: app/services/pending_actions/admin_retry_step.rb
+    owner: AdminRetryStep
+    method: execute
+    sha: a05e3ba45f9e5d8c
+  - path: app/services/pending_actions/retry_job.rb
+    owner: RetryJob
+    method: execute
+    sha: 60207e8834495c20
+  - path: app/services/pending_actions/cancel_stale_work.rb
+    owner: CancelStaleWork
+    method: perform
+    sha: 170555a483c9fd23
+  - path: app/services/pending_actions/reconcile_job_state.rb
+    owner: ReconcileJobState
+    method: perform
+    sha: 4c2bbb7dea681228
+  - path: app/services/pending_actions/rerun_ci_repair.rb
+    owner: RerunCiRepair
+    method: perform
+    sha: 60b1ecfb992f9af4
+  - path: app/services/pending_actions/reopen_job.rb
+    owner: ReopenJob
+    method: execute
+    sha: 10ea4a8887735996
+  - path: app/services/pending_actions/admin_cleanup_workspace.rb
+    owner: AdminCleanupWorkspace
+    method: execute
+    sha: 5f745c17602bcba9
+  - path: app/services/pending_actions/force_rebase.rb
+    owner: ForceRebase
+    method: perform
+    sha: badb7f9dbea7f61c
+  - path: app/services/pending_actions/rebase_job.rb
+    owner: RebaseJob
+    method: execute
+    sha: c165969d51ac5fb2

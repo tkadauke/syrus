@@ -23,8 +23,8 @@ module PendingActions
       progress!("Reconciling #{job.slug} with mode #{mode}...")
       job.with_lock do
         job.reload(lock: true)
-        eligibility = RepairPreflight.reconcile_job_state(job: job, mode: mode)
-        eligibility.ensure_eligible!
+        availability = Repairs::Availability.check(job, :reconcile_job_state, mode: mode)
+        precondition_moot!(availability.message, reason_code: availability.reason_code) unless availability.available?
         JobStateRepair.reconcile!(job: job, mode: mode, reason: reason).job
       end
     end

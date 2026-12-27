@@ -37,6 +37,9 @@ module Mcp::Tools
         job = Job.find_by(id: job_id)
         return Mcp::Tools.invalid("job not found: #{job_id}") unless job
 
+        availability = Repairs::Availability.check(job, :reenqueue_work, workflow_id: workflow_id, run_id: run_id)
+        return Mcp::Tools.invalid(availability.message) unless availability.available?
+
         create_pending_admin_action(
           server_context: server_context,
           chat_session: chat_session,

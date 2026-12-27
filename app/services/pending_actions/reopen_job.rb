@@ -4,7 +4,7 @@ module PendingActions
 
     def execute
       job = action_user_job
-      raise ArgumentError, "Job isn't closed." unless job.may_reopen?
+      require_repair_available!(job, :reopen)
 
       progress!("Reopening #{job.slug}...")
       failed = !Job::SUCCESSFUL_CLOSURE_REASONS.include?(job.closure_reason)

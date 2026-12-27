@@ -18,4 +18,20 @@ RSpec.describe PendingActions::RepairAuditPayload do
     expect(payload.dig(:evidence, :before)).to include(job_ids: [ 1 ], bytes: be > 40_000, sha256: match(/\A[0-9a-f]{64}\z/))
     expect(payload[:outcome]).to eq("applied")
   end
+
+
+  it "supports non-persisted API invocation records" do
+    record = Struct.new(:slug).new("WF-42")
+    action = instance_double(
+      PendingActions::ApiInvocation,
+      id: nil, pending_action_group_id: nil, chat_session_id: nil, repository_id: 5,
+      action: nil, action_type: "retry_job", reason: "repair", requested_by: "operator",
+      payload: { "job_id" => 7 }, before_snapshot: {}, after_snapshot: {}
+    )
+
+    payload = described_class.build(pending_action: action, record: record, outcome: "applied")
+
+    expect(payload[:result]).to eq(slug: "WF-42")
+    expect(payload[:evidence]).to include(:before, :after)
+  end
 end

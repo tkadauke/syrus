@@ -61,11 +61,6 @@ module Api
             return
           end
 
-          unless dependency.manual?
-            render_error("validation_failed", I18n.t("api.job_metadata.parsed_dependency_retained"), status: :unprocessable_content)
-            return
-          end
-
           dependency.destroy!
           job.start_pending_workflows_if_dependencies_satisfied!
           render_metadata(job.reload, message: I18n.t("api.job_metadata.dependency_removed"), changed: [ "dependencies" ])
@@ -98,11 +93,6 @@ module Api
           dependency = job.dependencies.find_by(depends_on_epic_id: params[:depends_on_epic_id])
           unless dependency
             render_error("not_found", I18n.t("api.job_metadata.epic_dependency_not_found"), status: :not_found)
-            return
-          end
-
-          unless dependency.manual?
-            render_error("validation_failed", I18n.t("api.job_metadata.parsed_dependency_retained"), status: :unprocessable_content)
             return
           end
 

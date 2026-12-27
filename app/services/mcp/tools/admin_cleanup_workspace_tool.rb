@@ -30,6 +30,11 @@ module Mcp::Tools
         workflows = ids.map { |id| Workflow.find_by(id: id) }
         missing = ids.zip(workflows).filter_map { |id, workflow| id unless workflow }
         return Mcp::Tools.invalid("workflow not found: #{missing.join(', ')}") if missing.any?
+        unavailable = workflows.filter_map do |workflow|
+          entry = Repairs::Availability.check(workflow.job, :cleanup_workspace, workflow: workflow)
+          "#{workflow.slug}: #{entry.message}" unless entry.available?
+        end
+        return Mcp::Tools.invalid(unavailable.join(" | ")) if unavailable.any?
 
         unless bulk
           workflow = workflows.first

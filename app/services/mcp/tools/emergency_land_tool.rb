@@ -54,6 +54,12 @@ module Mcp::Tools
         validation_error = validate_request(chat_session: chat_session, job: job, repository: repository,
           branch_name: normalized_branch, title: title, description: description)
         return validation_error if validation_error
+        if job
+          eligibility = EmergencyLand::Eligibility.call(chat_session: chat_session, job: job, repository: repository,
+            branch_name: normalized_branch, title: title, description: description)
+          availability = Repairs::Availability.check(job, :emergency_land, eligibility: eligibility)
+          return Mcp::Tools.invalid(availability.message) unless availability.available?
+        end
 
         payload = {
           "chat_session_id" => chat_session.id,

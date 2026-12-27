@@ -4,15 +4,7 @@ module PendingActions
 
     def perform
       job = repair_action_job
-      raise ArgumentError, "No PR on this Job to rebase." unless job.pr_number.present? || job.external_pr_number.present?
-      raise ArgumentError, "No branch on this Job to rebase." if job.branch_name.blank?
-      raise ArgumentError, "Terminal Jobs cannot be rebased." if job.closed? || job.no_change_needed?
-      if RebaseWorkflowSelector.active_for_stack?(job)
-        raise ArgumentError, "A rebase is already in progress — wait for it to finish."
-      end
-      if RebaseWorkflowSelector.active_merge_train_for_stack?(job)
-        raise ArgumentError, "A merge train is already active for this stack — wait for it to finish."
-      end
+      require_repair_available!(job, :rebase)
 
       progress!("Creating forced rebase workflow for #{job.slug}...")
       workflow = RebaseWorkflowSelector.instantiate(

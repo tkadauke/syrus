@@ -61,6 +61,8 @@ module Mcp::Tools
           "#{workflow.slug}: #{message}" if message
         end
         return Mcp::Tools.invalid("Cannot retry #{invalid.size} of #{workflows.size} Workflows - #{invalid.join('; ')}") if invalid.any?
+        availability_error = repair_availability_error(workflows.map(&:job), :retry_step)
+        return availability_error if availability_error
 
         unless bulk
           workflow = workflows.first

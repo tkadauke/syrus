@@ -133,6 +133,15 @@ module Mcp::Tools
         end
         return Mcp::Tools.invalid("Cannot retry #{ineligible.size} of #{jobs.size} Jobs - #{ineligible.join('; ')}") if ineligible.any?
 
+        availability_operation = {
+          "failed_step" => :retry_step,
+          "implementation" => :new_attempt,
+          "refresh_base" => :rebase,
+          "auto" => :retry_from_source
+        }.fetch(mode.to_s)
+        availability_error = repair_availability_error(jobs, availability_operation)
+        return availability_error if availability_error
+
         unless bulk
           job = jobs.first
           pending_action = create_pending_action_for_current_message!(
