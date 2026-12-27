@@ -17,10 +17,17 @@ module MonitorTools
   # normalizes it, so a save passes the dry-run rule.
   def prove_dry_run(target, definition)
     normalized = Monitors::DefinitionValidator.new(target: target).call(definition).definition
-    Monitors::Run.create!(
+    run = Monitors::Run.create!(
       trigger: "dry_run", target: target, dry_run_definition: normalized, definition_digest: Monitors::DefinitionDigest.of(normalized),
       required_capabilities: {}, queued_at: Time.current
-    ).update_columns(state: "passed", started_at: Time.current, finished_at: Time.current)
+    )
+    %w[steps teardown].each do |phase|
+      normalized.fetch(phase, []).select { |step| Monitors::StepState.enabled?(step) }.each_with_index do |step, position|
+        run.step_results.create!(phase: phase, step_id: step.fetch("id"), position: position,
+          outcome: "passed", fields: {}, duration_ms: 1)
+      end
+    end
+    run.update_columns(state: "passed", started_at: Time.current, finished_at: Time.current)
   end
 
   def store_staging_credential(admin)
