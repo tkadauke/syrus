@@ -67,4 +67,8 @@ RSpec.describe "Branch deletion fence interleavings", :ci_only do
     expect(mutex.synchronize { remote[:sha] }).to eq("head-sha")
     expect(@job.reload).to have_attributes(branch_deleted_at: nil, branch_deletion_claimed_at: nil)
   end
+
+  def mysql?
+    ActiveRecord::Base.connection.adapter_name == "Mysql2"
+  end
 end

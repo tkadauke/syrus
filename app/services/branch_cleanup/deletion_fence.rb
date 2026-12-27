@@ -11,22 +11,29 @@ module BranchCleanup
     def self.delete!(job:, client:, repository: job.repository, now: Time.current)
       claimed = claim(job:, client:, now:)
       return false unless claimed
+      return true if claimed == :already_missing
 
       deleted = client.delete_branch(repository.slug, job.branch_name)
       deleted
     rescue Octokit::NotFound
       deleted = true
     ensure
-      resolve(job:, deleted: !!deleted, now:) if claimed
+      resolve(job:, deleted: !!deleted, now:) if claimed == true
     end
 
     def self.claim(job:, client:, now: Time.current)
       job.with_lock do
         recover_stale_claim!(job:, client:, now:)
         return false if job.branch_deletion_claimed_at.present?
-        sha = job.head_sha.presence ||
-          client.branch_head_sha(job.repository.slug, job.branch_name).presence
-        return false unless sha
+        sha = recorded_head_sha(job)
+        unless sha
+          remote_sha = remote_head_sha(client, job).presence
+          unless remote_sha
+            job.update_columns(branch_deleted_at: now)
+            return :already_missing
+          end
+          sha = remote_sha
+        end
 
         job.update_columns(
           branch_deletion_claimed_at: now,
@@ -60,7 +67,7 @@ module BranchCleanup
           next :ready if job.branch_deleted_at.blank? || job.branch_name.blank?
 
           client ||= GithubClient.for(repository: job.repository, user: job.user)
-          sha = job.head_sha.presence || job.branch_deleted_sha.presence
+          sha = recorded_head_sha(job) || job.branch_deleted_sha.presence
           raise "cannot restore #{job.branch_name}: recorded head SHA is unavailable" unless sha
 
           client.create_branch_at_sha(job.repository.slug, job.branch_name, sha)
@@ -68,7 +75,7 @@ module BranchCleanup
           :restored
         rescue Octokit::UnprocessableEntity
           # A concurrent GitHub actor may already have recreated the ref.
-          expected_sha = job.head_sha.presence || job.branch_deleted_sha.presence
+          expected_sha = recorded_head_sha(job) || job.branch_deleted_sha.presence
           remote_sha = client.branch_head_sha(job.repository.slug, job.branch_name)
           raise UnexpectedBranchHead,
             "cannot restore #{job.branch_name}: expected #{expected_sha}, found #{remote_sha}" unless remote_sha == expected_sha
@@ -113,5 +120,17 @@ module BranchCleanup
     def self.stale_claim?(job, now: Time.current)
       job.branch_deletion_claimed_at&.<=(CLAIM_TIMEOUT.ago(now)) || false
     end
+
+    def self.recorded_head_sha(job)
+      job.runs.where.not(head_sha: [ nil, "" ]).reorder(created_at: :desc, id: :desc).pick(:head_sha).presence
+    end
+    private_class_method :recorded_head_sha
+
+    def self.remote_head_sha(client, job)
+      client.branch_head_sha(job.repository.slug, job.branch_name)
+    rescue Octokit::NotFound
+      nil
+    end
+    private_class_method :remote_head_sha
   end
 end

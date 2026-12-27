@@ -618,7 +618,9 @@ RSpec.describe PollPullRequestJob, :ci_only do
       }.to change { job.workflows.where(trigger_kind: "pr_comment").count }.by(1)
         .and change { Notification.count }.by(0)
 
-      expect(lock_attempts).to eq(2)
+      # The successful retry also takes the branch-availability fence before
+      # materializing replacement work.
+      expect(lock_attempts).to eq(3)
       expect(a_request(:get, pr_url)).to have_been_made.once
       expect(a_request(:get, issue_comments_url).with(query: hash_including({}))).to have_been_made.once
       expect(a_request(:get, review_comments_url).with(query: hash_including({}))).to have_been_made.once
@@ -2516,6 +2518,10 @@ RSpec.describe PollPullRequestJob, :ci_only do
                 head: { sha: "abc123", ref: "syrus/issue-55-#{fork_job.id}" } }.to_json
       )
       fork_delete_stub = stub_request(:delete, fork_delete_ref_url).to_return(status: 204, body: "")
+      stub_request(:get, fork_get_ref_url).to_return(
+        status: 200, headers: { "Content-Type" => "application/json" },
+        body: { ref: "refs/heads/#{fork_job.branch_name}", object: { sha: "abc123" } }.to_json
+      )
 
       described_class.perform_now(fork_job.id)
 

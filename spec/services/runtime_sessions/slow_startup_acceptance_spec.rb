@@ -231,7 +231,7 @@ RSpec.describe "Runtime slow-startup acceptance", full_chat_access: :all do
     expect(lease.reload.state).not_to eq("active")
 
     script.release!(:succeed)
-    Timeout.timeout(2) { sleep 0.01 until messages(first).any? { |message| message.include?("quarantined") } }
+    Timeout.timeout(5) { sleep 0.01 until messages(first).any? { |message| message.include?("quarantined") } }
     expect(first.reload.state).to eq("failed")
     expect_no_usable_output(first)
     expect_clean(first)

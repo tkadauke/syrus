@@ -45,7 +45,7 @@ RSpec.describe Steps::HotfixSyncPublish do
     allow(client).to receive(:access_token).and_return("token")
     allow(client).to receive(:open_pull_request_for_head).and_return(nil)
     allow(client).to receive(:pull_request).and_return(OpenStruct.new(state: "open", merged: false, merged_at: nil))
-    allow(repository).to receive(:authenticated_push_url).with("token").and_return("https://push.example/repo.git")
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("https://push.example/repo.git")
   end
 
   # NY41 (Lead L15): a landing lane holds the per-branch merge lock while it

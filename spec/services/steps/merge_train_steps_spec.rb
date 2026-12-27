@@ -12,7 +12,9 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       user: user, repository: repository, epic: epic,
       issue_number: issue_number, state: state,
       pr_number: 500 + issue_number, branch_name: "syrus/issue-#{issue_number}"
-    )
+    ).tap do |job|
+      job.runs.create!(trigger_kind: "initial", agent_provider: job.agent_provider, head_sha: "member-head-#{issue_number}")
+    end
   end
 
   def build_train(members)
@@ -1213,6 +1215,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       allow(client).to receive(:merge_pull_request).and_return(OpenStruct.new(merged: true, sha: "trainsha789"))
       allow(client).to receive(:add_issue_comment)
       allow(client).to receive(:close_pull_request)
+      allow(client).to receive(:branch_head_sha).and_return("member-head")
       allow(client).to receive(:delete_branch).and_return(true)
     end
 

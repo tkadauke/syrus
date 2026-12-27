@@ -724,6 +724,7 @@ RSpec.describe WorkEngine::RepairExecutor do
     let(:member_job) do
       Factories.job_record(user: job.user, repository: job.repository, issue_number: 778).tap do |j|
         j.update_columns(state: "landing", approved_at: Time.current, pr_number: 4242, branch_name: "syrus/direct-4242")
+        j.runs.create!(trigger_kind: "initial", agent_provider: j.agent_provider, head_sha: "member-head-4242")
       end
     end
     let(:train) do
