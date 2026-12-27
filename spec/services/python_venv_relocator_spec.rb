@@ -40,6 +40,20 @@ RSpec.describe PythonVenvRelocator do
     expect(output).to include("ran ")
   end
 
+  it "makes uv's absolute shell trampoline run from a copy of the tree" do
+    root = Pathname.new(Dir.mktmpdir("venv-built"))
+    script = build_venv(root)
+    python = root.join(".venv", "bin", "python")
+    body = script.readlines.drop(1).join
+    script.write("#!/bin/sh\n'''exec' '#{python}' \"$0\" \"$@\"\n' '''\n#{body}")
+
+    described_class.relocate!(root)
+    output, status = run_moved(root)
+
+    expect(status).to be_success
+    expect(output).to include("ran ")
+  end
+
   it "leaves the script failing when it is not relocated" do
     root = Pathname.new(Dir.mktmpdir("venv-built"))
     build_venv(root)
