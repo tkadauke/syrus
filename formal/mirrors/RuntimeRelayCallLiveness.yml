@@ -1,0 +1,33 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: RuntimeRelayCallLiveness.lean
+  conformance:
+    mode: fixture
+    spec: spec/formal/runtime_relay_call_liveness_spec.rb
+    domain: A simulated clock exercises never-connected, disconnected, connected-unanswered,
+      and connected-successful calls. The proof is unbounded in deadline and poll interval;
+      it assumes a live caller is scheduled within one poll interval after its wake time.
+  mirrors:
+  - path: app/services/runtime_relay/worker_relay.rb
+    owner: WorkerRelay
+    method: call
+    sha: a86ed0ce19f3a913
+  - path: app/services/runtime_relay/worker_relay.rb
+    owner: WorkerRelay
+    method: await
+    sha: d987d843f5a99f65
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: expire_calls
+    sha: 8ef8ceec67ed2cb1
+  - path: app/models/runtime_relay_call.rb
+    owner: RuntimeRelayCall
+    method: expired_by_deadline?
+    sha: ead73f8ac848e07a
+  - path: app/services/runtime_relay/liveness.rb
+    owner: Liveness
+    method: for_worker
+    sha: c358baf72eb4a6c2
