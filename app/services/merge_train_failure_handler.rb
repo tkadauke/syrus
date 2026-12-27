@@ -98,7 +98,8 @@ class MergeTrainFailureHandler
       # blockers defer_landing (stay approved, auto-retry), genuine
       # failures fail_landing (-> implemented, approval cleared, requires
       # operator re-approval).
-      LandingFailureHandler.call(job: job, reason: reason, run: failed_run, problem: failure_problem) if job.landing?
+      LandingFailureHandler.call(job: job, reason: reason, run: failed_run, problem: failure_problem,
+        code: declared_landing_failure_code) if job.landing?
       member.update!(state: "failed", reason: reason.truncate(500))
     end
   end
@@ -279,8 +280,24 @@ class MergeTrainFailureHandler
   end
 
   def failure_code
-    @failure_code ||= LandingFailureCode.from_problem(failure_problem) ||
+    @failure_code ||= declared_landing_failure_code ||
+      LandingFailureCode.from_problem(failure_problem) ||
       LandingFailureCode.fetch(LandingFailureCode::ATTRIBUTABLE_FAILURE)
+  end
+
+  # The landing failure code the train's own workflow declared when the
+  # dispatcher failed it before it could start a step. Such a workflow has no
+  # failed run, so the run-derived problem is empty and the fallback read a
+  # capability hold -- "no live worker can run merge_train_assemble", the
+  # member's code never ran -- as an attributable failure: every member was
+  # demoted to implemented and lost its operator approval. Only a capability
+  # hold is honored, the one code a start-time failure declares that must keep
+  # the approval.
+  def declared_landing_failure_code
+    return @declared_landing_failure_code if defined?(@declared_landing_failure_code)
+
+    code = LandingFailureCode.resolve(@workflow.artifact(Workflows::AutoMerge::LANDING_FAILURE_CODE_ARTIFACT))
+    @declared_landing_failure_code = (code if code&.capability_hold?)
   end
 
   # A run whose worker died leaves no diagnostic -- CaptureRunDiagnostic runs

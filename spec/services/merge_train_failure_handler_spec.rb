@@ -119,6 +119,27 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       expect(client).to have_received(:delete_branch).with(repository.slug, train.integration_branch)
     end
 
+    # Regression: the dispatcher fails a train it cannot place before any
+    # step runs ("no live worker can run merge_train_assemble"), declaring the
+    # no_capable_worker landing failure code. The train had no failed run, so
+    # the handler fell back to attributable_failure and demoted every member to
+    # implemented, dropping the operator's approvals for a worker outage.
+    it "keeps every member approved when the train failed on a declared capability hold" do
+      a = member_job(issue_number: 1)
+      b = member_job(issue_number: 2)
+      train = build_train([ a, b ])
+      reason = "no_capable_worker: no live worker can run merge_train_assemble (requires {\"os\":[\"linux\"]})"
+      workflow = build_workflow(train, b, failure_reason: reason)
+      workflow.set_artifact!(Workflows::AutoMerge::LANDING_FAILURE_CODE_ARTIFACT, LandingFailureCode::NO_CAPABLE_WORKER)
+      allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, delete_branch: true))
+
+      described_class.call(workflow: workflow)
+
+      expect([ a.reload.state, b.reload.state ]).to eq(%w[approved approved])
+      expect([ a.landing_failure_code, b.landing_failure_code ]).to all(eq(LandingFailureCode::NO_CAPABLE_WORKER))
+      expect(train.reload.failure_code).to eq(LandingFailureCode::NO_CAPABLE_WORKER)
+    end
+
     # Regression (found by the simulator fuzzer): a member's PR merged by
     # hand mid-train closes its Job, and the reconciler cancels the train for
     # it. The other members went through fail_landing and lost their approval
