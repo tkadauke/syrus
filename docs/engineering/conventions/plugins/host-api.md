@@ -166,6 +166,7 @@ Supported members:
 - `false_positive_evidence?`
 - `ignore_model_for_positive_evidence?`
 - `mcp_tool_name`
+- `probe`
 - `suppress_usage_limit_run?`
 - `usage_observed_at`
 - `usage_signal_account_id`
@@ -3810,6 +3811,17 @@ Supported members:
 
 - `OUTCOME`
 - `suspicious_model?`
+
+### `Syrus::Host::PublicController`
+
+Since: `0.1.16`
+
+Bases deliberately credential-free plugin API controllers; core implementation details are not promised. Only the listed members are supported.
+
+Supported members:
+
+- `params`
+- `render`
 
 ### `Syrus::Host::PurgeContributor`
 

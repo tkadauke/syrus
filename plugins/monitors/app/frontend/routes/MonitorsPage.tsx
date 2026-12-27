@@ -6,6 +6,7 @@ import { MonitorModulesPage } from "./MonitorModulesPage"
 import { MonitorRunInspector } from "./MonitorRunInspector"
 import { MonitorsOverview } from "./MonitorsOverview"
 import { MonitorTargetsPage } from "./MonitorTargetsPage"
+import { MonitorTemplatesPage } from "./MonitorTemplatesPage"
 
 const RUN_PATH = /^\/monitors\/runs\/(\d+)\/?$/
 const EDIT_PATH = /^\/monitors\/(\d+)\/edit\/?$/
@@ -16,7 +17,7 @@ const MONITOR_PATH = /^\/monitors\/(\d+)\/?$/
 // comes from the URL.
 export default function MonitorsPage() {
   const location = useLocation()
-  const path = location.pathname.replace(/^\/app-shell/, "") || "/"
+  const path = location.pathname.replace(/^\/app-shell/, "").replace(/^\/admin(?=\/monitors(?:\/|$))/, "") || "/"
   const run = RUN_PATH.exec(path)
   if (run) return <MonitorRunInspector runId={Number(run[1])} />
 
@@ -24,6 +25,7 @@ export default function MonitorsPage() {
   if (/^\/monitors\/incidents\/?$/.test(path)) return <MonitorIncidentsPage />
   if (/^\/monitors\/targets\/?$/.test(path)) return <MonitorTargetsPage />
   if (/^\/monitors\/modules\/?$/.test(path)) return <MonitorModulesPage />
+  if (/^\/monitors\/templates\/?$/.test(path)) return <MonitorTemplatesPage />
   const edit = EDIT_PATH.exec(path)
   if (edit) return <MonitorEditorPage monitorId={Number(edit[1])} />
 

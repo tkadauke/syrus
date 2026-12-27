@@ -118,10 +118,10 @@ RSpec.describe Monitors::RuleService, :monitors do
     end
 
     it "refuses invalid settings, each with its own typed code" do
-      result = create_monitor(interval_minutes: 90, alert_policy: "shout", product_regression_handling: "ignore", notification_channels: [ "A B" ])
+      result = create_monitor(interval_minutes: 1_441, alert_policy: "shout", product_regression_handling: "ignore", notification_channels: [ "A B" ])
 
       expect(result.codes).to contain_exactly(:interval_out_of_range, :alert_policy_invalid, :product_regression_handling_invalid, :notification_channel_invalid)
-      expect(result.refusals.find { |refusal| refusal.code == :interval_out_of_range }.fields).to eq(min: 1, max: 60)
+      expect(result.refusals.find { |refusal| refusal.code == :interval_out_of_range }.fields).to eq(min: 1, max: 1_440)
       expect(Monitors::Monitor.count).to eq(0)
     end
 

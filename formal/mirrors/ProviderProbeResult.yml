@@ -1,0 +1,11 @@
+models:
+- model: ProviderProbeResult.lean
+  mirrors:
+  - path: app/services/provider_probes/result_mapper.rb
+    owner: ResultMapper
+    method: self.call
+    sha: df3d0ba92407f1c7
+  conformance:
+    mode: none
+    reason: external_service
+    note: The mapper consumes structured process outcomes from external provider CLIs. Its finite branches have exhaustive Ruby examples, while the Lean model independently proves their ordering.

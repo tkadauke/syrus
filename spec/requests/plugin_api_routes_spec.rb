@@ -71,6 +71,7 @@ RSpec.describe "Plugin API routes", type: :request do
       expected_controllers = [
         "api/v1/app/plugin_routes",
         "api/v1/admin/plugin_routes",
+        "api/v1/public/plugin_routes",
         route[:controller].split("#").first
       ]
       expect(expected_controllers).to include(recognized[:controller])

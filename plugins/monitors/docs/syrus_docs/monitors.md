@@ -40,7 +40,7 @@ A target is a named place to check. It has:
 ## Monitors and versions
 
 A monitor belongs to one target and has a schedule (`interval_minutes`, 1 to
-60), an optional `after_deploy` run, an alert policy (`investigate` or
+1440), an optional `after_deploy` run, an alert policy (`investigate` or
 `alert_only`), notification channels and `product_regression_handling`
 (`offer_fix`, the default, or `file_automatically`). These settings apply as
 soon as they are saved.
@@ -49,6 +49,41 @@ The checks live in a **version**: an immutable, numbered definition. Saving a
 changed definition creates the next version. A monitor can be disabled with a
 reason and an optional expiry; an expired disable reads as enabled and is
 switched back on by the scheduler tick.
+
+## Syrus staging starter pack
+
+The plugin ships the importable `syrus_staging` pack for a production Syrus
+instance to watch staging. Import asks for the target name, base URL,
+allow-listed hosts and repository; the Credential Store names exposed as
+`staging_api` and `github_api`; and the enabled provider/worker-OS pairs. The
+rule service validates those answers, resolves both credentials, type-checks
+the shared module and requires a passing dry run of every definition before it
+atomically creates anything.
+
+The pack installs seven alert-only monitors: sign-in and dashboard and engine
+health every 5 minutes; provider probes every 30 minutes; chat and issue intake
+hourly; a direct Job through PR creation every 2 hours and after deploys; and
+landing nightly. Direct-Job teardown closes its canary PR and deletes its
+branch on every exit path. Monitor runs remain plugin records and do not create
+Syrus Jobs, Workflows, Steps or Runs.
+
+Before importing, configure the staging provider accounts, install the staging
+GitHub App on the canary repository, and put a staging monitor API token in the
+production Credential Store. The pack references these operator-owned
+credentials; it does not create them.
+
+## Dead-man switch
+
+`GET /api/v1/monitors/heartbeat` needs no credentials and returns the Unix time
+of the newest recorded monitor step result as plain text (or an empty body
+before the first result). It deliberately exposes no target, monitor, outcome
+or run details.
+
+Kubernetes operators can enable `monitorsDeadManSwitch.enabled` in the Syrus
+Helm chart and set `monitorsDeadManSwitch.alertmanagerUrl`. The resulting
+CronJob reads the endpoint every five minutes and sends a critical
+`SyrusMonitorsDeadMansSwitch` alert through Alertmanager when no result is newer
+than 30 minutes. Keep the switch disabled unless the Monitors plugin is enabled.
 
 ## Definition
 
@@ -77,6 +112,31 @@ Step types: `http`, `browser`, `poll`, `email`, `tcp`, `tls`, `wait`, `script`.
 Assertions: `status`, `header`, `json`, `json_schema`, `body_contains`,
 `latency`, `element`, `url`, `cert_expiry`, `script`. Each applies only to the
 step types it fits; the rule service refuses an assertion that does not.
+
+An `email` step polls the target's test-inbox JSON endpoint at
+`/api/v1/test-inboxes/<address>/messages`, which returns either a list or
+`{"messages": [...]}` with newest messages first. Its `inbox`, optional
+`match.subject_contains`, optional exact `match.from`, and `timeout_ms` select
+the message. The result exposes the message as JSON, its `body`, and its
+explicit `links` or the HTTP(S) links found in the body; `json` and
+`body_contains` assertions apply. A timeout records `no_matching_message` and
+the last message count, rather than interpreting response prose.
+
+`tcp` connects to `host` and `port`; `tls` performs a TLS handshake (port 443
+by default), exposes `not_after` and `expiry_days`, and supports the
+`cert_expiry` assertion's `min_days`. Both hosts must be on the target's
+allow-list. Connection, timeout and certificate failures are classified where
+they occur as structured outcomes.
+
+**Templates.** Administrators manage versioned definitions under **Admin →
+Monitors → Templates**. A template declares lowercase variable names and uses
+them as `{{name}}` placeholders. Creating a monitor from the UI or
+`monitor_create` supplies `template_id` and exactly one value for every
+variable. When variable names change, the editor collects an updated value row
+for every derived monitor; removed variables are pruned. Saving a template
+atomically validates and creates a new rendered version of every monitor made
+from it through the same rule service. A rendered change that loosens a check
+becomes a pending monitor version and still needs operator approval.
 
 **Browser steps.** A `browser` step drives a headless Chromium (Playwright) in
 the run's own Node process. Its `actions` run in order:
@@ -809,6 +869,168 @@ Two further tools exist only for the agent of an investigation Job:
 `read_monitor_investigation_input` (the failing run's input by section, or one
 artifact by `artifact_id`) and `submit_monitor_investigation` (see
 [Investigations](#investigations)).
+
+## Creating and editing monitors
+
+Administrators create and change monitors in the UI. Every action goes to the
+same rule service the MCP tools use, so the UI accepts exactly what a tool
+would accept and refuses exactly what it would refuse. A refusal is shown as a
+list of typed reasons, each at its place in the definition; a part of the
+editor that is not valid JSON is reported before anything is sent.
+
+- **New monitor** (`/admin/monitors/new`) and **Edit monitor**
+  (`/admin/monitors/<id>/edit`, from the monitor page) hold the name, target,
+  interval, after-deploy run, alert policy, notification channels and
+  `product_regression` handling, then the **steps** and **teardown steps**. A
+  step has an id, a type, an enabled state (with a reason and optional expiry
+  when disabled), its config, assertions and extracts, typed as JSON because
+  their shape depends on the type, and, for a `script` step, its TypeScript
+  source. Steps can be added, removed and reordered. Shared module references
+  and variables are edited as JSON below the steps.
+- A **dry run** is required before a changed definition can be saved. **Run dry
+  run** starts one against the target and shows the result in the run inspector
+  layout (each step's outcome, expected and actual values, timings and
+  evidence), updating as steps finish. The dry run counts only for the exact
+  definition and target it ran: changing anything afterwards starts over and
+  disables **Save** again. Changing only a monitor's settings needs no dry run.
+- A change that **loosens a check** is saved as a pending version and does not
+  take effect. The editor says so and the monitor keeps running its previous
+  version. The monitor page lists the pending version under **Awaiting
+  approval** with its diff and **Approve** and **Reject** buttons (a rejection
+  takes an optional reason). Approving makes the version current; a version
+  that is no longer pending, or no longer based on the current version, is
+  refused.
+- **Targets** (`/admin/monitors/targets`) creates and edits targets: the base
+  URL, the allow-list of hosts (one per line; the base URL's host is always
+  allowed), credential references (a short name mapped to a Credential Store
+  credential chosen from a list of names; secrets are never shown) and the
+  optional revision source (request and JSON path).
+- **Shared modules** (`/admin/monitors/modules`) creates modules and saves new
+  versions of a module's TypeScript source, which is type-checked first.
+- **Controls** on the monitor page: **Run now** (refused with the run in the
+  way when one is in flight), **Disable monitor** with a required reason and an
+  optional expiry (it also asks an in-flight run to stop) and **Enable
+  monitor**, and **Disable step** / **Enable step** on each step. A step
+  disabled with an expiry is skipped until it expires; one disabled without an
+  expiry loosens the check, so it is held for approval.
+
+The write endpoints, all for administrators and answering refusals with the
+typed error `code` and an `issues` list of `{ code, path, fields, message }`:
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /api/v1/app/admin/monitors/options` | The step and assertion types, setting values, targets and modules the editor offers. |
+| `GET /api/v1/app/admin/monitors/:id/definition` | The current definition and settings, and the pending version number. |
+| `POST /api/v1/app/admin/monitors` | Creates a monitor (`name`, `target_id`, `definition`, `settings`). `422` with the refusals, for example `dry_run_required`. |
+| `PATCH /api/v1/app/admin/monitors/:id` | Saves `settings` and/or a `definition`. The answer says whether the version is `held_for_approval`. |
+| `POST /api/v1/app/admin/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`201`, read through the run endpoint). |
+| `POST /api/v1/app/admin/monitors/:id/run_now` | Starts a manual run (`201`, or `409 run_in_flight`). |
+| `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Disables (`reason`, optional ISO 8601 `until`) or enables the monitor. |
+| `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; a disable without `until` is held for approval. |
+| `POST /api/v1/app/admin/monitors/:id/versions/:number/approve` / `reject` | Decides a pending version (`409` when it is not pending). |
+| `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/targets` | Lists, creates and edits targets. |
+| `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/modules` | Lists, creates and saves new versions of shared modules. |
+
+
+## MCP tools
+
+Chat agents that are administrators get twelve typed tools, all calling the
+same rule service as the UI, so a change the UI accepts is a change a tool
+accepts and the reverse. A refused call returns an error whose `code` and
+`issues` list (`{ code, path, fields, message }`) are the typed reasons; branch
+on the code, never on the message.
+
+| Tool | Does |
+| --- | --- |
+| `monitor_list`, `monitor_show` | Read monitors (optional `query` and `state` filters) and one monitor with its current definition, incidents and the number of versions waiting for approval. |
+| `monitor_runs` | With `monitor_id`: run history with step durations. With `run_id`: one run, dry runs included, with every step's typed outcome. |
+| `monitor_targets` | Read targets; credentials appear by name only. |
+| `monitor_dry_run` | Validates a `definition` for a `target_id` and queues a dry run. Read the result with `monitor_runs`. |
+| `monitor_create`, `monitor_update` | Save a monitor or a new version. |
+| `monitor_pause`, `monitor_resume` | Disable or enable a monitor, or one step with `step_id`; a pause needs a `reason` and may carry an ISO 8601 `until`. |
+| `monitor_run_now` | Start a run outside the schedule. |
+| `monitor_acknowledge` | Mark an open incident as known, with a `reason`. |
+| `monitor_investigate` | Starts the investigation of an open incident (`incident_id`) after a confirmation card. Refuses with `incident_not_open`, `investigation_already_started` or `target_repository_unlinked`. |
+
+Every write tool checks the change first, exactly as the editor does (the
+definition is valid, scripts type-check, variables and credentials resolve and
+a passing dry run of that definition exists), and refuses with a typed reason
+before any confirmation card is shown. Only a change that passes gets a
+confirmation card, and confirming it runs the same rule service again. A change
+that loosens a check (removes an assertion or step, widens a deadline or
+latency budget, relaxes a comparison, or disables a step without an expiry) is
+saved as a pending version that needs operator approval, from the tool as from
+the UI; the answer says `held_for_approval`. Pausing a monitor also asks its
+in-flight runs to stop. Nothing a tool does creates a Job, Workflow, Step or
+Run.
+
+
+Two further tools exist only for the agent of an investigation Job:
+`read_monitor_investigation_input` (the failing run's input by section, or one
+artifact by `artifact_id`) and `submit_monitor_investigation` (see
+[Investigations](#investigations)).
+
+## Creating and editing monitors
+
+Administrators create and change monitors in the UI. Every action goes to the
+same rule service the MCP tools use, so the UI accepts exactly what a tool
+would accept and refuses exactly what it would refuse. A refusal is shown as a
+list of typed reasons, each at its place in the definition; a part of the
+editor that is not valid JSON is reported before anything is sent.
+
+- **New monitor** (`/admin/monitors/new`) and **Edit monitor**
+  (`/admin/monitors/<id>/edit`, from the monitor page) hold the name, target,
+  interval, after-deploy run, alert policy, notification channels and
+  `product_regression` handling, then the **steps** and **teardown steps**. A
+  step has an id, a type, an enabled state (with a reason and optional expiry
+  when disabled), its config, assertions and extracts, typed as JSON because
+  their shape depends on the type, and, for a `script` step, its TypeScript
+  source. Steps can be added, removed and reordered. Shared module references
+  and variables are edited as JSON below the steps.
+- A **dry run** is required before a changed definition can be saved. **Run dry
+  run** starts one against the target and shows the result in the run inspector
+  layout (each step's outcome, expected and actual values, timings and
+  evidence), updating as steps finish. The dry run counts only for the exact
+  definition and target it ran: changing anything afterwards starts over and
+  disables **Save** again. Changing only a monitor's settings needs no dry run.
+- A change that **loosens a check** is saved as a pending version and does not
+  take effect. The editor says so and the monitor keeps running its previous
+  version. The monitor page lists the pending version under **Awaiting
+  approval** with its diff and **Approve** and **Reject** buttons (a rejection
+  takes an optional reason). Approving makes the version current; a version
+  that is no longer pending, or no longer based on the current version, is
+  refused.
+- **Targets** (`/admin/monitors/targets`) creates and edits targets: the base
+  URL, the allow-list of hosts (one per line; the base URL's host is always
+  allowed), credential references (a short name mapped to a Credential Store
+  credential chosen from a list of names; secrets are never shown) and the
+  optional revision source (request and JSON path).
+- **Shared modules** (`/admin/monitors/modules`) creates modules and saves new
+  versions of a module's TypeScript source, which is type-checked first.
+- **Controls** on the monitor page: **Run now** (refused with the run in the
+  way when one is in flight), **Disable monitor** with a required reason and an
+  optional expiry (it also asks an in-flight run to stop) and **Enable
+  monitor**, and **Disable step** / **Enable step** on each step. A step
+  disabled with an expiry is skipped until it expires; one disabled without an
+  expiry loosens the check, so it is held for approval.
+
+The write endpoints, all for administrators and answering refusals with the
+typed error `code` and an `issues` list of `{ code, path, fields, message }`:
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /api/v1/app/admin/monitors/options` | The step and assertion types, setting values, targets and modules the editor offers. |
+| `GET /api/v1/app/admin/monitors/:id/definition` | The current definition and settings, and the pending version number. |
+| `POST /api/v1/app/admin/monitors` | Creates a monitor (`name`, `target_id`, `definition`, `settings`). `422` with the refusals, for example `dry_run_required`. |
+| `PATCH /api/v1/app/admin/monitors/:id` | Saves `settings` and/or a `definition`. The answer says whether the version is `held_for_approval`. |
+| `POST /api/v1/app/admin/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`201`, read through the run endpoint). |
+| `POST /api/v1/app/admin/monitors/:id/run_now` | Starts a manual run (`201`, or `409 run_in_flight`). |
+| `POST /api/v1/app/admin/monitors/:id/disable` / `enable` | Disables (`reason`, optional ISO 8601 `until`) or enables the monitor. |
+| `POST /api/v1/app/admin/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; a disable without `until` is held for approval. |
+| `POST /api/v1/app/admin/monitors/:id/versions/:number/approve` / `reject` | Decides a pending version (`409` when it is not pending). |
+| `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/targets` | Lists, creates and edits targets. |
+| `GET`, `POST`, `PATCH /api/v1/app/admin/monitors/modules` | Lists, creates and saves new versions of shared modules. |
+
 
 ## Retention
 

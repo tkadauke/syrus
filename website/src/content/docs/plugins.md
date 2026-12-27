@@ -951,7 +951,7 @@ needs investigating. It is disabled by default and depends on Credential Store.
 This part provides the records, the rule service, the runner, the scheduler, retention and the monitors list, in-flight and run-inspector views. A **target** names a
 base URL, the hosts steps may reach, credential references that point at
 Credential Store credentials by name, and an optional revision source. A
-**monitor** has a schedule of 1 to 60 minutes, an optional run after each
+**monitor** has a schedule of 1 to 1440 minutes, an optional run after each
 deploy, an alert policy (investigate automatically or alert only) and a
 `product_regression` handling (offer a fix Job, or file it automatically).
 Every saved definition is an immutable, numbered version that holds ordered
@@ -960,12 +960,40 @@ references to shared script modules. Comparisons are equals, not equals,
 exists, missing, contains, and length and numeric comparisons; there is no
 regular-expression operator.
 
+Built-in network checks include `tcp` port connections, `tls` handshakes with
+a typed certificate-expiry assertion, and `email` waits against a target's
+test-inbox JSON endpoint. Email results expose their body, links and JSON fields
+to later assertions and extracts.
+
+Reusable **monitor templates** are versioned definitions with named variables.
+An administrator supplies one row of values when creating each monitor and
+updates those rows when the template's variable names change. When a template
+changes, the rule service renders and versions every monitor made from it; any
+rendered change that loosens a check remains pending until an operator approves
+it. Templates are managed beside targets and shared modules, and
+agents can instantiate them with `monitor_create` by passing `template_id` and
+`variables`.
+
 All changes go through one rule service, so the UI and agents are held to the
 same checks. A change that loosens a check (removes an assertion or a step,
 widens a deadline or a latency budget, relaxes a comparison, or disables a step
 without an expiry) is saved as a pending version and only becomes current when
 an operator approves it. A disable with an expiry turns itself back on once it
 has passed. Refusals carry a typed reason code and a translated message.
+
+The plugin also includes an importable **Syrus staging starter pack**. Import
+collects the target, staging API and GitHub credential names, and enabled
+provider/worker-OS pairs, then sends all seven definitions through the normal
+rule service and dry-run gate. It checks sign-in and the dashboard and engine
+health every 5 minutes, each provider/OS pair every 30 minutes, chat and issue
+intake hourly, direct Job-to-PR behavior every 2 hours and after deploys, and
+landing nightly. Direct-Job teardown closes its PR and deletes its branch on
+every exit path.
+
+Operators prepare staging provider accounts, install the staging GitHub App on
+the canary repository, and store a staging monitor API token in production
+before importing. The pack references those credentials; it never stores their
+secrets in a monitor definition.
 
 Each execution of a monitor is a **run**: `queued`, then `running`, then
 exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
