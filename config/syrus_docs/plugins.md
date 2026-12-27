@@ -40,6 +40,9 @@ tree under `plugin/`. The manifest records format version 1, plugin identity
 and compatibility, declared capabilities and assets, public host APIs, and a
 SHA-256 digest for every plugin file. Entries are sorted, timestamps are fixed,
 and permissions are normalized, so identical inputs produce identical bytes.
+The `public_host_apis` list inventories explicitly named `Syrus::Host::*`
+facades; documented plugin interfaces such as `Syrus::PluginApi` remain valid
+but are not host capabilities and are not listed.
 Tar with gzip is used because it is streamable and supported by standard Unix,
 Ruby, and Go tooling.
 

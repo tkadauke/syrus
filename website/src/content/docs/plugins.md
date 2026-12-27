@@ -92,7 +92,9 @@ packing unchanged input twice produces the same digest. Its root contains a
 generated `package.json` capability manifest and `CHECKSUMS.sha256`; the source
 tree and prebuilt frontend assets live under `plugin/`. Syrus rejects packages
 with changed or undeclared files, unsafe paths or links, excessive file sizes
-or counts, third-party Ruby gems, or non-public host API use. Package consumers
+or counts, third-party Ruby gems, or non-public host API use. The manifest's
+`public_host_apis` list contains explicitly named `Syrus::Host::*` facades,
+not documented plugin interfaces such as `Syrus::PluginApi`. Package consumers
 and registry automation can enforce those checks with
 `bin/plugin-package-validate [--json] ARCHIVE`; invalid packages return a
 nonzero exit status.

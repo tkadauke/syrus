@@ -75,4 +75,27 @@ RSpec.describe "bin/plugin-package-validate" do
       expect(JSON.parse(stdout).fetch("errors")).not_to be_empty
     end
   end
+
+  it "accepts a package produced from the CLI scaffold" do
+    Dir.mktmpdir("plugin-package-round-trip") do |directory|
+      binary = File.join(directory, "syrus")
+      plugin = File.join(directory, "round_trip")
+      package = File.join(directory, "round-trip.tar.gz")
+      cli_env = { "HOME" => directory }
+
+      _stdout, stderr, status = Open3.capture3({ "GOWORK" => "off" }, "mise", "exec", "go@1.26.5", "--", "go", "build", "-o", binary, ".",
+        chdir: Rails.root.join("cli").to_s)
+      expect(status).to be_success, stderr
+
+      _stdout, stderr, status = Open3.capture3(cli_env, binary, "plugin", "new", "round_trip", "--path", plugin,
+        "--syrus-version", "0.0.0")
+      expect(status).to be_success, stderr
+
+      _stdout, stderr, status = Open3.capture3(cli_env, binary, "plugin", "pack", plugin, "--checkout", Rails.root.to_s,
+        "--output", package)
+      expect(status).to be_success, stderr
+
+      expect(Syrus::PluginPackage::Validator.new(package).call).to be_valid
+    end
+  end
 end
