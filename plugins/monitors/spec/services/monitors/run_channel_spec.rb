@@ -74,11 +74,11 @@ RSpec.describe Monitors::RunChannel, :monitors do
   end
 
   it "records setup_failed for a step type the runner cannot execute" do
-    unknown = { "id" => "one", "type" => "browser", "config" => {}, "assertions" => [] }
+    unknown = { "id" => "one", "type" => "unsupported", "config" => {}, "assertions" => [] }
     run = drive(run_for(unknown))
 
     expect(run).to be_failed
-    expect(run.step_results.first).to have_attributes(outcome: "setup_failed", fields: { "subject" => "step_type:browser" })
+    expect(run.step_results.first).to have_attributes(outcome: "setup_failed", fields: { "subject" => "step_type:unsupported" })
   end
 
   it "stops the remaining steps and cancels when cancellation is requested" do
