@@ -19,11 +19,12 @@ module Monitors
       return nil unless from && to
 
       result = Diff.call(from.definition, to.definition)
+      changes = result.to_summary + monitor_changes(from, to)
       {
         from: entry(from),
         to: entry(to),
-        loosening: result.loosening?,
-        changes: result.to_summary
+        loosening: changes.any? { |change| change["loosening"] },
+        changes: changes
       }
     end
 
@@ -33,6 +34,16 @@ module Monitors
       return nil unless number.to_s.match?(/\A\d+\z/)
 
       @monitor.versions.find_by(number: number.to_i)
+    end
+
+    # Whole-monitor disables do not alter the version's definition. For the
+    # directed base-to-version comparison, retain the immutable monitor-state
+    # changes recorded when the version was created so an approver can inspect
+    # the change they are deciding.
+    def monitor_changes(from, to)
+      return [] unless to.base_version_id == from.id
+
+      Array(to.changes_summary).select { |change| change["section"] == "monitor" }
     end
 
     def entry(version)

@@ -96,6 +96,32 @@ describe("VersionDiff", () => {
     expect(screen.queryByText("Loosens a check")).toBeNull()
   })
 
+  it("shows a whole-monitor disable even when the saved definitions are identical", async () => {
+    mockApi(
+      versionsPayload(),
+      diffPayload({
+        changes: [
+          diffChange({
+            kind: "monitor_disabled",
+            section: "monitor",
+            step_id: null,
+            assertion_id: null,
+            before: { enabled: true, disabled_reason: null, disabled_until: null },
+            after: { enabled: false, disabled_reason: "maintenance", disabled_until: null }
+          })
+        ]
+      })
+    )
+
+    render(wrap(<VersionDiff from={1} monitorId={1} to={2} />))
+
+    const region = await screen.findByRole("region", { name: "Changes from version 1 to version 2" })
+    expect(within(region).getByText("Monitor disabled")).toBeInTheDocument()
+    expect(within(region).getByText("monitor")).toBeInTheDocument()
+    expect(within(region).getByText(/"disabled_reason": "maintenance"/)).toBeInTheDocument()
+    expect(within(region).queryByText("These versions are identical.")).toBeNull()
+  })
+
   it("falls back to the raw kind for a change it has no copy for", async () => {
     mockApi(versionsPayload(), diffPayload({ changes: [diffChange({ kind: "brand_new_kind", loosening: false })] }))
 
