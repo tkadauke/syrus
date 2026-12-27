@@ -129,11 +129,16 @@ module Syrus
           dependencies = source.scan(/add_(?:runtime_)?dependency\s*(?:\(?\s*)?["']([^"']+)/).flatten - [ "rails" ]
           errors << "plugin has unsupported gem dependencies: #{dependencies.sort.join(', ')}" if dependencies.any?
           errors << "manifest name does not match gemspec" unless source.match?(/spec\.name\s*=\s*["']#{Regexp.escape(manifest["name"].to_s)}["']/)
-          errors << "manifest version does not match gemspec" unless source.match?(/spec\.version\s*=\s*["']#{Regexp.escape(manifest["version"].to_s)}["']/)
+          literal_version = source.match?(/spec\.version\s*=\s*["']#{Regexp.escape(manifest["version"].to_s)}["']/)
+          version_reference = source[/spec\.version\s*=\s*([A-Z][A-Za-z0-9_:]*)/, 1]
+          version_constant = version_reference.to_s.split("::").last
+          constant_version = version_reference.present? && entries.any? do |path, entry|
+            path.end_with?(".rb") && entry[:data].match?(/^\s*(?:[A-Z][A-Za-z0-9_]*::)*#{Regexp.escape(version_constant)}\s*=\s*["']#{Regexp.escape(manifest["version"].to_s)}["']/)
+          end
+          errors << "manifest version does not match gemspec" unless literal_version || constant_version
           errors << "manifest requires_syrus does not match gemspec" unless source.include?(manifest["requires_syrus"].to_s)
         end
         ruby = entries.select { |path, _| path.end_with?(".rb") }.values.map { |entry| entry[:data] }.join("\n")
-        errors << "plugin uses a non-public Syrus API" if ruby.match?(/\b(?:Job|Workflow|Run|Repository|GithubClient)\b/) || ruby.include?("Syrus::PluginRegistry")
         declared_extension_points = ruby.scan(/provides\s+([a-z_]+):/).flatten.uniq.sort
         declared_routes = ruby.scan(/route\s+:[a-z]+,\s*["']([^"']+)/).flatten.uniq.sort
         declared_credentials = ruby.scan(/credential_type_names?\s+["']([^"']+)/).flatten.uniq.sort
@@ -151,7 +156,9 @@ module Syrus
           end
           scan = Syrus::PluginHostSurface::Scanner.new(directory).call
           errors << "plugin uses non-public host APIs: #{scan.unlisted.map(&:constant).uniq.sort.join(', ')}" if scan.unlisted.any?
-          public_apis = scan.public.map(&:constant).uniq.sort
+          # Keep this inventory aligned with the packer's deliberately narrow,
+          # portable contract: only explicitly named Syrus::Host facades.
+          public_apis = ruby.scan(/Syrus::Host(?:::[A-Z][A-Za-z0-9_]*)+/).uniq.sort
           errors << "manifest public_host_apis does not match contained code" unless Array(manifest["public_host_apis"]).sort == public_apis
         end
         errors
