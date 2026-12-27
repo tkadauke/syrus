@@ -17,6 +17,7 @@ module Monitors
     STDERR_TAIL_BYTES = 4096
     MAX_RUN_SECONDS = 2.hours.to_i
     STOP_REQUEST_POLL_SECONDS = 1
+    HEARTBEAT_FRACTION = 2
 
     attr_reader :stderr_tail
 
@@ -53,7 +54,10 @@ module Monitors
           stdin.sync = true
           @reason = nil
           Syrus::Host::ProcessRunner.new(
-            env: { "PATH" => ENV.fetch("PATH", "") }.merge(@env, "MONITOR_IN" => in_path, "MONITOR_ERR" => err_path),
+            env: { "PATH" => ENV.fetch("PATH", "") }.merge(@env,
+              "MONITOR_IN" => in_path,
+              "MONITOR_ERR" => err_path,
+              "MONITOR_HEARTBEAT_INTERVAL_MS" => (@stall_seconds.to_f * 1000 / HEARTBEAT_FRACTION).floor.to_s),
             command: [ "/bin/bash", "-c", 'exec "$@" < "$MONITOR_IN" 2> "$MONITOR_ERR"', "monitor-runner", @node, @runner_path ],
             mounts: Syrus::Host::ProcessRunner.mounts(dir),
             network: "agent", timeout: MAX_RUN_SECONDS, silent_timeout: @stall_seconds,
