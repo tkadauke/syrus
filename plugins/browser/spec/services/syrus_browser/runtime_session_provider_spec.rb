@@ -497,8 +497,9 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
 
     it "rejects pointer input with neither a target nor coordinates after recording it on the lease" do
       lease = RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "click a button")
-      allow(runtime_session).to receive(:active_agent_input_lease).and_return(lease)
-      expect(lease).to receive(:record_input!).with(hash_including("type" => "pointer"))
+      expect_any_instance_of(RuntimeControlLease).to receive(:record_input!).with(hash_including("type" => "pointer")) do |record|
+        expect(record.id).to eq(lease.id)
+      end
 
       result = provider.input(runtime_session, { type: "pointer", action: "click", "_runtime_control_owner" => "agent" })
 
@@ -508,8 +509,9 @@ RSpec.describe SyrusBrowser::RuntimeSessionProvider do
 
     it "records unsupported input attempts on the active lease before returning an error" do
       lease = RuntimeControlLease.acquire!(runtime_session: runtime_session, owner: "agent", mode: "input", reason: "interact with the page")
-      allow(runtime_session).to receive(:active_agent_input_lease).and_return(lease)
-      expect(lease).to receive(:record_input!).with(hash_including("type" => "scroll", "delta_y" => 100))
+      expect_any_instance_of(RuntimeControlLease).to receive(:record_input!).with(hash_including("type" => "scroll", "delta_y" => 100)) do |record|
+        expect(record.id).to eq(lease.id)
+      end
 
       result = provider.input(runtime_session, { type: "scroll", delta_y: 100, "_runtime_control_owner" => "agent" })
 
