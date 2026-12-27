@@ -85,6 +85,42 @@ RSpec.describe AgentQuestion do
     expect(run.workflow).to be_running
   end
 
+  # Regression: the resumed turn reuses the Run, so the first turn's report
+  # still named it and re-blocked an agent that had finished the work.
+  it "clears the answered cannot-proceed report so the resumed turn is judged on its own" do
+    workflow = run.workflow
+    run.job.update_columns(state: "running")
+    workflow.update_columns(state: "blocked", started_at: 2.minutes.ago, finished_at: 1.minute.ago)
+    run.step.update_columns(state: "blocked", started_at: 2.minutes.ago, finished_at: 1.minute.ago)
+    run.update_columns(state: "blocked", started_at: 2.minutes.ago, finished_at: 1.minute.ago)
+    attach_work_unit(workflow, state: "blocked")
+    workflow.set_artifact!("cannot_proceed", { "reason" => "Cannot fetch the base", "run_id" => run.id, "step_id" => run.step_id })
+    question = AgentQuestion.create!(run: run, questions: [ { "question" => "Cannot fetch the base. How should I continue?", "options" => nil, "multiple" => false } ], asked_at: Time.current)
+    allow_any_instance_of(Run).to receive(:reenqueue!)
+
+    expect(question.answer!(answers: [ "Use the fetched ref" ], answered_by: user, source: "web")).to eq(true)
+
+    expect(workflow.reload.artifact("cannot_proceed")).to be_nil
+    expect(run.reload).to be_queued
+  end
+
+  it "keeps another Run's cannot-proceed report when this Run resumes" do
+    workflow = run.workflow
+    run.job.update_columns(state: "running")
+    workflow.update_columns(state: "blocked", started_at: 2.minutes.ago, finished_at: 1.minute.ago)
+    run.step.update_columns(state: "blocked", started_at: 2.minutes.ago, finished_at: 1.minute.ago)
+    run.update_columns(state: "blocked", started_at: 2.minutes.ago, finished_at: 1.minute.ago)
+    attach_work_unit(workflow, state: "blocked")
+    other = { "reason" => "Other run", "run_id" => run.id + 1_000 }
+    workflow.set_artifact!("cannot_proceed", other)
+    question = AgentQuestion.create!(run: run, questions: [ { "question" => "Next?", "options" => nil, "multiple" => false } ], asked_at: Time.current)
+    allow_any_instance_of(Run).to receive(:reenqueue!)
+
+    question.answer!(answers: [ "Go" ], answered_by: user, source: "web")
+
+    expect(workflow.reload.artifact("cannot_proceed")).to eq(other)
+  end
+
   it "resumes an existing cannot-proceed block through the same answer path" do
     workflow = run.workflow
     job = run.job
