@@ -166,6 +166,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `local_backups` | `LocalBackups::Lifecycle` | - | - | `callback_providers` |
 | `main_branch_health` | `MainBranchHealth::Lifecycle` | - | - | `callback_providers` |
 | `metrics_dashboard` | `MetricsDashboard::Lifecycle` | - | - | `callback_providers` |
+| `monitors` | `Monitors::Lifecycle` | - | - | `callback_providers`, `domain_subscribers` |
 | `operator_briefing` | `OperatorBriefing::Lifecycle` | - | - | `callback_providers` |
 | `plugin_runtime` | `PluginRuntime::Lifecycle` | - | - | `callback_providers` |
 | `s3_backup_destination` | `S3BackupDestination::Lifecycle` | - | - | `domain_subscribers` |
@@ -376,6 +377,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `main_branch_health` | `MainBranchHealth::Surface` | - | `repo_page_tabs`, `ui_slots` | - |
 | `metrics_dashboard` | `MetricsDashboard::Surface` | - | `sidebar_pages` | - |
 | `mockups` | `Mockups::Surface` | - | `sidebar_pages`, `filter_subjects` | - |
+| `monitors` | `Monitors::Surface` | - | `sidebar_pages`, `admin_pages`, `filter_subjects` | - |
 | `muse_agent` | `SyrusMuseAgent::Surface` | - | `filter_chips` | - |
 | `mysql_db_browser` | `MysqlDbBrowser::Surface` | - | `sidebar_pages` | - |
 | `operator_briefing` | `OperatorBriefing::Surface` | - | `sidebar_pages` | - |
@@ -428,6 +430,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `k8s_cluster` | `K8sCluster::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `main_branch_health` | `MainBranchHealth::Toolkit` | - | `workflow_tools`, `permissions` | - |
 | `mockups` | `Mockups::Toolkit` | - | `chat_tools` | - |
+| `monitors` | `Monitors::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `muse_agent` | `SyrusMuseAgent::Toolkit` | - | `credential_probes`, `secret_extractors` | - |
 | `mysql_db_browser` | `MysqlDbBrowser::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `operator_briefing` | `OperatorBriefing::Toolkit` | - | `workflow_tools`, `permissions` | - |

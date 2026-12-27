@@ -627,6 +627,7 @@ RSpec.describe App::JobSourceDiffPayload do
       metadata: { "range_kind" => "all_changes", "final_snapshot" => true }
     )
     stub_repository_content_failure(repo, RepositoryContent::UnknownRevision.new("unknown ref syrus/issue-42"))
+    FakeRepositoryContentProvider.calls.clear
 
     payload = described_class.build(job: job, user: user)
 

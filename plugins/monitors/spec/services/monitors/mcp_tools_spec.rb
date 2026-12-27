@@ -41,6 +41,7 @@ RSpec.describe "Monitors MCP tools", :monitors do
 
     expect(names).to eq(%w[monitor_list monitor_show monitor_runs monitor_targets monitor_dry_run monitor_create monitor_update monitor_pause monitor_resume monitor_run_now monitor_acknowledge monitor_investigate])
     expect(Monitors::ChatToolSet.tool_definitions(tier: :deferred).map { |definition| definition[:capability_descriptor] }).to all(be_present)
+    expect(Monitors::ChatToolSet.available_for?(nil, tier: :deferred)).to be(false)
     expect(Monitors::ChatToolSet.available_for?(tool_chat, tier: :deferred)).to be(true)
     expect(Monitors::ChatToolSet.available_for?(tool_chat(Factories.user), tier: :deferred)).to be(false)
     PluginRecord.find_by!(name: "monitors").update!(enabled: false)
