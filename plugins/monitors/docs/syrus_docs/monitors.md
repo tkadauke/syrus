@@ -6,8 +6,10 @@ experimental and disabled by default, depends on Credential Store, and an admin
 enables instance beta mode before opting into it from **Admin → Plugins**.
 
 This part of the plugin holds the records, the rule service, the runner that
-executes monitor runs, the scheduler, manual and dry runs, and retention. The
-UI arrives in a later part.
+executes monitor runs, the scheduler, manual and dry runs, retention, and the
+UI: the monitors list, the runs in flight, the run inspector, the monitor page,
+and the editor, targets and controls (see [The Monitors page](#the-monitors-page)
+and [Creating and editing monitors](#creating-and-editing-monitors)).
 
 ## Settings
 
@@ -273,6 +275,63 @@ reporting for five minutes, its in-flight runs become `interrupted`. A run that
 no worker takes within ten minutes is also `interrupted`, with the reason
 `no_capable_worker` when no live worker has what it needs.
 
+## Confirmation, flakes and incidents
+
+A single failed run is not trusted. When a run of a monitor fails, it is
+repeated after 30 seconds and, if that repeat fails too, again after 2 minutes.
+Each repeat runs the same version as the run it repeats and has the trigger
+`confirmation_repeat`.
+
+- **A repeat that passes records a flake** and nothing else: the monitor's flake
+  count goes up by one, no incident is opened and nobody is alerted. A monitor
+  with a flake in the last 24 hours reads as `flaky` in the list.
+- **Repeats that fail confirm the failure.** A confirmed failure opens one
+  **incident** per **fingerprint**: the monitor, the failing step and the
+  outcome code of its first failing step. A later confirmed failure with the
+  same fingerprint is added to that incident (its failure count goes up) instead
+  of opening another; a different step or outcome code opens a second incident.
+  The fingerprint is built from the typed step result, never from a message.
+- **An incident closes itself after two passing runs in a row.** Every passing
+  run that is not a repeat counts as one pass for each open incident of the
+  monitor; a failed run starts the count again. A repeat that passes is a flake
+  and counts as no pass.
+- **Acknowledging an incident** records who saw it and why. A reason is
+  required, an incident is acknowledged once, and only an open incident can be
+  acknowledged. An acknowledged incident stays open until it closes by passing.
+
+Only a run that passed or failed takes part. An `interrupted` or `cancelled`
+run, and a dry run, never count towards confirmation or incidents, never break
+a streak of passes and never close an incident. If a repeat is interrupted or
+cancelled the confirmation stops there, with no flake and no incident; the next
+failed run starts a new confirmation. A repeat that finds another run of the
+monitor in flight is offered again a few times and then dropped.
+
+## Alerts and the operator surface
+
+A confirmed failure is told to the operators once, and a flake never is.
+
+- **An incident that opens sends exactly one alert**, when it is created. A
+  further confirmed failure that extends the open incident sends none, and a
+  failed run whose repeat passed (a flake) opens no incident and sends none.
+  Once the incident has closed, a new confirmed failure opens a new incident
+  and alerts again.
+- **A failed teardown sends one alert for its run**, whatever the steps
+  decided: the run keeps its result, and the alert links to the run inspector.
+- **The channels are the monitor's notification channels.** Every alert is
+  created as an in-app notification for each administrator (kinds
+  `monitor_incident_opened` and `monitor_teardown_failed`, which an operator can
+  switch off in their notification preferences) and, beside it, goes out on
+  each channel the monitor lists: `telegram` and `discord` to the
+  administrator's linked account on that platform, and `mail` to their email
+  address. A channel that is not installed, or that an administrator has not
+  linked, is skipped, and one failing never keeps the others from being tried.
+  The text is in the administrator's language.
+- **Open incidents show on the operator surface.** While an open incident has
+  not been acknowledged, an alarm banner on the admin pages names the affected
+  monitors and links to the incidents page, beside other alerts such as
+  invariant violations. Acknowledging the incident (or its closing) takes it
+  off the banner.
+
 ## The scheduler
 
 One recurring tick, about once a minute, starts the runs that are due and
@@ -309,6 +368,195 @@ hour. The refusal says what the latest dry run of that definition did
 (`none`, `queued`, `running`, `failed`, `cancelled`, `interrupted`, or
 `passed` when it is too old). A change to settings alone, and disabling or
 enabling a step, need no dry run.
+
+## The Monitors page
+
+Signed-in operators open **Monitors** from the main navigation. The page needs
+the plugin to be enabled. It has two tabs and a run inspector.
+
+**Monitors** lists every monitor with:
+
+- its **state**: `passing` (the newest finished run passed and none of the
+  last 10 failed), `failing` (the newest finished run failed), `flaky` (the
+  newest passed but one of the last 10 failed, or a flake was recorded in the
+  last 24 hours), `disabled` (switched off, and
+  an expired disable reads as enabled) or no runs yet. Only runs that passed or
+  failed count; a cancelled or interrupted run never changes a state;
+- its **flake count**, shown under the state once the monitor has flaked;
+- its **last run**, linking to the run inspector;
+- its **30-day pass rate**: passed runs over passed and failed runs that
+  finished in the last 30 days (dry runs are never counted);
+- a **sparkline** of the duration of its last 30 finished runs.
+
+The shared filter bar filters by `name`, `state` and `alert policy`. The filter
+lives in the page's `q` URL parameter, so a filtered list can be shared by
+link. The list has no saved views (smart folders): monitors are a small,
+instance-wide set that operators manage, so there is no long list to
+carve views from.
+
+**In flight** shows the runs queued or running now, the step each is on
+("step 2 of 3" and its id), the elapsed time of the run and of that step
+against their deadlines, and when the run started. A run's deadline is the sum
+of the deadlines of the steps that will run (a step's `timeout_ms` or
+`deadline_ms`, or how long a `wait` step waits); a bar turns red once elapsed
+time passes it. The view updates live as runs start, record each step result
+and end, so it needs no refresh. Dry runs belong to no monitor and are not
+listed.
+
+The **run inspector** (`/monitors/runs/<id>`) shows one run:
+
+- the summary: state, trigger, version, target, target revision, worker,
+  start time and duration. An interrupted run says why and that this is not a
+  failure of the monitor;
+- every **step** with its typed outcome and the fields the outcome carries: for
+  a failed assertion the assertion, the expected and the actual value and
+  where it was observed; for a timeout the deadline and the last state seen,
+  and so on. Each step also shows its timing, its assertions and its request
+  (the step's configuration and the request body, if one was kept), the
+  response body, **script log** lines (numbered), browser console and network
+  logs, and screenshots, once steps that produce them are available. Text
+  evidence is shown redacted, and cut after 64 KB with a link to download the
+  rest. Failed and pending steps open by default;
+- the **teardown** results, kept apart from the steps; a failed teardown is
+  flagged and never changes the outcome;
+- a **Run again** button, which queues a `manual` run of the same version. It
+  is unavailable while another run of the monitor is in flight (it links to
+  that run) and for a dry run.
+
+The **monitor page** (`/monitors/<id>`, opened from a monitor's name in the
+list) shows its configuration and current steps, run history and per-step
+duration charts, incidents, and saved versions. The run history distinguishes
+passes, flakes, failures, cancellations, and interruptions; dry runs are
+excluded. Versions include approval state and a structured diff that identifies
+changes which loosen a check.
+
+The page and live updates use these authenticated application endpoints, which
+return a typed error `code` and a translated `message`:
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/v1/app/monitors` | The list rows, the filter and its schema. Accepts the filter bar's `q`. |
+| `GET /api/v1/app/monitors/in_flight` | The runs queued or running, with progress. |
+| `GET /api/v1/app/monitors/:id` | One monitor: settings, current steps with assertions, teardown, pending version count and the incidents panel. `404` for an unknown monitor. |
+| `GET /api/v1/app/monitors/:id/history` | The timeline (`runs`, each with `kind` of `passed`, `flaked`, `failed`, `cancelled`, `interrupted`, `queued` or `running`) and `step_durations` per step. Accepts `limit` (up to 200) and `before_id`; `next_before_id` is the cursor for older runs. |
+| `POST /api/v1/app/monitors/:id/incidents/:incident_id/acknowledge` | Acknowledges an open incident of the monitor with a `reason`. |
+| `GET /api/v1/app/monitors/:id/versions` | The versions, newest first, with approval state and change counts. |
+| `GET /api/v1/app/monitors/:id/diff?from=<n>&to=<m>` | The structured diff between two version numbers, each change marked `loosening` or not. `404 version_not_found` when either version does not exist. |
+| `GET /api/v1/app/monitors/runs/:id` | One run with every step and teardown result. |
+| `POST /api/v1/app/monitors/runs/:id/run_again` | Queues a manual run (`201`), or `409 run_in_flight` / `422 run_again_unavailable`. |
+| `GET /api/v1/app/monitors/runs/:run_id/artifacts/:id` | One artifact: a screenshot inline, any text as a plain-text download. |
+
+The **incidents page** (`/monitors/incidents`, linked from the Monitors
+page) lists the incidents of every monitor in three groups: **open** (not yet
+acknowledged), **acknowledged** (still open, with the reason) and the 50 most
+recently **closed**. Each row names its monitor, its failing step and outcome
+code, how many confirmed failures it has and when it opened or closed, links to
+its first and latest run, and offers **Acknowledge** while it is open and
+unacknowledged. The same links and Acknowledge action are in the monitor
+page's incidents panel.
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/v1/app/monitors/incidents` | `open`, `acknowledged` and `closed` incidents of all monitors, each with its `status`, its `monitor` and its `first_run_id` and `last_run_id`, and `closed_limit`. |
+
+Live updates arrive on the `MonitorsChannel` Action Cable channel, which only
+signed-in users can subscribe to.
+
+## Creating and editing monitors
+
+Signed-in users create and change monitors in the UI. Every action goes to the
+same rule service the MCP tools use, so the UI accepts exactly what a tool
+would accept and refuses exactly what it would refuse. A refusal is shown as a
+list of typed reasons, each at its place in the definition; a part of the
+editor that is not valid JSON is reported before anything is sent.
+
+- **New monitor** (`/monitors/new`) and **Edit monitor**
+  (`/monitors/<id>/edit`, from the monitor page) hold the name, target,
+  interval, after-deploy run, alert policy, notification channels and
+  `product_regression` handling, then the **steps** and **teardown steps**. A
+  step has an id, a type, an enabled state (with a reason and optional expiry
+  when disabled), its config, assertions and extracts, typed as JSON because
+  their shape depends on the type, and, for a `script` step, its TypeScript
+  source. Steps can be added, removed and reordered. Shared module references
+  and variables are edited as JSON below the steps.
+- A **dry run** is required before a changed definition can be saved. **Run dry
+  run** starts one against the target and shows the result in the run inspector
+  layout (each step's outcome, expected and actual values, timings and
+  evidence), updating as steps finish. The dry run counts only for the exact
+  definition and target it ran: changing anything afterwards starts over and
+  disables **Save** again. Changing only a monitor's settings needs no dry run.
+- A change that **loosens a check** is saved as a pending version and does not
+  take effect. The editor says so and the monitor keeps running its previous
+  version. The monitor page lists the pending version under **Awaiting
+  approval** with its diff and **Approve** and **Reject** buttons (a rejection
+  takes an optional reason). Approving makes the version current; a version
+  that is no longer pending, or no longer based on the current version, is
+  refused.
+- **Targets** (`/monitors/targets`) creates and edits targets: the base
+  URL, the allow-list of hosts (one per line; the base URL's host is always
+  allowed), credential references (a short name mapped to a Credential Store
+  credential chosen from a list of names; secrets are never shown) and the
+  optional revision source (request and JSON path).
+- **Shared modules** (`/monitors/modules`) creates modules and saves new
+  versions of a module's TypeScript source, which is type-checked first.
+- **Controls** on the monitor page: **Run now** (refused with the run in the
+  way when one is in flight), **Disable monitor** with a required reason and an
+  optional expiry (it also asks an in-flight run to stop) and **Enable
+  monitor**, and **Disable step** / **Enable step** on each step. A step
+  disabled with an expiry is skipped until it expires; one disabled without an
+  expiry loosens the check, so it is held for approval.
+
+The write endpoints are available to signed-in users through the same top-level
+Monitors surface. They answer refusals with the typed error `code` and an
+`issues` list of `{ code, path, fields, message }`:
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /api/v1/app/monitors/options` | The step and assertion types, setting values, targets and modules the editor offers. |
+| `GET /api/v1/app/monitors/:id/definition` | The current definition and settings, and the pending version number. |
+| `POST /api/v1/app/monitors` | Creates a monitor (`name`, `target_id`, `definition`, `settings`). `422` with the refusals, for example `dry_run_required`. |
+| `PATCH /api/v1/app/monitors/:id` | Saves `settings` and/or a `definition`. The answer says whether the version is `held_for_approval`. |
+| `POST /api/v1/app/monitors/dry_run` | Queues a dry run of `definition` against `target_id` (`201`, read through the run endpoint). |
+| `POST /api/v1/app/monitors/:id/run_now` | Starts a manual run (`201`, or `409 run_in_flight`). |
+| `POST /api/v1/app/monitors/:id/disable` / `enable` | Disables (`reason`, optional ISO 8601 `until`) or enables the monitor. |
+| `POST /api/v1/app/monitors/:id/steps/:step_id/disable` / `enable` | The same for one step; a disable without `until` is held for approval. |
+| `POST /api/v1/app/monitors/:id/versions/:number/approve` / `reject` | Decides a pending version (`409` when it is not pending). |
+| `GET`, `POST`, `PATCH /api/v1/app/monitors/targets` | Lists, creates and edits targets. |
+| `GET`, `POST`, `PATCH /api/v1/app/monitors/modules` | Lists, creates and saves new versions of shared modules. |
+
+
+## MCP tools
+
+Chat agents that are administrators get twelve typed tools, all calling the
+same rule service as the UI, so a change the UI accepts is a change a tool
+accepts and the reverse. A refused call returns an error whose `code` and
+`issues` list (`{ code, path, fields, message }`) are the typed reasons; branch
+on the code, never on the message.
+
+| Tool | Does |
+| --- | --- |
+| `monitor_list`, `monitor_show` | Read monitors (optional `query` and `state` filters) and one monitor with its current definition, incidents and the number of versions waiting for approval. |
+| `monitor_runs` | With `monitor_id`: run history with step durations. With `run_id`: one run, dry runs included, with every step's typed outcome. |
+| `monitor_targets` | Read targets; credentials appear by name only. |
+| `monitor_dry_run` | Validates a `definition` for a `target_id` and queues a dry run. Read the result with `monitor_runs`. |
+| `monitor_create`, `monitor_update` | Save a monitor or a new version. |
+| `monitor_pause`, `monitor_resume` | Disable or enable a monitor, or one step with `step_id`; a pause needs a `reason` and may carry an ISO 8601 `until`. |
+| `monitor_run_now` | Start a run outside the schedule. |
+| `monitor_acknowledge` | Mark an open incident as known, with a `reason`. |
+| `monitor_investigate` | Refuses with `investigation_unavailable` until investigations exist. |
+
+Every write tool checks the change first, exactly as the editor does (the
+definition is valid, scripts type-check, variables and credentials resolve and
+a passing dry run of that definition exists), and refuses with a typed reason
+before any confirmation card is shown. Only a change that passes gets a
+confirmation card, and confirming it runs the same rule service again. A change
+that loosens a check (removes an assertion or step, widens a deadline or
+latency budget, relaxes a comparison, or disables a step without an expiry) is
+saved as a pending version that needs operator approval, from the tool as from
+the UI; the answer says `held_for_approval`. Pausing a monitor also asks its
+in-flight runs to stop. Nothing a tool does creates a Job, Workflow, Step or
+Run.
+
 
 ## Retention
 

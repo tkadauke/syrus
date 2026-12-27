@@ -1,9 +1,29 @@
 de:
   monitors:
+    alert:
+      title:
+        one: "Ein Monitor hat einen offenen Vorfall."
+        other: "%{count} Monitore haben offene Vorfälle."
+      message:
+        one: "Ein bestätigter Fehler von %{monitors} wurde nicht quittiert."
+        other: "%{count} bestätigte Fehler (%{monitors}) wurden nicht quittiert."
+      action: "Öffne die Vorfälle, sieh dir die fehlgeschlagenen Läufe an und quittiere jeden Vorfall, den du bearbeitest."
+      cta: "Vorfälle öffnen"
+    alerts:
+      incident_opened: "Monitor %{monitor} hat einen bestätigten Fehler bei Schritt %{step}: %{outcome}."
+      teardown_failed: "Aufräumen fehlgeschlagen für Monitor %{monitor} (%{step}). Das Ergebnis des Laufs bleibt unverändert."
+      outcomes:
+        assertion_failed: "Prüfung fehlgeschlagen"
+        timeout: "Zeitüberschreitung"
+        unreachable: "nicht erreichbar"
+        auth_failed: "Authentifizierung fehlgeschlagen"
+        script_error: "Skriptfehler"
+        setup_failed: "Einrichtung fehlgeschlagen"
     refusals:
       definition_not_object: "Die Definition muss ein Objekt sein."
       definition_key_unknown: "%{path}: „%{key}“ ist kein Definitionsschlüssel."
       definition_required: "Der Monitor hat keine Definition, die geändert werden könnte."
+      target_unknown: "Das Ziel %{id} existiert nicht."
       steps_not_list: "%{path} muss eine Liste von Schritten sein."
       steps_empty: "%{path} muss mindestens einen Schritt enthalten."
       teardown_not_list: "%{path} muss eine Liste von Schritten sein."
@@ -76,8 +96,18 @@ de:
       run_in_flight: "Ein anderer Lauf dieses Monitors ist bereits unterwegs (Lauf %{run_id})."
       dry_run_required: "Eine Definition muss vor dem Speichern einen Probelauf gegen dieses Ziel bestehen (letzter Probelauf: %{latest})."
       run_not_found: "Der Lauf existiert nicht."
+      run_again_unavailable: "Ein Probelauf gehört zu keinem Monitor und kann deshalb nicht erneut ausgeführt werden."
       run_state_invalid: "Der Lauf ist %{state}, hierfür muss er %{expected} sein."
       run_not_cancellable: "Ein Lauf im Zustand %{state} kann nicht abgebrochen werden."
+      incident_unknown: "Der Vorfall existiert nicht."
+      incident_not_open: "Ein Vorfall im Zustand %{state} kann nicht quittiert werden."
+      incident_already_acknowledged: "Der Vorfall ist bereits quittiert."
+      monitor_unknown: "Der Monitor %{id} existiert nicht."
+      monitor_not_disabled: "Der Monitor ist nicht deaktiviert."
+      settings_not_object: "Die Einstellungen müssen ein Objekt sein."
+      administrator_required: "Monitore kann nur ein Administrator ändern."
+      investigation_unavailable: "Untersuchungen sind noch nicht verfügbar, daher kann ein Vorfall nicht untersucht werden."
+      acknowledgement_reason_required: "%{path}: Das Quittieren eines Vorfalls braucht eine Begründung."
       operation_unknown: "„%{operation}“ ist keine Runner-Operation."
       step_unknown: "Der Lauf hat keinen Schritt „%{step_id}“ in %{phase}."
       step_result_duplicate: "Der Schritt „%{step_id}“ hat bereits ein Ergebnis."
@@ -126,3 +156,9 @@ de:
       immutable: "kann nach dem Speichern nicht mehr geändert werden"
       decision_not_allowed: "kann nur einmal aus dem Zustand „ausstehend“ entschieden werden"
       too_long_bytes: "ist zu groß"
+    api:
+      not_found: "Der Datensatz existiert nicht."
+      plugin_disabled: "Das Monitors-Plugin ist nicht aktiviert."
+      artifact_not_found: "Das Artefakt existiert nicht."
+      monitor_not_found: "Der Monitor existiert nicht."
+      version_not_found: "Die Version existiert nicht."

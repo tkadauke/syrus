@@ -495,8 +495,8 @@ fails. If a token response is lost or unreadable and Syrus cannot know whether
 the provider invalidated the stored token, the credential state explicitly
 requires an operator to paste a replacement kubeconfig. These states never
 expose secret material.
-| Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Team Directory, Theming Tools, Whiteboard |
-| Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Monitors, Syrus Dev, Whisper speech-to-text |
+| Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Monitors, Team Directory, Theming Tools, Whiteboard |
+| Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Syrus Dev, Whisper speech-to-text |
 
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`
@@ -948,7 +948,7 @@ The experimental Monitors plugin checks deployed apps with deterministic
 steps and typed assertions, and starts an agent only when a confirmed failure
 needs investigating. It is disabled by default and depends on Credential Store.
 
-This part provides the records, the rule service, the runner, the scheduler and retention. A **target** names a
+This part provides the records, the rule service, the runner, the scheduler, retention and the monitors list, in-flight and run-inspector views. A **target** names a
 base URL, the hosts steps may reach, credential references that point at
 Credential Store credentials by name, and an optional revision source. A
 **monitor** has a schedule of 1 to 60 minutes, an optional run after each
@@ -970,6 +970,49 @@ has passed. Refusals carry a typed reason code and a translated message.
 Each execution of a monitor is a **run**: `queued`, then `running`, then
 exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
 counts as a failure; a run interrupted by a lost worker or runner never does.
+
+ A failed run is repeated before it counts. A repeat that passes records a
+ **flake**; repeats that fail confirm the failure and open or update an incident
+ for the failing step and outcome. Incidents close after consecutive passing
+ runs and can be acknowledged with a reason.
+
+Each incident that opens sends one alert, as does each failed teardown; a flake
+sends none. Alerts appear in-app and use the monitor's notification channels.
+While an open incident is unacknowledged, an alarm banner links to the incidents
+page.
+
+Signed-in operators open **Monitors** from the main navigation. The
+**Monitors** tab lists each monitor's state (passing, failing, flaky or
+disabled), its last run, its 30-day pass rate and a sparkline of recent
+durations, and the shared filter bar filters it by name, state and alert
+policy. The **In flight** tab shows the runs executing now, the step each is
+on, and the elapsed time of the run and of the step against their deadlines,
+updating live as steps finish. Opening a run shows the **run inspector**: every
+step's outcome with the expected and actual values, timings, the request and
+response, script log lines, teardown results and any screenshots or browser
+logs, with a **Run again** button.
+Opening a monitor shows its **monitor page**: the steps and assertions,
+schedule, alert policy and enabled state, run history, per-step durations,
+incidents, and saved versions with structured diffs that flag loosened checks.
+
+The **Incidents** page lists the open, acknowledged and recently closed incidents
+of every monitor, each linked to its runs.
+
+Signed-in users also create and change monitors there. The **editor** covers
+steps, assertions, extracts, TypeScript scripts, teardown, schedule, alert
+policy, target and credentials, and every save goes through the same rule
+service the MCP tools use, so the UI accepts and refuses exactly what a tool
+would, with each refusal shown as a typed reason at its place in the
+definition. A changed definition cannot be saved until a **dry run** of exactly
+that definition has passed; the dry run's result appears in the run inspector
+layout. A change that loosens a check is shown as pending and takes effect only
+when an operator presses **Approve** on the monitor page (or discards it with
+**Reject**); the monitor keeps running its previous version meanwhile. The
+**Targets** page creates and edits targets, their host allow-lists, credential
+references and revision source, and a **Shared modules** page saves new
+versions of shared script modules. On the monitor page, **Run now**, **Disable
+monitor** and **Disable step** (each with a reason and an optional expiry) and
+their enable counterparts are available.
 A monitor has at most one run in flight, so a scheduled run that is due
 meanwhile is skipped and counted on the monitor. Every run keeps a typed
 result per step (passed, assertion failed, timeout, unreachable, auth failed,
@@ -1032,3 +1075,12 @@ exports directly. A definition runs the module version it was saved with.
 a pass, a failure, a timeout, a crashed script or a cancellation. Their results
 are kept apart from the steps' and show the variables the steps had set. A
 teardown failure is recorded but never changes the outcome of the run.
+
+Administrators can also work with monitors from chat. Twelve typed tools read
+monitors, runs and targets, dry-run a definition, create and update monitors,
+pause and resume a monitor or one step, run one now, acknowledge an incident
+and ask for an investigation (which is refused until investigations exist).
+The tools use the same rules as the editor: a change is checked first, a
+change that cannot be saved or run is refused with a typed reason before any
+confirmation is offered, and one that loosens a check is held as a pending
+version until an operator approves it, exactly as in the UI.

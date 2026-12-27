@@ -67,12 +67,13 @@ module Monitors
 
     # --- targets -----------------------------------------------------------
 
-    def create_target(attributes)
-      save_target(Target.new, attributes)
+    def create_target(attributes, actor: nil)
+      save_target(Target.new, attributes, actor: actor)
     end
 
-    def update_target(target, attributes)
-      save_target(target, attributes)
+    def update_target(target, attributes = nil, actor: nil, **keyword_attributes)
+      attributes ||= keyword_attributes
+      save_target(target, attributes, actor: actor)
     end
 
     # --- monitors ----------------------------------------------------------
@@ -138,6 +139,8 @@ module Monitors
     # Disables or enables a whole monitor. This is a state of the monitor, not
     # of a definition, so it creates no version.
     def set_monitor_enabled(monitor, enabled:, reason: nil, until_time: nil)
+      return Result.refused([ Refusal.new(:monitor_not_disabled) ]) if enabled && monitor.enabled?
+
       monitor.assign_attributes(
         enabled: enabled,
         disabled_reason: enabled ? nil : reason,
@@ -148,6 +151,43 @@ module Monitors
 
       monitor.save!
       Result.ok(monitor)
+    end
+
+    # --- checks ------------------------------------------------------------
+
+    # Each check answers what the matching operation would answer, without
+    # saving or starting anything: the tools ask before they offer a
+    # confirmation, so a card is never shown for a change that cannot be made.
+    # A check that mutates runs the real operation inside a transaction that is
+    # rolled back, so it cannot disagree with the operation it stands for. The
+    # value of an accepted check is what the operation would have returned.
+
+    def check_create_monitor(...) = rehearse { create_monitor(...) }
+
+    def check_update_monitor(monitor, ...)
+      rehearse { update_monitor(monitor, ...) }
+    ensure
+      monitor.reload
+    end
+
+    def check_set_step_enabled(monitor, ...)
+      rehearse { set_step_enabled(monitor, ...) }
+    ensure
+      monitor.reload
+    end
+
+    def check_set_monitor_enabled(monitor, ...)
+      rehearse { set_monitor_enabled(monitor, ...) }
+    ensure
+      monitor.reload
+    end
+
+    def check_run_now(monitor) = @run_launcher.check(monitor, trigger: "manual")
+
+    def check_acknowledge_incident(incident, ...)
+      rehearse { acknowledge_incident(incident, ...) }
+    ensure
+      incident.reload
     end
 
     # --- shared modules ----------------------------------------------------
@@ -213,7 +253,34 @@ module Monitors
       end
     end
 
+    # --- incidents ---------------------------------------------------------
+
+    # Acknowledges an open incident: someone has seen it and says why. The
+    # reason is required, and an incident can be acknowledged once. It stays
+    # open until its monitor passes twice in a row.
+    def acknowledge_incident(incident, reason:, actor: nil)
+      incident.with_lock do
+        next Result.refused(Refusal.new(:incident_not_open, state: incident.state)) unless incident.open?
+        next Result.refused(Refusal.new(:incident_already_acknowledged)) if incident.acknowledged?
+
+        text = reason.to_s.strip
+        next Result.refused(Refusal.new(:acknowledgement_reason_required, path: [ "reason" ])) if text.empty?
+
+        incident.update!(acknowledged_at: Time.current, acknowledged_by_id: actor_id(actor), acknowledgement_reason: text)
+        Result.ok(incident)
+      end
+    end
+
     private
+
+    def rehearse
+      result = nil
+      Monitor.transaction(requires_new: true) do
+        result = yield
+        raise ActiveRecord::Rollback
+      end
+      result
+    end
 
     # Saving the definition of a step's enabled state needs no dry run: it adds
     # nothing a run has not already tried, so `proof_required` is false there.
@@ -224,6 +291,7 @@ module Monitors
         validated = definition.nil? ? nil : validate_definition(definition, target: monitor.target)
         refusals += validated.refusals if validated
         next Result.refused(refusals) if refusals.any?
+        next Result.refused([ Refusal.new(:no_change) ]) if validated.nil? && !monitor.changed?
 
         version = nil
         diff = nil
@@ -294,9 +362,9 @@ module Monitors
       end
     end
 
-    def save_target(target, attributes)
+    def save_target(target, attributes, actor:)
       target.assign_attributes(attributes.to_h.symbolize_keys.slice(*TARGET_KEYS))
-      refusals = record_refusals(target, "target") + target_credential_refusals(target)
+      refusals = record_refusals(target, "target") + target_credential_refusals(target, actor: actor)
       return Result.refused(refusals) if refusals.any?
 
       target.save!
@@ -304,15 +372,48 @@ module Monitors
     end
 
     # Every credential a target names must exist in the credential store.
-    def target_credential_refusals(target)
-      Array(target.credential_refs).each_with_index.filter_map do |ref, index|
+    def target_credential_refusals(target, actor:)
+      bindings = credential_bindings(target.credential_refs, actor: actor)
+      refusals = Array(target.credential_refs).each_with_index.filter_map do |ref, index|
         next unless ref.is_a?(Hash) && ref["credential"].present?
 
         path = [ "credential_refs", index, "credential" ]
-        case @credential_lookup.call(ref["credential"])
+        case bindings.fetch(ref["credential"].to_s).fetch(:status)
         when :missing then Refusal.new(:credential_unresolved, path: path, name: ref["name"].to_s, credential: ref["credential"])
         when :ambiguous then Refusal.new(:credential_ambiguous, path: path, name: ref["name"].to_s, credential: ref["credential"])
         end
+      end
+      pin_target_credentials(target, bindings) if refusals.empty?
+      refusals
+    end
+
+    # Binding a credential to a long-lived target is a management operation.
+    # Authenticated callers may name only credentials they can manage; internal
+    # rule-service callers without an actor retain the existing lookup seam.
+    def credential_bindings(refs, actor:)
+      names = Array(refs).filter_map { |ref| ref["credential"].to_s if ref.is_a?(Hash) && ref["credential"].present? }.uniq
+      unless actor
+        return names.index_with do |name|
+          matches = ::CredentialStore::Credential.active.where(name: name).limit(2).to_a.reject(&:expired?)
+          status = matches.one? ? :ok : (matches.empty? ? @credential_lookup.call(name) : :ambiguous)
+          { status: status, id: matches.one? ? matches.first.id : nil }
+        end
+      end
+
+      matches = ::CredentialStore::ManagementAuthorization.new(actor).visible_scope
+        .active.where(name: names).to_a.reject(&:expired?).group_by(&:name)
+      names.index_with do |name|
+        credentials = matches.fetch(name, [])
+        status = credentials.one? ? :ok : (credentials.empty? ? :missing : :ambiguous)
+        { status: status, id: credentials.one? ? credentials.first.id : nil }
+      end
+    end
+
+    def pin_target_credentials(target, bindings)
+      target.credential_refs = Array(target.credential_refs).map do |ref|
+        next ref unless ref.is_a?(Hash) && ref["credential"].present?
+
+        ref.merge("credential_id" => bindings.fetch(ref["credential"].to_s).fetch(:id))
       end
     end
 

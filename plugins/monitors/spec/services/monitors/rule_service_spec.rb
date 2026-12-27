@@ -63,6 +63,18 @@ RSpec.describe Monitors::RuleService, :monitors do
       expect(described_class.new.create_target(attributes)).to be_ok
       expect(described_class.new.create_target(attributes.merge(name: "other", credential_refs: [ { "name" => "api", "credential" => "no-such-credential" } ])).codes).to eq([ :credential_unresolved ])
     end
+
+    it "limits actor-initiated target bindings to manageable credentials" do
+      admin = Factories.user(admin: true)
+      member = Factories.user(admin: false)
+      CredentialStore::Credential.create!(
+        name: "staging-api-token", credential_type: "token", scope_type: "instance",
+        created_by: admin, payload: "secret", last_rotated_at: 1.hour.ago
+      )
+
+      expect(described_class.new.create_target(attributes, actor: member).codes).to eq([ :credential_unresolved ])
+      expect(described_class.new.create_target(attributes, actor: admin)).to be_ok
+    end
   end
 
   describe "validating a definition" do
@@ -271,6 +283,52 @@ RSpec.describe Monitors::RuleService, :monitors do
 
   def create_monitor_version_without_approval(monitor)
     monitor.versions.create!(number: monitor.versions.maximum(:number) + 1, base_version: monitor.current_version, definition: definition(health_step("id" => "plain")), approval_state: "not_required")
+  end
+
+  describe "acknowledging an incident" do
+    let!(:monitor) { create_monitor.value.monitor }
+    let!(:incident) do
+      confirm_failure(monitor)
+      Monitors::Incident.find_by!(monitor_id: monitor.id)
+    end
+
+    it "records who acknowledged it, when and why, and leaves it open" do
+      result = rules.acknowledge_incident(incident, reason: "  upstream outage  ", actor: actor)
+
+      expect(result).to be_ok
+      expect(incident.reload).to have_attributes(
+        state: "open", acknowledged_at: be_present, acknowledged_by_id: actor.id, acknowledgement_reason: "upstream outage"
+      )
+      expect(incident).to be_acknowledged
+    end
+
+    it "needs a reason" do
+      [ nil, "", "   " ].each do |reason|
+        result = rules.acknowledge_incident(incident, reason: reason, actor: actor)
+
+        expect(result.refusals.map(&:to_h)).to eq([ { code: :acknowledgement_reason_required, path: [ "reason" ], fields: {} } ])
+      end
+      expect(incident.reload).not_to be_acknowledged
+    end
+
+    it "acknowledges an incident once" do
+      rules.acknowledge_incident(incident, reason: "first", actor: actor)
+
+      result = rules.acknowledge_incident(incident, reason: "second", actor: actor)
+
+      expect(result.codes).to eq([ :incident_already_acknowledged ])
+      expect(incident.reload.acknowledgement_reason).to eq("first")
+    end
+
+    it "does not acknowledge a closed incident" do
+      2.times { finish_run(monitor, "passed") }
+
+      result = rules.acknowledge_incident(incident.reload, reason: "late", actor: actor)
+
+      expect(result.codes).to eq([ :incident_not_open ])
+      expect(result.refusals.first.fields).to eq(state: "closed")
+      expect(incident.reload).not_to be_acknowledged
+    end
   end
 
   describe "classifying and diffing" do
