@@ -3,6 +3,12 @@ require "net/http"
 class PersistentMcpTransportSelector
   OPEN_TIMEOUT = 1
   READ_TIMEOUT = 1.5
+  # A daemon that accepted the connection is alive; it answers slowly when
+  # the pod is CPU-starved. Falling back then cold-boots a Rails sidecar, the
+  # slowest thing a starved pod can do: on one it took 25-33 s per attempt,
+  # two attempts outran the agent's MCP startup budget, and the run failed
+  # before the agent started. So a read timeout gets one patient retry first.
+  SLOW_READ_TIMEOUT = 10
 
   CONNECTION_ERRORS = [
     Errno::ECONNREFUSED, Errno::ETIMEDOUT, Errno::EHOSTUNREACH,
@@ -51,12 +57,21 @@ class PersistentMcpTransportSelector
   end
 
   def fetch_health
-    response = Net::HTTP.start(@host, @port, open_timeout: OPEN_TIMEOUT, read_timeout: READ_TIMEOUT) do |http|
-      http.get(PersistentMcpDaemon::HEALTH_PATH)
+    parse_health(get_health(READ_TIMEOUT))
+  rescue Net::ReadTimeout
+    begin
+      parse_health(get_health(SLOW_READ_TIMEOUT))
+    rescue *CONNECTION_ERRORS => e
+      { ok: false, reason: "daemon_unreachable: #{e.class}: #{e.message}" }
     end
-    parse_health(response)
   rescue *CONNECTION_ERRORS => e
     { ok: false, reason: "daemon_unreachable: #{e.class}: #{e.message}" }
+  end
+
+  def get_health(read_timeout)
+    Net::HTTP.start(@host, @port, open_timeout: OPEN_TIMEOUT, read_timeout: read_timeout) do |http|
+      http.get(PersistentMcpDaemon::HEALTH_PATH)
+    end
   end
 
   def parse_health(response)
