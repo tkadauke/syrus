@@ -658,4 +658,51 @@ RSpec.describe JobBundleDispatcher do
 
     expect(described_class.try_dispatch!(repository)).to be_present
   end
+
+  # Regression: looking for a failed bundle whose repair could be replayed ran
+  # the expensive eligibility check against every failed bundle the repository
+  # ever had, before comparing members. On production that was minutes of
+  # queries inside the dispatch transaction, holding every member's row lock
+  # while concurrent approvals timed out waiting for it.
+  describe "fix replay source lookup" do
+    def failed_bundle!(members, finished_at:)
+      train = MergeTrain.create!(repository: repository, base_branch: repository.default_branch, priority: "medium",
+                                 state: "failed", integration_branch: "syrus/train-#{SecureRandom.hex(3)}",
+                                 integration_sha: SecureRandom.hex(20), finished_at: finished_at)
+      members.each_with_index { |job, index| MergeTrainMember.create!(merge_train: train, job: job, position: index, state: "failed") }
+      train
+    end
+
+    it "checks eligibility only for failed bundles with exactly the same members, in order" do
+      a, b, c = approved_job(1), approved_job(2), approved_job(3)
+      5.times { |index| failed_bundle!([ a, c ], finished_at: (index + 1).minutes.ago) }
+      failed_bundle!([ a, b, c ], finished_at: 1.minute.ago)
+      reordered = failed_bundle!([ b, a ], finished_at: 2.minutes.ago)
+      match = failed_bundle!([ a, b ], finished_at: 3.minutes.ago)
+      checked = []
+      allow(MergeTrainFixReplay).to receive(:eligible_source?).and_wrap_original do |original, train|
+        checked << train.id if train
+        original.call(train)
+      end
+      allow(MergeTrainFixReplay).to receive(:source_artifacts_for).and_call_original
+
+      described_class.new(repository).send(:fix_replay_artifacts_for, [ a, b ])
+
+      expect(checked.uniq).to eq([ match.id ])
+      expect(checked).not_to include(reordered.id)
+    end
+
+    it "replays the most recent eligible matching bundle" do
+      a, b = approved_job(1), approved_job(2)
+      older = failed_bundle!([ a, b ], finished_at: 10.minutes.ago)
+      newer = failed_bundle!([ a, b ], finished_at: 2.minutes.ago)
+      allow(MergeTrainFixReplay).to receive(:eligible_source?) { |train| train.id == older.id }
+      allow(MergeTrainFixReplay).to receive(:source_artifacts_for).and_return({ "replay" => true })
+
+      described_class.new(repository).send(:fix_replay_artifacts_for, [ a, b ])
+
+      expect(MergeTrainFixReplay).to have_received(:eligible_source?).with(newer).ordered
+      expect(MergeTrainFixReplay).to have_received(:source_artifacts_for).with(older)
+    end
+  end
 end
