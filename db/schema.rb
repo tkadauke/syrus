@@ -4919,6 +4919,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.string "handler_key", limit: 128, null: false
     t.string "method_name", limit: 128, null: false
     t.string "state", limit: 16, default: "pending", null: false
+    t.string "connection_id"
     t.json "params"
     t.json "result"
     t.json "error"
@@ -4928,6 +4929,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["call_id"], name: "index_runtime_relay_calls_on_call_id", unique: true
+    t.index ["connection_id", "state"], name: "index_runtime_relay_calls_on_connection_id_and_state"
     t.index ["deadline_at"], name: "index_runtime_relay_calls_on_deadline_at"
     t.index ["worker_key", "state"], name: "index_runtime_relay_calls_on_worker_key_and_state"
   end
