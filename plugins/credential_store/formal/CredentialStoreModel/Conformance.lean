@@ -24,7 +24,7 @@ open Lean SyrusModel.Oracle
 structure DeployLeaseInput where
   count : Nat
   denied_at : Option Nat
-  body_fails : Bool
+  body_failure_id : Option Nat
   same_run : Bool
   fixed_tool : Bool
   target_matches : Bool
@@ -35,28 +35,30 @@ structure DeployLeaseOutput where
   exposed : List Nat
   released : List Nat
   reraised : Bool
+  reraised_failure_id : Option Nat
   deriving ToJson, FromJson
 
 def deployLeaseAnswer (i : DeployLeaseInput) : DeployLeaseOutput :=
   let input : DeployLease.Input :=
-    ⟨i.count, i.denied_at, if i.body_fails then .failure else .success,
+    ⟨i.count, i.denied_at, i.body_failure_id,
       i.same_run, i.fixed_tool, i.target_matches⟩
   { acquired := DeployLease.acquiredIds input
     exposed := DeployLease.exposedIds input
     released := DeployLease.releasedIds input
-    reraised := DeployLease.reraises input }
+    reraised := DeployLease.reraises input
+    reraised_failure_id := DeployLease.reraisedFailure input }
 
 def deployLeaseCases : List DeployLeaseInput :=
-  [ ⟨0, none, false, true, true, true⟩,
-    ⟨1, none, false, true, true, true⟩,
-    ⟨3, none, false, true, true, true⟩,
-    ⟨3, none, true, true, true, true⟩,
-    ⟨3, some 0, false, true, true, true⟩,
-    ⟨3, some 1, false, true, true, true⟩,
-    ⟨3, some 2, false, true, true, true⟩,
-    ⟨1, none, false, false, true, true⟩,
-    ⟨1, none, false, true, false, true⟩,
-    ⟨1, none, false, true, true, false⟩ ]
+  [ ⟨0, none, none, true, true, true⟩,
+    ⟨1, none, none, true, true, true⟩,
+    ⟨3, none, none, true, true, true⟩,
+    ⟨3, none, some 37, true, true, true⟩,
+    ⟨3, some 0, none, true, true, true⟩,
+    ⟨3, some 1, none, true, true, true⟩,
+    ⟨3, some 2, none, true, true, true⟩,
+    ⟨1, none, none, false, true, true⟩,
+    ⟨1, none, none, true, false, true⟩,
+    ⟨1, none, none, true, true, false⟩ ]
 
 def deployLease : Model :=
   Model.ofFn "deploy_lease" .fixture deployLeaseAnswer deployLeaseCases
