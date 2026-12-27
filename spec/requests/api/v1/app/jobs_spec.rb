@@ -1296,6 +1296,64 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       "scope_type" => "epic",
       "scope_id" => epic.id
     )
+
+    get "/api/v1/app/jobs/#{first.id}"
+    expect(parse_body.fetch("active_affecting_workflows")).to include(include(
+      "workflow_id" => workflow.id,
+      "workflow_kind" => "merge_train",
+      "directly_owned" => false,
+      "scope" => include("type" => "epic", "id" => epic.id)
+    ))
+  end
+
+  it "names an active Epic-scoped workflow attached to a sibling Job" do
+    epic = Factories.epic(user: user, repository: repo)
+    member = Factories.job_record(user: user, repository: repo, epic: epic, state: "implemented")
+    owner = Factories.job_record(user: user, repository: repo, epic: epic)
+    workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: owner)
+    unit = workflow.work_unit
+    unit.update!(scope_type: "epic", scope_id: epic.id)
+    unit.work_unit_members.find_or_create_by!(job: member, role: "member")
+    workflow.update!(state: "running", started_at: Time.current)
+    unit.update!(state: "running", started_at: Time.current)
+    workflow.steps.first.update!(state: "running", started_at: Time.current)
+
+    get "/api/v1/app/jobs/#{member.id}"
+
+    affecting = parse_body.fetch("active_affecting_workflows").sole
+    expect(affecting).to include(
+      "workflow_id" => workflow.id,
+      "workflow_slug" => workflow.slug,
+      "workflow_path" => include("/jobs/#{owner.id}?", "#workflow-#{workflow.id}"),
+      "workflow_kind" => "stack_rebase",
+      "directly_owned" => false,
+      "responsible_for_summary_state" => true,
+      "scope" => include("type" => "epic", "id" => epic.id, "label" => epic.display_number),
+      "current_step" => include("kind" => "stack_auto_rebase", "state" => "running"),
+      "other_members" => include(include("id" => owner.id, "slug" => owner.slug))
+    )
+    expect(parse_body.dig("job", "summary_state")).to eq("running")
+
+    unit.update!(state: "succeeded", finished_at: Time.current)
+    workflow.update!(state: "succeeded", finished_at: Time.current)
+    get "/api/v1/app/jobs/#{member.id}"
+    expect(parse_body.fetch("active_affecting_workflows")).to be_empty
+  end
+
+  it "names active epicless bundle work without exposing the debug payload" do
+    owner = Factories.job_record(user: user, repository: repo)
+    member = Factories.job_record(user: user, repository: repo, state: "implemented")
+    workflow = WorkUnits::Launcher.instantiate(kind: "job_bundle", job: owner, member_jobs: [ owner, member ])
+
+    get "/api/v1/app/jobs/#{member.id}"
+
+    body = parse_body
+    expect(body).not_to have_key("active_work")
+    expect(body.fetch("active_affecting_workflows").sole).to include(
+      "workflow_id" => workflow.id,
+      "directly_owned" => false,
+      "scope" => include("type" => "job_bundle", "label" => "Job bundle")
+    )
   end
 
   it "returns only collapsed workflow summaries and pagination for live refreshes" do
@@ -1310,10 +1368,14 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     body = parse_body
-    expect(body.keys).to contain_exactly("v", "workflows", "workflows_pagination", "ui_workflow_actions")
+    expect(body.keys).to contain_exactly("v", "workflows", "active_affecting_workflows", "workflows_pagination", "ui_workflow_actions")
     summary = body.fetch("workflows").first
     expect(summary).not_to include("app_retry_step_path", "app_push_commits_path")
     expect(summary.fetch("steps").first).not_to include("runs", "details", "warnings")
+    expect(body.fetch("active_affecting_workflows")).to include(include(
+      "workflow_id" => run.workflow.id,
+      "directly_owned" => true
+    ))
   end
 
   it "keeps WorkUnit diagnostics out of the workflow list when debug mode is enabled" do
@@ -1330,7 +1392,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     body = parse_body
-    expect(body.keys).to contain_exactly("v", "workflows", "workflows_pagination", "ui_workflow_actions")
+    expect(body.keys).to contain_exactly("v", "workflows", "active_affecting_workflows", "workflows_pagination", "ui_workflow_actions")
   end
 
   it "loads full step and run detail only from the expanded workflow endpoint" do

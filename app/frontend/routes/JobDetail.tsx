@@ -106,7 +106,7 @@ import {
   tabFromLocation
 } from "./jobDetail/queryKeys"
 import { formatCurrency, jobSlug, withRoutePrefix } from "./jobDetail/formatting"
-import { WorkflowsTab } from "./jobDetail/WorkflowGraph"
+import { AffectingWorkflowsPanel, WorkflowsTab } from "./jobDetail/WorkflowGraph"
 import { RecoveryCard } from "./jobDetail/RecoveryCard"
 import { AgentConversationTab } from "./jobDetail/AgentConversation"
 import { SourceTab } from "./jobDetail/SourceBrowser"
@@ -1133,6 +1133,7 @@ function SummaryTab({
       <RecoveryCard command={command} payload={payload} />
       <NeedsAttentionBanner command={command} job={payload.job} />
       <TriageDecisionBanner job={payload.job} />
+      <AffectingWorkflowsPanel prefix={prefix} summary workflows={(payload.active_affecting_workflows || []).filter((workflow) => workflow.responsible_for_summary_state)} />
       <JobSummaryNotices command={command} payload={payload} prefix={prefix} showUnsatisfiedDependencies={showUnsatisfiedDependencies} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[62%_38%]">

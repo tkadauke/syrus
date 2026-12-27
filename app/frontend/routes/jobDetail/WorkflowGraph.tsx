@@ -31,6 +31,7 @@ import {
   type JobCoworkerReviewIteration,
   type JobSecurityReviewIteration,
   type JobDetailPayload,
+  type JobAffectingWorkflow,
   type JobPrLinkRole,
   type JobRun,
   type JobRunArtifactsPayload,
@@ -130,15 +131,18 @@ export function WorkflowsTab({
 }) {
   const { t } = useT("jobs")
   const workUnits = payload.work_units || []
+  const externallyOwned = (payload.active_affecting_workflows || []).filter((workflow) => !workflow.directly_owned)
   if (loading) return <PanelMessage>{t("section_workflows_loading")}</PanelMessage>
   if (error) return <PanelMessage tone="error">{errorMessage(error, t("section_workflows_load_error"))}</PanelMessage>
-  if (payload.workflows.length === 0 && workUnits.length === 0 && !payload.current_intent) return <PanelMessage>{t("section_no_workflows")}</PanelMessage>
+  if (payload.workflows.length === 0 && workUnits.length === 0 && externallyOwned.length === 0 && !payload.current_intent)
+    return <PanelMessage>{t("section_no_workflows")}</PanelMessage>
 
   return (
     <div className="space-y-4">
       <RecoveryCard command={command} payload={payload} />
       <DesiredWorkPanel intent={payload.current_intent || null} />
       <WorkUnitsPanel command={command} payload={payload} prefix={prefix} units={workUnits} />
+      <AffectingWorkflowsPanel prefix={prefix} workflows={externallyOwned} />
       <WorkflowsPagination payload={payload} prefix={prefix} />
       {payload.workflows.map((workflow, index) => (
         <WorkflowCard
@@ -152,6 +156,66 @@ export function WorkflowsTab({
       ))}
       <WorkflowsPagination payload={payload} prefix={prefix} />
     </div>
+  )
+}
+
+export function AffectingWorkflowsPanel({
+  workflows,
+  prefix,
+  summary = false
+}: {
+  workflows: JobAffectingWorkflow[]
+  prefix: string
+  summary?: boolean
+}) {
+  const { t } = useT("jobs")
+  if (workflows.length === 0) return null
+
+  return (
+    <Section.Root padding="none" data-testid={summary ? "summary-affecting-workflows" : "affecting-workflows"}>
+      <div className="border-b border-border px-4 py-3">
+        <Text as="h3" variant="heading-sm">{t("affecting_workflows_title")}</Text>
+        <Text className="mt-1" variant="muted">{t("affecting_workflows_description")}</Text>
+      </div>
+      <div className="divide-y divide-border">
+        {workflows.map((item) => (
+          <div className="min-w-0 px-4 py-3" key={item.workflow_id}>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link className="font-mono font-semibold text-brand hover:underline" to={withRoutePrefix(item.workflow_path, prefix)}>
+                    {item.workflow_slug}
+                  </Link>
+                  <StatusPill state={item.workflow_state} />
+                  <SmallPill>{item.workflow_label}</SmallPill>
+                </div>
+                <p className="mt-1 text-sm text-text-secondary">{item.progress_label}</p>
+                {item.blocked_label ? <p className="mt-1 text-sm text-danger">{t("affecting_workflows_blocked", { reason: item.blocked_label })}</p> : null}
+              </div>
+              {item.responsible_for_summary_state ? <TonePill active tone="blue">{t("affecting_workflows_drives_state")}</TonePill> : null}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
+              <span>{item.scope.label}</span>
+              {!item.directly_owned ? (
+                <span>{t("affecting_workflows_external_owner", { owner: item.scope.label || item.owning_job.slug })}</span>
+              ) : (
+                <span>{t("affecting_workflows_direct")}</span>
+              )}
+              {item.started_at ? <span>{t("affecting_workflows_started")} <RelativeTimestamp value={item.started_at} /></span> : null}
+            </div>
+            {item.other_members_count > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-1 text-xs text-text-muted">
+                <span>{t("affecting_workflows_other_members")}</span>
+                {item.other_members.map((member) => (
+                  <Link className="font-mono text-brand hover:underline" key={member.id} to={withRoutePrefix(member.path, prefix)}>{member.slug}</Link>
+                ))}
+                {item.other_members_truncated ? <span>{t("affecting_workflows_more_members", { count: item.other_members_count - item.other_members.length })}</span> : null}
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </Section.Root>
   )
 }
 
