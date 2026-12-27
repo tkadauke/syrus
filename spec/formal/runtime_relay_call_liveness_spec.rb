@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "runtime relay call liveness" do
+  cases = FormalConformance.cases("runtime_relay_call_liveness")
+
   FixtureClock = Struct.new(:origin, :elapsed) do
     def now = origin + elapsed
     def advance(seconds) = self.elapsed += seconds
@@ -26,7 +28,7 @@ RSpec.describe "runtime relay call liveness" do
       last_seen_at: clock.now, disconnected_at: clock.now)
   end
 
-  JSON.parse(Rails.root.join("spec/fixtures/formal/runtime_relay_call_liveness.json").read).each do |fixture|
+  cases.each do |fixture|
     it fixture.fetch("name") do
       case fixture.fetch("liveness")
       when "live" then connected_daemon

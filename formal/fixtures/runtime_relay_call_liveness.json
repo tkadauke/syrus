@@ -1,0 +1,7 @@
+{"model": "runtime_relay_call_liveness", "mode": "fixture", "cases": [
+  {"input":{"deadline_ms":1000,"disconnect_at_ms":null,"liveness":"never_connected","name":"worker never connected","terminal_at_ms":null},"output":{"outcome":"RuntimeRelay::Disconnected","returned_by_ms":0}},
+  {"input":{"deadline_ms":1000,"disconnect_at_ms":null,"liveness":"disconnected","name":"worker disconnected before admission","terminal_at_ms":null},"output":{"outcome":"RuntimeRelay::Disconnected","returned_by_ms":0}},
+  {"input":{"deadline_ms":1000,"disconnect_at_ms":null,"liveness":"live","name":"connected worker never answers","terminal_at_ms":null},"output":{"outcome":"RuntimeRelay::DeadlineExceeded","returned_by_ms":1250}},
+  {"input":{"deadline_ms":1000,"disconnect_at_ms":110,"liveness":"live","name":"connected worker disappears while caller waits","terminal_at_ms":null},"output":{"outcome":"RuntimeRelay::DeadlineExceeded","returned_by_ms":1250}},
+  {"input":{"deadline_ms":1000,"disconnect_at_ms":null,"liveness":"live","name":"connected worker answers","terminal_at_ms":110},"output":{"outcome":"result","returned_by_ms":1250}}
+]}
