@@ -53,6 +53,46 @@ RSpec.describe BroadcastsJobProgress do
     )
   end
 
+  it "invalidates member Job workflow payloads when an externally owned Workflow advances" do
+    member_job = Factories.job_record(user:, repository:)
+    workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: job)
+    workflow.work_unit.work_unit_members.create!(job: member_job, role: "member")
+    step = workflow.steps.first
+    allow(ActionCable.server).to receive(:broadcast)
+
+    step.start!
+    step.save!
+
+    expect(ActionCable.server).to have_received(:broadcast).with(
+      JobChannel.stream_name(member_job.id),
+      hash_including(
+        "type" => "job.updated",
+        "resource" => "job",
+        "id" => member_job.id,
+        "changed" => include("step.updated", "state", "started_at")
+      )
+    )
+  end
+
+  it "invalidates member Job workflow payloads when WorkUnit progress changes" do
+    member_job = Factories.job_record(user:, repository:)
+    workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: job)
+    workflow.work_unit.work_unit_members.create!(job: member_job, role: "member")
+    allow(ActionCable.server).to receive(:broadcast)
+
+    workflow.work_unit.update!(state: "blocked", blocked_reason: "admission_control")
+
+    expect(ActionCable.server).to have_received(:broadcast).with(
+      JobChannel.stream_name(member_job.id),
+      hash_including(
+        "type" => "job.updated",
+        "resource" => "job",
+        "id" => member_job.id,
+        "changed" => include("workflow.work_unit_updated", "state", "blocked_reason")
+      )
+    )
+  end
+
   it "broadcasts a job update when a Run changes progress state" do
     workflow = Workflow.create!(job: job, trigger_kind: "initial")
     step = Step.create!(workflow: workflow, kind: "implement", position: 0)

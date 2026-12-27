@@ -18,4 +18,30 @@ RSpec.describe WorkUnitMember do
     expect(duplicate).not_to be_valid
     expect(duplicate.errors[:job_id]).to be_present
   end
+
+  it "touches the WorkUnit and invalidates the member Job when membership changes" do
+    job = Factories.job_record
+    work_unit.update_column(:updated_at, 1.day.ago)
+    previous_updated_at = work_unit.updated_at
+    allow(ActionCable.server).to receive(:broadcast)
+
+    member = described_class.create!(work_unit:, job:, role: "primary")
+
+    expect(work_unit.reload.updated_at).to be > previous_updated_at
+    expect(ActionCable.server).to have_received(:broadcast).with(
+      JobChannel.stream_name(job.id),
+      hash_including(
+        "type" => "job.updated",
+        "resource" => "job",
+        "id" => job.id,
+        "changed" => [ "workflow.membership_created" ]
+      )
+    )
+
+    member.destroy!
+    expect(ActionCable.server).to have_received(:broadcast).with(
+      JobChannel.stream_name(job.id),
+      hash_including("changed" => [ "workflow.membership_destroyed" ])
+    )
+  end
 end

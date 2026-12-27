@@ -313,15 +313,23 @@ module App
           if unit_ids.empty?
             {}
           else
-            WorkUnitMember.joins(:job)
+            ranked_member_ids = WorkUnitMember.joins(:job)
               .merge(Job.visible_to(@user))
               .where(work_unit_id: unit_ids)
               .where.not(job_id: @job.id)
+              .select(
+                "work_unit_members.id, ROW_NUMBER() OVER " \
+                "(PARTITION BY work_unit_members.work_unit_id ORDER BY work_unit_members.id) AS syrus_member_rank"
+              )
+
+            bounded_member_ids = WorkUnitMember.from("(#{ranked_member_ids.to_sql}) ranked_work_unit_members")
+              .where("syrus_member_rank <= ?", MAX_AFFECTING_MEMBERS)
+              .select(:id)
+
+            WorkUnitMember.where(id: bounded_member_ids)
               .includes(:job)
               .order(:work_unit_id, :id)
-              .limit(unit_ids.size * MAX_AFFECTING_MEMBERS)
               .group_by(&:work_unit_id)
-              .transform_values { |members| members.first(MAX_AFFECTING_MEMBERS) }
           end
         end
       end
@@ -350,7 +358,8 @@ module App
 
         workflow_ids = WorkUnit.where(id: unit_ids).where.not(workflow_id: nil).pluck(:workflow_id)
         [
-          WorkUnit.where(id: unit_ids).pick(Arel.sql("COUNT(*)"), Arel.sql("MAX(updated_at)")),
+          WorkUnit.where(id: unit_ids).order(:id).pluck(:id, :updated_at)
+            .map { |id, updated_at| [ id, updated_at&.to_f ] },
           Workflow.where(id: workflow_ids).pick(Arel.sql("COUNT(*)"), Arel.sql("SUM(entity_revision)")),
           Step.where(workflow_id: workflow_ids).pick(Arel.sql("COUNT(*)"), Arel.sql("SUM(entity_revision)")),
           Run.joins(:step).where(steps: { workflow_id: workflow_ids }).pick(Arel.sql("COUNT(*)"), Arel.sql("SUM(runs.entity_revision)"))

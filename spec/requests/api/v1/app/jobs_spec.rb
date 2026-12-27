@@ -1356,6 +1356,51 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     )
   end
 
+  it "bounds other member context independently for each affecting Workflow" do
+    member = Factories.job_record(user: user, repository: repo, state: "implemented")
+    first_owner = Factories.job_record(user: user, repository: repo)
+    first_workflow = WorkUnits::Launcher.instantiate(
+      kind: "job_bundle",
+      job: first_owner,
+      member_jobs: [ first_owner, member, *Array.new(6) { Factories.job_record(user: user, repository: repo) } ]
+    )
+    second_owner = Factories.job_record(user: user, repository: repo)
+    second_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: second_owner)
+    second_workflow.work_unit.work_unit_members.create!(job: member, role: "member")
+
+    get "/api/v1/app/jobs/#{member.id}"
+
+    affecting = parse_body.fetch("active_affecting_workflows").index_by { |item| item.fetch("workflow_id") }
+    expect(affecting.fetch(first_workflow.id)).to include(
+      "other_members_count" => 7,
+      "other_members_truncated" => true
+    )
+    expect(affecting.fetch(first_workflow.id).fetch("other_members").size).to eq(5)
+    expect(affecting.fetch(second_workflow.id).fetch("other_members")).to include(
+      include("id" => second_owner.id)
+    )
+  end
+
+  it "changes the workflows ETag for membership and non-latest WorkUnit updates" do
+    member = Factories.job_record(user: user, repository: repo, state: "implemented")
+    first_owner = Factories.job_record(user: user, repository: repo)
+    first_workflow = WorkUnits::Launcher.instantiate(kind: "job_bundle", job: first_owner, member_jobs: [ first_owner, member ])
+    second_owner = Factories.job_record(user: user, repository: repo)
+    second_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: second_owner)
+    second_workflow.work_unit.work_unit_members.create!(job: member, role: "member")
+    first_workflow.work_unit.update_column(:updated_at, 2.days.ago)
+    second_workflow.work_unit.update_column(:updated_at, 1.day.ago)
+
+    initial_etag = App::JobDetailPayload.workflows_etag(job: member, user: user)
+    first_workflow.work_unit.update!(blocked_reason: "admission_control")
+    work_unit_etag = App::JobDetailPayload.workflows_etag(job: member, user: user)
+    expect(work_unit_etag).not_to eq(initial_etag)
+
+    another_member = Factories.job_record(user: user, repository: repo)
+    first_workflow.work_unit.work_unit_members.create!(job: another_member, role: "member")
+    expect(App::JobDetailPayload.workflows_etag(job: member, user: user)).not_to eq(work_unit_etag)
+  end
+
   it "returns only collapsed workflow summaries and pagination for live refreshes" do
     run = job.initial_run
     if (unit = run.workflow.work_unit)
