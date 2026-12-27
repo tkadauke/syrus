@@ -34,7 +34,7 @@ RSpec.describe "runtime relay daemon safety", :ci_only do
       def send_text(json) = sent << JSON.parse(json)
     end.new
     daemon = RuntimeRelay::Daemon.new(url: "ws://localhost/relay", token: "token", worker_key: "worker",
-      connector: ->(*) {}, registry:, max_inflight: 3)
+      connector: ->(*) { }, registry:, max_inflight: 3)
     daemon.instance_variable_set(:@transport, transport)
     requests = 8.times.map do |index|
       lambda do |barrier|
@@ -66,7 +66,7 @@ RSpec.describe "runtime relay daemon safety", :ci_only do
       define_singleton_method(:keys) { [ "test" ] }
     end
     daemon = RuntimeRelay::Daemon.new(url: "ws://localhost/relay", token: "token", worker_key: "worker",
-      connector: ->(*) {}, registry:, max_inflight: 3)
+      connector: ->(*) { }, registry:, max_inflight: 3)
     requests = 8.times.map do
       lambda do |barrier|
         barrier.wait(:duplicate_requests_ready_to_admit)
