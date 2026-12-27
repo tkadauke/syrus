@@ -1,0 +1,99 @@
+/-!
+# Source sweeps preserve active and starting sessions
+
+The server-driven sweep is a two-boundary protocol. The worker first records a
+marker, the server then reads its authoritative live-session list, and deletion
+finally rechecks each source under its per-session mutex. A session already
+active or starting at the live read is listed. A session that starts after the
+read creates or touches its source after the marker, so it is not eligible for
+that sweep. `SourceStore#status` no longer invokes expiry for unrelated
+sessions; the age-based sweep requires the same live list and marker.
+
+`expireBefore` retains the former mtime-only expiry behavior. Its named
+counterexample shows an old active session losing its source.
+-/
+namespace SyrusModel.SourceSweep
+
+inductive SessionState | inactive | starting | active
+deriving DecidableEq, Repr
+
+inductive SweepPhase | idle | marked | listed
+deriving DecidableEq, Repr
+
+structure State where
+  session : SessionState
+  phase : SweepPhase
+  source : Bool
+  oldAtMarker : Bool
+  liveListed : Bool := false
+  touchedAfterMarker : Bool := false
+  deleted : Bool := false
+deriving DecidableEq, Repr
+
+inductive Op | mark | readLive | start | activate | touch | delete
+deriving DecidableEq, Repr
+
+def isProtected (s : State) : Bool := s.session != .inactive
+
+def step (s : State) : Op → State
+  | .mark => { s with phase := .marked, liveListed := false, touchedAfterMarker := false }
+  | .readLive =>
+      if s.phase = .marked then
+        { s with phase := .listed, liveListed := isProtected s }
+      else s
+  | .start =>
+      let started := { s with session := .starting }
+      let sourced := { started with source := true }
+      let restored := { sourced with deleted := false }
+      { restored with touchedAfterMarker := decide (s.phase != .idle) }
+  | .activate =>
+      if s.session = .starting then { s with session := .active } else s
+  | .touch =>
+      if isProtected s && s.source then
+        { s with touchedAfterMarker := decide (s.phase != .idle) }
+      else s
+  | .delete =>
+      if s.phase = .listed && s.source && s.oldAtMarker &&
+          !s.liveListed && !s.touchedAfterMarker then
+        { s with source := false, deleted := true, phase := .idle }
+      else s
+
+def run (s : State) (ops : List Op) : State := ops.foldl step s
+
+def Safe (s : State) : Prop := isProtected s = true → s.deleted = false
+
+def Valid (s : State) : Prop :=
+  Safe s ∧ (isProtected s = true → s.phase = .listed →
+    s.liveListed = true ∨ s.touchedAfterMarker = true)
+
+theorem step_valid (s : State) (op : Op) (valid : Valid s) : Valid (step s op) := by
+  cases s with
+  | mk session phase source oldAtMarker liveListed touchedAfterMarker deleted =>
+    cases session <;> cases phase <;> cases op <;>
+      simp_all [Valid, Safe, isProtected, step] <;>
+      split <;> simp_all
+
+theorem every_schedule_valid (s : State) (valid : Valid s) (ops : List Op) :
+    Valid (run s ops) := by
+  induction ops generalizing s with
+  | nil => simpa [run]
+  | cons op rest ih =>
+      simp only [run, List.foldl_cons]
+      exact ih (step s op) (step_valid s op valid)
+
+theorem every_schedule_safe (s : State) (valid : Valid s) (ops : List Op) :
+    Safe (run s ops) := by
+  exact (every_schedule_valid s valid ops).1
+
+def expireBefore (s : State) : State :=
+  if s.source && s.oldAtMarker then { s with source := false, deleted := true } else s
+
+/-- The former expiry sweep ignored liveness and deleted an old active source. -/
+example :
+    let activeOld : State := {
+      session := .active, phase := .idle, source := true, oldAtMarker := true
+    }
+    (expireBefore activeOld).deleted = true ∧ isProtected (expireBefore activeOld) = true := by
+  decide
+
+end SyrusModel.SourceSweep
