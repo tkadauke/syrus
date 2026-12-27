@@ -96,7 +96,33 @@ RSpec.describe Syrus::PluginPackage::Validator do
 
   it "rejects non-public host APIs" do
     bad = entries.merge("plugin/lib/bad.rb" => { data: "Job.find(1)\n" })
-    expect(described_class.new(archive(bad)).call.errors.join).to include("non-public Syrus API")
+    expect(described_class.new(archive(bad)).call.errors.join).to include("non-public host APIs: Job")
+  end
+
+  it "does not treat core-looking words in strings or comments as API references" do
+    harmless = entries.merge("plugin/lib/messages.rb" => { data: <<~RUBY })
+      # Workflow and Repository are useful words in documentation.
+      HEADER = "X-Syrus-Job-Id"
+      DESCRIPTION = "Run one result-producing SQL statement"
+    RUBY
+
+    expect(described_class.new(archive(harmless)).call).to be_valid
+  end
+
+  it "accepts documented plugin interfaces without declaring them as host APIs" do
+    plugin_api = entries.merge("plugin/lib/api.rb" => { data: "module Weather; extend Syrus::PluginApi; end\n" })
+
+    expect(described_class.new(archive(plugin_api)).call).to be_valid
+  end
+
+  it "accepts a gemspec version constant" do
+    constant_gemspec = gemspec.sub('spec.version = "1.2.3"', "spec.version = Weather::VERSION")
+    constant_entries = entries.merge(
+      "plugin/weather.gemspec" => { data: constant_gemspec },
+      "plugin/lib/weather/version.rb" => { data: "module Weather\n  VERSION = \"1.2.3\"\nend\n" }
+    )
+
+    expect(described_class.new(archive(constant_entries)).call).to be_valid
   end
 
   it "accepts plugin constants whose names start with core constant names" do

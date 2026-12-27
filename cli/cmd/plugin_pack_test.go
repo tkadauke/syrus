@@ -47,6 +47,42 @@ func TestPluginPackageIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestInspectPluginPackageReadsVersionConstantAndMetadataHash(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "weather.gemspec"), []byte(`Gem::Specification.new do |spec|
+  spec.name = "weather"
+  spec.version = Weather::VERSION
+  spec.metadata = { "requires_syrus" => ">= 1.0" }
+end
+`), 0644)
+	os.MkdirAll(filepath.Join(root, "lib", "weather"), 0755)
+	os.WriteFile(filepath.Join(root, "lib", "weather", "version.rb"), []byte("module Weather\n  VERSION = \"1.2.3\"\nend\n"), 0644)
+	os.WriteFile(filepath.Join(root, "lib", "weather.rb"), []byte("module Weather; extend Syrus::PluginApi; end\n"), 0644)
+
+	manifest, _, err := inspectPluginPackage(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Version != "1.2.3" || manifest.RequiresSyrus != ">= 1.0" {
+		t.Fatalf("unexpected gemspec fields: version=%q requires_syrus=%q", manifest.Version, manifest.RequiresSyrus)
+	}
+	if len(manifest.PublicHostAPIs) != 0 {
+		t.Fatalf("documented plugin interfaces are not host APIs: %v", manifest.PublicHostAPIs)
+	}
+}
+
+func TestInspectPluginPackageFailsClearlyWhenVersionCannotBeRead(t *testing.T) {
+	root := packageFixture(t)
+	gemspec := filepath.Join(root, "weather.gemspec")
+	data, _ := os.ReadFile(gemspec)
+	os.WriteFile(gemspec, []byte(strings.Replace(string(data), `spec.version = "1.2.3"`, "spec.version = build_version", 1)), 0644)
+
+	_, _, err := inspectPluginPackage(root)
+	if err == nil || !strings.Contains(err.Error(), "cannot determine plugin version") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestPluginPackRefusesFailedValidation(t *testing.T) {
 	root := packageFixture(t)
 	runner := &fakePluginRunner{runErr: fmt.Errorf("invalid plugin")}
