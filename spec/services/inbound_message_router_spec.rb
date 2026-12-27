@@ -11,17 +11,18 @@ RSpec.describe InboundMessageRouter do
   describe "#call" do
     context "when the external_id is not linked to any Syrus account" do
       it "returns :not_linked without creating a session or message" do
-        result = described_class.new(
-          platform: "slack",
-          external_id: "99999",
-          external_handle: "@stranger",
-          message_text: "Hello"
-        ).call
+        result = nil
+        expect {
+          result = described_class.new(
+            platform: "slack",
+            external_id: "99999",
+            external_handle: "@stranger",
+            message_text: "Hello"
+          ).call
+        }.to change(ChatSession, :count).by(0).and change(ChatMessage, :count).by(0)
 
         expect(result.status).to eq(:not_linked)
         expect(result.session).to be_nil
-        expect(ChatSession.count).to eq(0)
-        expect(ChatMessage.count).to eq(0)
       end
     end
 
