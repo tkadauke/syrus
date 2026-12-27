@@ -62,6 +62,7 @@ for (const theme of ["light", "dark"] as const) {
 async function openSeededJob(page: Page, title: string) {
   const row = await jobsListRow(page, title)
   await row.getByRole("link", { name: title, exact: true }).click()
+  await expect(page).toHaveURL(/\/jobs\/\d+(?:[/?#]|$)/)
 }
 
 async function applyTheme(page: Page, theme: "light" | "dark") {
