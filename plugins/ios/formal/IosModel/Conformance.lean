@@ -20,9 +20,9 @@ structure VideoLeaseOutput where
   deriving ToJson, FromJson
 
 def answer (i : VideoLeaseInput) : VideoLeaseOutput :=
-  let deadline := stoppedBy i.lastKeepalive i.ttl i.driverIdleTimeout
-  { stopped := i.driverReturnedAt ≤ deadline
-    stoppedAt := i.driverReturnedAt
+  let result := afterDriverReturn (i.lastKeepalive + i.ttl) i.driverReturnedAt
+  { stopped := !result.running
+    stoppedAt := result.now
     driverCalls := 1 }
 
 def videoLease : Model :=
