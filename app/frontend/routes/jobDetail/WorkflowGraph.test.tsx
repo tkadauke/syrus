@@ -141,6 +141,54 @@ function command() {
 }
 
 describe("WorkflowsTab", () => {
+  it("shows externally owned affecting work responsively without duplicating direct workflows", () => {
+    mockMobileViewport()
+    const affecting = {
+      workflow_id: 99,
+      workflow_slug: "WF-99",
+      workflow_path: "/jobs/12?tab=workflows#workflow-99",
+      workflow_kind: "stack_rebase",
+      workflow_label: "Stack rebase",
+      workflow_state: "running",
+      work_unit_id: 7,
+      work_unit_kind: "stack_rebase",
+      work_unit_state: "running",
+      directly_owned: false,
+      responsible_for_summary_state: true,
+      summary_state: "running",
+      owning_job: { id: 12, slug: "JOB-12", path: "/jobs/12" },
+      scope: { type: "epic", id: 4, label: "EPIC-4", path: "/epics/4" },
+      current_step: { id: 8, kind: "rebase", display_name: "Rebase stack", state: "running", position: 1 },
+      progress_label: "Rebase stack · Running",
+      blocked_reason: null,
+      blocked_label: null,
+      started_at: "2026-12-27T10:00:00Z",
+      other_members: [{ id: 13, slug: "JOB-13", path: "/jobs/13" }],
+      other_members_count: 1,
+      other_members_truncated: false
+    }
+
+    render(
+      <MemoryRouter>
+        <WorkflowsTab command={command()} payload={payload({ active_affecting_workflows: [affecting] })} prefix="" />
+      </MemoryRouter>
+    )
+
+    expect(screen.getByTestId("affecting-workflows")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "WF-99" })).toHaveAttribute("href", affecting.workflow_path)
+    expect(screen.getByText("Affects this Job · owned by EPIC-4")).toBeInTheDocument()
+    expect(screen.getByText("Rebase stack · Running")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "JOB-13" })).toHaveAttribute("href", "/jobs/13")
+
+    const direct = { ...affecting, workflow_id: 100, workflow_slug: "WF-100", directly_owned: true }
+    render(
+      <MemoryRouter>
+        <WorkflowsTab command={command()} payload={payload({ active_affecting_workflows: [direct], workflows: [workflowWithStepDetails({} as never)] })} prefix="" />
+      </MemoryRouter>
+    )
+    expect(screen.queryByRole("link", { name: "WF-100" })).not.toBeInTheDocument()
+  })
+
   it("keeps consumed failure evidence visible after the workflow resumes", () => {
     const workflow = workflowWithStepDetails({} as never)
     workflow.state = "running"
