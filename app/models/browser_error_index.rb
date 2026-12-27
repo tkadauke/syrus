@@ -47,13 +47,22 @@ class BrowserErrorIndex < SearchRecord
       )
     end
 
-    def prune_before(cutoff)
+    def prune_before(cutoff, limit:)
       return unless available?
 
       connection.exec_delete(
-        "DELETE FROM browser_error_fts WHERE occurred_at < ?",
+        <<~SQL.squish,
+          DELETE FROM browser_error_fts
+          WHERE rowid IN (
+            SELECT rowid
+            FROM browser_error_fts
+            WHERE occurred_at < ?
+            ORDER BY occurred_at ASC, rowid ASC
+            LIMIT ?
+          )
+        SQL
         "BrowserErrorIndex Prune",
-        [ bind(cutoff.iso8601(6)) ]
+        [ bind(cutoff.iso8601(6)), bind(limit) ]
       )
     end
 

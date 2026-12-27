@@ -67,4 +67,34 @@ RSpec.describe BrowserErrorIndex do
 
     expect(described_class.available?).to be(false)
   end
+
+  it "prunes expired rows in bounded batches" do
+    cutoff = 1.day.ago
+    user = Factories.user
+    stale_events = 3.times.map do |index|
+      BrowserErrorEvent.create!(
+        user: user,
+        occurred_at: cutoff - index.minutes,
+        fingerprint: "stale-#{index}",
+        name: "TypeError",
+        message: "stale"
+      )
+    end
+    fresh_event = BrowserErrorEvent.create!(
+      user: user,
+      occurred_at: cutoff + 1.minute,
+      fingerprint: "fresh",
+      name: "TypeError",
+      message: "fresh"
+    )
+    (stale_events + [ fresh_event ]).each { |event| described_class.upsert(event) }
+
+    expect(described_class.prune_before(cutoff, limit: 2)).to eq(2)
+    remaining_ids = SearchRecord.connection.select_values(
+      "SELECT browser_error_event_id FROM browser_error_fts ORDER BY browser_error_event_id"
+    ).map(&:to_i)
+
+    expect(remaining_ids).to include(fresh_event.id)
+    expect(remaining_ids & stale_events.map(&:id)).to contain_exactly(stale_events.first.id)
+  end
 end
