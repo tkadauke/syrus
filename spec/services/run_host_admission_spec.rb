@@ -256,6 +256,39 @@ RSpec.describe RunHostAdmission do
       expect(described_class.call(run: run)).to be_defer
     end
 
+    # Regression: a pod's `runs` and `merges` pools are separate worker
+    # processes, and each kept its own in-flight registry. Two whole-host
+    # rspec shards were admitted three seconds apart onto one 8-CPU pod, one
+    # from each process, and the pod sat at 100% CPU for half an hour.
+    describe "claims recorded by another worker process on this host" do
+      def claim_from_process(pid, cores)
+        sibling = run.step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider)
+        path = GraderResourceGrant.inflight_path
+        state = File.exist?(path) ? JSON.parse(File.read(path)) : {}
+        state[sibling.id.to_s] = { "cores" => cores, "pid" => pid }
+        File.write(path, JSON.generate(state))
+        sibling
+      end
+
+      it "books the host out for a shard another process admitted moments ago" do
+        2.times { claim_from_process(Process.ppid, 3) }
+
+        decision = described_class.call(run: run)
+
+        expect(decision).to be_defer
+        expect(decision.details["resource_guard_binding_terms"]).to eq([ "grader_cpu_booked" ])
+      end
+
+      it "drops a claim whose recording process is gone" do
+        dead_pid = Process.spawn("true")
+        Process.wait(dead_pid)
+        2.times { claim_from_process(dead_pid, 3) }
+
+        expect(described_class.call(run: run)).to be_admit
+        expect(GraderResourceGrant.inflight_claims(excluding_run_id: nil)).to eq(run.id => 3)
+      end
+    end
+
     # Regression: equal-work rspec shards ran `-n 12` and `-n 3` in one round
     # and took 3 and 17 minutes; the round waited for the 17.
     describe "declared cpu_min" do
