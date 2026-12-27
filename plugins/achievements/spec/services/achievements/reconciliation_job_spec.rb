@@ -16,7 +16,9 @@ RSpec.describe Achievements::ReconciliationJob do
     expect { described_class.enqueue_if_needed }.not_to have_enqueued_job(described_class)
 
     allow(Achievements).to receive(:enabled?).and_return(true)
-    Achievements::Reconciliation.for_version(version).complete!
+    marker = Achievements::Reconciliation.for_version(version)
+    expect(marker.claim!).to be(true)
+    expect(marker.complete!).to be(true)
     expect { described_class.enqueue_if_needed }.not_to have_enqueued_job(described_class)
   end
 
