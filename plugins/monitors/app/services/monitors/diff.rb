@@ -150,6 +150,5 @@ module Monitors
         add(:step_disable_changed, section, step_id, before: before, after: state)
       end
     end
-
   end
 end
