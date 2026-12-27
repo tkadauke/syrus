@@ -82,7 +82,8 @@ structure FailureOutput where
   deriving ToJson, FromJson
 
 def outcomeName : FailureOutcome.Outcome → String
-  | .usage => "provider_usage_limit" | .auth => "provider_auth_expired" | .generic => "turn_failed"
+  | .usage => "provider_usage_limit" | .auth => "provider_auth_expired"
+  | .serverError => "server_error" | .generic => "turn_failed"
 
 def failureAnswer (i : FailureInput) : FailureOutput :=
   let classified := FailureOutcome.classify i.code i.status

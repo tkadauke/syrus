@@ -14,7 +14,7 @@ models:
   - path: app/services/codex_error_classifier.rb
     owner: CodexErrorClassifier
     method: outcome
-    sha: 97d7d1e2815c5334
+    sha: 405e27fa9e36b747
   - path: app/services/codex_error_classifier.rb
     owner: CodexErrorClassifier
     method: error_bodies
