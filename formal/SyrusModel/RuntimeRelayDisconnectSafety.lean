@@ -6,7 +6,10 @@ This models `RuntimeRelay::Hub::Link#handle_hello`, `#pump`,
 `#fail_dispatched_calls`. A call records the connection that changed it from
 pending to dispatched. Replacing a Link changes the daemon row first, so the
 old Link can no longer dispatch, then fails only calls bearing the old
-connection id. A later disconnect likewise settles only its own calls.
+connection id. Dispatch holds a lock on that daemon row while it checks
+ownership, claims calls, and sends them, so replacement and dispatch are the
+atomic `connect` and `dispatch` actions below. A later disconnect likewise
+settles only its own calls.
 
 `workerWideDisconnect_is_unsafe` preserves the pre-fix behavior as a named
 counterexample: after connection 2 dispatches, connection 1's late disconnect

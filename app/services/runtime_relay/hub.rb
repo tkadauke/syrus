@@ -173,20 +173,28 @@ module RuntimeRelay
       def dispatch_pending
         return unless connection_scoping_available?
 
-        window = MAX_INFLIGHT_RPCS - RuntimeRelayCall.for_worker(worker_key).where(state: "dispatched").count
-        return if window <= 0
+        RuntimeRelayDaemon.transaction do
+          # Serialize dispatch with connection replacement across hub processes.
+          # Keeping this row lock through send_frame means a replacement cannot
+          # become owner between the call claim and delivery to this connection.
+          daemon = RuntimeRelayDaemon.lock.find_by(worker_key: worker_key)
+          return unless daemon&.connection_id == connection_id
 
-        RuntimeRelayCall.for_worker(worker_key).where(state: "pending").order(:id).limit(window).each do |call|
-          remaining_ms = ((call.deadline_at - Time.current) * 1000).to_i
-          next if remaining_ms <= 0 # expire_calls settles it
+          window = MAX_INFLIGHT_RPCS - RuntimeRelayCall.for_worker(worker_key).where(state: "dispatched").count
+          return if window <= 0
 
-          claimed = RuntimeRelayCall.where(id: call.id, state: "pending").update_all(
-            state: "dispatched", connection_id: connection_id, dispatched_at: Time.current
-          )
-          next unless claimed == 1
+          RuntimeRelayCall.for_worker(worker_key).where(state: "pending").order(:id).limit(window).each do |call|
+            remaining_ms = ((call.deadline_at - Time.current) * 1000).to_i
+            next if remaining_ms <= 0 # expire_calls settles it
 
-          send_frame(Protocol.encode(:rpc, :request, id: call.call_id, handler: call.handler_key, method: call.method_name,
-            params: call.params || {}, session: call.session_ref, deadline_ms: [ remaining_ms, 1 ].max))
+            claimed = RuntimeRelayCall.where(id: call.id, state: "pending").update_all(
+              state: "dispatched", connection_id: connection_id, dispatched_at: Time.current
+            )
+            next unless claimed == 1
+
+            send_frame(Protocol.encode(:rpc, :request, id: call.call_id, handler: call.handler_key, method: call.method_name,
+              params: call.params || {}, session: call.session_ref, deadline_ms: [ remaining_ms, 1 ].max))
+          end
         end
       end
 
