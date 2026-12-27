@@ -580,13 +580,32 @@ RSpec.describe GithubClient do
       )
     end
 
-    def fake_octokit(check_runs:, workflow_runs:)
-      double(
+    def fake_octokit(check_runs:, workflow_runs:, jobs: {})
+      octokit = double(
         "octokit",
         last_response: nil,
         check_runs_for_ref: OpenStruct.new(check_runs: check_runs),
         repository_workflow_runs: OpenStruct.new(workflow_runs: workflow_runs)
       )
+      allow(octokit).to receive(:get) do |path|
+        jobs.fetch(path.split("/").last) { OpenStruct.new(steps: [ OpenStruct.new(name: "Run", conclusion: "failure") ], runner_name: "runner-1") }
+      end
+      octokit
+    end
+
+    # Regression: with Actions billing exhausted, GitHub fails every job
+    # without starting it; main must read inconclusive, never broken.
+    it "treats an Actions job GitHub never started as inconclusive, not failed" do
+      client = described_class.new(user)
+      check_runs = [ github_actions_check(name: "rspec", status: "completed", conclusion: "failure", run_id: 222) ]
+      workflow_runs = [ OpenStruct.new(id: 222, name: "CI", event: "push") ]
+      jobs = { "22299" => OpenStruct.new(steps: [], runner_name: "") }
+      client.instance_variable_set(:@client, fake_octokit(check_runs:, workflow_runs:, jobs:))
+
+      summary = client.main_branch_check_runs_summary_for("acme/widgets", "abc123")
+
+      expect(summary).to include(any_failed?: false, any_cancelled?: true, all_passed?: false, failed_checks: [])
+      expect(summary[:not_started_checks]).to contain_exactly(include(name: "rspec"))
     end
 
     it "ignores failed Release workflow checks when the regular CI workflow passed" do
@@ -735,6 +754,21 @@ RSpec.describe GithubClient do
       detail = client.check_runs_detail_for("acme/widgets", "abc123")
 
       expect(detail[:failed_checks].first[:log]).to be_nil
+    end
+
+    # Regression: with Actions billing exhausted, GitHub marks every job
+    # "failure" without starting it, and that held the landing gate as if the
+    # change had broken CI.
+    context "when GitHub did not start the job" do
+      let(:job_body) { { steps: [], runner_name: "" }.to_json }
+
+      it "reports it as not started rather than failed and does not fetch a log" do
+        detail = described_class.new(user).check_runs_detail_for("acme/widgets", "abc123")
+
+        expect(detail).to include(any_failed?: false, all_passed?: false, failed_checks: [])
+        expect(detail[:not_started_checks]).to contain_exactly(include(name: "rspec", failure_kind: "ci_not_started"))
+        expect(a_request(:get, "https://api.github.com/repos/acme/widgets/actions/jobs/222/logs")).not_to have_been_made
+      end
     end
 
     context "when a check is still running" do

@@ -691,12 +691,20 @@ class GithubClient
       check = normalized_check_run(cr).merge(log: cr.output&.text)
       check.merge(actions_failure_metadata_for(repo_slug, cr))
     end
+    # An Actions job GitHub refused to start (failed account payments, an
+    # exhausted spending limit) is reported as a failed check, but it ran
+    # nothing, so it says nothing about the change. It is inconclusive: it
+    # neither fails the checks (no CI repair, no failing gate) nor passes them.
+    not_started_checks, failed_checks = failed_checks.partition { |check| check[:failure_kind] == "ci_not_started" }
+    any_failed = failed_checks.any?
+    all_passed &&= not_started_checks.empty?
 
     {
       pending?: pending,
       any_failed?: any_failed,
       all_passed?: all_passed,
       failed_checks: failed_checks,
+      not_started_checks: not_started_checks,
       completed_checks: completed_checks,
       pending_checks: pending_checks
     }
@@ -718,7 +726,7 @@ class GithubClient
     runs = Array(track_rate_limits { @client.check_runs_for_ref(repo_slug, sha) }.check_runs)
     return { any?: false, pending?: false, any_failed?: false, any_cancelled?: false, all_passed?: false, failed_checks: [] } if runs.empty?
 
-    summarize_check_runs(runs)
+    summarize_check_runs(runs, repo_slug:)
   rescue Octokit::TooManyRequests => e
     Rails.logger.warn("[GithubClient] rate-limited on #{repo_slug}@#{sha} check_runs_summary: #{e.message}")
     raise
@@ -728,7 +736,7 @@ class GithubClient
     runs = Array(track_rate_limits { @client.check_runs_for_ref(repo_slug, sha) }.check_runs)
     return { any?: false, pending?: false, any_failed?: false, any_cancelled?: false, all_passed?: false, failed_checks: [] } if runs.empty?
 
-    summarize_check_runs(filter_main_branch_check_runs(repo_slug, sha, runs))
+    summarize_check_runs(filter_main_branch_check_runs(repo_slug, sha, runs), repo_slug:)
   rescue Octokit::TooManyRequests => e
     Rails.logger.warn("[GithubClient] rate-limited on #{repo_slug}@#{sha} main_branch_check_runs_summary: #{e.message}")
     raise
@@ -1192,12 +1200,17 @@ class GithubClient
     nil
   end
 
-  def summarize_check_runs(runs)
+  # A failed Actions job GitHub never started (see #actions_job_not_started?)
+  # counts as inconclusive, like a cancelled one: it ran nothing, so it must
+  # not mark the branch broken.
+  def summarize_check_runs(runs, repo_slug: nil)
     return { any?: false, pending?: false, any_failed?: false, any_cancelled?: false, all_passed?: false, failed_checks: [] } if runs.empty?
 
     pending = runs.any? { |cr| cr.status != "completed" }
     failed_runs = runs.select { |cr| cr.status == "completed" && FAILED_CONCLUSIONS.include?(cr.conclusion) }
-    cancelled_runs = runs.select { |cr| cr.status == "completed" && INCONCLUSIVE_CONCLUSIONS.include?(cr.conclusion) }
+    not_started_runs = repo_slug ? failed_runs.select { |cr| actions_check_run_not_started?(repo_slug, cr) } : []
+    failed_runs -= not_started_runs
+    cancelled_runs = runs.select { |cr| cr.status == "completed" && INCONCLUSIVE_CONCLUSIONS.include?(cr.conclusion) } + not_started_runs
     any_failed = failed_runs.any?
     any_cancelled = cancelled_runs.any?
     all_passed = !pending && runs.all? { |cr| PASSING_CONCLUSIONS.include?(cr.conclusion) }
@@ -1212,7 +1225,25 @@ class GithubClient
       }.compact
     end
 
-    { any?: true, pending?: pending, any_failed?: any_failed, any_cancelled?: any_cancelled, all_passed?: all_passed, failed_checks: failed_checks }
+    {
+      any?: true, pending?: pending, any_failed?: any_failed, any_cancelled?: any_cancelled, all_passed?: all_passed,
+      failed_checks: failed_checks, not_started_checks: not_started_runs.map { |cr| normalized_check_run(cr) }
+    }
+  end
+
+  # Only an Actions check with no output of its own can be a job GitHub never
+  # started, so only those cost the extra job lookup.
+  def actions_check_run_not_started?(repo_slug, check_run)
+    return false unless github_actions_check_run?(check_run) && check_run.output&.summary.to_s.empty?
+
+    job_id = actions_job_id_from_url(check_run.html_url)
+    return false unless job_id
+
+    job = track_rate_limits { @client.get("/repos/#{repo_slug}/actions/jobs/#{job_id}") }
+    actions_job_not_started?(check_run: check_run, job: job)
+  rescue Octokit::Forbidden, Octokit::NotFound, Octokit::Unauthorized => e
+    Rails.logger.warn("[GithubClient] could not inspect Actions job #{repo_slug}/#{job_id}: #{e.message}")
+    false
   end
 
   def normalized_check_run(check_run)
@@ -1279,7 +1310,10 @@ class GithubClient
       actions_failed_steps: failed_step_names
     }
 
-    if actions_infrastructure_failure?(check_run: check_run, job: job, failed_step_names: failed_step_names)
+    if actions_job_not_started?(check_run: check_run, job: job)
+      metadata[:failure_kind] = "ci_not_started"
+      metadata[:failure_summary] = "GitHub Actions did not start this job, so it ran nothing."
+    elsif actions_infrastructure_failure?(check_run: check_run, job: job, failed_step_names: failed_step_names)
       metadata[:failure_kind] = "ci_infrastructure"
       metadata[:failure_summary] = "GitHub Actions infrastructure failed before repository tests ran."
     else
@@ -1371,6 +1405,12 @@ class GithubClient
       conn.headers["User-Agent"] = USER_AGENT
       conn.adapter Faraday.default_adapter
     end
+  end
+
+  # GitHub marks a job it never started (failed payments, a spending limit)
+  # "failure" with no runner and no steps.
+  def actions_job_not_started?(check_run:, job:)
+    check_run.conclusion.to_s == "failure" && Array(job.steps).empty? && job.runner_name.to_s.empty?
   end
 
   def actions_infrastructure_failure?(check_run:, job:, failed_step_names:)
