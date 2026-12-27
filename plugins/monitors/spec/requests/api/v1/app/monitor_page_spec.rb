@@ -214,6 +214,31 @@ RSpec.describe "API: the monitor page, its history and versions", :monitors, typ
       expect(removed.fetch("before")).to include("id" => "fast")
     end
 
+    it "returns a stored whole-monitor disable when the definitions are identical" do
+      change = Monitors::Diff::Change.new(
+        kind: :monitor_disabled,
+        section: "monitor",
+        step_id: nil,
+        assertion_id: nil,
+        before: { "enabled" => true, "disabled_reason" => nil, "disabled_until" => nil },
+        after: { "enabled" => false, "disabled_reason" => "maintenance", "disabled_until" => nil }
+      )
+      add_version(2, definition: monitor.definition, loosening: true, approval_state: "pending", changes_summary: [ change.to_h ])
+      sign_in_as(admin)
+
+      get "/api/v1/app/monitors/#{monitor.id}/diff", params: { from: 1, to: 2 }
+
+      expect(response).to have_http_status(:ok)
+      expect(parse_body).to include("loosening" => true)
+      expect(parse_body.fetch("changes").sole).to include(
+        "kind" => "monitor_disabled",
+        "section" => "monitor",
+        "loosening" => true,
+        "before" => include("enabled" => true),
+        "after" => include("enabled" => false, "disabled_reason" => "maintenance")
+      )
+    end
+
     it "reports no loosening for a change that only adds an assertion and works in either direction" do
       extra = { "id" => "has_body", "type" => "body_contains", "value" => "ok" }
       add_version(2, definition: definition(health_step("assertions" => health_step["assertions"] + [ extra ])))
