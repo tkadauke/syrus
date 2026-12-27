@@ -51,42 +51,40 @@ module RuntimeRelay
 
     attr_reader :root, :head, :entries, :skipped
 
-    class << self
-      def build(path, **limits) = new(path, **limits).tap(&:scan!)
+    def self.build(path, **limits) = new(path, **limits).tap(&:scan!)
 
-      def excluded?(relative_path)
-        segments = relative_path.to_s.split("/")
-        return true if segments.empty?
-        return true if segments.any? { |segment| DENIED_SEGMENTS.include?(segment) }
-        return true if DENIED_TOP_LEVEL.include?(segments.first)
+    def self.excluded?(relative_path)
+      segments = relative_path.to_s.split("/")
+      return true if segments.empty?
+      return true if segments.any? { |segment| DENIED_SEGMENTS.include?(segment) }
+      return true if DENIED_TOP_LEVEL.include?(segments.first)
 
-        DENIED_BASENAMES.any? { |pattern| segments.last.match?(pattern) }
+      DENIED_BASENAMES.any? { |pattern| segments.last.match?(pattern) }
+    end
+
+    # HEAD plus a digest of every shipped file's path, content and exec bit.
+    # Entries may be Entry values or hashes (a manifest as received).
+    def self.fingerprint_for(head:, entries:)
+      digest = Digest::SHA256.new
+      digest << FINGERPRINT_VERSION << "\0" << head.to_s << "\n"
+      entries.map { |entry| entry.respond_to?(:to_h) ? entry.to_h.stringify_keys : entry }
+        .sort_by { |entry| entry["path"].b }
+        .each { |entry| digest << "#{entry['path']}\0#{entry['sha256']}\0#{entry['exec'] ? 1 : 0}\n" }
+      digest.hexdigest
+    end
+
+    # Structural check shared by the server and the worker. Raises Error.
+    def self.validate_path!(path)
+      raise Error, "manifest path must be a string" unless path.is_a?(String) && path.valid_encoding?
+      raise Error, "manifest path is empty or too long" if path.empty? || path.bytesize > 1024
+      raise Error, "absolute path in manifest: #{path.inspect}" if path.start_with?("/") || path.match?(/\A[A-Za-z]:/)
+      raise Error, "NUL byte in manifest path" if path.include?("\0")
+
+      segments = path.split("/", -1)
+      if segments.any? { |segment| segment.empty? || segment == "." || segment == ".." }
+        raise Error, "path traversal in manifest: #{path.inspect}"
       end
-
-      # HEAD plus a digest of every shipped file's path, content and exec bit.
-      # Entries may be Entry values or hashes (a manifest as received).
-      def fingerprint_for(head:, entries:)
-        digest = Digest::SHA256.new
-        digest << FINGERPRINT_VERSION << "\0" << head.to_s << "\n"
-        entries.map { |entry| entry.respond_to?(:to_h) ? entry.to_h.stringify_keys : entry }
-          .sort_by { |entry| entry["path"].b }
-          .each { |entry| digest << "#{entry['path']}\0#{entry['sha256']}\0#{entry['exec'] ? 1 : 0}\n" }
-        digest.hexdigest
-      end
-
-      # Structural check shared by the server and the worker. Raises Error.
-      def validate_path!(path)
-        raise Error, "manifest path must be a string" unless path.is_a?(String) && path.valid_encoding?
-        raise Error, "manifest path is empty or too long" if path.empty? || path.bytesize > 1024
-        raise Error, "absolute path in manifest: #{path.inspect}" if path.start_with?("/") || path.match?(/\A[A-Za-z]:/)
-        raise Error, "NUL byte in manifest path" if path.include?("\0")
-
-        segments = path.split("/", -1)
-        if segments.any? { |segment| segment.empty? || segment == "." || segment == ".." }
-          raise Error, "path traversal in manifest: #{path.inspect}"
-        end
-        raise Error, "excluded path in manifest: #{path.inspect}" if excluded?(path)
-      end
+      raise Error, "excluded path in manifest: #{path.inspect}" if excluded?(path)
     end
 
     def initialize(path, max_total_bytes: MAX_TOTAL_BYTES, max_file_bytes: MAX_FILE_BYTES, max_files: MAX_FILES)
