@@ -5,17 +5,18 @@ This model covers the deploy command's streamed log, output tail and failure
 message, plus declared outputs stored in the workflow artifact. A `Chunking`
 is an arbitrary list of chunks, and every chunk is processed atom by atom. A
 possible secret prefix is retained in `pending`; complete secrets are deleted
-to a fixed point (because deletion may expose another match); `finish` releases
-a proper prefix because it is not a complete secret. Plan and leased credentials
+by default and command-stream matches use a public marker, falling back to
+deletion when a secret occurs inside that marker. `finish` releases a proper
+prefix because it is not a complete secret. Plan and leased credentials
 are normalized to contain both the raw value and its whitespace-stripped form;
 declared outputs are redacted while those values are still in scope.
 
 The model abstracts characters into the three decisions made by the Ruby
 algorithm: ordinary text, a proper secret prefix, or a completed secret. It
 models both pending and emitted traces: ordinary text releases only safe
-pending prefixes, complete matches are deleted, and `finish` releases only a
-proper prefix. A sequence of `completeSecret` atoms includes matches exposed
-by earlier deletions. Literal string matching is an explicit assumption of
+pending prefixes, complete matches emit only a safe public marker (abstracted
+away because it contains no secret atom) or nothing, and `finish` releases only
+a proper prefix. Literal string matching is an explicit assumption of
 this abstraction and is checked only over the conformance fixtures; log buffer
 flush timing, filesystem containment and credential-provider authorization
 are outside the model.
@@ -47,8 +48,8 @@ def safe (state : State) : Bool :=
   safeAtoms state.emitted && safeAtoms state.pending
 
 /-- One character-class transition of `feed`. Proper prefixes remain pending;
-ordinary text proves the pending suffix was harmless; complete matches are
-deleted and never emitted. -/
+ordinary text proves the pending suffix was harmless; complete matches emit
+only the public replacement marker, which this secret-only alphabet omits. -/
 def step (state : State) : Atom → State
   | .ordinary => { emitted := state.emitted ++ state.pending ++ [.ordinary] }
   | .properPrefix => { state with pending := state.pending ++ [.properPrefix] }
@@ -108,8 +109,8 @@ theorem finish_preserves_safe (state : State) (h : safe state = true) :
     safe (finish state) = true := by
   simpa [safe, finish, safeAtoms, safeAtoms_append] using h
 
-/-- Every partition and every sequence of redactor decisions is safe when the
-Ruby fixed-point deletion is used. -/
+/-- Every partition and every sequence of redactor decisions is safe under the
+Ruby fixed-point deletion or safe-marker replacement. -/
 theorem every_chunking_safe (chunking : Chunking) : safe (run chunking) = true := by
   apply finish_preserves_safe
   exact feeds_preserve_safe chunking {} rfl
