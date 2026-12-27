@@ -797,6 +797,12 @@ module Steps
       # cause; the undelivered prompt only explains a generic failure.
       generic = declared.nil? || declared == "provider_transient"
       return "stdin_race_failed" if generic && run.spawned_processes.where(kind: "agent", outcome: "stdin_not_consumed").exists?
+      # The agent failed without ever opening a session, seeing a tool or
+      # calling one, while this step required the Syrus MCP server: it never
+      # came up. A provider that gives up on a slow-booting sidecar kills it
+      # (SIGTERM) and reports only a generic error, which classified as an
+      # unknown application error that could not be retried.
+      return "mcp_sidecar_failure" if generic && @required_mcp_never_connected
 
       declared
     end
@@ -868,6 +874,8 @@ module Steps
       called = required_tools.select { |tool| transcript_calls.include?(tool) || persisted_calls.key?(tool) }
       missing = required_tools - called
       status = missing.empty? ? "ok" : "missing"
+      @required_mcp_never_connected = called.empty? && available.empty? &&
+        !summary.mcp_tool_called? && summary.session_id.blank?
       evidence = required_tools.filter_map do |tool|
         sources = []
         sources << "transcript" if transcript_calls.include?(tool)
