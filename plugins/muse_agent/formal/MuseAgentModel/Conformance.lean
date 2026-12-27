@@ -1,4 +1,5 @@
 import MuseAgentModel.SessionPath
+import MuseAgentModel.FailureOutcome
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -69,8 +70,27 @@ def sessionPath : Model :=
   Model.ofFn "muse_session_path" .fixture sessionPathAnswer
     ((shortIds ++ adversarialIds).map fun s => ⟨s⟩)
 
+structure FailureInput where
+  started : Bool
+  code : String
+  error_type : String
+  deriving ToJson, FromJson
+structure FailureOutput where
+  outcome : String
+  action : String
+  deriving ToJson, FromJson
+def outcomeName : FailureOutcome.Outcome → String
+  | .usage => "provider_usage_limit" | .auth => "provider_auth_expired"
+  | .neverStarted => "process_start_failed" | .generic => "run_failed"
+def failureAnswer (i : FailureInput) : FailureOutput :=
+  let o := FailureOutcome.classify i.started i.code i.error_type
+  { outcome := outcomeName o, action := FailureOutcome.action o }
+def failureOutcome : Model := Model.ofFn "muse_failure_outcome" .fixture failureAnswer [
+  ⟨false, "", ""⟩, ⟨true, "quota_exhausted", ""⟩,
+  ⟨true, "", "authentication_error"⟩, ⟨true, "server_error", ""⟩ ]
+
 /-- The muse_agent models, in fixture order. -/
-def models : List Model := [sessionPath]
+def models : List Model := [sessionPath, failureOutcome]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 #guard sessionPath.fixtureInputs.length == 133 + adversarialIds.length

@@ -1,0 +1,17 @@
+{
+  "id": "achievements-reconciliation-lease",
+  "area": "achievements",
+  "title": "Historical reconciliation completion and lease ownership are fenced",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "ReconciliationLease",
+  "notes": "completed_never_reverts_schedule proves completion is absorbing under every finite interleaving; only_holder_renews and only_holder_releases fence stale workers. The model carries an arbitrary finite catalog. complete_requires_every_definition prevents completion until that catalog is covered, and expired_pass_resumes proves conditional liveness when a worker is fairly scheduled for one complete reconciler call within its lease window. That fairness/lease-window premise is explicit: progress is not claimed for schedules that never run the worker or let every lease expire. The interleaving conformance spec exercises the real Reconciler with a three-definition registry after an expired partial pass. before_stale_release_reverts_completion is a bounded six-operation counterexample over two definitions. Award uniqueness relies on UnlockOnce."
+}

@@ -52,10 +52,9 @@ class PreviewSession
         content-type content-language content-length etag last-modified cache-control expires
       ].freeze
 
-      # authorize_origin: called with the target origin for a redirect that
-      # leaves the origin the grant was for; returns true only when that origin
-      # is itself already authorized for the effective method (which a
-      # 301/302/303 may have rewritten from POST to GET): called as (origin, method).
+      # authorize_origin: called when a redirect changes the granted
+      # (origin, method) pair; returns true only when the resulting pair is
+      # itself already authorized. A 301/302/303 may rewrite POST to GET.
       def initialize(method:, url:, headers: {}, body: nil, authorize_origin: ->(_origin, _method) { false })
         @method = method.to_s.upcase
         @url = url
@@ -71,11 +70,13 @@ class PreviewSession
         method = @method
         url = @url
         first_origin = nil
+        first_method = method
 
         (MAX_REDIRECTS + 1).times do
           destination = NetworkGuard.resolve!(url)
           first_origin ||= destination.origin
-          if destination.origin != first_origin && !@authorize_origin.call(destination.origin, method)
+          if [ destination.origin, method ] != [ first_origin, first_method ] &&
+              !@authorize_origin.call(destination.origin, method)
             raise Failure, :redirect_not_granted
           end
 

@@ -28,6 +28,7 @@ import SyrusModel.CascadeReplay
 import SyrusModel.ChannelIsolation
 import SyrusModel.ChatDelivery
 import SyrusModel.ChatOutcomeDelivery
+import SyrusModel.ChatProviderPin
 import SyrusModel.ChatTurns
 import SyrusModel.CheckoutHooks
 import SyrusModel.CheckpointLineage
@@ -86,6 +87,7 @@ import SyrusModel.Kernel.Json
 import SyrusModel.Kernel.Preservation
 import SyrusModel.Kernel.Reconcile
 import SyrusModel.LandingBase
+import SyrusModel.LandingGradeRetirement
 import SyrusModel.LandingLaneRecipients
 import SyrusModel.LandingOrder
 import SyrusModel.LandingOverride
@@ -135,6 +137,7 @@ import SyrusModel.Oracle.JobStateReapproval
 import SyrusModel.Oracle.Kernel
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled
+import SyrusModel.Oracle.ServedPreviewAuthority
 import SyrusModel.Oracle.Simulated
 import SyrusModel.Oracle.WorkflowSuccess
 import SyrusModel.OutcomeOverrideOnce
@@ -149,6 +152,8 @@ import SyrusModel.PluginDisableRecovery
 import SyrusModel.PluginRemoval
 import SyrusModel.PrCommentExactlyOnce
 import SyrusModel.PrestartSlot
+import SyrusModel.PreviewBrokerSafety
+import SyrusModel.PreviewCapabilityGrants
 import SyrusModel.PrivilegedWindows
 import SyrusModel.Proofs
 import SyrusModel.ProviderRoutingHolds
@@ -190,6 +195,7 @@ import SyrusModel.RuntimeResultFence
 import SyrusModel.RuntimeSessionUniqueness
 import SyrusModel.ScopeMatching
 import SyrusModel.ScopedDelivery
+import SyrusModel.ServedPreviewAuthority
 import SyrusModel.SevereRevocation
 import SyrusModel.SignerPrefix
 import SyrusModel.SlotCapacity

@@ -218,7 +218,7 @@ class CodexInvocation
             servers: mcp_server_names.join(",")
           )
         end
-        metadata.merge!(update.compact) if update
+        merge_event_update!(metadata, update) if update
       end,
       on_output_line_fragment: ->(_fragment) do
         next if oversized_record_reported
@@ -415,6 +415,18 @@ class CodexInvocation
     detail = codex_error_detail(detail) if outcome == Syrus::Host::ProviderUsageLimit::OUTCOME
     log_sink.call("[codex error] #{detail}", kind: "system")
     { is_error: true, outcome: outcome || generic_outcome, final_text: detail }
+  end
+
+  # A terminal stream may report the same failure twice: first as a structured
+  # `error`, then as a generic `turn.failed`. Keep the structured outcome; the
+  # later event may add detail, but cannot make the decision less specific.
+  def merge_event_update!(metadata, update)
+    update = update.compact
+    if %w[error turn_failed].include?(update[:outcome]) &&
+        metadata[:outcome].present? && !%w[error turn_failed].include?(metadata[:outcome])
+      update = update.except(:outcome)
+    end
+    metadata.merge!(update)
   end
 
   def codex_error_detail(message)

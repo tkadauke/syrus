@@ -3,7 +3,9 @@ import SyrusModel.BranchCleanup
 import SyrusModel.BranchTruthPublication
 import SyrusModel.BuildEgress
 import SyrusModel.ChatTurns
+import SyrusModel.ChatProviderPin
 import SyrusModel.TrainEvidence
+import SyrusModel.LandingGradeRetirement
 import SyrusModel.EpicTurn
 import SyrusModel.EpicTransitions
 import SyrusModel.QueueExecution
@@ -12,6 +14,7 @@ import SyrusModel.ReadySet
 import SyrusModel.PluginDeletion
 import SyrusModel.PluginRemoval
 import SyrusModel.PlatformIdentityLinking
+import SyrusModel.PreviewBrokerSafety
 import SyrusModel.SignerPrefix
 import SyrusModel.SourceTransfer
 import SyrusModel.SourceFingerprint
@@ -89,6 +92,59 @@ def relaySessionBinding : Model :=
       workers.map fun worker =>
         ⟨numericRef, runtimeExists, runtimeOwned, workerCallExists, worker,
           if numericRef then "17" else "opaque-session"⟩)
+def chatProviderPinProviderTable : List (ChatProviderPin.Provider × String) :=
+  [(.claude, "claude"), (.codex, "codex"), (.nonChat, "non_chat")]
+instance : ToJson ChatProviderPin.Provider := ⟨enumToJson chatProviderPinProviderTable⟩
+instance : FromJson ChatProviderPin.Provider :=
+  ⟨enumFromJson "chat provider" chatProviderPinProviderTable⟩
+
+def chatProviderPinSourceTable : List (ChatProviderPin.Source × String) :=
+  [(.explicit, "explicit"), (.routingRule, "routing_rule"), (.default, "default")]
+instance : ToJson ChatProviderPin.Source := ⟨enumToJson chatProviderPinSourceTable⟩
+instance : FromJson ChatProviderPin.Source :=
+  ⟨enumFromJson "chat provider source" chatProviderPinSourceTable⟩
+
+structure ChatProviderPinInput where
+  explicit_provider : Option ChatProviderPin.Provider
+  valid_context : Bool
+  matching_rule : Bool
+  hold : Bool
+  panel : Bool
+  candidate : ChatProviderPin.Provider
+  candidate_available : Bool
+  account_allowed : Bool
+  routing_error : Bool
+  default_provider : ChatProviderPin.Provider
+  deriving ToJson, FromJson
+
+structure ChatProviderPinOutput where
+  provider : ChatProviderPin.Provider
+  source : ChatProviderPin.Source
+  deriving ToJson, FromJson
+
+/-- Representative inputs covering every exit of the routing decision. -/
+def chatProviderPin : Model :=
+  Model.ofFn "chat_provider_pin" .fixture
+    (fun (i : ChatProviderPinInput) =>
+      let selected := ChatProviderPin.select {
+        explicit := i.explicit_provider, validContext := i.valid_context,
+        matchingRule := i.matching_rule, hold := i.hold, panel := i.panel,
+        candidate := i.candidate, candidateAvailable := i.candidate_available,
+        accountAllowed := i.account_allowed, routingError := i.routing_error,
+        defaultProvider := i.default_provider }
+      ({ provider := selected.provider, source := selected.source } : ChatProviderPinOutput))
+    [ ⟨some .claude, false, false, true, true, .nonChat, false, false, true, .codex⟩,
+      ⟨some .codex, true, true, false, false, .claude, true, true, false, .claude⟩,
+      ⟨none, false, true, false, false, .claude, true, true, false, .codex⟩,
+      ⟨none, true, false, false, false, .claude, true, true, false, .codex⟩,
+      ⟨none, true, true, true, false, .claude, true, true, false, .codex⟩,
+      ⟨none, true, true, false, true, .claude, true, true, false, .codex⟩,
+      ⟨none, true, true, false, false, .claude, false, true, false, .codex⟩,
+      ⟨none, true, true, false, false, .claude, true, false, false, .codex⟩,
+      ⟨none, true, true, false, false, .nonChat, true, true, false, .codex⟩,
+      ⟨none, true, true, false, false, .claude, true, true, true, .codex⟩,
+      ⟨none, true, true, false, false, .claude, true, true, false, .codex⟩,
+      ⟨none, true, true, false, false, .codex, true, true, false, .claude⟩ ]
 
 def workspaceRequirementTable : List (WorkspaceCheckoutSource.Requirement × String) :=
   [(.fresh, "fresh"), (.followUp, "follow_up"), (.checkpoint, "checkpoint"),
@@ -790,6 +846,81 @@ def trainEvidence : Model :=
       ({ landed := TrainEvidence.landed m } : TrainEvidenceOutput))
     (TrainEvidence.allMembers.map fun m =>
       ⟨m.recorded, m.anc, m.recentBuild, m.patchEquivalent, m.rebasedIntoIntegration⟩)
+
+/-! ## `landing_grade_retirement`: retiring stale grader Step chains -/
+
+inductive LandingRetirementShape where
+  | ordinaryLand | landAfterRebase | foreignBeforeLand | noLand
+  deriving DecidableEq, Repr
+
+def landingRetirementShapeTable : List (LandingRetirementShape × String) :=
+  [(.ordinaryLand, "ordinary_land"), (.landAfterRebase, "land_after_rebase"),
+   (.foreignBeforeLand, "foreign_before_land"), (.noLand, "no_land")]
+
+instance : ToJson LandingRetirementShape := ⟨enumToJson landingRetirementShapeTable⟩
+instance : FromJson LandingRetirementShape := ⟨enumFromJson "chain_shape" landingRetirementShapeTable⟩
+
+inductive EvidenceBinding where | none | stale | integration
+  deriving DecidableEq, Repr
+
+def evidenceBindingTable : List (EvidenceBinding × String) :=
+  [(.none, "none"), (.stale, "stale"), (.integration, "integration")]
+
+instance : ToJson EvidenceBinding := ⟨enumToJson evidenceBindingTable⟩
+instance : FromJson EvidenceBinding := ⟨enumFromJson "evidence_binding" evidenceBindingTable⟩
+
+def validationEvidence : EvidenceBinding → LandingGradeRetirement.ValidationEvidence
+  | .none => ⟨none⟩
+  | .stale => ⟨some .staleIntegration⟩
+  | .integration => ⟨some .rebasedIntegration⟩
+
+def retirementStep (kind : LandingGradeRetirement.Kind) (inLoop skippable : Bool) : LandingGradeRetirement.Step :=
+  { kind, inLoop, skippable }
+
+def retirementChain : LandingRetirementShape → List LandingGradeRetirement.Step
+  | .ordinaryLand =>
+      [retirementStep .barrier true false, retirementStep .grader true true, retirementStep .barrier true true,
+       retirementStep .land false false]
+  | .landAfterRebase =>
+      [retirementStep .grader true true, retirementStep .barrier true true, retirementStep .landAfterRebase false false]
+  | .foreignBeforeLand =>
+      [retirementStep .grader true true, retirementStep .unrelated false false, retirementStep .land false false]
+  | .noLand => [retirementStep .grader true true, retirementStep .barrier true true]
+
+structure LandingRetirementInput where
+  chain_shape : LandingRetirementShape
+  base_moved : Bool
+  evidence_binding : EvidenceBinding
+  run_active : Bool
+  deriving ToJson, FromJson
+
+structure LandingRetirementOutput where
+  land_found : Bool
+  no_unsuperseded_barrier : Bool
+  stale_tail_clear : Bool
+  base_moved_recovery : Bool
+  evidence_matches_integration : Bool
+  merged : Bool
+  deriving ToJson, FromJson
+
+def landingGradeRetirement : Model :=
+  Model.ofFn "landing_grade_retirement" .fixture
+    (fun (i : LandingRetirementInput) =>
+      let chain := retirementChain i.chain_shape
+      let after := LandingGradeRetirement.retired i.base_moved chain
+      let builtBase := if i.base_moved then LandingGradeRetirement.Sha.oldBase else .newBase
+      let outcome := LandingGradeRetirement.land ⟨builtBase, .newBase, .rebasedIntegration,
+        validationEvidence i.evidence_binding, i.run_active⟩
+      LandingRetirementOutput.mk
+        (Option.isSome (LandingGradeRetirement.landAfterLoop chain))
+        (LandingGradeRetirement.noUnsupersededBarrier after)
+        (LandingGradeRetirement.staleTailClear after)
+        (outcome = .baseMovedRecovery)
+        ((validationEvidence i.evidence_binding).sha = some .rebasedIntegration)
+        (outcome = .merged))
+    (landingRetirementShapeTable.flatMap fun (shape, _) =>
+      [false, true].flatMap fun moved => evidenceBindingTable.flatMap fun (evidence, _) =>
+        [false, true].map fun active => ⟨shape, moved, evidence, active⟩)
 
 /-! ## `epic_turn`: `StepDispatcher.epic_sibling_blocking?` -/
 
@@ -1544,6 +1675,32 @@ def gitFailureClassification : Model :=
       gitEndpointTable.flatMap fun (endpoint, _) => [false, true].map fun refPresent =>
         ⟨command, exit, ahead, listing, endpoint, refPresent⟩)
 
+/-! ## `preview_broker_safety`: authorization of every redirect pair -/
+
+structure PreviewBrokerSafetyInput where
+  network_safe : Bool
+  same_origin : Bool
+  same_method : Bool
+  redirect_granted : Bool
+  deriving ToJson, FromJson
+
+structure PreviewBrokerSafetyOutput where
+  accepted : Bool
+  deriving ToJson, FromJson
+
+def previewBrokerSafety : Model :=
+  Model.ofFn "preview_broker_safety" .fixture
+    (fun (i : PreviewBrokerSafetyInput) =>
+      let initial : PreviewBrokerSafety.Pair := ⟨1, 1⟩
+      let destination : PreviewBrokerSafety.Pair :=
+        ⟨if i.same_origin then 1 else 2, if i.same_method then 1 else 2⟩
+      ({ accepted := PreviewBrokerSafety.hopAllowed initial
+          ⟨destination, i.network_safe, i.redirect_granted⟩ } : PreviewBrokerSafetyOutput))
+    ([false, true].flatMap fun networkSafe =>
+      [false, true].flatMap fun sameOrigin =>
+        [false, true].flatMap fun sameMethod =>
+          [false, true].map fun granted => ⟨networkSafe, sameOrigin, sameMethod, granted⟩)
+
 /-! ## `role_escalation`: role-changing controller actions -/
 
 def roleEscalationSurfaceTable : List (RoleEscalation.Surface × String) :=
@@ -1644,13 +1801,13 @@ def retryOffer : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   sourceTransfer, sourceFingerprint, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding]
+  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+   sourceTransfer, sourceFingerprint, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 304, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
 
 end Oracle
 end SyrusModel
