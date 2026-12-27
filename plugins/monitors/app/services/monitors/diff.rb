@@ -144,18 +144,12 @@ module Monitors
         add(:step_enabled, section, step_id, before: before, after: state)
       elsif old_enabled
         add(:step_disabled, section, step_id, before: before, after: state)
-      elsif disable_extended?(old_step["disabled_until"], new_step["disabled_until"])
+      elsif DisableExpiry.extended?(old_step["disabled_until"], new_step["disabled_until"])
         add(:step_disable_extended, section, step_id, before: before, after: state)
       else
         add(:step_disable_changed, section, step_id, before: before, after: state)
       end
     end
 
-    def disable_extended?(before, after)
-      return false if before.nil?
-      return true if after.nil?
-
-      Time.iso8601(after) > Time.iso8601(before)
-    end
   end
 end

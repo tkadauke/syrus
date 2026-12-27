@@ -35,7 +35,13 @@ export function MonitorControls({ monitor }: { monitor: MonitorSettings }) {
       await refresh()
     }
   })
-  const enable = useMutation({ mutationFn: () => enableMonitor(monitor.id), onSuccess: refresh })
+  const enable = useMutation({
+    mutationFn: () => enableMonitor(monitor.id),
+    onSuccess: async () => {
+      setOutcome(null)
+      await refresh()
+    }
+  })
 
   return (
     <div aria-label={t("controls_aria")} className="space-y-3" role="group">
