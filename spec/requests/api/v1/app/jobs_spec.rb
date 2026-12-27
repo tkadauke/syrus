@@ -1356,6 +1356,46 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     )
   end
 
+  it "redacts an inaccessible Job scope from affecting Workflow details" do
+    allow_any_instance_of(User).to receive(:admin?).and_return(false)
+    owner = Factories.job_record(user: user, repository: repo)
+    member = Factories.job_record(user: user, repository: repo, state: "implemented")
+    hidden_user = Factories.user
+    hidden_repo = Factories.repository(user: hidden_user, owner: "hidden", name: "private")
+    hidden_job = Factories.job_record(user: hidden_user, repository: hidden_repo)
+    expect(Job.visible_to(user.reload)).not_to include(hidden_job)
+    workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: owner)
+    workflow.work_unit.update!(scope_type: "job", scope_id: hidden_job.id)
+    workflow.work_unit.work_unit_members.create!(job: member, role: "member")
+
+    get "/api/v1/app/jobs/#{member.id}"
+
+    expect(response).to have_http_status(:ok)
+    affecting = parse_body.fetch("active_affecting_workflows").sole
+    expect(affecting).to include(
+      "workflow_id" => workflow.id,
+      "owning_job" => include("id" => owner.id, "slug" => owner.slug),
+      "scope" => { "type" => "job", "id" => nil, "label" => nil }
+    )
+    expect(response.body).not_to include(hidden_job.slug)
+  end
+
+  it "omits affecting Workflows whose owning Job is inaccessible" do
+    allow_any_instance_of(User).to receive(:admin?).and_return(false)
+    member = Factories.job_record(user: user, repository: repo, state: "implemented")
+    hidden_user = Factories.user
+    hidden_repo = Factories.repository(user: hidden_user, owner: "hidden", name: "private")
+    hidden_owner = Factories.job_record(user: hidden_user, repository: hidden_repo)
+    workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: hidden_owner)
+    workflow.work_unit.work_unit_members.create!(job: member, role: "member")
+
+    get "/api/v1/app/jobs/#{member.id}"
+
+    expect(response).to have_http_status(:ok)
+    expect(parse_body.fetch("active_affecting_workflows")).to be_empty
+    expect(response.body).not_to include(hidden_owner.slug, workflow.slug)
+  end
+
   it "bounds other member context independently for each affecting Workflow" do
     member = Factories.job_record(user: user, repository: repo, state: "implemented")
     first_owner = Factories.job_record(user: user, repository: repo)
