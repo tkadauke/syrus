@@ -357,23 +357,40 @@ RSpec.describe Monitors::RuleService, :monitors do
 
       expect(result).to be_ok
       expect(result.value).to be_held_for_approval
-      expect(result.value.version.changes_summary.map { |change| change["kind"] }).to eq([ "step_disabled_without_expiry" ])
+      expect(result.value.version.changes_summary.map { |change| change["kind"] }).to eq([ "step_disabled" ])
       expect(monitor.reload.definition["steps"].first["enabled"]).to be(true)
 
       expect(rules.approve(result.value.version, actor: actor)).to be_ok
       expect(monitor.reload.definition["steps"].first).to include("enabled" => false, "disabled_reason" => "flaky upstream")
     end
 
-    it "applies a disable with an expiry at once, and it reads as enabled once it has expired" do
+    it "holds a disable with an expiry for approval, then expires it automatically" do
       expiry = 2.days.from_now.change(usec: 0)
 
       result = rules.set_step_enabled(monitor, step_id: "health", enabled: false, reason: "maintenance", until_time: expiry)
 
-      expect(result.value).not_to be_held_for_approval
+      expect(result.value).to be_held_for_approval
+      expect(monitor.reload.definition["steps"].first["enabled"]).to be(true)
+      expect(rules.approve(result.value.version, actor: actor)).to be_ok
       step = monitor.reload.definition["steps"].first
       expect(step).to include("enabled" => false, "disabled_until" => expiry.utc.iso8601)
       expect(Monitors::StepState.enabled?(step, now: 1.day.from_now)).to be(false)
       expect(Monitors::StepState.enabled?(step, now: 3.days.from_now)).to be(true)
+    end
+
+    it "holds an expiry extension but applies a shortening immediately" do
+      initial_expiry = 2.days.from_now.change(usec: 0)
+      disabled = rules.set_step_enabled(monitor, step_id: "health", enabled: false, reason: "maintenance", until_time: initial_expiry)
+      rules.approve(disabled.value.version, actor: actor)
+
+      extension = rules.set_step_enabled(monitor.reload, step_id: "health", enabled: false, reason: "longer", until_time: 3.days.from_now.change(usec: 0))
+      expect(extension.value).to be_held_for_approval
+      expect(extension.value.version.changes_summary.map { |change| change["kind"] }).to eq([ "step_disable_extended" ])
+      expect(monitor.reload.definition["steps"].first["disabled_until"]).to eq(initial_expiry.utc.iso8601)
+
+      shortening = rules.set_step_enabled(monitor, step_id: "health", enabled: false, reason: "shorter", until_time: 1.day.from_now.change(usec: 0))
+      expect(shortening.value).not_to be_held_for_approval
+      expect(monitor.reload.definition["steps"].first["disabled_reason"]).to eq("shorter")
     end
 
     it "enables a step again without approval" do
@@ -402,20 +419,40 @@ RSpec.describe Monitors::RuleService, :monitors do
   describe "disabling a monitor" do
     let!(:monitor) { create_monitor.value.monitor }
 
-    it "needs a reason and takes an optional expiry" do
+    it "holds a disable for approval, then applies it and re-enables immediately" do
       run = create_run(monitor, state: "running")
       expect(rules.set_monitor_enabled(monitor, enabled: false).codes).to eq([ :record_invalid ])
       expect(monitor.reload.attributes["enabled"]).to be(true)
 
-      result = rules.set_monitor_enabled(monitor, enabled: false, reason: "deploy freeze", until_time: 1.day.from_now)
+      expiry = 1.day.from_now.change(usec: 0)
+      result = rules.set_monitor_enabled(monitor, enabled: false, reason: "deploy freeze", until_time: expiry, actor: actor)
       expect(result).to be_ok
-      expect(monitor.reload.attributes["enabled"]).to be(false)
-      expect(monitor.versions.count).to eq(1)
+      expect(result.value).to be_held_for_approval
+      expect(monitor.reload.attributes["enabled"]).to be(true)
+      expect(monitor.versions.count).to eq(2)
+      expect(run.reload.cancel_requested_at).to be_nil
+
+      expect(rules.approve(result.value.version, actor: actor)).to be_ok
+      expect(monitor.reload).to have_attributes(enabled: false, disabled_reason: "deploy freeze", disabled_until: expiry)
       expect(run.reload.cancel_requested_at).to be_present
       expect(run.cancellation_reason).to eq("monitor_disabled")
 
       expect(rules.set_monitor_enabled(monitor, enabled: true)).to be_ok
       expect(monitor.reload).to have_attributes(enabled: true, disabled_reason: nil, disabled_until: nil)
+    end
+
+    it "holds an expiry extension but applies a shortening immediately" do
+      expiry = 2.days.from_now.change(usec: 0)
+      disabled = rules.set_monitor_enabled(monitor, enabled: false, reason: "freeze", until_time: expiry, actor: actor)
+      rules.approve(disabled.value.version, actor: actor)
+
+      extension = rules.set_monitor_enabled(monitor.reload, enabled: false, reason: "longer", until_time: 3.days.from_now.change(usec: 0), actor: actor)
+      expect(extension.value).to be_held_for_approval
+      expect(monitor.reload.disabled_until).to eq(expiry)
+
+      shortening = rules.set_monitor_enabled(monitor, enabled: false, reason: "shorter", until_time: 1.day.from_now.change(usec: 0), actor: actor)
+      expect(shortening.value).not_to be_held_for_approval
+      expect(monitor.reload.disabled_reason).to eq("shorter")
     end
   end
 

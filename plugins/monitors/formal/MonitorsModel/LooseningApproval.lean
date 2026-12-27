@@ -10,10 +10,10 @@ version with `approval_state_for(loosening)`: a loosening change is saved
 a version only out of `pending`, to `approved` (which also makes it current)
 or `rejected`; deciding any other version is refused and changes nothing.
 
-A change loosens a check exactly when it carries one of six kinds
+A change loosens a check exactly when it carries one of seven classes
 (`Diff::LOOSENING_KINDS`): an assertion removed, a step removed, a deadline
-widened, a latency budget widened, an assertion relaxed, or a step disabled
-without an expiry. The model takes the six kinds as given: which concrete edits
+widened, a latency budget widened, an assertion relaxed, a step or monitor
+disabled, or a disable expiry extended. The model takes the classes as given: which concrete edits
 produce each kind (a lower minimum, a longer timeout) is `Diff`'s business and
 is checked by the rule-service specs; this model is about what the rule
 service does with the answer.
@@ -39,20 +39,26 @@ anything else by a later decision (`plain_change_stays_current`).
 namespace MonitorsModel
 namespace LooseningApproval
 
-/-- The six loosening kinds a change can carry (`Diff::LOOSENING_KINDS`). -/
+/-- The seven loosening classes a change can carry (`Diff::LOOSENING_KINDS`). -/
 structure Change where
   assertionRemoved : Bool
   stepRemoved : Bool
   deadlineWidened : Bool
   latencyWidened : Bool
   assertionRelaxed : Bool
-  stepDisabledWithoutExpiry : Bool
+  disabled : Bool
+  disableExtended : Bool
   deriving DecidableEq, Repr
 
 /-- `Diff::Result#loosening?`: some change is one of the loosening kinds. -/
 def loosening (c : Change) : Bool :=
   c.assertionRemoved || c.stepRemoved || c.deadlineWidened || c.latencyWidened
-    || c.assertionRelaxed || c.stepDisabledWithoutExpiry
+    || c.assertionRelaxed || c.disabled || c.disableExtended
+
+/-- A disable can target a single step or the whole monitor. -/
+inductive DisableTarget where
+  | step | monitor
+  deriving DecidableEq, Repr
 
 /-- `MonitorVersion#approval_state`. -/
 inductive Approval where
@@ -167,13 +173,46 @@ theorem plain_change_stays_current (c : Change) (ds : List Bool) (hn : loosening
     | cons d rest ih => simpa [List.foldl, decide] using ih
   simp [isCurrent, finalState, initialState, hn, key, usableAsCurrent]
 
-/-- Each of the six kinds alone makes a change loosening. -/
+/-- Each of the seven classes alone makes a change loosening. -/
 theorem each_kind_loosens (c : Change) :
     (c.assertionRemoved = true ∨ c.stepRemoved = true ∨ c.deadlineWidened = true
       ∨ c.latencyWidened = true ∨ c.assertionRelaxed = true
-      ∨ c.stepDisabledWithoutExpiry = true) → loosening c = true := by
+      ∨ c.disabled = true ∨ c.disableExtended = true) → loosening c = true := by
   intro h
-  rcases h with h | h | h | h | h | h <;> simp [loosening, h]
+  rcases h with h | h | h | h | h | h | h <;> simp [loosening, h]
+
+/-- Neither a step nor a whole monitor can become disabled through the current
+rule-service path unless its pending change is approved. -/
+def disableChange (extended : Bool) : Change :=
+  { assertionRemoved := false, stepRemoved := false, deadlineWidened := false,
+    latencyWidened := false, assertionRelaxed := false,
+    disabled := !extended, disableExtended := extended }
+
+theorem disable_needs_approval (target : DisableTarget) (extended : Bool) (ds : List Bool)
+    (hc : isCurrent (disableChange extended) ds = true) : true ∈ ds := by
+  have hl : loosening (disableChange extended) = true := by
+    cases extended <;> decide
+  cases target <;> exact loosening_needs_approval (disableChange extended) ds hl hc
+
+/-- Pre-fix counterexample: an expiring disable was classified as plain and
+therefore became current without any approval. -/
+def preFixExpiringDisable : Change :=
+  { assertionRemoved := false, stepRemoved := false, deadlineWidened := false,
+    latencyWidened := false, assertionRelaxed := false, disabled := false,
+    disableExtended := false }
+
+/-- The old classifier admitted an expiring disable immediately. -/
+theorem pre_fix_expiring_disable_counterexample :
+    isCurrent preFixExpiringDisable [] = true := by decide
+
+/-- `StepState.enabled?` and `Monitor#enabled?`: after an approved disable's
+expiry, neither target remains effectively disabled. -/
+def effectivelyDisabled (approved : Bool) (expiryPassed : Bool) : Bool :=
+  approved && !expiryPassed
+
+theorem approved_disable_ends_at_expiry (target : DisableTarget) :
+    effectivelyDisabled true true = false := by
+  cases target <;> decide
 
 end LooseningApproval
 end MonitorsModel
