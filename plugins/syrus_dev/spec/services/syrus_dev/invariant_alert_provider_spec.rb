@@ -9,6 +9,7 @@ RSpec.describe SyrusDev::InvariantAlertProvider do
     alert = described_class.system_alerts.sole
     expect(alert.id).to eq("invariant_violations")
     expect(alert.cta).to eq(text: "Open invariant violations", path: "/admin/invariants")
+    expect(alert.action_steps).to eq([ "Open Admin → Invariants to see each violation&#39;s evidence and whether it is happening now or a historical sighting." ])
   end
 
   it "contributes nothing when no violation is open" do

@@ -5,4 +5,5 @@ en:
         counts_not_object: "must be a JSON object"
         completed_immutable: "Completed permission factory reset records are immutable"
     invariants:
+      alert_action: "Open Admin → Invariants to see each violation's evidence and whether it is happening now or a historical sighting."
       alert_cta: "Open invariant violations"
