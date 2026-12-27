@@ -34,6 +34,7 @@ module BranchCleanup
 
         claimed = DeletionFence.claim(job: owner_job, client: client)
         return result(:protected, "branch deletion is already in progress") unless claimed
+        return result(:deleted, "remote ref is already missing") if claimed == :already_missing
       end
 
       result = call_remote_delete
@@ -45,7 +46,7 @@ module BranchCleanup
       deleted = true
       raise
     ensure
-      DeletionFence.resolve(job: owner_job, deleted: deleted) if claimed
+      DeletionFence.resolve(job: owner_job, deleted: deleted) if claimed == true
     end
 
     def call_unfenced

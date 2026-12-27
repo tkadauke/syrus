@@ -29,6 +29,18 @@ RSpec.describe BranchCleanup::DeletionFence do
     )
   end
 
+  it "records an already-missing branch without requiring SHA evidence" do
+    job.runs.update_all(head_sha: nil)
+    job.update_columns(branch_deleted_at: nil, branch_deleted_sha: nil)
+    allow(client).to receive(:branch_head_sha).and_raise(Octokit::NotFound)
+    allow(client).to receive(:delete_branch)
+
+    expect(described_class.delete!(job:, client:)).to be(true)
+
+    expect(client).not_to have_received(:delete_branch)
+    expect(job.reload.branch_deleted_at).to be_present
+  end
+
   it "restores a deleted branch at the recorded head before returning" do
     expect(described_class.ensure_present!(job:, client:)).to eq(:restored)
 
