@@ -15,7 +15,7 @@ models:
   - path: app/jobs/monitors/execute_run_job.rb
     owner: ExecuteRunJob
     method: can_take?
-    sha: 08cb9dd05eec500b
+    sha: 7f2d8cee3b130b84
   - path: app/services/monitors/runner_api.rb
     owner: RunnerApi
     method: start
