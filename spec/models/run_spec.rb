@@ -1333,6 +1333,30 @@ RSpec.describe Run, :ci_only do
       )
     end
 
+    # Regression: a merge train's grader handed back during a brief worker
+    # outage blocked the train's WorkUnit in place, which surrendered the
+    # repository landing slot while the train stayed in flight. A later train
+    # took the slot, and the parked train -- fully graded -- waited behind it.
+    # A landing that cannot place a step fails and is held instead (the
+    # landing-slot decision), keeping its members' approval.
+    it "fails and holds a landing workflow instead of parking it with the landing slot released" do
+      landing = Workflow.create!(job: job, trigger_kind: "merge_train",
+                                 planned_execution_capabilities: { "os" => [ "macos" ] },
+                                 planned_execution_source: "explicit")
+      landing_step = Step.create!(workflow: landing, kind: "merge_train_assemble", position: 0)
+      landing_run = landing_step.runs.create!(job: job, trigger_kind: landing.trigger_kind, agent_provider: landing.agent_provider)
+
+      clear_enqueued_jobs
+      expect { landing_run.reenqueue! }.not_to have_enqueued_job(RunJob)
+
+      expect(landing.reload).to be_failed
+      expect(landing.artifact(Workflows::AutoMerge::LANDING_FAILURE_CODE_ARTIFACT)).to eq(LandingFailureCode::NO_CAPABLE_WORKER)
+      expect(landing.artifact(LandingCapabilityHold::ARTIFACT)).to include("requirements" => { "os" => [ "macos" ] },
+                                                                           "step_id" => landing_step.id)
+      expect(landing.failure_reason).to start_with("no_capable_worker: no live worker can run merge_train_assemble")
+      expect(landing.work_unit&.blocked_reason).not_to eq(RunQueueResolver::BLOCKED_OUTCOME)
+    end
+
     # Blocking is only better than failing if it can end. The recheck is what
     # makes a capability gap recover on its own the moment a capable worker
     # joins, instead of parking the step forever.
