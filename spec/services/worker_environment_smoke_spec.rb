@@ -114,6 +114,51 @@ RSpec.describe WorkerEnvironmentSmoke do
     end
   end
 
+  # Regression: a host-wide stall timed out every Linux worker's compile
+  # checks in the same round. Each worker then reported c_compiler and
+  # mysql_client failed, the whole pool was ineligible for landing work until
+  # the next refresh, and the merge trains dispatched in that window failed at
+  # once with no_capable_worker.
+  describe ".refresh! after a check times out" do
+    def report_with(checks)
+      failed, status = described_class.summarize(checks)
+      { "observed_at" => Time.now.utc.iso8601, "status" => status, "failed" => failed, "checks" => checks }
+    end
+
+    let(:timed_out) { failed("native extension build failed: timed out").merge("timed_out" => true) }
+
+    def refresh_with(*reports)
+      queue = reports.dup
+      allow(described_class).to receive(:compute) { queue.shift }
+      reports.map { described_class.refresh! }
+    end
+
+    it "keeps the previous pass for one round, then fails a check that keeps timing out" do
+      healthy = report_with("git" => passed(essential: true), "c_compiler" => passed)
+      stalled = report_with("git" => passed(essential: true), "c_compiler" => timed_out)
+
+      _, once, twice = refresh_with(healthy, stalled, stalled)
+
+      expect(once).to include("status" => "passed", "failed" => [])
+      expect(once.dig("checks", "c_compiler")).to include("status" => "passed", "carried_forward" => true,
+        "timed_out_reason" => "native extension build failed: timed out")
+      expect(described_class.blocking_failures(once, %w[c_compiler])).to be_empty
+
+      expect(twice).to include("status" => "degraded", "failed" => [ "c_compiler" ])
+      expect(described_class.blocking_failures(twice, %w[c_compiler])).to eq([ "c_compiler" ])
+    end
+
+    it "still fails a timeout with no earlier pass, and any failure that is not a timeout" do
+      broken = failed("a trivial C program does not compile")
+      first, = refresh_with(report_with("c_compiler" => timed_out))
+      expect(first.fetch("failed")).to eq([ "c_compiler" ])
+
+      described_class.reset!
+      _, after = refresh_with(report_with("c_compiler" => passed), report_with("c_compiler" => broken))
+      expect(after.fetch("failed")).to eq([ "c_compiler" ])
+    end
+  end
+
   describe "running checks" do
     it "runs at most CONCURRENCY checks at a time, so a refresh needs few database connections" do
       running = 0
