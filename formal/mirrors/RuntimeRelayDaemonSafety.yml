@@ -5,13 +5,14 @@ models:
     mode: interleaving
     spec: spec/formal/runtime_relay_daemon_safety_spec.rb
     domain: Concurrent admission of eight requests against a three-call limit, and
+      eight duplicate request IDs racing for one active slot, plus
       cancellation racing one context emitter while it owns the shared emission lock.
       The spec then attempts both media and byte emission after cancel! returns.
   mirrors:
   - path: app/services/runtime_relay/daemon.rb
     owner: Daemon
     method: serve_request
-    sha: b532f5731ea9304e
+    sha: 827c04297ceab768
   - path: app/services/runtime_relay/daemon.rb
     owner: Daemon
     method: run_handler
