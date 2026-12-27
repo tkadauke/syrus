@@ -22,13 +22,11 @@ RSpec.describe "runtime relay revocation safety", :ci_only do
     end
   end
 
-  it "does not restore ownership from a daemon row read before revocation committed" do
+  it "does not reconnect a daemon after revocation committed" do
     daemon = RuntimeRelayDaemon.create!(worker_key: worker_key)
-    stale_daemon = RuntimeRelayDaemon.find_by!(worker_key: worker_key)
     daemon.update!(revoked_at: Time.current, connection_id: nil, disconnected_at: Time.current)
     frames = Queue.new
     link = RuntimeRelay::Hub::Link.new(authorized_key: worker_key, transmit: ->(json) { frames << JSON.parse(json) }, closer: ->(_reason) { })
-    allow(RuntimeRelayDaemon).to receive(:find_or_initialize_by).and_return(stale_daemon)
 
     link.receive(RuntimeRelay::Protocol.encode(:ctl, :hello, worker_key: worker_key))
 
@@ -49,12 +47,26 @@ RSpec.describe "runtime relay revocation safety", :ci_only do
       ->(barrier) { barrier.wait(:race); link.receive(RuntimeRelay::Protocol.encode(:ctl, :hello, worker_key: worker_key)) },
       lambda do |barrier|
         barrier.wait(:race)
-        RuntimeRelayDaemon.find_by!(worker_key: worker_key)
-          .update!(revoked_at: Time.current, connection_id: nil, disconnected_at: Time.current)
+        RuntimeRelayDaemon.revoke_worker!(worker_key)
       end
     ])
 
     expect(RuntimeRelayDaemon.find_by!(worker_key: worker_key)).to be_revoked
+    link.receive(RuntimeRelay::Protocol.encode(:ctl, :ping))
+    expect(link).to be_closed
+  end
+
+  it "serializes first hello and revocation before a daemon row exists" do
+    link = RuntimeRelay::Hub::Link.new(authorized_key: worker_key, transmit: ->(_json) { }, closer: ->(_reason) { })
+
+    run_concurrent_writers([
+      ->(barrier) { barrier.wait(:race); link.receive(RuntimeRelay::Protocol.encode(:ctl, :hello, worker_key: worker_key)) },
+      ->(barrier) { barrier.wait(:race); RuntimeRelayDaemon.revoke_worker!(worker_key) }
+    ])
+
+    daemon = RuntimeRelayDaemon.find_by!(worker_key: worker_key)
+    expect(daemon).to be_revoked
+    expect(daemon).not_to be_connected
     link.receive(RuntimeRelay::Protocol.encode(:ctl, :ping))
     expect(link).to be_closed
   end

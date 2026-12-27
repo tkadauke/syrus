@@ -3,10 +3,13 @@
 
 This models credential verification and worker matching, the Action Cable
 connection, `RuntimeRelay::Hub::Link#handle_hello`, guarded frame handling,
-and `RuntimeRelayDaemon#connected?`. A ready link is the conjunction of local
-readiness and the durable, unrevoked connection ownership row. Revocation and
-hello serialize on that row; frames take the same lock before producing any
-effect.
+and `RuntimeRelayDaemon#connected?`. `DurablyReady` distinguishes the Link's
+process-local state from the durable ownership row: revocation may leave the
+local state at `ready` until the next pump or frame closes it, but clearing the
+row makes the link immediately not durably ready. Row creation and subsequent
+access use the same per-worker lock protocol, so revocation and hello serialize
+even for a worker that has never connected. Frames take the same row lock before
+producing any effect.
 
 Tokens contain only a worker key, so revocation is deliberately permanent for
 that key: issuing another token cannot make `revoked` false.
@@ -53,16 +56,19 @@ def apply (world : World) : Action → World
       else
         { world with link := .closed }
 
+def DurablyReady (world : World) : Prop :=
+  world.link = .ready ∧ world.owner.isSome
+
 def Safe (world : World) : Prop :=
-  (world.owner.isSome → !world.revoked) ∧
-  (world.link = .ready ∧ world.owner.isSome → world.owner = some world.credentialWorker)
+  DurablyReady world →
+    !world.revoked ∧ world.owner = some world.credentialWorker
 
 theorem initial_safe (worker : Nat) : Safe (initial worker) := by
-  simp [Safe, initial]
+  simp [Safe, DurablyReady, initial]
 
 theorem apply_safe (world : World) (action : Action) (safe : Safe world) :
     Safe (apply world action) := by
-  cases action <;> simp_all [apply, Safe] <;> split <;> simp_all
+  cases action <;> simp_all [apply, Safe, DurablyReady] <;> split <;> simp_all
 
 def run : World → List Action → World
   | world, [] => world
@@ -86,7 +92,7 @@ def revokedAfterHelloRead : World :=
 
 theorem uncheckedHello_after_revoke_is_unsafe :
     ¬ Safe (uncheckedHelloAfterRead revokedAfterHelloRead) := by
-  simp [Safe, uncheckedHelloAfterRead, revokedAfterHelloRead]
+  simp [Safe, DurablyReady, uncheckedHelloAfterRead, revokedAfterHelloRead]
 
 end RuntimeRelayRevocationSafety
 end SyrusModel
