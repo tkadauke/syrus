@@ -727,4 +727,28 @@ RSpec.describe JobBundleDispatcher do
       expect(MergeTrainFixReplay).to have_received(:source_artifacts_for).with(older)
     end
   end
+
+  # Regression: a lock conflict while instantiating the bundle workflow was
+  # rescued after escaping a plain nested transaction block. Inside a caller's
+  # transaction nothing rolled back, so the caller committed a building train
+  # and landing members with no workflow, and that train then blocked every
+  # later bundle for the repository.
+  it "leaves no train behind when instantiating the workflow conflicts inside a caller's transaction" do
+    a, b = approved_job(1), approved_job(2)
+    allow(LandingBundleAssembler).to receive(:for_repository).and_return(
+      LandingBundleAssembler::Result.new(ready: true, reason: nil, priority: "medium", members: [ a, b ])
+    )
+    allow(WorkUnits::Launcher).to receive(:instantiate)
+      .and_raise(WorkUnits::Launcher::LockConflict.new(lock_key: "landing:repository:#{repository.id}", work_unit: nil))
+
+    result = :unset
+    expect {
+      ActiveRecord::Base.transaction { result = described_class.try_dispatch!(repository) }
+    }.not_to change(MergeTrain, :count)
+
+    expect(WorkUnits::Launcher).to have_received(:instantiate)
+    expect(result).to be_nil
+    expect([ a.reload.state, b.reload.state ]).to eq(%w[approved approved])
+    expect(MergeTrainMember.where(job_id: [ a.id, b.id ])).to be_empty
+  end
 end
