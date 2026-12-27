@@ -350,6 +350,21 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
       expect(Pathname.new(root).join("9")).to exist
     end
 
+    it "rejects a sweep marker from a previous worker process" do
+      marker_time = Time.utc(2030, 1, 2)
+      previous_store = described_class.new(root: root, clock: -> { marker_time })
+      marker = previous_store.sweep_marker
+      restarted_store = described_class.new(root: root, clock: -> { marker_time - 1.day })
+      restarted_store.status("9")
+      FileUtils.touch(Pathname.new(root).join("9"), mtime: marker_time - 1.day)
+
+      result = restarted_store.sweep_expired!(live: [], **marker.symbolize_keys,
+        ttl: described_class::LIVE_GRACE)
+
+      expect(result["removed"]).to be_empty
+      expect(Pathname.new(root).join("9")).to exist
+    end
+
     it "bounds how many orphans one sweep removes and ignores unrelated directories" do
       (1..60).each { |id| FileUtils.mkdir_p(Pathname.new(root).join(id.to_s)) }
       FileUtils.mkdir_p(Pathname.new(root).join("not a session!"))
