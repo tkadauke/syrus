@@ -180,9 +180,9 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
 
     it "refuses an interval out of range with the same refusal as the rule service" do
       sign_in_as(admin)
-      expected = Monitors::RuleService.new.update_monitor(monitor, settings: { interval_minutes: 500 }).refusals
+      expected = Monitors::RuleService.new.update_monitor(monitor, settings: { interval_minutes: 1_441 }).refusals
 
-      send_json(:patch, "#{base}/#{monitor.id}", settings: { interval_minutes: 500 })
+      send_json(:patch, "#{base}/#{monitor.id}", settings: { interval_minutes: 1_441 })
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(issues.map { |issue| issue.slice("code", "path", "fields") }).to eq(JSON.parse(expected.map(&:to_h).to_json))
