@@ -5,8 +5,10 @@ This models `RuntimeRelay::Daemon#serve_request`, `#run_handler`,
 `#call_with_deadline`, `#cancel_inflight`, and `Context#cancel!` together with
 the context emission methods. Admission and removal share `@inflight_lock`, so
 every admitted request observes the current cardinality and the number of
-in-flight calls never exceeds `max_inflight`. Context cancellation and emission
-share `@emit_lock`; after `cancel!` returns, media and byte emission are no-ops.
+in-flight calls never exceeds `max_inflight`. An admission is fresh only when
+its request ID is absent; a duplicate ID leaves the existing context unchanged.
+Context cancellation and emission share `@emit_lock`; after `cancel!` returns,
+media and byte emission are no-ops.
 
 Before the emission lock, a producer could observe `cancelled? = false`, lose
 the race to `cancel_inflight`, and enqueue after cancellation returned.
@@ -31,7 +33,7 @@ namespace SyrusModel
 namespace RuntimeRelayDaemonSafety
 
 inductive Action where
-  | admit | finish | cancel | emitMedia | emitBytes
+  | admit (fresh : Bool) | finish | cancel | emitMedia | emitBytes
   deriving DecidableEq, Repr
 
 structure State where
@@ -43,7 +45,7 @@ structure State where
   deriving DecidableEq, Repr
 
 def step (s : State) : Action -> State
-  | .admit => if s.inflight < s.maxInflight then { s with inflight := s.inflight + 1 } else s
+  | .admit fresh => if fresh = true ∧ s.inflight < s.maxInflight then { s with inflight := s.inflight + 1 } else s
   | .finish => if s.inflight = 0 then s else { s with inflight := s.inflight - 1 }
   | .cancel => { s with inflight := 0, cancelled := true }
   | .emitMedia => if s.cancelled then s else { s with mediaQueued := s.mediaQueued + 1 }
@@ -58,7 +60,7 @@ def Safe (s : State) : Prop := s.inflight <= s.maxInflight
 theorem step_safe (s : State) (action : Action) (safe : Safe s) : Safe (step s action) := by
   change s.inflight <= s.maxInflight at safe
   cases action with
-  | admit =>
+  | admit fresh =>
       simp only [step]
       split
       · change s.inflight + 1 <= s.maxInflight
@@ -102,6 +104,20 @@ theorem before_check_cancel_enqueue :
     let initial : PreFixState := ⟨false, false, 0⟩
     let result := preFixEnqueue (preFixCancel (preFixCheck initial))
     result.cancelled = true ∧ result.queued = 1 := by decide
+
+structure PreFixAdmissionState where
+  tracked : Nat
+  admitted : Nat
+  deriving DecidableEq, Repr
+
+def preFixAdmit (s : PreFixAdmissionState) (maxInflight : Nat) : PreFixAdmissionState :=
+  if s.tracked < maxInflight then { tracked := 1, admitted := s.admitted + 1 } else s
+
+/-- Before duplicate IDs were rejected, four same-ID requests bypassed a two-call bound. -/
+theorem before_duplicate_id_bypasses_bound :
+    let initial : PreFixAdmissionState := ⟨0, 0⟩
+    let result := List.foldl (fun s _ => preFixAdmit s 2) initial [1, 2, 3, 4]
+    result.tracked = 1 ∧ result.admitted = 4 := by decide
 
 end RuntimeRelayDaemonSafety
 end SyrusModel
