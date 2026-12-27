@@ -415,6 +415,8 @@ RSpec.describe Ios::Simulator::RelayHandler do
     end
     let(:params) { { "simulator_udid" => udid } }
 
+    before { handler.call("start_session", { "udid" => udid }, context) }
+
     it "starts one streamer per session without blocking, and detaches the context from the request" do
       status = handler.call("watch_video", params, context)
 
@@ -432,8 +434,10 @@ RSpec.describe Ios::Simulator::RelayHandler do
     end
 
     it "keeps streams of different sessions apart" do
+      other_context = IosSimulatorFakes::FakeContext.new("78")
+      handler.call("start_session", { "udid" => udid }, other_context)
       handler.call("watch_video", params, context)
-      handler.call("watch_video", params, IosSimulatorFakes::FakeContext.new("78"))
+      handler.call("watch_video", params, other_context)
 
       expect(video_threads.size).to eq(2)
     end
@@ -463,6 +467,15 @@ RSpec.describe Ios::Simulator::RelayHandler do
       video_threads.shift.call
 
       expect(driver.calls).not_to include([ :video_stream, udid ])
+    end
+
+    it "rejects a delayed watch that reaches the relay after session stop" do
+      handler.call("watch_video", params, context)
+      handler.call("stop_session", params, context)
+
+      expect { handler.call("watch_video", params, context) }
+        .to raise_error(Syrus::Host::RuntimeRelay::RemoteError) { |error| expect(error.code).to eq("invalid_configuration") }
+      expect(video_threads.size).to eq(1)
     end
 
     it "streams frames to the media channel once the thread runs, then ends when stopped" do
