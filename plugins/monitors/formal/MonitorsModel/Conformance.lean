@@ -160,6 +160,10 @@ structure LooseningApprovalOutput where
   initial : String
   /-- Whether the version is the monitor's current one after the decisions. -/
   current : Bool
+  /-- `StepState.enabled?` for every branch of its normalized state space. -/
+  step_enabled : List Bool
+  /-- `Monitor#enabled?` for the corresponding persisted states. -/
+  monitor_enabled : List Bool
   deriving ToJson, FromJson
 
 def approvalName : LooseningApproval.Approval → String
@@ -177,6 +181,17 @@ def looseningApprovalAnswer (i : LooseningApprovalInput) : Except String Looseni
     loosening := LooseningApproval.loosening c
     initial := approvalName (LooseningApproval.initialState (LooseningApproval.loosening c))
     current := LooseningApproval.isCurrent c ds
+    step_enabled := [
+      LooseningApproval.stepEnabled .enabled,
+      LooseningApproval.stepEnabled .permanent,
+      LooseningApproval.stepEnabled .beforeExpiry,
+      LooseningApproval.stepEnabled .afterExpiry,
+      LooseningApproval.stepEnabled .invalid]
+    monitor_enabled := [
+      LooseningApproval.monitorEnabled .enabled,
+      LooseningApproval.monitorEnabled .permanent,
+      LooseningApproval.monitorEnabled .beforeExpiry,
+      LooseningApproval.monitorEnabled .afterExpiry]
   }
 
 /-- Every combination of the seven classes. -/
