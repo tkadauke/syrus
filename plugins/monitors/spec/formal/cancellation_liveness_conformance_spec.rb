@@ -45,7 +45,9 @@ RSpec.describe "monitor cancellation liveness conformance", :ci_only, :monitors 
         outcome = if kind == :cancel
           rules.cancel_run(Monitors::Run.find(run.id))
         else
-          rules.set_monitor_enabled(Monitors::Monitor.find(monitor.id), enabled: false, reason: "maintenance")
+          pending = rules.set_monitor_enabled(Monitors::Monitor.find(monitor.id), enabled: false, reason: "maintenance")
+          expect(pending).to be_ok
+          rules.approve(pending.value.version, actor: nil)
         end
         expect(outcome).to be_ok
       end
