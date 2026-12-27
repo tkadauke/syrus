@@ -91,7 +91,14 @@ RSpec.describe "Lean oracle protocol", :lean_oracle, if: LeanOracle.available? d
   it "has a conformance block for every model it lists" do
     listing, = oracle("list")
     claimed = Syrus::FormalMirrors.models(Rails.root).select { |entry| entry.manifest.base.empty? }
-      .to_h { |entry| [ entry.conformance.oracle, entry.conformance.mode ] }
+      .to_h do |entry|
+        mode = if entry.conformance.mode == "interleaving" && entry.fixture_path
+          JSON.parse(Rails.root.join(entry.fixture_path).read).fetch("mode")
+        else
+          entry.conformance.mode
+        end
+        [ entry.conformance.oracle, mode ]
+      end
     unclaimed = listing.fetch("models").reject do |model|
       model.fetch("name") == LeanOracle::KERNEL_MODEL || claimed[model.fetch("name")] == model.fetch("mode")
     end
