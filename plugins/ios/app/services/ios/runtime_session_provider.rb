@@ -62,7 +62,7 @@ module Ios
       end
 
       def worker_requirements(_repository = nil, _config = nil)
-        { "os" => "macos", "runtime" => "ios_simulator", "toolchain" => "idb" }
+        { "os" => "macos", "runtime" => "ios_simulator", "toolchain" => %w[idb idb_companion] }
       end
     end
 
