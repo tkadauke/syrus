@@ -180,10 +180,11 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
     AppSetting.current.update!(beta_mode_enabled: true)
     allow(described_class).to receive(:app_settings_table_available?).and_return(true)
     allow_any_instance_of(AppSetting).to receive(:update!).and_raise(ActiveRecord::RecordInvalid.new(AppSetting.current))
+    expect(described_class).to receive(:warn).with(
+      %r{\[bundled_plugins\] could not set beta mode for \./spec/models/feature_spec\.rb: ActiveRecord::RecordInvalid}
+    )
 
-    expect {
-      described_class.with_default_beta_mode(example) { nil }
-    }.to output(%r{\[bundled_plugins\] could not set beta mode for \./spec/models/feature_spec\.rb: ActiveRecord::RecordInvalid}).to_stderr
+    described_class.with_default_beta_mode(example) { nil }
   ensure
     described_class.instance_variable_set(:@reported_beta_mode_failures, reported_failures)
   end
