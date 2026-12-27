@@ -105,6 +105,14 @@ function railLink(name: RegExp) {
   return within(screen.getByRole("complementary", { name: "Ready now" })).getByRole("link", { name })
 }
 
+function findCurrentJob(slug: string) {
+  return screen.findByRole("button", { name: `Copy ${slug} to clipboard` })
+}
+
+function queryCurrentJob(slug: string) {
+  return screen.queryByRole("button", { name: `Copy ${slug} to clipboard` })
+}
+
 function LocationProbe() {
   const location = useLocation()
   return <div data-testid="location">{location.pathname}</div>
@@ -319,6 +327,7 @@ describe("ReviewWorkspaceRoute", () => {
     renderRoute("/review/JOB-42", 1280)
 
     await screen.findByText("Canonical review evidence for Job 42")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Approve for landing (A)" })).toBeEnabled())
     fireEvent.keyDown(window, { key: "a" })
 
     expect(screen.queryByText("Approve JOB-42 for landing?")).not.toBeInTheDocument()
@@ -1127,11 +1136,11 @@ describe("ReviewWorkspaceRoute", () => {
       return { router, client, view }
     }
     async function deferAAndB() {
-      await screen.findByText("JOB-42 · acme/widgets")
+      await findCurrentJob("JOB-42")
       fireEvent.click(screen.getByRole("button", { name: "Defer for this session" }))
-      await screen.findByText("JOB-43 · acme/widgets")
+      await findCurrentJob("JOB-43")
       swipeLeft()
-      await screen.findByText("JOB-44 · acme/widgets")
+      await findCurrentJob("JOB-44")
     }
 
     it("keeps button- and gesture-deferred Jobs excluded after feedback on another Job and a refresh", async () => {
@@ -1146,12 +1155,12 @@ describe("ReviewWorkspaceRoute", () => {
       observer.observe(document.body, { childList: true, subtree: true, characterData: true })
       fireEvent.click(screen.getByRole("button", { name: "Send feedback" }))
       await waitFor(() => expect(jobApi.submitJobFeedback).toHaveBeenCalledWith(44, "Tighten.", 3))
-      await screen.findByText("JOB-45 · acme/widgets")
+      await findCurrentJob("JOB-45")
       await waitFor(() => expect(client.isFetching()).toBe(0))
       observer.disconnect()
-      expect(seen.some((text) => /JOB-4[23] · acme/.test(text))).toBe(false)
-      expect(screen.queryByText("JOB-42 · acme/widgets")).not.toBeInTheDocument()
-      expect(screen.queryByText("JOB-43 · acme/widgets")).not.toBeInTheDocument()
+      expect(seen.some((text) => /JOB-4[23]\s*·\s*acme/.test(text))).toBe(false)
+      expect(queryCurrentJob("JOB-42")).not.toBeInTheDocument()
+      expect(queryCurrentJob("JOB-43")).not.toBeInTheDocument()
     })
 
     it("carries the acted-on Job id when the active route changes before the request settles", async () => {
@@ -1159,25 +1168,25 @@ describe("ReviewWorkspaceRoute", () => {
       let release!: () => void
       jobApi.submitJobFeedback.mockImplementationOnce(() => new Promise<undefined>((resolve) => (release = () => resolve(undefined))))
       sessionRouter()
-      await screen.findByText("JOB-42 · acme/widgets")
+      await findCurrentJob("JOB-42")
       fireEvent.click(screen.getByRole("button", { name: "Give feedback" }))
       fireEvent.change(await screen.findByLabelText("What should change?"), { target: { value: "Later." } })
       fireEvent.click(screen.getByRole("button", { name: "Send feedback" }))
       await waitFor(() => expect(jobApi.submitJobFeedback).toHaveBeenCalledWith(42, "Later.", 3))
       fireEvent.keyDown(window, { key: "j" })
-      await screen.findByText("JOB-43 · acme/widgets")
+      await findCurrentJob("JOB-43")
       eligible = [43, 44, 45]
       await act(async () => release())
-      await screen.findByText("JOB-43 · acme/widgets")
+      await findCurrentJob("JOB-43")
       expect(screen.getAllByText("1 of 3 ready now").length).toBeGreaterThan(0)
     })
 
     it("restores deferrals after a remount and keeps them through a canonical replacement", async () => {
       mockEligibility([42, 43, 44])
       const { view } = sessionRouter()
-      await screen.findByText("JOB-42 · acme/widgets")
+      await findCurrentJob("JOB-42")
       fireEvent.click(screen.getByRole("button", { name: "Defer for this session" }))
-      await screen.findByText("JOB-43 · acme/widgets")
+      await findCurrentJob("JOB-43")
       const stored = window.sessionStorage.getItem("syrus.review_workspace.sessions")
       expect(stored).toContain("42")
       view.unmount()
@@ -1193,60 +1202,60 @@ describe("ReviewWorkspaceRoute", () => {
           <RouterProvider router={router} />
         </QueryClientProvider>
       )
-      await screen.findByText("JOB-43 · acme/widgets")
+      await findCurrentJob("JOB-43")
       expect(router.state.location.pathname).toBe("/review/JOB-43")
-      expect(screen.queryByText("JOB-42 · acme/widgets")).not.toBeInTheDocument()
+      expect(queryCurrentJob("JOB-42")).not.toBeInTheDocument()
     })
 
     it("excludes an approved Job and keeps earlier deferrals", async () => {
       mockEligibility([42, 43, 44])
       sessionRouter()
-      await screen.findByText("JOB-42 · acme/widgets")
+      await findCurrentJob("JOB-42")
       fireEvent.click(screen.getByRole("button", { name: "Defer for this session" }))
-      await screen.findByText("JOB-43 · acme/widgets")
+      await findCurrentJob("JOB-43")
       fireEvent.click(screen.getByRole("button", { name: "Approve" }))
       eligible = [42, 43, 44]
       fireEvent.click(screen.getByRole("button", { name: "Approve for landing" }))
       await waitFor(() => expect(jobApi.postJobCommand).toHaveBeenCalled())
-      await screen.findByText("JOB-44 · acme/widgets")
-      expect(screen.queryByText("JOB-42 · acme/widgets")).not.toBeInTheDocument()
-      expect(screen.queryByText("JOB-43 · acme/widgets")).not.toBeInTheDocument()
+      await findCurrentJob("JOB-44")
+      expect(queryCurrentJob("JOB-42")).not.toBeInTheDocument()
+      expect(queryCurrentJob("JOB-43")).not.toBeInTheDocument()
     })
 
     it("does not exclude the Job or alter deferrals when feedback fails", async () => {
       mockEligibility([42, 43])
       jobApi.submitJobFeedback.mockRejectedValueOnce(new Error("nope"))
       sessionRouter()
-      await screen.findByText("JOB-42 · acme/widgets")
+      await findCurrentJob("JOB-42")
       fireEvent.click(screen.getByRole("button", { name: "Defer for this session" }))
-      await screen.findByText("JOB-43 · acme/widgets")
+      await findCurrentJob("JOB-43")
       fireEvent.click(screen.getByRole("button", { name: "Give feedback" }))
       fireEvent.change(await screen.findByLabelText("What should change?"), { target: { value: "x" } })
       fireEvent.click(screen.getByRole("button", { name: "Send feedback" }))
       expect(await screen.findByRole("alert")).toBeInTheDocument()
-      expect(screen.getByText("JOB-43 · acme/widgets")).toBeInTheDocument()
-      expect(screen.queryByText("JOB-42 · acme/widgets")).not.toBeInTheDocument()
+      expect(queryCurrentJob("JOB-43")).toBeInTheDocument()
+      expect(queryCurrentJob("JOB-42")).not.toBeInTheDocument()
     })
 
     it("clears deferrals on explicit exit so a fresh entry shows eligible Jobs again", async () => {
       mockEligibility([42, 43])
       const { router } = sessionRouter()
-      await screen.findByText("JOB-42 · acme/widgets")
+      await findCurrentJob("JOB-42")
       fireEvent.click(screen.getByRole("button", { name: "Defer for this session" }))
-      await screen.findByText("JOB-43 · acme/widgets")
+      await findCurrentJob("JOB-43")
       fireEvent.click(screen.getByRole("button", { name: "Exit review workspace" }))
       await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard/jobs"))
       expect(window.sessionStorage.getItem("syrus.review_workspace.sessions") ?? "").not.toContain("42")
       fireEvent.click(screen.getByRole("link", { name: "Enter review" }))
-      expect(await screen.findByText("JOB-42 · acme/widgets")).toBeInTheDocument()
+      expect(await findCurrentJob("JOB-42")).toBeInTheDocument()
     })
 
     it("prunes deferred ids that are no longer eligible", async () => {
       mockEligibility([42, 43, 44])
       const { client } = sessionRouter()
-      await screen.findByText("JOB-42 · acme/widgets")
+      await findCurrentJob("JOB-42")
       fireEvent.click(screen.getByRole("button", { name: "Defer for this session" }))
-      await screen.findByText("JOB-43 · acme/widgets")
+      await findCurrentJob("JOB-43")
       eligible = [43, 44]
       await act(async () => {
         await client.invalidateQueries({ queryKey: ["review_workspace"], exact: true })
@@ -1263,21 +1272,21 @@ describe("ReviewWorkspaceRoute", () => {
         throw new Error("denied")
       })
       sessionRouter()
-      await screen.findByText("JOB-42 · acme/widgets")
+      await findCurrentJob("JOB-42")
       fireEvent.click(screen.getByRole("button", { name: "Defer for this session" }))
-      expect(await screen.findByText("JOB-43 · acme/widgets")).toBeInTheDocument()
-      expect(screen.queryByText("JOB-42 · acme/widgets")).not.toBeInTheDocument()
+      expect(await findCurrentJob("JOB-43")).toBeInTheDocument()
+      expect(queryCurrentJob("JOB-42")).not.toBeInTheDocument()
     })
 
     it("isolates separate sessions", async () => {
       mockEligibility([42, 43])
       const first = sessionRouter()
-      await screen.findByText("JOB-42 · acme/widgets")
+      await findCurrentJob("JOB-42")
       fireEvent.click(screen.getByRole("button", { name: "Defer for this session" }))
-      await screen.findByText("JOB-43 · acme/widgets")
+      await findCurrentJob("JOB-43")
       first.view.unmount()
       sessionRouter()
-      expect(await screen.findByText("JOB-42 · acme/widgets")).toBeInTheDocument()
+      expect(await findCurrentJob("JOB-42")).toBeInTheDocument()
     })
   })
 
