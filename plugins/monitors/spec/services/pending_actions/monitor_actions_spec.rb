@@ -49,11 +49,14 @@ RSpec.describe "Monitor pending actions", :monitors do
     expect(Monitors::Run.count).to eq(0)
   end
 
-  it "pausing a monitor cancels its runs, and a confirmed resume turns it back on" do
+  it "pausing a monitor cancels its runs after approval, and a confirmed resume turns it back on" do
     run = create_run(monitor)
     pause = action_for("monitor_pause", { "monitor_id" => monitor.id, "reason" => "freeze" })
     PendingActions::MonitorPause.new(pause).execute
 
+    pending = monitor.versions.pending.last
+    expect(monitor.reload.enabled?).to be(true)
+    Monitors::RuleService.new.approve(pending, actor: admin)
     expect(monitor.reload.enabled?).to be(false)
     expect(run.reload.state).to eq("cancelled")
 
