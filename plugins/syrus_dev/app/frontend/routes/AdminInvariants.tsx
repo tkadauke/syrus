@@ -170,7 +170,7 @@ function SampleEvents({ events }: { events: ReconcilerSampleEvent[] }) {
         <DataTable.Body>
           {events.map((event) => (
             <DataTable.Row key={event.id}>
-              <DataTable.Cell>
+              <DataTable.Cell className="whitespace-nowrap">
                 <RelativeTimestamp value={event.occurred_at} />
               </DataTable.Cell>
               <DataTable.Cell>{event.event_type}</DataTable.Cell>
@@ -235,10 +235,10 @@ function ResolvedViolations({ violations }: { violations: InvariantViolationRow[
                   <DataTable.Cell>
                     <SubjectLink violation={violation} />
                   </DataTable.Cell>
-                  <DataTable.Cell>
+                  <DataTable.Cell className="whitespace-nowrap">
                     <RelativeTimestamp value={violation.first_detected_at} />
                   </DataTable.Cell>
-                  <DataTable.Cell>
+                  <DataTable.Cell className="whitespace-nowrap">
                     <RelativeTimestamp value={violation.resolved_at} />
                   </DataTable.Cell>
                   <DataTable.Cell>{violation.message}</DataTable.Cell>
@@ -253,9 +253,17 @@ function ResolvedViolations({ violations }: { violations: InvariantViolationRow[
 }
 
 function SubjectLink({ violation }: { violation: InvariantViolationRow }) {
-  const label = `${violation.subject_type} ${violation.subject_id ?? ""}`.trim()
+  const label = subjectLabel(violation)
   const path = subjectPath(violation)
   return path ? <LinkText to={path}>{label}</LinkText> : <>{label}</>
+}
+
+// A formal coverage item is named by a string id the integer subject_id
+// column cannot hold; the invariant records the real id in its details.
+export function subjectLabel(violation: Pick<InvariantViolationRow, "subject_type" | "subject_id" | "details">): string {
+  const itemId = violation.details?.item_id
+  if (violation.subject_type === "FormalCoverageItem" && typeof itemId === "string" && itemId) return `${violation.subject_type} ${itemId}`
+  return `${violation.subject_type} ${violation.subject_id ?? ""}`.trim()
 }
 
 export function subjectPath(violation: Pick<InvariantViolationRow, "subject_type" | "subject_id" | "affected_ids">): string | null {
