@@ -53,7 +53,3 @@ models:
     owner: SourceHandler
     method: handle_sweep
     sha: d8f6bcb930c8ce1e
-  - path: plugins/ios/app/services/ios/runtime_session_provider.rb
-    owner: RuntimeSessionProvider
-    method: sweep_orphaned_sources
-    sha: c86c2f4e500813d7
