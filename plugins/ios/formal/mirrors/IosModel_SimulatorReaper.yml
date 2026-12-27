@@ -1,0 +1,50 @@
+# Which Ruby methods the simulator reaper model mirrors. Hashes are generated
+# by bin/formal-mirrors --update after its interleaving conformance spec passes.
+models:
+- model: IosModel/SimulatorReaper.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/simulator_reaper_conformance_spec.rb
+    domain: 'The ci_only example forces RuntimeSessionProvider metadata recording after
+      the reaper has made its initial session observation and while booted devices are
+      being listed, then verifies that the final per-device re-check preserves the newly
+      claimed UDID. Other examples cover choosing, ended, foreign-worker and unassigned
+      sessions. The Lean proofs quantify over arbitrary surrounding session lists and
+      retain the old nil-worker global-blocking behavior as a named counterexample.
+      Two forced orders at the final boundary show that a completed claim is observed
+      before shutdown, while a recorder arriving during shutdown waits for the same
+      worker-resource lock. Worker assignment also takes that lock, preventing a new
+      choosing session from appearing inside the critical section.
+      The model treats busy checks, device-list parsing/failure, empty candidate sets,
+      shutdown failure, result construction and logging as safety abstractions because
+      those branches only suppress successful shutdowns. It represents the initial
+      owned subtraction and final re-check by the same protection predicate. It abstracts
+      record_metadata! reload-and-merge to an atomic choosing-to-recorded transition;
+      unrelated metadata does not affect the decision and the interleaving checks update
+      visibility. Concurrent metadata writers, database failure and sessions that neither
+      record a UDID nor end are outside the claim.'
+  mirrors:
+  - path: app/services/ios_simulator_reaper.rb
+    scope: core
+    owner: IosSimulatorReaper
+    method: call
+    sha: f0ac2461cb44341b
+  - path: app/services/ios_simulator_reaper.rb
+    scope: core
+    owner: IosSimulatorReaper
+    method: runtime_session_devices
+    sha: ecb365978ee15ac5
+  - path: app/services/ios_simulator_reaper.rb
+    scope: core
+    owner: IosSimulatorReaper
+    method: busy?
+    sha: 8a8cffb6d2485ba0
+  - path: app/services/runtime_relay.rb
+    scope: core
+    owner: RuntimeRelay
+    method: self.with_worker_resource_lock
+    sha: 10de4a4a6acd1f9d
+  - path: app/services/ios/runtime_session_provider.rb
+    owner: RuntimeSessionProvider
+    method: record_metadata!
+    sha: 0aeef0263074eed7

@@ -815,6 +815,8 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       allow(client).to receive(:delete_branch).and_return(true)
       allow(client).to receive(:add_issue_comment)
       allow(client).to receive(:close_pull_request)
+      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "open"))
+      allow(client).to receive(:close_issue)
 
       described_class.call(workflow: workflow)
 
@@ -845,12 +847,15 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       allow(client).to receive(:delete_branch).and_return(true)
       allow(client).to receive(:add_issue_comment)
       allow(client).to receive(:close_pull_request)
+      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "open"))
+      allow(client).to receive(:close_issue)
 
       described_class.call(workflow: workflow)
 
       expect(client).to have_received(:add_issue_comment)
         .with(repository.slug, a.pr_number, a_string_including("Landed via", a.slug))
       expect(client).to have_received(:close_pull_request).with(repository.slug, a.pr_number)
+      expect(client).to have_received(:close_issue).with(repository.slug, a.issue_number)
       expect(a.reload).to be_closed
       expect(a.closure_reason).to eq("pr_merged")
     end
@@ -869,6 +874,7 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       client = instance_double(GithubClient, add_issue_comment: true, close_pull_request: true)
       allow(GithubClient).to receive(:for).and_return(client)
       allow(client).to receive(:delete_branch).and_return(true)
+      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "closed"))
       allow(StackChildPullRequestRetargeter).to receive(:call)
 
       described_class.call(workflow: workflow)
@@ -893,6 +899,7 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       allow(client).to receive(:delete_branch).and_return(true)
       allow(client).to receive(:add_issue_comment).and_raise(Octokit::Error.new)
       allow(client).to receive(:close_pull_request)
+      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "closed"))
 
       expect { described_class.call(workflow: workflow) }.not_to raise_error
 

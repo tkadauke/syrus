@@ -1,4 +1,5 @@
 import CredentialStoreModel.CompletionAudit
+import CredentialStoreModel.DeployLease
 import CredentialStoreModel.LeaseGrant
 import CredentialStoreModel.ManagementVisibility
 import CredentialStoreModel.SshAdmission
@@ -17,6 +18,50 @@ namespace CredentialStoreModel
 namespace Conformance
 
 open Lean SyrusModel.Oracle
+
+/-! ## `deploy_lease`: nested deploy Broker leases -/
+
+structure DeployLeaseInput where
+  count : Nat
+  denied_at : Option Nat
+  body_failure_id : Option Nat
+  same_run : Bool
+  fixed_tool : Bool
+  target_matches : Bool
+  deriving ToJson, FromJson, BEq
+
+structure DeployLeaseOutput where
+  acquired : List Nat
+  exposed : List Nat
+  released : List Nat
+  reraised : Bool
+  reraised_failure_id : Option Nat
+  deriving ToJson, FromJson
+
+def deployLeaseAnswer (i : DeployLeaseInput) : DeployLeaseOutput :=
+  let input : DeployLease.Input :=
+    ⟨i.count, i.denied_at, i.body_failure_id,
+      i.same_run, i.fixed_tool, i.target_matches⟩
+  { acquired := DeployLease.acquiredIds input
+    exposed := DeployLease.exposedIds input
+    released := DeployLease.releasedIds input
+    reraised := DeployLease.reraises input
+    reraised_failure_id := DeployLease.reraisedFailure input }
+
+def deployLeaseCases : List DeployLeaseInput :=
+  [ ⟨0, none, none, true, true, true⟩,
+    ⟨1, none, none, true, true, true⟩,
+    ⟨3, none, none, true, true, true⟩,
+    ⟨3, none, some 37, true, true, true⟩,
+    ⟨3, some 0, none, true, true, true⟩,
+    ⟨3, some 1, none, true, true, true⟩,
+    ⟨3, some 2, none, true, true, true⟩,
+    ⟨1, none, none, false, true, true⟩,
+    ⟨1, none, none, true, false, true⟩,
+    ⟨1, none, none, true, true, false⟩ ]
+
+def deployLease : Model :=
+  Model.ofFn "deploy_lease" .fixture deployLeaseAnswer deployLeaseCases
 
 /-! ## `completion_audit`: `LeasesController#exec_audit` / `#ssh_agent_audit` -/
 
@@ -281,7 +326,7 @@ def sshAdmission : Model :=
   Model.ofFn "ssh_admission" .fixture sshAdmissionAnswer sshAdmissionCases
 
 /-- The credential_store models, in fixture order. -/
-def models : List Model := [completionAudit, leaseGrant, managementVisibility, sshAdmission]
+def models : List Model := [completionAudit, deployLease, leaseGrant, managementVisibility, sshAdmission]
 
 #guard models.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 #guard completionAudit.fixtureInputs.length == ttlCases.length + sequenceCases.length - 1

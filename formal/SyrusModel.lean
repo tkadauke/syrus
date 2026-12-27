@@ -38,6 +38,7 @@ import SyrusModel.CliSafety
 import SyrusModel.ClosedIntent
 import SyrusModel.ClosureRename
 import SyrusModel.Counterexamples
+import SyrusModel.DeploySecretRedaction
 import SyrusModel.DispatchOrder
 import SyrusModel.EdgeReadiness
 import SyrusModel.EffectHealth
@@ -97,6 +98,7 @@ import SyrusModel.LandingUnitCycle
 import SyrusModel.LeaseScope
 import SyrusModel.LegalJobWorkflowPairs
 import SyrusModel.LifecycleOrder
+import SyrusModel.LiveStreamAccounting
 import SyrusModel.LocalDaemonTermination
 import SyrusModel.LocalMode
 import SyrusModel.LocalModeConfirmation

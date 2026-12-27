@@ -49,7 +49,7 @@ module Steps
       enforce_validation_parity!(train, integration_sha)
       train.update!(integration_sha: integration_sha, state: "landing")
 
-      pr = find_or_create_integration_pr(train, client)
+      pr = find_or_create_integration_pr(train, client, integration_sha: integration_sha)
 
       merge = merge_integration_pr(train, client, pr, expected_sha: integration_sha)
       merged = merge.respond_to?(:merged) ? merge.merged : merge[:merged]
@@ -251,22 +251,29 @@ module Steps
       log("merge_train: could not record integration merge commit: #{e.class}: #{e.message}", kind: "system")
     end
 
-    def find_or_create_integration_pr(train, client)
+    def find_or_create_integration_pr(train, client, integration_sha:)
+      body = integration_pr_body(train, client: client, integration_sha: integration_sha)
       existing = stored_integration_pr(client) || open_integration_pr(train, client)
-      return existing if existing
+      if existing
+        client.update_pull_request_body(repository.slug, existing.number, body)
+        return existing
+      end
 
       pr = client.create_pull_request(
         repository.slug,
         base: train.base_branch,
         head: train.integration_branch,
         title: integration_pr_title(train),
-        body: integration_pr_body(train)
+        body: body
       )
       workflow.set_artifact!(INTEGRATION_PR_ARTIFACT, pr.number)
       pr
     rescue Octokit::UnprocessableEntity
       existing = open_integration_pr(train, client)
-      return existing if existing
+      if existing
+        client.update_pull_request_body(repository.slug, existing.number, body)
+        return existing
+      end
 
       raise
     end
@@ -412,17 +419,13 @@ module Steps
           next
         end
 
-        reconcile_member_pull_request_after_landing(client, member_job, integration_pr)
+        MergeTrainMemberLandedCleanup.call(
+          client: client, train: train, job: member_job, integration_pr: integration_pr,
+          log: method(:log)
+        )
         if member_job.may_close?
           member_job.update_column(:landed_sha, integration_sha) if integration_sha.present?
           workflow.request_job_closure!(member_job, "pr_merged")
-        end
-        if member_job.branch_name.present?
-          StackChildPullRequestRetargeter.call(
-            client: client, parent: member_job, base: train.base_branch,
-            skip_job_ids: train.members.map(&:job_id), log: ->(message) { log("merge_train: #{message}") }
-          )
-          BranchCleanup::DeletionFence.delete!(job: member_job, client:, repository:)
         end
         member.update!(state: "merged")
       end
@@ -753,17 +756,6 @@ module Steps
       log(reason, kind: "system")
     end
 
-    def reconcile_member_pull_request_after_landing(client, member_job, integration_pr)
-      MergeTrainMemberPrReconciler.call(
-        client: client,
-        repository: repository,
-        train: merge_train,
-        member_job: member_job,
-        integration_pr: integration_pr,
-        log: method(:log)
-      )
-    end
-
     def delete_branch_after_landing(client, branch_name)
       deleted = cleanup_after_landing("delete branch #{branch_name}") do
         client.delete_branch(repository.slug, branch_name)
@@ -783,13 +775,22 @@ module Steps
       "Land #{train.label}: #{train_title(train)}".strip
     end
 
-    def integration_pr_body(train)
+    def integration_pr_body(train, client:, integration_sha:)
       lines = [ "Atomic #{train.label} landing via Syrus merge-train.", "", "Members:" ]
-      train.members.includes(:job).each do |member|
+      members = train.members.includes(:job).to_a
+      members.each do |member|
         member_job = member.job
         ref = member_job.pr_number.present? ? "##{member_job.pr_number}" : member_job.slug
         lines << "- #{ref} (#{member_job.branch_name})"
       end
+      issue_closures = members.filter_map do |member|
+        member_job = member.job
+        next unless member_job.issue? && member_job.issue_number.present? && !member_job.investigation?
+        next unless member_landed?(member_job, integration_sha, train: train, client: client)
+
+        "Closes ##{member_job.issue_number}"
+      end
+      lines.concat([ "", *issue_closures ]) if issue_closures.any?
       lines.join("\n")
     end
 

@@ -6,6 +6,8 @@ require_relative "fakes"
 RSpec.describe Ios::Simulator::VideoStreamer do
   include IosSimulatorFakes
 
+  lease_cases = FormalConformance.cases("video_lease")
+
   FRAME = "\xFF\xD8frame\xFF\xD9".b
 
   # A clock the streamer's sleeper advances, so backoff and lease lapse run instantly.
@@ -187,6 +189,37 @@ RSpec.describe Ios::Simulator::VideoStreamer do
       streamer.start
 
       expect(context.media.size).to eq(2)
+    end
+
+    it "stops by the lease deadline plus the driver's idle timeout" do
+      driver_idle_timeout = 7.0
+      driver.video_runs = [ [ FRAME, advance(described_class::LEASE_TTL), advance(driver_idle_timeout) ] ]
+
+      streamer.start
+
+      expect(streamer.state).to eq("stopped")
+      expect(time.first).to be <= described_class::LEASE_TTL + driver_idle_timeout
+      expect(driver.video_calls.size).to eq(1)
+    end
+
+    lease_cases.each do |example|
+      it "matches the lease oracle for a final keepalive at #{example.fetch('lastKeepalive')}" do
+        time[0] = example.fetch("lastKeepalive").to_f
+        bounded = described_class.new(
+          driver: driver, udid: "U", context: context,
+          config: config, pixel_size: pixel_size,
+          thread_factory: IosSimulatorFakes::INLINE_THREADS,
+          clock: clock, sleeper: sleeper
+        )
+        elapsed = example.fetch("driverReturnedAt") - example.fetch("lastKeepalive")
+        driver.video_runs = [ [ advance(elapsed) ] ]
+
+        bounded.start
+
+        expect(bounded.state == "stopped").to eq(example.fetch("stopped"))
+        expect(time.first.to_i).to eq(example.fetch("stoppedAt"))
+        expect(driver.video_calls.size).to eq(example.fetch("driverCalls"))
+      end
     end
   end
 end

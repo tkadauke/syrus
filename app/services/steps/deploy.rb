@@ -12,13 +12,14 @@ module Steps
 
     CREDENTIAL_DIR = ".syrus/deploy-credentials".freeze
     REDACTION = "[credential redacted]".freeze
-
     # Redacts secrets from streamed output even when a secret is split across
     # callback chunks: it withholds the trailing text that could still be the
     # start of a secret until the next chunk (or `finish`) resolves it.
     class StreamRedactor
-      def initialize(secrets)
+      def initialize(secrets, replacement: "")
         @secrets = secrets.map(&:to_s).reject(&:empty?).uniq.sort_by { |s| -s.length }
+        @pattern = Regexp.union(@secrets)
+        @replacement = @secrets.any? { |secret| replacement.include?(secret) } ? "" : replacement
         @pending = +""
       end
 
@@ -39,7 +40,15 @@ module Steps
       private
 
       def redact(text)
-        @secrets.reduce(text) { |t, secret| t.gsub(secret, REDACTION) }
+        loop do
+          redacted = text.gsub(@pattern, @replacement)
+          return text if redacted == text
+
+          # An empty replacement can join neighbours into another protected
+          # value, so continue to the fixed point. A safe public marker cannot
+          # contain a configured secret and stabilizes on the next pass.
+          text = redacted
+        end
       end
 
       # Longest suffix of text that is a proper prefix of some secret.
@@ -63,12 +72,12 @@ module Steps
       log("[deploy] $ #{command}")
       with_plan_credentials do |credential_env|
         with_leased_credentials(config.credentials) do |leased_env, leased_secrets|
-          @secrets.concat(leased_secrets)
+          add_secrets(leased_secrets)
           run_shell(command, credential_env.merge(leased_env))
+          collect_outputs!
         end
       end
       log("[deploy] deploy command completed successfully")
-      collect_outputs!
     end
 
     private
@@ -96,7 +105,7 @@ module Steps
       files = []
       (plan&.credentials || {}).each do |variable, entry|
         secret = resolve_credential!(variable, entry.fetch("handle"), url: entry["url"])
-        @secrets << secret
+        add_secrets([ secret ])
         if entry["delivery"] == "file"
           path = write_credential_file(variable, secret)
           files << path
@@ -109,6 +118,10 @@ module Steps
     ensure
       files&.each { |path| FileUtils.rm_f(path) }
       @secrets = []
+    end
+
+    def add_secrets(secrets)
+      @secrets.concat(secrets.flat_map { |secret| [ secret.to_s, secret.to_s.strip ] }.reject(&:empty?)).uniq!
     end
 
     def resolve_credential!(variable, handle, url: nil)
@@ -151,13 +164,17 @@ module Steps
           next
         end
 
-        value = path.read.strip
+        value = redact(path.read.strip)
         collected[name] = value unless value.empty?
       end
       return if outputs.empty?
 
       workflow.set_artifact!("deploy_outputs", outputs)
       outputs.each { |name, value| log("[deploy] output #{name}: #{value}", kind: "system") }
+    end
+
+    def redact(value)
+      StreamRedactor.new(@secrets).then { |redactor| redactor.feed(value) + redactor.finish }
     end
 
     # Resolves symlinks before the containment check so a declared output
@@ -226,7 +243,7 @@ module Steps
     def run_shell(cmd, credential_env = {})
       buffer = new_log_buffer
       tail = +""
-      redactor = StreamRedactor.new(@secrets.to_a)
+      redactor = StreamRedactor.new(@secrets.to_a, replacement: REDACTION)
       emit = ->(text) {
         next if text.empty?
 

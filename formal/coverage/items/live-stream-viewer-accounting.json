@@ -1,0 +1,17 @@
+{
+  "id": "live-stream-viewer-accounting",
+  "area": "concurrency",
+  "title": "Live-stream viewer accounting respects both caps and every response body terminates",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "LiveStreamAccounting.lean",
+  "notes": "ChannelState is indexed by an arbitrary finite channelCount. reservedTotal sums every channel; step_safe proves the stored total equals that sum, the global cap holds, and every indexed channel satisfies its per-session cap, attachment, and exact last-reservation stopping invariants after an operation targeting any index. every_interleaving_safe quantifies over every channelCount and arbitrary finite cross-channel schedules. closeReserved covers failed Channel#add cleanup whenever an unattached reservation exists, including while other viewers remain attached. BodyState models the maximum-duration and idle budgets, session-state exit, and frame-driven idle reset; body_each_terminates proves termination with MAX_DURATION as the ranking function under finite per-iteration work and eventual monotonic-clock progress. The real-registry interleaving spec covers global admission and concurrent release across distinct keys, per-session admission, failed-add cleanup with an existing viewer, last-viewer close versus attach, idempotent close, terminal-session completion, and maximum-duration completion."
+}

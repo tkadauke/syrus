@@ -1,5 +1,6 @@
 require "base64"
 require "monitor"
+require "set"
 require_relative "errors"
 require_relative "build_config"
 require_relative "idb_simctl_driver"
@@ -77,6 +78,8 @@ module Ios
         end
       end
 
+      DeviceClaim = Data.define(:sessions, :managed)
+
       def self.shared
         @shared ||= new
       end
@@ -84,6 +87,7 @@ module Ios
       attr_reader :driver
 
       INSPECT_POLL_INTERVAL = 0.25
+      MAX_SNAPSHOT_RECORD_ATTEMPTS = 4
       MAX_WAIT_MS = 30_000
       DEFAULT_WAIT_MS = 5_000
 
@@ -100,6 +104,8 @@ module Ios
         @runner = runner
         @thread_factory = thread_factory
         @sessions = {}
+        @device_claims = {}
+        @claimed_devices = {}
         @lock = Mutex.new
       end
 
@@ -116,7 +122,11 @@ module Ios
 
       # Teardown hook for tests and daemon shutdown.
       def reset!
-        states = @lock.synchronize { @sessions.values.tap { @sessions.clear } }
+        states = @lock.synchronize do
+          @device_claims.clear
+          @claimed_devices.clear
+          @sessions.values.tap { @sessions.clear }
+        end
         states.each { |state| state.log_thread&.kill }
         videos = @lock.synchronize { @videos.values.tap { @videos.clear } }
         videos.each(&:stop!)
@@ -125,19 +135,24 @@ module Ios
       private
 
       def handle_start_session(params, context)
-        udid = params["udid"].presence
-        device = udid ? find_device!(udid) : pick_device(params)
-        booted_before = device.booted?
-        unless booted_before
-          @driver.boot(device.udid)
-          @driver.wait_booted(device.udid, timeout: [ context_remaining(context, 120), 300 ].min)
+        ref = session_ref(context, params)
+        device, booted_by_session, companion = @lock.synchronize do
+          udid = params["udid"].presence
+          selected = udid ? find_device!(udid) : pick_device(params)
+          booted_before = selected.booted?
+          unless booted_before
+            @driver.boot(selected.udid)
+            @driver.wait_booted(selected.udid, timeout: [ context_remaining(context, 120), 300 ].min)
+          end
+          companion = ensure_companion(selected.udid)
+          claim_device(ref, selected.udid, managed: !booted_before)
+          [ selected, !booted_before, companion ]
         end
-        companion = ensure_companion(device.udid)
-        start_log_stream(session_ref(context, params), device.udid)
+        start_log_stream(ref, device.udid)
 
         {
           "simulator_udid" => device.udid, "device_name" => device.name, "os" => device.runtime,
-          "booted_by_session" => !booted_before, "companion_address" => companion
+          "booted_by_session" => booted_by_session, "companion_address" => companion
         }
       end
 
@@ -207,6 +222,10 @@ module Ios
         udid = require_udid!(params)
         ref = session_ref(context, params)
         streamer = @lock.synchronize do
+          unless @claimed_devices[ref] == udid
+            raise InvalidConfiguration.new("simulator session #{ref} is not active")
+          end
+
           current = @videos[ref]
           if current&.running?
             current.renew!
@@ -241,22 +260,48 @@ module Ios
       def handle_stop_session(params, context)
         udid = params["simulator_udid"].presence || params["udid"].presence
         ref = session_ref(context, params)
-        state = @lock.synchronize { @sessions.delete(ref) }
+        state, shutdown = @lock.synchronize do
+          state = @sessions.delete(ref)
+          release = release_device(ref, udid)
+          begin
+            @driver.companions.stop(udid) if release == :companion && @driver.respond_to?(:companions)
+          rescue DeviceNotBooted
+            nil
+          end
+          [ state, false ]
+        end
         state&.log_thread&.kill
         discard_video(ref)
         return { "stopped" => true, "shutdown" => false } unless udid
 
-        shutdown = ActiveModel::Type::Boolean.new.cast(params["booted_by_session"]) ? true : false
-        begin
-          if shutdown
-            @driver.shutdown(udid)
-          elsif @driver.respond_to?(:companions)
-            @driver.companions.stop(udid)
-          end
-        rescue DeviceNotBooted
-          nil
-        end
         { "stopped" => true, "shutdown" => shutdown }
+      end
+
+      # Device claims live in the relay process, beside the device operations
+      # they serialize. `managed` belongs to the device, not the session that
+      # happened to boot it. Session stop never shuts a device down: only the
+      # host-idle reaper can also prove that no separate Run is using it.
+      def claim_device(ref, udid, managed:)
+        previous = @claimed_devices[ref]
+        @device_claims[previous]&.sessions&.delete(ref) if previous && previous != udid
+        claim = @device_claims[udid] ||= DeviceClaim.new(sessions: Set.new, managed: false)
+        @device_claims[udid] = claim.with(managed: claim.managed || managed)
+        @device_claims[udid].sessions << ref
+        @claimed_devices[ref] = udid
+      end
+
+      def release_device(ref, requested_udid)
+        udid = @claimed_devices.delete(ref)
+        return false unless udid && udid == requested_udid
+
+        claim = @device_claims[udid]
+        return false unless claim
+
+        claim.sessions.delete(ref)
+        return false if claim.sessions.any?
+
+        @device_claims.delete(udid)
+        claim.managed ? :managed : :companion
       end
 
       # The accessibility tree with stable refs, plus the screen's geometry.
@@ -274,20 +319,30 @@ module Ios
         timeout = waiting ? wait_timeout(params, context) : 0
 
         started = @clock.call
-        elements = nil
+        recorded = nil
+        record_attempts = 0
+        screen = nil
         satisfied = nil
         loop do
           elements = @driver.describe_ui(udid)
           now = @clock.call
-          state = @snapshots.track(ref, elements, now: now)
-          screen = Screen.from_elements(elements, scale: state.scale)
-          satisfied = !waiting || wait_satisfied?(elements, screen, state, now, text: text, after: change ? after : nil, quiet: quiet)
-          break if satisfied || now - started >= timeout || cancelled?(context)
+          observation = @snapshots.track(ref, elements, now: now)
+          screen = Screen.from_elements(elements, scale: observation.scale)
+          satisfied = !waiting || wait_satisfied?(elements, screen, observation, now, text: text, after: change ? after : nil, quiet: quiet)
+          if satisfied || now - started >= timeout || cancelled?(context)
+            screen = measure_scale(udid, elements, observation.scale)
+            recorded = @snapshots.record(ref, elements, screen, now: @clock.call, observed_at: observation)
+            break if recorded
+
+            record_attempts += 1
+            if cancelled?(context) || record_attempts >= MAX_SNAPSHOT_RECORD_ATTEMPTS
+              raise CommandTimeout.new("inspect could not record a current snapshot because concurrent screen reads kept replacing it")
+            end
+          end
 
           @sleeper.call(INSPECT_POLL_INTERVAL)
         end
-        screen = measure_scale(udid, elements, @snapshots.scale(ref))
-        state, tree, stats = @snapshots.record(ref, elements, screen, now: @clock.call)
+        state, tree, stats = recorded
 
         response = {
           "snapshot_token" => state.token, "generation" => state.generation, "screen" => screen.to_h,
@@ -321,9 +376,12 @@ module Ios
       # change is rejected rather than tapping whatever moved under it.
       def input_surface(udid, ref)
         elements = @driver.describe_ui(udid)
-        state = @snapshots.track(ref, elements, now: @clock.call)
-        screen = Screen.from_elements(elements, scale: state.scale)
-        InputEvent::Surface.new(screen: screen, frames: ->(r, token) { @snapshots.frame_for(ref, r, token: token) })
+        observation = @snapshots.track(ref, elements, now: @clock.call)
+        screen = Screen.from_elements(elements, scale: observation.scale)
+        InputEvent::Surface.new(
+          screen: screen,
+          frames: ->(r, token) { @snapshots.frame_for(ref, r, token: token, fingerprint: observation.fingerprint) }
+        )
       end
 
       def wait_timeout(params, context)
