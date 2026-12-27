@@ -12,6 +12,8 @@ module Invariants
   class ProvedUnreachable < Base
     DEFAULTS = { window: 24.hours }.freeze
 
+    def self.sighting_window = DEFAULTS.fetch(:window)
+
     def violations
       result = Formal::ProvedUnreachableAlarm.call(since: now - options.fetch(:window), upto: now, scope: scope)
       result.sightings.map do |sighting|

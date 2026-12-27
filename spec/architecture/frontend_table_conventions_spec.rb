@@ -81,6 +81,8 @@ RSpec.describe "frontend table conventions" do
     "plugins/syrus_dev/app/frontend/routes/AdminPerformance.tsx#root1" => "SQL explain rows expose database-defined columns",
     "plugins/syrus_dev/app/frontend/routes/AdminPerformance.tsx#root3" => "performance detail rows expose dynamic diagnostic columns",
     "plugins/syrus_dev/app/frontend/routes/AdminPerformance.tsx#root4" => "local performance table wrapper uses caller-provided controls",
+    "plugins/syrus_dev/app/frontend/routes/AdminInvariants.tsx#root1" => "per-violation sample of at most five reconciler events, fixed evidence columns",
+    "plugins/syrus_dev/app/frontend/routes/AdminInvariants.tsx#root2" => "bounded recently-resolved invariant episodes; deliberately not a filterable list",
     "plugins/syrus_dev/app/frontend/routes/AdminSpaLoader.tsx#root1" => "live in-tab chunk registry uses a fixed diagnostic schema and FilterBar state/group filters",
     "plugins/test_insights/app/frontend/repo_tabs/RepositoryTests.tsx#root2" => "test detail history table uses dedicated pagination and fixed columns"
   }.freeze

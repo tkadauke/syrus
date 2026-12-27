@@ -25,6 +25,7 @@ module SyrusDev
     route :get, "/api/v1/app/admin/performance/events", to: "api/v1/app/admin/performance#events"
     route :post, "/api/v1/app/admin/performance/explain", to: "api/v1/app/admin/performance#explain"
     route :get, "/api/v1/app/admin/operational_logs", to: "api/v1/app/admin/operational_logs#index"
+    route :get, "/api/v1/app/admin/invariant_violations", to: "api/v1/app/admin/invariant_violations#index"
     route :post, "/api/v1/app/admin/tool_card_jobs", to: "api/v1/app/admin/tool_card_jobs#create"
     route :post, "/api/v1/app/admin/permission_factory_resets/preview", to: "api/v1/app/admin/permission_factory_resets#preview"
     route :post, "/api/v1/app/admin/permission_factory_resets", to: "api/v1/app/admin/permission_factory_resets#create"
@@ -35,6 +36,7 @@ module SyrusDev
     route :get, "/admin/performance", to: "spa#show"
     route :get, "/admin/permission_model", to: "spa#show"
     route :get, "/admin/operational_logs", to: "spa#show"
+    route :get, "/admin/invariants", to: "spa#show"
     route :get, "/admin/design_system", to: "spa#show"
     route :get, "/admin/tool_cards", to: "spa#show"
     route :get, "/admin/artifact_renderers", to: "spa#show"
@@ -43,6 +45,7 @@ module SyrusDev
           "syrus_dev/AdminPerformance" => "app/frontend/routes/AdminPerformance.tsx",
           "syrus_dev/AdminPermissionModel" => "app/frontend/routes/AdminPermissionModel.tsx",
           "syrus_dev/AdminOperationalLogs" => "app/frontend/routes/AdminOperationalLogs.tsx",
+          "syrus_dev/AdminInvariants" => "app/frontend/routes/AdminInvariants.tsx",
           "syrus_dev/AdminDesignSystem" => "app/frontend/routes/AdminDesignSystem.tsx",
           "syrus_dev/AdminToolCards" => "app/frontend/routes/AdminToolCards.tsx",
           "syrus_dev/AdminArtifactRenderers" => "app/frontend/routes/AdminArtifactRenderers.tsx",

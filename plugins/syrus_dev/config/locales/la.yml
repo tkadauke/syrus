@@ -4,3 +4,5 @@ la:
       errors:
         counts_not_object: "obiectum JSON esse debet"
         completed_immutable: "Relationes restitutionum facultatum perfectarum immutabiles sunt"
+    invariants:
+      alert_cta: "Violationes invariantium aperi"
