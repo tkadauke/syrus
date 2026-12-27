@@ -102,15 +102,18 @@ module RuntimeRelay
         daemon = RuntimeRelayDaemon.find_or_initialize_by(worker_key: worker_key)
         return fail_link("unauthorized", "relay credential has been revoked") if daemon.revoked?
 
-        # A new connection supersedes any older one (the older link notices in
-        # #pump and closes), and calls the old connection never answered fail.
-        fail_dispatched_calls("daemon reconnected before answering") if daemon.persisted? && daemon.connection_id.present?
+        # Switch ownership before settling the old connection's calls. Once
+        # the row changes, an old Link cannot claim more pending work in #pump.
+        previous_connection_id = daemon.connection_id if daemon.persisted?
         daemon.update!(
           connection_id: connection_id, hub_host: @hub_host, hostname: frame["hostname"],
           protocol_version: frame.fetch("protocol", PROTOCOL_VERSION), capabilities: frame.fetch("capabilities", {}),
           handlers: frame.fetch("handlers", []), sessions: frame.fetch("sessions", []),
           connected_at: now, last_seen_at: now, disconnected_at: nil
         )
+        if previous_connection_id.present?
+          fail_dispatched_calls("daemon reconnected before answering", failed_connection_id: previous_connection_id)
+        end
         @last_ping_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         @state = :ready
         send_ctl("welcome", connection_id: connection_id, heartbeat_interval: HEARTBEAT_INTERVAL,
@@ -153,6 +156,8 @@ module RuntimeRelay
       end
 
       def complete_call(frame)
+        return unless connection_scoping_available?
+
         call = RuntimeRelayCall.find_by(call_id: frame["id"], worker_key: worker_key)
         return unless call # unknown or someone else's id: ignore, never act on it
 
@@ -161,10 +166,13 @@ module RuntimeRelay
         else
           { state: "failed", error: frame["error"].slice("code", "message", "retryable") }
         end
-        RuntimeRelayCall.where(id: call.id, state: "dispatched").update_all(attrs.merge(completed_at: Time.current, updated_at: Time.current))
+        RuntimeRelayCall.where(id: call.id, state: "dispatched", connection_id: connection_id)
+          .update_all(attrs.merge(completed_at: Time.current, updated_at: Time.current))
       end
 
       def dispatch_pending
+        return unless connection_scoping_available?
+
         window = MAX_INFLIGHT_RPCS - RuntimeRelayCall.for_worker(worker_key).where(state: "dispatched").count
         return if window <= 0
 
@@ -172,7 +180,9 @@ module RuntimeRelay
           remaining_ms = ((call.deadline_at - Time.current) * 1000).to_i
           next if remaining_ms <= 0 # expire_calls settles it
 
-          claimed = RuntimeRelayCall.where(id: call.id, state: "pending").update_all(state: "dispatched", dispatched_at: Time.current)
+          claimed = RuntimeRelayCall.where(id: call.id, state: "pending").update_all(
+            state: "dispatched", connection_id: connection_id, dispatched_at: Time.current
+          )
           next unless claimed == 1
 
           send_frame(Protocol.encode(:rpc, :request, id: call.call_id, handler: call.handler_key, method: call.method_name,
@@ -193,14 +203,23 @@ module RuntimeRelay
         send_frame(Protocol.encode(:rpc, :cancel, id: call_id))
       end
 
-      def fail_dispatched_calls(message)
-        RuntimeRelayCall.for_worker(worker_key).where(state: "dispatched").update_all(
+      def fail_dispatched_calls(message, failed_connection_id: connection_id)
+        return unless connection_scoping_available?
+
+        RuntimeRelayCall.for_worker(worker_key).where(state: "dispatched", connection_id: failed_connection_id).update_all(
           state: "failed", error: { "code" => Disconnected::CODE, "message" => message }, completed_at: Time.current
         )
       end
 
       def owns_connection?
         RuntimeRelayDaemon.where(worker_key: worker_key, connection_id: connection_id).exists?
+      end
+
+      # A process that booted against the pre-expand schema keeps that column
+      # snapshot for its lifetime. Leave calls pending for deadline handling
+      # rather than dispatching without the ownership fence.
+      def connection_scoping_available?
+        RuntimeRelayCall.column_names.include?("connection_id")
       end
 
       def superseded!
