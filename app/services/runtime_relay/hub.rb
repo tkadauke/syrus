@@ -52,7 +52,7 @@ module RuntimeRelay
           if @state == :awaiting_hello
             frame["ch"] == "ctl" && frame["t"] == "hello" ? handle_hello(frame) : fail_link("protocol_error", "expected hello")
           else
-            handle(frame)
+            handle_if_current(frame)
           end
         end
       rescue Protocol::Error => e
@@ -99,18 +99,22 @@ module RuntimeRelay
         @worker_key = @authorized_key
         @connection_id = SecureRandom.uuid
         now = Time.current
-        daemon = RuntimeRelayDaemon.find_or_initialize_by(worker_key: worker_key)
-        return fail_link("unauthorized", "relay credential has been revoked") if daemon.revoked?
+        previous_connection_id = nil
+        RuntimeRelayDaemon.transaction do
+          daemon = RuntimeRelayDaemon.find_or_initialize_by(worker_key: worker_key)
+          daemon.lock! if daemon.persisted?
+          return fail_link("unauthorized", "relay credential has been revoked") if daemon.revoked?
 
-        # Switch ownership before settling the old connection's calls. Once
-        # the row changes, an old Link cannot claim more pending work in #pump.
-        previous_connection_id = daemon.connection_id if daemon.persisted?
-        daemon.update!(
-          connection_id: connection_id, hub_host: @hub_host, hostname: frame["hostname"],
-          protocol_version: frame.fetch("protocol", PROTOCOL_VERSION), capabilities: frame.fetch("capabilities", {}),
-          handlers: frame.fetch("handlers", []), sessions: frame.fetch("sessions", []),
-          connected_at: now, last_seen_at: now, disconnected_at: nil
-        )
+          # Hold the daemon row through the ownership change so revocation
+          # cannot commit between its check and this write.
+          previous_connection_id = daemon.connection_id if daemon.persisted?
+          daemon.update!(
+            connection_id: connection_id, hub_host: @hub_host, hostname: frame["hostname"],
+            protocol_version: frame.fetch("protocol", PROTOCOL_VERSION), capabilities: frame.fetch("capabilities", {}),
+            handlers: frame.fetch("handlers", []), sessions: frame.fetch("sessions", []),
+            connected_at: now, last_seen_at: now, disconnected_at: nil
+          )
+        end
         if previous_connection_id.present?
           fail_dispatched_calls("daemon reconnected before answering", failed_connection_id: previous_connection_id)
         end
@@ -138,6 +142,18 @@ module RuntimeRelay
           ByteChannel.append(worker_key, frame["session"], frame["data"], stream: frame.fetch("stream", "log"), encoding: frame.fetch("encoding", "text"))
         else
           fail_link("protocol_error", "unexpected #{frame['ch']}/#{frame['t']} from daemon")
+        end
+      end
+
+      # Serialize acceptance of daemon output with revocation. If revocation
+      # commits first, this Link closes without acting on the frame. If this
+      # lock is acquired first, revocation cannot commit until handling ends.
+      def handle_if_current(frame)
+        RuntimeRelayDaemon.transaction do
+          daemon = RuntimeRelayDaemon.lock.find_by(worker_key: worker_key)
+          return superseded! unless daemon&.connection_id == connection_id && !daemon.revoked?
+
+          handle(frame)
         end
       end
 
@@ -178,7 +194,7 @@ module RuntimeRelay
           # Keeping this row lock through send_frame means a replacement cannot
           # become owner between the call claim and delivery to this connection.
           daemon = RuntimeRelayDaemon.lock.find_by(worker_key: worker_key)
-          return unless daemon&.connection_id == connection_id
+          return unless daemon&.connection_id == connection_id && !daemon.revoked?
 
           window = MAX_INFLIGHT_RPCS - RuntimeRelayCall.for_worker(worker_key).where(state: "dispatched").count
           return if window <= 0
@@ -220,7 +236,7 @@ module RuntimeRelay
       end
 
       def owns_connection?
-        RuntimeRelayDaemon.where(worker_key: worker_key, connection_id: connection_id).exists?
+        RuntimeRelayDaemon.where(worker_key: worker_key, connection_id: connection_id, revoked_at: nil).exists?
       end
 
       # A process that booted against the pre-expand schema keeps that column
