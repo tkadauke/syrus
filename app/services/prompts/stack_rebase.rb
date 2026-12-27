@@ -21,7 +21,7 @@ module Prompts
 
         #{rows}
 
-        Fetch each listed branch, rebase it onto its listed base, resolve conflicts, and continue through the stack before stopping. Leave every listed branch as a local branch with the rebased HEAD; Syrus will force-push them after this run.
+        Syrus has already fetched each listed branch and its base; do not fetch. Rebase each branch onto its listed base, resolve conflicts, and continue through the stack before stopping. Leave every listed branch as a local branch with the rebased HEAD; Syrus will force-push them after this run.
       CONTEXT
 
       SkillLoader.render(SKILL_FILE, context)
