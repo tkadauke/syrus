@@ -176,6 +176,23 @@ RSpec.describe Syrus::PluginBootSafety do
     end
   end
 
+  # Regression: the main-branch grader failed this warning's example in one
+  # shard order with "output nothing" -- Kernel#warn is silent while $VERBOSE
+  # is nil, so the operator-facing notice depended on global warning state.
+  it "reports an invalid safe-mode value even when Ruby warnings are silenced" do
+    Dir.mktmpdir do |directory|
+      root = Pathname.new(directory)
+      candidate = plugin(root, "weather")
+      ledger = described_class.new(path: root.join("state.json"), env: { "SYRUS_SAFE_MODE" => "typo" })
+      verbose = $VERBOSE
+      $VERBOSE = nil
+
+      expect { ledger.skip_reason(candidate) }.to output(/Invalid SYRUS_SAFE_MODE "typo"/).to_stderr
+    ensure
+      $VERBOSE = verbose
+    end
+  end
+
   it "only marks local quarantine as clearable when safe mode and fleet quarantine are absent" do
     Dir.mktmpdir do |directory|
       root = Pathname.new(directory)
