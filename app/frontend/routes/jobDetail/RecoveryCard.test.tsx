@@ -106,11 +106,15 @@ describe("RecoveryCard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Repair with guidance" }))
     const feedback = screen.getByLabelText("Feedback")
-    fireEvent.change(feedback, { target: { value: "Fix the persistent assertion." } })
 
     expect(fireEvent.keyDown(feedback, { key: "Enter" })).toBe(true)
     expect(recoveryCommand.mutate).not.toHaveBeenCalled()
 
+    fireEvent.change(feedback, { target: { value: "   " } })
+    expect(fireEvent.keyDown(feedback, { key: "Enter", metaKey: true })).toBe(false)
+    expect(recoveryCommand.mutate).not.toHaveBeenCalled()
+
+    fireEvent.change(feedback, { target: { value: "Fix the persistent assertion." } })
     expect(fireEvent.keyDown(feedback, { key: "Enter", metaKey: true })).toBe(false)
     expect(recoveryCommand.mutate).toHaveBeenCalledWith(
       { method: "post", path: "/retry", body: { retry_context: "Fix the persistent assertion." } },
