@@ -61,6 +61,22 @@ def keepalive (state : SessionState) (video : SessionVideo) (now ttl : Nat) : Se
 def stoppedBy (lastKeepalive ttl driverIdleTimeout : Nat) : Nat :=
   lastKeepalive + ttl + driverIdleTimeout
 
+/-- The part of `VideoStreamer#run` immediately after `video_stream` returns.
+The driver-return time is observed, `finished?` is checked, and an expired
+lease takes the loop to its `ensure` state instead of another stream attempt. -/
+structure RunLoop where
+  now : Nat
+  leaseUntil : Nat
+  running : Bool
+  deriving DecidableEq, Repr
+
+def afterDriverReturn (leaseUntil driverReturnedAt : Nat) : RunLoop :=
+  let observed := { now := driverReturnedAt, leaseUntil := leaseUntil, running := true }
+  if finished { running := true, leaseUntil := leaseUntil } driverReturnedAt then
+    { observed with running := false }
+  else
+    observed
+
 theorem before_fix_stopping_keepalive_starts_streamer :
     oldKeepaliveAllowed .stopping = true ∧
       (watch { streamer := none } 10 25).streamer = some { running := true, leaseUntil := 35 } := by
@@ -84,11 +100,15 @@ theorem lease_expires_at_last_keepalive_plus_ttl (lastKeepalive ttl now : Nat)
     finished { running := true, leaseUntil := lastKeepalive + ttl } now = true := by
   simp [finished, expired]
 
-theorem stops_within_lease_plus_driver_idle_timeout
+theorem run_stops_within_lease_plus_driver_idle_timeout
     (lastKeepalive ttl driverIdleTimeout driverReturnedAt : Nat)
-    (returned : driverReturnedAt ≤ stoppedBy lastKeepalive ttl driverIdleTimeout) :
-    driverReturnedAt ≤ lastKeepalive + ttl + driverIdleTimeout := by
-  exact returned
+    (leaseExpired : lastKeepalive + ttl ≤ driverReturnedAt)
+    (driverBound : driverReturnedAt ≤ stoppedBy lastKeepalive ttl driverIdleTimeout) :
+    let result := afterDriverReturn (lastKeepalive + ttl) driverReturnedAt
+    result.running = false ∧
+      result.now ≤ lastKeepalive + ttl + driverIdleTimeout := by
+  simp [afterDriverReturn, finished, leaseExpired]
+  exact driverBound
 
 end VideoLease
 end IosModel

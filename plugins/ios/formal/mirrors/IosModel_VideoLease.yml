@@ -5,15 +5,19 @@ models:
     mode: fixture
     oracle: video_lease
     spec: spec/simulator/video_streamer_spec.rb
-    domain: 'The committed cases project the fake clock and fake driver onto the final
+    domain: >-
+      The committed cases project the fake clock and fake driver onto the final
       keepalive time, lease TTL, configured driver idle timeout and observed driver
       return time. The Ruby fixture runs the real VideoStreamer loop and compares its
       stopped state, final clock and driver-call count with the oracle. Relay-handler
       examples separately exercise one streamer per session, renewal rather than
       duplication, and discard on video or session stop; the provider regression proves
       a stopping session cannot reach watch_video. The Lean proofs cover arbitrary
-      natural-number deadlines and session-video states; process scheduling delays and
-      a driver that violates its configured idle timeout are outside the model.'
+      natural-number deadlines and session-video states. The liveness theorem models
+      the run loop's post-video_stream return branch for every return time between lease
+      expiry and the configured idle-timeout bound; the driver's compliance with that
+      bound is an explicit assumption. Process scheduling delays and a driver that
+      violates its configured idle timeout are outside the model.
   mirrors:
   - path: lib/ios/simulator/video_streamer.rb
     owner: VideoStreamer
