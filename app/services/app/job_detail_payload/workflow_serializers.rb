@@ -307,7 +307,7 @@ module App
         @visible_affecting_job_ids ||= begin
           ids = work_unit_members_for_job.filter_map { |member| member.work_unit.workflow&.job_id }
           ids.concat(affecting_members_by_unit_id.values.flatten.map(&:job_id))
-          Job.visible_to(@user, scope: Job.where(id: ids)).pluck(:id).to_set
+          Job.visible_to(@user).where(id: ids).pluck(:id).to_set
         end
       end
 
@@ -355,10 +355,23 @@ module App
       end
 
       def visible_affecting_scopes(units)
+        job_ids = units.filter_map { |unit| unit.scope_id if unit.scope_type == "job" }.uniq
         epic_ids = units.filter_map { |unit| unit.scope_id if unit.scope_type == "epic" }.uniq
-        return {} if epic_ids.empty?
+        scopes = {}
 
-        Epic.accessible_to(@user).where(id: epic_ids).index_by { |epic| [ "epic", epic.id ] }
+        unless job_ids.empty?
+          Job.visible_to(@user).where(id: job_ids).find_each do |job|
+            scopes[[ "job", job.id ]] = job
+          end
+        end
+
+        unless epic_ids.empty?
+          Epic.accessible_to(@user).where(id: epic_ids).find_each do |epic|
+            scopes[[ "epic", epic.id ]] = epic
+          end
+        end
+
+        scopes
       end
 
       def affecting_workflow_navigation_pages(workflows)
