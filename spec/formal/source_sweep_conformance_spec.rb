@@ -10,7 +10,9 @@ RSpec.describe "SourceSweep model conformance", :ci_only do
     root = Dir.mktmpdir("source-sweep")
     marker_time = Time.utc(2030, 1, 1)
     store = RuntimeRelay::SourceStore.new(root: root, clock: -> { marker_time })
+    restarted_store = RuntimeRelay::SourceStore.new(root: root, clock: -> { marker_time - 1.day })
     handler = RuntimeRelay::SourceHandler.new(store: store)
+    restarted_handler = RuntimeRelay::SourceHandler.new(store: restarted_store)
     relay = RuntimeSourceHelpers::FakeWorkerRelay.new(handler)
     user = Factories.user
     repository = Factories.repository(user: user)
@@ -22,6 +24,7 @@ RSpec.describe "SourceSweep model conformance", :ci_only do
 
       @barrier.wait(:after_live_list_read)
       started.pop
+      relay.instance_variable_set(:@handler, restarted_handler)
     end
 
     sweep = lambda do |barrier|
@@ -35,7 +38,7 @@ RSpec.describe "SourceSweep model conformance", :ci_only do
         display_name: "iOS Simulator", state: "starting", metadata: { "relay_worker_key" => "mac-1" }
       )
       content = "source"
-      store.put_part(runtime_session.id, sha256: Digest::SHA256.hexdigest(content), offset: 0,
+      restarted_store.put_part(runtime_session.id, sha256: Digest::SHA256.hexdigest(content), offset: 0,
         data: Base64.strict_encode64(content), final: true)
       # Force an mtime older than the marker to prove ordering does not depend
       # on a wall clock that may move backwards after the marker is captured.
