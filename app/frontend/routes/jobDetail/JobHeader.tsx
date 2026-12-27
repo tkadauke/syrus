@@ -13,7 +13,7 @@ import { type JobDetailPayload } from "../../api/jobs"
 import { errorMessage } from "../../lib/errorMessage"
 import { CommandButton, useJobCommand, type CommandInput } from "./command"
 import { actionMenuClass, menuButtonClass } from "./formatting"
-import { failedStepRetryRequiresGuidance, retryGuidanceConfig } from "./retryGuidance"
+import { failedStepHeaderAction, failedStepRetryRequiresGuidance, retryGuidanceConfig } from "./retryGuidance"
 
 type HeaderAction = {
   key: string
@@ -519,6 +519,7 @@ export function headerActions(payload: JobDetailPayload, t: ReturnType<typeof us
   const actions = payload.actions
   const paths = payload.paths
   const available: HeaderAction[] = []
+  const failedStepAction = failedStepHeaderAction(payload)
 
   if (actions.can_start) available.push({ key: "start", label: t("start_run"), input: { method: "post", path: paths.app_start_path }, tone: "primary" })
   if (actions.can_release_from_backlog)
@@ -593,11 +594,11 @@ export function headerActions(payload: JobDetailPayload, t: ReturnType<typeof us
     })
   if (actions.can_run_visual_diff)
     available.push({ key: "run_visual_diff", label: t("run_visual_diff"), input: { method: "post", path: paths.app_visual_diff_path }, tone: "secondary" })
-  if (actions.retry_failed_step_action)
+  if (failedStepAction)
     available.push({
       key: "retry_failed_step",
-      label: actions.retry_failed_step_action.label,
-      input: { method: "post", path: actions.retry_failed_step_action.path, body: actions.retry_failed_step_action.body },
+      label: failedStepAction.label,
+      input: { method: "post", path: failedStepAction.path, body: failedStepAction.body },
       tone: "primary"
     })
   if (actions.retry_implementation_action)

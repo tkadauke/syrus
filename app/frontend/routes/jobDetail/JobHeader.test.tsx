@@ -261,9 +261,14 @@ describe("HeaderActions guided failed-step retry", () => {
           evidence: {}
         },
         retry_failed_step_action: {
+          key: "retry_failed_step",
+          label: "Retry failed step",
+          path: "/generic-retry-failed-step"
+        },
+        recovery_action: {
           key: "repair_with_guidance",
           label: "Repair with guidance",
-          path: "/retry-failed-step",
+          path: "/guided-retry-failed-step",
           body: { recovery_action: "repair_with_guidance" }
         },
         retry_implementation_action: null
@@ -299,7 +304,7 @@ describe("HeaderActions guided failed-step retry", () => {
     expect(command.mutate).toHaveBeenCalledWith(
       {
         method: "post",
-        path: "/retry-failed-step",
+        path: "/guided-retry-failed-step",
         body: { recovery_action: "repair_with_guidance", retry_context: "Fix the remaining recovery assertion." }
       },
       expect.any(Object)
@@ -326,13 +331,13 @@ describe("HeaderActions guided failed-step retry", () => {
       </ShortcutsProvider>
     )
 
-    fireEvent.click(screen.getByRole("button", { name: "Repair with guidance" }))
+    fireEvent.click(screen.getByRole("button", { name: "Retry failed step" }))
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(command.mutate).toHaveBeenCalledWith({
       method: "post",
-      path: "/retry-failed-step",
-      body: { recovery_action: "repair_with_guidance" }
+      path: "/generic-retry-failed-step",
+      body: undefined
     })
   })
 })
