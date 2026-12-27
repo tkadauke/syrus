@@ -18,13 +18,17 @@ handle namespace they own; the Credential Store provider may claim only a
 handle resolved by its Broker. Earlier providers may claim their own handles,
 and a decline proceeds to the next provider. No provider may claim a
 Credential Store handle without the Broker grant represented here.
+
+`Steps::Deploy#resolve_credential!` has two failure branches that do not expose
+a credential: a nil first-claim result becomes `StepFailed`, and a provider
+validation error is translated to `StepFailed`. They are abstracted as an
+authorization/claim failure here because this safety property concerns values
+that do reach the deploy environment. Those branches cannot produce a value;
+the ecosystem specs separately conform their exact Ruby error behavior.
 -/
 
 namespace CredentialStoreModel
 namespace DeployLease
-
-inductive Exit where | success | failure
-  deriving DecidableEq, Repr
 
 inductive Event where
   | acquire (credential : Nat)
@@ -38,7 +42,8 @@ credential `i` before entering its block. -/
 structure Input where
   count : Nat
   deniedAt : Option Nat
-  bodyExit : Exit
+  /-- Stable identity of the deploy-body failure, if the body raises. -/
+  bodyFailure : Option Nat
   sameRun : Bool
   fixedTool : Bool
   targetMatches : Bool
@@ -56,7 +61,7 @@ def trace (i : Input) : List Event :=
   let opens := leases.map Event.acquire
   let values := if authorized i then leases.map Event.expose else []
   let closes := leases.reverse.map Event.release
-  let failed := !authorized i || i.deniedAt.isSome || i.bodyExit == .failure
+  let failed := !authorized i || i.deniedAt.isSome || i.bodyFailure.isSome
   opens ++ values ++ closes ++ (if failed then [.reraised] else [])
 
 def acquired (t : List Event) : List Nat := t.filterMap fun
@@ -74,7 +79,12 @@ def released (t : List Event) : List Nat := t.filterMap fun
 def acquiredIds (i : Input) : List Nat := if authorized i then entered i else []
 def exposedIds (i : Input) : List Nat := acquiredIds i
 def releasedIds (i : Input) : List Nat := (acquiredIds i).reverse
-def reraises (i : Input) : Bool := !authorized i || i.deniedAt.isSome || i.bodyExit == .failure
+def reraises (i : Input) : Bool := !authorized i || i.deniedAt.isSome || i.bodyFailure.isSome
+
+/-- The carried body-failure identity observed after all lease blocks unwind.
+Broker authorization/denial failures are not body failures and have no token. -/
+def reraisedFailure (i : Input) : Option Nat :=
+  if authorized i && i.deniedAt.isNone then i.bodyFailure else none
 
 theorem releases_every_entered (i : Input) :
     releasedIds i = (acquiredIds i).reverse := rfl
@@ -85,10 +95,12 @@ theorem exposes_only_authorized (i : Input) :
   | mk count denied body same tool target =>
     cases same <;> cases tool <;> cases target <;> simp [exposedIds, acquiredIds, authorized]
 
-theorem failure_is_reraised (i : Input)
-    (h : i.deniedAt.isSome = true ∨ i.bodyExit = .failure) :
-    reraises i = true := by
-  rcases h with h | h <;> simp [reraises, h]
+theorem failure_is_reraised (i : Input) (failure : Nat)
+    (authorized_ : authorized i = true)
+    (entered : i.deniedAt = none)
+    (failed : i.bodyFailure = some failure) :
+    reraisedFailure i = some failure := by
+  simp [reraisedFailure, authorized_, entered, failed]
 
 inductive Owner where | credentialStore | other
   deriving DecidableEq, Repr
