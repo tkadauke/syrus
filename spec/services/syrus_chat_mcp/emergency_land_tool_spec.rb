@@ -58,6 +58,24 @@ RSpec.describe Mcp::Tools::EmergencyLandTool do
     expect(EmergencyLand::Lander).not_to have_received(:land)
   end
 
+  it "refuses before creating a confirmation when shared availability disables emergency landing" do
+    job = Factories.job_record(user: owner, repository: repository, state: "coding",
+                               linked_chat_id: chat_session.id, branch_name: "syrus/incident", pr_number: nil)
+    eligibility = EmergencyLand::Eligibility::Result.new(eligible: false, message: "GitHub reports the branch is not mergeable.")
+    unavailable = Repairs::Availability::Entry.new(
+      operation: "break_glass", status: "disabled", reason_code: "github_not_mergeable", message: eligibility.message
+    )
+    allow(EmergencyLand::Eligibility).to receive(:call).and_return(eligibility)
+    allow(Repairs::Availability).to receive(:check).and_return(unavailable)
+
+    expect {
+      @response = call_tool(job_id: job.id)
+    }.not_to change(ChatPendingAction, :count)
+
+    expect(@response.dig(:result, :isError)).to be(true)
+    expect(@response.dig(:result, :content, 0, :text)).to include("not mergeable")
+  end
+
   it "creates a direct checkout confirmation without requiring a pre-existing Job" do
     allow(ChatWorkspace).to receive(:coding_checkout_snapshot).with(chat_session, repository)
       .and_return(current_branch: "incident-fix", full_head_sha: "a" * 40)

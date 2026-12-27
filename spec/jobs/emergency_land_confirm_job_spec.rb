@@ -99,6 +99,44 @@ RSpec.describe EmergencyLandConfirmJob do
     expect(action.reload).to be_confirmed
   end
 
+  it "cancels an existing-Job confirmation as moot when availability lapses" do
+    job = Factories.job_record(user: owner, repository: repository, state: "implemented", branch_name: "syrus/existing")
+    action = existing_action(job)
+    eligibility = EmergencyLand::Eligibility::Result.new(eligible: false, message: "GitHub reports the branch is not mergeable.")
+    unavailable = Repairs::Availability::Entry.new(
+      operation: "break_glass", status: "disabled", reason_code: "github_not_mergeable", message: eligibility.message
+    )
+    allow(EmergencyLand::Eligibility).to receive(:call).and_return(eligibility)
+    allow(Repairs::Availability).to receive(:check).and_return(unavailable)
+    allow(EmergencyLand::Lander).to receive(:land)
+
+    described_class.perform_now(action.id)
+
+    expect(EmergencyLand::Lander).not_to have_received(:land)
+    expect(action.reload).to have_attributes(
+      state: "cancelled", execution_status: "moot", execution_error_code: "github_not_mergeable"
+    )
+  end
+
+  it "cancels an existing-Job confirmation as moot when the lander refuses mergeability" do
+    job = Factories.job_record(user: owner, repository: repository, state: "implemented", branch_name: "syrus/existing")
+    action = existing_action(job)
+    available = Repairs::Availability::Entry.new(
+      operation: "break_glass", status: "available", reason_code: nil, message: "Available"
+    )
+    allow(Repairs::Availability).to receive(:check).and_return(available)
+    allow(EmergencyLand::Lander).to receive(:land).and_return(
+      EmergencyLand::Lander::Result.new(status: :refused, message: "GitHub reports the PR is not mergeable.", job: job, pr_number: 8)
+    )
+
+    described_class.perform_now(action.id)
+
+    expect(action.reload).to have_attributes(
+      state: "cancelled", execution_status: "moot", execution_error_code: "github_not_mergeable"
+    )
+    expect(action.execution_error).to include("not mergeable")
+  end
+
 
   it "durably fails the confirmation when checkout capture is refused" do
     action = chat.pending_actions.create!(action: "emergency_land", requested_by: "agent", payload: {
