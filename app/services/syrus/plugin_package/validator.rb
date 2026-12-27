@@ -131,10 +131,7 @@ module Syrus
           errors << "manifest name does not match gemspec" unless source.match?(/spec\.name\s*=\s*["']#{Regexp.escape(manifest["name"].to_s)}["']/)
           literal_version = source.match?(/spec\.version\s*=\s*["']#{Regexp.escape(manifest["version"].to_s)}["']/)
           version_reference = source[/spec\.version\s*=\s*([A-Z][A-Za-z0-9_:]*)/, 1]
-          version_constant = version_reference.to_s.split("::").last
-          constant_version = version_reference.present? && entries.any? do |path, entry|
-            path.end_with?(".rb") && entry[:data].match?(/^\s*(?:[A-Z][A-Za-z0-9_]*::)*#{Regexp.escape(version_constant)}\s*=\s*["']#{Regexp.escape(manifest["version"].to_s)}["']/)
-          end
+          constant_version = version_reference.present? && ruby_constant_matches?(entries, version_reference, manifest["version"].to_s)
           errors << "manifest version does not match gemspec" unless literal_version || constant_version
           errors << "manifest requires_syrus does not match gemspec" unless source.include?(manifest["requires_syrus"].to_s)
         end
@@ -162,6 +159,28 @@ module Syrus
           errors << "manifest public_host_apis does not match contained code" unless Array(manifest["public_host_apis"]).sort == public_apis
         end
         errors
+      end
+
+      def ruby_constant_matches?(entries, reference, value)
+        parts = reference.split("::")
+        return false if parts.length < 2
+
+        constant = parts.last
+        namespace = parts[0...-1].join("::")
+        expected_path = "plugin/lib/#{parts.map { |part| part.underscore }.join('/')}.rb"
+        exact_assignment = /^\s*#{Regexp.escape(reference)}\s*=\s*["']([^"']+)["']/
+        bare_assignment = /^\s*#{Regexp.escape(constant)}\s*=\s*["']([^"']+)["']/
+        namespace_declaration = /^\s*(?:module|class)\s+#{Regexp.escape(namespace)}\s*(?:#.*)?$/
+
+        values = entries.each_with_object([]) do |(path, entry), found|
+          next unless path.end_with?(".rb")
+
+          found.concat(entry[:data].scan(exact_assignment).flatten)
+          if path == expected_path && entry[:data].match?(namespace_declaration)
+            found.concat(entry[:data].scan(bare_assignment).flatten)
+          end
+        end
+        values.uniq == [ value ]
       end
     end
   end
