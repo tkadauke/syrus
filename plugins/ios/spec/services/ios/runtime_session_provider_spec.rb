@@ -53,8 +53,10 @@ RSpec.describe Ios::RuntimeSessionProvider do
       expect(RuntimeSessionProviders.for("ios_simulator")).to eq(described_class)
     end
 
-    it "requires a macOS worker with the simulator runtime and idb" do
-      expect(described_class.worker_requirements(repository, {})).to eq("os" => "macos", "runtime" => "ios_simulator", "toolchain" => "idb")
+    it "requires a macOS worker with the simulator runtime and every tool used at startup" do
+      expect(described_class.worker_requirements(repository, {})).to eq(
+        "os" => "macos", "runtime" => "ios_simulator", "toolchain" => %w[idb idb_companion]
+      )
     end
 
     it "advertises the canonical capability shape, with live MJPEG video" do
