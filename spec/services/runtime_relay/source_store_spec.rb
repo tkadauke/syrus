@@ -302,7 +302,8 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
       FileUtils.touch(Pathname.new(root).join("1"), mtime: old)
       FileUtils.touch(Pathname.new(root).join("2"), mtime: old)
 
-      result = store.sweep(live: [ "2" ], cutoff: store.sweep_marker)
+      marker = store.sweep_marker
+      result = store.sweep(live: [ "2" ], **marker.symbolize_keys)
 
       expect(result["removed"]).to eq([ "1" ])
       expect(Pathname.new(root).children.map { |c| c.basename.to_s }).to contain_exactly("2", "3")
@@ -325,7 +326,8 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
         FileUtils.touch(Pathname.new(root).join(id), mtime: now - 2.days)
       end
 
-      result = expiring_store.sweep_expired!(live: [ "8" ], cutoff: now)
+      marker = expiring_store.sweep_marker
+      result = expiring_store.sweep_expired!(live: [ "8" ], **marker.symbolize_keys)
 
       expect(result["removed"]).to eq([ "9" ])
       expect(Pathname.new(root).join("8")).to exist
@@ -336,11 +338,13 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
       expiring_store = described_class.new(root: root, clock: -> { now })
       FileUtils.mkdir_p(Pathname.new(root).join("9", "tree"))
       FileUtils.touch(Pathname.new(root).join("9"), mtime: now - 2.days)
-      cutoff = expiring_store.sweep_marker
-      now += 1.hour
+      marker = expiring_store.sweep_marker
+      now -= 1.hour
 
       expiring_store.status("9")
-      result = expiring_store.sweep_expired!(live: [], cutoff: cutoff, ttl: described_class::LIVE_GRACE)
+      # Simulate the filesystem timestamp following the rolled-back wall clock.
+      FileUtils.touch(Pathname.new(root).join("9"), mtime: now)
+      result = expiring_store.sweep_expired!(live: [], **marker.symbolize_keys, ttl: described_class::LIVE_GRACE)
 
       expect(result["removed"]).to be_empty
       expect(Pathname.new(root).join("9")).to exist
@@ -351,7 +355,8 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
       FileUtils.mkdir_p(Pathname.new(root).join("not a session!"))
       Pathname.new(root).children.each { |dir| FileUtils.touch(dir, mtime: 2.hours.ago.to_time) }
 
-      expect(store.sweep(live: [], cutoff: store.sweep_marker)["removed"].size).to eq(described_class::SWEEP_BATCH)
+      marker = store.sweep_marker
+      expect(store.sweep(live: [], **marker.symbolize_keys)["removed"].size).to eq(described_class::SWEEP_BATCH)
       expect(Pathname.new(root).join("not a session!")).to exist
     end
   end

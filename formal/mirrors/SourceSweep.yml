@@ -8,38 +8,49 @@ models:
     domain: One worker-local session source, one server-driven sweep, and one
       concurrent session start. The real worker marker precedes the real
       RuntimeSession live-list read; the spec forces the start and source touch
-      after that read but before deletion. Filesystem failures stutter, explicit
-      release is outside the property, and worker process restarts invalidate an
-      unfinished sweep rather than preserving its marker.
+      after that read but before deletion, with an artificially older mtime to
+      cover wall-clock rollback. The model's touchedAfterMarker boolean is the
+      comparison of monotonic process-local generations in Ruby; wall-clock age
+      is abstracted by oldAtMarker. Filesystem failures stutter, explicit release
+      is outside the property, and worker process restarts invalidate an
+      unfinished sweep rather than preserving its generation.
   mirrors:
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: sweep
-    sha: 96e95446026e9e9c
+    sha: 7962610e968c9b86
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: sweep_expired!
-    sha: 6704172aa191ba7d
+    sha: 3d00f614f4ffcd36
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: sweep_marker
-    sha: 748620e23d0d71a7
+    sha: 758eca20a2e6ffe0
   - path: app/services/runtime_relay/source_store.rb
     owner: SourceStore
     method: touch
-    sha: 0b158f0fff1b39e3
+    sha: 009b7849a0f29f94
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: touched_since?
+    sha: 700caeaea59edb02
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: with_session
+    sha: e417d4f37696c4bb
   - path: app/services/runtime_relay/source_delivery.rb
     owner: SourceDelivery
     method: self.sweep!
-    sha: fc20cd9a0a534484
+    sha: 754bea3e5457953b
   - path: app/services/runtime_relay/source_handler.rb
     owner: SourceHandler
     method: handle_sweep_marker
-    sha: 6f0e8d20191705cc
+    sha: eb6e1fb3a41df7d5
   - path: app/services/runtime_relay/source_handler.rb
     owner: SourceHandler
     method: handle_sweep
-    sha: df30bce3d12742da
+    sha: 400ae55540ad4d43
   - path: plugins/ios/app/services/ios/runtime_session_provider.rb
     owner: RuntimeSessionProvider
     method: sweep_orphaned_sources
