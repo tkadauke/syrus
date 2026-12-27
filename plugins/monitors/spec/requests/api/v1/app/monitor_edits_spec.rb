@@ -23,10 +23,17 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
   # which is what a real dry run stores.
   def prove(target, definition)
     definition = Monitors::DefinitionValidator.new(target: target).call(definition).definition
-    Monitors::Run.create!(
+    run = Monitors::Run.create!(
       trigger: "dry_run", target: target, dry_run_definition: definition, definition_digest: Monitors::DefinitionDigest.of(definition),
       required_capabilities: {}, queued_at: Time.current
-    ).update_columns(state: "passed", started_at: Time.current, finished_at: Time.current)
+    )
+    %w[steps teardown].each do |phase|
+      definition.fetch(phase, []).select { |step| Monitors::StepState.enabled?(step) }.each_with_index do |step, position|
+        run.step_results.create!(phase: phase, step_id: step.fetch("id"), position: position,
+          outcome: "passed", fields: {}, duration_ms: 1)
+      end
+    end
+    run.update_columns(state: "passed", started_at: Time.current, finished_at: Time.current)
   end
 
   def loosened(monitor)
@@ -347,6 +354,9 @@ RSpec.describe "API: editing monitors, targets, modules and approvals", :monitor
       expect(parse_body).to include("held_for_approval" => false)
       expect(monitor.reload.definition["steps"].first).to include("enabled" => false, "disabled_reason" => "flaky")
 
+      enabled_definition = monitor.definition.deep_dup
+      enabled_definition["steps"].first.merge!("enabled" => true, "disabled_reason" => nil, "disabled_until" => nil)
+      prove(monitor.target, enabled_definition)
       send_json(:post, "#{base}/#{monitor.id}/steps/health/enable")
       expect(parse_body).to include("held_for_approval" => false)
       expect(monitor.reload.definition["steps"].first["enabled"]).to be(true)

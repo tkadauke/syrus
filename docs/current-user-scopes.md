@@ -314,8 +314,6 @@ admin-only:
   - plugins/k8s_cluster/app/controllers/api/v1/app/admin/kubernetes_clusters_controller.rb
   - plugins/k8s_cluster/app/controllers/api/v1/app/admin/kubernetes_resources_controller.rb
   - plugins/main_branch_health/app/controllers/api/v1/app/main_branch_health_controller.rb
-  - plugins/monitors/app/controllers/api/v1/app/admin/monitors_api_controller.rb
-  - plugins/monitors/app/controllers/api/v1/app/admin/monitors_controller.rb
   - plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_connections_controller.rb
   - plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_query_controller.rb
   - plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_schema_controller.rb

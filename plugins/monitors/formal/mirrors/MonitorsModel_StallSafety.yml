@@ -6,6 +6,7 @@ models:
 - model: MonitorsModel/StallSafety.lean
   conformance:
     mode: fixture
+    oracle: stall_safety
     spec: spec/formal/stall_safety_conformance_spec.rb
     fixture: fixtures/stall_safety.json
     domain: Every step type's real duration field limits, the script assertion limit,
