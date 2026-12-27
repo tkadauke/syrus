@@ -8,7 +8,7 @@ RSpec.describe "SourceSweep model conformance", :ci_only do
 
   it "does not delete a session that starts after the live-list read" do
     root = Dir.mktmpdir("source-sweep")
-    marker_time = Time.utc(2020, 1, 1)
+    marker_time = Time.utc(2030, 1, 1)
     store = RuntimeRelay::SourceStore.new(root: root, clock: -> { marker_time })
     handler = RuntimeRelay::SourceHandler.new(store: store)
     relay = RuntimeSourceHelpers::FakeWorkerRelay.new(handler)
@@ -37,6 +37,9 @@ RSpec.describe "SourceSweep model conformance", :ci_only do
       content = "source"
       store.put_part(runtime_session.id, sha256: Digest::SHA256.hexdigest(content), offset: 0,
         data: Base64.strict_encode64(content), final: true)
+      # Force an mtime older than the marker to prove ordering does not depend
+      # on a wall clock that may move backwards after the marker is captured.
+      FileUtils.touch(Pathname.new(root).join(runtime_session.id.to_s), mtime: marker_time - 1.day)
       started << true
     end
 

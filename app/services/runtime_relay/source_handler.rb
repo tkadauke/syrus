@@ -47,9 +47,13 @@ module RuntimeRelay
 
     def handle_reset(session, _params) = @store.reset(required(session))
     def handle_cleanup(session, _params) = @store.cleanup(required(session))
-    def handle_sweep_marker(_session, _params) = { "cutoff" => @store.sweep_marker.to_f }
+    def handle_sweep_marker(_session, _params)
+      marker = @store.sweep_marker
+      { "cutoff" => marker.fetch("cutoff").to_f, "generation" => marker.fetch("generation") }
+    end
     def handle_sweep(_session, params)
-      @store.sweep(live: params["live"], cutoff: Time.at(Float(params.fetch("cutoff"))))
+      @store.sweep(live: params["live"], cutoff: Time.at(Float(params.fetch("cutoff"))),
+        generation: Integer(params.fetch("generation")))
     end
 
     def required(session)

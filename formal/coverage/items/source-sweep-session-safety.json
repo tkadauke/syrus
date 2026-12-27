@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "SourceSweep.lean",
-  "notes": "every_schedule_safe proves the worker-marker/live-list protocol cannot delete a protected session source across any finite schedule. expireBefore retains the former mtime-only expiry counterexample. The interleaving conformance spec forces a real starting RuntimeSession to create source after the live-list read and before worker deletion."
+  "notes": "every_schedule_safe proves the worker-generation/live-list protocol cannot delete a protected session source across any finite schedule. The monotonic process-local generation orders touches independently of the wall-clock cutoff used only for orphan age. expireBefore retains the former mtime-only expiry counterexample. The interleaving conformance spec forces a real starting RuntimeSession to create source after the live-list read and before worker deletion, then gives it an mtime older than the marker to cover clock rollback."
 }
