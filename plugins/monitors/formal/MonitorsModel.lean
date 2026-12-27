@@ -1,5 +1,7 @@
 import MonitorsModel.LooseningApproval
 import MonitorsModel.CapabilityPlacement
+import MonitorsModel.ComparisonSafety
+import MonitorsModel.DryRunProof
 import MonitorsModel.Incidents
 import MonitorsModel.InvestigationEscalation
 import MonitorsModel.MonitorRuns
@@ -7,6 +9,7 @@ import MonitorsModel.MonitorLaunch
 import MonitorsModel.MonitorScheduler
 import MonitorsModel.Retention
 import MonitorsModel.ScriptOutcome
+import MonitorsModel.StallSafety
 import MonitorsModel.Teardown
 import MonitorsModel.CancellationLiveness
 import MonitorsModel.Conformance
