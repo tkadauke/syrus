@@ -22,11 +22,13 @@ RSpec.describe "runtime relay revocation safety", :ci_only do
     end
   end
 
-  it "does not reconnect a daemon after revocation committed" do
+  it "does not restore ownership from a daemon row read before revocation committed" do
     daemon = RuntimeRelayDaemon.create!(worker_key: worker_key)
+    stale_daemon = RuntimeRelayDaemon.find_by!(worker_key: worker_key)
     daemon.update!(revoked_at: Time.current, connection_id: nil, disconnected_at: Time.current)
     frames = Queue.new
     link = RuntimeRelay::Hub::Link.new(authorized_key: worker_key, transmit: ->(json) { frames << JSON.parse(json) }, closer: ->(_reason) { })
+    allow(RuntimeRelayDaemon).to receive(:find_or_initialize_by).and_return(stale_daemon)
 
     link.receive(RuntimeRelay::Protocol.encode(:ctl, :hello, worker_key: worker_key))
 
