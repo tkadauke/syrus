@@ -43,6 +43,13 @@ RSpec.describe GitMirror::RuntimeService do
     expect(described_class.service_spec[:env]["GIT_MIRROR_TOKEN"]).to eq("operator-set-token-for-kubernetes-0123456789")
   end
 
+  it "hands clients and the Compose service only the first token from a rotation list" do
+    ENV["SYRUS_GIT_MIRROR_TOKEN"] = "  new-operator-token-for-kubernetes-0123456789, old-operator-token-for-kubernetes-0123456789 "
+
+    expect(GitMirror::Configuration.token).to eq("new-operator-token-for-kubernetes-0123456789")
+    expect(described_class.service_spec[:env]["GIT_MIRROR_TOKEN"]).to eq("new-operator-token-for-kubernetes-0123456789")
+  end
+
   describe ".service_details" do
     let(:endpoint) { "http://git-mirror:8080" }
     let(:repository) { Factories.repository(owner: "acme", name: "widgets") }

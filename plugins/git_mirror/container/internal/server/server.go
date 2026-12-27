@@ -85,7 +85,16 @@ func New(store Store, token string) http.Handler {
 
 // NewWithLogger is New with the request log sent to logger (nil disables it).
 func NewWithLogger(store Store, token string, logger *log.Logger) http.Handler {
-	s := &server{store: store, token: []byte(token)}
+	return NewWithTokens(store, []string{token}, logger)
+}
+
+// NewWithTokens builds a handler accepting any configured bearer token.
+func NewWithTokens(store Store, tokens []string, logger *log.Logger) http.Handler {
+	encodedTokens := make([][]byte, len(tokens))
+	for i, token := range tokens {
+		encodedTokens[i] = []byte(token)
+	}
+	s := &server{store: store, tokens: encodedTokens}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -154,14 +163,18 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 }
 
 type server struct {
-	store Store
-	token []byte
+	store  Store
+	tokens [][]byte
 }
 
 func (s *server) auth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		given, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || subtle.ConstantTimeCompare([]byte(given), s.token) != 1 {
+		matched := 0
+		for _, token := range s.tokens {
+			matched |= subtle.ConstantTimeCompare([]byte(given), token)
+		}
+		if !ok || matched != 1 {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid token")
 			return
 		}

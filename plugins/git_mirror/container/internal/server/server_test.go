@@ -135,6 +135,29 @@ func TestEveryRouteButHealthNeedsTheToken(t *testing.T) {
 	}
 }
 
+func TestAuthAcceptsEveryConfiguredTokenAndRejectsAWrongToken(t *testing.T) {
+	tokens := []string{
+		"11111111111111111111111111111111",
+		"22222222222222222222222222222222",
+	}
+	h := NewWithTokens(&fakeStore{}, tokens, nil)
+
+	for _, candidate := range append(tokens, "wrong-token") {
+		req := httptest.NewRequest(http.MethodGet, "/v1/repositories", nil)
+		req.Header.Set("Authorization", "Bearer "+candidate)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		want := http.StatusOK
+		if candidate == "wrong-token" {
+			want = http.StatusUnauthorized
+		}
+		if rec.Code != want {
+			t.Errorf("token %q: status = %d, want %d", candidate, rec.Code, want)
+		}
+	}
+}
+
 func TestRegisterAcceptsTheCredentialAndListNeverReturnsIt(t *testing.T) {
 	store := &fakeStore{registered: map[string]mirror.Registration{}}
 	h := New(store, token)
