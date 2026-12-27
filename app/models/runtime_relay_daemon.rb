@@ -23,7 +23,7 @@ class RuntimeRelayDaemon < ApplicationRecord
       # the lock row when hello and revocation are the first two writers.
       # create_or_find_by! cannot be used because the uniqueness validation
       # rejects its speculative insert before the database constraint can win.
-      insert_all([ { worker_key: worker_key } ])
+      insert_all([ { worker_key: worker_key } ]) # rubocop:disable Rails/SkipsModelValidations
       daemon = lock.find_by!(worker_key: worker_key)
       yield daemon
     end

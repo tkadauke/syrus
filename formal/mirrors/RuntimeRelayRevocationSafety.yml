@@ -37,7 +37,7 @@ models:
   - path: app/models/runtime_relay_daemon.rb
     owner: RuntimeRelayDaemon
     method: self.with_worker_lock
-    sha: 727d2e470102662e
+    sha: 58bba4c5e810ea54
   - path: app/models/runtime_relay_daemon.rb
     owner: RuntimeRelayDaemon
     method: self.revoke_worker!
