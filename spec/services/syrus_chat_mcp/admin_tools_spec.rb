@@ -498,7 +498,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   it "refuses reconcile_job_state before creating a card when shared availability disables it" do
     job = Factories.job_record(user: admin, repository: repository, state: "running")
     unavailable = Repairs::Availability::Entry.new(
-      operation: "reconcile", status: "disabled", reason_code: "state_already_consistent", message: "State is already consistent."
+      operation: "reconcile_job_state", status: "disabled", reason_code: "state_already_consistent", message: "State is already consistent."
     )
     allow(RepairPreflight).to receive(:reconcile_job_state).and_return(
       RepairEligibility.new(status: "eligible", operation: "reconcile_job_state")
@@ -513,6 +513,42 @@ RSpec.describe "Mcp::Tools admin tools" do
 
     expect(@response.dig(:result, :isError)).to be(true)
     expect(error_text(@response)).to include(job.slug, "State is already consistent.")
+  end
+
+  it "refuses the remaining admin repair tools before creating confirmation cards" do
+    rebase_job = Factories.job_record(user: admin, repository: repository, state: "running", pr_number: 41, branch_name: "repair-branch")
+    cleanup_workflow = Factories.job(user: admin, repository: repository).latest_workflow
+    cleanup_workflow.update_columns(state: "failed", finished_at: 1.minute.ago)
+    cleanup_workflow.steps.update_all(state: "failed", finished_at: 1.minute.ago)
+    cleanup_workflow.runs.update_all(state: "failed", finished_at: 1.minute.ago)
+    retry_workflow = Factories.job(user: admin, repository: repository, issue_number: 84).latest_workflow
+    retry_workflow.update_columns(state: "failed", finished_at: 1.minute.ago)
+    retry_workflow.steps.find_by!(kind: "implement").update_columns(state: "failed", finished_at: 1.minute.ago)
+    retry_workflow.runs.update_all(state: "failed", finished_at: 1.minute.ago)
+    queued_job = Factories.job(user: admin, repository: repository)
+    unavailable = Repairs::Availability::Entry.new(
+      operation: "test", status: "disabled", reason_code: "precondition_changed", message: "The repair precondition changed."
+    )
+    allow(Repairs::Availability).to receive(:for).and_return(
+      Repairs::Availability::OPERATIONS.index_with { unavailable }
+    )
+    allow(Repairs::Availability).to receive(:check).and_return(unavailable)
+
+    cases = {
+      "admin_retry_step" => { workflow_id: retry_workflow.id, step_slug: "implement", reason: "Retry the failed step." },
+      "admin_cleanup_workspace" => { workflow_id: cleanup_workflow.id, reason: "Clean stale files." },
+      "reenqueue_work" => { job_id: queued_job.id, run_id: queued_job.initial_run.id, reason: "Restore the queue claim." },
+      "rerun_ci_repair" => { job_id: rebase_job.id, reason: "Retry CI repair." },
+      "force_rebase" => { job_id: rebase_job.id, reason: "Refresh the branch." }
+    }
+
+    cases.each do |tool_name, arguments|
+      expect {
+        response = call_tool(admin_session, tool_name, arguments)
+        expect(response.dig(:result, :isError)).to be(true), tool_name
+        expect(error_text(response)).to include("The repair precondition changed."), tool_name
+      }.not_to change(ChatPendingAction, :count)
+    end
   end
 
   it "creates one cancel_stale_work group with each target's selections" do

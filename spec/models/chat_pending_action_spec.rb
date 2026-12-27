@@ -187,6 +187,47 @@ RSpec.describe ChatPendingAction, :ci_only do
     expect(action.execution_error_code).to eq("stale_work_changed")
   end
 
+  it "cancels every synchronous repair command as moot when shared availability lapses" do
+    admin = Factories.user(admin: true)
+    repository = Factories.repository(user: admin)
+    session = ChatSession.create!(user: admin, repository: repository)
+    job = Factories.job_record(user: admin, repository: repository, state: "closed", closure_reason: "cancelled", pr_number: 41)
+    workflow_job = Factories.job_record(user: admin, repository: repository, state: "failed")
+    workflow = Workflow.create!(job: workflow_job, trigger_kind: "initial", agent_provider: workflow_job.agent_provider, state: "failed", finished_at: 1.minute.ago)
+    step = workflow.steps.create!(kind: "implement", position: 0, state: "failed", finished_at: 1.minute.ago)
+    step.runs.create!(job: workflow_job, user: admin, trigger_kind: "initial", state: "failed", finished_at: 1.minute.ago)
+    queued_job = Factories.job(user: admin, repository: repository)
+    queued_run = queued_job.initial_run
+    unavailable = Repairs::Availability::Entry.new(
+      operation: "test", status: "disabled", reason_code: "precondition_changed", message: "The repair precondition changed."
+    )
+    allow(Repairs::Availability).to receive(:for).and_return(
+      Repairs::Availability::OPERATIONS.index_with { unavailable }
+    )
+    allow(Repairs::Availability).to receive(:check).and_return(unavailable)
+
+    action_attributes = [
+      [ "admin_retry_step", { "workflow_id" => workflow.id, "step_slug" => "implement" }, "Retry the failed step." ],
+      [ "admin_cleanup_workspace", { "workflow_id" => workflow.id }, "Clean the workspace." ],
+      [ "reenqueue_work", { "job_id" => queued_job.id, "run_id" => queued_run.id }, "Re-enqueue queued work." ],
+      [ "rerun_ci_repair", { "job_id" => job.id }, "Retry CI repair." ],
+      [ "reopen_job", { "job_id" => job.id }, nil ],
+      [ "force_rebase", { "job_id" => job.id }, "Rebase the branch." ],
+      *%w[auto failed_step implementation refresh_base].map do |mode|
+        [ "retry_job", { "job_id" => job.id, "mode" => mode, "reason" => "Retry safely." }, "Retry safely." ]
+      end
+    ]
+
+    action_attributes.each do |action_name, payload, reason|
+      action = session.pending_actions.create!(
+        action: action_name, payload: payload, reason: reason, requested_by: "agent"
+      )
+
+      expect { action.confirm! }.to raise_error(PendingActions::PreconditionMoot), action_name
+      expect(action.reload).to have_attributes(state: "cancelled", execution_status: "moot", execution_error_code: "precondition_changed")
+    end
+  end
+
   it "requires queued actions to be job scoped" do
     action = chat_session.pending_actions.build(
       action: "submit_chat_feedback",

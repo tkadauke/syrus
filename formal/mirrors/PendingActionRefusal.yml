@@ -38,7 +38,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: reconcile_job_state_availability
-    sha: 32f8df843507133a
+    sha: 150db3f021637a35
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: emergency_land_availability
@@ -55,6 +55,14 @@ models:
     owner: BulkPendingActionToolSupport
     method: repair_availability_error
     sha: 86c1a85c5596b170
+  - path: app/services/mcp/tools/cancel_stale_work_tool.rb
+    owner: CancelStaleWorkTool
+    method: self.call
+    sha: cc58af5dd59a2e61
+  - path: app/services/mcp/tools/reconcile_job_state_tool.rb
+    owner: ReconcileJobStateTool
+    method: self.call
+    sha: b23929d4df827a0b
   - path: app/services/pending_actions/base.rb
     owner: Base
     method: require_repair_available!

@@ -80,4 +80,15 @@ RSpec.describe Repairs::Availability do
 
     expect(described_class.new(stale_job).approve).to have_attributes(status: "disabled", reason_code: "revision_stale")
   end
+
+  it "keeps reconcile_job_state as the structured operation identity" do
+    job = Factories.job_record(user:, repository:, state: "running")
+    allow(RepairPreflight).to receive(:reconcile_job_state).and_return(
+      RepairEligibility.new(status: "noop", operation: "reconcile_job_state")
+    )
+
+    entry = described_class.check(job, :reconcile_job_state, mode: "auto")
+
+    expect(entry).to have_attributes(operation: "reconcile_job_state", status: "disabled", reason_code: "state_already_consistent")
+  end
 end

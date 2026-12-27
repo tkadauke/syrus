@@ -44,8 +44,7 @@ module Mcp::Tools
       required: %w[reason]
     )
 
-    class << self
-      def call(reason:, server_context:, job_id: nil, workflow_ids: nil, run_ids: nil, targets: nil, reconcile: true)
+    def self.call(reason:, server_context:, job_id: nil, workflow_ids: nil, run_ids: nil, targets: nil, reconcile: true)
         chat_session = require_admin(server_context)
         return chat_session if chat_session.is_a?(MCP::Tool::Response)
 
@@ -87,6 +86,7 @@ module Mcp::Tools
         Mcp::Tools.invalid(e.record.errors.full_messages.to_sentence)
       end
 
+    class << self
       private
 
       def call_grouped(targets:, reconcile:, reason:, server_context:, chat_session:)

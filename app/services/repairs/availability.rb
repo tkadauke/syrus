@@ -125,7 +125,7 @@ module Repairs
 
     def reconcile_job_state_availability(mode:)
       result = RepairPreflight.reconcile_job_state(job: job, mode: mode)
-      result.eligible? ? available(:reconcile) : disabled(:reconcile, :state_already_consistent)
+      result.eligible? ? available(:reconcile_job_state) : disabled(:reconcile_job_state, :state_already_consistent)
     end
 
     def emergency_land_availability(eligibility:)

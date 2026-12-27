@@ -323,6 +323,23 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(job.reload).to be_approved
   end
 
+  it "refuses reopen_job before creating a card when shared availability disables it" do
+    job = Factories.job_record(repository: repository, state: "closed", closure_reason: "cancelled")
+    unavailable = Repairs::Availability::Entry.new(
+      operation: "reopen", status: "disabled", reason_code: "transition_not_allowed", message: "The Job cannot be reopened."
+    )
+    allow(Repairs::Availability).to receive(:for).and_return(
+      Repairs::Availability::OPERATIONS.index_with { unavailable }
+    )
+
+    expect {
+      @response = Mcp::Tools::ReopenJobTool.call(job_id: job.id, server_context: { chat_session: chat_session })
+    }.not_to change(ChatPendingAction, :count)
+
+    expect(@response).to be_a(MCP::Tool::Response)
+    expect(@response.content.first.fetch(:text)).to include("The Job cannot be reopened.")
+  end
+
   it "rejects close_job_successfully with a non-success closure reason" do
     job = Factories.job_record(repository: repository, state: "approved")
 

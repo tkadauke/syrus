@@ -34,8 +34,7 @@ module Mcp::Tools
       required: %w[mode reason]
     )
 
-    class << self
-      def call(job_id: nil, job_ids: nil, mode:, reason:, server_context:)
+    def self.call(job_id: nil, job_ids: nil, mode:, reason:, server_context:)
         chat_session = require_admin(server_context)
         return chat_session if chat_session.is_a?(MCP::Tool::Response)
 
@@ -83,7 +82,6 @@ module Mcp::Tools
           reason: reason
         )
         bulk_action_response(group: group, message: "Reconcile #{jobs.size} Jobs using mode auto?")
-      end
     end
   end
 end
