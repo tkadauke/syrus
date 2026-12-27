@@ -21,10 +21,11 @@ RSpec.describe "DeployLease model conformance" do
   end
 
   cases.each do |example|
-    input = example.slice("count", "denied_at", "body_fails", "same_run", "fixed_tool", "target_matches")
+    input = example.slice("count", "denied_at", "body_failure_id", "same_run", "fixed_tool", "target_matches")
 
     it "matches nested lease trace for #{input.inspect}" do
-      trace = { "acquired" => [], "exposed" => [], "released" => [], "reraised" => false }
+      trace = { "acquired" => [], "exposed" => [], "released" => [], "reraised" => false,
+                "reraised_failure_id" => nil }
       requirements = Array.new(input.fetch("count")) { |index| requirement(index) }
       denied_at = input["denied_at"]
       actual_run = run
@@ -52,15 +53,17 @@ RSpec.describe "DeployLease model conformance" do
         end
       end
 
+      body_failure = RuntimeError.new("deploy body failed") if input["body_failure_id"]
       begin
         Steps::Deploy.new(actual_run).send(:with_leased_credentials, requirements) do |_env, _secrets|
-          raise "deploy body failed" if input.fetch("body_fails")
+          raise body_failure if body_failure
         end
-      rescue StandardError
+      rescue StandardError => e
         trace["reraised"] = true
+        trace["reraised_failure_id"] = input["body_failure_id"] if e.equal?(body_failure)
       end
 
-      expect(trace).to eq(example.slice("acquired", "exposed", "released", "reraised"))
+      expect(trace).to eq(example.slice("acquired", "exposed", "released", "reraised", "reraised_failure_id"))
     end
   end
 end
