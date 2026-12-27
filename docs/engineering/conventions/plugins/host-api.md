@@ -2362,11 +2362,15 @@ Supported members:
 
 Since: `0.1.16`
 
-Builds the system alert summarizing open invariant violations recorded by the invariant monitor, or nil when none are open; detection, persistence, and thresholds are not promised.
+Reads the invariant monitor's recorded episodes as plain hashes (open_violations, resolved_violations, catalog with each invariant's rolling window, reconciler_events for sampled evidence) and builds the open-violations system alert; detection, persistence, and thresholds are not promised.
 
 Supported members:
 
+- `catalog`
+- `open_violations`
 - `open_violations_alert`
+- `reconciler_events`
+- `resolved_violations`
 
 ### `Syrus::Host::InvestigationJobCreator`
 

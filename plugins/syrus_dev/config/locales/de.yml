@@ -4,3 +4,5 @@ de:
       errors:
         counts_not_object: "muss ein JSON-Objekt sein"
         completed_immutable: "Abgeschlossene Berechtigungszurücksetzungen auf Werkseinstellungen sind unveränderlich"
+    invariants:
+      alert_cta: "Invariantenverletzungen öffnen"
