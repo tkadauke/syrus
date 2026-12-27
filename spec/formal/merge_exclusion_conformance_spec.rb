@@ -150,6 +150,9 @@ RSpec.describe "MergeExclusion model conformance" do
     allow(Feature).to receive(:emergency_land_enabled?).and_return(true)
     allow(GithubClient).to receive(:for).and_return(client)
     allow(client).to receive(:access_token).and_return("token")
+    allow(GithubAuthenticatedGit).to receive(:run) do |**_kwargs, &push|
+      push.call("https://push.example/repo.git")
+    end
     # Merge-lock conformance starts from an existing PR. PR creation has its
     # own coverage and repeating it for every schedule only exercises model
     # callbacks before the first lock event.
