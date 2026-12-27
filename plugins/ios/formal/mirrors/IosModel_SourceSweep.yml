@@ -1,16 +1,14 @@
 models:
 - model: IosModel/SourceSweep.lean
   conformance:
-    mode: interleaving
-    spec: spec/services/ios/runtime_session_provider_spec.rb
-    domain: >-
-      The provider contributes only the best-effort delegation to
-      Syrus::Host::RuntimeSourceDelivery.sweep!. A successful call inherits the
-      core SourceSweep protocol and proof; a relay or delivery exception is
-      rescued and performs no deletion through this plugin path. The provider
-      does not construct the live list, marker, or filesystem path. The start
-      spec exercises the real private wrapper through #start_session and the
-      fake relay observes the core sweep_marker and sweep calls.
+    mode: none
+    reason: side_effect
+    note: >-
+      The provider contributes only a best-effort call to
+      Syrus::Host::RuntimeSourceDelivery.sweep! and rescues relay failures. It
+      has no independent state transition or oracle: the core SourceSweep model
+      owns the interleaving conformance, while the provider start spec exercises
+      this real private wrapper and observes sweep_marker followed by sweep.
   mirrors:
   - path: app/services/ios/runtime_session_provider.rb
     owner: RuntimeSessionProvider
