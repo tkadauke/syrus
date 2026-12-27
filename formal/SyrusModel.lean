@@ -199,6 +199,7 @@ import SyrusModel.RuntimeLivenessVerdict
 import SyrusModel.RuntimeRelayCallLiveness
 import SyrusModel.RuntimeRelayCallSafety
 import SyrusModel.RuntimeRelayDisconnectSafety
+import SyrusModel.RuntimeRelayRevocationSafety
 import SyrusModel.RuntimeResultFence
 import SyrusModel.RuntimeSessionUniqueness
 import SyrusModel.ScopeMatching

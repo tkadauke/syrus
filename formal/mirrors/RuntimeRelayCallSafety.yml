@@ -16,7 +16,7 @@ models:
   - path: app/services/runtime_relay/hub.rb
     owner: Link
     method: dispatch_pending
-    sha: 5d33444fe87e1d6c
+    sha: 9c886f203f4e4d7e
   - path: app/services/runtime_relay/hub.rb
     owner: Link
     method: complete_call
