@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "RuntimeRelayCallLiveness.lean · runtime_relay_call_liveness_spec",
-  "notes": "Non-live workers fail immediately. An admitted caller observes a terminal row or performs caller-side expiry independently of the daemon and hub."
+  "notes": "Non-live workers fail immediately. For every actor interleaving, an admitted caller observes a terminal row or performs caller-side expiry by the bound under the explicit fairness premise that it is scheduled once between its deadline and one poll interval later."
 }

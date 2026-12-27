@@ -3,22 +3,25 @@
 
 This models `RuntimeRelay::WorkerRelay#call` and `#await`, hub expiry, the
 deadline predicate on `RuntimeRelayCall`, and the initial connectivity verdict
-from `RuntimeRelay::Liveness.for_worker`.  A caller whose worker is not live
-returns an immediate typed disconnection error.  A caller admitted while the
-worker is live returns a result or typed terminal error when it observes a
-settled row; if nobody settles the row, its own poll expires it.
+from `RuntimeRelay::Liveness.for_worker`. A caller whose worker is not live
+returns an immediate typed disconnection error. An admitted caller observes
+daemon settlement, hub expiry, daemon disconnection, and its own polls as
+separate, arbitrarily interleaved transitions.
 
-The suspected bug does not reproduce.  In particular, expiry is not owned by
-the hub: `WorkerRelay#await` performs the same guarded terminal write.  Losing
-the daemon after admission therefore cannot leave a live caller waiting for a
-hub tick.  Ruby sleeps no longer than the smaller of its next poll interval
-and the remaining deadline, so the deadline check is observed by the deadline
-plus one poll interval (the bound allows scheduler wake-up latency).
+The suspected bug does not reproduce. Expiry is not owned by the hub:
+`WorkerRelay#await` performs the same guarded terminal write. Losing the daemon
+after admission therefore cannot leave a caller waiting for a hub tick.
 
-The model abstracts database reload and the guarded expiry write into one
-poll.  `rowTerminal` covers a result and every typed terminal error; their
-exact mapping is the safety model's concern.  The theorem is unbounded in the
-deadline and poll interval.
+As every liveness result must, the headline theorem states its scheduler
+fairness premise explicitly: after an arbitrary prefix of concurrent actions,
+the caller gets one poll between the deadline and the deadline plus one poll
+interval. The prefix must not have advanced beyond that poll's observation
+time. Actions before and after that fair poll are otherwise unrestricted. The
+proof is unbounded in the deadline, poll interval, and schedule lengths.
+
+The model abstracts reload plus the guarded expiry write into one `awaitPoll`
+transition. `terminalRow` covers a result and every typed terminal error; their
+exact mapping and the first-writer-wins race are the safety model's concern.
 -/
 
 namespace SyrusModel
@@ -32,43 +35,129 @@ inductive Outcome where
   | waiting | result | typedError
   deriving DecidableEq, Repr
 
+structure State where
+  deadline : Nat
+  now : Nat
+  outcome : Outcome
+  deriving DecidableEq, Repr
+
+/-- Concurrent observations are individual scheduler steps. Timestamps model
+the simulated clock used by the Ruby conformance fixture. -/
+inductive Observation where
+  | terminalRow (now : Nat) (result : Bool)
+  | hubExpire (now : Nat)
+  | daemonDisconnected (now : Nat)
+  | awaitPoll (now : Nat)
+  deriving DecidableEq, Repr
+
 /-- `call` admits work only for the live liveness verdict. -/
-def call (liveness : Liveness) : Outcome :=
-  if liveness = .live then .waiting else .typedError
+def call (deadline : Nat) : Liveness -> State
+  | .live => { deadline, now := 0, outcome := .waiting }
+  | .inconclusive | .dead => { deadline, now := 0, outcome := .typedError }
 
-/-- One `await` observation. A terminal row wins; otherwise the caller owns
-deadline expiry even when no daemon remains connected. -/
-def awaitPoll (deadline now : Nat) (rowTerminal : Bool) : Outcome :=
-  if rowTerminal then .result
-  else if deadline ≤ now then .typedError
-  else .waiting
+/-- One atomic observation. Once the caller has returned, later actors cannot
+change either its outcome or its return time. -/
+def step (state : State) (observation : Observation) : State :=
+  if state.outcome != .waiting then state
+  else
+    match observation with
+    | .terminalRow now result =>
+        { state with now, outcome := if result then .result else .typedError }
+    | .hubExpire now =>
+        if state.deadline ≤ now then { state with now, outcome := .typedError }
+        else { state with now }
+    | .daemonDisconnected now => { state with now }
+    | .awaitPoll now =>
+        if state.deadline ≤ now then { state with now, outcome := .typedError }
+        else { state with now }
 
-/-- A conservative time at which the live caller next observes the row. -/
-def deadlineObservation (deadline pollInterval : Nat) : Nat :=
-  deadline + pollInterval
+def run : State -> List Observation -> State
+  | state, [] => state
+  | state, observation :: rest => run (step state observation) rest
 
-theorem non_live_returns_immediately (liveness : Liveness)
+def ReturnedBy (state : State) (bound : Nat) : Prop :=
+  state.outcome != .waiting ∧ state.now ≤ bound
+
+theorem step_preserves_deadline (state : State) (observation : Observation) :
+    (step state observation).deadline = state.deadline := by
+  unfold step
+  split
+  · rfl
+  · cases observation with
+    | terminalRow => rfl
+    | hubExpire now =>
+        by_cases elapsed : state.deadline ≤ now <;> simp [elapsed]
+    | daemonDisconnected => rfl
+    | awaitPoll now =>
+        by_cases elapsed : state.deadline ≤ now <;> simp [elapsed]
+
+theorem run_preserves_deadline (state : State)
+    (schedule : List Observation) :
+    (run state schedule).deadline = state.deadline := by
+  induction schedule generalizing state with
+  | nil => rfl
+  | cons observation rest ih =>
+      rw [run, ih, step_preserves_deadline]
+
+theorem non_live_returns_immediately (deadline : Nat) (liveness : Liveness)
     (notLive : liveness ≠ .live) :
-    call liveness = .typedError := by
-  simp [call, notLive]
+    ReturnedBy (call deadline liveness) 0 := by
+  cases liveness <;> simp_all [call, ReturnedBy]
 
-theorem terminal_row_returns (deadline now : Nat) :
-    awaitPoll deadline now true = .result := by
-  simp [awaitPoll]
+theorem run_append (state : State) (first second : List Observation) :
+    run state (first ++ second) = run (run state first) second := by
+  induction first generalizing state with
+  | nil => rfl
+  | cons observation rest ih =>
+      simp only [List.cons_append, run]
+      exact ih (step state observation)
 
-theorem deadline_returns_without_daemon (deadline now : Nat)
-    (elapsed : deadline ≤ now) :
-    awaitPoll deadline now false = .typedError := by
-  simp [awaitPoll, elapsed]
+theorem step_preserves_returned_by (state : State) (observation : Observation)
+    (bound : Nat) (returned : ReturnedBy state bound) :
+    ReturnedBy (step state observation) bound := by
+  rcases returned with ⟨finished, within⟩
+  simp [step, finished, ReturnedBy, within]
 
+theorem run_preserves_returned_by (state : State)
+    (schedule : List Observation) (bound : Nat)
+    (returned : ReturnedBy state bound) :
+    ReturnedBy (run state schedule) bound := by
+  induction schedule generalizing state with
+  | nil => exact returned
+  | cons observation rest ih =>
+      exact ih (step state observation)
+        (step_preserves_returned_by state observation bound returned)
+
+theorem fair_poll_returns (state : State) (observedAt bound : Nat)
+    (ordered : state.now ≤ observedAt)
+    (elapsed : state.deadline ≤ observedAt)
+    (within : observedAt ≤ bound) :
+    ReturnedBy (step state (.awaitPoll observedAt)) bound := by
+  cases outcome : state.outcome with
+  | waiting => simp [step, outcome, elapsed, ReturnedBy, within]
+  | result => simp [step, outcome, ReturnedBy, Nat.le_trans ordered within]
+  | typedError => simp [step, outcome, ReturnedBy, Nat.le_trans ordered within]
+
+/-- For every concurrent-action prefix and suffix, a caller scheduled for a
+poll no later than one poll interval after its deadline has returned by that
+bound. This is the scheduler fairness premise mirrored by the fixture clock. -/
 theorem every_admitted_call_returns_by_deadline_plus_one_poll
-    (deadline pollInterval : Nat) :
-    awaitPoll deadline (deadlineObservation deadline pollInterval) false = .typedError := by
-  simp [awaitPoll, deadlineObservation]
-
-theorem observation_respects_bound (deadline pollInterval : Nat) :
-    deadlineObservation deadline pollInterval ≤ deadline + pollInterval := by
-  simp [deadlineObservation]
+    (deadline pollInterval observedAt : Nat)
+    (before after : List Observation)
+    (ordered : (run (call deadline .live) before).now ≤ observedAt)
+    (elapsed : deadline ≤ observedAt)
+    (fair : observedAt ≤ deadline + pollInterval) :
+    ReturnedBy
+      (run (call deadline .live)
+        (before ++ .awaitPoll observedAt :: after))
+      (deadline + pollInterval) := by
+  rw [run_append]
+  simp only [run]
+  apply run_preserves_returned_by
+  apply fair_poll_returns
+  · exact ordered
+  · simpa [run_preserves_deadline, call] using elapsed
+  · exact fair
 
 end RuntimeRelayCallLiveness
 end SyrusModel

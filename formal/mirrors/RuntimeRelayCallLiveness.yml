@@ -9,7 +9,8 @@ models:
     spec: spec/formal/runtime_relay_call_liveness_spec.rb
     domain: A simulated clock exercises never-connected, disconnected, connected-unanswered,
       and connected-successful calls. The proof is unbounded in deadline and poll interval;
-      it assumes a live caller is scheduled within one poll interval after its wake time.
+      it quantifies over arbitrary actor interleavings before and after a caller poll and
+      assumes the caller is scheduled between its deadline and one poll interval later.
   mirrors:
   - path: app/services/runtime_relay/worker_relay.rb
     owner: WorkerRelay
