@@ -183,7 +183,11 @@ describe("WorkflowsTab", () => {
     const direct = { ...affecting, workflow_id: 100, workflow_slug: "WF-100", directly_owned: true }
     render(
       <MemoryRouter>
-        <WorkflowsTab command={command()} payload={payload({ active_affecting_workflows: [direct], workflows: [workflowWithStepDetails({} as never)] })} prefix="" />
+        <WorkflowsTab
+          command={command()}
+          payload={payload({ active_affecting_workflows: [direct], workflows: [workflowWithStepDetails({} as never)] })}
+          prefix=""
+        />
       </MemoryRouter>
     )
     expect(screen.queryByRole("link", { name: "WF-100" })).not.toBeInTheDocument()
