@@ -78,8 +78,48 @@ class WorkerEnvironmentSmoke
     end
 
     def refresh!
-      report = compute
+      report = carry_forward(@current, compute)
       (@mutex ||= Mutex.new).synchronize { @current = report }
+    end
+
+    # A check that only timed out right after a genuine pass keeps that pass
+    # for this one round, marked carried_forward. A timeout is no evidence the
+    # toolchain went missing: a host-wide stall once timed out every Linux
+    # worker's compile checks in the same round, which took the whole pool off
+    # landing work for a refresh interval and failed the trains dispatched in
+    # it. A second timeout in a row, or a first report that times out, still
+    # fails, so a check that really hangs stops the worker one round later.
+    def carry_forward(previous, report)
+      return report unless previous.is_a?(Hash) && report.is_a?(Hash) && report["checks"].is_a?(Hash)
+
+      prior_checks = previous["checks"].to_h
+      checks = report["checks"].to_h do |name, result|
+        prior = prior_checks[name]
+        if carry_forward_check?(result, prior)
+          [ name, prior.merge("carried_forward" => true, "timed_out_reason" => result["reason"], "duration_ms" => result["duration_ms"]).compact ]
+        else
+          [ name, result ]
+        end
+      end
+      return report if checks == report["checks"]
+
+      failed, status = summarize(checks)
+      report.merge("checks" => checks, "failed" => failed, "status" => status)
+    end
+
+    def carry_forward_check?(result, prior)
+      result.is_a?(Hash) && result["status"] == FAILED && result["timed_out"] &&
+        prior.is_a?(Hash) && prior["status"] == PASSED && !prior["carried_forward"]
+    end
+
+    # => [failed check names, report status] for a set of check results.
+    def summarize(results)
+      failed = results.select { |_name, result| result["status"] == FAILED }.keys.sort
+      status = if failed.empty? then PASSED
+      elsif failed.any? { |name| results.dig(name, "essential") } then FAILED
+      else DEGRADED
+      end
+      [ failed, status ]
     end
 
     # The report for this host: in a forked child wherever this process
@@ -217,11 +257,7 @@ class WorkerEnvironmentSmoke
     started = @clock.call
     child_env = child_environment
     results = run_checks(child_env)
-    failed = results.select { |_name, result| result["status"] == FAILED }.keys.sort
-    status = if failed.empty? then PASSED
-    elsif failed.any? { |name| results.dig(name, "essential") } then FAILED
-    else DEGRADED
-    end
+    failed, status = self.class.summarize(results)
 
     {
       "version" => REPORT_VERSION,

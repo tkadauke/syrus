@@ -47,10 +47,23 @@ RSpec.describe WorkerEnvironmentSmoke::Checks do
       result = check.call(shell: scripted_shell { shell_result(status: "timed_out", output: "", exit_status: nil) }, env: {})
 
       expect(result.fetch("reason")).to eq("`gh --version` did not finish within 10s")
+      expect(result.fetch("timed_out")).to be(true)
+    end
+
+    it "does not mark a failure that is not a timeout as timed out" do
+      result = check.call(shell: scripted_shell { shell_result(status: "not_found", output: "", exit_status: 127) }, env: {})
+
+      expect(result).not_to have_key("timed_out")
     end
   end
 
   describe WorkerEnvironmentSmoke::Checks::NativeExtension do
+    it "marks a compile that ran out of time as timed out" do
+      result = described_class.new.call(shell: scripted_shell { shell_result(status: "timed_out", output: "", exit_status: nil) }, env: {})
+
+      expect(result).to include("status" => "failed", "reason" => "native extension build failed: timed out", "timed_out" => true)
+    end
+
     it "compiles a trivial program with the PATH ruby's mkmf in a private temp directory" do
       shell = scripted_shell { ok("checking ...\nclang\n") }
 
