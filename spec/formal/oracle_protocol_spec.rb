@@ -91,9 +91,20 @@ RSpec.describe "Lean oracle protocol", :lean_oracle, if: LeanOracle.available? d
   it "has a conformance block for every model it lists" do
     listing, = oracle("list")
     claimed = Syrus::FormalMirrors.models(Rails.root).select { |entry| entry.manifest.base.empty? }
-      .to_h { |entry| [ entry.conformance.oracle, entry.conformance.mode ] }
+      .to_h { |entry| [ entry.conformance.oracle, entry ] }
     unclaimed = listing.fetch("models").reject do |model|
-      model.fetch("name") == LeanOracle::KERNEL_MODEL || claimed[model.fetch("name")] == model.fetch("mode")
+      name = model.fetch("name")
+      next true if name == LeanOracle::KERNEL_MODEL
+
+      entry = claimed[name]
+      next false unless entry
+      next true if entry.conformance.mode == model.fetch("mode")
+
+      # An interleaving check can cover the full protocol while the oracle
+      # exposes a pure decision subset as a committed fixture. Keep requiring
+      # that fixture so a mislabeled oracle model cannot pass by implication.
+      entry.conformance.mode == "interleaving" && model.fetch("mode") == "fixture" &&
+        Rails.root.join("formal/fixtures/#{name}.json").file?
     end
 
     expect(unclaimed).to be_empty
