@@ -7,6 +7,7 @@
 class PythonVenvRelocator
   VENV_DIRS = %w[.venv venv].freeze
   SHEBANG = %r{\A#!(/\S*/bin/(python[0-9.]*))[ \t]*\r?\n}
+  SHELL_SHEBANG = %r{\A#!/bin/sh\r?\n'''exec' ['"]?(/[^'"\s]*/bin/(python[0-9.]*))['"]? "\$0" "\$@"\r?\n' '''\r?\n}
   TRAMPOLINE = "#!/bin/sh\n'''exec' \"$(dirname -- \"$(realpath -- \"$0\")\")\"/'%s' \"$0\" \"$@\"\n' '''\n".freeze
 
   def self.relocate!(root)
@@ -32,7 +33,7 @@ class PythonVenvRelocator
     return false if file.symlink? || !file.file?
 
     content = file.binread
-    match = content.match(SHEBANG)
+    match = content.match(SHEBANG) || content.match(SHELL_SHEBANG)
     return false unless match && Pathname.new(match[1]).dirname.basename.to_s == bin.basename.to_s &&
       Pathname.new(match[1]).dirname.dirname.basename.to_s == bin.dirname.basename.to_s
 
