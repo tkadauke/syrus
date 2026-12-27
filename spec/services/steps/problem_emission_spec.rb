@@ -85,6 +85,27 @@ RSpec.describe "Step problem emission" do
       expect(error.problem.code).to eq("provider_transient")
     end
 
+    # Regression: Codex killed a cold-booting sidecar at its MCP handshake
+    # deadline and reported a generic error; the step was classified as an
+    # unknown application error whose remediation refused every retry.
+    it "declares mcp_sidecar_failure when the agent failed before the required MCP server ever connected" do
+      handler.send(:log_mcp_required_tool_health, %w[submit_summary])
+      error = failure_for("thread/start failed", outcome: "error")
+      CaptureRunDiagnostic.capture(run, error)
+
+      expect(error.problem.code).to eq("mcp_sidecar_failure")
+      classification = RunFailureClassifier.classify(run.reload)
+      expect(classification.retryable).to be(true)
+      expect(Problem::Kind.resolve(classification.classification).default_remediation).to eq(:retry_step)
+    end
+
+    it "keeps a generic failure generic when the agent reached the required MCP server" do
+      allow(handler).to receive(:completed_persisted_mcp_tools).and_return({ "submit_summary" => double(sidecar_mode: "daemon") })
+      handler.send(:log_mcp_required_tool_health, %w[submit_summary])
+
+      expect(failure_for("thread failed", outcome: "error").problem&.code).not_to eq("mcp_sidecar_failure")
+    end
+
     it "declares neither when the terminal error is unrelated" do
       expect(failure_for("something else").problem.code).to eq("provider_transient")
     end
