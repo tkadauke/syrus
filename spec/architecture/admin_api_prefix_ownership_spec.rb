@@ -267,6 +267,7 @@ RSpec.describe "admin API prefix ownership" do
     plugin_runtime POST /api/v1/app/admin/plugin_services/:name/restart api/v1/app/admin/plugin_services#restart
     plugin_runtime POST /api/v1/app/admin/plugin_services/:name/start api/v1/app/admin/plugin_services#start
     plugin_runtime POST /api/v1/app/admin/plugin_services/:name/stop api/v1/app/admin/plugin_services#stop
+    syrus_dev GET /api/v1/app/admin/invariant_violations api/v1/app/admin/invariant_violations#index
     syrus_dev GET /api/v1/app/admin/operational_logs api/v1/app/admin/operational_logs#index
     syrus_dev GET /api/v1/app/admin/performance api/v1/app/admin/performance#show
     syrus_dev GET /api/v1/app/admin/performance/events api/v1/app/admin/performance#events

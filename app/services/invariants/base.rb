@@ -8,6 +8,12 @@ module Invariants
     def self.key = name.demodulize.underscore
     def self.defaults = self::DEFAULTS
 
+    # Most invariants check current state, so an episode resolves as soon as
+    # the state clears. One that instead reports past sightings over a rolling
+    # window returns that window: its episode stays open until the window
+    # passes the last sighting, even after the incident was repaired.
+    def self.sighting_window = nil
+
     def self.call(now: Time.current, scope: Scope.all, **options)
       unknown = options.keys.map(&:to_sym) - defaults.keys
       raise ArgumentError, "unknown #{key} options: #{unknown.join(', ')}" if unknown.any?

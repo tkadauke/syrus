@@ -30,6 +30,18 @@ Application carries a digest of those counts and fails if the preview has gone
 stale; instance-wide resets additionally require typing `RESET INSTANCE`.
 Successful and already-converged resets show the immutable reset audit ID.
 
+Administrators use **Admin → Observability → Invariants** (`/admin/invariants`)
+to see every open invariant violation with its severity, message, subject,
+first and last detection, and details, plus recently resolved episodes. The
+invariant-violations banner links there. Most invariants check current state
+and resolve as soon as it clears; the proved-unreachable invariant instead
+counts reconciler sightings over a rolling 24-hour window, so one repaired
+incident keeps its episode open for a day. The page labels such a violation
+**Historical** (last seen some time ago, with the recorded repair outcome and
+when it will age out) or **Happening now** (seen within the last two monitor
+runs), and lists the sampled reconciler events with their Job, Workflow, and
+work unit IDs.
+
 When the instance has an active `tkadauke/syrus` repository, or a repository
 whose upstream is `tkadauke/syrus`, the Admin Plugins page recommends enabling
 this plugin. That gives self-development instances a visible nudge to turn on
