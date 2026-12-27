@@ -17,7 +17,7 @@ const MONITOR_PATH = /^\/monitors\/(\d+)\/?$/
 // comes from the URL.
 export default function MonitorsPage() {
   const location = useLocation()
-  const path = location.pathname.replace(/^\/app-shell/, "") || "/"
+  const path = location.pathname.replace(/^\/app-shell/, "").replace(/^\/admin(?=\/monitors(?:\/|$))/, "") || "/"
   const run = RUN_PATH.exec(path)
   if (run) return <MonitorRunInspector runId={Number(run[1])} />
 
