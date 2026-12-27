@@ -14,7 +14,17 @@ RSpec.describe "API: review workspace", type: :request do
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body).to include("count" => 1)
     expect(response.parsed_body.fetch("jobs")).to contain_exactly(
-      include("id" => job.id, "revision" => job.entity_revision, "slug" => job.slug, "title" => "Review me")
+      include(
+        "id" => job.id,
+        "revision" => job.entity_revision,
+        "slug" => job.slug,
+        "title" => "Review me",
+        "approval" => {
+          "can_approve" => true,
+          "path" => "/api/v1/app/jobs/#{job.id}/approve",
+          "unavailable_reason" => nil
+        }
+      )
     )
 
     get "/api/v1/app/review_workspace/count"

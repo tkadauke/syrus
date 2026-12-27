@@ -21,7 +21,7 @@
   "decision_hint": "Wenn du handelst, wird die Freigabeberechtigung erneut am aktuellen PR-Stand geprüft.",
   "checks": "Prüfungen",
   "checks_ready": "Die Freigabeprüfungen sind bereit.",
-  "checks_blocked": "Die Freigabe ist derzeit nicht verfügbar.",
+  "checks_unavailable": "Dieser Job ist nicht mehr für den Review-Arbeitsbereich qualifiziert. Aktualisiere den Bereitschaftsstapel.",
   "pull_request_number": "PR #{{number}}",
   "findings": "Risiken und Review-Befunde",
   "approve": "Zur Landung freigeben",

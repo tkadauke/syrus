@@ -8,6 +8,11 @@ export type ReviewWorkspaceJob = {
   priority: string
   ready_at: string
   dependency_blocked: boolean
+  approval: {
+    can_approve: boolean
+    path: string | null
+    unavailable_reason: string | null
+  }
   repository: { id: number; slug: string }
   pr_number: number | null
 }
