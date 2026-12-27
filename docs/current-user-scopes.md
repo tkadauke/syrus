@@ -123,6 +123,7 @@ per-user/private:
   - plugins/agent_memory/app/controllers/api/v1/app/memory_backups_controller.rb
   - plugins/monitors/app/controllers/api/v1/app/monitors_api_controller.rb
   - plugins/monitors/app/controllers/api/v1/app/monitors_controller.rb
+  - plugins/monitors/app/controllers/api/v1/app/monitors/monitor_incidents_controller.rb
   - app/controllers/api/v1/app/auth_controller.rb
   - app/controllers/api/v1/app/bootstrap_controller.rb
   - app/controllers/api/v1/app/bug_reports_controller.rb
@@ -448,6 +449,7 @@ instead of broader model scopes.
 | `app/controllers/api/v1/app/jobs_controller.rb` | per-user/private and admin gate | Job detail/source and chat feedback submission are scoped through `JobPolicy` (`policy_scope(Job)`, exactly `Current.user.jobs` — see [Policy layer](#policy-layer-repositoryjobepic)); timeline is separately admin-only because it exposes run history. |
 | `app/controllers/api/v1/app/local_daemon_sessions_controller.rb` | per-user/private | Creates and manages local daemon sessions through `Current.user.chat_sessions`; daemon session creation sets `user: Current.user`. |
 | `plugins/agent_memory/app/controllers/api/v1/app/memories_controller.rb` | per-user/private and admin gate | Memory listing includes the current user's own memories plus repository-published memories for that user's repositories; writes are owner-only unless the viewer is an admin. |
+| `plugins/monitors/app/controllers/api/v1/app/monitors/monitor_incidents_controller.rb` | per-user/private | Incident acknowledgements record the signed-in user as the actor through the public host API. |
 | `plugins/calendar/app/controllers/api/v1/app/calendar/events_controller.rb` | per-user/private | Calendar events are built by `Calendar::EventQuery.call(user: Current.user, ...)`, so each event source only returns data the signed-in user is authorized to see. |
 | `app/controllers/api/v1/app/approval_delegations_controller.rb` | per-user/private | Lists, creates, and revokes only `Current.user.approval_provider_delegations`. |
 | `app/controllers/api/v1/app/agent_questions_controller.rb` | per-user/private and repository-write affordance | Lists questions only for Jobs visible to `Current.user`; answers additionally require the Job write policy. |
