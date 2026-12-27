@@ -4441,14 +4441,16 @@ Supported members:
 
 Since: `0.1.16`
 
-Audits rejected agent input against a runtime session (audit_input_rejected!; typed text that is or may be a secret is recorded as a redaction marker and length, and sensitive: true forces that) and runs a block under agent input control (with_agent_input_control), gives a workflow Run input control of the runtime session it started unless another controller holds it (ensure_run_input_control!, returns the lease or nil), and reports whether a Run's runtime input was refused for lack of control (input_rejected_for_run?); lease acquisition and expiry are not promised. Only the listed members are supported.
+Audits rejected agent input against a runtime session (audit_input_rejected!; typed text that is or may be a secret is recorded as a redaction marker and length, and sensitive: true forces that), runs a block under input control for an explicit user or agent owner and exact owner_ref (with_input_control), releases an exact controller's leases atomically against input delivery (release_control!), retains the agent-only convenience wrapper (with_agent_input_control), gives a workflow Run input control of the runtime session it started unless another controller holds it (ensure_run_input_control!, returns the lease or nil), and reports whether a Run's runtime input was refused for lack of control (input_rejected_for_run?); lease acquisition and expiry are not promised. Only the listed members are supported.
 
 Supported members:
 
 - `audit_input_rejected!`
 - `ensure_run_input_control!`
 - `input_rejected_for_run?`
+- `release_control!`
 - `with_agent_input_control`
+- `with_input_control`
 
 ### `Syrus::Host::RuntimeImages`
 
