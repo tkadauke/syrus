@@ -169,15 +169,14 @@ module Syrus
         namespace = parts[0...-1].join("::")
         expected_path = "plugin/lib/#{parts.map { |part| part.underscore }.join('/')}.rb"
         exact_assignment = /^\s*#{Regexp.escape(reference)}\s*=\s*["']([^"']+)["']/
-        bare_assignment = /^\s*#{Regexp.escape(constant)}\s*=\s*["']([^"']+)["']/
-        namespace_declaration = /^\s*(?:module|class)\s+#{Regexp.escape(namespace)}\s*(?:#.*)?$/
+        namespaced_assignment = /^[ \t]*(?:module|class)[ \t]+#{Regexp.escape(namespace)}[ \t]*(?:#.*)?\r?\n(?:[ \t]*#.*\r?\n)*[ \t]*#{Regexp.escape(constant)}[ \t]*=[ \t]*["']([^"']+)["']/
 
         values = entries.each_with_object([]) do |(path, entry), found|
           next unless path.end_with?(".rb")
 
           found.concat(entry[:data].scan(exact_assignment).flatten)
-          if path == expected_path && entry[:data].match?(namespace_declaration)
-            found.concat(entry[:data].scan(bare_assignment).flatten)
+          if path == expected_path
+            found.concat(entry[:data].scan(namespaced_assignment).flatten)
           end
         end
         values.uniq == [ value ]
