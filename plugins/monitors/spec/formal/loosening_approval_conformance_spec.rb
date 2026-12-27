@@ -75,6 +75,27 @@ RSpec.describe "LooseningApproval model conformance", :monitors do
     expect(cases.map { |example| example["initial"] }.uniq).to contain_exactly("not_required", "pending")
   end
 
+  it "matches every effective enabled-state branch in Ruby" do
+    example = cases.first
+    now = Time.iso8601("2030-01-01T00:00:00Z")
+    steps = [
+      { "enabled" => true },
+      { "enabled" => false, "disabled_until" => nil },
+      { "enabled" => false, "disabled_until" => "2031-01-01T00:00:00Z" },
+      { "enabled" => false, "disabled_until" => "2029-01-01T00:00:00Z" },
+      { "enabled" => false, "disabled_until" => "not-a-time" }
+    ]
+    monitor = rules.create_monitor(name: "effective-state", target: target, definition: base_definition).value.monitor
+
+    expect(steps.map { |step| Monitors::StepState.enabled?(step, now: now) }).to eq(example.fetch("step_enabled"))
+    expect([
+      monitor.enabled?(now),
+      monitor.tap { |record| record.assign_attributes(enabled: false, disabled_reason: "x", disabled_until: nil) }.enabled?(now),
+      monitor.tap { |record| record.disabled_until = 1.year.from_now(now) }.enabled?(now),
+      monitor.tap { |record| record.disabled_until = 1.year.ago(now) }.enabled?(now)
+    ]).to eq(example.fetch("monitor_enabled"))
+  end
+
   cases.each_with_index do |example, index|
     change = example["change"]
     kinds = change.select { |_kind, set| set }.keys
