@@ -5,6 +5,13 @@ require "rails_helper"
 RSpec.describe "Design doc ownership authorization model conformance" do
   cases = FormalConformance.cases("design_doc_ownership_authorization")
 
+  around do |example|
+    # The exhaustive fixture asserts database-backed policy and routing
+    # results, not debug SQL output. Avoid formatting every query and bind
+    # while retaining all 256 real persistence paths and expectations.
+    Rails.logger.silence { example.run }
+  end
+
   it "matches visibility, policy decisions, and real write/suggest routing" do
     expect(cases.size).to eq(256)
 
