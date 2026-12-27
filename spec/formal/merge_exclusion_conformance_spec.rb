@@ -23,6 +23,13 @@ require "ostruct"
 RSpec.describe "MergeExclusion model conformance" do
   cases = FormalConformance.cases("merge_exclusion")
 
+  around do |example|
+    # This example intentionally issues queries for every one of the model's
+    # 27,552 turns. Formatting debug SQL and its binds does not contribute to
+    # the conformance assertion and is a material fraction of its runtime.
+    Rails.logger.silence { example.run }
+  end
+
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) do
     Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main", auto_merge_enabled: true)
