@@ -1,0 +1,12 @@
+{"model": "deploy_lease", "mode": "fixture", "cases": [
+  {"input":{"body_fails":false,"count":0,"denied_at":null,"fixed_tool":true,"same_run":true,"target_matches":true},"output":{"acquired":[],"exposed":[],"released":[],"reraised":false}},
+  {"input":{"body_fails":false,"count":1,"denied_at":null,"fixed_tool":true,"same_run":true,"target_matches":true},"output":{"acquired":[0],"exposed":[0],"released":[0],"reraised":false}},
+  {"input":{"body_fails":false,"count":3,"denied_at":null,"fixed_tool":true,"same_run":true,"target_matches":true},"output":{"acquired":[0,1,2],"exposed":[0,1,2],"released":[2,1,0],"reraised":false}},
+  {"input":{"body_fails":true,"count":3,"denied_at":null,"fixed_tool":true,"same_run":true,"target_matches":true},"output":{"acquired":[0,1,2],"exposed":[0,1,2],"released":[2,1,0],"reraised":true}},
+  {"input":{"body_fails":false,"count":3,"denied_at":0,"fixed_tool":true,"same_run":true,"target_matches":true},"output":{"acquired":[],"exposed":[],"released":[],"reraised":true}},
+  {"input":{"body_fails":false,"count":3,"denied_at":1,"fixed_tool":true,"same_run":true,"target_matches":true},"output":{"acquired":[0],"exposed":[0],"released":[0],"reraised":true}},
+  {"input":{"body_fails":false,"count":3,"denied_at":2,"fixed_tool":true,"same_run":true,"target_matches":true},"output":{"acquired":[0,1],"exposed":[0,1],"released":[1,0],"reraised":true}},
+  {"input":{"body_fails":false,"count":1,"denied_at":null,"fixed_tool":true,"same_run":false,"target_matches":true},"output":{"acquired":[],"exposed":[],"released":[],"reraised":true}},
+  {"input":{"body_fails":false,"count":1,"denied_at":null,"fixed_tool":false,"same_run":true,"target_matches":true},"output":{"acquired":[],"exposed":[],"released":[],"reraised":true}},
+  {"input":{"body_fails":false,"count":1,"denied_at":null,"fixed_tool":true,"same_run":true,"target_matches":false},"output":{"acquired":[],"exposed":[],"released":[],"reraised":true}}
+]}
