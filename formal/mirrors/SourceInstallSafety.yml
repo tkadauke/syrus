@@ -1,0 +1,35 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: SourceInstallSafety.lean
+  conformance:
+    mode: sampled
+    oracle: source_install_safety
+    spec: spec/formal/source_install_safety_conformance_spec.rb
+    domain: Deterministically generated ordinary, traversal, absolute, excluded, credential-shaped,
+      Unicode, symlink-parent, and wrong-digest paths. The spec runs the real manifest
+      validator and staging placement and checks every accepted file's resolved location
+      and digest.
+  mirrors:
+  - path: app/services/runtime_relay/source_tree.rb
+    owner: SourceTree
+    method: self.validate_path!
+    sha: 1f4dee625ca90590
+  - path: app/services/runtime_relay/source_tree.rb
+    owner: SourceTree
+    method: self.excluded?
+    sha: 07c5eb24641572aa
+  - path: app/services/runtime_relay/source_tree.rb
+    owner: SourceTree
+    method: self.fingerprint_for
+    sha: 63ffb3523e06696d
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: validate_manifest!
+    sha: fbaeef489c63e68c
+  - path: app/services/runtime_relay/source_store.rb
+    owner: SourceStore
+    method: place_file
+    sha: 7943bfde692c61b5
