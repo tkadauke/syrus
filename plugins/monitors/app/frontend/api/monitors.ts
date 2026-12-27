@@ -152,7 +152,6 @@ export type MonitorSettings = {
   version_number: number | null
   pass_rate: number | null
   decided_runs: number
-<<<<<<< HEAD
   flake_count: number
   last_run: MonitorLastRun | null
 }
@@ -188,12 +187,6 @@ export type IncidentsPagePayload = {
   closed: IncidentListEntry[]
   closed_limit: number
 }
-=======
-  last_run: MonitorLastRun | null
-}
-
-export type IncidentsPanel = { available: boolean; open: Array<Record<string, unknown>>; past: Array<Record<string, unknown>> }
->>>>>>> bb4052a47b (Add Monitors UI: monitor page, history and versions)
 
 export type MonitorDetail = {
   monitor: MonitorSettings
