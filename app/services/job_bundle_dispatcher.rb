@@ -37,7 +37,13 @@ class JobBundleDispatcher
     result.members.sort_by(&:id).each { |job| BranchCleanup::DeletionFence.ensure_present!(job:) }
 
     workflow = nil
-    MergeTrain.transaction do
+    # A savepoint, not a plain nested block: a caller may already hold a
+    # transaction, and a LockConflict from instantiate is rescued below. As a
+    # plain nested block nothing rolled back, so the caller committed a
+    # building train and landing members with no workflow -- a train no one
+    # would ever finish, which then blocked every later bundle for the
+    # repository.
+    MergeTrain.transaction(requires_new: true) do
       # Ids ascending, as Lineage.lock_all! takes Jobs: locking in bundle
       # order could deadlock against it on two shared members (Lead L16).
       locked = Job.lock.where(id: result.members.map(&:id)).order(:id).index_by(&:id)
