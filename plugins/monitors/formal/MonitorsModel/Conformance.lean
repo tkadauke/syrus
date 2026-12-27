@@ -1,11 +1,15 @@
 import MonitorsModel.Incidents
 import MonitorsModel.InvestigationEscalation
+import MonitorsModel.CapabilityPlacement
+import MonitorsModel.ComparisonSafety
+import MonitorsModel.DryRunProof
 import MonitorsModel.LooseningApproval
 import MonitorsModel.MonitorRuns
 import MonitorsModel.MonitorLaunch
 import MonitorsModel.MonitorScheduler
 import MonitorsModel.Retention
 import MonitorsModel.ScriptOutcome
+import MonitorsModel.StallSafety
 import MonitorsModel.Teardown
 import SyrusModel.Oracle.Protocol
 
@@ -22,6 +26,77 @@ namespace MonitorsModel
 namespace Conformance
 
 open Lean SyrusModel.Oracle
+
+/-! ## `capability_placement`: queue-time versus execution-time step state -/
+
+structure CapabilityPlacementInput where
+  disable : String
+  worker_offers : Bool
+  deriving ToJson, FromJson, BEq
+
+structure CapabilityPlacementOutput where
+  queue_snapshot_accepts : Bool
+  claim_time_accepts : Bool
+  fixed_claim_accepts : Bool
+  execution_enabled : Bool
+  execution_safe : Bool
+  deriving ToJson, FromJson
+
+def disableTable : List (CapabilityPlacement.DisableSchedule × String) :=
+  [(.permanent, "permanent"), (.enabledAtQueue, "enabled_at_queue"),
+   (.expiresBeforeClaim, "expires_before_claim"),
+   (.expiresAfterClaim, "expires_after_claim")]
+
+def capabilityPlacementAnswer (i : CapabilityPlacementInput) : Except String CapabilityPlacementOutput := do
+  let states ← enumFromJson "disable" disableTable (toJson i.disable)
+  let s : CapabilityPlacement.Situation := ⟨states, i.worker_offers⟩
+  pure {
+    queue_snapshot_accepts := CapabilityPlacement.queueSnapshotAccepts s
+    claim_time_accepts := CapabilityPlacement.claimTimeAccepts s
+    fixed_claim_accepts := CapabilityPlacement.fixedClaimAccepts s
+    execution_enabled := CapabilityPlacement.enabledAtExecution states
+    execution_safe := !CapabilityPlacement.enabledAtExecution states || i.worker_offers
+  }
+
+def capabilityPlacementCases : List CapabilityPlacementInput :=
+  disableTable.flatMap fun state => [false, true].map fun offered => ⟨state.2, offered⟩
+
+def capabilityPlacement : Model :=
+  Model.ofPartial "capability_placement" .fixture capabilityPlacementAnswer capabilityPlacementCases
+
+/-! ## `stall_safety`: real step fields and run-stall constants -/
+
+structure StallSafetyInput where
+  step_type : String
+  budget_fields : List String
+  deriving ToJson, FromJson, BEq
+
+structure StallSafetyOutput where
+  field_budget_ms : Nat
+  script_assertion_budget_ms : Nat
+  stall_ms : Nat
+  heartbeat_interval_ms : Nat
+  sweep_threshold_ms : Nat
+  safe : Bool
+  deriving ToJson, FromJson
+
+def stallSafetyCases : List StallSafetyInput :=
+  [ ⟨"http", ["timeout_ms"]⟩, ⟨"browser", ["timeout_ms"]⟩,
+    ⟨"poll", ["deadline_ms"]⟩, ⟨"email", ["timeout_ms"]⟩,
+    ⟨"tcp", ["timeout_ms"]⟩, ⟨"tls", ["timeout_ms"]⟩,
+    ⟨"wait", ["duration_ms"]⟩, ⟨"script", ["timeout_ms"]⟩ ]
+
+def stallSafetyAnswer (_i : StallSafetyInput) : StallSafetyOutput :=
+  { field_budget_ms := StallSafety.fieldBudgetMs
+    script_assertion_budget_ms := StallSafety.scriptAssertionBudgetMs
+    stall_ms := StallSafety.stallMs
+    heartbeat_interval_ms := StallSafety.heartbeatIntervalMs
+    sweep_threshold_ms := StallSafety.sweepThresholdMs
+    safe := StallSafety.heartbeatIntervalMs < StallSafety.stallMs &&
+      StallSafety.heartbeatIntervalMs < StallSafety.sweepThresholdMs }
+
+def stallSafety : Model :=
+  Model.ofFn "stall_safety" .fixture stallSafetyAnswer stallSafetyCases
 
 /-! ## `retention_safety`: settings validation and the three retention cutoffs -/
 
@@ -119,6 +194,118 @@ def looseningApprovalCases : List LooseningApprovalInput :=
 
 def looseningApproval : Model :=
   Model.ofPartial "loosening_approval" .fixture looseningApprovalAnswer looseningApprovalCases
+
+/-! ## `dry_run_proof`: `DryRunProof.call` over a candidate run -/
+
+structure DryRunProofInput where
+  same_target : Bool
+  same_definition : Bool
+  passed : Bool
+  recent : Bool
+  enabled : List Bool
+  executed : List Bool
+  deriving ToJson, FromJson, BEq
+
+structure DryRunProofOutput where
+  proved : Bool
+  deriving ToJson, FromJson
+
+def dryRunProofAnswer (i : DryRunProofInput) : Except String DryRunProofOutput := do
+  let candidate : DryRunProof.Candidate :=
+    ⟨i.same_target, i.same_definition, i.passed, i.recent, i.enabled, i.executed⟩
+  pure { proved := DryRunProof.proves candidate }
+
+def dryRunProofCases : List DryRunProofInput :=
+  let bs := [false, true]
+  let stepStates := bs.flatMap fun a => bs.map fun b => [a, b]
+  bs.flatMap fun t => bs.flatMap fun d => bs.flatMap fun p => bs.flatMap fun r =>
+    stepStates.flatMap fun enabled => stepStates.map fun executed =>
+      ⟨t, d, p, r, enabled, executed⟩
+
+def dryRunProof : Model :=
+  Model.ofPartial "dry_run_proof" .fixture dryRunProofAnswer dryRunProofCases
+
+/-! ## `comparison_safety`: Ruby `Comparison.relaxed?` and runner JS `test` -/
+
+structure ComparisonSafetyInput where
+  old_operator : String
+  old_expected : String
+  new_operator : String
+  new_expected : String
+  deriving ToJson, FromJson, BEq
+
+structure ComparisonSafetyOutput where
+  relaxed : Bool
+  old_accepts : List Bool
+  new_accepts : List Bool
+  deriving ToJson, FromJson
+
+def comparisonValueTable : List (ComparisonSafety.Value × String) :=
+  [(.null, "null"), (.zero, "zero"), (.one, "one"), (.x, "x"), (.xy, "xy"),
+   (.emptyArray, "empty_array"), (.xArray, "x_array"),
+   (.emptyObject, "empty_object"), (.xObject, "x_object")]
+
+def comparisonValueName (value : ComparisonSafety.Value) : String :=
+  (comparisonValueTable.find? (·.1 == value)).map (·.2) |>.getD ""
+
+def comparisonFields : ComparisonSafety.Comparison → String × String
+  | .equals value => ("equals", comparisonValueName value)
+  | .notEquals value => ("not_equals", comparisonValueName value)
+  | .contains value => ("contains", comparisonValueName value)
+  | .exists => ("exists", "null")
+  | .missing => ("missing", "null")
+  | .interval .value 0 true 1 true => ("in_range", "zero_one")
+  | .interval .value 0 true 0 true => ("number_equals", "zero")
+  | .interval .value 1 true 1 true => ("number_equals", "one")
+  | .interval .value 0 true 2 false => ("number_at_least", "zero")
+  | .interval .value 0 false 2 false => ("number_greater_than", "zero")
+  | .interval .value (-2) false 0 true => ("number_at_most", "zero")
+  | .interval .value (-2) false 0 false => ("number_less_than", "zero")
+  | .interval .length (-2) false 1 true => ("length_at_most", "one")
+  | .interval .length 0 true 0 true => ("length_equals", "zero")
+  | .interval .length 1 true 1 true => ("length_equals", "one")
+  | .interval .length 0 true 3 false => ("length_at_least", "zero")
+  | .interval .length 0 false 3 false => ("length_greater_than", "zero")
+  | .interval .length (-2) false 0 true => ("length_at_most", "zero")
+  | .interval .length (-2) false 0 false => ("length_less_than", "zero")
+  | _ => ("invalid", "null")
+
+def decodeComparison (operator expected : String) : Except String ComparisonSafety.Comparison := do
+  match operator with
+  | "equals" => pure (.equals (← enumFromJson "comparison value" comparisonValueTable (toJson expected)))
+  | "not_equals" => pure (.notEquals (← enumFromJson "comparison value" comparisonValueTable (toJson expected)))
+  | "contains" => pure (.contains (← enumFromJson "comparison value" comparisonValueTable (toJson expected)))
+  | "exists" => pure .exists
+  | "missing" => pure .missing
+  | "in_range" => pure (.interval .value 0 true 1 true)
+  | "number_equals" => pure (.interval .value (if expected == "zero" then 0 else 1) true (if expected == "zero" then 0 else 1) true)
+  | "number_at_least" => pure (.interval .value 0 true 2 false)
+  | "number_greater_than" => pure (.interval .value 0 false 2 false)
+  | "number_at_most" => pure (.interval .value (-2) false 0 true)
+  | "number_less_than" => pure (.interval .value (-2) false 0 false)
+  | "length_equals" => pure (.interval .length (if expected == "zero" then 0 else 1) true (if expected == "zero" then 0 else 1) true)
+  | "length_at_least" => pure (.interval .length 0 true 3 false)
+  | "length_greater_than" => pure (.interval .length 0 false 3 false)
+  | "length_at_most" => pure (.interval .length (-2) false (if expected == "zero" then 0 else 1) true)
+  | "length_less_than" => pure (.interval .length (-2) false 0 false)
+  | _ => throw s!"unknown comparison operator {operator}"
+
+def comparisonSafetyAnswer (i : ComparisonSafetyInput) : Except String ComparisonSafetyOutput := do
+  let old ← decodeComparison i.old_operator i.old_expected
+  let new ← decodeComparison i.new_operator i.new_expected
+  pure ⟨ComparisonSafety.relaxed old new,
+    ComparisonSafety.observations.map (ComparisonSafety.test old),
+    ComparisonSafety.observations.map (ComparisonSafety.test new)⟩
+
+def comparisonSafetyCases : List ComparisonSafetyInput :=
+  ComparisonSafety.comparisons.flatMap fun old =>
+    ComparisonSafety.comparisons.map fun new =>
+      let oldFields := comparisonFields old
+      let newFields := comparisonFields new
+      ⟨oldFields.1, oldFields.2, newFields.1, newFields.2⟩
+
+def comparisonSafety : Model :=
+  Model.ofPartial "comparison_safety" .fixture comparisonSafetyAnswer comparisonSafetyCases
 
 /-! ## `monitor_run_transitions`: the AASM events of `Monitors::Run` -/
 
@@ -461,7 +648,10 @@ def escalationCases : List EscalationInput :=
 def investigationEscalation : Model :=
   Model.ofPartial "investigation_escalation" .fixture escalationAnswer escalationCases
 
-def models : List Model := [looseningApproval, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick, scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation, retentionSafety]
+def models : List Model := [capabilityPlacement, stallSafety, looseningApproval, dryRunProof,
+  comparisonSafety, monitorRunTransitions, monitorRunLaunch, monitorSchedulerTick,
+  scriptOutcomeModel, teardownGuarantee, monitorIncidents, investigationEscalation,
+  retentionSafety]
 
 end Conformance
 end MonitorsModel
