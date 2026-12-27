@@ -265,7 +265,7 @@ RSpec.describe RunHostAdmission do
         sibling = run.step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider)
         path = GraderResourceGrant.inflight_path
         state = File.exist?(path) ? JSON.parse(File.read(path)) : {}
-        state[sibling.id.to_s] = { "cores" => cores, "pid" => pid }
+        state[sibling.id.to_s] = { "value" => cores, "pid" => pid }
         File.write(path, JSON.generate(state))
         sibling
       end
@@ -436,6 +436,21 @@ RSpec.describe RunHostAdmission do
         "candidate_memory_reservation_source" => "declared"
       )
       expect(decision.details["memory_bookings"].map { |booking| booking["origin"] }).to eq(%w[admitted admitted])
+    end
+
+    # Regression: a pod's `runs` and `merges` pools are separate worker
+    # processes; with a per-process registry each admitted work against the
+    # same free memory.
+    it "counts memory another worker process on this host booked moments ago" do
+      path = RunMemoryBooking.inflight_path
+      state = 2.times.to_h { |i| [ sibling_shard(i).id.to_s, { "value" => 4.gigabytes, "pid" => Process.ppid } ] }
+      File.write(path, JSON.generate(state))
+
+      decision = described_class.call(run: run)
+
+      expect(decision).to be_defer
+      expect(decision.details["resource_guard_binding_terms"]).to eq([ "memory_headroom" ])
+      expect(decision.details["memory_booked_bytes"]).to eq(8.gigabytes)
     end
 
     it "books running shards whose processes have not grown into their reservation yet" do

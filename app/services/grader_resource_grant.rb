@@ -1,7 +1,3 @@
-require "tmpdir"
-require "fileutils"
-require "json"
-
 # Resolves a GraderResourceRequest into the cores and memory a grader actually
 # gets on this host. The sole allocator: the number a grader sizes itself with
 # and the ceiling it runs under must come from here, not from two independent
@@ -28,120 +24,27 @@ class GraderResourceGrant
 
   def self.for(...) = new(...).call
 
-  # Host-local record of grants handed out but not yet visible as a
-  # SpawnedProcess row. Several grader Runs can be admitted on one host before
-  # any of them spawns; without this they would each see an idle host and
-  # each claim all of it. Cross-pod concurrency needs no registry -- those
-  # claims are already SpawnedProcess rows.
-  #
-  # Kept in a file, not in process memory: a pod runs a Solid Queue worker
-  # process per pool, and graders are admitted from both the `runs` and the
-  # `merges` pool. With a per-process registry two whole-host rspec shards
-  # were admitted three seconds apart onto one 8-CPU pod, one from each
-  # process, and the pod sat at 100% CPU until an agent run beside them
-  # failed to boot.
-  #
-  # An entry belongs to the process that recorded it and goes when that
-  # process does, as the in-memory registry did.
-  INFLIGHT_FILE_PREFIX = "syrus-grader-inflight".freeze
+  # Grants handed out on this host but not yet visible as a SpawnedProcess
+  # row. Several grader Runs can be admitted on one host before any of them
+  # spawns; without this they would each see an idle host and each claim all
+  # of it. Shared by every worker process on the host (HostInflightRegistry);
+  # cross-pod concurrency needs no registry -- those claims are already
+  # SpawnedProcess rows.
+  INFLIGHT = HostInflightRegistry.new("syrus-grader-inflight")
 
   class << self
-    def record_inflight!(run_id, cores)
-      return unless run_id
+    def record_inflight!(run_id, cores) = INFLIGHT.record!(run_id, cores.to_i)
+    def release_inflight!(run_id) = INFLIGHT.delete!(run_id)
+    def reset_inflight! = INFLIGHT.reset!
+    def inflight_path = INFLIGHT.path
 
-      with_inflight_state { |state| state[run_id.to_s] = { "cores" => cores.to_i, "pid" => Process.pid } }
-    end
-
-    def release_inflight!(run_id)
-      return unless run_id
-
-      with_inflight_state { |state| state.delete(run_id.to_s) }
-    end
-
-    def reset_inflight!
-      FileUtils.rm_f(inflight_path)
-      FileUtils.rm_f(admission_lock_path)
-    end
-
-    # Self-pruning: an entry whose Run has reached a terminal state, or whose
-    # recording process is gone, is dropped, so a crashed or killed grader
-    # cannot hold a claim forever and no explicit release is required for
-    # correctness. Queued counts as live -- a Run can still be queued when its
-    # grader builds its environment, and pruning it there would reopen the
-    # very race the registry exists to close.
     def inflight_claims(excluding_run_id:)
-      snapshot = with_inflight_state { |state| state.dup }
-      snapshot.delete(excluding_run_id.to_s) if excluding_run_id
-      return {} if snapshot.empty?
-
-      live_ids = Run.where(id: snapshot.keys.map(&:to_i)).where.not(state: Run::TERMINAL_STATES).pluck(:id).to_set
-      stale = snapshot.reject { |run_id, entry| live_ids.include?(run_id.to_i) && process_alive?(entry["pid"]) }.keys
-      with_inflight_state { |state| stale.each { |run_id| state.delete(run_id) } } if stale.any?
-      snapshot.except(*stale).to_h { |run_id, entry| [ run_id.to_i, entry["cores"].to_i ] }
-    rescue StandardError => e
-      Rails.logger.warn("[GraderResourceGrant] inflight prune failed: #{e.class}: #{e.message}")
-      {}
+      INFLIGHT.live_entries(excluding_run_id: excluding_run_id).transform_values(&:to_i)
     end
 
     # Held by RunHostAdmission from reading this host's CPU bookings to
-    # recording its own, so two processes (or threads) admitting graders at
-    # the same moment see each other's claims. An flock: it excludes other
-    # processes and, through separate open file descriptions, other threads.
-    def with_admission_lock
-      FileUtils.mkdir_p(admission_lock_path.dirname)
-      File.open(admission_lock_path, File::RDWR | File::CREAT, 0o644) do |file|
-        file.flock(File::LOCK_EX)
-        yield
-      end
-    end
-
-    def inflight_path = tmp_path("#{INFLIGHT_FILE_PREFIX}#{test_suffix}.json")
-    def admission_lock_path = tmp_path("#{INFLIGHT_FILE_PREFIX}#{test_suffix}.lock")
-
-    private
-
-    # An unreadable or corrupt file reads as empty for this decision rather
-    # than failing admission.
-    def with_inflight_state
-      FileUtils.mkdir_p(inflight_path.dirname)
-      File.open(inflight_path, File::RDWR | File::CREAT, 0o644) do |file|
-        file.flock(File::LOCK_EX)
-        raw = file.read
-        state = raw.present? ? JSON.parse(raw) : {}
-        state = {} unless state.is_a?(Hash)
-        result = yield state
-        file.rewind
-        file.truncate(0)
-        file.write(JSON.generate(state))
-        result
-      end
-    rescue SystemCallError, JSON::ParserError => e
-      Rails.logger.warn("[GraderResourceGrant] inflight registry unavailable: #{e.class}: #{e.message}")
-      yield({})
-    end
-
-    def process_alive?(pid)
-      return false unless pid.to_i.positive?
-
-      Process.kill(0, pid.to_i)
-      true
-    rescue Errno::ESRCH
-      false
-    rescue Errno::EPERM
-      true
-    end
-
-    def tmp_path(name) = Pathname.new(Dir.tmpdir).join(name)
-
-    # Parallel test processes share a tmpdir; each needs its own registry.
-    def test_suffix
-      identity = [ ENV["SYRUS_TEST_DB_NAMESPACE"], ENV["TEST_ENV_NUMBER"] ]
-        .filter_map { |part| part.to_s.presence }
-        .uniq
-        .join("-")
-        .gsub(/[^a-zA-Z0-9_.-]/, "-")
-      identity.present? ? "-#{identity}" : ""
-    end
+    # recording its own, across every process and thread on the host.
+    def with_admission_lock(&) = INFLIGHT.with_lock(&)
   end
 
   # `host_capacity:` and `count_inflight: false` let another host judge this
