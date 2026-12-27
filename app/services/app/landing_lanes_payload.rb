@@ -91,8 +91,12 @@ module App
       workflow = unit.workflow
       members = unit.work_unit_members.sort_by(&:id).filter_map(&:job)
         .select { |job| visible_job_ids.include?(job.id) }
+      # Anchor on the Job that owns the landing workflow. An Epic merge train
+      # runs its workflow on the stack tip (the last member) while the unit's
+      # primary member is the first, so anchoring on the primary named a Job
+      # whose page shows none of the landing work.
       primary = unit.work_unit_members.find { |member| member.role == "primary" }&.job
-      anchor = visible_job_ids.include?(primary&.id) ? primary : workflow.job
+      anchor = visible_job_ids.include?(workflow.job_id) ? workflow.job : primary
       phase = phase_json(workflow)
 
       {
