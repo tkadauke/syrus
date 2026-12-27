@@ -374,15 +374,28 @@ class JobBundleDispatcher
     LandingFailureCode.resolve(train.failure_code)&.skip_merge_train_cooldown? || false
   end
 
+  # Only a failed train with exactly these members can lend its repair. The
+  # member match is narrowed in SQL first: eligible_source? reads the train's
+  # workflow and runs (hundreds of statements), and checking it against every
+  # failed bundle a repository ever had ran for minutes inside the dispatch
+  # transaction, holding every member's row lock while approvals queued.
   def fix_replay_artifacts_for(members)
     member_ids = members.map(&:id)
-    source = MergeTrain
+    return MergeTrainFixReplay.source_artifacts_for(nil) if member_ids.empty?
+
+    failed = MergeTrain
       .where(repository_id: @repository.id, epic_id: nil, state: "failed")
       .where.not(integration_branch: nil)
+    same_members = MergeTrainMember.where(merge_train_id: failed.select(:id))
+      .group(:merge_train_id)
+      .having("COUNT(*) = ?", member_ids.size)
+      .having("SUM(CASE WHEN merge_train_members.job_id IN (?) THEN 1 ELSE 0 END) = ?", member_ids, member_ids.size)
+      .select(:merge_train_id)
+    source = failed.where(id: same_members)
       .order(finished_at: :desc, id: :desc)
       .detect do |train|
-        MergeTrainFixReplay.eligible_source?(train) &&
-          train.members.order(:position).pluck(:job_id) == member_ids
+        train.members.order(:position).pluck(:job_id) == member_ids &&
+          MergeTrainFixReplay.eligible_source?(train)
       end
 
     MergeTrainFixReplay.source_artifacts_for(source)
