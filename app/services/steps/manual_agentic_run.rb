@@ -5,7 +5,7 @@ module Steps
       workspace.setup
       persist_prompt_if_needed
 
-      log("invoking agent for manual_agentic_run step (#{workflow.slug}, step ##{step.id})")
+      log("invoking agent for #{step.kind} step (#{workflow.slug}, step ##{step.id})")
       base_sha = head_sha
       run_agent(prompt: run.prompt)
 

@@ -73,6 +73,7 @@ RSpec.describe Workflow::TriggerKind do
       "local_mode_handoff",
       "main_branch_repair",
       "manual_agentic_run",
+      "break_glass_repair",
       "external_pr_ingest",
       "external_pr_feedback",
       "skill",

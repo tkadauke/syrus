@@ -25,7 +25,7 @@ namespace SyrusModel
 namespace BlockedFeedback
 
 inductive Kind where
-  | initial | retry | baseRefreshRetry | chatFeedback | prComment | ciFailure
+  | initial | retry | baseRefreshRetry | chatFeedback | prComment | ciFailure | breakGlassRepair
   deriving DecidableEq, Repr
 
 def Kind.feedback : Kind → Bool

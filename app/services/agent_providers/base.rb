@@ -125,11 +125,14 @@ module AgentProviders
 
     def run(prompt:, log_sink:, max_turns: nil, required_mcp_tools: nil, disallowed_tools: nil,
            model: nil, effort_level: nil, workload_policy: nil)
-      invoke(
+      budget = ManualAgenticRun::Budget.for(@run)
+      @run.agent_budget = budget if budget
+      budget&.check!
+      result = invoke(
         workspace_path: workspace.path,
         prompt: prompt,
-        log_sink: log_sink,
-        timeout: invocation_timeout,
+        log_sink: budget ? budget.wrap(log_sink) : log_sink,
+        timeout: budget ? budget.seconds_left : invocation_timeout,
         max_turns: max_turns || default_max_turns,
         mcp: true,
         resume_session_id: parent_session_id,
@@ -139,7 +142,10 @@ module AgentProviders
         effort_level: effort_level,
         workload_policy: workload_policy
       )
+      budget&.check!(timed_out: result.timed_out)
+      result
     ensure
+      @run.agent_budget = nil if budget
       if defined?(ManualAgenticRun::GithubAccess)
         begin
           access = ManualAgenticRun::GithubAccess.for(@run)

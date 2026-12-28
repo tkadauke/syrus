@@ -12,7 +12,7 @@ module Steps
     def call
       Generate.require_verified_landing!(workflow)
       workspace.setup
-      if workflow.trigger_kind == "manual_agentic_run" && workflow.artifact("manual_agentic_run_push") == false
+      if ::ManualAgenticRun::REPAIR_KINDS.include?(workflow.trigger_kind) && workflow.artifact("manual_agentic_run_push") == false
         log("push: skipped because manual_agentic_run requested push=false")
         verify_manual_break_glass_outcomes!
         return
@@ -39,10 +39,10 @@ module Steps
     private
 
     def verify_manual_break_glass_outcomes!
-      return unless workflow.trigger_kind == "manual_agentic_run"
+      return unless ::ManualAgenticRun::REPAIR_KINDS.include?(workflow.trigger_kind)
       return unless workflow.artifact("manual_agentic_run_github_access") == true
 
-      ManualAgenticRun::OutcomeVerifier.new(workflow).verify!
+      ::ManualAgenticRun::OutcomeVerifier.new(workflow).verify!
       log("push: verified declared break-glass GitHub outcomes through the provider client")
     end
 
