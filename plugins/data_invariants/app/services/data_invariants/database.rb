@@ -110,7 +110,15 @@ module DataInvariants
         if pages
           raise Rejected unless resolved.fingerprint == pages.fingerprint
 
-          pages.observe!(observe(client, timeout_ms))
+          pages.observe!(observe(client, timeout_ms)) do |bound_sql|
+            bound = Statement.compile(bound_sql, pages.definition.binds) { |index| placeholder(index) }
+            result = nil
+            stream(client, bound, pages.definition.binds, timeout_ms, nil, nil) { |row, _| result = row }
+            result || raise(Unavailable)
+          end
+          if pages.definition.incremental
+            statement = Statement.compile(pages.definition.query_sql, pages.definition.query_binds) { |index| placeholder(index) }
+          end
         end
         if on_plan
           stream(client, "EXPLAIN #{statement}", binds, timeout_ms, nil, before_dispatch) do |row, _|

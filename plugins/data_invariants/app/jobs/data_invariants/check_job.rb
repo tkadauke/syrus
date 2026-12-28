@@ -37,7 +37,8 @@ module DataInvariants
 
       context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user)
       database = check.target.database(context: context)
-      source = database.scan(CheckPages.new(check, database))
+      pages = CheckPages.new(check, database)
+      source = database.scan(pages)
       check.with_lock do
         next unless check.current_attempt?
         next check.acknowledge_stop! if check.stopping?
@@ -45,7 +46,7 @@ module DataInvariants
 
         if !DataInvariants.enabled? || !check.rule.enabled?
           check.stop!("disabled", "disabled")
-        elsif !source || !database.source_current?(source) || check.pages_completed.zero?
+        elsif !pages.complete || !source || !database.source_current?(source) || check.pages_completed.zero?
           check.stop!("unavailable", "source_unavailable")
         else
           check.update!(state: "completed", finished_at: Time.current)
