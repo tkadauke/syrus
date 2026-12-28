@@ -1133,6 +1133,12 @@ Data Invariants stores versioned SQL rules for checking Syrus or an external
 MySQL or PostgreSQL database. Each result row represents a violation. The
 plugin provides a read-only inventory. Its internal MySQL and PostgreSQL
 adapters stream results in read-only transactions with statement timeouts.
+Publishing a version checks the declared output columns even on empty results
+and compares violation identities across two reads of one snapshot. Each read
+has time, row and byte limits. Edits preserve the original SQL, typed parameters,
+evidence settings, pagination, cursor and consistency requirements in version
+history. Changing the identity columns or their observed types requires an
+explicit reset. Local Syrus targets do not yet support publication.
 Use non-null finite numbers, dates or timestamps for ascending cursor keys.
 Text keys are unsupported because their order depends on database collation.
 Enabling the plugin does not run rules automatically or file Jobs.

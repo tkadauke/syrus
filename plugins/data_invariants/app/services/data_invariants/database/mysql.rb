@@ -27,15 +27,19 @@ module DataInvariants
         end
       end
 
-      def stream(client, sql, binds, timeout_ms, &block)
+      def stream(client, sql, binds, timeout_ms, on_columns)
         client.query("SET SESSION max_execution_time = #{timeout_ms}")
         client.query("SET SESSION time_zone = '+00:00'")
+        client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ") if on_columns
         client.query("START TRANSACTION READ ONLY")
         transaction_open = true
         statement = client.prepare(sql)
-        result = statement.execute(*binds.map(&:value), stream: true, cache_rows: false, as: :hash,
-          database_timezone: :utc, application_timezone: :utc)
-        result.each(&block)
+        (on_columns ? 2 : 1).times do |pass|
+          result = statement.execute(*binds.map(&:value), stream: true, cache_rows: false, as: :hash,
+            database_timezone: :utc, application_timezone: :utc)
+          on_columns&.call(result.fields, pass)
+          result.each { |row| yield row, pass }
+        end
       ensure
         statement&.close
         client.query("ROLLBACK") if transaction_open

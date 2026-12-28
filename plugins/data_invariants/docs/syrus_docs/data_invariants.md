@@ -26,14 +26,45 @@ record by numeric ID. Keep connection strings, usernames and passwords in
 Credential Store. Never put secrets in SQL or names.
 
 Rules start disabled. Save a version before enabling a rule. The highest
-version number is current. To change SQL or the list of result columns that
-identify a violation (`identity_columns`), add a version. Changing the following
-settings leaves existing versions intact.
+version number is current. Each publication records the exact SQL, adapter,
+typed parameters, output columns, consistency, pagination, cursor and limits.
+Edits append a version. A stale edit must be retried from the latest version.
+The inventory endpoints remain read-only.
+
+### Query contract
+
+Publication requires a working read-only adapter. MySQL and PostgreSQL support
+validation. A local target can be inventoried but cannot yet validate a query.
+Use a unique output alias for each declared column. Return exactly the declared
+identity, evidence and cursor columns, including when no rows match.
+
+- Choose one or more ordered identity columns. Use nonblank text or integers
+  that identify the same violation across runs. Keep evidence separate.
+  Changing identity columns, their order, observed types, adapter or credential
+  reference requires an explicit identity reset. Also reset if the meaning of
+  an expression changes under the same alias. A reset starts a new identity
+  generation and keeps earlier versions available for audit.
+- Declare parameters in placeholder order with a unique name, type and value.
+  Use JSON integers, booleans and text, decimal strings, ISO dates or ISO
+  timestamps with a time zone. Values may be null. Never include secrets.
+- For pagination, name the integer limit and offset parameters. Start at
+  offset zero and use a positive limit within the row budget. Order pages
+  deterministically. For incremental checks, pair each ascending cursor column
+  with a matching parameter. Start with all nulls or a complete lower bound.
+  Every returned cursor must advance strictly beyond the previous one.
+- Choose statement consistency or require a snapshot across pages. Validation
+  always reads the same snapshot twice. Each pass must fit the statement
+  timeout, row count and combined JSON byte budget. Duplicate, null or
+  changing identities invalidate the sample. An empty result validates the
+  aliases but cannot establish identity types. Validation retains no sample rows.
+
+### Settings
 
 - Severity is `info`, `warning` (default), or `critical`.
 - The interval defaults to 3,600 seconds. Execution limits default to
-  5,000 milliseconds, 100 rows and 65,536 bytes. Each must be positive.
-- Only named evidence columns are eligible for disclosure. The default empty
+  5,000 milliseconds, 100 rows and 65,536 bytes. Positive limits are capped at 60,000 milliseconds,
+  10,000 rows and 10 MiB per pass.
+- Up to 32 named evidence columns are eligible for disclosure. The default empty
   list permits none. Wildcards and duplicate names are rejected.
 - Leave Job policy unset for no filing. Use `root_cause` for preventing new
   violations or `remediation` for correcting existing data.
