@@ -79,7 +79,12 @@ module DataInvariants
     attr_reader :credential_id, :context
 
     def each_pass(binds, on_columns, pages, &block)
-      return pages.each(&block) if pages
+      if pages
+        return pages.each do |parameters, pass, targeted|
+          query = Statement.compile(targeted, parameters) { |index| placeholder(index) } if targeted
+          block.call(parameters, pass, query)
+        end
+      end
 
       (on_columns ? 2 : 1).times { |pass| block.call(binds, pass) }
     end

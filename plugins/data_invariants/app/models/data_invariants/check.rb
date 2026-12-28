@@ -13,7 +13,7 @@ module DataInvariants
     }.freeze
     OCCUPIED = [ "running", *STOP_REQUESTS.keys ].freeze
     scope :active, -> { where(state: [ "queued", *OCCUPIED ]) }
-    validates :trigger_kind, inclusion: { in: %w[scheduled manual] }
+    validates :trigger_kind, inclusion: { in: %w[scheduled manual reconciliation] }
     validates :state, inclusion: { in: OCCUPIED + %w[queued completed skipped failed cancelled disabled unavailable] }
 
     # Match queued rows first so a concurrent claim either loses to the
@@ -24,6 +24,8 @@ module DataInvariants
       where(state: "queued").update_all(state: status, failure: { code: code }, finished_at: now, updated_at: now)
       where(state: "running").update_all(state: "disabling", updated_at: now)
     end
+
+    def reconciliation? = trigger_kind == "reconciliation"
 
     def outcome
       return "unknown" unless state == "completed" && started_at && finished_at && server_time &&

@@ -9,7 +9,7 @@ module DataInvariants
       @cursor = version.evaluation["cursor"]
       @operation = operation.nil? ? "resume" : operation
       @from = from
-      @checks = Check.where(rule_id: version.rule_id, rule_version_id: version.id).lock
+      @checks = Check.where(rule_id: version.rule_id, rule_version_id: version.id).where.not(trigger_kind: "reconciliation").lock
     end
 
     def attributes
