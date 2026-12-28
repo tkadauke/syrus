@@ -37,7 +37,7 @@ Use an administrator bearer token with the following endpoints. Replace
 Each target defaults to one concurrent check and 20 pending checks.
 A check that encounters a full queue or a busy target is recorded as skipped.
 A pending limit of zero suspends new work on that target. Checks without
-progress for 15 minutes expire on a later tick.
+progress for 15 minutes expire on a later tick unless eligible for a keyset retry.
 
 Disabling the plugin stops queued checks immediately. In-flight checks stay
 in `disabling` or `cancelling` with an unknown outcome and keep their target
@@ -48,7 +48,7 @@ A complete empty result is passing. Each returned row counts as one violation.
 Queued, running, skipped, disabled, cancelled, failed and unavailable checks
 all have an unknown outcome, even with zero violations. Counts cover completed
 pages. Limits apply across the whole check. Checks start at the published
-cursor bound and read pages in one snapshot. PostgreSQL reports replica status
+cursor bound and read pages in one snapshot per attempt. PostgreSQL reports replica status
 and the last replay time when available. The API omits cursor values and rows.
 
 ## Definitions
@@ -86,9 +86,7 @@ identity, evidence and cursor columns, including when no rows match.
 - Declare parameters in placeholder order with a unique name, type and value.
   Use JSON integers, booleans and text, decimal strings, ISO dates or ISO
   timestamps with a time zone. Values may be null. Never include secrets.
-- For pagination, name the integer limit and offset parameters. Start at
-  offset zero and use a positive limit within the row budget. Order pages
-  deterministically. For incremental checks, pair each ascending cursor column
+- For incremental checks, pair each ascending cursor column
   with a matching parameter. Start with all nulls or a complete lower bound.
   Every returned cursor must advance strictly beyond the previous one.
 - Choose statement consistency or require a snapshot across pages. Validation
@@ -96,6 +94,34 @@ identity, evidence and cursor columns, including when no rows match.
   timeout, row count and combined JSON byte budget. Duplicate, null or
   changing identities invalidate the sample. An empty result validates the
   aliases but cannot establish identity types. Validation retains no sample rows.
+
+### Keyset pagination
+
+Omit `pagination` for a single read. To page by one key, use
+`{"columns":["id"],"page_size":50}`. For a composite identity, a rule such as
+`SELECT tenant_id, id FROM accounts WHERE owner_id IS NULL` can use
+`{"columns":["tenant_id","id"],"page_size":50}`. Include every identity column
+exactly once. Choose immutable, non-null signed 64-bit integer columns whose
+combined values are unique. The first columns may repeat. The complete tuple
+must increase strictly. Null, duplicate and out-of-order keys fail the check.
+
+Use a single SELECT with direct key columns, optionally qualified or aliased
+with AS. Omit subqueries, set operations, window functions, ORDER BY, LIMIT
+and OFFSET. Offset pagination is rejected. Republish offset-based rules with
+keyset settings before running them. The engine orders the keys ascending
+and binds the page boundary and size. Page size must be between one and
+the rule's row limit. The engine looks one row ahead to detect ties across
+pages. Only committed rows count toward progress.
+
+Pagination does not require an incremental cursor. The checkpoint belongs to
+one check. Each new check starts from its published parameters. With statement
+consistency, a database interruption or worker timeout after a committed
+page can trigger one automatic retry from the last committed key. The retry
+keeps the remaining row and byte budgets. Its new snapshot can include inserts
+ahead of the key. Inserts at or behind the key wait for a new check. Choose
+snapshot consistency to require one snapshot throughout. Losing that snapshot
+ends the check with an unknown outcome. Cancellation and disablement prevent
+automatic resumption.
 
 ### Draft tests
 

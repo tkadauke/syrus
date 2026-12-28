@@ -39,7 +39,7 @@ module DataInvariants
 
     def scan(pages)
       definition = pages.definition
-      run(:scan, definition.sql, definition.binds, definition.evaluation.fetch("timeout_ms"),
+      run(:scan, definition.query_sql, definition.query_binds, definition.evaluation.fetch("timeout_ms"),
         pages: pages, on_columns: pages.method(:columns!)) { |row, _| pages.add!(row) }
     end
 

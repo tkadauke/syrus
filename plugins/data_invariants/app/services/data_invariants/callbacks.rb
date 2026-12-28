@@ -7,7 +7,7 @@ module DataInvariants
 
       Check.active.where(updated_at: ...15.minutes.ago).find_each do |check|
         check.with_lock do
-          check.stop!("failed", "worker_timeout") if check.updated_at < 15.minutes.ago
+          Scheduler.retry_or_stop!(check, "failed", "worker_timeout") if check.updated_at < 15.minutes.ago
         end
       end
       Scheduler.schedule_due!
