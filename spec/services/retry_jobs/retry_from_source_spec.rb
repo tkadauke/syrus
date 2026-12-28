@@ -142,13 +142,31 @@ RSpec.describe RetryJobs::Modes::RetryFromSource do
     expect(workflow.reload.artifact("pending_source_retry")).to include("source" => "pr_head", "sha" => sha)
   end
 
-  %w[git_state_corrupt workspace_lost workspace_recovery_failed workspace_checkout_invalid timeout].each do |code|
+  %w[git_state_corrupt workspace_lost workspace_recovery_failed workspace_checkout_invalid].each do |code|
     it "accepts structured #{code} without a cleanup timestamp" do
       workflow.update!(cleaned_up_at: nil)
       step.update!(details: { "failure_code" => code })
       snapshot
       expect(mode.preflight).to be_eligible
       expect(mode.execute).to be_success
+    end
+  end
+
+  %w[timeout worker_died worker_died_under_resource_pressure].each do |code|
+    it "requires workspace evidence beyond #{code} and rechecks the holder under lock" do
+      workflow.update!(cleaned_up_at: nil, worker_storage_key: "shared")
+      step.update!(details: { "failure_code" => code })
+      snapshot
+      allow(InstanceVersion).to receive(:worker_queue_live?).and_return(false)
+      expect(mode.preflight).to be_eligible
+
+      allow(InstanceVersion).to receive(:worker_queue_live?).and_return(true)
+      expect(Repairs::Availability.new(job, workflow:).retry_from_source).to be_hidden
+      expect(mode.execute).to have_attributes(reason_code: "not_applicable")
+      expect(workflow.reload).to be_failed
+      expect(workflow.artifact("pending_source_retry")).to be_nil
+      expect(workflow.workflow_warnings).to be_empty
+      expect(RetryJobs::Modes::FailedStep.new(job:).preflight).to be_eligible
     end
   end
 
