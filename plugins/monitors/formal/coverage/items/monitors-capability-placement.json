@@ -1,0 +1,17 @@
+{
+  "id": "monitors-capability-placement",
+  "area": "monitors",
+  "title": "A monitor run is claimed only by a worker offering every capability its executed steps require",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "CapabilityPlacement",
+  "notes": "claim_safe proves that reserving capabilities for every valid temporary disable implies the worker offers each capability required by a step that later executes, including expiry after claim. queueSnapshotCounterexample preserves the original queue-time bug and claimTimeCounterexample preserves the incomplete claim-time-only repair. The fixture advances the clock through queue, claim, and step execution and compares Ruby placement with the runner's JavaScript stepEnabled decision."
+}

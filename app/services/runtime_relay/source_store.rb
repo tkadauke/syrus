@@ -8,6 +8,7 @@ module RuntimeRelay
   #
   #   <root>/<session>/tree/            the current working tree (the build path)
   #   <root>/<session>/manifest.json    fingerprint + entries of `tree/`
+  #   <root>/<session>/installing       suppresses status while those two paths may differ
   #   <root>/<session>/incoming/        received blobs / manifest parts awaiting commit
   #   <root>/<session>/tree/.syrus/DerivedData   kept across updates (see swap)
   #
@@ -21,6 +22,7 @@ module RuntimeRelay
   # no archive extraction, so absolute paths, `..` segments and symlinks cannot
   # be smuggled in, and every destination is re-checked against the staging root.
   class SourceStore
+    INSTALL_MARKER = "installing".freeze
     class Error < RuntimeRelay::Error
       CODE = "source_error".freeze
     end
@@ -62,21 +64,26 @@ module RuntimeRelay
       @max_file_bytes = max_file_bytes
       @clock = clock
       @mutexes = Hash.new { |hash, key| hash[key] = Mutex.new }
+      @touch_generations = {}
+      @sweep_generation = 0
+      @incarnation = SecureRandom.uuid
       @guard = Mutex.new
     end
 
     def tree_path(session) = session_dir(session).join("tree")
 
-    # { fingerprint, shas, local_path }: what the worker already holds, so the
-    # sender ships only blobs it lacks.
+    # { fingerprint, shas, partials, local_path }: what the worker already
+    # holds, so the sender ships only missing bytes and resumes partial blobs.
     def status(session)
-      touch(session)
-      sweep_expired!
-      manifest = read_manifest(session)
-      have = Array(manifest&.fetch("entries", nil)).map { |entry| entry["sha256"] }
-      have |= incoming_shas(session)
-      current = manifest && tree_path(session).directory?
-      { "fingerprint" => current ? manifest["fingerprint"] : nil, "shas" => have.uniq, "local_path" => tree_path(session).to_s }
+      session_mutex(session).synchronize do
+        touch(session)
+        manifest = read_manifest(session)
+        have = Array(manifest&.fetch("entries", nil)).map { |entry| entry["sha256"] }
+        have |= incoming_shas(session)
+        current = manifest && tree_path(session).directory?
+        { "fingerprint" => current ? manifest["fingerprint"] : nil, "shas" => have.uniq,
+          "partials" => incoming_part_offsets(session), "local_path" => tree_path(session).to_s }
+      end
     end
 
     # Receives one part of one blob. Parts must arrive in order; the final part
@@ -144,7 +151,10 @@ module RuntimeRelay
     # Drops the recorded manifest so the next transfer starts from nothing
     # (used when an earlier swap was interrupted and the tree cannot be trusted).
     def reset(session)
-      with_session(session) { FileUtils.rm_f(session_dir(session).join("manifest.json")) }
+      with_session(session) do
+        FileUtils.rm_f(session_dir(session).join("manifest.json"))
+        FileUtils.rm_f(session_dir(session).join(INSTALL_MARKER))
+      end
       { "reset" => true }
     end
 
@@ -159,34 +169,46 @@ module RuntimeRelay
 
     # Removes session directories that are neither in `live` nor recently
     # used. Bounded per call so a large backlog cannot stall a request.
-    def sweep(live:, grace: LIVE_GRACE)
+    def sweep(live:, cutoff:, generation:, incarnation:, grace: LIVE_GRACE)
+      sweep_expired!(live: live, cutoff: cutoff, generation: generation, incarnation: incarnation, ttl: grace)
+    end
+
+    # Captures an age cutoff and advances a worker-local ordering boundary
+    # before the server reads its live-session list. The generation, unlike a
+    # wall clock, cannot move backwards while the worker process is alive.
+    def sweep_marker
+      @guard.synchronize do
+        @sweep_generation += 1
+        { "cutoff" => @clock.call, "generation" => @sweep_generation, "incarnation" => @incarnation }
+      end
+    end
+
+    # Age-based orphan sweep. The authoritative live list and its preceding
+    # worker-local generation boundary are required: an unrelated status
+    # request must not expire an active idle session, and a concurrent start
+    # touches its source after the boundary. An incarnation mismatch makes a
+    # marker from a previous worker process stutter. The per-session mutex
+    # closes the check/delete race.
+    def sweep_expired!(live:, cutoff:, generation:, incarnation:, ttl: ORPHAN_TTL)
+      return { "removed" => [] } unless incarnation.to_s == @incarnation
+
       live = Array(live).map(&:to_s)
       removed = []
       each_session_dir do |dir|
         break if removed.size >= SWEEP_BATCH
 
         name = dir.basename.to_s
-        next if live.include?(name) || (@clock.call - mtime(dir)) < grace
+        next if live.include?(name)
 
-        FileUtils.rm_rf(dir)
-        removed << name
+        session_mutex(name).synchronize do
+          next unless dir.directory?
+          next if touched_since?(name, generation) || (cutoff - mtime(dir)) < ttl
+
+          FileUtils.rm_rf(dir)
+          removed << name
+        end
       end
       { "removed" => removed }
-    end
-
-    # Age-based orphan sweep for sessions the server never asked about again
-    # (crash, vanished sessions). Runs opportunistically from `status`.
-    def sweep_expired!(ttl: ORPHAN_TTL)
-      removed = []
-      each_session_dir do |dir|
-        break if removed.size >= SWEEP_BATCH
-
-        next if (@clock.call - mtime(dir)) < ttl
-
-        FileUtils.rm_rf(dir)
-        removed << dir.basename.to_s
-      end
-      removed
     end
 
     def sessions = each_session_dir.map { |dir| dir.basename.to_s }
@@ -202,17 +224,28 @@ module RuntimeRelay
     def incoming_dir(session) = session_dir(session).join("incoming")
 
     def with_session(session, &block)
-      session_dir(session)
-      mutex = @guard.synchronize { @mutexes[session.to_s] }
-      mutex.synchronize do
+      session_mutex(session).synchronize do
         FileUtils.mkdir_p(session_dir(session))
+        touch(session)
         block.call
       end
     end
 
+    def session_mutex(session)
+      session_dir(session)
+      @guard.synchronize { @mutexes[session.to_s] }
+    end
+
     def touch(session)
       dir = session_dir(session)
-      FileUtils.touch(dir) if dir.exist?
+      return unless dir.exist?
+
+      FileUtils.touch(dir)
+      @guard.synchronize { @touch_generations[session.to_s] = @sweep_generation }
+    end
+
+    def touched_since?(session, generation)
+      @guard.synchronize { @touch_generations.fetch(session.to_s, -1) >= Integer(generation) }
     end
 
     def mtime(path) = File.mtime(path)
@@ -224,7 +257,12 @@ module RuntimeRelay
       @root.children.select(&:directory?).select { |dir| dir.basename.to_s.match?(SESSION_PATTERN) }.each { |dir| yield dir }
     end
 
+    # An interrupted install may have crossed either side of the tree/manifest
+    # rename boundary. Never advertise either version until a later successful
+    # install removes the marker.
     def read_manifest(session)
+      return nil if session_dir(session).join(INSTALL_MARKER).exist?
+
       path = session_dir(session).join("manifest.json")
       path.file? ? JSON.parse(path.read) : nil
     rescue JSON::ParserError
@@ -236,6 +274,17 @@ module RuntimeRelay
       return [] unless dir.directory?
 
       dir.children.map { |child| child.basename.to_s }.select { |name| name.match?(SourceTree::SHA256) }
+    end
+
+    def incoming_part_offsets(session)
+      dir = incoming_dir(session)
+      return {} unless dir.directory?
+
+      dir.children.each_with_object({}) do |child, offsets|
+        name = child.basename.to_s
+        sha = name.delete_suffix(".part") if name.end_with?(".part")
+        offsets[sha] = child.size if sha&.match?(SourceTree::SHA256) && child.file?
+      end
     end
 
     def incoming_bytes(dir) = dir.children.sum { |child| child.file? ? child.size : 0 }
@@ -294,6 +343,7 @@ module RuntimeRelay
       old_by_path = old_entries.to_h { |entry| [ entry["path"], entry["sha256"] ] }
       old_by_sha = old_entries.to_h { |entry| [ entry["sha256"], entry["path"] ] }
       stats = { "linked" => 0, "written" => 0 }
+      File.write(dir.join(INSTALL_MARKER), fingerprint)
       begin
         FileUtils.mkdir_p(staging)
         real_staging = staging.realpath.to_s
@@ -305,6 +355,7 @@ module RuntimeRelay
       end
 
       write_manifest(session, "fingerprint" => fingerprint, "head" => head, "entries" => entries.map { |e| e.slice("path", "sha256", "size", "exec") })
+      FileUtils.rm_f(dir.join(INSTALL_MARKER))
       stats.merge("local_path" => tree.to_s, "fingerprint" => fingerprint, "files" => entries.size,
         "bytes" => entries.sum { |entry| entry["size"] })
     end

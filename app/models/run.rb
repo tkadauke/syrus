@@ -548,6 +548,7 @@ class Run < ApplicationRecord
     JobLog.append!(run: self, kind: "system", chunk: message)
 
     return unless workflow
+    return fail_and_hold_unplaceable_landing!(decision, details) if workflow.landing_workflow?
 
     # Deliberately the dispatcher's own recorder rather than a second
     # implementation: it writes the start_blocked_* artifacts the admin surfaces
@@ -565,6 +566,27 @@ class Run < ApplicationRecord
       step&.id,
       wait: CAPABILITY_BLOCK_BACKOFF,
       priority: solid_queue_priority
+    )
+  end
+
+  # A landing is the one Workflow that must not wait in place (the operator's
+  # landing-slot decision, formal/SyrusModel/LandingSlot.lean: cannotPlace).
+  # Blocking its WorkUnit for no_capable_worker surrenders the repository
+  # landing slot while the landing stays in flight, so a later landing took
+  # the slot and the parked one -- fully graded -- then waited behind it and
+  # would land on a moved base. It fails and is held instead, exactly as
+  # StepDispatcher.capability_worker_deferred? does when the gap is noticed at
+  # a landing's first step: the members keep their approval (the
+  # no_capable_worker landing failure code) and are re-launched once a capable
+  # worker is live.
+  def fail_and_hold_unplaceable_landing!(decision, details)
+    LandingCapabilityHold.record!(workflow, decision, step: step)
+    StepDispatcher.fail_unstartable_landing_workflow!(
+      workflow,
+      "#{LandingFailureCode::NO_CAPABLE_WORKER}: no live worker can run #{step&.kind} " \
+        "(requires #{decision.requirements.to_h.to_json})",
+      details: details.merge("step_id" => step&.id, "step_kind" => step&.kind),
+      failure_code: LandingFailureCode::NO_CAPABLE_WORKER
     )
   end
 

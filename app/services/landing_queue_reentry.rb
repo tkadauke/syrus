@@ -5,7 +5,8 @@ class LandingQueueReentry
 
   def self.call(job) = new(job).call
   def self.landing_start_blocker?(code_or_reason)
-    LandingFailureCode.resolve(code_or_reason)&.landing_start_blocker? == true
+    LandingFailureCode.resolve(code_or_reason)&.landing_start_blocker? ||
+      code_or_reason.to_s.start_with?(LandingFailureCode::LEGACY_START_BLOCKER_PREFIX)
   end
 
   def initialize(job)
@@ -34,6 +35,7 @@ class LandingQueueReentry
 
     candidates
       .where(landing_failure_code: LandingFailureCode::LANDING_START_BLOCKED)
+      .or(candidates.where(landing_failure_code: nil).where("landing_failure_reason LIKE ?", "#{LandingFailureCode::LEGACY_START_BLOCKER_PREFIX}%"))
       .select { |candidate| ready_to_reenter?(candidate) }
   end
 

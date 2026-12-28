@@ -66,6 +66,31 @@ RSpec.describe ImmutableSourceCheckoutLinkTree do
     end
   end
 
+  it "gives a path-bound Python virtualenv a private copy" do
+    write(source.join(".venv/bin/python"), "python")
+    write(source.join(".venv/bin/pytest"), "#!#{source}/.venv/bin/python\n")
+
+    result = described_class.link(source: source, destination: destination)
+
+    expect(result.unshared_paths).to include(".venv")
+    expect(File.stat(destination.join(".venv/bin/pytest")).ino)
+      .not_to eq(File.stat(source.join(".venv/bin/pytest")).ino)
+  end
+
+  it "can privatize every remaining hard link before rerunning a prepare plan" do
+    described_class.link(source: source, destination: destination)
+    linked_path = destination.join("app/models/widget.rb")
+    source_inode = File.stat(source.join("app/models/widget.rb")).ino
+    expect(File.stat(linked_path).ino).to eq(source_inode)
+
+    count = described_class.privatize!(destination)
+    File.open(linked_path, "r+") { |file| file.write("changed in place") }
+
+    expect(count).to be_positive
+    expect(File.stat(linked_path).ino).not_to eq(source_inode)
+    expect(source.join("app/models/widget.rb").read).to eq("class Widget; end\n")
+  end
+
   it "keeps the prepared tree intact under the writes a graded run performs" do
     described_class.link(source: source, destination: destination)
     before = manifest(source)

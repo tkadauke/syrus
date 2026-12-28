@@ -147,6 +147,92 @@ RSpec.describe "iOS simulator input translation" do
       expect(refs.uniq.size).to eq(refs.size)
     end
 
+    it "does not let an older inspect observation replace the screen read by input", :ci_only do
+      snapshot = inspect!
+      generation = snapshot["generation"]
+      ref = find_ref(snapshot["elements"], "Search")
+      snapshots = handler.instance_variable_get(:@snapshots)
+      inspect_result = nil
+      input_error = nil
+      changed = elements.first(2)
+
+      allow(driver).to receive(:describe_ui).and_wrap_original do |method, *args|
+        barrier = Thread.current[:ios_snapshot_barrier]
+        if Thread.current[:ios_snapshot_caller] == :input
+          barrier.wait(:tree_captured)
+          driver.elements = changed
+          method.call(*args)
+        else
+          observed = method.call(*args)
+          barrier.wait(:tree_captured)
+          observed
+        end
+      end
+
+      allow(snapshots).to receive(:track).and_wrap_original do |method, *args, **kwargs|
+        if Thread.current[:ios_snapshot_caller] == :input
+          Thread.current[:ios_snapshot_barrier].wait(:old_observed)
+          result = method.call(*args, **kwargs)
+          Thread.current[:ios_snapshot_barrier].wait(:new_observed)
+          result
+        else
+          result = method.call(*args, **kwargs)
+          Thread.current[:ios_snapshot_barrier].wait(:old_observed)
+          Thread.current[:ios_snapshot_barrier].wait(:new_observed)
+          result
+        end
+      end
+
+      callers = [
+        lambda do |barrier|
+          Thread.current[:ios_snapshot_caller] = :inspect
+          Thread.current[:ios_snapshot_barrier] = barrier
+          inspect_result = inspect!
+        end,
+        lambda do |barrier|
+          Thread.current[:ios_snapshot_caller] = :input
+          Thread.current[:ios_snapshot_barrier] = barrier
+          input_error = error_for { input!({ "type" => "tap", "ref" => ref }) }
+        end
+      ]
+
+      run_concurrent_writers(callers, checkout_connections: false)
+
+      expect(input_error.code).to eq("stale_ref")
+      expect(driver.calls.map(&:first)).not_to include(:tap)
+      expect(inspect_result["generation"]).to eq(generation + 1)
+      expect(inspect_result["element_count"]).to eq(2)
+    end
+
+    it "bounds retries when concurrent observations keep replacing the inspect snapshot" do
+      snapshots = handler.instance_variable_get(:@snapshots)
+      attempts = 0
+      allow(snapshots).to receive(:record) do
+        attempts += 1
+        nil
+      end
+
+      error = error_for { inspect! }
+
+      expect(error.code).to eq("timeout")
+      expect(attempts).to eq(Ios::Simulator::RelayHandler::MAX_SNAPSHOT_RECORD_ATTEMPTS)
+    end
+
+    it "stops snapshot contention retries as soon as the relay call is cancelled" do
+      snapshots = handler.instance_variable_get(:@snapshots)
+      attempts = 0
+      context.cancelled = true
+      allow(snapshots).to receive(:record) do
+        attempts += 1
+        nil
+      end
+
+      error = error_for { inspect! }
+
+      expect(error.code).to eq("timeout")
+      expect(attempts).to eq(1)
+    end
+
     it "invalidates refs even when delivery fails" do
       ref = find_ref(inspect!["elements"], "Search")
       allow(driver).to receive(:tap).and_raise(Ios::Simulator::DeviceNotBooted.new("down"))

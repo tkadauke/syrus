@@ -1,6 +1,8 @@
 module WorkUnits
   class StaleProviderRelauncher
     PREEMPTION_REASON = "provider_changed".freeze
+    RELAUNCH_GUARD_ARTIFACT = "provider_relaunch_guard".freeze
+    MAX_RELAUNCHES_PER_INTENT = 2
 
     def self.stale?(work_unit) = new(work_unit).stale?
     def self.release!(work_unit) = new(work_unit).release!
@@ -40,25 +42,35 @@ module WorkUnits
     end
 
     def release!
+      provider_before_release = desired_provider
       return false unless stale?
+      return false unless stable_provider_decision?(provider_before_release)
 
-      WorkUnits::WorkflowCancellation.cancel!(
-        workflow,
-        reason: PREEMPTION_REASON,
-        cause: { kind: "provider_rerouting", initiator_class: "system", control_path: "stale_provider_relauncher#release!",
-                 source: { "workflow_id" => workflow.id, "work_unit_id" => work_unit.id } },
-        artifacts: {
-          "cancelled_reason" => Workflow::SUPERSEDED_BY_NEWER_WORKFLOW_REASON,
-          "provider_relaunch" => {
-            "previous_provider" => workflow.agent_provider,
-            "desired_provider" => desired_provider,
-            "work_unit_id" => work_unit.id,
-            "work_intent_id" => work_unit.work_intent_id
-          }
-        },
-        by_work_unit: nil
-      )
-      true
+      released = false
+      WorkIntent.transaction do
+        Lineage.lock!(workflow)
+        intent = work_unit.work_intent.reload(lock: true)
+        next unless claim_provider_decision!(intent, provider_before_release)
+
+        WorkUnits::WorkflowCancellation.cancel!(
+          workflow,
+          reason: PREEMPTION_REASON,
+          cause: { kind: "provider_rerouting", initiator_class: "system", control_path: "stale_provider_relauncher#release!",
+                   source: { "workflow_id" => workflow.id, "work_unit_id" => work_unit.id } },
+          artifacts: {
+            "cancelled_reason" => Workflow::SUPERSEDED_BY_NEWER_WORKFLOW_REASON,
+            "provider_relaunch" => {
+              "previous_provider" => workflow.agent_provider,
+              "desired_provider" => provider_before_release,
+              "work_unit_id" => work_unit.id,
+              "work_intent_id" => work_unit.work_intent_id
+            }
+          },
+          by_work_unit: nil
+        )
+        released = true
+      end
+      released
     end
 
     # The provider a replacement workflow would get: the Job's default after
@@ -77,6 +89,30 @@ module WorkUnits
     private
 
     attr_reader :work_unit
+
+    def stable_provider_decision?(expected_provider)
+      remove_instance_variable(:@desired_provider) if defined?(@desired_provider)
+      desired_provider == expected_provider
+    end
+
+    def claim_provider_decision!(intent, provider)
+      guard = intent.payload_artifacts.to_h[RELAUNCH_GUARD_ARTIFACT].to_h
+      return false if guard["last_desired_provider"] == provider
+
+      relaunch_count = guard.fetch("relaunch_count", 0).to_i
+      return false if relaunch_count >= MAX_RELAUNCHES_PER_INTENT
+
+      intent.update!(
+        payload_artifacts: intent.payload_artifacts.to_h.merge(
+          RELAUNCH_GUARD_ARTIFACT => {
+            "last_desired_provider" => provider,
+            "relaunch_count" => relaunch_count + 1,
+            "recorded_at" => Time.current.iso8601
+          }
+        )
+      )
+      true
+    end
 
     def workflow
       @workflow ||= work_unit.workflow

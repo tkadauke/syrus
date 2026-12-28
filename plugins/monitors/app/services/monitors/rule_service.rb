@@ -7,7 +7,7 @@ module Monitors
   # operator approves it. It refuses with typed Refusals, never free text.
   class RuleService
     SETTING_KEYS = %i[interval_minutes after_deploy alert_policy notification_channels product_regression_handling].freeze
-    TARGET_KEYS = %i[name base_url allowed_hosts credential_refs revision_source].freeze
+    TARGET_KEYS = %i[name base_url allowed_hosts credential_refs revision_source repository_id].freeze
 
     # Record errors that have a code of their own; any other becomes
     # record_invalid with the attribute and the error type.
@@ -22,6 +22,8 @@ module Monitors
       # True when the change loosens a check and waits for approval.
       def held_for_approval? = !version.nil? && version.pending?
     end
+
+    TemplateOutcome = Data.define(:template, :version, :monitor_outcomes)
 
     # `dry_run_proof` is the rule that a saved definition passed a dry run
     # (DryRunProof); it is a seam only for specs that are about something else.
@@ -67,15 +69,103 @@ module Monitors
 
     # --- targets -----------------------------------------------------------
 
-    def create_target(attributes)
-      save_target(Target.new, attributes)
+    def create_target(attributes, actor: nil)
+      save_target(Target.new, attributes, actor: actor)
     end
 
-    def update_target(target, attributes)
-      save_target(target, attributes)
+    def update_target(target, attributes = nil, actor: nil, **keyword_attributes)
+      attributes ||= keyword_attributes
+      save_target(target, attributes, actor: actor)
     end
 
     # --- monitors ----------------------------------------------------------
+
+    def create_template(name:, definition:, variable_names:, actor: nil)
+      template = Template.new(name: name)
+      refusals = record_refusals(template, "template") + template_refusals(definition, variable_names)
+      return Result.refused(refusals) if refusals.any?
+
+      Template.transaction do
+        template.save!
+        version = template.versions.create!(number: 1, definition: definition, variable_names: variable_names, created_by_user_id: actor_id(actor))
+        template.update!(current_version: version)
+        Result.ok(TemplateOutcome.new(template: template, version: version, monitor_outcomes: []))
+      end
+    end
+
+    # A template edit and every derived monitor version are one transaction.
+    # Each rendered definition goes through the normal update path, including
+    # loosening approval classification. Template validation checks the rendered
+    # definition before propagation, so callers do not need to manufacture a
+    # separate dry-run proof for every derived monitor.
+    def update_template(template, definition:, variable_names:, monitor_variables: {}, actor: nil)
+      refusals = template_refusals(definition, variable_names)
+      unless monitor_variables.is_a?(Hash) && monitor_variables.values.all? { |values| values.is_a?(Hash) }
+        refusals << Refusal.new(:template_variables_invalid, path: [ "monitor_variables" ])
+      end
+      return Result.refused(refusals) if refusals.any?
+
+      result = nil
+      Template.transaction do
+        template.lock!
+        monitors = template.monitors.to_a
+        rows = monitor_variables.stringify_keys.transform_values(&:stringify_keys)
+        unknown_monitor_ids = rows.keys - monitors.map { |monitor| monitor.id.to_s }
+        if unknown_monitor_ids.any?
+          result = Result.refused(unknown_monitor_ids.map { |id| Refusal.new(:monitor_unknown, id: id) })
+          raise ActiveRecord::Rollback
+        end
+        rows_changed = monitors.any? { |monitor| rows.key?(monitor.id.to_s) && rows[monitor.id.to_s] != monitor.template_variables.to_h }
+        if template.current_version&.definition == definition && template.current_version&.variable_names == variable_names && !rows_changed
+          result = Result.refused([ Refusal.new(:no_change) ])
+          raise ActiveRecord::Rollback
+        end
+        version = template.versions.create!(number: (template.versions.maximum(:number) || 0) + 1, definition: definition, variable_names: variable_names, created_by_user_id: actor_id(actor))
+        template.update!(current_version: version)
+        outcomes = []
+        monitors.each do |monitor|
+          variables = rows.fetch(monitor.id.to_s, monitor.template_variables.to_h.slice(*variable_names)).stringify_keys
+          missing = variable_names - variables.keys
+          extra = variables.keys - variable_names
+          if missing.any? || extra.any?
+            issues = missing.map { |name| Refusal.new(:template_variable_missing, path: [ "monitor_variables", monitor.id.to_s, name ], name: name) }
+            issues += extra.map { |name| Refusal.new(:template_variable_unknown, path: [ "monitor_variables", monitor.id.to_s, name ], name: name) }
+            result = Result.refused(issues)
+            raise ActiveRecord::Rollback
+          end
+          monitor.update!(template_variables: variables)
+          updated = apply_update(monitor, definition: TemplateRenderer.call(definition, variables), settings: {}, actor: actor, proof_required: false)
+          unless updated.ok?
+            next if updated.refusals.map(&:code) == [ :no_change ]
+
+            result = updated
+            raise ActiveRecord::Rollback
+          end
+          outcomes << updated.value
+        end
+        result = Result.ok(TemplateOutcome.new(template: template, version: version, monitor_outcomes: outcomes))
+      end
+      result
+    end
+
+    def create_monitor_from_template(name:, target:, template:, variables:, settings: {}, actor: nil)
+      version = template.current_version
+      return Result.refused([ Refusal.new(:template_version_required) ]) unless version
+      missing = version.variable_names - variables.to_h.keys
+      extra = variables.to_h.keys - version.variable_names
+      issues = missing.map { |key| Refusal.new(:template_variable_missing, path: [ "variables", key ], name: key) }
+      issues += extra.map { |key| Refusal.new(:template_variable_unknown, path: [ "variables", key ], name: key) }
+      return Result.refused(issues) if issues.any?
+
+      result = nil
+      Monitor.transaction do
+        result = create_monitor(name: name, target: target, definition: TemplateRenderer.call(version.definition, variables.to_h), settings: settings, actor: actor)
+        raise ActiveRecord::Rollback unless result.ok?
+
+        result.value.monitor.update!(template: template, template_variables: variables)
+      end
+      result
+    end
 
     def create_monitor(name:, target:, definition:, settings: {}, actor: nil)
       monitor = Monitor.new({ name: name, target: target }.merge(setting_attributes(settings)))
@@ -94,6 +184,12 @@ module Monitors
         monitor.update!(current_version: version)
         Result.ok(UpdateOutcome.new(monitor: monitor, version: version, diff: classification_for(version)))
       end
+    end
+
+    # Imports a plugin-owned pack through the same target, module, definition,
+    # credential and dry-run rules used by the editor and MCP tools.
+    def import_pack(pack, target:, credentials:, actor: nil)
+      PackImport.new(rules: self).call(pack:, target:, credentials:, actor:)
     end
 
     # Applies settings immediately and, when a definition is given, saves it
@@ -132,12 +228,14 @@ module Monitors
       step["enabled"] = enabled
       step["disabled_reason"] = enabled ? nil : reason
       step["disabled_until"] = enabled ? nil : until_time&.utc&.iso8601
-      apply_update(monitor, definition: definition, settings: {}, actor: actor, proof_required: false)
+      apply_update(monitor, definition: definition, settings: {}, actor: actor, proof_required: enabled)
     end
 
     # Disables or enables a whole monitor. This is a state of the monitor, not
     # of a definition, so it creates no version.
     def set_monitor_enabled(monitor, enabled:, reason: nil, until_time: nil)
+      return Result.refused([ Refusal.new(:monitor_not_disabled) ]) if enabled && monitor.enabled?
+
       monitor.assign_attributes(
         enabled: enabled,
         disabled_reason: enabled ? nil : reason,
@@ -147,7 +245,46 @@ module Monitors
       return Result.refused(refusals) if refusals.any?
 
       monitor.save!
+      cancel_runs_of(monitor, reason: "monitor_disabled") unless enabled
       Result.ok(monitor)
+    end
+
+    # --- checks ------------------------------------------------------------
+
+    # Each check answers what the matching operation would answer, without
+    # saving or starting anything: the tools ask before they offer a
+    # confirmation, so a card is never shown for a change that cannot be made.
+    # A check that mutates runs the real operation inside a transaction that is
+    # rolled back, so it cannot disagree with the operation it stands for. The
+    # value of an accepted check is what the operation would have returned.
+
+    def check_create_monitor(...) = rehearse { create_monitor(...) }
+    def check_create_monitor_from_template(...) = rehearse { create_monitor_from_template(...) }
+
+    def check_update_monitor(monitor, ...)
+      rehearse { update_monitor(monitor, ...) }
+    ensure
+      monitor.reload
+    end
+
+    def check_set_step_enabled(monitor, ...)
+      rehearse { set_step_enabled(monitor, ...) }
+    ensure
+      monitor.reload
+    end
+
+    def check_set_monitor_enabled(monitor, ...)
+      rehearse { set_monitor_enabled(monitor, ...) }
+    ensure
+      monitor.reload
+    end
+
+    def check_run_now(monitor) = @run_launcher.check(monitor, trigger: "manual")
+
+    def check_acknowledge_incident(incident, ...)
+      rehearse { acknowledge_incident(incident, ...) }
+    ensure
+      incident.reload
     end
 
     # --- shared modules ----------------------------------------------------
@@ -213,10 +350,54 @@ module Monitors
       end
     end
 
+    # --- incidents ---------------------------------------------------------
+
+    # Acknowledges an open incident: someone has seen it and says why. The
+    # reason is required, and an incident can be acknowledged once. It stays
+    # open until its monitor passes twice in a row.
+    def acknowledge_incident(incident, reason:, actor: nil)
+      incident.with_lock do
+        next Result.refused(Refusal.new(:incident_not_open, state: incident.state)) unless incident.open?
+        next Result.refused(Refusal.new(:incident_already_acknowledged)) if incident.acknowledged?
+
+        text = reason.to_s.strip
+        next Result.refused(Refusal.new(:acknowledgement_reason_required, path: [ "reason" ])) if text.empty?
+
+        incident.update!(acknowledged_at: Time.current, acknowledged_by_id: actor_id(actor), acknowledgement_reason: text)
+        Result.ok(incident)
+      end
+    end
+
     private
 
-    # Saving the definition of a step's enabled state needs no dry run: it adds
-    # nothing a run has not already tried, so `proof_required` is false there.
+    def template_refusals(definition, variable_names)
+      names = Array(variable_names)
+      refusals = []
+      unless variable_names.is_a?(Array) && names.uniq == names && names.all? { |name| name.is_a?(String) && name.match?(DefinitionValidator::NAME_PATTERN) }
+        refusals << Refusal.new(:template_variables_invalid, path: [ "variable_names" ])
+        return refusals
+      end
+      used = TemplateRenderer.variables(definition)
+      (used - names).each { |name| refusals << Refusal.new(:template_variable_undeclared, path: [ "definition" ], name: name) }
+      (names - used).each { |name| refusals << Refusal.new(:template_variable_unused, path: [ "variable_names" ], name: name) }
+      return refusals if refusals.any?
+
+      rendered = TemplateRenderer.call(definition, names.index_with { |name| "template_#{name}" })
+      validated = validate_definition(rendered, target: nil)
+      refusals + validated.refusals
+    end
+
+    def rehearse
+      result = nil
+      Monitor.transaction(requires_new: true) do
+        result = yield
+        raise ActiveRecord::Rollback
+      end
+      result
+    end
+
+    # Pausing a step needs no dry run because it removes execution. Resuming it
+    # does: the enabled definition must have been exercised as a whole.
     def apply_update(monitor, definition:, settings:, actor:, proof_required:)
       monitor.with_lock do
         monitor.assign_attributes(setting_attributes(settings))
@@ -224,6 +405,7 @@ module Monitors
         validated = definition.nil? ? nil : validate_definition(definition, target: monitor.target)
         refusals += validated.refusals if validated
         next Result.refused(refusals) if refusals.any?
+        next Result.refused([ Refusal.new(:no_change) ]) if validated.nil? && !monitor.changed?
 
         version = nil
         diff = nil
@@ -242,6 +424,7 @@ module Monitors
         end
         monitor.current_version = version if version&.usable_as_current?
         monitor.save!
+        cancel_runs_of(monitor, reason: "monitor_changed") if version&.usable_as_current?
         Result.ok(UpdateOutcome.new(monitor: monitor, version: version, diff: diff))
       end
     end
@@ -289,14 +472,17 @@ module Monitors
           next Result.refused(revalidated.refusals) unless revalidated.ok?
         end
         version.update!(approval_state: state, decided_by_user_id: actor_id(actor), decided_at: Time.current, decision_reason: reason)
-        monitor.update!(current_version: version) if state == "approved"
+        if state == "approved"
+          monitor.update!(current_version: version)
+          cancel_runs_of(monitor, reason: "monitor_changed")
+        end
         Result.ok(version)
       end
     end
 
-    def save_target(target, attributes)
+    def save_target(target, attributes, actor:)
       target.assign_attributes(attributes.to_h.symbolize_keys.slice(*TARGET_KEYS))
-      refusals = record_refusals(target, "target") + target_credential_refusals(target)
+      refusals = record_refusals(target, "target") + target_credential_refusals(target, actor: actor)
       return Result.refused(refusals) if refusals.any?
 
       target.save!
@@ -304,15 +490,48 @@ module Monitors
     end
 
     # Every credential a target names must exist in the credential store.
-    def target_credential_refusals(target)
-      Array(target.credential_refs).each_with_index.filter_map do |ref, index|
+    def target_credential_refusals(target, actor:)
+      bindings = credential_bindings(target.credential_refs, actor: actor)
+      refusals = Array(target.credential_refs).each_with_index.filter_map do |ref, index|
         next unless ref.is_a?(Hash) && ref["credential"].present?
 
         path = [ "credential_refs", index, "credential" ]
-        case @credential_lookup.call(ref["credential"])
+        case bindings.fetch(ref["credential"].to_s).fetch(:status)
         when :missing then Refusal.new(:credential_unresolved, path: path, name: ref["name"].to_s, credential: ref["credential"])
         when :ambiguous then Refusal.new(:credential_ambiguous, path: path, name: ref["name"].to_s, credential: ref["credential"])
         end
+      end
+      pin_target_credentials(target, bindings) if refusals.empty?
+      refusals
+    end
+
+    # Binding a credential to a long-lived target is a management operation.
+    # Authenticated callers may name only credentials they can manage; internal
+    # rule-service callers without an actor retain the existing lookup seam.
+    def credential_bindings(refs, actor:)
+      names = Array(refs).filter_map { |ref| ref["credential"].to_s if ref.is_a?(Hash) && ref["credential"].present? }.uniq
+      unless actor
+        return names.index_with do |name|
+          matches = ::CredentialStore::Credential.active.where(name: name).limit(2).to_a.reject(&:expired?)
+          status = matches.one? ? :ok : (matches.empty? ? @credential_lookup.call(name) : :ambiguous)
+          { status: status, id: matches.one? ? matches.first.id : nil }
+        end
+      end
+
+      matches = ::CredentialStore::ManagementAuthorization.new(actor).visible_scope
+        .active.where(name: names).to_a.reject(&:expired?).group_by(&:name)
+      names.index_with do |name|
+        credentials = matches.fetch(name, [])
+        status = credentials.one? ? :ok : (credentials.empty? ? :missing : :ambiguous)
+        { status: status, id: credentials.one? ? credentials.first.id : nil }
+      end
+    end
+
+    def pin_target_credentials(target, bindings)
+      target.credential_refs = Array(target.credential_refs).map do |ref|
+        next ref unless ref.is_a?(Hash) && ref["credential"].present?
+
+        ref.merge("credential_id" => bindings.fetch(ref["credential"].to_s).fetch(:id))
       end
     end
 

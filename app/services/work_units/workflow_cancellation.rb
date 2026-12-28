@@ -64,11 +64,37 @@ module WorkUnits
         end
       end
 
+      record_cancelled_feedback!
+
       workflow
     end
 
     private
 
     attr_reader :workflow, :reason, :artifacts, :by_work_unit, :cause
+
+    def record_cancelled_feedback!
+      return unless workflow.reload.cancelled?
+
+      feedbacks = workflow.job_chat_feedbacks.pending
+      return unless feedbacks.exists?
+
+      workflow.job.set_needs_attention!(reason: Job::UNAPPLIED_FEEDBACK_ATTENTION_REASON)
+      Syrus::Events.publish(
+        "job.feedback_workflow_cancelled",
+        job_id: workflow.job_id,
+        workflow_id: workflow.id,
+        reason: reason
+      )
+      return unless feedbacks.where(cancellation_notified_at: nil).exists?
+
+      NotificationService.create_for(
+        user: workflow.job.user,
+        kind: "chat_feedback_pending",
+        job: workflow.job,
+        body: "#{workflow.job.slug} still has unapplied chat feedback after a workflow was cancelled (#{reason})."
+      )
+      feedbacks.where(cancellation_notified_at: nil).update_all(cancellation_notified_at: Time.current, updated_at: Time.current)
+    end
   end
 end

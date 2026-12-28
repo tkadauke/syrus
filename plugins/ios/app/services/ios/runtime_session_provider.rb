@@ -174,11 +174,13 @@ module Ios
       runtime_session = find_runtime_session(session_id)
       event = event.respond_to?(:to_h) ? event.to_h.stringify_keys : {}
       owner = event.delete("_runtime_control_owner").presence || "agent"
-      response = if owner == "user"
-        lease = user_input_lease_for(runtime_session)
-        deliver_input(runtime_session, event, lease) if lease
-      else
-        Syrus::Host::RuntimeControlLease.with_agent_input_control(runtime_session) do |lease|
+      owner_ref = event.delete("_runtime_control_owner_ref").presence
+      response = Syrus::Host::RuntimeControlLease.with_input_control(runtime_session, owner: owner, owner_ref: owner_ref) do |lease|
+        # Keep this lookup explicit for the operator path: it is mirrored as
+        # the provider's exact ownership predicate, while the host critical
+        # section makes the predicate and delivery atomic against takeover.
+        lease = user_input_lease_for(runtime_session, owner_ref) if owner == "user"
+        if lease
           deliver_input(runtime_session, event, lease)
         end
       end
@@ -201,7 +203,8 @@ module Ios
     # goes blank.
     def stream_keepalive(session_id)
       runtime_session = find_runtime_session(session_id)
-      return nil unless runtime_session.active? && runtime_session.metadata["simulator_udid"].present?
+      return nil if runtime_session.state.in?(%w[failed stopping stopped])
+      return nil unless runtime_session.metadata["simulator_udid"].present?
 
       status = call_handler(runtime_session, "watch_video", {}, deadline: LIVENESS_DEADLINE).to_h
       record_video_state!(runtime_session, status)
@@ -235,15 +238,15 @@ module Ios
       }
     end
 
-    # Shuts the device down only when this session booted it; always releases
-    # the companion. An unreachable worker cannot be told to stop: the session
-    # is released anyway (the idle reaper recovers a device left booted).
+    # Releases this session's worker-side device claim. Session stop never
+    # shuts a simulator down because a separate Run may be using the same
+    # worker device; the host-idle reaper checks both Runs and sessions before
+    # shutdown. A pre-booted device's companion stops after its final claim.
     def stop_session(session_id)
       runtime_session = find_runtime_session(session_id)
       return true if runtime_session.relay_worker_key.blank?
 
-      params = { simulator_udid: runtime_session.metadata["simulator_udid"],
-                 booted_by_session: runtime_session.metadata["booted_by_session"] == true }.compact
+      params = { simulator_udid: runtime_session.metadata["simulator_udid"] }.compact
       begin
         call_handler(runtime_session, "stop_session", params, deadline: CALL_DEADLINE)
       ensure
@@ -274,8 +277,8 @@ module Ios
       snapshot(runtime_session)
     end
 
-    def user_input_lease_for(runtime_session)
-      runtime_session.runtime_control_leases.active.held_by("user").for_mode("input").first
+    def user_input_lease_for(runtime_session, owner_ref)
+      runtime_session.runtime_control_leases.active.held_by("user").where(owner_ref: owner_ref).for_mode("input").first
     end
 
     # Evidence is recorded before delivery, so an event that fails on the
@@ -331,8 +334,14 @@ module Ios
     # Merge into the fresh row so a stale copy cannot clobber the startup
     # operation's own bookkeeping.
     def record_metadata!(runtime_session, values)
-      runtime_session.reload
-      runtime_session.update!(metadata: runtime_session.metadata.merge(values))
+      update = lambda do
+        runtime_session.reload
+        runtime_session.update!(metadata: runtime_session.metadata.merge(values))
+      end
+      worker_key = values["relay_worker_key"].presence || runtime_session.relay_worker_key
+      return update.call unless worker_key
+
+      Syrus::Host::RuntimeRelay.with_worker_resource_lock(worker_key, &update)
     end
 
     def structured_error(error)

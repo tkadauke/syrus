@@ -63,6 +63,18 @@ RSpec.describe Monitors::RuleService, :monitors do
       expect(described_class.new.create_target(attributes)).to be_ok
       expect(described_class.new.create_target(attributes.merge(name: "other", credential_refs: [ { "name" => "api", "credential" => "no-such-credential" } ])).codes).to eq([ :credential_unresolved ])
     end
+
+    it "limits actor-initiated target bindings to manageable credentials" do
+      admin = Factories.user(admin: true)
+      member = Factories.user(admin: false)
+      CredentialStore::Credential.create!(
+        name: "staging-api-token", credential_type: "token", scope_type: "instance",
+        created_by: admin, payload: "secret", last_rotated_at: 1.hour.ago
+      )
+
+      expect(described_class.new.create_target(attributes, actor: member).codes).to eq([ :credential_unresolved ])
+      expect(described_class.new.create_target(attributes, actor: admin)).to be_ok
+    end
   end
 
   describe "validating a definition" do
@@ -106,10 +118,10 @@ RSpec.describe Monitors::RuleService, :monitors do
     end
 
     it "refuses invalid settings, each with its own typed code" do
-      result = create_monitor(interval_minutes: 90, alert_policy: "shout", product_regression_handling: "ignore", notification_channels: [ "A B" ])
+      result = create_monitor(interval_minutes: 1_441, alert_policy: "shout", product_regression_handling: "ignore", notification_channels: [ "A B" ])
 
       expect(result.codes).to contain_exactly(:interval_out_of_range, :alert_policy_invalid, :product_regression_handling_invalid, :notification_channel_invalid)
-      expect(result.refusals.find { |refusal| refusal.code == :interval_out_of_range }.fields).to eq(min: 1, max: 60)
+      expect(result.refusals.find { |refusal| refusal.code == :interval_out_of_range }.fields).to eq(min: 1, max: 1_440)
       expect(Monitors::Monitor.count).to eq(0)
     end
 
@@ -132,6 +144,7 @@ RSpec.describe Monitors::RuleService, :monitors do
     let!(:monitor) { create_monitor.value.monitor }
 
     it "creates the next version and makes it current when the change does not loosen a check" do
+      run = create_run(monitor, state: "running")
       result = rules.update_monitor(monitor, definition: stricter, actor: actor)
 
       expect(result).to be_ok
@@ -141,6 +154,8 @@ RSpec.describe Monitors::RuleService, :monitors do
       expect(version.changes_summary.map { |change| change["kind"] }).to eq([ "assertion_added" ])
       expect(result.value).not_to be_held_for_approval
       expect(result.value.diff.kinds).to eq([ :assertion_added ])
+      expect(run.reload.cancel_requested_at).to be_present
+      expect(run.cancellation_reason).to eq("monitor_changed")
     end
 
     it "keeps older versions unchanged" do
@@ -199,6 +214,7 @@ RSpec.describe Monitors::RuleService, :monitors do
 
       it "becomes current only once an operator approves it" do
         version = held.value.version
+        run = create_run(monitor, state: "running")
 
         approved = rules.approve(version, actor: actor)
 
@@ -207,6 +223,8 @@ RSpec.describe Monitors::RuleService, :monitors do
         expect(version.decided_at).to be_present
         expect(monitor.reload.current_version).to eq(version)
         expect(monitor.definition["steps"].first["assertions"].size).to eq(2)
+        expect(run.reload.cancel_requested_at).to be_present
+        expect(run.cancellation_reason).to eq("monitor_changed")
       end
 
       it "stays out of the way when rejected" do
@@ -271,6 +289,52 @@ RSpec.describe Monitors::RuleService, :monitors do
 
   def create_monitor_version_without_approval(monitor)
     monitor.versions.create!(number: monitor.versions.maximum(:number) + 1, base_version: monitor.current_version, definition: definition(health_step("id" => "plain")), approval_state: "not_required")
+  end
+
+  describe "acknowledging an incident" do
+    let!(:monitor) { create_monitor.value.monitor }
+    let!(:incident) do
+      confirm_failure(monitor)
+      Monitors::Incident.find_by!(monitor_id: monitor.id)
+    end
+
+    it "records who acknowledged it, when and why, and leaves it open" do
+      result = rules.acknowledge_incident(incident, reason: "  upstream outage  ", actor: actor)
+
+      expect(result).to be_ok
+      expect(incident.reload).to have_attributes(
+        state: "open", acknowledged_at: be_present, acknowledged_by_id: actor.id, acknowledgement_reason: "upstream outage"
+      )
+      expect(incident).to be_acknowledged
+    end
+
+    it "needs a reason" do
+      [ nil, "", "   " ].each do |reason|
+        result = rules.acknowledge_incident(incident, reason: reason, actor: actor)
+
+        expect(result.refusals.map(&:to_h)).to eq([ { code: :acknowledgement_reason_required, path: [ "reason" ], fields: {} } ])
+      end
+      expect(incident.reload).not_to be_acknowledged
+    end
+
+    it "acknowledges an incident once" do
+      rules.acknowledge_incident(incident, reason: "first", actor: actor)
+
+      result = rules.acknowledge_incident(incident, reason: "second", actor: actor)
+
+      expect(result.codes).to eq([ :incident_already_acknowledged ])
+      expect(incident.reload.acknowledgement_reason).to eq("first")
+    end
+
+    it "does not acknowledge a closed incident" do
+      2.times { finish_run(monitor, "passed") }
+
+      result = rules.acknowledge_incident(incident.reload, reason: "late", actor: actor)
+
+      expect(result.codes).to eq([ :incident_not_open ])
+      expect(result.refusals.first.fields).to eq(state: "closed")
+      expect(incident.reload).not_to be_acknowledged
+    end
   end
 
   describe "classifying and diffing" do
@@ -339,6 +403,7 @@ RSpec.describe Monitors::RuleService, :monitors do
     let!(:monitor) { create_monitor.value.monitor }
 
     it "needs a reason and takes an optional expiry" do
+      run = create_run(monitor, state: "running")
       expect(rules.set_monitor_enabled(monitor, enabled: false).codes).to eq([ :record_invalid ])
       expect(monitor.reload.attributes["enabled"]).to be(true)
 
@@ -346,6 +411,8 @@ RSpec.describe Monitors::RuleService, :monitors do
       expect(result).to be_ok
       expect(monitor.reload.attributes["enabled"]).to be(false)
       expect(monitor.versions.count).to eq(1)
+      expect(run.reload.cancel_requested_at).to be_present
+      expect(run.cancellation_reason).to eq("monitor_disabled")
 
       expect(rules.set_monitor_enabled(monitor, enabled: true)).to be_ok
       expect(monitor.reload).to have_attributes(enabled: true, disabled_reason: nil, disabled_until: nil)

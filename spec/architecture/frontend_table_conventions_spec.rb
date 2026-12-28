@@ -71,6 +71,8 @@ RSpec.describe "frontend table conventions" do
     "plugins/agent_memory/app/frontend/memoryToolCard.tsx#root1" => "compact chat tool-card result summary",
     "plugins/k8s_cluster/app/frontend/kubernetesToolCard.tsx#root1" => "compact chat tool-card result summary",
     "plugins/local_backups/app/frontend/routes/AdminLocalBackups.tsx#root1" => "backup inventory has fixed recovery-safety and action columns",
+    "plugins/monitors/app/frontend/components/InFlightRuns.tsx#root1" => "live in-flight run table with fixed columns, ordered by queue time and updated over Action Cable",
+    "plugins/monitors/app/frontend/components/MonitorsList.tsx#root1" => "monitors list with fixed columns, ordered by name and filtered with the shared FilterBar",
     "plugins/metrics_dashboard/app/frontend/routes/MetricsDashboard.tsx#root1" => "plugin-provided dashboard summary with a fixed schema",
     "plugins/mysql_db_browser/app/frontend/routes/MysqlConnections.tsx#root1" => "schema-detail column table has database-defined columns",
     "plugins/plugin_runtime/app/frontend/routes/AdminPluginServices.tsx#root1" => "service-detail diagnostic table is shaped by the selected service",
@@ -79,6 +81,8 @@ RSpec.describe "frontend table conventions" do
     "plugins/syrus_dev/app/frontend/routes/AdminPerformance.tsx#root1" => "SQL explain rows expose database-defined columns",
     "plugins/syrus_dev/app/frontend/routes/AdminPerformance.tsx#root3" => "performance detail rows expose dynamic diagnostic columns",
     "plugins/syrus_dev/app/frontend/routes/AdminPerformance.tsx#root4" => "local performance table wrapper uses caller-provided controls",
+    "plugins/syrus_dev/app/frontend/routes/AdminInvariants.tsx#root1" => "per-violation sample of at most five reconciler events, fixed evidence columns",
+    "plugins/syrus_dev/app/frontend/routes/AdminInvariants.tsx#root2" => "bounded recently-resolved invariant episodes; deliberately not a filterable list",
     "plugins/syrus_dev/app/frontend/routes/AdminSpaLoader.tsx#root1" => "live in-tab chunk registry uses a fixed diagnostic schema and FilterBar state/group filters",
     "plugins/test_insights/app/frontend/repo_tabs/RepositoryTests.tsx#root2" => "test detail history table uses dedicated pagination and fixed columns"
   }.freeze

@@ -128,7 +128,13 @@ module WorkDefinitions
     def suppresses_layered_auto_repair? = false
     def landing_validation_prefetch_source? = false
     def landing_validation_child? = false
-    def agent_concurrency_exempt? = false
+    # Landing work holds its lane's landing lock, so an agentic repair inside
+    # it (a merge train's landing_fix) blocks every Job queued behind the
+    # lane. Rationing it under the global agent-run cap let ordinary implement
+    # and review Runs hold a train's critical path for as long as they kept
+    # the cap full. The cap is for Job work, which job_work_workflow_kinds
+    # already defines without the landing-lock kinds.
+    def agent_concurrency_exempt? = landing_lock?
     def manages_own_job_lifecycle? = infrastructure?
     def grader_fanout_changed_files_base_ref(workflow:, default_base_ref:) = default_base_ref
     def grader_fanout_changed_files_log(_workflow) = nil

@@ -242,9 +242,38 @@ RSpec.describe Steps::Deploy do
         handler.call
 
         expect(file_content).to eq(secrets["key"])
-        expect(logs).to include("token=[credential redacted]")
+        expect(logs).to include("token=")
         expect(logs).not_to include("s3cr3t-token-value")
         expect(Dir.glob(@ws_path.join(".syrus/deploy-credentials/*"))).to be_empty
+      end
+
+      context "when a plan secret has surrounding whitespace" do
+        let(:secrets) { { "tok" => "s3cr3t-token-value\n", "key" => " key-material " } }
+        let(:script) { "printf '%s\\n' \"${MY_TOKEN%$'\\n'}\"; cat \"$MY_KEY_FILE\"" }
+        let(:outputs) { {} }
+
+        it "redacts both raw and whitespace-stripped forms" do
+          handler.call
+
+          expect(logs).not_to include("s3cr3t-token-value")
+          expect(logs).not_to include("key-material")
+        end
+      end
+
+      context "when a declared output contains plan credentials" do
+        let(:script) do
+          "mkdir -p build/out; printf 'url=https://example.test/%s key=%s' \"${MY_TOKEN%$'\\n'}\" \"$(cat \"$MY_KEY_FILE\")\" > build/out/url.txt"
+        end
+        let(:secrets) { { "tok" => "s3cr3t-token-value\n", "key" => "key-material" } }
+
+        it "redacts the artifact and log before the values can be reused" do
+          handler.call
+
+          output = workflow.reload.artifact("deploy_outputs").fetch("release_url")
+          expect(output).to eq("url=https://example.test/ key=")
+          expect(logs).not_to include("s3cr3t-token-value")
+          expect(logs).not_to include("key-material")
+        end
       end
 
       context "when the output echoes a secret split across chunks, and a short secret" do
@@ -263,7 +292,6 @@ RSpec.describe Steps::Deploy do
 
           handler.call
 
-          expect(logs).to include("[credential redacted]")
           expect(logs).not_to include("s3cr3t")
           expect(logs).not_to include("en-value")
           expect(logs).not_to match(/\bab\b/)
@@ -304,12 +332,47 @@ RSpec.describe Steps::Deploy::StreamRedactor do
     redactor = described_class.new([ "hunter2" ])
     out = redactor.feed("pw=hun") + redactor.feed("ter2 and hun") + redactor.finish
 
-    expect(out).to eq("pw=[credential redacted] and hun")
+    expect(out).to eq("pw= and hun")
   end
 
   it "redacts one-character secrets" do
     redactor = described_class.new([ "z" ])
 
-    expect(redactor.feed("abz") + redactor.finish).to eq("ab[credential redacted]")
+    expect(redactor.feed("abz") + redactor.finish).to eq("ab")
+  end
+
+  it "deletes secrets that collide with the former replacement marker" do
+    [ "credential", "redacted", "[credential redacted]" ].each do |secret|
+      redactor = described_class.new([ secret ])
+      output = redactor.feed("before #{secret} after") + redactor.finish
+
+      expect(output).not_to include(secret)
+      expect(output).to eq("before  after")
+    end
+  end
+
+  it "redacts again when deletion joins surrounding text into a new secret" do
+    redactor = described_class.new([ "ab" ])
+
+    expect(redactor.feed("aabb") + redactor.finish).to eq("")
+  end
+
+  it "redacts overlapping secrets under every chunking" do
+    secrets = [ "abc", "ab", "bc" ]
+    text = "xabcy"
+    chunkings = (0...(1 << (text.length - 1))).map do |cuts|
+      start = 0
+      (0...(text.length - 1)).filter_map do |index|
+        next unless cuts[index] == 1
+
+        text[start..index].tap { start = index + 1 }
+      end + [ text[start..] ]
+    end
+
+    chunkings.each do |chunks|
+      redactor = described_class.new(secrets)
+      output = chunks.map { |chunk| redactor.feed(chunk) }.join + redactor.finish
+      secrets.each { |secret| expect(output).not_to include(secret) }
+    end
   end
 end

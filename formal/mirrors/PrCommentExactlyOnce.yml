@@ -50,7 +50,7 @@ models:
   - path: app/services/work_units/launcher.rb
     owner: Launcher
     method: instantiate
-    sha: e8a236c516a85371
+    sha: 40538f472d1c6690
   - path: app/jobs/poll_external_pr_job.rb
     owner: PollExternalPrJob
     method: ingest_pr_comments

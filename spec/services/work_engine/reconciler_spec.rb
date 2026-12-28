@@ -2358,7 +2358,10 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     )
     replay_step = Step.create!(workflow: replay, kind: "grader_collect", position: 0, state: "running")
     replay_run = Run.create!(job: closed, step: replay_step, trigger_kind: replay.trigger_kind, agent_provider: "claude", state: "running")
-    closed.update_columns(state: "closed", finished_at: 20.minutes.ago, closure_reason: "pr_merged")
+    closed.update_columns(
+      state: "closed", finished_at: 20.minutes.ago, closure_reason: "pr_merged",
+      source_issue_closed_at: 20.minutes.ago
+    )
 
     result = reconcile_and_execute(job_id: closed.id)
 
@@ -6045,6 +6048,42 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(kind(result, :running_step_with_terminal_runs)).to be_nil
     expect(step.reload).to be_running
     expect(next_step.reload.runs).to be_empty
+  end
+
+  # Regression: a grader shard's worker died under resource pressure. Its
+  # in-place retry was scheduled from the grader's recovery declaration, but
+  # the reconciler's guard only knew a fixed classification list, failed the
+  # Step before the retry fired, and failed the whole grading with it.
+  it "leaves a running Step alone while an in-place retry for a worker that died under resource pressure is pending" do
+    next_step = Step.create!(workflow: workflow, kind: "grader", position: 1)
+    step.update!(kind: "grader", next_step: next_step)
+    workflow.update_columns(state: "running", started_at: 10.minutes.ago)
+    step.update_columns(state: "running", started_at: 10.minutes.ago, finished_at: nil)
+    next_step.update_columns(state: "queued", started_at: nil, finished_at: nil)
+    run.update_columns(state: "failed", started_at: 10.minutes.ago, finished_at: 3.minutes.ago)
+    RunFailureClassification.create!(
+      run: run,
+      classification: "worker_died_under_resource_pressure",
+      retryable: true,
+      confidence: 0.95,
+      reason: "worker disappeared under memory pressure",
+      classified_at: 3.minutes.ago
+    )
+    AutoRetryAttempt.create!(
+      job: job,
+      workflow: workflow,
+      run: run,
+      agent_provider: "claude",
+      failure_classification: "worker_died_under_resource_pressure",
+      retry_kind: "failed_step",
+      attempt_number: 1,
+      scheduled_at: 2.minutes.from_now
+    )
+
+    result = reconcile_and_execute(workflow_id: workflow.id)
+
+    expect(kind(result, :running_step_with_terminal_runs)).to be_nil
+    expect(step.reload).to be_running
   end
 
   # The same hold on a Workflow's last Step: its only Run is failed, so the
@@ -9831,7 +9870,8 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
         retry_kind: "failed_step",
         attempt_number: i + 1,
         scheduled_at: Time.current,
-        skipped_reason: "Claude appears degraded; automatic retries are paused."
+        skipped_reason: "Claude appears degraded; automatic retries are paused.",
+        skipped_reason_code: "claude_degraded"
       )
     end
     allow(File).to receive(:directory?).and_call_original
@@ -10359,22 +10399,15 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(repair_plan.preconditions["step_repair_semantics"]).to eq("publication")
   end
 
-  it "refreshes stale validation classifications for pr_open no-commits failures into retryable checkpoint recovery" do
+  it "uses the declared pr_open no-commits problem for retryable checkpoint recovery" do
     step.update_columns(kind: "pr_open", state: "failed", finished_at: Time.current)
     workflow.update_columns(state: "failed", finished_at: Time.current)
     run.update_columns(state: "failed", finished_at: Time.current)
     run.create_run_diagnostic!(
       error_class: "Octokit::UnprocessableEntity",
-      error_message: "POST https://api.github.com/repos/tkadauke/syrus/pulls: 422 - Validation Failed: No commits between main and syrus/direct-872"
-    )
-    replace_failure_classification!(
-      run,
-      classification: "validation_or_user_error",
-      retryable: false,
-      confidence: 0.75,
-      reason: "old classifier treated GitHub 422 as user validation",
-      diagnostic_summary: "Octokit::UnprocessableEntity: No commits between main and syrus/direct-872",
-      classified_at: 1.hour.ago
+      error_message: "GitHub rejected the PR because its refs have no commits between them",
+      problem_code: "pr_open_no_commits_between",
+      problem_provenance: "structured"
     )
 
     result = reconcile(run_id: run.id)

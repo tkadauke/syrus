@@ -1,4 +1,5 @@
 class User < ApplicationRecord
+  has_many :provider_probes, dependent: :delete_all
   has_many :live_activities, dependent: :destroy
   include HasAgentQuestionPolicy
   # The User ranks first in the row-lock order (NY40); its dependents'
@@ -186,9 +187,13 @@ class User < ApplicationRecord
     "main_inconclusive" => true,
     "main_recovered" => true,
     "external_pr_feedback" => true,
+    "chat_feedback_pending" => true,
     "investigation_escalated" => true,
     "chat_mention" => true,
-    "approval_request" => true
+    "approval_request" => true,
+    "monitor_incident_opened" => true,
+    "monitor_teardown_failed" => true,
+    "monitor_investigation_escalated" => true
   }.freeze
   APPROVAL_DELIVERY_DEFAULTS = {
     "enabled" => true,

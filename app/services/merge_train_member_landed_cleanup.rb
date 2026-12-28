@@ -23,6 +23,7 @@ class MergeTrainMemberLandedCleanup
 
   def call
     reconcile_pull_request
+    reconcile_source_issue
     clean_up_branch
   end
 
@@ -39,6 +40,28 @@ class MergeTrainMemberLandedCleanup
     Rails.logger.warn("[MergeTrainMemberLandedCleanup] could not reconcile PR for #{job.slug}: #{e.class}: #{e.message}")
   end
 
+  def reconcile_source_issue
+    LandedSourceIssueCloser.call(
+      client: client,
+      job: job,
+      comment: source_issue_comment,
+      log: log
+    )
+  rescue StandardError => e
+    Rails.logger.warn("[MergeTrainMemberLandedCleanup] could not reconcile source issue for #{job.slug}: #{e.class}: #{e.message}")
+  end
+
+  def source_issue_comment
+    reference = if @integration_pr
+      "integration PR ##{@integration_pr.number}"
+    elsif job.landed_sha.present?
+      "landed commit #{job.landed_sha}"
+    else
+      "the recorded #{train.label} merge-train landing"
+    end
+    "Landed via #{train.label} merge-train (#{reference}). #{job.slug}."
+  end
+
   def clean_up_branch
     return if job.branch_name.blank?
 
@@ -46,7 +69,7 @@ class MergeTrainMemberLandedCleanup
       client: client, parent: job, base: train.base_branch,
       skip_job_ids: train.members.map(&:job_id), log: ->(message, **) { log.call(message) }
     )
-    job.update_column(:branch_deleted_at, @now) if client.delete_branch(train.repository.slug, job.branch_name)
+    BranchCleanup::DeletionFence.delete!(job:, client:, repository: train.repository, now: @now)
   rescue StandardError => e
     Rails.logger.warn("[MergeTrainMemberLandedCleanup] branch cleanup for #{job.slug} failed: #{e.class}: #{e.message}")
   end

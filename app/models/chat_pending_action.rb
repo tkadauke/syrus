@@ -24,6 +24,13 @@ class ChatPendingAction < ApplicationRecord
     unland_job
     unland_epic
     fire_scheduled_task_now
+    monitor_create
+    monitor_update
+    monitor_pause
+    monitor_resume
+    monitor_run_now
+    monitor_acknowledge
+    monitor_investigate
     create_repo_document
     create_coworker
     escalate_coworker_grants

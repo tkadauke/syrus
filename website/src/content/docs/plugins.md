@@ -495,8 +495,8 @@ fails. If a token response is lost or unreadable and Syrus cannot know whether
 the provider invalidated the stored token, the credential state explicitly
 requires an operator to paste a replacement kubeconfig. These states never
 expose secret material.
-| Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Team Directory, Theming Tools, Whiteboard |
-| Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Monitors, Syrus Dev, Whisper speech-to-text |
+| Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Monitors, Team Directory, Theming Tools, Whiteboard |
+| Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Syrus Dev, Whisper speech-to-text |
 
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`
@@ -948,10 +948,10 @@ The experimental Monitors plugin checks deployed apps with deterministic
 steps and typed assertions, and starts an agent only when a confirmed failure
 needs investigating. It is disabled by default and depends on Credential Store.
 
-This part provides the records, the rule service, the runner, the scheduler and retention. A **target** names a
+This part provides the records, the rule service, the runner, the scheduler, retention and the monitors list, in-flight and run-inspector views. A **target** names a
 base URL, the hosts steps may reach, credential references that point at
 Credential Store credentials by name, and an optional revision source. A
-**monitor** has a schedule of 1 to 60 minutes, an optional run after each
+**monitor** has a schedule of 1 to 1440 minutes, an optional run after each
 deploy, an alert policy (investigate automatically or alert only) and a
 `product_regression` handling (offer a fix Job, or file it automatically).
 Every saved definition is an immutable, numbered version that holds ordered
@@ -960,6 +960,20 @@ references to shared script modules. Comparisons are equals, not equals,
 exists, missing, contains, and length and numeric comparisons; there is no
 regular-expression operator.
 
+Built-in network checks include `tcp` port connections, `tls` handshakes with
+a typed certificate-expiry assertion, and `email` waits against a target's
+test-inbox JSON endpoint. Email results expose their body, links and JSON fields
+to later assertions and extracts.
+
+Reusable **monitor templates** are versioned definitions with named variables.
+An administrator supplies one row of values when creating each monitor and
+updates those rows when the template's variable names change. When a template
+changes, the rule service renders and versions every monitor made from it; any
+rendered change that loosens a check remains pending until an operator approves
+it. Templates are managed beside targets and shared modules, and
+agents can instantiate them with `monitor_create` by passing `template_id` and
+`variables`.
+
 All changes go through one rule service, so the UI and agents are held to the
 same checks. A change that loosens a check (removes an assertion or a step,
 widens a deadline or a latency budget, relaxes a comparison, or disables a step
@@ -967,9 +981,66 @@ without an expiry) is saved as a pending version and only becomes current when
 an operator approves it. A disable with an expiry turns itself back on once it
 has passed. Refusals carry a typed reason code and a translated message.
 
+The plugin also includes an importable **Syrus staging starter pack**. Import
+collects the target, staging API and GitHub credential names, and enabled
+provider/worker-OS pairs, then sends all seven definitions through the normal
+rule service and dry-run gate. It checks sign-in and the dashboard and engine
+health every 5 minutes, each provider/OS pair every 30 minutes, chat and issue
+intake hourly, direct Job-to-PR behavior every 2 hours and after deploys, and
+landing nightly. Direct-Job teardown closes its PR and deletes its branch on
+every exit path.
+
+Operators prepare staging provider accounts, install the staging GitHub App on
+the canary repository, and store a staging monitor API token in production
+before importing. The pack references those credentials; it never stores their
+secrets in a monitor definition.
+
 Each execution of a monitor is a **run**: `queued`, then `running`, then
 exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
 counts as a failure; a run interrupted by a lost worker or runner never does.
+
+ A failed run is repeated before it counts. A repeat that passes records a
+ **flake**; repeats that fail confirm the failure and open or update an incident
+ for the failing step and outcome. Incidents close after consecutive passing
+ runs and can be acknowledged with a reason.
+
+Each incident that opens sends one alert, as does each failed teardown; a flake
+sends none. Alerts appear in-app and use the monitor's notification channels.
+While an open incident is unacknowledged, an alarm banner links to the incidents
+page.
+
+Signed-in operators open **Monitors** from the main navigation. The
+**Monitors** tab lists each monitor's state (passing, failing, flaky or
+disabled), its last run, its 30-day pass rate and a sparkline of recent
+durations, and the shared filter bar filters it by name, state and alert
+policy. The **In flight** tab shows the runs executing now, the step each is
+on, and the elapsed time of the run and of the step against their deadlines,
+updating live as steps finish. Opening a run shows the **run inspector**: every
+step's outcome with the expected and actual values, timings, the request and
+response, script log lines, teardown results and any screenshots or browser
+logs, with a **Run again** button.
+Opening a monitor shows its **monitor page**: the steps and assertions,
+schedule, alert policy and enabled state, run history, per-step durations,
+incidents, and saved versions with structured diffs that flag loosened checks.
+
+The **Incidents** page lists the open, acknowledged and recently closed incidents
+of every monitor, each linked to its runs.
+
+Signed-in users also create and change monitors there. The **editor** covers
+steps, assertions, extracts, TypeScript scripts, teardown, schedule, alert
+policy, target and credentials, and every save goes through the same rule
+service the MCP tools use, so the UI accepts and refuses exactly what a tool
+would, with each refusal shown as a typed reason at its place in the
+definition. A changed definition cannot be saved until a **dry run** of exactly
+that definition has passed; the dry run's result appears in the run inspector
+layout. A change that loosens a check is shown as pending and takes effect only
+when an operator presses **Approve** on the monitor page (or discards it with
+**Reject**); the monitor keeps running its previous version meanwhile. The
+**Targets** page creates and edits targets, their host allow-lists, credential
+references and revision source, and a **Shared modules** page saves new
+versions of shared script modules. On the monitor page, **Run now**, **Disable
+monitor** and **Disable step** (each with a reason and an optional expiry) and
+their enable counterparts are available.
 A monitor has at most one run in flight, so a scheduled run that is due
 meanwhile is skipped and counted on the monitor. Every run keeps a typed
 result per step (passed, assertion failed, timeout, unreachable, auth failed,
@@ -1007,6 +1078,31 @@ settings: step results are kept for 90 days and artifacts (screenshots, bodies
 and logs) for 14 days by default. The runs themselves are kept, so history and
 pass rates survive.
 
+A **browser** step drives a headless Chromium (Playwright) through `visit`,
+`fill`, `select`, `click`, `wait_for` and `screenshot` actions, and its
+`element` (visible, hidden, text, count) and `url` assertions look at the page
+as the step left it. The browser lasts for the whole run, so later steps and
+scripts (`ctx.page`) continue on the same page. Every request, redirect hop and
+WebSocket is held to the target's allow-list: a navigation to another host ends
+the step with `setup_failed` naming it, and a blocked sub-request is marked in
+the network log. Each browser step keeps its console log, network log and a
+screenshot as evidence, shown in the run inspector. A run with a browser step
+goes only to a worker that advertises the `browser` runtime, which workers with
+the worker image's Chromium do.
+
+A target can have a **revision source**: a request and a JSON path (for example
+`GET /version` and `$.build.sha`) that report the revision it is deployed at.
+Every run records that revision when it starts. Each scheduler tick reads the
+revision of every target that has a monitor set to run after each deploy; the
+first revision read is only a baseline, and a later, different one records a
+deploy (old revision, new revision, time) and starts those monitors. A deploy
+pipeline can announce a deploy instead with
+`POST /api/v1/admin/monitors/targets/<id>/deploys` and the body
+`{"revision": "<revision>"}`, authenticated with an administrator's API token;
+it records the same deploy, and announcing the revision the target is already at
+records nothing. A failed run, an incident and the monitor page show the deploys
+between the last passing run and the failure.
+
 A **script** covers whatever the built-in steps and assertions do not. A
 `script` step, or a `script` assertion on any step, is a TypeScript module that
 exports one async function. It receives a context with `ctx.http` (requests to
@@ -1014,7 +1110,7 @@ hosts on the target's allow-list, with the target credentials the step lists
 attached by name), `ctx.vars` (variables of the run, readable and writable, and
 kept for later steps and teardown), `ctx.expect` (an expectation that records
 the expected and the actual value), `ctx.log` (lines kept as evidence) and
-`ctx.page` (null until browser steps arrive). A script step passes when the
+`ctx.page` (the run's browser page when the monitor has a browser step, otherwise null). A script step passes when the
 function returns. A failed expectation is `assertion_failed`, an overrun of its
 deadline is `timeout`, a refused or failed request keeps its own typed outcome,
 and any other throw is `script_error` with the error class and stack. A script
@@ -1032,3 +1128,12 @@ exports directly. A definition runs the module version it was saved with.
 a pass, a failure, a timeout, a crashed script or a cancellation. Their results
 are kept apart from the steps' and show the variables the steps had set. A
 teardown failure is recorded but never changes the outcome of the run.
+
+Administrators can also work with monitors from chat. Twelve typed tools read
+monitors, runs and targets, dry-run a definition, create and update monitors,
+pause and resume a monitor or one step, run one now, acknowledge an incident
+and ask for an investigation (which is refused until investigations exist).
+The tools use the same rules as the editor: a change is checked first, a
+change that cannot be saved or run is refused with a typed reason before any
+confirmation is offered, and one that loosens a check is held as a pending
+version until an operator approves it, exactly as in the UI.

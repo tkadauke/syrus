@@ -7,7 +7,11 @@ $ARGUMENTS
 
 Your job is to make it mergeable again. Specifically:
 
-1. Run `git fetch origin <base_branch>` (the base branch name is given in the context above) so you have the latest base.
+1. Do not fetch. Syrus has already fetched the latest base into
+   `origin/<base_branch>` (the base branch name is given in the context above)
+   with its own credentials. You have no GitHub credentials, so `git fetch`
+   and `git pull` fail on a private repository; that failure is expected and
+   is not a reason to stop.
 2. If the context identifies this as a detach repair, run the exact
    `git rebase --onto` command given there. Its owned-patch boundary is the
    verified boundary of the Job-owned patch and must not be replaced with an
@@ -15,7 +19,9 @@ Your job is to make it mergeable again. Specifically:
    already on the branch specified in the context).
 3. If conflicts come up, **resolve them mechanically** — preserve both intents
    where possible, prefer minimal edits, never delete code that looks like real
-   work just to make the rebase clean.
+   work just to make the rebase clean. For modify/delete conflicts and branches
+   that replace sources with generated output, follow the
+   [generated-output rebase pitfall](../../../docs/engineering/pitfalls/workspace-and-execution.md#keeping-generated-output-across-a-rebase).
 4. Continue the rebase (`git add <resolved files> && git rebase --continue`)
    until it completes.
 5. Do NOT make functional changes beyond what conflict resolution requires.

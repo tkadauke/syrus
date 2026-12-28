@@ -84,6 +84,28 @@ RSpec.describe JobBundleDispatcher do
     expect(StepDispatcher).to have_received(:start_workflow).with(workflow)
   end
 
+  it "defers without waiting under member locks when a deletion claim races the preflight" do
+    a = approved_job(1)
+    b = approved_job(2)
+    preflight_calls = 0
+    allow(BranchCleanup::DeletionFence).to receive(:ensure_present!).and_wrap_original do |method, job:|
+      method.call(job:).tap do
+        preflight_calls += 1
+        if preflight_calls == 2
+          job.update_columns(branch_deletion_claimed_at: Time.current, branch_deletion_claimed_sha: job.head_sha)
+        end
+      end
+    end
+
+    expect(described_class.try_dispatch!(repository)).to be_nil
+
+    expect(preflight_calls).to eq(2)
+    expect(MergeTrain.count).to eq(0)
+    expect(a.reload).to be_approved
+    expect(b.reload).to be_approved
+    expect(StepDispatcher).not_to have_received(:start_workflow)
+  end
+
   # A main-branch grade starts after every landing and used to inherit the
   # repository lock scope, holding it for the whole grade -- 41 to 253 minutes
   # in production. The launcher then refused the next bundle, try_dispatch!
@@ -657,5 +679,76 @@ RSpec.describe JobBundleDispatcher do
     )
 
     expect(described_class.try_dispatch!(repository)).to be_present
+  end
+
+  # Regression: looking for a failed bundle whose repair could be replayed ran
+  # the expensive eligibility check against every failed bundle the repository
+  # ever had, before comparing members. On production that was minutes of
+  # queries inside the dispatch transaction, holding every member's row lock
+  # while concurrent approvals timed out waiting for it.
+  describe "fix replay source lookup" do
+    def failed_bundle!(members, finished_at:)
+      train = MergeTrain.create!(repository: repository, base_branch: repository.default_branch, priority: "medium",
+                                 state: "failed", integration_branch: "syrus/train-#{SecureRandom.hex(3)}",
+                                 integration_sha: SecureRandom.hex(20), finished_at: finished_at)
+      members.each_with_index { |job, index| MergeTrainMember.create!(merge_train: train, job: job, position: index, state: "failed") }
+      train
+    end
+
+    it "checks eligibility only for failed bundles with exactly the same members, in order" do
+      a, b, c = approved_job(1), approved_job(2), approved_job(3)
+      5.times { |index| failed_bundle!([ a, c ], finished_at: (index + 1).minutes.ago) }
+      failed_bundle!([ a, b, c ], finished_at: 1.minute.ago)
+      reordered = failed_bundle!([ b, a ], finished_at: 2.minutes.ago)
+      match = failed_bundle!([ a, b ], finished_at: 3.minutes.ago)
+      checked = []
+      allow(MergeTrainFixReplay).to receive(:eligible_source?).and_wrap_original do |original, train|
+        checked << train.id if train
+        original.call(train)
+      end
+      allow(MergeTrainFixReplay).to receive(:source_artifacts_for).and_call_original
+
+      described_class.new(repository).send(:fix_replay_artifacts_for, [ a, b ])
+
+      expect(checked.uniq).to eq([ match.id ])
+      expect(checked).not_to include(reordered.id)
+    end
+
+    it "replays the most recent eligible matching bundle" do
+      a, b = approved_job(1), approved_job(2)
+      older = failed_bundle!([ a, b ], finished_at: 10.minutes.ago)
+      newer = failed_bundle!([ a, b ], finished_at: 2.minutes.ago)
+      allow(MergeTrainFixReplay).to receive(:eligible_source?) { |train| train.id == older.id }
+      allow(MergeTrainFixReplay).to receive(:source_artifacts_for).and_return({ "replay" => true })
+
+      described_class.new(repository).send(:fix_replay_artifacts_for, [ a, b ])
+
+      expect(MergeTrainFixReplay).to have_received(:eligible_source?).with(newer).ordered
+      expect(MergeTrainFixReplay).to have_received(:source_artifacts_for).with(older)
+    end
+  end
+
+  # Regression: a lock conflict while instantiating the bundle workflow was
+  # rescued after escaping a plain nested transaction block. Inside a caller's
+  # transaction nothing rolled back, so the caller committed a building train
+  # and landing members with no workflow, and that train then blocked every
+  # later bundle for the repository.
+  it "leaves no train behind when instantiating the workflow conflicts inside a caller's transaction" do
+    a, b = approved_job(1), approved_job(2)
+    allow(LandingBundleAssembler).to receive(:for_repository).and_return(
+      LandingBundleAssembler::Result.new(ready: true, reason: nil, priority: "medium", members: [ a, b ])
+    )
+    allow(WorkUnits::Launcher).to receive(:instantiate)
+      .and_raise(WorkUnits::Launcher::LockConflict.new(lock_key: "landing:repository:#{repository.id}", work_unit: nil))
+
+    result = :unset
+    expect {
+      ActiveRecord::Base.transaction { result = described_class.try_dispatch!(repository) }
+    }.not_to change(MergeTrain, :count)
+
+    expect(WorkUnits::Launcher).to have_received(:instantiate)
+    expect(result).to be_nil
+    expect([ a.reload.state, b.reload.state ]).to eq(%w[approved approved])
+    expect(MergeTrainMember.where(job_id: [ a.id, b.id ])).to be_empty
   end
 end

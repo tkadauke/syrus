@@ -210,6 +210,13 @@ RSpec.describe PreparedWorkspaceArchive do
     end
   end
 
+  # Regression: archives built before venv scripts were made relocatable are
+  # still reused by fingerprint, so their broken console scripts would keep
+  # failing graders until the fingerprint changes.
+  it "retires prepared trees built with absolute venv interpreter paths" do
+    expect(described_class::PREPARE_CACHE_FORMAT_VERSION).to be >= 4
+  end
+
   describe "against the Disk-backed default service" do
     it "publishes the archive without ever writing a local archive file" do
       before_tmp_files = tmp_snapshot
@@ -223,6 +230,18 @@ RSpec.describe PreparedWorkspaceArchive do
       expect(blob.checksum).to be_present
       expect(blob.metadata["sha256"]).to be_present
       expect(blob.metadata["compression_level"]).to eq(1)
+    end
+
+    # Regression: graders restore the archive in another directory, where a
+    # venv console script naming this workspace's python failed to spawn.
+    it "archives venv console scripts that run from wherever the archive is restored" do
+      bin = File.join(workspace_dir, ".venv", "bin")
+      FileUtils.mkdir_p(bin)
+      File.write(File.join(bin, "pytest"), "#!#{bin}/python\nimport pytest\n")
+
+      expect(archive.publish!).to eq(true)
+
+      expect(File.read(File.join(bin, "pytest"))).to start_with("#!/bin/sh\n'''exec'")
     end
 
     it "is idempotent once metadata already matches the published archive" do

@@ -1024,7 +1024,11 @@ RSpec.describe PreviewProxyMiddleware do
     end
 
     it "widens the Permissions-Policy by exactly the granted device feature" do
-      token = PreviewPanel::AccessToken.issue(panel, mode: "interactive", viewer_id: viewer_id, devices: [ "camera" ])
+      authority = PreviewSession::GrantAuthority.new(user: user, panel: panel, viewer_id: viewer_id, expires_at: 1.hour.from_now)
+      authority.grant!(PreviewSession::Capability.parse("camera"), "session")
+      token = PreviewSession::TokenMinter.issue(
+        user: user, panel: panel, version: panel.current_version, mode: "interactive", viewer_id: viewer_id
+      )
 
       _, headers, = serve(token)
 
@@ -1032,13 +1036,38 @@ RSpec.describe PreviewProxyMiddleware do
     end
 
     it "widens image, style, font and media sources by exactly the granted origin, and nothing else" do
-      token = PreviewPanel::AccessToken.issue(panel, mode: "interactive", viewer_id: viewer_id, asset_origins: [ "https://cdn.example.com" ])
+      authority = PreviewSession::GrantAuthority.new(user: user, panel: panel, viewer_id: viewer_id, expires_at: 1.hour.from_now)
+      authority.grant!(PreviewSession::Capability.parse("external_asset", url: "https://cdn.example.com/image.png"), "session")
+      token = PreviewSession::TokenMinter.issue(
+        user: user, panel: panel, version: panel.current_version, mode: "interactive", viewer_id: viewer_id
+      )
 
       _, headers, = serve(token)
       csp = headers["Content-Security-Policy"]
 
       expect(csp).to include("img-src 'self' data: blob: https://cdn.example.com", "style-src 'self' 'unsafe-inline' https://cdn.example.com")
       expect(csp).to include("connect-src 'none'", "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:")
+    end
+
+    it "narrows a minted token when its standing grants are revoked" do
+      authority = PreviewSession::GrantAuthority.new(user: user, panel: panel, viewer_id: viewer_id, expires_at: 1.hour.from_now)
+      camera = authority.grant!(PreviewSession::Capability.parse("camera"), "session")
+      asset = authority.grant!(PreviewSession::Capability.parse("external_asset", url: "https://cdn.example.com/image.png"), "session")
+      token = PreviewSession::TokenMinter.issue(
+        user: user, panel: panel, version: panel.current_version, mode: "interactive", viewer_id: viewer_id
+      )
+
+      _, widened_headers, = serve(token)
+      expect(widened_headers["Permissions-Policy"]).to include("camera=*")
+      expect(widened_headers["Content-Security-Policy"]).to include("https://cdn.example.com")
+
+      camera.revoke!
+      asset.revoke!
+
+      _, headers, = serve(token)
+
+      expect(headers["Permissions-Policy"]).to include("camera=()")
+      expect(headers["Content-Security-Policy"]).not_to include("https://cdn.example.com")
     end
 
     it "ignores device and asset claims on a static token" do

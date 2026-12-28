@@ -2,7 +2,6 @@ import { PUBLILIUS_SYRUS_QUOTES } from "./appChromeV2/quotes"
 import {
   ChevronDownIcon,
   GripIcon,
-  PencilIcon,
   MenuIcon,
   MoonIcon,
   PlusIcon,
@@ -1936,27 +1935,15 @@ function SidebarContent({
               </section>
             ) : null}
           </nav>
-          {user && !collapsed ? (
+          {editMode ? (
             <div className="mt-2 flex justify-end">
-              {editMode ? (
-                <button
-                  className="rounded px-2 py-1 text-xs font-medium text-brand hover:bg-gray-100 dark:hover:bg-gray-800"
-                  onClick={() => setEditingNav(false)}
-                  type="button"
-                >
-                  {t("nav:sidebar_edit_done")}
-                </button>
-              ) : (
-                <button
-                  aria-label={t("nav:sidebar_edit_enter")}
-                  className="rounded p-1.5 text-gray-500 hover:bg-gray-100 hover:text-brand dark:text-gray-400 dark:hover:bg-gray-800"
-                  onClick={() => setEditingNav(true)}
-                  title={t("nav:sidebar_edit_enter")}
-                  type="button"
-                >
-                  <PencilIcon />
-                </button>
-              )}
+              <button
+                className="rounded px-2 py-1 text-xs font-medium text-brand hover:bg-gray-100 dark:hover:bg-gray-800"
+                onClick={() => setEditingNav(false)}
+                type="button"
+              >
+                {t("nav:sidebar_edit_done")}
+              </button>
             </div>
           ) : null}
           {editMode ? (
@@ -1988,6 +1975,7 @@ function SidebarContent({
             <SettingsPopup
               collapsed={collapsed}
               onCloseDrawer={onCloseDrawer}
+              onCustomizeSidebar={() => setEditingNav(true)}
               onNotice={onNotice}
               prefix={prefix}
               showTeamProfile={showTeamProfile}
@@ -2432,6 +2420,7 @@ function SidebarDashboardSubjects({ onCloseDrawer, payload, prefix }: { onCloseD
 function SettingsPopup({
   collapsed,
   onCloseDrawer,
+  onCustomizeSidebar,
   onNotice,
   prefix,
   showTeamProfile,
@@ -2439,6 +2428,7 @@ function SettingsPopup({
 }: {
   collapsed: boolean
   onCloseDrawer: () => void
+  onCustomizeSidebar: () => void
   onNotice: (message: string | null) => void
   prefix: string
   showTeamProfile: boolean
@@ -2489,6 +2479,18 @@ function SettingsPopup({
           <ThemePicker />
           <ColorThemePicker />
           <div className="my-1 border-t border-gray-100 dark:border-gray-800" />
+          {collapsed ? null : (
+            <button
+              className={popupButtonClass()}
+              onClick={() => {
+                setOpen(false)
+                onCustomizeSidebar()
+              }}
+              type="button"
+            >
+              {t("nav:sidebar_edit_enter")}
+            </button>
+          )}
           <Link className={popupLinkClass()} onClick={onCloseDrawer} to={`${prefix}/profiles/${user.id}`}>
             {t("nav:profile")}
           </Link>

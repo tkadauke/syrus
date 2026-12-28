@@ -115,6 +115,8 @@ RSpec.describe "admin API prefix ownership" do
   ROUTES
 
   REVIEWED_OPERATOR_ADMIN_ROUTES = <<~ROUTES.lines.map(&:strip).reject(&:blank?).freeze
+    POST /api/v1/admin/provider_probes api/v1/admin/provider_probes#create
+    GET /api/v1/admin/provider_probes/:id api/v1/admin/provider_probes#show
     GET /api/v1/admin/plugin_desired_state api/v1/admin/plugin_desired_state#show
     POST /api/v1/admin/plugin_desired_state/apply api/v1/admin/plugin_desired_state#apply
     POST /api/v1/admin/jobs/:id/force_fail api/v1/admin/jobs#force_fail
@@ -265,6 +267,7 @@ RSpec.describe "admin API prefix ownership" do
     plugin_runtime POST /api/v1/app/admin/plugin_services/:name/restart api/v1/app/admin/plugin_services#restart
     plugin_runtime POST /api/v1/app/admin/plugin_services/:name/start api/v1/app/admin/plugin_services#start
     plugin_runtime POST /api/v1/app/admin/plugin_services/:name/stop api/v1/app/admin/plugin_services#stop
+    syrus_dev GET /api/v1/app/admin/invariant_violations api/v1/app/admin/invariant_violations#index
     syrus_dev GET /api/v1/app/admin/operational_logs api/v1/app/admin/operational_logs#index
     syrus_dev GET /api/v1/app/admin/performance api/v1/app/admin/performance#show
     syrus_dev GET /api/v1/app/admin/performance/events api/v1/app/admin/performance#events
@@ -292,6 +295,7 @@ RSpec.describe "admin API prefix ownership" do
     design_docs GET /api/v1/admin/design_docs/:id/versions api/v1/admin/design_docs#versions
     design_docs PATCH /api/v1/admin/design_docs/:id api/v1/admin/design_docs#update
     design_docs POST /api/v1/admin/design_docs api/v1/admin/design_docs#create
+    monitors POST /api/v1/admin/monitors/targets/:id/deploys api/v1/admin/monitor_deploys#create
     scheduled_tasks GET /api/v1/admin/cron_templates api/v1/admin/cron_templates#index
     scheduled_tasks GET /api/v1/admin/cron_templates/:id api/v1/admin/cron_templates#show
     scheduled_tasks GET /api/v1/admin/scheduled_tasks api/v1/admin/scheduled_tasks#index

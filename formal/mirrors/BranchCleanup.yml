@@ -5,6 +5,30 @@ models:
     owner: Reconciler
     method: unsafe_reason
     sha: 3fee31b731af044c
+  - path: app/services/branch_cleanup/reconciler.rb
+    owner: Reconciler
+    method: call_with_fence
+    sha: b176898ee45f88fd
+  - path: app/services/branch_cleanup/deletion_fence.rb
+    owner: DeletionFence
+    method: self.delete!
+    sha: c04200d4aebb142c
+  - path: app/services/branch_cleanup/deletion_fence.rb
+    owner: DeletionFence
+    method: self.claim
+    sha: 71b7a572a5e8dfc9
+  - path: app/services/branch_cleanup/deletion_fence.rb
+    owner: DeletionFence
+    method: self.resolve
+    sha: 51f16660ca1f7439
+  - path: app/services/branch_cleanup/deletion_fence.rb
+    owner: DeletionFence
+    method: self.ensure_present!
+    sha: 054cab5d777e9d34
+  - path: app/services/branch_cleanup/deletion_fence.rb
+    owner: DeletionFence
+    method: self.recover_stale_claim!
+    sha: 22e031b91248c139
   - path: app/services/pull_request_merge_closer.rb
     owner: PullRequestMergeCloser
     method: delete_branch
@@ -37,22 +61,61 @@ models:
     owner: CancelTakeover
     method: call
     sha: 1293f7001d22d898
+  - path: app/services/branch_cleanup/mirrors.rb
+    owner: Mirrors
+    constant: FILES
+    sha: 25322c95625c0cd7
+  - path: app/jobs/grace_period_expiry_job.rb
+    owner: GracePeriodExpiryJob
+    method: delete_branch_if_needed
+    sha: 184a4ddfe9bfaa12
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: delete_fork_branch
+    sha: 54f82c4f46eb199c
+  - path: app/jobs/poll_pull_request_job.rb
+    owner: PollPullRequestJob
+    method: fork_review_upstream_job?
+    sha: b2a74d84be3d155b
+  - path: app/services/reset_jobs/operation.rb
+    owner: Operation
+    method: self.preflight
+    sha: 78075cca5c5c2aa7
+  - path: app/services/reset_jobs/operation.rb
+    owner: Operation
+    method: remove_remote_state!
+    sha: b589e314334f9daf
+  - path: app/services/merge_train_failure_handler.rb
+    owner: MergeTrainFailureHandler
+    method: delete_integration_branch
+    sha: 0a8fcd253721a77d
+  - path: app/services/merge_train_member_landed_cleanup.rb
+    owner: MergeTrainMemberLandedCleanup
+    method: clean_up_branch
+    sha: 44af84542c861fe0
+  - path: app/services/steps/auto_merge.rb
+    owner: AutoMerge
+    method: call
+    sha: f85b688813da9cbb
+  - path: app/services/steps/merge_train_land.rb
+    owner: MergeTrainLand
+    method: delete_branch_after_landing
+    sha: 8b303959806e0463
   conformance:
-    mode: fixture
+    mode: interleaving
     oracle: branch_cleanup
-    spec: spec/formal/branch_cleanup_conformance_spec.rb
-    domain: "The fixture exhausts all 256 combinations of the eight facts read by
-      Reconciler#unsafe_reason. Repository/branch equality is a caller premise:
+    spec: spec/formal/branch_deletion_fence_interleaving_spec.rb
+    domain: "The interleaving spec forces deletion and a concurrent need-creator
+      across the durable claim boundary. Repository/branch equality is a caller premise:
       the four deletion paths pass job.repository and job.branch_name, verified by
       this conformance spec. That premise does not establish that Syrus created the
       remote ref; creation provenance is assumed. Remote SHA movement, final-snapshot materialization,
-      API failure, dry runs and already-missing refs can prevent a deletion but
-      cannot enable one, so they are abstracted away. The proof covers every input
-      in this lookup-snapshot domain. The model separately exhibits the reachable
-      schedule where a concurrent user appears after its lookup and before GitHub
-      deletion; Ruby holds no cross-system lock, so the full property remains
-      partial. The accepted scope does not add database-only fencing because an
-      externally created GitHub PR cannot participate in it. The pre-fix theorem
+      API failure and dry runs can prevent a deletion but cannot enable one, while
+      already-missing refs are recorded as deleted for later restoration. These
+      outcomes are abstracted from the schedule theorem. The model separately exhibits the reachable
+      historical schedule where a concurrent user appears after its lookup and before GitHub
+      deletion. The deletion claim and need-creator restore now close that schedule
+      for Syrus-managed work. The pre-fix theorem
       retains the merged-fork external-PR counterexample fixed by the external-Job
       guard. The Coding Mode protocol abstracts branch names to the Job-owned
       branch and one chat-created scratch branch. It proves arbitrary-length
@@ -61,5 +124,4 @@ models:
       Job remains nonterminal (and therefore visible to live_job_branch?)
       throughout. Push is an explicit environment transition that publishes
       the recorded checkout; the fixture conforms takeover and both cancellation
-      entry points against Ruby. Other actors and cross-system races remain in
-      the partial cleanup result above."
+      entry points against Ruby."

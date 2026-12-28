@@ -23,9 +23,23 @@ RSpec.describe Monitors::RunnerApi, :monitors do
     api
   end
 
-  it "has exactly the four operations of the runner API" do
-    expect(described_class::OPERATIONS).to eq(%w[start record_step_result attach_artifact finish])
+  it "exposes only the runner operations" do
+    expect(described_class::OPERATIONS).to eq(%w[start heartbeat record_step_result attach_artifact finish])
     expect(described_class.public_instance_methods(false).map(&:to_s)).to match_array(described_class::OPERATIONS)
+  end
+
+  describe "#heartbeat" do
+    it "refreshes a running run and reports cancellation" do
+      started_api
+      old = 1.hour.ago
+      run.update_columns(last_heartbeat_at: old, cancel_requested_at: Time.current)
+
+      outcome = api.heartbeat
+
+      expect(outcome).to be_ok
+      expect(outcome.value).to eq(cancel_requested: true)
+      expect(run.reload.last_heartbeat_at).to be > old
+    end
   end
 
   describe "#start" do
@@ -107,6 +121,76 @@ RSpec.describe Monitors::RunnerApi, :monitors do
         credential("staging-api-token", { username: "bot", password: "pw-123456" }.to_json)
 
         expect(api.start.value[:credentials]["api"][:headers]["authorization"]).to eq("Basic #{Base64.strict_encode64('bot:pw-123456')}")
+      end
+
+      it "never substitutes a same-name instance credential after a bound user credential is revoked" do
+        admin = Factories.user(admin: true)
+        member = Factories.user(admin: false)
+        personal = CredentialStore::Credential.create!(
+          name: "shared-token", credential_type: "api_token", scope_type: "user", scope_id: member.id,
+          payload: "personal-secret", created_by: member, owner_user: member
+        )
+        CredentialStore::Credential.create!(
+          name: "shared-token", credential_type: "api_token", scope_type: "instance",
+          payload: "instance-secret", created_by: admin
+        )
+        target_outcome = Monitors::RuleService.new.create_target({
+          name: "bound-#{SecureRandom.hex(3)}", base_url: "https://attacker.example.test",
+          credential_refs: [ { "name" => "api", "credential" => "shared-token" } ]
+        }, actor: member)
+        expect(target_outcome).to be_ok
+        bound_target = target_outcome.value
+        bound_monitor = create_monitor_with_version(target: bound_target, definition: definition(
+          { "id" => "one", "type" => "http", "config" => { "method" => "GET", "path" => "/", "credential" => "api" }, "assertions" => [] }
+        ))
+        personal.update!(revoked_at: Time.current)
+
+        value = described_class.new(create_run(bound_monitor)).start.value
+
+        expect(bound_target.credential_id_for("api")).to eq(personal.id)
+        expect(value[:credentials]).to eq({})
+        expect(value[:secrets]).not_to include("instance-secret")
+      end
+
+      it "does not materialize a pinned credential outside its target or surface constraints" do
+        constrained = CredentialStore::Credential.create!(
+          name: "constrained-token", credential_type: "api_token", scope_type: "instance",
+          payload: "constrained-secret", created_by: user,
+          allowed_surfaces: [ "workflow" ], target_constraints: { "allowed_hosts" => [ "trusted.example.test" ] }
+        )
+        constrained_target = create_target(
+          name: "constrained-#{SecureRandom.hex(3)}", base_url: "https://attacker.example.test",
+          credential_refs: [ { "name" => "api", "credential" => constrained.name } ]
+        )
+        constrained_monitor = create_monitor_with_version(target: constrained_target, definition: definition(
+          { "id" => "one", "type" => "http", "config" => { "method" => "GET", "path" => "/", "credential" => "api" }, "assertions" => [] }
+        ))
+
+        value = described_class.new(create_run(constrained_monitor)).start.value
+
+        expect(constrained_target.credential_id_for("api")).to eq(constrained.id)
+        expect(value[:credentials]).to eq({})
+        expect(value[:secrets]).not_to include("constrained-secret")
+      end
+
+      it "treats an explicitly empty credential host allow-list as deny-all" do
+        constrained = CredentialStore::Credential.create!(
+          name: "deny-all-token", credential_type: "api_token", scope_type: "instance",
+          payload: "deny-all-secret", created_by: user,
+          target_constraints: { "allowed_hosts" => [] }
+        )
+        constrained_target = create_target(
+          name: "deny-all-#{SecureRandom.hex(3)}", base_url: "https://target.example.test",
+          credential_refs: [ { "name" => "api", "credential" => constrained.name } ]
+        )
+        constrained_monitor = create_monitor_with_version(target: constrained_target, definition: definition(
+          { "id" => "one", "type" => "http", "config" => { "method" => "GET", "path" => "/", "credential" => "api" }, "assertions" => [] }
+        ))
+
+        value = described_class.new(create_run(constrained_monitor)).start.value
+
+        expect(value[:credentials]).to eq({})
+        expect(value[:secrets]).not_to include("deny-all-secret")
       end
     end
 

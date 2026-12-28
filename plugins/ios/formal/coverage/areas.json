@@ -1,0 +1,7 @@
+[
+  {
+    "id": "ios-simulator",
+    "title": "iOS simulator lifecycle",
+    "summary": "Runtime sessions and Runs share simulator devices safely, and input refs remain bound to the screen structure that issued them."
+  }
+]

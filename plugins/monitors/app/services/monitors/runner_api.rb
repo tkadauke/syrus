@@ -1,16 +1,17 @@
 require "base64"
 
 module Monitors
-  # The narrow API a runner uses to report one run: start it, record a step
-  # result, attach an artifact and finish it. It is bound to one run, so a
-  # runner can only ever write to the run it was started for, and it has no
-  # other public operation. Every value it stores is redacted first.
+  # The narrow API a runner uses to report one run: start it, keep its lease
+  # alive, record a step result, attach an artifact and finish it. It is bound
+  # to one run, so a runner can only ever write to the run it was started for,
+  # and it has no other public operation. Every value it stores is redacted first.
   class RunnerApi
-    OPERATIONS = %w[start record_step_result attach_artifact finish].freeze
+    OPERATIONS = %w[start heartbeat record_step_result attach_artifact finish].freeze
     FINISH_OUTCOMES = %w[completed cancelled].freeze
 
-    def initialize(run, worker_hostname: nil, redactor: Redactor.new)
+    def initialize(run, worker_hostname: nil, redactor: Redactor.new, revision_reader: RevisionReader.new)
       @run = run
+      @revision_reader = revision_reader
       @worker_hostname = worker_hostname
       @redactor = redactor
     end
@@ -18,10 +19,20 @@ module Monitors
     # Moves the run from queued to running and returns what the runner needs
     # to execute it: the version's definition and the target.
     def start
+      revision = revision_to_record
       with_run(expected: "queued") do |run|
+        run.target_revision ||= revision
         run.worker_hostname = @worker_hostname
         run.begin_execution!
         Result.ok(start_payload(run))
+      end
+    end
+
+    # Keeps a long, bounded step distinguishable from a runner that stopped.
+    def heartbeat
+      with_run(expected: "running") do |run|
+        touch_heartbeat(run)
+        Result.ok(cancel_requested: run.cancel_requested_at.present?)
       end
     end
 
@@ -38,7 +49,7 @@ module Monitors
         )
         next Result.refused(invalid(result)) unless result.save
 
-        heartbeat(run)
+        touch_heartbeat(run)
         Result.ok(cancel_requested: run.cancel_requested_at.present?)
       end
     end
@@ -57,7 +68,7 @@ module Monitors
         next Result.refused(artifact) if artifact.is_a?(Refusal)
         next Result.refused(invalid(artifact)) unless artifact.save
 
-        heartbeat(run)
+        touch_heartbeat(run)
         Result.ok(artifact_id: artifact.id)
       end
     end
@@ -81,6 +92,23 @@ module Monitors
     end
 
     private
+
+    # The revision the target is at as this run starts. Read before the run is
+    # locked, because it is a network call. A run started by a deploy already
+    # carries the revision that deploy was seen at; a revision that cannot be
+    # read leaves the run without one.
+    def revision_to_record
+      return nil if @run.target_revision.present?
+
+      target = @run.execution_target
+      return nil if target.nil? || target.revision_source.blank?
+
+      read = @revision_reader.call(target)
+      read.ok? ? read.value : nil
+    rescue StandardError => error
+      Rails.logger.error("[Monitors::RunnerApi] run #{@run.id}: revision: #{error.class}: #{error.message}")
+      nil
+    end
 
     def with_run(expected:)
       @run.with_lock do
@@ -139,13 +167,13 @@ module Monitors
         StepTypes.fetch(step["type"])&.credential_refs(step["config"].to_h) || []
       end
       refs.uniq.each_with_object({}) do |ref, resolved|
-        credential_name = target.credential_name_for(ref)
-        found = credential_name && CredentialLookup.resolve(credential_name)
+        credential_id = target.credential_id_for(ref)
+        found = credential_id && CredentialLookup.resolve(credential_id, target: target)
         resolved[ref] = found if found
       end
     end
 
-    def heartbeat(run) = run.update_columns(last_heartbeat_at: Time.current)
+    def touch_heartbeat(run) = run.update_columns(last_heartbeat_at: Time.current)
 
     def step_result_refusal(run, step_id, phase, outcome, fields)
       return Refusal.new(:outcome_invalid, outcome: outcome) unless Outcomes.fetch(outcome)

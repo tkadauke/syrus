@@ -33,6 +33,9 @@ async function executeStep(step, executors, context) {
   if (!executor) {
     return { outcome: "setup_failed", fields: { subject: `step_type:${step.type}` }, artifacts: [] };
   }
+  const heartbeatTimer = Number.isFinite(context.heartbeatIntervalMs) && context.heartbeatIntervalMs > 0
+    ? setInterval(() => context.heartbeat().catch((error) => console.error(error?.stack ?? String(error))), context.heartbeatIntervalMs)
+    : undefined;
   try {
     const result = await executor.execute(step, context);
     return redactExecution({ artifacts: [], ...result }, context.redact);
@@ -42,6 +45,8 @@ async function executeStep(step, executors, context) {
       fields: { error_class: error?.constructor?.name ?? "Error", stack: String(error?.stack ?? error) },
       artifacts: [],
     }, context.redact);
+  } finally {
+    clearInterval(heartbeatTimer);
   }
 }
 
@@ -61,6 +66,8 @@ export async function executeRun(api, executors, runtime = {}) {
     redact: makeRedactor(run.secrets ?? []),
     fetch: runtime.fetch ?? globalThis.fetch,
     sleep: runtime.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    heartbeat: api.heartbeat,
+    heartbeatIntervalMs: api.heartbeatIntervalMs,
   };
   let position = 0;
   let failed = false;

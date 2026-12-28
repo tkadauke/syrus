@@ -1,0 +1,38 @@
+# Which Ruby methods this Lean model mirrors. Generated hashes are maintained
+# by bin/formal-mirrors --update after its interleaving conformance spec passes.
+models:
+- model: RuntimeRelayDisconnectSafety.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/runtime_relay_disconnect_safety_spec.rb
+    domain: Two Links for one worker interleave replacement dispatch with the old
+      Link disconnecting on separate database connections.
+  mirrors:
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: handle_hello
+    sha: a64d57412f544875
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: disconnected!
+    sha: 7328e6a122958939
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: pump
+    sha: bda4e338ca2f5e92
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: owns_connection?
+    sha: 83c319e3b2e47029
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: dispatch_pending
+    sha: 9c886f203f4e4d7e
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: fail_dispatched_calls
+    sha: bc8d4541241ce3e2
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: connection_scoping_available?
+    sha: d68778700a9b166b

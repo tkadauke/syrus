@@ -10,7 +10,9 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       user: user, repository: repository, epic: epic,
       issue_number: issue_number, state: state,
       pr_number: 500 + issue_number, branch_name: "syrus/issue-#{issue_number}"
-    )
+    ).tap do |job|
+      job.runs.create!(trigger_kind: "initial", agent_provider: job.agent_provider, head_sha: "member-head-#{issue_number}")
+    end
   end
 
   def build_train(members)
@@ -115,6 +117,27 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       described_class.call(workflow: workflow)
 
       expect(client).to have_received(:delete_branch).with(repository.slug, train.integration_branch)
+    end
+
+    # Regression: the dispatcher fails a train it cannot place before any
+    # step runs ("no live worker can run merge_train_assemble"), declaring the
+    # no_capable_worker landing failure code. The train had no failed run, so
+    # the handler fell back to attributable_failure and demoted every member to
+    # implemented, dropping the operator's approvals for a worker outage.
+    it "keeps every member approved when the train failed on a declared capability hold" do
+      a = member_job(issue_number: 1)
+      b = member_job(issue_number: 2)
+      train = build_train([ a, b ])
+      reason = "no_capable_worker: no live worker can run merge_train_assemble (requires {\"os\":[\"linux\"]})"
+      workflow = build_workflow(train, b, failure_reason: reason)
+      workflow.set_artifact!(Workflows::AutoMerge::LANDING_FAILURE_CODE_ARTIFACT, LandingFailureCode::NO_CAPABLE_WORKER)
+      allow(GithubClient).to receive(:for).and_return(instance_double(GithubClient, delete_branch: true))
+
+      described_class.call(workflow: workflow)
+
+      expect([ a.reload.state, b.reload.state ]).to eq(%w[approved approved])
+      expect([ a.landing_failure_code, b.landing_failure_code ]).to all(eq(LandingFailureCode::NO_CAPABLE_WORKER))
+      expect(train.reload.failure_code).to eq(LandingFailureCode::NO_CAPABLE_WORKER)
     end
 
     # Regression (found by the simulator fuzzer): a member's PR merged by
@@ -813,6 +836,8 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       allow(client).to receive(:delete_branch).and_return(true)
       allow(client).to receive(:add_issue_comment)
       allow(client).to receive(:close_pull_request)
+      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "open"))
+      allow(client).to receive(:close_issue)
 
       described_class.call(workflow: workflow)
 
@@ -843,12 +868,15 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       allow(client).to receive(:delete_branch).and_return(true)
       allow(client).to receive(:add_issue_comment)
       allow(client).to receive(:close_pull_request)
+      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "open"))
+      allow(client).to receive(:close_issue)
 
       described_class.call(workflow: workflow)
 
       expect(client).to have_received(:add_issue_comment)
         .with(repository.slug, a.pr_number, a_string_including("Landed via", a.slug))
       expect(client).to have_received(:close_pull_request).with(repository.slug, a.pr_number)
+      expect(client).to have_received(:close_issue).with(repository.slug, a.issue_number)
       expect(a.reload).to be_closed
       expect(a.closure_reason).to eq("pr_merged")
     end
@@ -867,6 +895,7 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       client = instance_double(GithubClient, add_issue_comment: true, close_pull_request: true)
       allow(GithubClient).to receive(:for).and_return(client)
       allow(client).to receive(:delete_branch).and_return(true)
+      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "closed"))
       allow(StackChildPullRequestRetargeter).to receive(:call)
 
       described_class.call(workflow: workflow)
@@ -891,6 +920,7 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       allow(client).to receive(:delete_branch).and_return(true)
       allow(client).to receive(:add_issue_comment).and_raise(Octokit::Error.new)
       allow(client).to receive(:close_pull_request)
+      allow(client).to receive(:fetch_issue).and_return(OpenStruct.new(state: "closed"))
 
       expect { described_class.call(workflow: workflow) }.not_to raise_error
 

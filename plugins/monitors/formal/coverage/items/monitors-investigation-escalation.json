@@ -1,0 +1,17 @@
+{
+  "id": "monitors-investigation-escalation",
+  "area": "monitors",
+  "title": "An incident has at most one investigation, an inconclusive or failed one goes to the operator once and is never retried, and no fix is applied without acceptance unless the policy files it",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "InvestigationEscalation",
+  "notes": "run_at_most_one_investigation: whatever the events, an incident has one investigation. failed_escalates, inconclusive_escalates and escalate_idempotent: a failed investigation and an inconclusive verdict each hand the incident to the operator, once. failed_is_final and reported_is_final: nothing retries a failed investigation or changes a reported one. no_fix_without_acceptance, filed_automatically_needs_policy and decision_final: a fix is applied only when accepted or filed by the policy for a product regression fix Job, and a decision is final. The fixture covers every sequence of up to two events and eighteen longer ones through the real Starter, Submission, Decision and Subscribers."
+}

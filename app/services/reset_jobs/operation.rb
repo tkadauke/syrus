@@ -93,6 +93,9 @@ module ResetJobs
 
     def remove_remote_state!
       client = GithubClient.for(repository: job.repository, user: job.user)
+      # close_pull_request handles not-found/unprocessable responses and raises
+      # on operational failures. Keeping this call before delete_branch ensures
+      # a raised close preserves the branch.
       client.close_pull_request(job.repository.slug, job.pr_number) if job.pr_number.present?
       client.delete_branch(job.repository.slug, job.branch_name) if job.branch_name.present?
       RunCheckpoint.where(job: job).find_each { |checkpoint| client.delete_ref(job.repository.slug, checkpoint.remote_ref) }

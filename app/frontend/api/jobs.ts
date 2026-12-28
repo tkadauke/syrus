@@ -233,6 +233,7 @@ export type JobRecord = {
   delivery_target_ref: string
   needs_attention: boolean
   needs_attention_reason: string | null
+  pending_chat_feedback?: Array<{ id: number; feedback: string; workflow_id: number | null; created_at: string | null }>
   has_open_agent_question?: boolean
   question_eagerness?: import("../components/QuestionEagernessFields").QuestionEagerness | null
   question_eagerness_source?: "job" | "repository" | "user" | "default"

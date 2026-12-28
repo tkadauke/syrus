@@ -146,13 +146,37 @@ class RuntimeControlLease < ApplicationRecord
   # Keep authorization and delivery inside the same session-row lock used by
   # operator aborts. A takeover therefore either wins before delivery starts,
   # or waits for an already-authorized event to finish before it returns.
-  def self.with_agent_input_control(runtime_session)
+  def self.with_agent_input_control(runtime_session, owner_ref: :any)
+    with_input_control(runtime_session, owner: "agent", owner_ref: owner_ref) { |lease| yield lease }
+  end
+
+  # Keep provider authorization and delivery in the same session-row lock for
+  # every caller identity. Besides making operator input atomic with a later
+  # controller acquisition, resolving by owner here prevents a caller from
+  # borrowing the other side's lease.
+  def self.with_input_control(runtime_session, owner:, owner_ref: nil)
+    raise ArgumentError, "unknown runtime control owner #{owner.inspect}" unless owner.in?(%w[user agent])
+
     transaction do
       runtime_session.lock!
-      lease = runtime_session.active_agent_input_lease
+      leases = runtime_session.runtime_control_leases.active.held_by(owner).for_mode("input")
+      leases = leases.where(owner_ref: owner_ref) unless owner_ref == :any
+      lease = leases.first
       return unless lease
 
       yield lease
+    end
+  end
+
+  # Release only the named controller's leases while holding the same session
+  # row lock used by input delivery. An input release therefore either wins
+  # before admission or waits until an admitted device mutation has returned.
+  def self.release_control!(runtime_session:, owner:, owner_ref:)
+    raise ArgumentError, "unknown runtime control owner #{owner.inspect}" unless owner.in?(%w[user agent])
+
+    transaction do
+      runtime_session.lock!
+      runtime_session.runtime_control_leases.active.held_by(owner).where(owner_ref: owner_ref).map(&:release!)
     end
   end
 

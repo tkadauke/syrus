@@ -43,6 +43,9 @@ en:
     runtime_stop:
       failed: "Failed to stop runtime session: %{error}"
       already_in_progress: "Runtime session stop is already in progress; retry runtime_stop."
+  errors:
+    messages:
+      prerequisites_unhealthy: "cannot be enabled until every prerequisite is healthy"
   agent_questions:
     recorded: "Question(s) recorded. End your turn now."
     answered: "Answer submitted. The workflow will continue."
@@ -289,7 +292,6 @@ en:
   errors:
     messages:
       active_owner_conflict: "already has an active preview environment"
-      prerequisites_unhealthy: "cannot be enabled until every prerequisite is healthy"
       inclusion: "is not included in the list"
       review_evidence_run_lineage: "must match the Run lineage"
       review_evidence_provenance_immutable: "review evidence provenance is immutable: %{attributes}"
@@ -395,6 +397,11 @@ en:
       accept_intro: "Accept the invitation on"
       accept_link: "this signup page"
       expires: "This invitation expires on %{date}."
+
+  notification_channel_mailer:
+    notice:
+      subject: "[Syrus] %{body}"
+      open_syrus: "Open Syrus"
 
   system_alert_mailer:
     alarm:
@@ -796,6 +803,8 @@ en:
     user_time_zones:
       invalid_mode: "mode must be automatic or manual"
     admin:
+      provider_probes:
+        invalid: "Choose an enabled agent provider and a supported worker operating system."
       invariants:
         unknown_invariant: "Unknown invariant: %{key}. Known invariants: %{known}."
       plugin_disable:
@@ -1361,30 +1370,3 @@ en:
     chat_title: "MCP bridge: %{name}"
     unauthorized: "A valid MCP bridge token is required."
     name_required: "Give the token a name."
-  repairs:
-    availability:
-      available: "Available"
-      unavailable: "This repair is unavailable in the current state."
-      no_failed_workflow: "There is no failed workflow to repair."
-      not_latest_workflow: "A newer workflow has superseded this attempt."
-      workspace_lost: "The workflow workspace is no longer available."
-      no_change_needed: "No changes were needed."
-      infrastructure_workflow: "Infrastructure workflows use their dedicated recovery action."
-      divergence_resolved: "Branch divergence has already been resolved."
-      no_failed_step: "There is no failed step to retry."
-      remediation_requires_new_attempt: "This failure requires a new workflow attempt."
-      active_run: "Active work must finish before this repair can run."
-      active_work_lock: "Another work unit currently owns this work."
-      merge_train_dispatch_blocked: "The merge train cannot be dispatched yet."
-      no_capable_worker: "No live worker satisfies the placement requirements."
-      resume_unavailable: "The provider session cannot be resumed."
-      session_missing: "No resumable agent session is available."
-      no_parked_question: "There is no live parked question to answer."
-      auto_merge_disabled: "Auto-merge must be enabled before approval."
-      revision_stale: "The Job changed. Review it again before approving."
-      transition_not_allowed: "The current state cannot be reopened."
-      new_attempt_unavailable: "A new attempt cannot start in the current state."
-      not_applicable: "This repair does not apply to the current state."
-      not_implemented: "This operation is not available in the current state."
-      not_closed: "Only a closed Job can be reopened."
-      infrastructure_job: "Infrastructure Jobs cannot be reopened here."

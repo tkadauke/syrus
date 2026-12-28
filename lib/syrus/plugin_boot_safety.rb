@@ -212,7 +212,11 @@ module Syrus
       def self.for(name, ledger)
         { nil => Off, "" => Off, "third_party" => ThirdParty, "recent" => Recent, "all" => All }
           .fetch(name) do
-            warn "Invalid SYRUS_SAFE_MODE #{name.inspect}; expected #{MODES.join(', ')}. Continuing without safe mode."
+            # $stderr, not Kernel#warn: warn prints nothing while $VERBOSE is
+            # nil (ruby -W0, or anything that silenced warnings and left them
+            # off), and an operator who mistyped the safe-mode value they
+            # booted with must always be told it was ignored.
+            $stderr.puts "Invalid SYRUS_SAFE_MODE #{name.inspect}; expected #{MODES.join(', ')}. Continuing without safe mode."
             Off
           end
           .new(ledger)

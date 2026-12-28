@@ -7,6 +7,7 @@ module AgentProviders
     def self.available? = true
 
     def self.provider = "muse"
+    def self.probe(request) = request.invoke(self)
     def self.credential_attributes = %i[muse_api_key]
     def self.default_model = MuseInvocation.configured_model
 

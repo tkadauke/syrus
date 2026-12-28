@@ -160,7 +160,19 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
       }.to raise_error(Errno::ENOSPC)
 
       expect(tree.children.map { |c| c.basename.to_s }).to contain_exactly("a.swift", "b.swift")
-      expect(Pathname.new(root).join(session).children.map { |c| c.basename.to_s }).to contain_exactly("tree", "manifest.json")
+      expect(Pathname.new(root).join(session).children.map { |c| c.basename.to_s }).to contain_exactly("tree", "manifest.json", "installing")
+    end
+
+    it "does not report a stale fingerprint when manifest writing fails after the tree swap" do
+      first = deliver("a.swift" => "one")
+      allow(store).to receive(:write_manifest).and_call_original
+      allow(store).to receive(:write_manifest).with(session, hash_including("head" => "h2")).and_raise(Errno::ENOSPC, "disk full")
+
+      expect { deliver({ "a.swift" => "two" }, head: "h2") }.to raise_error(Errno::ENOSPC)
+
+      expect(tree.join("a.swift").read).to eq("two")
+      expect(store.status(session)["fingerprint"]).to be_nil
+      expect(store.status(session)["fingerprint"]).not_to eq(first["fingerprint"])
     end
 
     it "restores the tree and its DerivedData when the swap itself fails" do
@@ -290,7 +302,8 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
       FileUtils.touch(Pathname.new(root).join("1"), mtime: old)
       FileUtils.touch(Pathname.new(root).join("2"), mtime: old)
 
-      result = store.sweep(live: [ "2" ])
+      marker = store.sweep_marker
+      result = store.sweep(live: [ "2" ], **marker.symbolize_keys)
 
       expect(result["removed"]).to eq([ "1" ])
       expect(Pathname.new(root).children.map { |c| c.basename.to_s }).to contain_exactly("2", "3")
@@ -302,7 +315,54 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
 
       store.status(session)
 
-      expect(Pathname.new(root).join("9")).not_to exist
+      expect(Pathname.new(root).join("9")).to exist
+    end
+
+    it "requires an authoritative live list before expiring old source" do
+      now = Time.utc(2026, 1, 2)
+      expiring_store = described_class.new(root: root, clock: -> { now })
+      %w[8 9].each do |id|
+        FileUtils.mkdir_p(Pathname.new(root).join(id, "tree"))
+        FileUtils.touch(Pathname.new(root).join(id), mtime: now - 2.days)
+      end
+
+      marker = expiring_store.sweep_marker
+      result = expiring_store.sweep_expired!(live: [ "8" ], **marker.symbolize_keys)
+
+      expect(result["removed"]).to eq([ "9" ])
+      expect(Pathname.new(root).join("8")).to exist
+    end
+
+    it "does not delete source touched after the live-list boundary" do
+      now = Time.utc(2026, 1, 2)
+      expiring_store = described_class.new(root: root, clock: -> { now })
+      FileUtils.mkdir_p(Pathname.new(root).join("9", "tree"))
+      FileUtils.touch(Pathname.new(root).join("9"), mtime: now - 2.days)
+      marker = expiring_store.sweep_marker
+      now -= 1.hour
+
+      expiring_store.status("9")
+      # Simulate the filesystem timestamp following the rolled-back wall clock.
+      FileUtils.touch(Pathname.new(root).join("9"), mtime: now)
+      result = expiring_store.sweep_expired!(live: [], **marker.symbolize_keys, ttl: described_class::LIVE_GRACE)
+
+      expect(result["removed"]).to be_empty
+      expect(Pathname.new(root).join("9")).to exist
+    end
+
+    it "rejects a sweep marker from a previous worker process" do
+      marker_time = Time.utc(2030, 1, 2)
+      previous_store = described_class.new(root: root, clock: -> { marker_time })
+      marker = previous_store.sweep_marker
+      restarted_store = described_class.new(root: root, clock: -> { marker_time - 1.day })
+      restarted_store.status("9")
+      FileUtils.touch(Pathname.new(root).join("9"), mtime: marker_time - 1.day)
+
+      result = restarted_store.sweep_expired!(live: [], **marker.symbolize_keys,
+        ttl: described_class::LIVE_GRACE)
+
+      expect(result["removed"]).to be_empty
+      expect(Pathname.new(root).join("9")).to exist
     end
 
     it "bounds how many orphans one sweep removes and ignores unrelated directories" do
@@ -310,7 +370,8 @@ RSpec.describe RuntimeRelay::SourceStore, :runtime_source do
       FileUtils.mkdir_p(Pathname.new(root).join("not a session!"))
       Pathname.new(root).children.each { |dir| FileUtils.touch(dir, mtime: 2.hours.ago.to_time) }
 
-      expect(store.sweep(live: [])["removed"].size).to eq(described_class::SWEEP_BATCH)
+      marker = store.sweep_marker
+      expect(store.sweep(live: [], **marker.symbolize_keys)["removed"].size).to eq(described_class::SWEEP_BATCH)
       expect(Pathname.new(root).join("not a session!")).to exist
     end
   end

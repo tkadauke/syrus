@@ -74,22 +74,23 @@ RSpec.describe Monitors::RunChannel, :monitors do
   end
 
   it "records setup_failed for a step type the runner cannot execute" do
-    unknown = { "id" => "one", "type" => "browser", "config" => {}, "assertions" => [] }
+    unknown = { "id" => "one", "type" => "not_a_step", "config" => {}, "assertions" => [] }
     run = drive(run_for(unknown))
 
     expect(run).to be_failed
-    expect(run.step_results.first).to have_attributes(outcome: "setup_failed", fields: { "subject" => "step_type:browser" })
+    expect(run.step_results.first).to have_attributes(outcome: "setup_failed", fields: { "subject" => "step_type:not_a_step" })
   end
 
-  it "stops the remaining steps and cancels when cancellation is requested" do
+  it "interrupts before the next step result when cancellation is already requested" do
     run = run_for(step("one", "pass"), step("two", "pass"))
-    run.update_columns(cancel_requested_at: Time.current) # observed with the first result
+    run.update_columns(cancel_requested_at: Time.current)
     run.update_columns(state: "queued")
 
     drive(run)
 
-    expect(run).to be_cancelled
-    expect(run.step_results.map(&:outcome)).to eq(%w[passed skipped])
+    expect(run).to be_interrupted
+    expect(run.interruption_reason).to eq("cancel_requested")
+    expect(run.step_results).to be_empty
   end
 
   it "interrupts, and does not fail, a run whose runner dies without finishing" do
@@ -108,6 +109,32 @@ RSpec.describe Monitors::RunChannel, :monitors do
     expect(run.counts_as_failure?).to be(false)
   end
 
+  # Regression: a valid operation may take longer than the channel's silence
+  # threshold. The runner must distinguish that work from a dead process.
+  it "keeps a long step alive with heartbeats" do
+    run = drive(run_for(step("one", "delay", "config" => { "behavior" => "delay", "duration_ms" => 1_500 })),
+      stall_seconds: 1)
+
+    expect(run).to be_passed
+    expect(run.interruption_reason).to be_nil
+  end
+
+  # A validated step can spend one full budget observing and another in each
+  # script assertion, so heartbeats cannot expire after one field budget.
+  it "keeps reporting across sequential step and assertion work" do
+    budgeted = {
+      "id" => "one", "type" => "wait", "config" => { "duration_ms" => 750 },
+      "assertions" => [ {
+        "id" => "slow", "type" => "script", "timeout_ms" => 1_000,
+        "source" => "export default async (ctx: ScriptAssertionContext) => { await ctx.sleep(750); };"
+      } ], "extracts" => []
+    }
+    run = drive(run_for(budgeted), stall_seconds: 1)
+
+    expect(run).to be_passed
+    expect(run.interruption_reason).to be_nil
+  end
+
   it "interrupts the run when the worker is stopped under it" do
     run = run_for(step("one", "pass"))
     channel = described_class.new(run, worker_hostname: "worker-1", env: { "MONITORS_RUNNER_EXECUTORS" => executors })
@@ -118,7 +145,7 @@ RSpec.describe Monitors::RunChannel, :monitors do
     expect(run.interruption_reason).to eq("worker_lost")
   end
 
-  it "answers only the four runner operations" do
+  it "answers only the runner operations" do
     run = run_for(step("one", "pass"))
     channel = described_class.new(run, worker_hostname: "worker-1")
 

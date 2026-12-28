@@ -35,6 +35,16 @@ module SyrusDev
           order: 45
         },
         {
+          id: "syrus_dev.invariants",
+          label: "Invariants",
+          label_key: "syrus_dev:nav_invariants",
+          path: "/admin/invariants",
+          paths: [ "/admin/invariants" ],
+          component: "syrus_dev/AdminInvariants",
+          group_id: "observability",
+          order: 46
+        },
+        {
           id: "syrus_dev.permission_model",
           label: "Permission Model",
           label_key: "syrus_dev:nav_permission_model",

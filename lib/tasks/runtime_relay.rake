@@ -9,8 +9,7 @@ namespace :runtime_relay do
   desc "Revoke a worker's relay credential and drop its connection"
   task :revoke, [ :worker_key ] => :environment do |_task, args|
     key = args[:worker_key].presence or abort "usage: rake runtime_relay:revoke[worker_key]"
-    daemon = RuntimeRelayDaemon.find_or_initialize_by(worker_key: key)
-    daemon.update!(revoked_at: Time.current, connection_id: nil, disconnected_at: Time.current)
+    RuntimeRelayDaemon.revoke_worker!(key)
     puts "revoked relay credential for #{key}"
   end
 

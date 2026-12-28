@@ -146,11 +146,11 @@ class RunCompletionReconciler
     nil
   end
 
-  def completion_event(number, number_attribute)
+  def completion_event(number, number_attribute, reason: nil)
     {
       number: number.to_i,
       number_attribute: number_attribute,
-      reason: "pr_open already recorded #{number_attribute} ##{number}"
+      reason: reason || "pr_open already recorded #{number_attribute} ##{number}"
     }
   end
 

@@ -1,0 +1,17 @@
+{
+  "id": "ios-companion-manager-safety",
+  "area": "ios-simulator",
+  "title": "One companion per simulator with device-local startup blocking",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "both",
+  "producer": "",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "CompanionManager",
+  "notes": "at_most_one_entry and every_spawn_is_recorded_or_killed prove ownership for every finite ensure_running request sequence; failed_start_leaves_no_entry covers every failure branch. held_device_cannot_acquire_twice and slow_start_does_not_block_other_device quantify over every finite acquire/poll/release schedule prefix. before_global_lock_blocks_other_device preserves the previous global-mutex counterexample. The run_concurrent_writers fixture forces the corresponding Ruby overlap. Ports, addresses, polling duration and exception classes are the only abstractions."
+}

@@ -171,7 +171,10 @@ it. When no live worker that could run the step passes, the Workflow waits with
 admission details list each worker's failed checks with their reasons. Nothing
 fails, and the step starts once a worker's next report passes. A worker that
 has not published a report, or does not report a check, is treated as unknown
-rather than failed. An explicit `.syrus.yml` prepare plan that reaches a
+rather than failed. A check that only runs out of time right after it passed
+keeps that pass for one more report (shown as carried forward), so a brief
+host-wide stall does not take a worker off its work; a check that times out
+twice in a row, or on a worker's first report, fails. An explicit `.syrus.yml` prepare plan that reaches a
 worker that already failed one of its checks stops immediately with the failed
 check named, instead of failing later in `bundle install`.
 
@@ -225,7 +228,10 @@ more. `AppSetting.max_concurrent_agent_runs` (admin-configurable,
 `0` = unlimited) is a **cluster-wide** cap enforced by `RunJob`: if too many
 agent (`:runs`-queue) Runs are already executing across all pods, a new one is
 deferred and re-enqueued. Main-branch grader Runs are on `:runs` and are counted
-too; landing/merge Runs are not counted. See `AppSetting` reference.
+too; landing/merge Runs are not counted. Deferred Runs keep their place in line, so a freed
+slot goes to the Run that has waited longest rather than to newly arrived work,
+and an agent step that follows another in the same workflow waits for a slot
+too. See `AppSetting` reference.
 
 ## Per-host Run pickup admission
 

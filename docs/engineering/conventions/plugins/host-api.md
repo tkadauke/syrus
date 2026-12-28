@@ -166,6 +166,7 @@ Supported members:
 - `false_positive_evidence?`
 - `ignore_model_for_positive_evidence?`
 - `mcp_tool_name`
+- `probe`
 - `suppress_usage_limit_run?`
 - `usage_observed_at`
 - `usage_signal_account_id`
@@ -2361,11 +2362,15 @@ Supported members:
 
 Since: `0.1.16`
 
-Builds the system alert summarizing open invariant violations recorded by the invariant monitor, or nil when none are open; detection, persistence, and thresholds are not promised.
+Reads the invariant monitor's recorded episodes as plain hashes (open_violations, resolved_violations, catalog with each invariant's rolling window, reconciler_events for sampled evidence) and builds the open-violations system alert; detection, persistence, and thresholds are not promised.
 
 Supported members:
 
+- `catalog`
+- `open_violations`
 - `open_violations_alert`
+- `reconciler_events`
+- `resolved_violations`
 
 ### `Syrus::Host::InvestigationJobCreator`
 
@@ -3811,6 +3816,17 @@ Supported members:
 - `OUTCOME`
 - `suspicious_model?`
 
+### `Syrus::Host::PublicController`
+
+Since: `0.1.16`
+
+Bases deliberately credential-free plugin API controllers; core implementation details are not promised. Only the listed members are supported.
+
+Supported members:
+
+- `params`
+- `render`
+
 ### `Syrus::Host::PurgeContributor`
 
 Since: `0.1.16`
@@ -4431,14 +4447,16 @@ Supported members:
 
 Since: `0.1.16`
 
-Audits rejected agent input against a runtime session (audit_input_rejected!; typed text that is or may be a secret is recorded as a redaction marker and length, and sensitive: true forces that) and runs a block under agent input control (with_agent_input_control), gives a workflow Run input control of the runtime session it started unless another controller holds it (ensure_run_input_control!, returns the lease or nil), and reports whether a Run's runtime input was refused for lack of control (input_rejected_for_run?); lease acquisition and expiry are not promised. Only the listed members are supported.
+Audits rejected agent input against a runtime session (audit_input_rejected!; typed text that is or may be a secret is recorded as a redaction marker and length, and sensitive: true forces that), runs a block under input control for an explicit user or agent owner and exact owner_ref (with_input_control), releases an exact controller's leases atomically against input delivery (release_control!), retains the agent-only convenience wrapper (with_agent_input_control), gives a workflow Run input control of the runtime session it started unless another controller holds it (ensure_run_input_control!, returns the lease or nil), and reports whether a Run's runtime input was refused for lack of control (input_rejected_for_run?); lease acquisition and expiry are not promised. Only the listed members are supported.
 
 Supported members:
 
 - `audit_input_rejected!`
 - `ensure_run_input_control!`
 - `input_rejected_for_run?`
+- `release_control!`
 - `with_agent_input_control`
+- `with_input_control`
 
 ### `Syrus::Host::RuntimeImages`
 
@@ -4470,7 +4488,7 @@ Supported members:
 
 Since: `0.1.16`
 
-Reaches a worker's runtime relay daemon from any server process: for_worker(key) returns a handle with connected?, call(handler_key, method, params, session:, deadline:) for deadline-bound RPC, subscribe_media(session_ref) for a bounded drop-oldest frame subscription and read_bytes(session_ref, cursor:) for the byte/text channel; select_worker(requirement) picks a connected worker satisfying os/runtime capability tokens, and the Disconnected, DeadlineExceeded, Overloaded and RemoteError errors describe failures; transport, hub routing and storage are not promised. Only the listed members are supported.
+Reaches a worker's runtime relay daemon from any server process: for_worker(key) returns a handle with connected?, call(handler_key, method, params, session:, deadline:) for deadline-bound RPC, subscribe_media(session_ref) for a bounded drop-oldest frame subscription and read_bytes(session_ref, cursor:) for the byte/text channel; select_worker(requirement) picks a connected worker satisfying os/runtime capability tokens; with_worker_resource_lock serializes provider claims with destructive worker-local cleanup; and the Disconnected, DeadlineExceeded, Overloaded and RemoteError errors describe failures; transport, hub routing and storage are not promised. Only the listed members are supported.
 
 Supported members:
 
@@ -4481,6 +4499,7 @@ Supported members:
 - `connected_workers`
 - `for_worker`
 - `select_worker`
+- `with_worker_resource_lock`
 - `workers_satisfying`
 
 ### `Syrus::Host::RuntimeRelayHandlers`

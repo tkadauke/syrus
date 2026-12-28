@@ -8,7 +8,7 @@ models:
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: perform
-    sha: e1d4fa89db3f0821
+    sha: 40820a723c603940
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: release_inline_held_runs!
@@ -20,7 +20,7 @@ models:
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: continue_inline_after_controlled_failure
-    sha: 0f5b0537b84ae1a2
+    sha: 850cdcec64d29188
   conformance:
     mode: pending
     note: A stateful step boundary (held Runs, picked successor, shutdown flag); simulator

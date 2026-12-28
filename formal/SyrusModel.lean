@@ -28,6 +28,7 @@ import SyrusModel.CascadeReplay
 import SyrusModel.ChannelIsolation
 import SyrusModel.ChatDelivery
 import SyrusModel.ChatOutcomeDelivery
+import SyrusModel.ChatProviderPin
 import SyrusModel.ChatTurns
 import SyrusModel.CheckoutHooks
 import SyrusModel.CheckpointLineage
@@ -37,6 +38,7 @@ import SyrusModel.CliSafety
 import SyrusModel.ClosedIntent
 import SyrusModel.ClosureRename
 import SyrusModel.Counterexamples
+import SyrusModel.DeploySecretRedaction
 import SyrusModel.DispatchOrder
 import SyrusModel.EdgeReadiness
 import SyrusModel.EffectHealth
@@ -58,6 +60,7 @@ import SyrusModel.FluxDeploy
 import SyrusModel.FollowUpFailure
 import SyrusModel.ForcePushLease
 import SyrusModel.GapRecovery
+import SyrusModel.GitFailureClassification
 import SyrusModel.GithubCredentialIdentity
 import SyrusModel.GithubFileAnswer
 import SyrusModel.GithubStandingApprovals
@@ -85,6 +88,7 @@ import SyrusModel.Kernel.Json
 import SyrusModel.Kernel.Preservation
 import SyrusModel.Kernel.Reconcile
 import SyrusModel.LandingBase
+import SyrusModel.LandingGradeRetirement
 import SyrusModel.LandingLaneRecipients
 import SyrusModel.LandingOrder
 import SyrusModel.LandingOverride
@@ -94,6 +98,7 @@ import SyrusModel.LandingUnitCycle
 import SyrusModel.LeaseScope
 import SyrusModel.LegalJobWorkflowPairs
 import SyrusModel.LifecycleOrder
+import SyrusModel.LiveStreamAccounting
 import SyrusModel.LocalDaemonTermination
 import SyrusModel.LocalMode
 import SyrusModel.LocalModeConfirmation
@@ -132,8 +137,10 @@ import SyrusModel.Oracle.GithubCredentialIdentity
 import SyrusModel.Oracle.ImagePullability
 import SyrusModel.Oracle.JobStateReapproval
 import SyrusModel.Oracle.Kernel
+import SyrusModel.Oracle.LandingReclassification
 import SyrusModel.Oracle.Protocol
 import SyrusModel.Oracle.Sampled
+import SyrusModel.Oracle.ServedPreviewAuthority
 import SyrusModel.Oracle.Simulated
 import SyrusModel.Oracle.WorkflowSuccess
 import SyrusModel.OutcomeOverrideOnce
@@ -148,8 +155,11 @@ import SyrusModel.PluginDisableRecovery
 import SyrusModel.PluginRemoval
 import SyrusModel.PrCommentExactlyOnce
 import SyrusModel.PrestartSlot
+import SyrusModel.PreviewBrokerSafety
+import SyrusModel.PreviewCapabilityGrants
 import SyrusModel.PrivilegedWindows
 import SyrusModel.Proofs
+import SyrusModel.ProviderProbeResult
 import SyrusModel.ProviderRoutingHolds
 import SyrusModel.PushOwnership
 import SyrusModel.PushProtectionRecovery
@@ -160,6 +170,8 @@ import SyrusModel.RealtimeCredentialRevocation
 import SyrusModel.RebasedMembers
 import SyrusModel.Reconciler
 import SyrusModel.RecoveryEffectSafety
+import SyrusModel.RecoveryRetryability
+import SyrusModel.RelaySessionBinding
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.RepairReuse
 import SyrusModel.RepairVocabulary
@@ -167,6 +179,7 @@ import SyrusModel.RepositoryAccess
 import SyrusModel.RepositoryContentChain
 import SyrusModel.RepositoryRoles
 import SyrusModel.RetryBudget
+import SyrusModel.RetryOffer
 import SyrusModel.RetryTermination
 import SyrusModel.ReviewBarrier
 import SyrusModel.ReviewPanelAggregation
@@ -180,14 +193,22 @@ import SyrusModel.RuntimeAbortBarrier
 import SyrusModel.RuntimeImageGc
 import SyrusModel.RuntimeJobCleanup
 import SyrusModel.RuntimeLivenessVerdict
+import SyrusModel.RuntimeRelayCallLiveness
+import SyrusModel.RuntimeRelayCallSafety
+import SyrusModel.RuntimeRelayDisconnectSafety
+import SyrusModel.RuntimeRelayRevocationSafety
 import SyrusModel.RuntimeResultFence
 import SyrusModel.RuntimeSessionUniqueness
 import SyrusModel.ScopeMatching
 import SyrusModel.ScopedDelivery
+import SyrusModel.ServedPreviewAuthority
 import SyrusModel.SevereRevocation
 import SyrusModel.SignerPrefix
 import SyrusModel.SlotCapacity
 import SyrusModel.SmartDecision
+import SyrusModel.SourceFingerprint
+import SyrusModel.SourceSweep
+import SyrusModel.SourceTransfer
 import SyrusModel.StackConflictRecovery
 import SyrusModel.StackReplayRestore
 import SyrusModel.StepReopen

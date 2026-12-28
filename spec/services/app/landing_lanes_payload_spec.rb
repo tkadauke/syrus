@@ -43,6 +43,24 @@ RSpec.describe App::LandingLanesPayload do
     expect(repo.fetch(:lanes).first.dig(:anchor_job, :id)).to eq(landing.id)
   end
 
+  # Regression: an Epic merge train's workflow lives on its last member while
+  # the unit's primary member is its first; the lane named the primary, whose
+  # Job page showed only an unrelated cancelled workflow.
+  it "anchors a lane on the Job that owns the landing workflow, not the unit's primary member" do
+    landing = approved_job(3)
+    LandingQueueProcessor.call
+    unit = landing.workflows.last.work_unit
+    first_member = Factories.job_record(user:, repository:, issue_number: 9, pr_number: 9, state: "landing")
+    unit.work_unit_members.find_by!(job: landing).update!(role: "member")
+    unit.work_unit_members.create!(job: first_member, role: "primary")
+
+    lane = payload.fetch(:repositories).sole.fetch(:lanes).first
+
+    expect(lane.dig(:anchor_job, :id)).to eq(landing.id)
+    expect(lane.dig(:workflow, :app_path)).to start_with("/jobs/#{landing.id}?")
+    expect(lane.fetch(:member_jobs).map { |job| job.fetch(:id) }).to eq([ first_member.id ])
+  end
+
   it "reports lanes per landing branch and omits branches without an active landing" do
     default_landing, release_landing = approved_job(3), approved_job(2)
     LandingQueueProcessor.call
@@ -170,8 +188,45 @@ RSpec.describe App::LandingLanesPayload do
     end
     ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { payload }
 
+    # One batch for the lanes' owners, one for the payload's deeper preload.
     unit_batch_queries = queries.grep(/FROM ["`]?work_units["`]?.*WHERE ["`]?work_units["`]?\.["`]?id["`]? IN/im)
-    expect(unit_batch_queries.size).to eq(1)
+    expect(unit_batch_queries.size).to eq(2)
     expect(queries.grep(/FROM \(SELECT .*grader_conclusions/im).size).to eq(1)
+  end
+
+  # Regression: a production landing-lanes load issued ~2,100 statements and
+  # took 6-9 s. The backlog computed every unit's transitive blockers and
+  # blockage it never shows (~20 statements per approved Job), each lane step's
+  # details were read one step at a time, and every possible lane key was
+  # looked up on its own.
+  it "keeps the statement count flat as the backlog, steps and lanes grow" do
+    landing = approved_job(9)
+    LandingQueueProcessor.call
+    workflow = landing.workflows.last
+    workflow.steps.update_all(state: "succeeded")
+    3.times do |index|
+      Step.create!(workflow:, kind: "grader", state: "running", position: 100 + index,
+        details: { "name" => "grader-#{index}", "timeout_minutes" => 2 })
+    end
+    blocker = Factories.job_record(user:, repository:, issue_number: 50, pr_number: 50, state: "implemented")
+    6.times do |index|
+      waiting = approved_job(index + 1)
+      JobDependency.create!(job: waiting, depends_on_job: blocker, source: "manual")
+    end
+
+    queries = []
+    subscriber = ->(_name, _started, _finished, _id, event) do
+      queries << event[:sql] unless event[:name] == "SCHEMA" || event[:cached]
+    end
+    backlog = nil
+    ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") do
+      backlog = payload.fetch(:repositories).sole.fetch(:approved_backlog)
+    end
+
+    expect(backlog.size).to eq(6)
+    expect(backlog.map { |entry| entry.fetch(:position) }).to eq((1..6).to_a)
+    expect(queries.grep(/FROM ["`]?step_detail_values["`]?/i).size).to be <= 1
+    expect(queries.grep(/FROM ["`]?work_unit_locks["`]?.*lock_key/im).size).to eq(2)
+    expect(queries.size).to be < 60
   end
 end

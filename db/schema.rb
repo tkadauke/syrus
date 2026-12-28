@@ -9,12 +9,11 @@
 # migrations use external dependencies or application code.
 #
 # It's strongly recommended that you check this file into your version control system.
-
 # Syrus uses this dump for SQLite development and test databases. Production
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -54,6 +53,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.json "skips"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "lease_token"
     t.index ["catalog_version"], name: "idx_achievements_reconciliations_version", unique: true
   end
 
@@ -2146,6 +2146,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.index ["user_id"], name: "index_installations_on_user_id"
   end
 
+  create_table "instance_locks", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.string "name", limit: 100, null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_instance_locks_on_name", unique: true
+  end
+
   create_table "instance_versions", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.datetime "finished_at"
@@ -2218,6 +2225,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.index ["job_id", "user_id"], name: "index_job_approvals_on_job_id_and_user_id", unique: true
     t.index ["job_id"], name: "index_job_approvals_on_job_id"
     t.index ["user_id"], name: "index_job_approvals_on_user_id"
+  end
+
+  create_table "job_chat_feedbacks", force: :cascade do |t|
+    t.integer "job_id", null: false
+    t.integer "workflow_id"
+    t.text "feedback", null: false
+    t.string "status", null: false
+    t.datetime "applied_at"
+    t.datetime "cancellation_notified_at"
+    t.integer "chat_session_id"
+    t.json "metadata"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["chat_session_id"], name: "index_job_chat_feedbacks_on_chat_session_id"
+    t.index ["job_id"], name: "index_job_chat_feedbacks_on_job_id"
+    t.index ["workflow_id"], name: "index_job_chat_feedbacks_on_workflow_id"
   end
 
   create_table "job_classification_attempts", force: :cascade do |t|
@@ -2475,6 +2498,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.integer "filed_by_coworker_id"
     t.boolean "bug_fix", default: false, null: false
     t.bigint "scheduled_task_occurrence_id"
+    t.datetime "source_issue_closed_at"
+    t.datetime "branch_deletion_claimed_at"
+    t.string "branch_deletion_claimed_sha"
+    t.string "branch_deleted_sha"
     t.index ["approved_by_user_id"], name: "index_jobs_on_approved_by_user_id"
     t.index ["canonical_job_id"], name: "index_jobs_on_canonical_job_id"
     t.index ["chat_goal_id", "created_at"], name: "index_jobs_on_chat_goal_id_and_created_at"
@@ -3057,6 +3084,64 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.index ["step_result_id"], name: "index_monitors_artifacts_on_step_result_id"
   end
 
+  create_table "monitors_deploy_events", force: :cascade do |t|
+    t.integer "target_id", null: false
+    t.string "old_revision"
+    t.string "new_revision", null: false
+    t.string "source", null: false
+    t.datetime "occurred_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["target_id", "occurred_at"], name: "idx_monitors_deploy_events_by_target"
+  end
+
+  create_table "monitors_incidents", force: :cascade do |t|
+    t.integer "monitor_id", null: false
+    t.string "fingerprint", null: false
+    t.string "step_id", null: false
+    t.string "outcome_code", null: false
+    t.string "state", default: "open", null: false
+    t.string "open_fingerprint"
+    t.bigint "first_run_id", null: false
+    t.bigint "last_run_id", null: false
+    t.integer "failure_count", default: 1, null: false
+    t.integer "consecutive_passes", default: 0, null: false
+    t.datetime "opened_at", null: false
+    t.datetime "last_failure_at", null: false
+    t.datetime "closed_at"
+    t.datetime "acknowledged_at"
+    t.bigint "acknowledged_by_id"
+    t.text "acknowledgement_reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.datetime "opened_alerted_at"
+    t.index ["monitor_id", "open_fingerprint"], name: "idx_monitors_incidents_one_open", unique: true
+    t.index ["monitor_id", "state", "opened_at"], name: "idx_monitors_incidents_by_monitor"
+  end
+
+  create_table "monitors_investigations", force: :cascade do |t|
+    t.integer "incident_id", null: false
+    t.bigint "job_id"
+    t.string "state", default: "started", null: false
+    t.string "verdict"
+    t.text "summary"
+    t.json "evidence"
+    t.json "proposal"
+    t.string "decision"
+    t.bigint "decided_by_id"
+    t.datetime "decided_at"
+    t.bigint "fix_job_id"
+    t.string "escalation_reason"
+    t.datetime "escalated_at"
+    t.string "started_by", default: "alert_policy", null: false
+    t.string "failure_code"
+    t.datetime "reported_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["incident_id"], name: "idx_monitors_investigations_one_per_incident", unique: true
+    t.index ["job_id"], name: "idx_monitors_investigations_by_job"
+  end
+
   create_table "monitors_monitor_versions", force: :cascade do |t|
     t.integer "monitor_id", null: false
     t.integer "number", null: false
@@ -3091,9 +3176,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.datetime "updated_at", null: false
     t.integer "skipped_runs_count", default: 0, null: false
     t.datetime "last_skipped_at"
+    t.integer "flake_count", default: 0, null: false
+    t.datetime "last_flake_at"
+    t.integer "template_id"
+    t.json "template_variables"
     t.index ["enabled", "disabled_until"], name: "idx_monitors_monitors_disable_expiry"
     t.index ["name"], name: "index_monitors_monitors_on_name", unique: true
     t.index ["target_id"], name: "index_monitors_monitors_on_target_id"
+    t.index ["template_id"], name: "index_monitors_monitors_on_template_id"
   end
 
   create_table "monitors_runs", force: :cascade do |t|
@@ -3118,6 +3208,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.bigint "target_id"
     t.json "dry_run_definition"
     t.string "definition_digest"
+    t.string "confirmation_state"
+    t.datetime "teardown_alerted_at"
     t.index ["in_flight_monitor_id"], name: "idx_monitors_runs_one_in_flight", unique: true
     t.index ["monitor_id", "created_at"], name: "idx_monitors_runs_by_monitor"
     t.index ["state", "worker_hostname"], name: "idx_monitors_runs_state_worker"
@@ -3167,7 +3259,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.json "revision_source"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "observed_revision"
+    t.datetime "observed_revision_at"
+    t.bigint "repository_id"
     t.index ["name"], name: "index_monitors_targets_on_name", unique: true
+  end
+
+  create_table "monitors_template_versions", force: :cascade do |t|
+    t.integer "template_id", null: false
+    t.integer "number", null: false
+    t.json "definition", null: false
+    t.json "variable_names", null: false
+    t.bigint "created_by_user_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["template_id", "number"], name: "idx_monitors_template_versions_number", unique: true
+  end
+
+  create_table "monitors_templates", force: :cascade do |t|
+    t.string "name", null: false
+    t.bigint "current_version_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_monitors_templates_on_name", unique: true
   end
 
   create_table "mysql_connections", force: :cascade do |t|
@@ -3941,6 +4055,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.index ["user_id"], name: "index_provider_availability_evidences_on_user_id"
   end
 
+  create_table "provider_probes", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "provider", null: false
+    t.string "worker_os", null: false
+    t.string "state", default: "queued", null: false
+    t.string "result_code"
+    t.string "provider_error_code"
+    t.json "details"
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id", "created_at"], name: "index_provider_probes_on_user_id_and_created_at"
+    t.index ["user_id"], name: "index_provider_probes_on_user_id"
+  end
+
   create_table "provider_routing_holds", force: :cascade do |t|
     t.integer "workflow_id", null: false
     t.integer "step_id"
@@ -4415,6 +4545,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.text "agent_pr_body"
     t.string "agent_pr_title"
     t.string "agent_provider", default: "claude", null: false
+    t.datetime "agent_slot_deferred_at"
+    t.datetime "agent_slot_waiting_since"
     t.text "agent_summary"
     t.integer "agent_turns"
     t.bigint "cache_creation_input_tokens"
@@ -4468,6 +4600,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.index ["provider_account_id"], name: "index_runs_on_provider_account_id"
     t.index ["started_at", "id"], name: "idx_runs_started_latest"
     t.index ["state", "agent_provider", "finished_at", "updated_at", "id"], name: "idx_runs_provider_failed_recent"
+    t.index ["state", "agent_slot_deferred_at"], name: "idx_runs_agent_slot_waiters"
     t.index ["state", "finished_at", "step_id"], name: "idx_runs_throughput_state_finished"
     t.index ["state", "finished_at"], name: "idx_runs_state_finished_at"
     t.index ["state", "job_id", "updated_at"], name: "idx_runs_state_job_updated"
@@ -4817,6 +4950,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.string "handler_key", limit: 128, null: false
     t.string "method_name", limit: 128, null: false
     t.string "state", limit: 16, default: "pending", null: false
+    t.string "connection_id"
     t.json "params"
     t.json "result"
     t.json "error"
@@ -4826,6 +4960,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_141545) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["call_id"], name: "index_runtime_relay_calls_on_call_id", unique: true
+    t.index ["connection_id", "state"], name: "index_runtime_relay_calls_on_connection_id_and_state"
     t.index ["deadline_at"], name: "index_runtime_relay_calls_on_deadline_at"
     t.index ["worker_key", "state"], name: "index_runtime_relay_calls_on_worker_key_and_state"
   end

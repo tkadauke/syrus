@@ -20,6 +20,15 @@ module Monitors
       inverse_of: :target,
       dependent: :restrict_with_error
 
+    has_many :deploy_events,
+      class_name: "Monitors::DeployEvent",
+      foreign_key: :target_id,
+      inverse_of: :target,
+      dependent: :delete_all
+
+    # The repository fix Jobs for this target's incidents are filed on.
+    belongs_to :repository, class_name: "Repository", optional: true
+
     attribute :allowed_hosts, :json, default: -> { [] }
     attribute :credential_refs, :json, default: -> { [] }
     attribute :revision_source, :json
@@ -31,12 +40,17 @@ module Monitors
     validate :allowed_hosts_are_hosts
     validate :credential_refs_are_valid
     validate :revision_source_is_valid
+    validate :repository_exists
 
     # The names a step may use for `credential`.
     def credential_ref_names = credential_refs.map { |ref| ref["name"] }
 
     def credential_name_for(ref_name)
       credential_refs.find { |ref| ref["name"] == ref_name }&.dig("credential")
+    end
+
+    def credential_id_for(ref_name)
+      credential_refs.find { |ref| ref["name"] == ref_name }&.dig("credential_id")
     end
 
     def host_allowed?(host)
@@ -92,6 +106,12 @@ module Monitors
         errors.add(:credential_refs, :credential_missing, name: ref["name"]) if ref["credential"].to_s.strip.empty?
       end
       errors.add(:credential_refs, :reference_name_duplicate) if names.uniq.size != names.size
+    end
+
+    def repository_exists
+      return if repository_id.blank?
+
+      errors.add(:repository_id, :repository_unknown) unless Syrus::Host::Repositories.where(id: repository_id).exists?
     end
 
     def revision_source_is_valid

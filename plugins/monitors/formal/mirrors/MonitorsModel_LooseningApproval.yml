@@ -19,6 +19,17 @@ models:
       since the version was proposed (version_not_based_on_current), or because the
       stored definition no longer validates; both refuse the approval, so they can
       only keep a version from becoming current, never make one current without approval.
+      The MCP tools are a third path: monitor_update checks the edit with
+      RuleService#check_update_monitor (the same operation inside a rolled-back
+      transaction, so it cannot disagree), and the confirmation card it creates
+      saves the edit through RuleService#update_monitor when executed; the step
+      pause tool saves through #set_step_enabled. They add no rule of their own and
+      the same fixture is replayed through them by the third example group of the
+      conformance spec. The UI controllers are a second path to the same operations: PATCH /monitors/:id
+      saves the edit through RuleService#update_monitor, the step controls through
+      #set_step_enabled, and the version endpoints decide through #approve and #reject.
+      The controllers add no rule of their own; the same fixture is replayed through them
+      by the second example group of the conformance spec.
 
       '
   mirrors:
@@ -53,7 +64,7 @@ models:
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: decide
-    sha: 4997e4cbe454917a
+    sha: 19c613f64febe1fd
   - path: app/models/monitors/monitor_version.rb
     owner: MonitorVersion
     method: usable_as_current?
@@ -62,3 +73,47 @@ models:
     owner: Monitor
     method: current_version_is_approved
     sha: 9e20ec70816250af
+  - path: app/controllers/api/v1/app/monitor_edits_controller.rb
+    owner: MonitorEditsController
+    method: update
+    sha: a11a51aac828eb21
+  - path: app/controllers/api/v1/app/monitor_edits_controller.rb
+    owner: MonitorEditsController
+    method: change_step
+    sha: be36a77386d8d816
+  - path: app/controllers/api/v1/app/monitor_edits_controller.rb
+    owner: MonitorEditsController
+    method: render_update
+    sha: 2fd5ff30283c1157
+  - path: app/controllers/api/v1/app/monitor_versions_controller.rb
+    owner: MonitorVersionsController
+    method: approve
+    sha: e48691f48b02c5b1
+  - path: app/controllers/api/v1/app/monitor_versions_controller.rb
+    owner: MonitorVersionsController
+    method: reject
+    sha: c6933baf5b3aa49c
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: check_update_monitor
+    sha: 982c98913540001c
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: rehearse
+    sha: 9ba93077804242cc
+  - path: app/services/monitors/operations/update.rb
+    owner: Update
+    method: check
+    sha: 61916331b06d00b2
+  - path: app/services/monitors/operations/update.rb
+    owner: Update
+    method: execute
+    sha: c3c84d992d06f5e0
+  - path: app/services/monitors/pending_change.rb
+    owner: PendingChange
+    method: execute
+    sha: 0431b8e511a45c6f
+  - path: app/services/monitors/mcp_tools/tool_support.rb
+    owner: WriteToolSupport
+    method: request_change
+    sha: 7e956ed7c8d3f702

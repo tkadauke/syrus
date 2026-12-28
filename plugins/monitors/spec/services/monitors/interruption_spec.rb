@@ -72,7 +72,7 @@ RSpec.describe Monitors::Interruption, :monitors do
 
     it "interrupts a queued run no capable worker took in time" do
       register_worker("plain")
-      run = create_run(monitor, required_capabilities: { "feature" => [ "browser" ] })
+      run = create_run(monitor, required_capabilities: { "runtime" => [ "browser" ] })
       run.update_columns(queued_at: 1.hour.ago)
 
       described_class.sweep!
@@ -82,8 +82,8 @@ RSpec.describe Monitors::Interruption, :monitors do
     end
 
     it "calls a queued run nobody picked up not dispatched when a capable worker exists" do
-      register_worker("capable", capabilities: { "feature" => [ "browser" ] })
-      run = create_run(monitor, required_capabilities: { "feature" => [ "browser" ] })
+      register_worker("capable", capabilities: { "runtime" => [ "browser" ] })
+      run = create_run(monitor, required_capabilities: { "runtime" => [ "browser" ] })
       run.update_columns(queued_at: 1.hour.ago)
 
       described_class.sweep!

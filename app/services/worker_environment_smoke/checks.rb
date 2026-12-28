@@ -36,6 +36,11 @@ class WorkerEnvironmentSmoke
       end
 
       def stringify(hash) = hash.transform_keys(&:to_s)
+
+      # Marks a failure that only ran out of time: no evidence the tool is
+      # missing, so WorkerEnvironmentSmoke.carry_forward may keep the last
+      # pass for one round instead of taking the worker off the work.
+      def timed_out?(shell_result) = (true if shell_result.status == "timed_out")
     end
 
     # A CLI that some workload shells out to: it must be on the forwarded PATH
@@ -57,7 +62,7 @@ class WorkerEnvironmentSmoke
         result = shell.run(@argv, env: env, timeout: @timeout)
         return with_flag(Result.passed(first_line(result.output))) if result.success?
 
-        with_flag(Result.failed(failure_reason(result)))
+        with_flag(Result.failed(failure_reason(result), timed_out: Result.timed_out?(result)))
       end
 
       private
@@ -100,7 +105,7 @@ class WorkerEnvironmentSmoke
           next Result.passed(result.output.to_s.lines.last.to_s.strip, essential: false) if result.success?
 
           reason = result.status == "not_found" ? "`ruby` is not on PATH" : "native extension build failed: #{MkmfLog.tail(dir, result)}"
-          Result.failed(reason, essential: false)
+          Result.failed(reason, essential: false, timed_out: Result.timed_out?(result))
         end
       end
     end
@@ -158,7 +163,8 @@ class WorkerEnvironmentSmoke
           next Result.passed(result.output.to_s.lines.last.to_s.strip, mysql_config: config, mysql_config_source: source, essential: false) if result.success?
 
           reason = result.status == "not_found" ? "`ruby` is not on PATH" : "mysql2 build prerequisites failed: #{MkmfLog.tail(dir, result)}"
-          Result.failed(reason, mysql_config: config, mysql_config_source: source, essential: false)
+          Result.failed(reason, mysql_config: config, mysql_config_source: source, essential: false,
+            timed_out: Result.timed_out?(result))
         end
       end
 

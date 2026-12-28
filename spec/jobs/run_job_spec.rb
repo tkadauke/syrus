@@ -1984,6 +1984,39 @@ RSpec.describe RunJob, :ci_only do
       )
     end
 
+    # Regression: the artifact kept one Run's exclusion cycle at its top
+    # level, so a sibling shard's refusal reset it and the router never saw a
+    # completed cycle. Each Run's cycle is kept beside its deferral count.
+    it "records each Run's reroute exclusions separately from its siblings'" do
+      wf = job.workflows.last
+      run = wf.first_step.runs.first
+      sibling_id = run.id + 1000
+      wf.update!(artifacts: {
+        "run_host_admission" => {
+          "run_id" => sibling_id, "deferral_count" => 3,
+          "deferral_counts" => { sibling_id.to_s => 3 },
+          "excluded_workers_by_run" => { sibling_id.to_s => [ "worker-c" ] }
+        }
+      })
+      admission = RunHostAdmission::Decision.new(
+        action: "defer", reason: "host_resource_semaphore_busy", delay: 30.seconds,
+        details: { "hostname" => "worker-a" }
+      )
+      routing = DistributedRunAdmissionRouter::Decision.new(
+        action: "reroute", queue_name: "worker-worker-b", delay: nil,
+        details: { "routing_decision" => "healthy_alternative", "excluded_workers" => [ "worker-a" ], "routed_worker" => "worker-b" }
+      )
+      allow(RunHostAdmission).to receive(:call).with(run: run, queue_name: "runs").and_return(admission)
+      allow(DistributedRunAdmissionRouter).to receive(:call).with(run: run, admission: admission).and_return(routing)
+
+      RunJob.perform_now(run.id)
+
+      expect(wf.reload.artifact("run_host_admission")).to include(
+        "run_id" => run.id,
+        "excluded_workers_by_run" => { sibling_id.to_s => [ "worker-c" ], run.id.to_s => [ "worker-a" ] }
+      )
+    end
+
     it "does not enqueue a reroute after the Run is cancelled" do
       job
       run = job.workflows.last.first_step.runs.first
@@ -2494,6 +2527,33 @@ RSpec.describe RunJob, :ci_only do
     out
   end
 
+  # Regression: agent steps that followed one another inline never asked the
+  # global cap, so the running count reached twice the configured limit.
+  describe "global agent cap between inline steps" do
+    it "hands an agent successor back to the queue instead of running it past the cap" do
+      AppSetting.current.update!(workflow_admission_control_enabled: true, max_concurrent_agent_runs: 1)
+      other = Factories.job(repository: repository, issue_number: 77)
+      other_step = Step.create!(workflow: other.latest_workflow, kind: "implement", position: 99)
+      busy = Run.create!(job: other, step: other_step, user: other.user,
+        trigger_kind: other.latest_workflow.trigger_kind, agent_provider: other.agent_provider)
+      busy.start!
+      busy.save!
+      agent_calls = []
+      RunJob.agent_runner = ->(**_) {
+        agent_calls << Run.last.step.kind
+        AgentInvocation::Result.new(turns: 1, exit_status: 0, timed_out: false, is_error: false, outcome: "success", final_text: nil, session_id: nil)
+      }
+
+      job
+      RunJob.perform_now(job.initial_run.id)
+
+      implement_step = job.workflows.last.steps.find_by(kind: "implement")
+      expect(job.workflows.last.steps.find_by(kind: "prepare").reload).to be_succeeded
+      expect(implement_step.runs.first.reload).to be_queued
+      expect(agent_calls).to be_empty
+    end
+  end
+
   describe "SIGTERM shutdown at step boundary" do
     it "exits cleanly at the inter-step boundary without failing the successor Run" do
       RunJob.agent_runner = ->(workspace_path:, **_) {
@@ -2709,6 +2769,86 @@ RSpec.describe RunJob, :ci_only do
       expect(queued_run.reload.state).to eq("queued")
     end
 
+    # Regression: a deferred Run retried as a new queue job, so whichever Run
+    # asked right after a slot freed took it. A review that a stack of
+    # approved Jobs waited on kept losing its slot to new implementations.
+    describe "waiting order" do
+      def waiting_run!(since:, asked: Time.current)
+        run = agentic_run_for(Factories.job(repository: repository))
+        run.update_columns(agent_slot_waiting_since: since, agent_slot_deferred_at: asked)
+        run
+      end
+
+      it "gives a freed slot to the Run that has waited longest, not to new work" do
+        AppSetting.current.update!(max_concurrent_agent_runs: 2)
+        running_agent_run!
+        waiter = waiting_run!(since: 10.minutes.ago)
+
+        clear_enqueued_jobs
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(true)
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, waiter.id)).to be(false)
+      end
+
+      it "records when a turned-away Run started waiting and keeps that place on later retries" do
+        AppSetting.current.update!(max_concurrent_agent_runs: 1)
+        running_agent_run!
+
+        travel_to(10.minutes.ago) { RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id) }
+        first_wait = queued_run.reload.agent_slot_waiting_since
+        RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)
+
+        expect(queued_run.reload.agent_slot_waiting_since).to be_within(1.second).of(first_wait)
+        expect(queued_run.agent_slot_deferred_at).to be > first_wait
+      end
+
+      it "does not hold the line for a waiter that stopped asking" do
+        AppSetting.current.update!(max_concurrent_agent_runs: 2)
+        running_agent_run!
+        waiting_run!(since: 30.minutes.ago, asked: 10.minutes.ago)
+
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(false)
+      end
+
+      it "admits waiters in turn as more slots free" do
+        AppSetting.current.update!(max_concurrent_agent_runs: 3)
+        running_agent_run!
+        first = waiting_run!(since: 10.minutes.ago)
+        second = waiting_run!(since: 5.minutes.ago)
+
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, first.id)).to be(false)
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, second.id)).to be(false)
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, queued_run.id)).to be(true)
+      end
+    end
+
+    # Regression: the cap was checked only when a RunJob started, so agent
+    # steps following one another inline ran without asking and the running
+    # count reached twice the cap.
+    describe "inline successors" do
+      it "hands an agent successor back when the cap is full" do
+        AppSetting.current.update!(max_concurrent_agent_runs: 1)
+        running_agent_run!
+
+        expect(RunJob.new.send(:successor_waits_for_agent_slot?, queued_run)).to be(true)
+      end
+
+      it "runs an agent successor inline when a slot is free" do
+        AppSetting.current.update!(max_concurrent_agent_runs: 2)
+        running_agent_run!
+
+        expect(RunJob.new.send(:successor_waits_for_agent_slot?, queued_run)).to be(false)
+      end
+
+      it "hands an agent successor back when a longer waiter is due the only free slot" do
+        AppSetting.current.update!(max_concurrent_agent_runs: 2)
+        running_agent_run!
+        other = agentic_run_for(Factories.job(repository: repository))
+        other.update_columns(agent_slot_waiting_since: 1.minute.ago, agent_slot_deferred_at: Time.current)
+
+        expect(RunJob.new.send(:successor_waits_for_agent_slot?, queued_run)).to be(true)
+      end
+    end
+
     it "does not defer main_grader runs when urgent user work saturates the cap" do
       AppSetting.current.update!(max_concurrent_agent_runs: 1)
       other_job.update!(priority: "urgent")
@@ -2732,6 +2872,24 @@ RSpec.describe RunJob, :ci_only do
         expect(RunJob.new.send(:defer_for_agent_concurrency?, repair_run.id)).to be(false)
       }.not_to have_enqueued_job(RunJob)
       expect(repair_run.reload.state).to eq("queued")
+    end
+
+    # Regression: a merge train's landing_fix sat queued for 45 minutes,
+    # re-deferred every 15 seconds, while implement and review Runs kept the
+    # cap full. It holds the landing lane, so every Job behind the train waited.
+    it "does not defer a merge train's agentic landing fix when user work saturates the cap" do
+      AppSetting.current.update!(max_concurrent_agent_runs: 1)
+      running_agent_run!
+      workflow = Workflow.create!(job: job, user: user, trigger_kind: "merge_train", agent_provider: job.agent_provider)
+      step = Step.create!(workflow: workflow, kind: "landing_fix", position: 0)
+      landing_fix_run = Run.create!(job: job, step: step, user: user, trigger_kind: "merge_train", agent_provider: job.agent_provider)
+      expect(landing_fix_run.agentic_step?).to be(true)
+
+      clear_enqueued_jobs
+      expect {
+        expect(RunJob.new.send(:defer_for_agent_concurrency?, landing_fix_run.id)).to be(false)
+        expect(RunJob.new.send(:defer_for_actor_share?, landing_fix_run.id)).to be(false)
+      }.not_to have_enqueued_job(RunJob)
     end
 
     it "preserves main_grader priority when delayed re-enqueue is needed" do

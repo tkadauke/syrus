@@ -15,7 +15,8 @@ module Ios
     class Snapshots
       MAX_ELEMENTS = 400
 
-      State = Struct.new(:token, :refs, :fingerprint, :generation, :changed_at, :scale, :revision)
+      State = Struct.new(:token, :refs, :fingerprint, :generation, :changed_at, :scale, :revision, :observation)
+      Observation = Data.define(:sequence, :fingerprint, :generation, :changed_at, :scale)
 
       def initialize
         @states = {}
@@ -41,13 +42,19 @@ module Ios
       end
 
       # Builds a fresh snapshot of +elements+, replacing the previous one.
-      # => [state, tree] where tree is the nested, ref-carrying element list.
-      def record(key, elements, screen, now:)
+      # => [state, tree] where tree is the nested, ref-carrying element list,
+      # or nil when a newer observation superseded +observed_at+.
+      def record(key, elements, screen, now:, observed_at: nil)
         # The whole snapshot (revision, refs, token) is built under one lock hold
         # so concurrent records for a session can never share a revision, and a
         # ref ("s2e5") from an older snapshot can never alias the current one.
         @lock.synchronize do
-          state = track_locked(key, elements, now)
+          if observed_at
+            state = @states[key]
+            return unless state && state.observation == observed_at.sequence && state.fingerprint == observed_at.fingerprint
+          else
+            state, = track_locked(key, elements, now)
+          end
           revision = (state.revision += 1)
           refs = {}
           counter = 0
@@ -77,7 +84,7 @@ module Ios
       # Notes a freshly read tree without issuing refs: a structural change
       # bumps the generation and drops the current refs.
       def track(key, elements, now:)
-        @lock.synchronize { track_locked(key, elements, now) }
+        @lock.synchronize { track_locked(key, elements, now).last }
       end
 
       def invalidate(key)
@@ -91,10 +98,10 @@ module Ios
       def scale(key) = @lock.synchronize { @states[key]&.scale }
 
       # => the frame (points) the ref was issued with.
-      def frame_for(key, ref, token: nil)
+      def frame_for(key, ref, token: nil, fingerprint: nil)
         @lock.synchronize do
           state = @states[key]
-          if state.nil? || state.token.nil?
+          if state.nil? || state.token.nil? || (fingerprint && fingerprint != state.fingerprint)
             raise StaleRef.new("ref #{ref} is stale: no current snapshot (the screen changed, input was sent, or the worker restarted); call runtime_inspect again", ref: ref)
           end
           if token.present? && token != state.token
@@ -111,7 +118,7 @@ module Ios
       private
 
       def track_locked(key, elements, now)
-        state = (@states[key] ||= State.new(nil, {}, nil, 0, now, nil, 0))
+        state = (@states[key] ||= State.new(nil, {}, nil, 0, now, nil, 0, 0))
         fingerprint = self.class.fingerprint(elements)
         if state.fingerprint != fingerprint
           state.fingerprint = fingerprint
@@ -120,7 +127,9 @@ module Ios
           state.token = nil
           state.refs = {}
         end
-        state
+        state.observation += 1
+        [ state, Observation.new(sequence: state.observation, fingerprint: fingerprint, generation: state.generation,
+                                 changed_at: state.changed_at, scale: state.scale) ]
       end
 
       def element_hash(e, screen)

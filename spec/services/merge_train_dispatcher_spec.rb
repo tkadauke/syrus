@@ -38,6 +38,28 @@ RSpec.describe MergeTrainDispatcher do
     expect(StepDispatcher).to have_received(:start_workflow).with(workflow)
   end
 
+  it "defers without waiting under member locks when a deletion claim races the preflight" do
+    a = approved_child(1)
+    b = approved_child(2)
+    preflight_calls = 0
+    allow(BranchCleanup::DeletionFence).to receive(:ensure_present!).and_wrap_original do |method, job:|
+      method.call(job:).tap do
+        preflight_calls += 1
+        if preflight_calls == 2
+          job.update_columns(branch_deletion_claimed_at: Time.current, branch_deletion_claimed_sha: job.head_sha)
+        end
+      end
+    end
+
+    expect(described_class.try_dispatch!(epic)).to be_nil
+
+    expect(preflight_calls).to eq(2)
+    expect(MergeTrain.count).to eq(0)
+    expect(a.reload).to be_approved
+    expect(b.reload).to be_approved
+    expect(StepDispatcher).not_to have_received(:start_workflow)
+  end
+
   # Regression: the train workflow carried no base branch, so its workspace
   # base fell back to the anchor Job's open stack parent. landing_fix then
   # diffed the whole integration branch against that member branch -- 10

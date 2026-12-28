@@ -406,6 +406,47 @@ RSpec.describe ImmutableSourceCheckoutOverlay, :ci_only do
       expect(mount.join("input.txt").read).to eq("profile")
     end
 
+    it "refuses an exported symlink to a sibling path with the mount prefix" do
+      mount = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "7")
+      result = described_class.mount(lower_path: lower, mount_path: mount)
+      sibling = Pathname.new("#{mount}-evil").tap { |path| FileUtils.mkdir_p(path) }
+      upper = Pathname.new(result.upper_path)
+      File.symlink(sibling, upper.join("escaped"))
+
+      overlay = described_class::NamespaceMount.for(mount)
+
+      expect(overlay.export_outputs!).to eq(0)
+      expect(mount.join("escaped")).not_to exist
+    end
+
+    it "refuses an exported absolute symlink outside the mount" do
+      mount = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "7")
+      result = described_class.mount(lower_path: lower, mount_path: mount)
+      outside = @root.join("outside").tap { |path| FileUtils.mkdir_p(path) }
+      upper = Pathname.new(result.upper_path)
+      File.symlink(outside, upper.join("escaped"))
+
+      overlay = described_class::NamespaceMount.for(mount)
+
+      expect(overlay.export_outputs!).to eq(0)
+      expect(mount.join("escaped")).not_to exist
+    end
+
+    it "keeps an exported relative symlink whose target is inside the mount" do
+      mount = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "7")
+      result = described_class.mount(lower_path: lower, mount_path: mount)
+      upper = Pathname.new(result.upper_path)
+      FileUtils.mkdir_p(upper.join("coverage"))
+      File.write(upper.join("coverage", "lcov.info"), "TN:")
+      File.symlink("lcov.info", upper.join("coverage", "latest"))
+
+      overlay = described_class::NamespaceMount.for(mount)
+
+      expect(overlay.export_outputs!).to eq(2)
+      expect(mount.join("coverage", "latest")).to be_symlink
+      expect(mount.join("coverage", "latest").readlink.to_s).to eq("lcov.info")
+    end
+
     it "exports after a ProcessRunner command finishes" do
       checkout = @root.join("workflow-scratch", "1", "immutable-checkouts", "steps", "8")
       result = described_class.mount(lower_path: lower, mount_path: checkout)

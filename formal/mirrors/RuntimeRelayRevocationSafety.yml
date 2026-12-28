@@ -1,0 +1,48 @@
+# Which Ruby methods each Lean model mirrors, with a hash of each method's
+# source (Syrus::FormalMirrors). spec/architecture/formal_mirrors_spec.rb
+# fails when a mirrored method changes: review the model, then run
+# `bin/formal-mirrors --update`.
+models:
+- model: RuntimeRelayRevocationSafety.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/runtime_relay_revocation_safety_spec.rb
+    domain: Hello and revocation race on separate database connections; a worker-match
+      fixture covers credential identity.
+  mirrors:
+  - path: app/services/runtime_relay/credential.rb
+    owner: Credential
+    method: verify!
+    sha: 196f9dc4c5a64f88
+  - path: app/services/runtime_relay/credential.rb
+    owner: Credential
+    method: matches_worker?
+    sha: e8a542548ceaedc2
+  - path: app/channels/runtime_relay/connection.rb
+    owner: Connection
+    method: connect
+    sha: 0afe386f8faf137a
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: handle_hello
+    sha: a64d57412f544875
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: handle_if_current
+    sha: e223a79785448767
+  - path: app/services/runtime_relay/hub.rb
+    owner: Link
+    method: owns_connection?
+    sha: 83c319e3b2e47029
+  - path: app/models/runtime_relay_daemon.rb
+    owner: RuntimeRelayDaemon
+    method: self.with_worker_lock
+    sha: 58bba4c5e810ea54
+  - path: app/models/runtime_relay_daemon.rb
+    owner: RuntimeRelayDaemon
+    method: self.revoke_worker!
+    sha: 9a059fbbd5d8ab7d
+  - path: app/models/runtime_relay_daemon.rb
+    owner: RuntimeRelayDaemon
+    method: connected?
+    sha: 0c261b8086496c4c

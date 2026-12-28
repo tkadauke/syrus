@@ -1,0 +1,70 @@
+{{- if .Values.monitorsDeadManSwitch.enabled }}
+{{- $fullname := include "syrus.fullname" . -}}
+{{- $deadman := .Values.monitorsDeadManSwitch -}}
+{{- if not $deadman.alertmanagerUrl -}}
+{{- fail "monitorsDeadManSwitch.alertmanagerUrl is required when the dead-man switch is enabled" -}}
+{{- end }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $fullname }}-monitors-dead-man-switch
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syrus.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $deadman.schedule | quote }}
+  timeZone: {{ .Values.timezone | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: syrus
+            tier: monitors-dead-man-switch
+        spec:
+          restartPolicy: OnFailure
+          {{- include "syrus.imagePullSecrets" . | nindent 10 }}
+          {{- include "syrus.dnsConfig" . | nindent 10 }}
+          containers:
+          - name: check
+            image: {{ $deadman.image }}
+            command: [sh, -c]
+            args:
+            - |
+              set -eu
+              # An unreachable heartbeat is the strongest dead-man signal; do
+              # not let curl's failure prevent the Alertmanager notification.
+              newest="$(curl --fail --silent --show-error "$HEARTBEAT_URL" || true)"
+              now="$(date -u +%s)"
+              if [ -n "$newest" ]; then
+                newest_epoch="$newest"
+              else
+                newest_epoch=0
+              fi
+              age="$((now - newest_epoch))"
+              if [ "$age" -le "$STALE_AFTER_SECONDS" ]; then
+                exit 0
+              fi
+              payload="[{\"labels\":{\"alertname\":\"SyrusMonitorsDeadMansSwitch\",\"severity\":\"critical\",\"instance\":\"$SYRUS_HOST\"},\"annotations\":{\"summary\":\"Syrus monitor results stopped arriving\",\"description\":\"No monitor result has been recorded for $age seconds.\"}}]"
+              curl --fail --silent --show-error \
+                --header 'Content-Type: application/json' \
+                --data "$payload" \
+                "$ALERTMANAGER_URL/api/v2/alerts"
+            env:
+            - name: HEARTBEAT_URL
+              value: {{ $deadman.heartbeatUrl | default (printf "http://%s-web:3000/api/v1/monitors/heartbeat" $fullname) | quote }}
+            - name: ALERTMANAGER_URL
+              value: {{ $deadman.alertmanagerUrl | trimSuffix "/" | quote }}
+            - name: STALE_AFTER_SECONDS
+              value: {{ $deadman.staleAfterSeconds | quote }}
+            - name: SYRUS_HOST
+              value: {{ .Values.app.host | quote }}
+            {{- with $deadman.resources }}
+            resources:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+{{- end }}

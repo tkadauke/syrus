@@ -1,8 +1,36 @@
 import { SetupError } from "../errors.mjs";
+import { BrowserUnavailable, activeSession, sessionFor } from "../browser/session.mjs";
+import { performAction } from "../steps/browser.mjs";
 import { request } from "../steps/http.mjs";
 import { runInSandbox } from "./sandbox.mjs";
 
 const DEFAULT_DEADLINE_MS = 30_000;
+
+// Whether scripts of this run get `ctx.page`: the monitor has a browser step.
+// The runner sets it from the run's definition when the run starts.
+let pageAvailable = false;
+export const setPageAvailable = (available) => { pageAvailable = Boolean(available); };
+
+// The page operations a script may ask for, as the browser step's actions.
+const PAGE_ACTIONS = {
+  goto: ({ url, path }) => ({ action: "visit", ...(typeof url === "string" ? { url } : { path: String(path ?? "/") }) }),
+  fill: ({ selector, value }) => ({ action: "fill", selector: String(selector), value: String(value) }),
+  select: ({ selector, value }) => ({ action: "select", selector: String(selector), value: String(value) }),
+  click: ({ selector }) => ({ action: "click", selector: String(selector) }),
+  waitFor: ({ selector }) => ({ action: "wait_for", selector: String(selector) }),
+};
+
+// Answers a read of the page: nothing here changes it.
+async function readPage(page, args) {
+  const locator = args.selector === undefined ? null : page.locator(String(args.selector)).first();
+  switch (args.op) {
+    case "url": return page.url();
+    case "text": return (await locator.count()) > 0 ? (await locator.innerText()).trim() : null;
+    case "count": return page.locator(String(args.selector)).count();
+    case "isVisible": return locator.isVisible();
+    default: throw new SetupError(`page_operation:${args.op}`);
+  }
+}
 const MODULE_PREFIX = "monitor:";
 
 // What a script may ask of the world: requests to the target's allow-listed
@@ -11,6 +39,29 @@ const MODULE_PREFIX = "monitor:";
 function makeHost(context) {
   return {
     sleep: (ms) => context.sleep(ms),
+    // One operation on the run's page, held to the same allow-list as a
+    // browser step. Its failures are typed the same way.
+    async page(args, { budgetMs }) {
+      let session;
+      let page;
+      try {
+        session = sessionFor(context);
+        page = await session.start();
+      } catch (error) {
+        if (error instanceof BrowserUnavailable) return { failure: { outcome: "setup_failed", fields: { subject: "capability:browser" } }, artifacts: [] };
+        throw error;
+      }
+      try {
+        if (args.op === "screenshot") return { value: null, artifacts: [await session.screenshot()] };
+        const build = PAGE_ACTIONS[args.op];
+        if (!build) return { value: await readPage(page, args), artifacts: [] };
+        const failure = await performAction(session, page, build(args), { context, deadline: budgetMs, timeout: budgetMs });
+        return failure ? { failure, artifacts: session.takeLogArtifacts() } : { value: null, artifacts: [] };
+      } catch (error) {
+        if (error instanceof SetupError) return { failure: { outcome: "setup_failed", fields: { subject: error.subject } }, artifacts: [] };
+        throw error;
+      }
+    },
     async http(options, { budgetMs }) {
       const config = requestConfig(options);
       let observation;
@@ -65,9 +116,10 @@ function logArtifact(logs) {
 }
 
 async function run(config, context, { args = [], http, deadlineMs, extraContext = {} }) {
+  const page = http && pageAvailable;
   const { files, entry } = entryOf(config, moduleFiles(context));
   const outcome = await runInSandbox({
-    files, entry, args, http, deadlineMs,
+    files, entry, args, http, page, deadlineMs,
     context: {
       vars: context.vars,
       run: context.run,
@@ -79,7 +131,9 @@ async function run(config, context, { args = [], http, deadlineMs, extraContext 
   // Values the script wrote stay for later steps and teardown, whatever
   // happened to the script afterwards.
   Object.assign(context.vars, outcome.vars);
-  return { ...outcome, artifacts: [...logArtifact(outcome.logs), ...outcome.evidence] };
+  // What the page logged while the script ran belongs to the script.
+  const pageLogs = page ? (activeSession()?.takeLogArtifacts() ?? []) : [];
+  return { ...outcome, artifacts: [...logArtifact(outcome.logs), ...outcome.evidence, ...pageLogs] };
 }
 
 const deadlineOf = (configured, context) => Math.min(configured ?? DEFAULT_DEADLINE_MS, context.budgetMs ?? Infinity);

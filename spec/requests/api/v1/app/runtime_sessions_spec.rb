@@ -278,6 +278,21 @@ RSpec.describe "App API runtime sessions", type: :request do
       expect(response).to have_http_status(:ok)
       expect(parse_body["released"]).to eq([])
     end
+
+    it "does not release another operator's lease" do
+      sign_in_as(user)
+      session = build_runtime_session
+      lease = RuntimeControlLease.acquire!(
+        runtime_session: session, owner: "user", owner_ref: "operator:someone-else",
+        mode: "input", reason: "another operator"
+      )
+
+      post "/api/v1/app/chats/#{chat_session.id}/runtime_sessions/#{session.id}/release_control"
+
+      expect(response).to have_http_status(:ok)
+      expect(parse_body["released"]).to eq([])
+      expect(lease.reload).to be_active
+    end
   end
 
   describe "POST /api/v1/app/chats/:chat_id/runtime_sessions/:id/renew_control" do
@@ -312,6 +327,20 @@ RSpec.describe "App API runtime sessions", type: :request do
       post "/api/v1/app/chats/#{chat_session.id}/runtime_sessions/#{session.id}/renew_control"
 
       expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "does not renew another operator's lease" do
+      sign_in_as(user)
+      session = build_runtime_session
+      lease = RuntimeControlLease.acquire!(
+        runtime_session: session, owner: "user", owner_ref: "operator:someone-else", mode: "input"
+      )
+      original_expires_at = lease.expires_at
+
+      post "/api/v1/app/chats/#{chat_session.id}/runtime_sessions/#{session.id}/renew_control"
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(lease.reload.expires_at).to eq(original_expires_at)
     end
   end
 

@@ -32,12 +32,26 @@ class JobBundleDispatcher
     result = LandingBundleAssembler.for_repository(@repository)
     return unless result.ready?
 
+    # Drain an in-flight deletion before taking the member locks. The locked
+    # check below defers rather than waiting if a new claim races this preflight.
+    result.members.sort_by(&:id).each { |job| BranchCleanup::DeletionFence.ensure_present!(job:) }
+
     workflow = nil
-    MergeTrain.transaction do
+    # A savepoint, not a plain nested block: a caller may already hold a
+    # transaction, and a LockConflict from instantiate is rescued below. As a
+    # plain nested block nothing rolled back, so the caller committed a
+    # building train and landing members with no workflow -- a train no one
+    # would ever finish, which then blocked every later bundle for the
+    # repository.
+    MergeTrain.transaction(requires_new: true) do
       # Ids ascending, as Lineage.lock_all! takes Jobs: locking in bundle
       # order could deadlock against it on two shared members (Lead L16).
       locked = Job.lock.where(id: result.members.map(&:id)).order(:id).index_by(&:id)
       members = result.members.map { |job| locked.fetch(job.id) }
+      raise ActiveRecord::Rollback if members.any? { |job| job.branch_deletion_claimed_at.present? }
+      members.each do |job|
+        BranchCleanup::DeletionFence.ensure_present!(job:) if job.branch_deleted_at.present?
+      end
       delivery_policy = self.delivery_policy
 
       raise ActiveRecord::Rollback if landing_job_in_progress(job: members.last, policy: delivery_policy)
@@ -374,15 +388,28 @@ class JobBundleDispatcher
     LandingFailureCode.resolve(train.failure_code)&.skip_merge_train_cooldown? || false
   end
 
+  # Only a failed train with exactly these members can lend its repair. The
+  # member match is narrowed in SQL first: eligible_source? reads the train's
+  # workflow and runs (hundreds of statements), and checking it against every
+  # failed bundle a repository ever had ran for minutes inside the dispatch
+  # transaction, holding every member's row lock while approvals queued.
   def fix_replay_artifacts_for(members)
     member_ids = members.map(&:id)
-    source = MergeTrain
+    return MergeTrainFixReplay.source_artifacts_for(nil) if member_ids.empty?
+
+    failed = MergeTrain
       .where(repository_id: @repository.id, epic_id: nil, state: "failed")
       .where.not(integration_branch: nil)
+    same_members = MergeTrainMember.where(merge_train_id: failed.select(:id))
+      .group(:merge_train_id)
+      .having("COUNT(*) = ?", member_ids.size)
+      .having("SUM(CASE WHEN merge_train_members.job_id IN (?) THEN 1 ELSE 0 END) = ?", member_ids, member_ids.size)
+      .select(:merge_train_id)
+    source = failed.where(id: same_members)
       .order(finished_at: :desc, id: :desc)
       .detect do |train|
-        MergeTrainFixReplay.eligible_source?(train) &&
-          train.members.order(:position).pluck(:job_id) == member_ids
+        train.members.order(:position).pluck(:job_id) == member_ids &&
+          MergeTrainFixReplay.eligible_source?(train)
       end
 
     MergeTrainFixReplay.source_artifacts_for(source)

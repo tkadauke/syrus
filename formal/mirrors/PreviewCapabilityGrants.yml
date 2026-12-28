@@ -1,0 +1,51 @@
+models:
+- model: PreviewCapabilityGrants.lean
+  conformance:
+    mode: interleaving
+    spec: spec/formal/preview_capability_grants_conformance_spec.rb
+    domain: >-
+      DB-backed examples exercise the real grant authority for once, session and
+      always durations, including user/panel/viewer isolation, expiry, revocation,
+      capability scope, deterministic current-repository selection, and chat
+      fallback. The CI-only interleaving puts two real consume! calls on separate
+      database connections behind one named barrier and observes exactly one
+      successful conditional update. Signed-token cryptography, panel visibility,
+      malformed capabilities, database failure, and attachment changes after an
+      authority has memoized its selected repository are outside the model.
+  mirrors:
+  - path: app/services/preview_session/grant_authority.rb
+    owner: GrantAuthority
+    method: self.for_token
+    sha: f80bd1e658a03712
+  - path: app/services/preview_session/grant_authority.rb
+    owner: GrantAuthority
+    method: grant!
+    sha: b58c750a26266f35
+  - path: app/services/preview_session/grant_authority.rb
+    owner: GrantAuthority
+    method: authorize!
+    sha: 2e701183f5623643
+  - path: app/services/preview_session/grant_authority.rb
+    owner: GrantAuthority
+    method: once_grants
+    sha: c77542afbe557e05
+  - path: app/services/preview_session/grant_authority.rb
+    owner: GrantAuthority
+    method: standing
+    sha: 446142b7c700c161
+  - path: app/services/preview_session/grant_authority.rb
+    owner: GrantAuthority
+    method: repository
+    sha: 6fc3b5c53867d564
+  - path: app/models/preview_capability_grant.rb
+    owner: PreviewCapabilityGrant
+    method: consume!
+    sha: b34bdc667f5fdd29
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: repository
+    sha: 6bde5d2d3bda3b54
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: resolve_repository
+    sha: edf551c42cc49d05

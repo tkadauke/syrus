@@ -14,6 +14,9 @@ la:
     runtime_stop:
       failed: "Sessio Runtime sisti non potuit: %{error}"
       already_in_progress: "Sessio Runtime iam sistitur; runtime_stop iterum tenta."
+  errors:
+    messages:
+      prerequisites_unhealthy: "excitari non potest donec omnia requisita sana sint"
   agent_questions:
     recorded: "Quaestio vel quaestiones servatae sunt. Nunc vicem tuam fini."
     answered: "Responsum missum est. Fluxus operis continuabit."
@@ -259,7 +262,6 @@ la:
   errors:
     messages:
       active_owner_conflict: "iam ambitum praemonstationis activum habet"
-      prerequisites_unhealthy: "excitari non potest donec omnia requisita sana sint"
       inclusion: "non est in indice valorum permissorum"
       review_evidence_run_lineage: "cum origine cursus congruere debet"
       review_evidence_provenance_immutable: "origo testimonii recensionis immutabilis est: %{attributes}"
@@ -363,6 +365,11 @@ la:
       accept_intro: "Invitationem accipe in"
       accept_link: "hac pagina inscriptionis"
       expires: "Haec invitatio die %{date} exspirat."
+
+  notification_channel_mailer:
+    notice:
+      subject: "[Syrus] %{body}"
+      open_syrus: "Syrus aperi"
 
   system_alert_mailer:
     alarm:
@@ -736,6 +743,8 @@ la:
     user_time_zones:
       invalid_mode: "modus automatic vel manual esse debet"
     admin:
+      provider_probes:
+        invalid: "Elige provisorem agentis activum et systema operandi operarii sustentatum."
       invariants:
         unknown_invariant: "Invarians ignota: %{key}. Invariantia nota: %{known}."
       plugin_disable:
@@ -1301,30 +1310,3 @@ la:
     chat_title: "Pons MCP: %{name}"
     unauthorized: "Tessera pontis MCP valida requiritur."
     name_required: "Da tesserae nomen."
-  repairs:
-    availability:
-      available: "Praesto"
-      unavailable: "Haec reparatio in statu praesenti praesto non est."
-      workspace_lost: "Area operis fluxus iam non adest."
-      no_capable_worker: "Nullus operarius vivus requisitis collocationis satisfacit."
-      active_run: "Opus activum finiendum est antequam haec reparatio fiat."
-      active_work_lock: "Alia unitas operis hoc opus nunc tenet."
-      session_missing: "Nulla sessio agentis resumenda adest."
-      resume_unavailable: "Sessio praebitoris resumi non potest."
-      auto_merge_disabled: "Coniunctio automatica ante approbationem habilitanda est."
-      transition_not_allowed: "Status praesens denuo aperiri non potest."
-      no_failed_workflow: "Nullus Workflow deficiens reparandus est."
-      not_latest_workflow: "Workflow recentior hunc conatum substituit."
-      no_change_needed: "Nullae mutationes necessariae erant."
-      infrastructure_workflow: "Workflow infrastructurae actione restitutionis propria utuntur."
-      divergence_resolved: "Discrepantia rami iam soluta est."
-      no_failed_step: "Nullus Step deficiens iterandus est."
-      remediation_requires_new_attempt: "Hic defectus novum conatum Workflow requirit."
-      merge_train_dispatch_blocked: "Merge Train nondum mitti potest."
-      no_parked_question: "Nulla quaestio viva reposita respondenda est."
-      new_attempt_unavailable: "Novus conatus in statu praesenti incipi non potest."
-      not_applicable: "Haec reparatio ad statum praesentem non pertinet."
-      not_implemented: "Haec actio in statu praesenti praesto non est."
-      not_closed: "Solum Job clausum denuo aperiri potest."
-      infrastructure_job: "Job infrastructurae hic denuo aperiri non possunt."
-      revision_stale: "Job mutatum est. Iterum inspice antequam probes."

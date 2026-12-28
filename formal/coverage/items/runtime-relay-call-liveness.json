@@ -1,0 +1,17 @@
+{
+  "id": "runtime-relay-call-liveness",
+  "area": "concurrency",
+  "title": "Every live relay caller returns by its deadline plus one poll interval",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "RuntimeRelay caller polling and hub deadline expiry",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "RuntimeRelayCallLiveness.lean · runtime_relay_call_liveness_spec",
+  "notes": "Non-live workers fail immediately. For every actor interleaving, an admitted caller observes a terminal row or performs caller-side expiry by the bound under the explicit fairness premise that it is scheduled once between its deadline and one poll interval later."
+}

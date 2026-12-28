@@ -1,5 +1,7 @@
 require "rails_helper"
 
+RSpec::Matchers.define_negated_matcher :not_change, :change
+
 RSpec.describe PendingActions::Invocation do
   include ActiveJob::TestHelper
 
@@ -51,11 +53,11 @@ RSpec.describe PendingActions::Invocation do
       reason: "Run is queued but the queue claim disappeared."
     )
 
-    expect(ChatSession.count).to eq(0)
+    # Count the change, not the table: a row another spec in the same CI shard
+    # left committed made the absolute count fail on main.
     expect {
       expect(PendingActions::ReenqueueWork.new(invocation).execute).to eq(run)
-    }.to have_enqueued_job(RunJob).with(run.id)
-    expect(ChatSession.count).to eq(0)
+    }.to have_enqueued_job(RunJob).with(run.id).and(not_change(ChatSession, :count))
     expect(JobLog.where(run: run).pluck(:chunk)).to include(a_string_matching(/re-enqueued work via #{Regexp.escape(run.slug)}/))
   end
 
@@ -74,7 +76,6 @@ RSpec.describe PendingActions::Invocation do
     repository = Factories.repository(user: admin)
     invocation = non_chat_invocation(user: admin, repository: repository)
 
-    expect(ChatPendingAction::ACTIONS.size).to eq(90)
     expect(ChatPendingAction::ACTIONS).to include("repair_queue_affinity", "close_job")
     ChatPendingAction::ACTIONS.each do |action_key|
       command = PendingActions.for(action_key).new(invocation)

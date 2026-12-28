@@ -23,6 +23,13 @@ require "ostruct"
 RSpec.describe "MergeExclusion model conformance" do
   cases = FormalConformance.cases("merge_exclusion")
 
+  around do |example|
+    # This example intentionally issues queries for every one of the model's
+    # 27,552 turns. Formatting debug SQL and its binds does not contribute to
+    # the conformance assertion and is a material fraction of its runtime.
+    Rails.logger.silence { example.run }
+  end
+
   let(:user) { Factories.user(github_token: "ghp_test") }
   let(:repository) do
     Factories.repository(user: user, owner: "acme", name: "widgets", default_branch: "main", auto_merge_enabled: true)
@@ -150,6 +157,9 @@ RSpec.describe "MergeExclusion model conformance" do
     allow(Feature).to receive(:emergency_land_enabled?).and_return(true)
     allow(GithubClient).to receive(:for).and_return(client)
     allow(client).to receive(:access_token).and_return("token")
+    allow(GithubAuthenticatedGit).to receive(:run) do |**_kwargs, &push|
+      push.call("https://push.example/repo.git")
+    end
     # Merge-lock conformance starts from an existing PR. PR creation has its
     # own coverage and repeating it for every schedule only exercises model
     # callbacks before the first lock event.
