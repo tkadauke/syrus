@@ -263,6 +263,16 @@ repository, GitHub App identity, requested permissions, expected remote
 outcomes, and external-write risk; destructive operations require an additional
 explicit declaration.
 
+Confirmation starts a `break_glass_repair` Workflow. Its repair agent stops
+after 15 minutes or 100 provider-reported tool calls per Run, whichever comes
+first. Exhausting either budget requires operator review.
+
+Run a separate worker built from your matching worker image with
+`docker build -f Dockerfile.break-glass --build-arg WORKER_IMAGE=<worker-image> -t syrus-worker-break-glass .`.
+This image installs the GitHub CLI and advertises `toolchain:gh_broker`.
+Keep that token if you override `SYRUS_WORKER_CAPABILITIES`. Without a live
+broker worker, the repair waits. A failed `gh` check blocks the repair agent.
+
 Syrus mints a short-lived credential for that Run and repository only, exposes
 authenticated repository-scoped `gh api` and Git transport only inside the
 authorized manual step. High-level GraphQL-backed `gh` commands are unavailable.

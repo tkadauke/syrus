@@ -273,10 +273,25 @@ class RunQueueResolver
       workflow&.planned_execution_capabilities
     end
 
-    WorkerCapabilities.normalize(raw.presence || DEFAULT_RUN_CAPABILITIES)
+    requirements = WorkerCapabilities.normalize(raw.presence || DEFAULT_RUN_CAPABILITIES)
+    return requirements unless required_toolchain
+
+    requirements.merge("toolchain" => Array(requirements["toolchain"]) | [ required_toolchain ])
+  end
+
+  def required_toolchain
+    return @required_toolchain if defined?(@required_toolchain)
+
+    @required_toolchain = if step&.kind == Workflows::BreakGlassRepair.trigger_kind
+      Workflows::BreakGlassRepair.required_toolchain
+    elsif trigger_kind.present?
+      Workflows.for(trigger_kind: trigger_kind).required_toolchain
+    end
   end
 
   def capability_queue_name(requirements)
+    return "#{base_queue_name}_#{required_toolchain}" if required_toolchain
+
     return nil unless capability_specific_requirements?(requirements)
 
     os = single_token(requirements["os"])
@@ -305,6 +320,7 @@ class RunQueueResolver
   end
 
   def defaulted_requirements?(requirements)
+    return false if required_toolchain
     return true if default_step_requirements?
     return false if explicit_target_requirements?
     return true if requirements == DEFAULT_RUN_CAPABILITIES
@@ -449,6 +465,7 @@ class RunQueueResolver
   end
 
   def value_satisfied?(dimension, worker_values, required)
+    return worker_values.include?(required) if dimension == "toolchain" && required == required_toolchain
     required = required.to_s
     return true if required == TargetGraph::ExecutionCapabilities::CONFLICTING_WILDCARD
     return true if worker_values.include?(TargetGraph::ExecutionCapabilities::CONFLICTING_WILDCARD)
