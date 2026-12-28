@@ -1160,6 +1160,7 @@ runs use the publishing administrator’s permissions. Each target defaults to
 one running and 20 pending checks. Excess work is skipped. Checks do not file Jobs.
 When you disable the plugin, queued checks stop immediately. Running checks
 keep their target slots until they stop or expire, even if you re-enable the plugin.
+An immediate re-enable cannot turn an interrupted check into a pass.
 
 To run a saved rule manually, send an administrator request to
 `POST /api/v1/admin/data_invariants/rules/{rule_id}/checks`. Inspect progress at

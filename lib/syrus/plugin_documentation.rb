@@ -399,7 +399,9 @@ module Syrus
               Enable and disable events run through `PluginLifecycleJob`, which
               drains on failure and re-raises so the job's retry machinery sees it.
               Lifecycle events are manifest-scoped, so `on_disable` still reaches a
-              plugin that was just disabled.
+              plugin that was just disabled. The job skips stale toggles.
+              Use `on_disable_in_transaction` only for short, local database
+              updates that must commit with disablement. Failure rolls back both.
             - Each domain subscriber runs inside its own `PluginInvocation`, so one
               subscriber raising never reaches the publisher or another subscriber.
               Async delivery enqueues one job per subscriber on that plugin's home

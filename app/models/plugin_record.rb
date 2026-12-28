@@ -61,6 +61,19 @@ class PluginRecord < ApplicationRecord
     self.disableable = true if has_attribute?(:disableable) && disableable.nil?
   end
 
+  # The asynchronous lifecycle job deliberately ignores stale events. Persist
+  # invalidations that must survive a rapid re-enable in the toggle transaction.
+  after_update do
+    next unless saved_change_to_enabled?(to: false)
+
+    manifest = Syrus::PluginRegistry.all_plugins.find { |m| m.name == name }
+    next unless manifest
+
+    Syrus::Plugin::Lifecycle.callback_providers_for(manifest).each do |provider|
+      provider.on_disable_in_transaction if provider.respond_to?(:on_disable_in_transaction)
+    end
+  end
+
   after_commit on: :update do
     next unless saved_change_to_enabled?
 

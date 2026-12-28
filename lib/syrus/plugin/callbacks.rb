@@ -14,6 +14,8 @@ module Syrus
       def on_shutdown = nil
       def on_enable = nil
       def on_disable = nil
+      # Only local transactional writes. A failure rolls back the toggle.
+      def on_disable_in_transaction = nil
       def on_tick = nil
 
       # Called on the /metrics scrape path (MetricsController), for a plugin
