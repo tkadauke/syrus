@@ -1,6 +1,7 @@
 module PendingActions
   class CancelStaleWork < Base
     action_key "cancel_stale_work"
+    availability_operation :release_lock
 
     def perform
       job = repair_action_job

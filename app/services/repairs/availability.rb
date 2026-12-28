@@ -89,6 +89,30 @@ module Repairs
       available(:reopen)
     end
 
+    def rebase
+      return disabled(:rebase, :missing_pull_request) unless job.pr_number.present? || job.external_pr_number.present?
+      return disabled(:rebase, :terminal_job) if job.closed? || job.no_change_needed?
+      return disabled(:rebase, :rebase_in_progress) if RebaseWorkflowSelector.active_for_stack?(job)
+      return disabled(:rebase, :merge_train_in_progress) if RebaseWorkflowSelector.active_merge_train_for_stack?(job)
+
+      available(:rebase)
+    end
+
+    def repair_ci
+      eligibility = RepairPreflight.ci_repair(job: job)
+      eligibility.eligible? ? available(:repair_ci) : disabled(:repair_ci, :active_work_lock)
+    end
+
+    def retry_from_source = available(:retry_from_source)
+
+    # These operations have payload-specific executor preconditions. Their
+    # availability entry deliberately remains broad so a missing/stale id is
+    # reported by the command that owns that distinction.
+    def release_lock = available(:release_lock)
+    def reconcile = available(:reconcile)
+    def recheck_external = available(:recheck_external)
+    def break_glass = available(:break_glass)
+
     def resume_source_run = resumable_run
 
     def method_missing(name, ...)
@@ -135,7 +159,8 @@ module Repairs
     end
 
     def resume_unavailable_problem?
-      code = workflow&.problem&.code || failed_step&.latest_run&.run_failure_classification&.classification
+      latest_failed_run = failed_step&.runs&.reorder(id: :desc)&.first
+      code = workflow&.problem&.code || latest_failed_run&.run_failure_classification&.classification
       code == "agent_resume_unavailable"
     end
 
