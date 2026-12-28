@@ -1,0 +1,89 @@
+module DataInvariants
+  # External targets only. Each operation owns one short-lived connection.
+  class Database
+    class Rejected < StandardError; end
+    class Unavailable < StandardError; end
+
+    def self.for(target, context:)
+      { "mysql" => Mysql, "postgresql" => Postgresql }.fetch(target.adapter) { raise Rejected }
+        .new(target, context)
+    end
+
+    def initialize(target, context)
+      @target_id = target.id
+      @credential_id = target.credential_id
+      @context = context
+    end
+
+    def each_row(sql, binds: [], timeout_ms: 5_000, &block)
+      run(:select, sql, binds, timeout_ms, &block)
+    end
+
+    def explain(sql, binds: [], timeout_ms: 5_000, &block)
+      run(:explain, sql, binds, timeout_ms, &block)
+    end
+
+    def schema(timeout_ms: 5_000, &block)
+      sql = <<~SQL
+        SELECT table_schema, table_name, column_name, data_type, is_nullable, ordinal_position
+        FROM information_schema.columns WHERE table_schema = #{schema_expression}
+        ORDER BY table_name, ordinal_position
+      SQL
+      run(:schema, sql, [], timeout_ms, &block)
+    end
+
+    def server_time(timeout_ms: 5_000)
+      time = nil
+      run(:server_time, clock_sql, [], timeout_ms) { |row| time = Time.at(BigDecimal(row.fetch("epoch").to_s)).utc }
+      time || raise(Unavailable)
+    end
+
+    # Lexicographic order over non-null, like-typed scalar or composite keys.
+    def compare_cursor(left, right)
+      a = Array(left)
+      b = Array(right)
+      raise Rejected if a.empty? || a.size != b.size
+      raise Rejected unless a.zip(b).all? { |x, y| (Numeric === x || String === x || Time === x || Date === x) && y.instance_of?(x.class) }
+
+      (a <=> b) || raise(Rejected)
+    end
+
+    private
+
+    attr_reader :credential_id, :context
+
+    def run(operation, sql, binds, timeout_ms)
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      rows = 0
+      outcome = :rejected
+      raise Rejected unless block_given? && Integer === timeout_ms && timeout_ms.between?(1, 60_000)
+      raise Rejected unless DataInvariants.enabled? && CredentialStore.enabled? && credential_id&.positive?
+      raise Rejected unless context.surface == :admin && context.user&.admin? && !context.agent_actor
+
+      statement = Statement.compile(sql, binds) { |index| placeholder(index) }
+      statement = "EXPLAIN #{statement}" if operation == :explain
+      outcome = :interrupted
+      with_client do |client|
+        stream(client, statement, binds, timeout_ms) do |row|
+          rows += 1
+          yield row
+        end
+        nil
+      end
+      outcome = :success
+      rows
+    rescue Rejected
+      raise
+    rescue StandardError
+      outcome = :failed
+      # Driver exceptions can contain SQL, parameter values and connection details.
+      raise Unavailable, cause: nil
+    ensure
+      Rails.logger.info({
+        event: "data_invariants_query", target_id: @target_id, user_id: context.user&.id,
+        operation: operation, outcome: outcome, rows: rows,
+        duration_ms: ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
+      }.to_json)
+    end
+  end
+end

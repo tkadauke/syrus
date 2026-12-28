@@ -1,9 +1,9 @@
 # Data Invariants
 
 Data Invariants stores rules for finding inconsistent records. Each row returned
-by a rule's read-only SQL represents one violation. This release stores
-definitions and exposes a read-only inventory. It does not validate SQL for
-execution, connect to targets, schedule checks, or create Jobs.
+by a rule's read-only SQL represents one violation. The plugin exposes a read-only
+inventory and supports internal read-only queries against external targets.
+Enabling it does not schedule checks, expose a query endpoint or create Jobs.
 
 ## Enable and inspect
 
@@ -37,6 +37,38 @@ settings leaves existing versions intact.
   list permits none. Wildcards and duplicate names are rejected.
 - Leave Job policy unset for no filing. Use `root_cause` for preventing new
   violations or `remediation` for correcting existing data.
+
+## External database access
+
+Use a dedicated login with SELECT only on the tables or views needed by
+the rule. Prefer a replica. Withhold administrative, file, temporary table,
+routine execution and write privileges. Check inherited grants, including
+PostgreSQL PUBLIC privileges. Only use trusted schemas, views, types and
+functions. Read-only transactions cannot prevent every external side effect
+of server extensions or stored code.
+
+- For MySQL, enable MySQL DB Browser. Configure a connection with a default
+  database and a Credential Store password. Reference its credential ID,
+  not the browser connection ID. The connection must be unique for that
+  credential. Use a server supporting `max_execution_time`. The browser's
+  write option never enables writes for invariants.
+- For PostgreSQL, use credential type `data_invariants.postgresql`. Set
+  safe metadata `host` and optionally `port` (default 5432). Restrict
+  `allowed_hosts` to that host. Store a JSON object with string fields
+  `database`, `username` and `password` in the encrypted payload.
+  Use a database name containing letters, digits, underscores or hyphens.
+  The credential must permit the admin surface and the `data_invariants`
+  tool. Configure a trusted libpq root certificate for full TLS hostname
+  verification. Schema inspection uses the public schema.
+
+The adapters require an administrator context. They accept one SELECT,
+including SELECT-based CTEs, with positional `?` parameters. Use binds for
+text, integers, decimals, dates, timestamps and booleans. Omit comments,
+quoted identifiers and trailing semicolons. Only a limited set of built-in
+functions is accepted. Each operation uses a fresh read-only transaction
+with a statement timeout of 1–60,000 milliseconds (default 5,000).
+Query audit log entries record target and user IDs, operation, outcome,
+row count and elapsed time. They omit SQL, parameters, rows and driver errors.
 
 ## Disable and remove
 
