@@ -116,6 +116,17 @@ handles the outcome-determining events:
   on another provider. Anything without a structured signal falls back to a
   generic `turn_failed`/`error` outcome.
 
+  Codex does not always give that structure. From Codex 0.174, `codex exec
+  --json` streams only an error's message and drops its code, and a refusal
+  raised while compacting a resumed session never carried one. So a generic
+  failure is checked once more against the account's model catalog, the
+  `models_cache.json` Codex fetches into its home before a turn: when the
+  catalog exists and does not list the model the turn ran (the model in the
+  session's last `turn_context`, else the pinned one), the failure is
+  `ProviderModelUnsupported::OUTCOME`. A missing or unreadable catalog, or one
+  that still lists the model, leaves the failure generic; the message text is
+  still never read.
+
   `ProviderModelUnsupported` covers the provider refusing the model it was
   asked for on an otherwise-healthy account — a 400 whose message says the
   model "is not supported" for this account, or that it does not exist / is

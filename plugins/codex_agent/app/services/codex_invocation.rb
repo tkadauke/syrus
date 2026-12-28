@@ -6,6 +6,8 @@ class CodexInvocation
   MCP_STARTUP_TIMEOUT_SECONDS = 60
   MCP_TOOL_TIMEOUT_SECONDS = 120
   STARTUP_ERROR_MAX_BYTES = 4.kilobytes
+  # Outcomes for a failure Codex reported without a structured reason.
+  GENERIC_ERROR_OUTCOMES = %w[error turn_failed].freeze
 
   # Syrus pins no Codex model of its own: with none configured, config.toml
   # names no model and Codex runs the account's default. A pinned default
@@ -244,17 +246,20 @@ class CodexInvocation
     cleanup_timeout    = provider_succeeded && (runner_result.timed_out || runner_result.silent_timed_out)
 
     transcript_path = rollout_path_for(codex_home, metadata[:session_id])
+    transcript_jsonl = read_transcript(transcript_path)
+    ran_model = reported_model(transcript_jsonl)
+    outcome = catalog_model_outcome(metadata, codex_home, ran_model.presence || model) || metadata[:outcome]
     Syrus::Host::InvocationResult.new(
       turns: metadata[:turns],
       exit_status: cleanup_timeout ? 0 : runner_result.exit_status,
       timed_out: !cleanup_timeout && (runner_result.timed_out || runner_result.silent_timed_out),
       is_error: metadata[:is_error],
-      outcome: metadata[:outcome],
+      outcome: outcome,
       final_text: metadata[:final_text],
       session_id: metadata[:session_id],
       transcript_path: transcript_path,
-      transcript_jsonl: (transcript_jsonl = read_transcript(transcript_path)),
-      model: reported_model(transcript_jsonl),
+      transcript_jsonl: transcript_jsonl,
+      model: ran_model,
       input_tokens: metadata[:input_tokens],
       output_tokens: metadata[:output_tokens],
       cache_creation_input_tokens: metadata[:cache_creation_input_tokens],
@@ -423,8 +428,8 @@ class CodexInvocation
   # later event may add detail, but cannot make the decision less specific.
   def merge_event_update!(metadata, update)
     update = update.compact
-    if %w[error turn_failed].include?(update[:outcome]) &&
-        metadata[:outcome].present? && !%w[error turn_failed].include?(metadata[:outcome])
+    if GENERIC_ERROR_OUTCOMES.include?(update[:outcome]) &&
+        metadata[:outcome].present? && !GENERIC_ERROR_OUTCOMES.include?(metadata[:outcome])
       update = update.except(:outcome)
     end
     metadata.merge!(update)
@@ -587,6 +592,20 @@ class CodexInvocation
     return nil unless canonical_rollout_session_id?(session_id)
 
     Dir.glob(File.join(codex_home, "sessions", "**", canonical_rollout_glob(session_id))).max_by { |path| File.mtime(path) }
+  end
+
+  # A turn that failed with no structured classification, on a model the
+  # account's catalog no longer lists, failed because the provider refused the
+  # model. `codex exec --json` reports that refusal as prose only (from Codex
+  # 0.174 it drops the error's code, and a refusal raised while compacting a
+  # resumed session never had one), so without this the failure stays generic:
+  # retried on the same provider, never failed over. Only a generic failure is
+  # reconsidered, and only when the catalog positively lacks the model.
+  def catalog_model_outcome(metadata, codex_home, model)
+    return nil unless metadata[:is_error] && GENERIC_ERROR_OUTCOMES.include?(metadata[:outcome].to_s)
+    return nil unless CodexModelCatalog.for(codex_home).includes?(model) == false
+
+    Syrus::Host::ProviderModelUnsupported::OUTCOME
   end
 
   def read_transcript(path)
