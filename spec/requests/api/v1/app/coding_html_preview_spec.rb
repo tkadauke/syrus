@@ -38,12 +38,11 @@ RSpec.describe "POST /api/v1/app/chats/:id/coding_html_preview", type: :request 
   it "asks first when the default is ask and no override is given, without touching the relay" do
     sign_in_as(user)
 
-    open_preview
+    expect { open_preview }.not_to change(PreviewPanel, :count)
 
     expect(response).to have_http_status(:conflict)
     expect(JSON.parse(response.body).dig("error", "code")).to eq("preview_mode_required")
     expect(WebMock).not_to have_requested(:get, relay_url)
-    expect(PreviewPanel.count).to eq(0)
   end
 
   it "uses the stored default for a planning-mode chat (no coding checkout branch)" do
