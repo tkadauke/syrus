@@ -1311,7 +1311,28 @@ de:
     unauthorized: "Ein gültiges MCP-Brücken-Token ist erforderlich."
     name_required: "Gib dem Token einen Namen."
   repairs:
+    close_no_change:
+      label: "Als nicht benötigt schließen"
+      detail: "Ohne Änderungen erfolgreich schließen? Damit sind Erfolgsabhängigkeiten erfüllt."
+      done: "Als nicht benötigt geschlossen."
+    abandon:
+      label: "Job aufgeben"
+      detail: "Aktive Arbeit abbrechen und den Job als abgebrochen schließen? Offene Pull Requests und der Job-Branch können entfernt werden."
+      done: "Job abgebrochen."
+    hold:
+      label: "Neustarts pausieren %{job}"
+      detail: "Wiederholungen und wartende Arbeit pausieren, bis du den Job fortsetzt? Laufende Arbeit kann enden."
+      done: "Neustarts bis zum manuellen Fortsetzen pausiert."
+    release_lock:
+      label: "Sperren von WorkUnit %{unit} lösen"
+      detail: "Veraltete Sperren von WorkUnit %{unit} lösen?"
+      done: "Veraltete Sperren gelöst."
     availability:
+      delivery_evidence: "Landing oder Deployment verhindert das Schließen."
+      no_change_evidence_missing: "Kein aktueller Fehler bestätigt fehlende Änderungen."
+      already_paused: "Dieser Job ist bereits pausiert."
+      no_relaunch: "Kein Neustart steht an."
+      no_stale_lock: "Keine veraltete Sperre verfügbar."
       available: "Verfügbar"
       unavailable: "Diese Reparatur ist im aktuellen Zustand nicht verfügbar."
       workspace_lost: "Der Workflow-Arbeitsbereich ist nicht mehr verfügbar."
