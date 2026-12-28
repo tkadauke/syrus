@@ -1,7 +1,7 @@
 require "set"
 
 class ChatScopedEventRecipients
-  def initialize(repository: nil, job: nil, epic: nil, proposal: nil, workflow: nil, run: nil, pr_number: nil, details: nil)
+  def initialize(repository: nil, job: nil, jobs: nil, epic: nil, proposal: nil, workflow: nil, run: nil, pr_number: nil, details: nil)
     @details = details
     @run = run
     @workflow = workflow || run&.workflow
@@ -9,6 +9,7 @@ class ChatScopedEventRecipients
     @repository = repository || @job&.repository
     @pr_number = pr_number
     @job ||= job_for_pull_request
+    @jobs = Array(jobs).compact
     @epic = epic || @job&.epic
     @proposal = proposal
   end
@@ -19,6 +20,7 @@ class ChatScopedEventRecipients
     ids = Set.new
     ids << proposal.chat_session_id if proposal&.confirmed?
     ids.merge(chat_ids_for_job(job)) if job
+    @jobs.each { |member_job| ids.merge(chat_ids_for_job(member_job)) }
     ids.merge(chat_ids_for_epic(epic)) if epic
 
     ChatSession.where(id: ids.to_a, system_kind: nil)
