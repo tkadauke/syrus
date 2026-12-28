@@ -360,6 +360,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     retry_workflow = Factories.job(user: admin, repository: repository, issue_number: 42).initial_run.step.workflow
     retry_workflow.update_columns(state: "failed", finished_at: 1.minute.ago)
     retry_workflow.steps.find_by!(kind: "implement").update_columns(state: "failed", finished_at: 1.minute.ago)
+    retry_workflow.runs.update_all(state: "failed", finished_at: 1.minute.ago)
 
     cases = {
       "admin_kill_process" => [ { process_id: process.id }, { "process_id" => process.id } ],
@@ -372,7 +373,7 @@ RSpec.describe "Mcp::Tools admin tools" do
       "admin_pause_user_scheduling" => [ { user_id: target_user.id }, { "user_id" => target_user.id } ],
       "admin_unpause_user_scheduling" => [ { user_id: target_user.id }, { "user_id" => target_user.id } ],
       "admin_retry_step" => [ { workflow_id: retry_workflow.id, step_slug: "implement", reason: "Retry the failed step." }, { "workflow_id" => retry_workflow.id, "step_slug" => "implement" } ],
-      "admin_cleanup_workspace" => [ { workflow_id: workflow.id, reason: "Remove stale workspace files." }, { "workflow_id" => workflow.id } ],
+      "admin_cleanup_workspace" => [ { workflow_id: retry_workflow.id, reason: "Remove stale workspace files." }, { "workflow_id" => retry_workflow.id } ],
       "admin_refresh_installations" => [ {}, {} ],
       "force_fail_job" => [ { job_id: workflow.job.id, reason: "Operator determined it is stuck." }, { "job_id" => workflow.job.id, "previous_state" => workflow.job.state } ],
       "reconcile_job_state" => [ { job_id: drift_job.id, mode: "auto", reason: "Run targeted state repair." }, { "job_id" => drift_job.id, "mode" => "auto" } ],
@@ -393,10 +394,11 @@ RSpec.describe "Mcp::Tools admin tools" do
 
     cases.each do |name, (arguments, expected_payload)|
       response = call_tool(admin_session, name, arguments)
+      expect(response.dig(:result, :isError)).to be_falsey, "#{name}: #{error_text(response)}"
+
       payload = payload_for(response)
       action = ChatPendingAction.find(payload.fetch(:pending_action_id))
 
-      expect(response.dig(:result, :isError)).to be_falsey, name
       expect(payload).to include(state: "pending", message: a_string_matching(/\?/))
       expect(action).to have_attributes(
         chat_session: admin_session,
@@ -719,7 +721,7 @@ RSpec.describe "Mcp::Tools admin tools" do
       )
 
       expect(response.dig(:result, :isError)).to be(true)
-      expect(error_text(response)).to match(/#{Regexp.escape(job.slug)} cannot apply mark_queued from triaging/)
+      expect(error_text(response)).to match(/#{Regexp.escape(job.slug)} cannot be marked queued from triaging/)
     }.not_to change(ChatPendingAction, :count)
   end
 
