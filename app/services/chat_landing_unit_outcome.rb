@@ -8,6 +8,10 @@ class ChatLandingUnitOutcome
     new(merge_train:, integration_sha:, unresolved_members:).publish!
   end
 
+  def self.dedupe_key(merge_train_id:, integration_sha:)
+    "landing-unit:merge-train:#{merge_train_id}:#{integration_sha}"
+  end
+
   def initialize(merge_train:, integration_sha:, unresolved_members:)
     @merge_train = merge_train
     @integration_sha = integration_sha
@@ -74,6 +78,6 @@ class ChatLandingUnitOutcome
   end
 
   def dedupe_key
-    "landing-unit:merge-train:#{merge_train.id}:#{integration_sha}"
+    self.class.dedupe_key(merge_train_id: merge_train.id, integration_sha: integration_sha)
   end
 end
