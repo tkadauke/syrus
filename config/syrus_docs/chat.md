@@ -145,7 +145,10 @@ changing the base, `failed_step` to resume, rerun, or repair the failed step or
 grader loop against the same immutable source snapshot, and `retry_from_source`
 to retry that step after workspace loss or corruption. The latter uses a verified
 snapshot, checkpoint, published mutation or recorded PR head. Local edits and
-session state are lost. Use `implementation` for a fresh attempt from the Job's
+session state are unavailable in the fresh checkout. Only steps using the
+pinned Workflow workspace qualify. Distributed graders keep their own immutable
+snapshot. Supply `context` if a repair loop stopped for lack of progress, even
+after cleanup. Use `implementation` for a fresh attempt from the Job's
 current effective base and `refresh_base` to restore a published mutation
 checkpoint onto that base. Base refresh requires an audit `reason`.
 `failed_step`, `retry_from_source` and `implementation` also accept operator
