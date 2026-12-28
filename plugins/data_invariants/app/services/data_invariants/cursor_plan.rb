@@ -36,8 +36,15 @@ module DataInvariants
       raise Invalid unless prior.page_checkpoint&.dig("key") && @version.evaluation["consistency"] == "statement"
 
       @provenance["from_check_id"] = prior.id
-      prior.attributes.slice("cursor_lower", "cursor_upper", "server_time", "rows_processed", "bytes_processed",
+      attrs = prior.attributes.slice("cursor_lower", "cursor_upper", "server_time", "rows_processed", "bytes_processed",
         "violation_count", "pages_completed", "page_checkpoint").symbolize_keys
+      # Keep only contributors to the carried row count. Repeated interruptions
+      # before the next page commits must not grow the checkpoint.
+      if prior.occurrences.exists?
+        contributors = prior.page_checkpoint.fetch("candidate_check_ids", [])
+        attrs[:page_checkpoint] = prior.page_checkpoint.merge("candidate_check_ids" => contributors + [ prior.id ])
+      end
+      attrs
     end
 
     def rewind
