@@ -1158,6 +1158,8 @@ Enabled rules run at their configured intervals with up to 30 seconds of
 jitter. The scheduler checks for due rules about once a minute. Scheduled
 runs use the publishing administrator’s permissions. Each target defaults to
 one running and 20 pending checks. Excess work is skipped. Checks do not file Jobs.
+When you disable the plugin, queued checks stop immediately. Running checks
+keep their target slots until they stop or expire, even if you re-enable the plugin.
 
 To run a saved rule manually, send an administrator request to
 `POST /api/v1/admin/data_invariants/rules/{rule_id}/checks`. Inspect progress at

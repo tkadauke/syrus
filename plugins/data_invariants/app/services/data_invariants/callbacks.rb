@@ -10,13 +10,13 @@ module DataInvariants
           check.stop!("failed", "worker_timeout") if check.updated_at < 15.minutes.ago
         end
       end
-      Rule.where(enabled: true).find_each { |rule| Scheduler.due!(rule) }
+      Scheduler.schedule_due!
     end
 
     def self.on_disable
       return if DataInvariants.enabled?
 
-      Check.active.find_each { |check| check.stop!("disabled", "plugin_disabled") }
+      Check.active.find_each(&:disable!)
     end
   end
 end
