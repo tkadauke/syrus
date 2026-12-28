@@ -5,11 +5,22 @@ models:
     oracle: break_glass
     spec: spec/formal/break_glass_conformance_spec.rb
     domain: >-
-      One live Linux worker on the repair queue, with explicit broker membership
-      and gh smoke health varied independently. Samples the last permitted and
-      first exhausted second and reported tool count. Provider event delivery,
-      process termination latency and remote effects are outside this model.
+      A Linux broker queue and an independent macOS grader queue. Vary
+      explicit broker membership and environment failures for the repair,
+      retry, prepare and distributed grader. Separately sample process polls,
+      provider timeouts and budget classification at both boundaries.
+      Additional hashes track callers carrying the repair kind through launch,
+      role selection and publication. Their side effects are outside the
+      checkpoint properties as documented in BreakGlass.lean.
   mirrors:
+  - path: app/models/step/kind.rb
+    owner: Entry
+    method: initialize
+    sha: 9fb32bf2af88e843
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: target_step_requirements?
+    sha: 746b845d1a94a52e
   - path: app/services/manual_agentic_run/budget.rb
     owner: Budget
     constant: SECONDS
@@ -61,7 +72,7 @@ models:
   - path: app/services/run_queue_resolver.rb
     owner: RunQueueResolver
     method: required_toolchain
-    sha: a71da343ed771b92
+    sha: cd9bba8d9ee32aa2
   - path: app/services/run_queue_resolver.rb
     owner: RunQueueResolver
     method: defaulted_requirements?
@@ -157,7 +168,7 @@ models:
   - path: app/models/step/kind.rb
     owner: Kind
     constant: BUILT_IN_ENTRIES
-    sha: f9ba7e7152b9d181
+    sha: 9152b385dd130132
   - path: app/models/workflow/trigger_kind.rb
     owner: TriggerKind
     constant: BUILT_IN_ENTRIES
