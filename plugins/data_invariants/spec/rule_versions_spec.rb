@@ -172,7 +172,7 @@ RSpec.describe DataInvariants::RuleVersions do
     expect(database).to have_received(:verify).twice do |sql, binds:, timeout_ms:, **|
       expect(sql).to include(query[:sql], "ORDER BY page_rows.id ASC LIMIT ?")
       expect(timeout_ms).to eq(100)
-      expect(binds.map(&:value)).to eq([ 0, BigDecimal("1.2"), Time.iso8601("2026-10-01T12:15:32.123456Z"), 1, nil, 2 ])
+      expect(binds.map(&:value)).to eq([ 0, BigDecimal("1.2"), Time.iso8601("2026-10-01T12:15:32.123456Z"), 1, nil, 3 ])
     end
   end
 end
