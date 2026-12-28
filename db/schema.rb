@@ -9,11 +9,8 @@
 # migrations use external dependencies or application code.
 #
 # It's strongly recommended that you check this file into your version control system.
-# Syrus uses this dump for SQLite development and test databases. Production
-# MySQL schema authority is the migration history; do not load this SQLite
-# snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_000449) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -4019,6 +4016,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.decimal "proactive_pause_threshold", precision: 5, scale: 2
+    t.integer "credential_generation", default: 1, null: false
+    t.integer "recovered_credential_generation", default: 0, null: false
     t.index ["public_id"], name: "index_provider_accounts_on_public_id", unique: true
     t.index ["user_id", "provider_key", "enabled", "position"], name: "idx_provider_accounts_enabled_order"
     t.index ["user_id", "provider_key", "label"], name: "idx_provider_accounts_user_provider_label", unique: true
@@ -4045,6 +4044,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.text "repair_reason"
     t.datetime "repaired_at"
     t.integer "repaired_by_user_id"
+    t.integer "credential_generation"
     t.index ["chat_message_id"], name: "index_provider_availability_evidences_on_chat_message_id"
     t.index ["chat_session_id"], name: "index_provider_availability_evidences_on_chat_session_id"
     t.index ["provider", "status", "observed_at"], name: "idx_provider_evidence_provider_status_observed"
@@ -4611,6 +4611,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_002930) do
     t.json "artifacts"
     t.integer "execution_attempt", default: 0, null: false
     t.string "app_revision", limit: 255
+    t.integer "provider_credential_generation"
     t.index ["agent_provider", "cost_usd"], name: "idx_runs_spending_provider_cost"
     t.index ["agent_provider", "created_at", "cost_usd"], name: "idx_runs_spending_provider_window"
     t.index ["agent_provider", "state", "finished_at"], name: "idx_runs_provider_state_finished"

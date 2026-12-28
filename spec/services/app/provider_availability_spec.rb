@@ -378,6 +378,54 @@ RSpec.describe App::ProviderAvailability do
     expect(status.dig(:evidence, :latest_negative)).to be_nil
   end
 
+  it "does not let an old credential generation resurrect auth failure after recovery" do
+    user.update!(codex_auth_mode: "api_key", codex_api_key: "old-key")
+    account = user.default_provider_account("codex")
+    old_run = failed_run(provider: "codex", outcome: "turn_failed", classification: "provider_auth_expired")
+    old_run.update!(provider_account: account, provider_credential_generation: account.credential_generation)
+
+    account.update!(credential_payload: account.credential_payload.merge("codex_api_key" => "new-key"))
+    ProviderCredentialRecovery.commit!(user: user, provider: "codex", provider_account: account.reload)
+    ProviderAvailabilityEvidence.record_invocation_auth_error!(run: old_run.reload, observed_at: now + 1.minute)
+
+    expect(described_class.for_user(user, "codex", provider_account: account, now: now + 2.minutes, cached: false))
+      .to include(state: "available", open: false)
+  end
+
+  it "reopens auth failure from the recovered credential generation" do
+    user.update!(codex_auth_mode: "api_key", codex_api_key: "old-key")
+    account = user.default_provider_account("codex")
+    account.update!(credential_payload: account.credential_payload.merge("codex_api_key" => "new-key"))
+    ProviderCredentialRecovery.commit!(user: user, provider: "codex", provider_account: account.reload)
+    current_run = failed_run(provider: "codex", outcome: "turn_failed", classification: "provider_auth_expired")
+    current_run.update!(provider_account: account, provider_credential_generation: account.credential_generation)
+
+    failure_time = Time.current + 1.minute
+    ProviderAvailabilityEvidence.record_invocation_auth_error!(run: current_run, observed_at: failure_time)
+
+    expect(described_class.for_user(user, "codex", provider_account: account, now: failure_time + 1.minute, cached: false))
+      .to include(state: "auth_error", open: true)
+  end
+
+  it "isolates recovery between default and named provider accounts" do
+    user.update!(codex_auth_mode: "api_key", codex_api_key: "default-key")
+    default_account = user.default_provider_account("codex")
+    named_account = user.provider_accounts.create!(
+      provider_key: "codex", position: 1, label: "Named", authentication_kind: "api_key",
+      credential_payload: { "codex_auth_mode" => "api_key", "codex_api_key" => "named-key" }
+    )
+    named_run = failed_run(provider: "codex", outcome: "turn_failed", classification: "provider_auth_expired")
+    named_run.update!(provider_account: named_account, provider_credential_generation: named_account.credential_generation)
+    ProviderAvailabilityEvidence.record_invocation_auth_error!(run: named_run, observed_at: now - 1.minute)
+
+    ProviderCredentialRecovery.commit!(user: user, provider: "codex", provider_account: default_account)
+
+    expect(described_class.for_user(user, "codex", provider_account: named_account, now: now, cached: false))
+      .to include(state: "auth_error")
+    expect(described_class.for_user(user, "codex", provider_account: default_account, now: now, cached: false))
+      .to include(state: "available")
+  end
+
   it "treats the user's latest provider rate-limit failure as provider-wide until a later success clears it" do
     rate_limited = failed_run(
       provider: "claude",

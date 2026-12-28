@@ -59,6 +59,7 @@ class ProviderAvailabilityEvidence < ApplicationRecord
       model: model.presence || codex_configured_model,
       status: "available",
       source: source,
+      credential_generation: provider_account&.credential_generation,
       observed_at: observed_at,
       details: sanitized_details(details)
     )
@@ -85,6 +86,7 @@ class ProviderAvailabilityEvidence < ApplicationRecord
       model: nil,
       status: evidence_status_for_probe(status),
       source: "usage_probe",
+      credential_generation: provider_account&.credential_generation,
       observed_at: observed_at,
       http_status: http_status,
       details: sanitized_details(
@@ -111,6 +113,7 @@ class ProviderAvailabilityEvidence < ApplicationRecord
       model: nil,
       status: status,
       source: "usage_probe",
+      credential_generation: provider_account&.credential_generation,
       observed_at: observed_at,
       http_status: http_status,
       details: sanitized_details(
@@ -194,6 +197,7 @@ class ProviderAvailabilityEvidence < ApplicationRecord
       model: nil,
       status: "auth_error",
       source: "#{provider}_invocation_auth_error",
+      credential_generation: run.provider_credential_generation,
       observed_at: observed_at,
       http_status: http_status,
       details: sanitized_details(
@@ -242,6 +246,13 @@ class ProviderAvailabilityEvidence < ApplicationRecord
 
   def self.invocation_account_id(run)
     run.provider_account&.public_id || (run.agent_provider.to_s == "codex" ? CodexAccountScope.for_user(run.user) : nil)
+  end
+
+  def superseded_by_credential_recovery?
+    account = user.provider_accounts.find_by(provider_key: provider, public_id: account_id)
+    return false unless account&.recovered_credential_generation.to_i.positive?
+
+    credential_generation.nil? || credential_generation < account.recovered_credential_generation
   end
 
   def self.latest_for_scope(user:, provider:, account_id: nil, model: nil)
@@ -304,6 +315,7 @@ class ProviderAvailabilityEvidence < ApplicationRecord
       chat_session_id: chat_session_id,
       chat_message_id: chat_message_id,
       http_status: http_status,
+      credential_generation: credential_generation,
       details: details,
       repair: repair_summary
     }.compact

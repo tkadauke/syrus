@@ -1,6 +1,18 @@
 require "rails_helper"
 
 RSpec.describe Runs::LifecyclePropagation, :ci_only do
+  it "captures the provider credential generation when a run starts" do
+    user = Factories.user(codex_auth_mode: "api_key", codex_api_key: "sk-test")
+    job = Factories.job(user: user, repository: Factories.repository(user: user), agent_provider: "codex")
+    run = job.initial_run
+    account = user.default_provider_account("codex")
+    run.update!(agent_provider: "codex", provider_account: account)
+
+    run.start!
+
+    expect(run.provider_credential_generation).to eq(account.credential_generation)
+  end
+
   describe ".in_place_retry_classification?" do
     let(:job) { Factories.job }
     let(:run) { job.initial_run }

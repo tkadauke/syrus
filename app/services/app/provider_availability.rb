@@ -488,7 +488,9 @@ module App
     end
 
     def current_auth_error_evidence
-      auth_error_evidence_candidates.detect { |evidence| !auth_error_suppressed_by_positive_after?(evidence) }
+      auth_error_evidence_candidates.detect do |evidence|
+        !evidence.superseded_by_credential_recovery? && !auth_error_suppressed_by_positive_after?(evidence)
+      end
     end
 
     def auth_error_evidence_candidates
@@ -911,7 +913,8 @@ module App
     def latest_displayable_evidence(evidence_rows)
       evidence_rows.detect do |evidence|
         !false_positive_evidence?(evidence) &&
-          !(evidence.status == "auth_error" && auth_error_suppressed_by_positive_after?(evidence))
+          !(evidence.status == "auth_error" &&
+            (evidence.superseded_by_credential_recovery? || auth_error_suppressed_by_positive_after?(evidence)))
       end
     end
 

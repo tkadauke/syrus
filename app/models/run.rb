@@ -180,6 +180,7 @@ class Run < ApplicationRecord
     event :start do
       transitions from: :queued, to: :running, after: -> {
         self.started_at = Time.current
+        self.provider_credential_generation ||= provider_account&.credential_generation
         # The revision that executed this Run, so a failure can later be told
         # apart from one the current code already fixed.
         self.app_revision ||= SyrusVersion.current
