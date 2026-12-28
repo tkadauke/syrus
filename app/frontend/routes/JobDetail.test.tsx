@@ -677,6 +677,33 @@ describe("JobDetailView", () => {
     expect(screen.queryByRole("button", { name: "Previous notice" })).not.toBeInTheDocument()
   })
 
+  it("hides the previous failure notice when the Job is closed", () => {
+    renderJobDetail(
+      jobPayload({
+        job: {
+          ...baseJob(),
+          state: "closed",
+          summary_state: "closed",
+          retry_state: {
+            classification: null,
+            classification_label: "Unclassified",
+            retryable: false,
+            next_auto_retry_at: null,
+            retry_attempt_count: 0,
+            retry_budget_remaining: 3,
+            retry_budget: 3,
+            auto_retry_exhausted: false,
+            provider_circuit_open: false,
+            retry_delayed_until: null,
+            retry_delay_reason: null,
+            state_label: "Waiting for operator"
+          }
+        }
+      })
+    )
+    expect(screen.queryByText("Waiting for operator")).not.toBeInTheDocument()
+  })
+
   it("cycles crowded summary notices while preserving the active notice actions", async () => {
     const dependency = {
       id: 12,
