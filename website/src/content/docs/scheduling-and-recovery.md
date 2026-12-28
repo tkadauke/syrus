@@ -128,6 +128,13 @@ Syrus checks the holder again and refuses release if any Run is live.
 
 Syrus prefers the smallest safe retry:
 
+- **Retry from source** reopens the failed step in the latest Workflow when
+  the workspace was cleaned up, lost, or corrupted. Syrus verifies a published
+  snapshot, checkpoint, branch at the last successful mutation, or recorded PR
+  head and checks the revision again after fetching. The agent starts a fresh
+  session with a warning about missing local edits and unpublished commits.
+  If the previous worker is gone, an ordinary step retry can also move to
+  another capable worker.
 - Retry failed step: continue the current attempt when the workspace and
   branch are still trustworthy. A chat agent's `retry_job` (mode
   `failed_step`) can carry operator guidance with it: the guidance joins the
@@ -158,6 +165,7 @@ question is resumed in its captured session with the operator's answer included
 in the prompt. If no recovery is declared or the work definition rejects it,
 automatic selection asks for an operator decision instead of silently starting
 over from the base. `failed_step` keeps the failed workflow's immutable source,
+`retry_from_source` rebuilds the checkout and retries the failed step,
 `implementation` starts fresh from the current effective base, and
 `refresh_base` restores a published checkpoint onto that base and requires an
 audit reason. A multi-Job request is preflighted as a whole, confirmed once,
