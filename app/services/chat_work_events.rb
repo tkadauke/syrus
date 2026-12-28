@@ -46,7 +46,7 @@ class ChatWorkEvents
 
     def member_landing_covered_by_unit?(event, job)
       return false unless job && event["kind"].in?(%w[job_landed pr_merged]) && job.landed_sha.present?
-      return false if event.dig("details", "state_transition_reason_key") == "repair_merge_train_member_reconciliation"
+      return false if event.dig("details", "state_transition_repair_action") == "repair_merge_train_member_reconciliation"
 
       MergeTrain.joins(:members)
         .where(state: "succeeded", integration_sha: job.landed_sha)

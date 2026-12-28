@@ -365,8 +365,8 @@ structure LandingRecipient where
   deriving DecidableEq, Repr
 
 /-- The Ruby suppression predicate is durable merge-train membership, not the
-    presence of this recipient's aggregate row. The reconciler's repair reason
-    exempts a later repaired member even though that transaction has already
+    presence of this recipient's aggregate row. The reconciler's durable repair
+    action exempts a later repaired member even though that transaction has already
     changed `landedMember` to true when the after-commit publisher runs. -/
 def publishLandingMember (landedMember repairOutcome : Bool)
     (recipient : LandingRecipient) : LandingRecipient :=
@@ -388,7 +388,7 @@ theorem partial_landing_publication_recovers_without_member_wakeup
   simp [recoverLandingAggregate, publishLandingMember, h]
 
 /-- The production repair marks the member merged before after-commit chat
-    publication. Its durable repair reason still exempts the outcome from the
+    publication. Its durable repair action still exempts the outcome from the
     original aggregate suppression. -/
 theorem unresolved_member_repair_can_notify (recipient : LandingRecipient) :
     (publishLandingMember true true recipient).memberWakeup = true := by

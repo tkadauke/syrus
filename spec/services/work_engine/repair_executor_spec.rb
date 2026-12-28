@@ -803,11 +803,12 @@ RSpec.describe WorkEngine::RepairExecutor do
       expect(member.reload.state).to eq("merged")
       transition = StateTransition.for_subject(member_job).where(to_state: "closed").sole
       expect(transition).to have_attributes(source: "reconciler")
-      expect(transition.metadata).to include("reason_key" => "repair_merge_train_member_reconciliation")
+      expect(transition.metadata).to include("repair_action" => "repair_merge_train_member_reconciliation")
       expect(chat.scoped_events.pluck(:source_kind)).to contain_exactly(
         ChatLandingUnitOutcome::BUNDLE_KIND,
-        "job_landed"
+        "pr_merged"
       )
+      expect(chat.scoped_events.find_by!(source_kind: "pr_merged").dedupe_key).to eq("job-transition:#{transition.id}")
     end
   end
 
