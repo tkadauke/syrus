@@ -58,17 +58,25 @@ class RepairPreflight
       )
     end
 
+    # Read all candidate holders in lock order. Execution reloads the selected
+    # holder and its locks under the transaction before releasing anything.
+    def releasable_unit(lock_keys:)
+      units = WorkUnitLock.active.where(lock_key: lock_keys).order(:id)
+        .preload(work_unit: :workflow).map(&:work_unit).uniq(&:id)
+      workflow_ids = units.filter_map(&:workflow_id)
+      runs = Run.active.joins(:step).where(steps: { workflow_id: workflow_ids })
+        .pluck("steps.workflow_id", "runs.id").group_by(&:first)
+      units.find do |unit|
+        active_runs = runs.fetch(unit.workflow_id, []).map(&:last)
+        terminal_lock_blockers(unit, unit.workflow, active_runs, stale_only: true).empty?
+      end
+    end
+
     def terminal_work_unit(work_unit:, locked: false, stale_only: false)
       workflow = locked ? Workflow.lock.find_by(id: work_unit.workflow_id) : work_unit.workflow
       active_runs = workflow ? workflow.runs.active.lock(locked).pluck(:id) : []
       locks = work_unit.work_unit_locks.active.lock(locked).pluck(:id, :lock_key)
-      blockers = []
-      if stale_only && work_unit.active? && workflow&.blocked? && !Workflow::TriggerKind.implemented_state_compatible?(workflow.trigger_kind)
-        blockers << "Workflow ##{workflow.id} still owns its Job while blocked"
-      end
-      blockers << "WorkUnit #{work_unit.slug} has no Workflow" unless workflow || work_unit.terminal?
-      blockers << "Workflow ##{workflow.id} is #{workflow.state}, not terminal" if workflow && !workflow.terminal?
-      blockers << "Workflow ##{workflow.id} still has active Runs: #{active_runs.join(', ')}" if active_runs.any?
+      blockers = terminal_lock_blockers(work_unit, workflow, active_runs, stale_only:)
       status = if blockers.any? then "rejected" elsif locks.empty? then "noop" else "eligible" end
 
       RepairEligibility.new(
@@ -94,6 +102,17 @@ class RepairPreflight
     end
 
     private
+
+    def terminal_lock_blockers(work_unit, workflow, active_runs, stale_only:)
+      blockers = []
+      if stale_only && work_unit.active? && workflow&.blocked? && !Workflow::TriggerKind.implemented_state_compatible?(workflow.trigger_kind)
+        blockers << "Workflow ##{workflow.id} still owns its Job while blocked"
+      end
+      blockers << "WorkUnit #{work_unit.slug} has no Workflow" unless workflow || work_unit.terminal?
+      blockers << "Workflow ##{workflow.id} is #{workflow.state}, not terminal" if workflow && !workflow.terminal?
+      blockers << "Workflow ##{workflow.id} still has active Runs: #{active_runs.join(', ')}" if active_runs.any?
+      blockers
+    end
 
     def explicit_target_state(mode)
       { "mark_implemented_from_ready_pr" => "implemented", "mark_failed" => "failed", "mark_queued" => "queued" }[mode.to_s]

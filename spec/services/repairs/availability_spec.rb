@@ -40,6 +40,39 @@ RSpec.describe Repairs::Availability do
     end
   end
 
+  it "checks all landing lanes in one batch and skips live holders" do
+    job = Factories.job_record(user:, repository:, state: "approved", issue_number: 100)
+    keys = WorkDefinitions.landing_all_lane_keys_for(job)
+    holders = keys.each_with_index.map do |key, index|
+      owner = Factories.job_record(user:, repository:, state: "failed", issue_number: 101 + index)
+      workflow = Workflow.create!(job: owner, trigger_kind: "initial", agent_provider: owner.agent_provider, state: "failed")
+      unit = attach_work_unit(workflow, state: "running")
+      unit.work_unit_locks.create!(lock_key: key)
+      unless key == keys.last
+        step = workflow.steps.create!(kind: "implement", position: 1, state: "running")
+        step.runs.create!(job: owner, trigger_kind: "initial", agent_provider: owner.agent_provider, state: "running")
+      end
+      unit
+    end
+
+    availability = described_class.new(job)
+    allow(availability).to receive(:relevant_lock_keys).and_return(keys)
+    queries = capture_inspection_sql do
+      expect(availability.releasable_unit).to eq(holders.last)
+    end
+    expect(queries.size).to be <= 4
+  end
+
+  %i[external_pr_number fork_review_pr_number].each do |reference|
+    it "preserves an existing #{reference} on an empty publication" do
+      job, _workflow, step = failed_job
+      step.update!(details: { "failure_code" => "pr_open_no_commits_between" })
+      expect(described_class.new(job).close_no_change).to be_available
+      job.update!(reference => 42)
+      expect(described_class.new(job).close_no_change.reason_code).to eq("existing_pull_request")
+    end
+  end
+
   it "refuses closure evidence from a superseded attempt" do
     job, _workflow, step = failed_job
     step.declare_failure_problem(Problem.resolve("empty_commit"))

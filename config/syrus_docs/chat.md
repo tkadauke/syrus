@@ -252,7 +252,7 @@ For a recovery decision, pass `operation: "close_no_change"` and
 Use `operation: "abandon"` with `reason: "cancelled"` to cancel remaining
 work and close unsuccessfully. Both require confirmation and refuse landing
 or deployment evidence. No-change closure requires a current no-change or
-empty-publication failure.
+empty-publication failure and a Job without a pull request.
 
 `hold_job` stops a Job that is executing before its turn without closing it.
 You may hold Jobs you own; admins may hold any Job. On confirmation it cancels

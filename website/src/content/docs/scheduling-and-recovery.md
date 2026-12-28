@@ -115,8 +115,9 @@ duplicate work.
 
 When a failed attempt produced no changes or had no commits to publish,
 **Close as not needed** records a successful outcome and satisfies success
-dependencies. **Abandon Job** cancels active work and closes the Job as
-cancelled. Neither repair is available after landing or deployment.
+dependencies. It is unavailable when the Job already has a pull request,
+even if a follow-up produced no changes. **Abandon Job** cancels active
+work and closes the Job as cancelled. Neither repair is available after landing or deployment.
 
 Use **Hold relaunches** to pause scheduled retries, queued relaunches or a
 Job that tripped runaway protection. Running work can finish. **Unpause**

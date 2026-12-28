@@ -111,6 +111,7 @@ module Repairs
     def close_no_change
       return hidden(:close_no_change, :terminal_job) unless job.may_close?
       return hidden(:close_no_change, :delivery_evidence) if delivery_evidence?
+      return hidden(:close_no_change, :existing_pull_request) if job.has_pull_request?
       return hidden(:close_no_change, :no_failed_workflow) unless workflow&.failed?
       return hidden(:close_no_change, :not_latest_workflow) unless workflow.latest_for_job?
       return hidden(:close_no_change, :no_change_evidence_missing) unless no_change_code
@@ -162,8 +163,7 @@ module Repairs
       return unless @can_release_lock
       return @releasable_unit if defined?(@releasable_unit)
 
-      @releasable_unit = WorkUnitLock.active.where(lock_key: relevant_lock_keys).includes(:work_unit).order(:id)
-        .map(&:work_unit).find { |unit| RepairPreflight.terminal_work_unit(work_unit: unit, stale_only: true).eligible? }
+      @releasable_unit = RepairPreflight.releasable_unit(lock_keys: relevant_lock_keys)
     end
 
     def relevant_lock_keys

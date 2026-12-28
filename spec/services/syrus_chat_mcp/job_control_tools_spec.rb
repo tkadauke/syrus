@@ -146,6 +146,20 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(job.reload).to be_failed
   end
 
+  it "cancels a successful no-change decision if a PR appeared after the offer" do
+    job = Factories.job_record(repository:, state: "failed")
+    workflow = Workflow.create!(job:, trigger_kind: "initial", agent_provider: job.agent_provider, state: "failed")
+    workflow.steps.create!(kind: "implement", position: 1, state: "failed", details: { "failure_code" => "no_changes_produced" })
+    arguments = { job_id: job.id, operation: "close_no_change", reason: "not_needed" }
+    pending = ChatPendingAction.find(payload(call_tool("close_job", arguments)).fetch(:pending_action_id))
+
+    job.update!(pr_number: 42)
+    expect { pending.confirm!(user:) }.to raise_error(PendingActions::PreconditionMoot)
+    expect(pending.reload).to have_attributes(state: "cancelled", execution_error_code: "existing_pull_request")
+    expect(job.reload).to be_failed
+    expect(call_tool("close_job", arguments).dig(:result, :isError)).to be(true)
+  end
+
   it "confirms a typed no-change closure with the registered successful reason" do
     job = Factories.job_record(repository:, state: "failed")
     workflow = Workflow.create!(job:, trigger_kind: "initial", agent_provider: job.agent_provider, state: "failed")

@@ -85,12 +85,17 @@ def runTarget (w : World) (r : Run) : RunState :=
 def runWorkflow? (w : World) (r : Run) : Option Id :=
   (w.steps.find? (·.id == r.step)).map (·.workflow)
 
+/-- Live Runs on a terminal Workflow, through the same Step join as Workflow#runs.
+    Only terminal Workflows can supply a unit outcome. -/
+def busyTerminal (w : World) (wf : Id) : Bool :=
+  w.runs.any fun r => r.state.active && w.runWorkflowTerminal r && w.runWorkflow? r == some wf
+
 /-- The terminal Workflow has descendants cleanup must retire
     (`classify_terminal_workflows_with_active_descendants`: a stale Step or an
     active Run), so `CancelTerminalWorkflowActiveDescendants` fires for it. -/
 def wfCleanup (w : World) (wf : Id) : Bool :=
   w.steps.any (fun s => s.workflow == wf && w.stepStale s) ||
-  w.runs.any (fun r => r.state.active && w.runWorkflowTerminal r && w.runWorkflow? r == some wf)
+  w.busyTerminal wf
 
 /-- Cleanup of a failed Workflow fails a stale publication Step instead of
     cancelling it (`preserve_publication_failure_during_terminal_cleanup?`). -/
@@ -125,8 +130,10 @@ def fixStep (w : World) (s : Step) : Step :=
   else if w.stepRetired s then { s with state := .cancelled }
   else s
 
-/-- The state the unit sync gives a unit, if it changes it. -/
-def unitTarget (w : World) (u : Unit) : Option UnitState :=
+/-- Outcome after descendant cleanup. The fixed point combines two Ruby passes.
+    The snapshot checks below model the first pass, and
+    `unitTarget_after_cleanup` justifies using this outcome in the second. -/
+def settledTarget (w : World) (u : Unit) : Option UnitState :=
   if u.state.active then
     match u.workflow with
     | some wf => (w.workflow? wf).bind unitOutcome
@@ -134,22 +141,42 @@ def unitTarget (w : World) (u : Unit) : Option UnitState :=
   else none
 
 def fixUnit (w : World) (u : Unit) : Unit :=
-  match w.unitTarget u with
+  match w.settledTarget u with
   | some st => { u with state := st }
   | none => u
 
 /-- A lock survives if its holder is active after the unit sync. -/
-def lockKeep (w : World) (l : Lock) : Bool :=
+def settledLockKeep (w : World) (l : Lock) : Bool :=
   match w.units.find? (·.id == l.unit) with
   | some u => (w.fixUnit u).state.active
   | none => false
+
+def unitBusy (w : World) (u : Unit) : Bool :=
+  u.workflow.any w.busyTerminal
+
+def unitTarget (w : World) (u : Unit) : Option UnitState :=
+  if w.unitBusy u then none else w.settledTarget u
+
+/-- A read-side sync leaves active ownership intact while descendants run. -/
+def lockKeep (w : World) (l : Lock) : Bool :=
+  w.settledLockKeep l ||
+    (w.units.find? (·.id == l.unit)).any (fun u => u.state.active && w.unitBusy u)
+
+theorem live_holder_retained (w : World) (u : Unit) (l : Lock)
+    (owner : w.units.find? (·.id == l.unit) = some u)
+    (active : u.state.active = true) (busy : w.unitBusy u = true) :
+    w.unitTarget u = none ∧ w.lockKeep l = true := by
+  simp [unitTarget, lockKeep, owner, active, busy, Option.any]
+
+def afterDescendants (w : World) : World :=
+  { w with runs := w.runs.map w.fixRun, steps := w.steps.map w.fixStep }
 
 def reconcile (w : World) : World :=
   { w with
     runs := w.runs.map w.fixRun
     steps := w.steps.map w.fixStep
     units := w.units.map w.fixUnit
-    locks := w.locks.filter w.lockKeep }
+    locks := w.locks.filter w.settledLockKeep }
 
 /-! ## Issues -/
 
@@ -310,7 +337,7 @@ theorem stepStale_terminal (w : World) (s : Step) (h : w.stepStale s = true) : w
 /-- Cleanup only fires for a finished Workflow. -/
 theorem wfCleanup_terminal (w : World) (wf : Id) (h : w.wfCleanup wf = true) :
     (match w.workflowState? wf with | some st => st.terminal | none => false) = true := by
-  unfold wfCleanup at h
+  unfold wfCleanup busyTerminal at h
   rcases Bool.or_eq_true_iff.mp h with h | h
   · obtain ⟨s, _, hs⟩ := List.any_eq_true.mp h
     simp only [Bool.and_eq_true, beq_iff_eq] at hs
@@ -402,7 +429,7 @@ theorem fixStep_clean (w : World) (s : Step) : ¬ w.reconcile.stepStale (w.fixSt
 
 /-- After reconciliation no Workflow has cleanup left to fire. -/
 theorem wfCleanup_reconcile (w : World) (wf : Id) : w.reconcile.wfCleanup wf = false := by
-  unfold wfCleanup
+  unfold wfCleanup busyTerminal
   have hs : (w.steps.map w.fixStep).any (fun s => s.workflow == wf && w.reconcile.stepStale s) = false := by
     rw [List.any_eq_false]
     intro s hs
@@ -422,6 +449,29 @@ theorem wfCleanup_reconcile (w : World) (wf : Id) : w.reconcile.wfCleanup wf = f
   show ((w.steps.map w.fixStep).any _ || (w.runs.map w.fixRun).any _) = false
   rw [hs, hr]; rfl
 
+theorem busyTerminal_reconcile (w : World) (wf : Id) :
+    w.reconcile.busyTerminal wf = false := by
+  have h := wfCleanup_reconcile w wf
+  unfold wfCleanup at h
+  exact (Bool.or_eq_false_iff.mp h).2
+
+theorem unitBusy_reconcile (w : World) (u : Unit) : w.reconcile.unitBusy u = false := by
+  unfold unitBusy
+  cases u.workflow <;> simp [Option.any, busyTerminal_reconcile]
+
+theorem unitTarget_after_cleanup (w : World) (u : Unit) :
+    w.afterDescendants.unitTarget u = w.settledTarget u := by
+  have h : w.afterDescendants.unitBusy u = false := unitBusy_reconcile w u
+  simp [unitTarget, h]
+  rfl
+
+theorem lockKeep_after_cleanup (w : World) (l : Lock) :
+    w.afterDescendants.lockKeep l = w.settledLockKeep l := by
+  have h : w.afterDescendants.unitBusy = fun _ => false := funext (unitBusy_reconcile w)
+  unfold lockKeep
+  rw [h]
+  cases w.afterDescendants.units.find? (·.id == l.unit) <;> simp [Option.any] <;> rfl
+
 theorem fixStep_idem (w : World) (s : Step) : w.reconcile.fixStep (w.fixStep s) = w.fixStep s := by
   apply fixStep_neg _ (fixStep_clean w s)
   simp [stepRetired, wfCleanup_reconcile]
@@ -436,12 +486,12 @@ theorem unitOutcome_inactive {x : Workflow} {u : UnitState} (h : unitOutcome x =
   unfold unitOutcome at h
   cases hs : x.state <;> simp only [hs] at h <;> (try split at h) <;> simp at h <;> subst h <;> rfl
 
-theorem unitTarget_fixUnit (w : World) (u : Unit) : w.reconcile.unitTarget (w.fixUnit u) = none := by
+theorem settledTarget_fixUnit (w : World) (u : Unit) : w.reconcile.settledTarget (w.fixUnit u) = none := by
   unfold fixUnit
-  cases ht : w.unitTarget u with
+  cases ht : w.settledTarget u with
   | none =>
     simp only
-    unfold unitTarget at ht ⊢
+    unfold settledTarget at ht ⊢
     by_cases ha : u.state.active = true
     · simp only [ha, ite_true] at ht ⊢
       rw [show w.reconcile.workflow? = w.workflow? from rfl]
@@ -449,7 +499,7 @@ theorem unitTarget_fixUnit (w : World) (u : Unit) : w.reconcile.unitTarget (w.fi
     · simp [ha]
   | some st =>
     simp only
-    unfold unitTarget at ht ⊢
+    unfold settledTarget at ht ⊢
     by_cases ha : u.state.active = true
     · simp only [ha, ite_true] at ht
       have hin : st.active = false := by
@@ -463,8 +513,8 @@ theorem unitTarget_fixUnit (w : World) (u : Unit) : w.reconcile.unitTarget (w.fi
     · simp [ha] at ht
 
 theorem fixUnit_idem (w : World) (u : Unit) : w.reconcile.fixUnit (w.fixUnit u) = w.fixUnit u := by
-  have h := unitTarget_fixUnit w u
-  show (match w.reconcile.unitTarget (w.fixUnit u) with
+  have h := settledTarget_fixUnit w u
+  show (match w.reconcile.settledTarget (w.fixUnit u) with
     | some st => { w.fixUnit u with state := st }
     | none => w.fixUnit u) = w.fixUnit u
   rw [h]
@@ -475,8 +525,8 @@ theorem find?_fixUnit (w : World) (id : Id) :
     funext u; simp [Function.comp, fixUnit_id]
   rw [List.find?_map, hp]
 
-theorem lockKeep_reconcile (w : World) (l : Lock) : w.reconcile.lockKeep l = w.lockKeep l := by
-  unfold lockKeep
+theorem settledLockKeep_reconcile (w : World) (l : Lock) : w.reconcile.settledLockKeep l = w.settledLockKeep l := by
+  unfold settledLockKeep
   show (match (w.units.map w.fixUnit).find? (·.id == l.unit) with
     | some u => (w.reconcile.fixUnit u).state.active | none => false) = _
   rw [find?_fixUnit]
@@ -497,9 +547,9 @@ theorem reconcile_idem (w : World) : w.reconcile.reconcile = w.reconcile := by
   have hu : w.reconcile.units.map w.reconcile.fixUnit = w.reconcile.units := by
     show (w.units.map w.fixUnit).map w.reconcile.fixUnit = w.units.map w.fixUnit
     rw [List.map_map]; congr 1; funext u; exact fixUnit_idem w u
-  have hl : w.reconcile.locks.filter w.reconcile.lockKeep = w.reconcile.locks := by
-    show (w.locks.filter w.lockKeep).filter w.reconcile.lockKeep = w.locks.filter w.lockKeep
-    rw [List.filter_filter]; congr 1; funext l; rw [lockKeep_reconcile]; simp
+  have hl : w.reconcile.locks.filter w.reconcile.settledLockKeep = w.reconcile.locks := by
+    show (w.locks.filter w.settledLockKeep).filter w.reconcile.settledLockKeep = w.locks.filter w.settledLockKeep
+    rw [List.filter_filter]; congr 1; funext l; rw [settledLockKeep_reconcile]; simp
   unfold reconcile at hr hs hu hl ⊢
   simp only at hr hs hu hl ⊢
   rw [hr, hs, hu, hl]
@@ -521,12 +571,12 @@ theorem diagnose_reconcile (w : World) : w.reconcile.diagnose = [] := by
     rw [List.filterMap_eq_nil_iff]
     intro u hu
     obtain ⟨u0, _, rfl⟩ := List.mem_map.mp hu
-    rw [unitTarget_fixUnit]; rfl
+    simp [unitTarget, unitBusy_reconcile, settledTarget_fixUnit]
   have hl : w.reconcile.locks.filter (fun l => !w.reconcile.lockKeep l) = [] := by
     rw [List.filter_eq_nil_iff]
     intro l hl
-    have hk : w.lockKeep l = true := (List.mem_filter.mp hl).2
-    rw [lockKeep_reconcile, hk]; simp
+    have hk : w.settledLockKeep l = true := (List.mem_filter.mp hl).2
+    simp [lockKeep, settledLockKeep_reconcile, hk]
   unfold diagnose
   rw [hr, hs, hu, hl]
   rfl
