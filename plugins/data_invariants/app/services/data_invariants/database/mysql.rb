@@ -69,12 +69,15 @@ module DataInvariants
         transaction_open = true
         before_dispatch&.call
         statement = client.prepare(sql)
-        each_pass(binds, on_columns, pages) do |parameters, pass|
+        each_pass(binds, on_columns, pages) do |parameters, pass, targeted|
+          probe = client.prepare(targeted) if targeted
           before_dispatch&.call
-          result = statement.execute(*parameters.map(&:value), stream: true, cache_rows: false, as: :hash,
+          result = (targeted ? probe : statement).execute(*parameters.map(&:value), stream: true, cache_rows: false, as: :hash,
             database_timezone: :utc, application_timezone: :utc)
           on_columns&.call(result.fields, pass)
           result.each { |row| yield row, pass }
+        ensure
+          probe&.close
         end
       ensure
         statement&.close

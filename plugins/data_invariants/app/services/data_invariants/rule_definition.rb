@@ -68,6 +68,7 @@ module DataInvariants
       Database::Statement.compile(@sql, binds, tokens: tokens) { "?" }
       raise Invalid if tokens.include?("offset") || tokens.each_cons(3).any? { |a, _, c| a == "limit" && c == "," }
 
+      @unlimited = (tokens & %w[limit fetch]).empty?
       if Hash === cursor && cursor.key?("strategy")
         @incremental = Incremental.build(cursor, @sql)
         Keyset.validate_projection!(tokens, cursor.fetch("columns"))
@@ -84,6 +85,8 @@ module DataInvariants
       bounded, @interval_binds = incremental.bounded(lower, upper)
       @query_sql = keyset ? keyset.sql(bounded) : bounded
     end
+
+    def unlimited? = @unlimited
 
     def page_size = keyset&.size || evaluation.fetch("max_rows")
 

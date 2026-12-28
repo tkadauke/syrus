@@ -39,16 +39,19 @@ module DataInvariants
       database = check.target.database(context: context)
       pages = CheckPages.new(check, database)
       source = database.scan(pages)
-      check.with_lock do
+      Check.transaction do
+        rule = Rule.lock.find(check.rule_id)
+        check.lock!
         next unless check.current_attempt?
         next check.acknowledge_stop! if check.stopping?
         next unless check.state == "running"
 
-        if !DataInvariants.enabled? || !check.rule.enabled?
+        if !DataInvariants.enabled? || !rule.enabled?
           check.stop!("disabled", "disabled")
         elsif !pages.complete || !source || !database.source_current?(source) || check.pages_completed.zero?
           check.stop!("unavailable", "source_unavailable")
         else
+          pages.finish! if rule.current_version.id == check.rule_version_id
           check.update!(state: "completed", finished_at: Time.current)
         end
       end
