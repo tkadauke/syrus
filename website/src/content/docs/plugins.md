@@ -1133,6 +1133,8 @@ Data Invariants stores versioned SQL rules for checking Syrus or an external
 MySQL or PostgreSQL database. Each result row represents a violation. The
 plugin provides a read-only inventory. Its internal MySQL and PostgreSQL
 adapters stream results in read-only transactions with statement timeouts.
+Use non-null finite numbers, dates or timestamps for ascending cursor keys.
+Text keys are unsupported because their order depends on database collation.
 Enabling the plugin does not run rules automatically or file Jobs.
 
 Enable instance beta mode, then enable Credential Store and Data Invariants
