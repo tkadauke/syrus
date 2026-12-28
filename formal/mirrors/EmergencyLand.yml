@@ -12,7 +12,7 @@ models:
   - path: app/jobs/emergency_land_confirm_job.rb
     owner: EmergencyLandConfirmJob
     method: perform
-    sha: d23ab4421cac52e8
+    sha: 3021c707e1a9b7b8
   - path: app/jobs/emergency_land_confirm_job.rb
     owner: EmergencyLandConfirmJob
     method: snapshot_sha_matches?
