@@ -55,7 +55,12 @@ module DataInvariants
         end
       end
 
-      def stream(client, sql, binds, timeout_ms, on_columns, before_dispatch)
+      def observe(client, timeout_ms)
+        client.query("SET SESSION max_execution_time = #{timeout_ms}")
+        client.query(clock_sql).first
+      end
+
+      def stream(client, sql, binds, timeout_ms, on_columns, before_dispatch, pages = nil)
         before_dispatch&.call
         client.query("SET SESSION max_execution_time = #{timeout_ms}")
         client.query("SET SESSION time_zone = '+00:00'")
@@ -64,9 +69,9 @@ module DataInvariants
         transaction_open = true
         before_dispatch&.call
         statement = client.prepare(sql)
-        (on_columns ? 2 : 1).times do |pass|
+        each_pass(binds, on_columns, pages) do |parameters, pass|
           before_dispatch&.call
-          result = statement.execute(*binds.map(&:value), stream: true, cache_rows: false, as: :hash,
+          result = statement.execute(*parameters.map(&:value), stream: true, cache_rows: false, as: :hash,
             database_timezone: :utc, application_timezone: :utc)
           on_columns&.call(result.fields, pass)
           result.each { |row| yield row, pass }
