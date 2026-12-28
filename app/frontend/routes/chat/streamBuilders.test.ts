@@ -129,6 +129,24 @@ describe("renderChatMessages tool grouping", () => {
       trigger,
       {
         type: "message",
+        id: 20,
+        role: "system",
+        content: { text: "[mcp_tools_init] tools ready" },
+        text: "[mcp_tools_init] tools ready",
+        bookmarkable: false,
+        scoped_event_turn: dismissedEvent
+      },
+      {
+        type: "message",
+        id: 23,
+        role: "system",
+        content: { text: "[mcp_servers] connected" },
+        text: "[mcp_servers] connected",
+        bookmarkable: false,
+        scoped_event_turn: dismissedEvent
+      },
+      {
+        type: "message",
         id: 2,
         role: "assistant",
         content: { text: "I'm verifying this merge notification" },
@@ -138,8 +156,26 @@ describe("renderChatMessages tool grouping", () => {
       },
       toolUse(3, { toolUseId: "tu_read", toolName: "read_job", scoped_event_turn: dismissedEvent }),
       toolResult(4, { toolUseId: "tu_read", content: "merged", scoped_event_turn: dismissedEvent }),
+      {
+        type: "message",
+        id: 21,
+        role: "system",
+        content: { text: "[codex result] completed" },
+        text: "[codex result] completed",
+        bookmarkable: false,
+        scoped_event_turn: dismissedEvent
+      },
       toolUse(5, { toolUseId: "tu_dismiss", toolName: "dismiss_chat_event", scoped_event_turn: dismissedEvent }),
-      toolResult(6, { toolUseId: "tu_dismiss", content: "dismissed", scoped_event_turn: dismissedEvent })
+      toolResult(6, { toolUseId: "tu_dismiss", content: "dismissed", scoped_event_turn: dismissedEvent }),
+      {
+        type: "message",
+        id: 22,
+        role: "system",
+        content: { text: "[result] turn complete" },
+        text: "[result] turn complete",
+        bookmarkable: false,
+        scoped_event_turn: dismissedEvent
+      }
     ]
 
     it("stays expanded while the event is active, then collapses once dismissed, and survives a fresh payload", () => {
@@ -153,8 +189,8 @@ describe("renderChatMessages tool grouping", () => {
         const audit = items[0]
         if (audit.type !== "scoped_event_audit") throw new Error("expected audit")
         expect(audit.event.dismissal_reason).toBe("No operator-facing change.")
-        expect(audit.items.map((i) => i.type)).toEqual(["message", "message", "tool_group", "tool_group"])
-        expect(audit.items[1]).toMatchObject({ role: "assistant", id: 2 })
+        expect(audit.items.map((i) => i.type)).toEqual(["message", "message", "message", "message", "tool_group", "message", "tool_group", "message"])
+        expect(audit.items[3]).toMatchObject({ role: "assistant", id: 2 })
         const tools = audit.items.filter((i) => i.type === "tool_group") as ChatToolGroupItem[]
         expect(tools.flatMap((t) => t.calls.map((c) => c.tool_name))).toEqual(["read_job", "dismiss_chat_event"])
         expect(tools.every((t) => t.calls.every((c) => c.result_settled))).toBe(true)

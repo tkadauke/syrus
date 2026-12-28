@@ -76,9 +76,9 @@ class ChatDeterministicEventDelivery
 
   def prompt_for(event)
     <<~PROMPT.strip
-      A meaningful outcome occurred for a Job associated with a confirmed proposal in this chat.
+      A meaningful outcome occurred for work associated with a confirmed proposal in this chat.
 
-      Inspect the current referenced Job and related state before deciding what is useful. Then either respond or act normally, or call dismiss_chat_event with a concise reason when the full conversation shows that no operator-facing response or action is useful. Do not dismiss before inspecting current state.
+      Inspect the current referenced Job, Epic, or landing unit and related state before deciding what is useful. Then either respond or act normally, or call dismiss_chat_event with a concise reason when the full conversation shows that no operator-facing response or action is useful. Do not dismiss before inspecting current state.
 
       Triggering event:
       #{JSON.pretty_generate(event.payload)}

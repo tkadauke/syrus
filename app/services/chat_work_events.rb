@@ -2,10 +2,11 @@ class ChatWorkEvents
   SEVERITIES = %w[info warning critical].freeze
 
   class << self
-    def publish!(kind:, severity:, subject:, repository: nil, job: nil, epic: nil, proposal: nil, workflow: nil, run: nil, pr_number: nil, actor: nil, summary:, details: nil, dedupe_key: nil, deterministic: false)
+    def publish!(kind:, severity:, subject:, repository: nil, job: nil, jobs: nil, epic: nil, proposal: nil, workflow: nil, run: nil, pr_number: nil, actor: nil, summary:, details: nil, dedupe_key: nil, deterministic: false)
       recipients = ChatScopedEventRecipients.new(
         repository: repository,
         job: job,
+        jobs: jobs,
         epic: epic,
         proposal: proposal,
         workflow: workflow,
@@ -26,6 +27,8 @@ class ChatWorkEvents
       )
 
       recipients.chat_sessions.filter_map do |chat|
+        next if member_landing_covered_by_unit?(chat, event, recipients.job)
+
         publish_for_chat!(
           chat,
           event,
@@ -39,6 +42,16 @@ class ChatWorkEvents
     end
 
     private
+
+    def member_landing_covered_by_unit?(chat, event, job)
+      return false unless job && event["kind"].in?(%w[job_landed pr_merged])
+
+      chat.scoped_events.where(source_kind: [ ChatLandingUnitOutcome::EPIC_KIND, ChatLandingUnitOutcome::BUNDLE_KIND ]).find_each.any? do |aggregate|
+        details = aggregate.payload["details"].to_h
+        Array(details["landed_job_ids"]).map(&:to_i).include?(job.id) &&
+          details["integration_sha"].to_s == job.landed_sha.to_s
+      end
+    end
 
     def publish_for_chat!(chat, event, repository:, job:, epic:, proposal:, deterministic:)
       scoped_event = nil
