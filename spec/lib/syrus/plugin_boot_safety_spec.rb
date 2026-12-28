@@ -171,9 +171,8 @@ RSpec.describe Syrus::PluginBootSafety do
       root = Pathname.new(directory)
       candidate = plugin(root, "weather")
       ledger = described_class.new(path: root.join("state.json"), env: { "SYRUS_SAFE_MODE" => "typo" })
-      expect(described_class::SafeMode).to receive(:warn).with(/Invalid SYRUS_SAFE_MODE/)
-
-      expect(ledger.skip_reason(candidate)).to be_nil
+      expect { expect(ledger.skip_reason(candidate)).to be_nil }
+        .to output(/Invalid SYRUS_SAFE_MODE/).to_stderr
     end
   end
 
