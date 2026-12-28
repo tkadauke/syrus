@@ -232,14 +232,6 @@ class AppSetting < ApplicationRecord
     current.merge_train_failure_policy.presence_in(MERGE_TRAIN_FAILURE_POLICIES) || "restart"
   end
 
-  def self.merge_train_keeps_assembly_on_failure?
-    merge_train_failure_policy.in?(%w[keep_assembly keep_fixes])
-  end
-
-  def self.merge_train_keeps_fixes_on_failure?
-    merge_train_failure_policy == "keep_fixes"
-  end
-
   def self.merge_train_max_size
     current.merge_train_max_size
   end
