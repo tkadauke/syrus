@@ -265,6 +265,24 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(group.reason).to eq("Recover from shared base drift.")
   end
 
+  it "collapses a bulk rebase selection to one confirmation per stack" do
+    root = Factories.job_record(repository: repository, pr_number: 100, branch_name: "stack/root")
+    stack = 21.times.each_with_object([ root ]) do |index, jobs|
+      jobs << Factories.job_record(
+        repository: repository,
+        issue_number: 200 + index,
+        pr_number: 101 + index,
+        branch_name: "stack/member-#{index}",
+        parent_job: jobs.last
+      )
+    end
+
+    response = call_tool("rebase_job", job_ids: stack.map(&:id), reason: "Recover the selected stack once.")
+    group = PendingActionGroup.find(payload(response).fetch(:pending_action_group_id))
+
+    expect(group.chat_pending_actions.sole.payload).to eq("job_id" => root.id)
+  end
+
   it "rejects normal bulk rebases when a selected stack already has a rebase" do
     job = Factories.job_record(repository: repository, pr_number: 41)
     other = Factories.job_record(repository: repository, issue_number: 43, pr_number: 42)
@@ -870,9 +888,15 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     step.update!(details: step.details.merge("remediation" => "restart_workflow"))
     states = [ job.state, workflow.state, step.state, step.latest_run.state ]
 
-    expect {
-      PendingActions::RetryJob.new(pending).execute
-    }.to raise_error(ArgumentError, /cannot be resumed in place.*mode: implementation/)
+    expect { pending.confirm!(user: user) }
+      .to raise_error(PendingActions::PreconditionMoot)
+
+    expect(pending.reload).to have_attributes(
+      state: "cancelled",
+      execution_status: "moot",
+      execution_error_code: "remediation_requires_new_attempt"
+    )
+    expect(pending.execution_step).to include("Cancelled:")
 
     expect([ job.reload.state, workflow.reload.state, step.reload.state, step.latest_run.reload.state ]).to eq(states)
     expect(job.workflows.where(trigger_kind: "retry")).to be_empty

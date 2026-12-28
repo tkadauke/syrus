@@ -149,6 +149,7 @@ import SyrusModel.OutcomeOverrideOnce
 import SyrusModel.PasswordReset
 import SyrusModel.PendingActionMoot
 import SyrusModel.PendingActionOnce
+import SyrusModel.PendingActionRefusal
 import SyrusModel.PinnedDeferralBudget
 import SyrusModel.PlatformIdentityLinking
 import SyrusModel.PluginClosure

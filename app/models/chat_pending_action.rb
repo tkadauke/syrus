@@ -417,6 +417,7 @@ class ChatPendingAction < ApplicationRecord
     raise ActiveRecord::RecordInvalid, self unless valid?
 
     command.authorize_execution!
+    command.revalidate_availability!
     repair_targets = command.repair_snapshot_targets
     if command.repair_action?
       ApplicationRecord.transaction do
@@ -549,6 +550,18 @@ class ChatPendingAction < ApplicationRecord
           execution_step: "Withdrawn: the request lapsed before it was approved.",
           execution_error: "#{error.class}: #{error.message}",
           execution_error_code: error.class.name,
+          execution_finished_at: Time.current
+        )
+      end
+
+      if error.is_a?(PendingActions::PreconditionMoot)
+        return update!(
+          state: "cancelled",
+          cancelled_at: Time.current,
+          execution_status: "moot",
+          execution_step: "Cancelled: #{error.message}",
+          execution_error: "#{error.class}: #{error.message}",
+          execution_error_code: error.reason_code,
           execution_finished_at: Time.current
         )
       end
@@ -948,7 +961,9 @@ class ChatPendingAction < ApplicationRecord
   end
 
   def payload_matches_action
-    PendingActions.for(action_key).new(self).validate_payload(errors)
+    command = PendingActions.for(action_key).new(self)
+    command.validate_payload(errors)
+    command.validate_availability(errors) if new_record? && errors.empty?
   rescue PendingActions::UnknownAction
     # unknown actions are caught by known_action validation
   end

@@ -34,6 +34,7 @@ module Mcp::Tools
         ids, bulk, error = resolve_ids(id: job_id, ids: job_ids, param_name: "job_id")
         return error if error
         jobs = ids.map { |id| find_job!(id) }
+        jobs = collapse_stack_members(jobs) if bulk
         ineligible = jobs.filter_map do |job|
           if !job.pr_number.present? && !job.external_pr_number.present?
             "#{job.slug}: no PR"
@@ -70,6 +71,14 @@ module Mcp::Tools
         bulk_action_response(group:, message: I18n.t("server.mcp.bulk_confirmation.rebase_jobs", count: jobs.size), extra: { reason: reason })
       rescue ActiveRecord::RecordInvalid => e
         Mcp::Tools.invalid(e.record.errors.full_messages.to_sentence)
+      end
+
+      private
+
+      def collapse_stack_members(jobs)
+        jobs.group_by { |job| StackRebasePlan.related_job_ids_for(job) }
+          .values
+          .map { |members| members.min_by { |job| StackRebasePlan.related_job_ids_for(job).index(job.id) || Float::INFINITY } }
       end
     end
   end

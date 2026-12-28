@@ -37,18 +37,26 @@ module Mcp::Tools
         job = Job.find_by(id: job_id)
         return Mcp::Tools.invalid("job not found: #{job_id}") unless job
 
+        payload = {
+          "job_id" => job.id,
+          "workflow_id" => workflow_id,
+          "run_id" => run_id
+        }
+        PendingActions::ApiInvocation.new(
+          action_key: "reenqueue_work", payload: payload, reason: reason,
+          user: chat_session.user, repository: job.repository
+        ).validate!
+
         create_pending_admin_action(
           server_context: server_context,
           chat_session: chat_session,
           action: "reenqueue_work",
-          payload: {
-            "job_id" => job.id,
-            "workflow_id" => workflow_id,
-            "run_id" => run_id
-          },
+          payload: payload,
           reason: reason,
           message: "Re-enqueue work for #{job.slug}?"
         )
+      rescue ActiveRecord::RecordInvalid => e
+        Mcp::Tools.invalid(e.record.errors.full_messages.to_sentence)
       end
     end
   end

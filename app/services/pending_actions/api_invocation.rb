@@ -42,6 +42,10 @@ module PendingActions
 
     def id = nil
     def chat_session = nil
+    def chat_session_id = nil
+    def pending_action_group_id = nil
+    def action = action_key
+    def requested_by = "operator"
     def new_record? = true
 
     def update!(attrs)
@@ -99,18 +103,14 @@ module PendingActions
       AdminAction.log!(
         user: user,
         action: "pending_action_#{action_key}",
-        params: {
-          source: "api",
-          action: action_key,
-          action_detail: command.action_detail,
-          reason: reason,
-          payload: payload,
-          repository_id: repository&.id,
-          result: result_payload,
-          before_snapshot: before_snapshot,
-          after_snapshot: after_snapshot
-        }
+        params: RepairAuditPayload.build(pending_action: self, record: result, outcome: audit_outcome)
       )
+    end
+
+    def audit_outcome
+      return "applied" unless before_snapshot == after_snapshot
+
+      "noop"
     end
 
     def result_payload

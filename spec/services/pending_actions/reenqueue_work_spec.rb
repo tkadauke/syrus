@@ -73,7 +73,9 @@ RSpec.describe PendingActions::ReenqueueWork do
       job = build_job
       action = pending_action_for(admin, admin_repository, "job_id" => job.id, "run_id" => 999_999)
 
-      expect { action.confirm!(user: admin) }.to raise_error(ActiveRecord::RecordNotFound)
+      expect { action.confirm!(user: admin) }
+        .to raise_error(PendingActions::PreconditionMoot, /Run not found/)
+      expect(action.reload).to have_attributes(state: "cancelled", execution_status: "moot", execution_error_code: "run_not_found")
     end
 
     it "raises when the specified Run is not queued" do
@@ -171,7 +173,9 @@ RSpec.describe PendingActions::ReenqueueWork do
       other_workflow = build_workflow(other_job)
       action = pending_action_for(admin, admin_repository, "job_id" => job.id, "workflow_id" => other_workflow.id)
 
-      expect { action.confirm!(user: admin) }.to raise_error(ActiveRecord::RecordNotFound)
+      expect { action.confirm!(user: admin) }
+        .to raise_error(PendingActions::PreconditionMoot, /Couldn't find active Workflow/)
+      expect(action.reload).to have_attributes(state: "cancelled", execution_status: "moot", execution_error_code: "inactive_workflow")
     end
   end
 end

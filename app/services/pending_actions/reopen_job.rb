@@ -1,6 +1,7 @@
 module PendingActions
   class ReopenJob < Base
     action_key "reopen_job"
+    availability_operation :reopen
 
     def execute
       job = action_user_job
