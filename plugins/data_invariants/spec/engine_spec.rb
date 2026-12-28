@@ -32,6 +32,16 @@ RSpec.describe DataInvariants::Engine, type: :request do
     expect(version.reload.rule.target).to eq(target)
   end
 
+  it "requires fresh permission for observation and management and redacts definitions" do
+    descriptors = DataInvariants::PermissionProvider.permission_capability_descriptors
+    expect(descriptors.map(&:operation)).to contain_exactly("data_invariants/observe@v1", "data_invariants/manage@v1")
+    descriptors.each do |descriptor|
+      expect(descriptor.defaults.values.uniq).to eq([ :ask ])
+      expect(descriptor.maximum_autonomy).to eq(:invocation)
+      expect(descriptor.redactor.call(sql: "SELECT 42")).to eq({})
+    end
+  end
+
   it "requires administrator access" do
     plugin.update!(enabled: true)
     token = Factories.user(admin: false).generate_api_token!
