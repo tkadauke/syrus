@@ -1,0 +1,9 @@
+project:
+  id: data_invariants
+  label: "data_invariants plugin"
+  kind: plugin
+
+grade:
+  - type: rspec
+    deps:
+      - "//:plugin-api"
