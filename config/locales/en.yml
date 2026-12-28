@@ -1397,3 +1397,5 @@ en:
       not_implemented: "This operation is not available in the current state."
       not_closed: "Only a closed Job can be reopened."
       infrastructure_job: "Infrastructure Jobs cannot be reopened here."
+      workspace_in_use: "Workflow workspace is still in use by active steps, runs, or spawned processes."
+      missing_branch: "No branch is recorded for this Job."
