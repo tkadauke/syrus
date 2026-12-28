@@ -58,13 +58,17 @@ RSpec.describe "Data Invariants records" do
       scope_type: "instance", created_by: Factories.user(admin: true), payload: "private connection")
     external = DataInvariants::Target.create!(name: "Reporting", adapter: "mysql", credential_id: credential.id)
     expect(external.reload.attributes.to_json).not_to include("private connection")
-    expect(external.dup.tap { |record| record.name = "Replica"; record.adapter = "postgresql" }).to be_valid
+    replica = external.dup
+    replica.assign_attributes(name: "Replica", adapter: "postgresql")
+    expect(replica).to be_valid
     [ { adapter: "postgresql" }, { adapter: "mysql", credential_id: credential.id + 1 },
       { adapter: "mysql", credential_id: "mysql://user:password@host" },
       { adapter: "syrus", credential_id: credential.id }, { adapter: "auto" }, {} ].each do |attrs|
       expect(DataInvariants::Target.new(name: "Other", **attrs)).to be_invalid
     end
-    credential.update!(revoked_at: Time.current)
+    credential.update!(expires_at: 1.minute.ago)
+    expect(external).to be_invalid
+    credential.update!(expires_at: nil, revoked_at: Time.current)
     expect(external).to be_invalid
   end
 
