@@ -166,6 +166,7 @@ module Admin
       force_state_transition
       grant_permission
       hold_job
+      hold_job_relaunches
       local_tool_call
       manual_agentic_run
       mark_ci_repair_noop
