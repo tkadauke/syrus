@@ -108,7 +108,8 @@ module Api
               port: connection.port,
               username: connection.username,
               password: password,
-              database: connection.default_database, tls_mode: connection.tls_mode
+              database: connection.default_database,
+              tls_mode: connection.tls_mode
             )
           end
 

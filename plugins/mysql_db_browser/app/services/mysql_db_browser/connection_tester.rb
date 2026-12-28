@@ -7,7 +7,7 @@ module MysqlDbBrowser
   class ConnectionTester
     CONNECT_TIMEOUT_SECONDS = 5
 
-    class_attribute :client_factory, default: ->(options) { Mysql2::Client.new(**options) }
+    class_attribute :client_factory, default: ClientOptions.method(:connect)
 
     def self.test(connection, context: nil)
       CredentialMaterial.with_password(
@@ -21,7 +21,8 @@ module MysqlDbBrowser
           port: connection.port,
           username: connection.username,
           password: password,
-          database: connection.default_database, tls_mode: connection.tls_mode
+          database: connection.default_database,
+          tls_mode: connection.tls_mode
         )
       end
     end
