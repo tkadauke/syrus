@@ -1131,11 +1131,16 @@ version until an operator approves it, exactly as in the UI.
 
 Data Invariants stores versioned SQL rules for checking Syrus or an external
 MySQL or PostgreSQL database. Each result row represents a violation. The
-plugin currently provides a read-only inventory. It does not execute SQL,
-schedule checks or file Jobs.
+plugin provides a read-only inventory. Its internal MySQL and PostgreSQL
+adapters stream results in read-only transactions with statement timeouts.
+Enabling the plugin does not run rules automatically or file Jobs.
 
 Enable instance beta mode, then enable Credential Store and Data Invariants
 under **Admin → Plugins**. External targets reference a Credential Store ID.
+Use a dedicated login with SELECT access only to the required tables and
+no file or administrative privileges. MySQL reuses a MySQL DB Browser
+connection with a default database. PostgreSQL uses a
+`data_invariants.postgresql` credential and verifies the server certificate.
 Use an administrator bearer token to list targets at
 `GET /api/v1/admin/data_invariants/targets` and rule settings at
 `GET /api/v1/admin/data_invariants/rules`. Neither endpoint exposes SQL or
