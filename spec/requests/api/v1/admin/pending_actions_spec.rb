@@ -145,12 +145,15 @@ RSpec.describe "API: /api/v1/admin/pending_actions/invoke", type: :request do
     expect(audit.user).to eq(admin)
     expect(audit.action).to eq("pending_action_spec_api_action")
     expect(audit.params).to include(
-      "source" => "api",
       "action" => "spec_api_action",
       "reason" => "operator requested repair",
       "payload" => { "job_id" => job.id.to_s },
-      "result" => include("type" => "Job", "id" => job.id, "slug" => job.slug)
+      "result" => { "type" => "Job", "id" => job.id },
+      "outcome" => "noop",
+      "repository_id" => nil,
+      "requested_by" => "operator"
     )
+    expect(audit.params.fetch("evidence")).to include("before" => include("sha256"), "after" => include("sha256"))
   end
 
   it "invokes close_job_successfully through the admin API and audits the enriched payload" do
@@ -177,7 +180,6 @@ RSpec.describe "API: /api/v1/admin/pending_actions/invoke", type: :request do
     audit = AdminAction.order(:id).last
     expect(audit.action).to eq("pending_action_close_job_successfully")
     expect(audit.params).to include(
-      "source" => "api",
       "action" => "close_job_successfully",
       "reason" => "operator accepted the no-change result",
       "payload" => include(
@@ -188,7 +190,9 @@ RSpec.describe "API: /api/v1/admin/pending_actions/invoke", type: :request do
           "message" => "Job has no tracked PR."
         )
       ),
-      "result" => include("type" => "Job", "id" => closeable_job.id, "slug" => closeable_job.slug)
+      "result" => { "type" => "Job", "id" => closeable_job.id },
+      "outcome" => "noop",
+      "requested_by" => "operator"
     )
   end
 

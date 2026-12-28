@@ -12,8 +12,17 @@ module PendingActions
       progress!("Cancelling stale active work for #{job.slug}...")
       ApplicationRecord.transaction do
         job.lock!
-        eligibility = RepairPreflight.cancel_stale_work(job: job, workflow_ids: workflow_ids, run_ids: run_ids)
-        eligibility.ensure_eligible!
+        eligibility = begin
+          RepairPreflight.cancel_stale_work(job: job, workflow_ids: workflow_ids, run_ids: run_ids)
+        rescue ArgumentError => error
+          raise PreconditionMoot.new(error.message, reason_code: "stale_work_targets_changed")
+        end
+        unless eligibility.eligible?
+          raise PreconditionMoot.new(
+            eligibility.blocking_preconditions.join("; "),
+            reason_code: "stale_work_targets_changed"
+          )
+        end
         cancelled = cancel_work!(job)
       end
       if payload.fetch("reconcile", true)
