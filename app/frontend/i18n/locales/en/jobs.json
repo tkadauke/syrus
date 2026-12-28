@@ -1,4 +1,10 @@
 {
+  "recovery_held": "Relaunches held",
+  "recovery_locks_released": "Locks released",
+  "recovery_scheduled_retry": "Scheduled retry",
+  "recovery_queued_relaunch": "Queued relaunch",
+  "recovery_runaway_protection": "Runaway protection",
+  "recovery_inactive_holder": "Inactive lock holder",
   "repair_unpause": "Unpause Job",
   "repair_close_no_change": "Close as not needed",
   "repair_close_no_change_confirm": "Close successfully without changes? This satisfies success dependencies.",

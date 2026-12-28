@@ -1,4 +1,10 @@
 {
+  "recovery_held": "Neustarts pausiert",
+  "recovery_locks_released": "Sperren gelöst",
+  "recovery_scheduled_retry": "Geplanter Wiederholungsversuch",
+  "recovery_queued_relaunch": "Neustart in der Warteschlange",
+  "recovery_runaway_protection": "Schutz vor Endlosschleifen",
+  "recovery_inactive_holder": "Inaktiver Sperreninhaber",
   "repair_unpause": "Job fortsetzen",
   "repair_close_no_change": "Als nicht benötigt schließen",
   "repair_close_no_change_confirm": "Ohne Änderungen erfolgreich schließen? Damit sind Erfolgsabhängigkeiten erfüllt.",

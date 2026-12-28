@@ -1,4 +1,10 @@
 {
+  "recovery_held": "Iterata initia suspensa",
+  "recovery_locks_released": "Vincula soluta",
+  "recovery_scheduled_retry": "Conatus iterandus constitutus",
+  "recovery_queued_relaunch": "Initium iterandum in ordine",
+  "recovery_runaway_protection": "Praesidium contra iterationem infinitam",
+  "recovery_inactive_holder": "Possessor vinculi iners",
   "repair_unpause": "Opus resume",
   "repair_close_no_change": "Claude ut supervacuum",
   "repair_close_no_change_confirm": "Sine mutationibus feliciter claudere? Ita condiciones successus implentur.",
