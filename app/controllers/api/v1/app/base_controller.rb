@@ -17,6 +17,9 @@ module Api
         skip_before_action :compute_system_alerts
         skip_forgery_protection if: :authenticated_bearer_token_request?
         around_action :audit_internal_cli_invocation
+        # A mutating request saves a Job's Workflows, Steps and Runs many times;
+        # send each Job's rollup broadcast once, when the request is done.
+        around_action :coalesce_job_rollup_broadcasts, unless: -> { request.get? || request.head? }
         before_action :enforce_invocation_context_scope
         before_action :authorize_machine_invocation_context
         before_action :authorize_internal_cli_invocation
@@ -318,6 +321,10 @@ module Api
           else
             value
           end
+        end
+
+        def coalesce_job_rollup_broadcasts(&)
+          ::App::JobRollupBroadcasts.coalescing(&)
         end
       end
     end

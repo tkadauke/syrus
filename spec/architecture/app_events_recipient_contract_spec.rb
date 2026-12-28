@@ -21,10 +21,10 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
     "app/models/chat_message.rb" => %i[chat_readers],
     "app/models/chat_pending_action.rb" => %i[chat_owner],
     "app/models/chat_session.rb" => %i[chat_readers chat_readers],
-    "app/models/concerns/broadcasts_job_progress.rb" => %i[job_owner repository_admins],
-    "app/models/job.rb" => %i[job_owner],
+    "app/models/concerns/broadcasts_job_progress.rb" => %i[repository_admins],
     "app/models/platform_identity.rb" => %i[record_owner],
     "app/models/preview_panel.rb" => %i[chat_owner],
+    "app/services/app/job_rollup_broadcasts.rb" => %i[job_owner],
     "app/services/app/provider_availability.rb" => %i[record_owner],
     "app/services/job_execution_ownership.rb" => %i[execution_owner],
     "app/services/mcp/tools.rb" => %i[chat_owner],
@@ -44,7 +44,7 @@ RSpec.describe "AppEvents.broadcast recipient contracts" do
     [ "app/models/chat_message.rb", 1 ] => [ :chat_readers, "recipients = chat.app_event_readers.to_a" ],
     [ "app/models/chat_session.rb", 1 ] => [ :chat_readers, "app_event_readers.find_each" ],
     [ "app/models/chat_session.rb", 2 ] => [ :chat_readers, "(recipients || app_event_readers).each" ],
-    [ "app/models/concerns/broadcasts_job_progress.rb", 2 ] => [ :repository_admins, "landing_lane_recipients(owner_job.repository_id).find_each" ],
+    [ "app/models/concerns/broadcasts_job_progress.rb", 1 ] => [ :repository_admins, "landing_lane_recipients(owner_job.repository_id).find_each" ],
     [ "plugins/design_docs/app/services/design_docs/comment_broadcaster.rb", 1 ] => [ :design_doc_readers, "recipients.find_each" ]
   }.freeze
 

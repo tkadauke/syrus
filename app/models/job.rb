@@ -2124,26 +2124,23 @@ class Job < ApplicationRecord
   # already committed. Like AppEvents' unsequenced fallback, the broadcast is
   # dropped, never the work.
   def broadcast_app_chat_job_status_updates
+    App::JobRollupBroadcasts.chat_status(self)
+  end
+  public :broadcast_app_chat_job_status_updates
+
+  def deliver_app_chat_job_status_updates
     ChatSession.where(id: chat_session_ids_for_status_updates).find_each do |chat_session|
       chat_session.broadcast_app_job_status_update(id)
     end
   rescue ActiveRecord::ActiveRecordError => e
     Rails.logger.warn("[Job] dropped chat status broadcast for #{slug}: #{e.class}: #{e.message.to_s.truncate(200)}")
   end
-  public :broadcast_app_chat_job_status_updates
+  public :deliver_app_chat_job_status_updates
 
   def broadcast_app_job_event(action)
     return unless user
 
-    AppEvents.broadcast(
-      user: user,
-      type: "job.updated",
-      resource: "job",
-      id: id,
-      changed: [ "job.#{action}", *previous_changes.keys.map(&:to_s) ].uniq,
-      revision: entity_revision,
-      payload: { fields: App::JobEventFields.for(self) }
-    )
+    App::JobRollupBroadcasts.job_updated(self, changed: [ "job.#{action}", *previous_changes.keys.map(&:to_s) ].uniq)
   end
 
   def chat_session_ids_for_status_updates

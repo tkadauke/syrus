@@ -15,7 +15,8 @@ class Current < ActiveSupport::CurrentAttributes
             :performance_phase_stack,
             :cancellation_cause,
             :cancellation_parent_workflow_id,
-            :cancellation_parent_event
+            :cancellation_parent_event,
+            :job_rollup_broadcasts
 
   def user
     api_user || session&.user
