@@ -1652,6 +1652,45 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_033836) do
     t.index ["scope_type", "scope_id", "credential_type"], name: "idx_credential_store_credentials_scope_type"
   end
 
+  create_table "data_invariants_rule_versions", force: :cascade do |t|
+    t.integer "rule_id", null: false
+    t.integer "number", null: false
+    t.text "sql", null: false
+    t.json "evaluation", null: false
+    t.datetime "created_at", null: false
+    t.index ["rule_id", "number"], name: "index_data_invariants_rule_versions_on_rule_id_and_number", unique: true
+    t.check_constraint "number > 0 AND length(trim(sql)) > 0", name: "data_invariants_version_definition"
+  end
+
+  create_table "data_invariants_rules", force: :cascade do |t|
+    t.integer "target_id", null: false
+    t.string "name", limit: 120, null: false
+    t.boolean "enabled", default: false, null: false
+    t.string "severity", default: "warning", null: false
+    t.integer "interval_seconds", default: 3600, null: false
+    t.integer "timeout_ms", default: 5000, null: false
+    t.integer "max_rows", default: 100, null: false
+    t.integer "max_bytes", default: 65536, null: false
+    t.json "evidence_columns", null: false
+    t.string "job_policy"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["target_id", "name"], name: "index_data_invariants_rules_on_target_id_and_name", unique: true
+    t.check_constraint "interval_seconds > 0 AND timeout_ms > 0 AND max_rows > 0 AND max_bytes > 0", name: "data_invariants_rule_limits"
+    t.check_constraint "job_policy IN ('root_cause', 'remediation')", name: "data_invariants_rule_job_policy"
+    t.check_constraint "severity IN ('info', 'warning', 'critical')", name: "data_invariants_rule_severity"
+  end
+
+  create_table "data_invariants_targets", force: :cascade do |t|
+    t.string "name", limit: 120, null: false
+    t.string "adapter", null: false
+    t.bigint "credential_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_data_invariants_targets_on_name", unique: true
+    t.check_constraint "(adapter = 'syrus' AND credential_id IS NULL) OR (adapter IN ('mysql', 'postgresql') AND credential_id IS NOT NULL AND credential_id > 0)", name: "data_invariants_target_connection"
+  end
+
   create_table "design_doc_agent_runs", force: :cascade do |t|
     t.integer "design_doc_id", null: false
     t.integer "design_doc_thread_id", null: false
