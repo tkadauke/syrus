@@ -20,7 +20,9 @@ def confirm (available : Bool) : CardState → CardState
   | .pending => if available then .confirmed else .cancelled
   | state => state
 
-theorem card_only_if_available : propose false = .absent := by decide
+theorem card_only_if_available (available : Bool) :
+    propose available = .pending → available = true := by
+  cases available <;> simp [propose]
 
 theorem confirm_or_moot (available : Bool) :
     confirm available (propose true) =

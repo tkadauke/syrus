@@ -4,10 +4,12 @@ models:
     mode: none
     reason: side_effect
     note: >-
-      Proposal refusal spans every MCP repair tool while confirmation mootness
-      spans the persisted pending-action transition. Focused Ruby specs exercise
-      both boundaries; there is no single executable pure function to compare
-      with this protocol model.
+      Proposal refusal spans MCP repair tools while confirmation mootness spans
+      the persisted pending-action transition. Focused Ruby specs exercise both
+      boundaries and each operation retains its own executor regression; there
+      is no single executable pure function to compare with this protocol
+      model. The Lean theorem proves the shared protocol only, not the
+      operation-specific availability predicates.
   mirrors:
   - path: app/services/pending_actions/base.rb
     owner: Base

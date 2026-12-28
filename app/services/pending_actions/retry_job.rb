@@ -89,7 +89,8 @@ module PendingActions
       when "implementation" then "retry_from_source"
       else "retry_from_source"
       end
-      Repairs::Availability.for(repair_action_job).fetch(operation)
+      job = repair_action_job_or_nil
+      Repairs::Availability.for(job).fetch(operation) if job
     end
 
     def recovery_presentation(member)

@@ -13,5 +13,5 @@
   "simulator": [],
   "status": "done",
   "done_by": "PendingActionRefusal.card_only_if_available, PendingActionRefusal.confirm_or_moot",
-  "notes": "Repair MCP cards are gated before persistence and revalidated immediately before their effect. A lapsed precondition is a typed moot cancellation, not a failed card."
+  "notes": "The Lean model proves the abstract two-check protocol: a pending card implies proposal-time availability, and confirmation after a valid proposal either confirms or cancels according to the recheck. Ruby conformance is intentionally side-effect based rather than executable: focused MCP specs establish refusal before persistence, while ChatPendingAction and per-command regression specs establish typed moot cancellation after a lapsed precondition. The model does not claim to prove each operation-specific availability predicate."
 }
