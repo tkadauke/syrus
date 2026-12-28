@@ -282,10 +282,11 @@ class RunQueueResolver
   def required_toolchain
     return @required_toolchain if defined?(@required_toolchain)
 
-    @required_toolchain = if step&.kind == Workflows::BreakGlassRepair.trigger_kind
-      Workflows::BreakGlassRepair.required_toolchain
-    elsif trigger_kind.present?
-      Workflows.for(trigger_kind: trigger_kind).required_toolchain
+    # Immutable targets have their own placement contract and never share
+    # the repair workspace. A retried repair still carries its step contract.
+    @required_toolchain = unless target_step_requirements?
+      Step::Kind.by_kind[step&.kind]&.required_toolchain ||
+        (Workflows.for(trigger_kind: trigger_kind).required_toolchain if trigger_kind.present?)
     end
   end
 
