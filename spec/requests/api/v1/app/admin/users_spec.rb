@@ -151,8 +151,12 @@ RSpec.describe "API: /api/v1/app/admin/users", type: :request do
 
     expect(response).to have_http_status(:ok)
     evidence_queries = metrics.fetch(:queries).grep(/FROM "provider_availability_evidences"/)
+    recovery_generation_queries = metrics.fetch(:queries).select do |sql|
+      sql.include?('FROM "provider_accounts"') && sql.include?('"recovered_credential_generation"')
+    end
     blocked_work_queries = metrics.fetch(:queries).grep(/GROUP BY "workflows"."user_id", "workflows"."agent_provider"/)
     expect(evidence_queries.grep(/"provider_availability_evidences"."user_id" =/)).to be_empty
+    expect(recovery_generation_queries.size).to eq(1)
     expect(blocked_work_queries.size).to eq(1)
   end
 

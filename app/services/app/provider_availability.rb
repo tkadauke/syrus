@@ -489,7 +489,7 @@ module App
 
     def current_auth_error_evidence
       auth_error_evidence_candidates.detect do |evidence|
-        !evidence.superseded_by_credential_recovery? && !auth_error_suppressed_by_positive_after?(evidence)
+        !superseded_by_credential_recovery?(evidence) && !auth_error_suppressed_by_positive_after?(evidence)
       end
     end
 
@@ -914,7 +914,24 @@ module App
       evidence_rows.detect do |evidence|
         !false_positive_evidence?(evidence) &&
           !(evidence.status == "auth_error" &&
-            (evidence.superseded_by_credential_recovery? || auth_error_suppressed_by_positive_after?(evidence)))
+            (superseded_by_credential_recovery?(evidence) || auth_error_suppressed_by_positive_after?(evidence)))
+      end
+    end
+
+    def superseded_by_credential_recovery?(evidence)
+      evidence.superseded_by_credential_recovery?(
+        recovered_credential_generation: recovered_credential_generations[evidence.account_id]
+      )
+    end
+
+    def recovered_credential_generations
+      @recovered_credential_generations ||= if provider_account
+        { provider_account.public_id => provider_account.recovered_credential_generation }
+      else
+        user.provider_accounts
+          .where(provider_key: provider)
+          .pluck(:public_id, :recovered_credential_generation)
+          .to_h
       end
     end
 
