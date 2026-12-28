@@ -44,6 +44,7 @@ module PendingActions
     def chat_session = nil
     def chat_session_id = nil
     def pending_action_group_id = nil
+    def repository_id = repository&.id
     def action = action_key
     def requested_by = "operator"
     def new_record? = true
