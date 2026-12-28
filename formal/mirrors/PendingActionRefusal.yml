@@ -1,0 +1,23 @@
+models:
+- model: PendingActionRefusal.lean
+  conformance:
+    mode: none
+    reason: side_effect
+    note: >-
+      Proposal refusal spans every MCP repair tool while confirmation mootness
+      spans the persisted pending-action transition. Focused Ruby specs exercise
+      both boundaries; there is no single executable pure function to compare
+      with this protocol model.
+  mirrors:
+  - path: app/services/pending_actions/base.rb
+    owner: Base
+    method: validate_availability
+    sha: 3ea7057d9c862b1e
+  - path: app/services/pending_actions/base.rb
+    owner: Base
+    method: revalidate_availability!
+    sha: ff7fe9621183f31b
+  - path: app/models/chat_pending_action.rb
+    owner: ChatPendingAction
+    method: fail_confirmation!
+    sha: 79e158af8eefa60f

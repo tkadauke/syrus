@@ -1,6 +1,7 @@
 module PendingActions
   class RebaseJob < Base
     action_key "rebase_job"
+    availability_operation :rebase
 
     def execute
       job = accessible_action_job
