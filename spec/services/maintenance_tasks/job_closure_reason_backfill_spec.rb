@@ -38,6 +38,38 @@ RSpec.describe MaintenanceTasks::Definitions::JobClosureReasonBackfill do
     expect(job.reload.closure_reason).to eq("cancelled")
   end
 
+  it "normalizes every historical reason category before its first successful run" do
+    no_change = Factories.job_record(user:, repository:, state: "closed", closure_reason: "no_changes")
+    merged = Factories.job_record(user:, repository:, state: "closed", closure_reason: "pr_approved", landed_sha: "abc")
+    missing = Factories.job_record(user:, repository:, state: "closed", closure_reason: nil, landed_sha: "def")
+    canonical = Factories.job_record(user:, repository:)
+    cancelled = Factories.job_record(
+      user:, repository:, state: "closed", closure_reason: "cancelled", canonical_job: canonical
+    )
+
+    expect(definition).to be_pending
+
+    definition.perform_batch(task)
+
+    expect(no_change.reload.closure_reason).to eq("not_needed")
+    expect(merged.reload.closure_reason).to eq("pr_merged")
+    expect(missing.reload.closure_reason).to eq("pr_merged")
+    expect(cancelled.reload.closure_reason).to eq("duplicate")
+  end
+
+  it "stays terminal after succeeding even when a new canonical cancellation appears" do
+    MaintenanceTask.create!(
+      definition.build_task_attributes(
+        trigger_kind: "migration", trigger_key: definition.key, task_key: "completed-closure-reason-backfill"
+      ).merge(state: "succeeded")
+    )
+    job = Factories.job_record(user:, repository:, state: "closed", closure_reason: "cancelled")
+
+    expect(definition.estimate_total_units).to eq(1)
+    expect(definition).not_to be_pending
+    expect(job.reload.closure_reason).to eq("cancelled")
+  end
+
   it "maps legacy reasons and duplicate references in primary-key order" do
     no_change = Factories.job_record(user:, repository:, state: "closed", closure_reason: "no_changes")
     merged = Factories.job_record(user:, repository:, state: "closed", closure_reason: "pr_approved", landed_sha: "abc")
