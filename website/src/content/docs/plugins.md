@@ -1137,8 +1137,11 @@ Publishing a version checks the declared output columns even on empty results
 and compares violation identities across two reads of one snapshot. Each read
 has time, row and byte limits. Edits preserve the original SQL, typed parameters,
 evidence settings, pagination, cursor and consistency requirements in version
-history. Changing the identity columns or their observed types requires an
-explicit reset. Local Syrus targets do not yet support publication.
+history. When editing SQL or parameters, confirm that the keys still identify
+the same violations or reset identity. Changing the identity columns, their
+observed types or the resolved database connection requires a reset, even if
+the credential reference stays the same. Local Syrus targets do not yet
+support publication.
 Use non-null finite numbers, dates or timestamps for ascending cursor keys.
 Text keys are unsupported because their order depends on database collation.
 Enabling the plugin does not run rules automatically or file Jobs.
