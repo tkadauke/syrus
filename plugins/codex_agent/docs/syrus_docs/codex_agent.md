@@ -24,7 +24,7 @@ passed as a CLI mcp-config flag:
 ```toml
 cli_auth_credentials_store = "file"
 approval_policy = "never"
-model = "gpt-6.3-astra"
+model = "<model>"                           # only when one is configured
 model_reasoning_effort = "<level>"          # only when set and not "none"
 
 [mcp_servers.syrus-mcp-sidecar]
@@ -40,11 +40,14 @@ KEY = "value"
 
 `write_config` skips the actual file write when the generated content is
 byte-identical to what's already on disk (`:unchanged`), avoiding
-unnecessary churn on every invocation. `DEFAULT_MODEL` is `gpt-6.3-astra`,
-overridable instance-wide via `SYRUS_CODEX_MODEL` and per routing rule via a
-candidate's `model`. A candidate's model must also appear in
-`AgentProviders::Codex.available_models`, which `ProviderRoutingRule`
-validates against.
+unnecessary churn on every invocation. Syrus pins no Codex model of its own:
+with none configured, `config.toml` names no model and Codex runs the
+account's default model. `SYRUS_CODEX_MODEL` pins one instance-wide and a
+routing rule candidate's `model` pins one per rule; a candidate's model must
+also appear in `AgentProviders::Codex.available_models`, which
+`ProviderRoutingRule` validates against. Which model ran is read from the
+session rollout (the last `turn_context`, or `thread_settings_applied`) and
+recorded on the Run and its review evidence.
 
 ## Choosing a model, and what happens when one is retired
 
@@ -82,9 +85,10 @@ Operator checklist when every Codex invocation starts refusing a model:
 2. Check whether the model was retired on a published date before assuming a
    local misconfiguration. The timing is the tell: a clean break with no
    deploy behind it.
-3. Set the replacement. A routing rule candidate's `model` is live config; the
-   `SYRUS_CODEX_MODEL` environment variable is instance-wide and needs a
-   restart; `DEFAULT_MODEL` needs a deploy.
+3. Set the replacement where the retired model is pinned. A routing rule
+   candidate's `model` is live config; the `SYRUS_CODEX_MODEL` environment
+   variable is instance-wide and needs a restart. Unpinned work follows the
+   account's default and needs no change.
 4. Model retirements announced for ChatGPT and Codex have not applied to the
    OpenAI API. An API-key credential (`codex_auth_mode = "api_key"`) is
    therefore a fallback when sign-in has no usable model, at per-token cost

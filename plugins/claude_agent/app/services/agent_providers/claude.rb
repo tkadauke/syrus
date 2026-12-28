@@ -5,7 +5,6 @@ module AgentProviders
     include Syrus::Host::AgentProvider
 
     SESSION_ID_PATTERN = /\A[A-Za-z0-9_-]+\z/
-    DEFAULT_MODEL = "claude-sonnet-4-6".freeze
 
     def self.provider_key = "claude"
     # Every agentic step on this provider spawns the `claude` CLI.
@@ -15,7 +14,6 @@ module AgentProviders
 
     def self.provider = "claude"
     def self.probe(request) = request.invoke(self)
-    def self.default_model = DEFAULT_MODEL
     def self.credential_attributes = %i[claude_oauth_token]
 
     def self.configured_for_user?(user)

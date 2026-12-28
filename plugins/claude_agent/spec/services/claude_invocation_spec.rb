@@ -552,6 +552,14 @@ RSpec.describe ClaudeInvocation do
       expect(update).to eq(session_id: "abc-123-xyz")
     end
 
+    # Started without --model, the CLI runs the account's default and names
+    # it here; the Run and its review evidence record it.
+    it "captures the model the CLI reported in the system/init event" do
+      event = { type: "system", subtype: "init", session_id: "abc-123-xyz", model: "claude-opus-4-8" }.to_json
+      update = invocation.send(:process_event, event, ->(l, **_) { lines << l })
+      expect(update).to eq(session_id: "abc-123-xyz", model: "claude-opus-4-8")
+    end
+
     it "streams structured MCP server health from the system/init event" do
       events = []
       event = {

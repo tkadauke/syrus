@@ -47,7 +47,7 @@ module AgentInvocation
                 :cost_usd, :input_tokens, :output_tokens,
                 :cache_creation_input_tokens, :cache_read_input_tokens,
                 :quota_reset_at, :process_outcome, :spawned_process_id, :silent_timed_out,
-                :stopped, :operator_killed, :aliveness_failed
+                :stopped, :operator_killed, :aliveness_failed, :model
 
     def initialize(turns:, exit_status:, timed_out:, is_error:, outcome:,
                    final_text:, session_id:, transcript_jsonl: nil,
@@ -56,7 +56,7 @@ module AgentInvocation
                    cache_read_input_tokens: nil, quota_reset_at: nil, process_outcome: nil,
                    spawned_process_id: nil, silent_timed_out: false,
                    stopped: false, operator_killed: false,
-                   aliveness_failed: false)
+                   aliveness_failed: false, model: nil)
       @turns = turns
       @exit_status = exit_status
       @timed_out = timed_out
@@ -78,6 +78,9 @@ module AgentInvocation
       @stopped = stopped
       @operator_killed = operator_killed
       @aliveness_failed = aliveness_failed
+      # The model the provider CLI reported for the session -- the account's
+      # default when nothing pinned one.
+      @model = model.to_s.strip.presence
     end
 
     def success? = !timed_out && !silent_timed_out && !stopped && !operator_killed && !aliveness_failed && exit_status == 0 && !is_error

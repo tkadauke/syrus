@@ -81,15 +81,13 @@ RSpec.describe AgentProviders do
   end
 
   describe "model resolution" do
-    # Review evidence pins the reviewer's exact model before it launches, so
-    # a provider that cannot name a default model fails every review step it
-    # is chosen for.
-    it "gives every registered agent provider a default model" do
-      providers = Syrus::Plugin::ServiceProvider.providers(:agent_provider)
-      expect(providers).not_to be_empty
-
-      unresolved = providers.reject { |provider| provider.resolve_model(nil).present? }.map(&:provider_key)
-      expect(unresolved).to be_empty
+    # Claude and Codex CLIs run the account's default model when Syrus names
+    # none; a model Syrus hard-codes goes stale (one was retired outright).
+    # Review evidence records the model the CLI reports instead.
+    it "leaves Claude and Codex unpinned so their CLIs run the account's default" do
+      expect(described_class.for("claude").resolve_model(nil)).to be_nil
+      expect(described_class.for("codex").resolve_model(nil)).to be_nil if ENV["SYRUS_CODEX_MODEL"].blank?
+      expect(described_class.for("claude").resolve_model("claude-opus-4-7")).to eq("claude-opus-4-7")
     end
   end
 

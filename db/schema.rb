@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_28_000449) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_195815) do
 
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
@@ -4374,7 +4374,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_000449) do
     t.integer "step_id", null: false
     t.string "review_kind", null: false
     t.string "provider", null: false
-    t.string "model", null: false
+    t.string "model"
     t.string "reviewer_type"
     t.bigint "reviewer_id"
     t.string "reviewed_base_sha", null: false

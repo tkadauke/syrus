@@ -699,6 +699,7 @@ module Steps
       end
 
       adapter.record_result!(result, log: ->(message) { log(message) })
+      Runs::ReportedModel.record!(run, result.model) if result.respond_to?(:model)
       raise AwaitingOperatorAnswer if run.agent_questions.active.exists?
       raise AuthorizationCheckpointReached if authorization_checkpoint_waiting?
       missing_required_tools = log_mcp_required_tool_health(required_mcp_tools)

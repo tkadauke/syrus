@@ -120,10 +120,11 @@ class CodexCredentialProbe
   end
 
   def codex_config
+    model = CodexInvocation.configured_model
     [
       'cli_auth_credentials_store = "file"',
       'approval_policy = "never"',
-      "model = #{JSON.generate(CodexInvocation::DEFAULT_MODEL)}"
-    ].join("\n") + "\n"
+      ("model = #{JSON.generate(model)}" if model)
+    ].compact.join("\n") + "\n"
   end
 end

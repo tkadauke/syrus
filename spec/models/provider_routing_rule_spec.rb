@@ -402,8 +402,8 @@ RSpec.describe ProviderRoutingRule do
   # A model the account can actually use is still unconfigurable until it is
   # listed, which is a real failure mode when a provider changes which
   # models it accepts.
-  it "accepts codex's default model, which must be in its published catalog" do
-    record = rule(candidates: [ { "provider" => "codex", "model" => CodexInvocation::DEFAULT_MODEL } ])
+  it "accepts a model from codex's published catalog" do
+    record = rule(candidates: [ { "provider" => "codex", "model" => "gpt-6.3-astra" } ])
 
     expect(record).to be_valid
   end

@@ -70,16 +70,29 @@ RSpec.describe ReviewEvidence::Capture do
     )
   end
 
-  it "refuses to fabricate a model when routing did not resolve one" do
+  # Nothing pinned the reviewer's model, so it runs the account's default:
+  # capture invents none, and the CLI's report fills it in once, afterwards.
+  it "leaves the model for the CLI to report when nothing pinned one" do
     run.update!(model: nil)
     run.workflow.update!(model: nil)
     provider = class_double(AgentProviders::Base, resolve_model: nil)
     allow(AgentProviders).to receive(:for).with("codex").and_return(provider)
+    allow(ReviewEvidence::CanonicalDiff).to receive(:resolve).and_return("a" * 40)
+    allow(ReviewEvidence::CanonicalDiff).to receive(:snapshot).and_return(head_sha: "b" * 40, sha256: "c" * 64)
 
-    expect {
-      described_class.call(
-        run: run, workspace_path: "/workspace", review_kind: "adversarial", base_ref: "origin/main"
-      )
-    }.to raise_error(ArgumentError, /model must be resolved/)
+    evidence = described_class.call(
+      run: run, workspace_path: "/workspace", review_kind: "adversarial", base_ref: "origin/main"
+    )
+
+    expect(evidence.model).to be_nil
+    expect(run.reload.model).to be_nil
+
+    Runs::ReportedModel.record!(run, "gpt-6.3-astra")
+    expect(evidence.reload.model).to eq("gpt-6.3-astra")
+    expect(run.reload.model).to eq("gpt-6.3-astra")
+
+    Runs::ReportedModel.record!(run, "gpt-other")
+    expect(evidence.reload.model).to eq("gpt-6.3-astra")
+    expect { evidence.update!(model: "gpt-other") }.to raise_error(ActiveRecord::RecordInvalid)
   end
 end

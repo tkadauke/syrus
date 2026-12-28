@@ -36,8 +36,10 @@ RSpec.describe AgentProviders::Claude do
     end
   end
 
-  it "resolves the CLI default model for immutable provenance" do
-    expect(described_class.resolve_model(nil)).to eq("claude-sonnet-4-6")
+  # Regression: reviews with no pinned model ran on a hard-coded, older
+  # model instead of the account's default.
+  it "pins no model of its own, so the CLI runs the account's default" do
+    expect(described_class.resolve_model(nil)).to be_nil
     expect(described_class.resolve_model("claude-opus-4-7")).to eq("claude-opus-4-7")
   end
 
