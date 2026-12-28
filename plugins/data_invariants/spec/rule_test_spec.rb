@@ -51,6 +51,19 @@ RSpec.describe DataInvariants::RuleTest do
     expect(rule.versions).to be_empty
   end
 
+  it "checks the extra key for ties without including it in the preview budget" do
+    options.merge!(sql: "SELECT id, note FROM accounts", pagination: { "columns" => [ "id" ], "page_size" => 1 })
+    rows.first["id"] = 1
+    rows << rows.first.merge("id" => 2)
+    options[:settings].merge!(max_rows: 1, max_bytes: rows.first.to_json.bytesize)
+    report = preview
+    expect(report).to include(status: :ok, rows: 1, bytes: rows.first.to_json.bytesize, truncated: false)
+    expect(report[:samples].size).to eq(1)
+    expect(database).to have_received(:preview) { |_, binds:, **| expect(binds.last.value).to eq(2) }
+    rows.last["id"] = 1
+    expect(preview).to include(status: :invalid_output, output: :invalid)
+  end
+
   it "tests a new draft against a saved target without creating a rule" do
     options
     draft = target.rules.build(name: "Draft")

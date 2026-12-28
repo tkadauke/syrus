@@ -128,6 +128,7 @@ module DataInvariants
 
     def observe!(row, pass)
       bytes = @passes.fetch(pass).add!(row)
+      return unless bytes
       key = row.values_at(*@config.fetch("identity_columns"))
       @sequences.fetch(pass) << key
       return unless pass.zero?

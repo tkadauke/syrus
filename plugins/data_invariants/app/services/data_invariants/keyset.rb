@@ -53,9 +53,9 @@ module DataInvariants
         "ORDER BY #{order} LIMIT ?"
     end
 
-    def binds(after, lookahead: false)
+    def binds(after)
       validate!(after) if after
-      values = [ after ? 0 : 1, *(after || Array.new(@columns.size)), size + (lookahead ? 1 : 0) ]
+      values = [ after ? 0 : 1, *(after || Array.new(@columns.size)), size + 1 ]
       values.map { |value| Database::Bind.new(type: :integer, value: value) }
     end
 
