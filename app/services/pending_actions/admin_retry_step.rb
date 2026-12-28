@@ -1,6 +1,7 @@
 module PendingActions
   class AdminRetryStep < Base
     action_key "admin_retry_step"
+    availability_operation :retry_step
 
     def execute
       workflow = Workflow.find(payload.fetch("workflow_id"))
@@ -47,6 +48,13 @@ module PendingActions
     def repair_snapshot_targets
       workflow = Workflow.find_by(id: payload["workflow_id"])
       [ workflow&.job ]
+    end
+
+    private
+
+    def repair_availability_entry
+      workflow = Workflow.find_by(id: payload["workflow_id"])
+      Repairs::Availability.for(workflow.job).fetch("retry_step") if workflow
     end
   end
 end
