@@ -89,7 +89,9 @@ Use a unique output alias for each declared column. Return exactly the declared
 identity, evidence and cursor columns, including when no rows match.
 
 - Choose one or more ordered identity columns. Use nonblank text or integers
-  that identify the same violation across runs. Keep evidence separate.
+  that identify the same violation across runs. Keep evidence separate from
+  identity, discriminator and cursor columns. Checks save cursor values to
+  resume reads, so both fixed and incremental cursors reject evidence columns.
   If one record can have several distinct violations, declare a separate
   `discriminator_column` such as `field_id`. Apply the same identity rules to
   that column and include it in the pagination key.

@@ -94,6 +94,19 @@ RSpec.describe DataInvariants::Incremental, type: :request do
     [ check, pages.flatten ]
   end
 
+  it "rejects a legacy evidence cursor without copying a previous bound or scanning" do
+    query.merge!(sql: "SELECT id, id AS amount FROM accounts", cursor: cursor.merge("columns" => [ "amount" ]))
+    publish
+    expect(run_check.cursor_upper).to eq([ 8 ])
+    version = rule.current_version
+    # Reproduce an older published snapshot without bypassing validation for new drafts.
+    rule.versions.where(id: version.id).update_all(evaluation: version.evaluation.merge("evidence_columns" => [ "amount" ]))
+
+    expect(database).not_to receive(:scan)
+    expect(run_check).to have_attributes(state: "failed", failure: { "code" => "rejected" },
+      cursor_lower: nil, cursor_upper: nil, pages_completed: 0)
+  end
+
   it "bounds before reading, replays late keys and keeps identity fingerprints stable" do
     publish
     inserted = false

@@ -1147,7 +1147,8 @@ Each committed page adds one occurrence per violation to the check history.
 The target, rule, identity generation and declared keys identify an episode.
 Use an optional `discriminator_column` to distinguish multiple violations for
 one record. Include it in any pagination key. Compatible edits preserve the
-first and latest detection times and the count. Evidence snapshots mask all
+first and latest detection times and the count. Keep evidence columns separate
+from identity keys, discriminators and fixed or incremental cursors. Evidence snapshots mask all
 non-null values and are limited to 4,096 JSON bytes. Waivers and acceptance
 of legacy data retain their reasons while detections continue. Resolution
 ends the episode. A recurrence starts a new one without the previous decision.

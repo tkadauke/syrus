@@ -157,6 +157,24 @@ RSpec.describe DataInvariants::RuleVersions do
     end
   end
 
+  {
+    fixed: { sql: "SELECT id, note FROM accounts WHERE note > ?",
+      parameters: [ { "name" => "start", "type" => "integer", "value" => 0 } ],
+      cursor: { "columns" => [ "note" ], "parameters" => [ "start" ] } },
+    incremental: { cursor: { "strategy" => "append_only", "columns" => [ "note" ] } }
+  }.each do |mode, query|
+    it "rejects evidence in #{mode} cursors before sampling or running a saved definition" do
+      rows.first["note"] = 42
+      version = publish(**query, settings: { evidence_columns: [] })
+      # Simulate a snapshot published when cursor columns could also be evidence.
+      version.evaluation["evidence_columns"] = [ "note" ]
+      expect { DataInvariants::RuleDefinition.published(version) }.to raise_error(DataInvariants::RuleDefinition::InvalidCursor)
+
+      expect(database).not_to receive(:verify)
+      expect { publish(**query, expected_number: 1) }.to raise_error(DataInvariants::RuleDefinition::InvalidCursor)
+    end
+  end
+
   it "binds ordered parameters, enforces ascending cursors and retains precise parameter values" do
     parameters = [ [ "after_id", "integer", 0 ], [ "minimum", "decimal", "1.200" ],
       [ "start", "timestamp", "2026-10-01T12:15:32.123456Z" ] ]
