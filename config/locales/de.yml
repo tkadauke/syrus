@@ -1336,4 +1336,6 @@ de:
       not_implemented: "Diese Aktion ist im aktuellen Zustand nicht verfügbar."
       not_closed: "Nur ein geschlossener Job kann wieder geöffnet werden."
       infrastructure_job: "Infrastruktur-Jobs können hier nicht wieder geöffnet werden."
+      workspace_in_use: "Der Workflow-Arbeitsbereich wird noch von aktiven Steps, Runs oder gestarteten Prozessen verwendet."
+      missing_branch: "Für diesen Job ist kein Branch hinterlegt."
       revision_stale: "Der Job hat sich geändert. Prüfe ihn erneut, bevor du ihn freigibst."
