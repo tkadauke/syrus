@@ -190,7 +190,7 @@ module Admin
 
       def current_negative_evidence(user_id, provider, status)
         latest_negative_evidence(user_id, provider, status: status).presence&.then do |evidence|
-          evidence unless evidence.superseded_by_credential_recovery? || suppressed_by_positive_after?(user_id, provider, evidence)
+          evidence unless superseded_by_credential_recovery?(evidence) || suppressed_by_positive_after?(user_id, provider, evidence)
         end
       end
 
@@ -198,8 +198,20 @@ module Admin
         evidence_for(user_id, provider).detect do |evidence|
           !evidence.repaired_for_circuit? &&
             !(evidence.status == "auth_error" &&
-              (evidence.superseded_by_credential_recovery? || suppressed_by_positive_after?(user_id, provider, evidence)))
+              (superseded_by_credential_recovery?(evidence) || suppressed_by_positive_after?(user_id, provider, evidence)))
         end
+      end
+
+      def superseded_by_credential_recovery?(evidence)
+        generation = recovered_credential_generations[[ evidence.user_id, evidence.provider, evidence.account_id ]]
+        evidence.superseded_by_credential_recovery?(recovered_credential_generation: generation)
+      end
+
+      def recovered_credential_generations
+        @recovered_credential_generations ||= ProviderAccount
+          .where(user_id: users.map(&:id), provider_key: providers)
+          .pluck(:user_id, :provider_key, :public_id, :recovered_credential_generation)
+          .to_h { |user_id, provider, account_id, generation| [ [ user_id, provider, account_id ], generation ] }
       end
 
       def latest_positive_evidence(user_id, provider)

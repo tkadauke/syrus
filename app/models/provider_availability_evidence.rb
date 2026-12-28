@@ -248,11 +248,10 @@ class ProviderAvailabilityEvidence < ApplicationRecord
     run.provider_account&.public_id || (run.agent_provider.to_s == "codex" ? CodexAccountScope.for_user(run.user) : nil)
   end
 
-  def superseded_by_credential_recovery?
-    account = user.provider_accounts.find_by(provider_key: provider, public_id: account_id)
-    return false unless account&.recovered_credential_generation.to_i.positive?
+  def superseded_by_credential_recovery?(recovered_credential_generation:)
+    return false unless recovered_credential_generation.to_i.positive?
 
-    credential_generation.nil? || credential_generation < account.recovered_credential_generation
+    credential_generation.nil? || credential_generation < recovered_credential_generation
   end
 
   def self.latest_for_scope(user:, provider:, account_id: nil, model: nil)
