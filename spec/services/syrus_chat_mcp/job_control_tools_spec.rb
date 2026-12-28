@@ -879,6 +879,24 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(response.dig(:result, :content, 0, :text)).to include("job not found")
   end
 
+  it "offers retry_from_source only while the failed attempt has a verified source" do
+    job = make_retryable_job(state: "failed")
+    classify_retryable_timeout(job)
+    workflow = job.latest_workflow
+    workflow.update!(cleaned_up_at: Time.current)
+    allow_any_instance_of(WorkflowWorkspaceRecovery).to receive(:remote_sha).and_return("a" * 40)
+    expect(call_tool("retry_job", job_id: job.id, mode: "retry_from_source").dig(:result, :isError)).to be(true)
+    expect(chat_session.pending_actions).to be_empty
+
+    WorkflowSourceSnapshots.record!(workflow:, creator_step: workflow.steps.first, source_ref: "refs/syrus/snapshot",
+      source_sha: "a" * 40, tree_sha: "b" * 40)
+    response = call_tool("retry_job", job_id: job.id, mode: "retry_from_source")
+    expect(response.dig(:result, :isError)).not_to be(true), response.dig(:result, :content, 0, :text)
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    expect(PendingActions::RetryJob.new(pending).execute).to eq(workflow)
+    expect(job.recovery_interventions.last.recovery_mode).to eq("retry_from_source")
+  end
+
   it "creates a pending retry_job confirmation without executing it" do
     job = make_retryable_job
     classify_retryable_timeout(job)

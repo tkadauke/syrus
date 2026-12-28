@@ -20,10 +20,12 @@ module Mcp::Tools
       or job_ids for multiple Jobs, which creates one grouped pending action
       the operator confirms or rejects together. The call creates pending
       action(s), not Jobs, Workflows, or WorkUnits. On
-      confirmation, it creates a retry Workflow/WorkUnit and submits it through
+      confirmation, it reopens the failed step or creates a new attempt through
       normal admission control and worker-queue routing.
       Modes are: auto (selects the canonical recovery operation), failed_step
-      (resume/rerun/repair on the same source snapshot), implementation (an
+      (resume/rerun/repair on the same source snapshot), retry_from_source
+      (rebuild a lost or corrupt checkout at a verified revision and retry the
+      failed step without local edits or session state), implementation (an
       explicit fresh implementation attempt from the
       effective base), and refresh_base (checkpoint-aware base refresh).
       Measured failures and no-progress stops require context with specific
@@ -44,17 +46,17 @@ module Mcp::Tools
           description: "Multiple Syrus Job ids to retry as one grouped pending action."
         },
         mode: { type: "string", enum: RetryJobs::Mode::MODES.keys, description: "Retry mode (defaults to auto)." },
-        source_workflow_id: { type: "integer", description: "Optional failed Workflow to use for failed_step, or failed/strictly eligible blocked Workflow for refresh_base." },
+        source_workflow_id: { type: "integer", description: "Optional failed Workflow to use for failed_step or retry_from_source, or failed/strictly eligible blocked Workflow for refresh_base." },
         reason: { type: "string", description: "Required operator-facing audit reason for refresh_base." },
         context: {
           type: "string",
-          description: "Operator guidance for the retrying agent (failed_step and implementation modes). failed_step adds it to the existing Workflow, so the next repair round on the current branch sees it; implementation gives it to the fresh attempt from the base."
+          description: "Operator guidance for the retrying agent (failed_step, retry_from_source and implementation modes). failed_step adds it to the existing Workflow, so the next repair round on the current branch sees it; implementation gives it to the fresh attempt from the base."
         }
       }
     )
 
     class << self
-      CONTEXT_MODES = %w[failed_step implementation].freeze
+      CONTEXT_MODES = %w[failed_step implementation retry_from_source].freeze
 
       def call(job_id: nil, job_ids: nil, mode: "auto", source_workflow_id: nil, reason: nil, context: nil, server_context:)
         context = context.to_s.strip.presence
@@ -106,7 +108,7 @@ module Mcp::Tools
 
         guidance_needed = recoveries.values.select do |recovery|
           recovery[:decision].recommended_action == "repair_with_guidance" &&
-            recovery[:effective_mode] == "failed_step" &&
+            recovery[:effective_mode].in?(%w[failed_step retry_from_source]) &&
             context.blank?
         end
         if guidance_needed.any?
@@ -124,6 +126,7 @@ module Mcp::Tools
           mode_class = RetryJobs::Mode.for(recovery[:effective_mode])
           mode_arguments = { job: job, source_workflow_id: recovery[:source]&.id, reason: reason }
           mode_arguments[:explicit_operator_intent] = true if recovery[:effective_mode] == "implementation"
+          mode_arguments[:retry_context] = context if recovery[:effective_mode] == "retry_from_source"
           [ job.id, mode_class.new(**mode_arguments).preflight ]
         end
         selected_job_ids = jobs.map(&:id)
