@@ -77,6 +77,43 @@ RSpec.describe ChatLandingUnitOutcome do
     expect(chat.scoped_events.where(source_kind: "job_landed")).to be_empty
   end
 
+  it "suppresses member outcomes for every recipient when aggregate publication stops between chats" do
+    member = job(issue_number: 8)
+    first_chat = ChatSession.create!(user: user, repository: repository)
+    second_chat = ChatSession.create!(user: user, repository: repository)
+    confirm(first_chat, member)
+    confirm(second_chat, member, slug: "second-recipient")
+    train = train_for([ member ])
+    train.update!(finished_at: Time.current)
+    original_record = ChatScopedEvent.method(:record!)
+    failed_once = false
+    allow(ChatScopedEvent).to receive(:record!) do |**attributes|
+      if attributes.fetch(:chat_session) == second_chat && !failed_once
+        failed_once = true
+        raise ActiveRecord::ConnectionFailed, "second recipient unavailable"
+      end
+
+      original_record.call(**attributes)
+    end
+
+    expect {
+      described_class.publish!(merge_train: train, integration_sha: "integration-sha", unresolved_members: [])
+    }.to raise_error(ActiveRecord::ConnectionFailed, "second recipient unavailable")
+
+    member.update_columns(state: "closed", closure_reason: "pr_merged", landed_sha: "integration-sha")
+    transition = StateTransition.create!(subject: member, from_state: "landing", to_state: "closed",
+      source: "system", event_name: "close")
+    ChatJobOutcome.publish!(job: member, transition: transition)
+
+    expect(ChatScopedEvent.where(source_kind: "job_landed")).to be_empty
+    allow(ChatScopedEvent).to receive(:record!).and_call_original
+    ChatScopedEventDeliveryReconcilerJob.perform_now
+
+    expect(first_chat.scoped_events.pluck(:source_kind)).to eq([ described_class::EPIC_KIND ])
+    expect(second_chat.scoped_events.pluck(:source_kind)).to eq([ described_class::EPIC_KIND ])
+    expect(ChatWakeup.count).to eq(2)
+  end
+
   it "publishes one warning for a partial bundle and lets a later unresolved member repair notify" do
     landed = job(issue_number: 3, epic_record: nil)
     unresolved = job(issue_number: 4, epic_record: nil, state: "implemented")
