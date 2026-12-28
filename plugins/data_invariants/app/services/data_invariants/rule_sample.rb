@@ -18,7 +18,7 @@ module DataInvariants
       [ passes.first.types, source ]
     end
 
-    attr_reader :identities, :types, :last_key
+    attr_reader :identities, :types, :last_key, :more
 
     def initialize(definition, database, previous_cursor: nil, after: nil,
       max_rows: definition.page_size, max_bytes: definition.evaluation.fetch("max_bytes"))
@@ -47,6 +47,8 @@ module DataInvariants
 
     def columns!(fields)
       raise Invalid unless fields.sort == @columns.sort
+      @page_rows = 0
+      @more = false
       @checked = true
     end
 
@@ -54,6 +56,16 @@ module DataInvariants
 
     def add!(row)
       raise Invalid unless columns_checked? && row.keys.sort == @columns.sort
+      # Every keyset query reads one extra key to catch ties across the
+      # boundary. Leave it out of the budget, cursor and sampled identities.
+      if @keyset && @page_rows == @keyset.size
+        raise Truncated if @more
+
+        @keyset.advance(row, @last_key)
+        @more = true
+        return nil
+      end
+
       raise Truncated if identities.size >= @max_rows
       raise Truncated if row.values.any? { |value| String === value && value.bytesize > @remaining }
       bytes = row.to_json.bytesize
@@ -67,6 +79,7 @@ module DataInvariants
       @types ||= row_types
       raise Invalid unless row_types == types && identities.add?(key)
       check_cursor!(row) unless @cursor.empty?
+      @page_rows += 1
       bytes
     end
 
