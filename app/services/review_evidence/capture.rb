@@ -5,10 +5,11 @@ module ReviewEvidence::Capture
 
   def call(run:, workspace_path:, review_kind:, base_ref:, checklist: [])
     provider = AgentProviders.for(run.agent_provider)
+    # A reviewer with no pinned model runs the account's default; its model is
+    # recorded from what the CLI reports once the agent has run
+    # (Runs::ReportedModel), before the gate verifies this evidence.
     model = provider.resolve_model(run.model.presence || run.workflow.model.presence)
-    raise ArgumentError, "reviewer model must be resolved before evidence capture" if model.blank?
-
-    run.update!(model: model) if run.model.blank?
+    run.update!(model: model) if run.model.blank? && model.present?
     base_sha = ReviewEvidence::CanonicalDiff.resolve(workspace_path: workspace_path, ref: base_ref)
     diff_snapshot = ReviewEvidence::CanonicalDiff.snapshot(workspace_path: workspace_path, base_sha: base_sha)
 

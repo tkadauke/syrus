@@ -37,15 +37,31 @@ RSpec.describe AgentProviders::Codex do
 
     # ProviderRoutingRule validates a candidate's model against this catalog,
     # so a model missing from here cannot be configured even when the account
-    # accepts it. The default in particular has to be selectable.
-    it "includes the default model so it can be named in a routing rule" do
-      expect(described_class.available_models.map(&:id)).to include(CodexInvocation::DEFAULT_MODEL)
+    # accepts it.
+    it "lists the account's current top model so a rule can pin it" do
+      expect(described_class.available_models.map(&:id)).to include("gpt-6.3-astra")
+    end
+  end
+
+  # Regression: Syrus pinned its own default Codex model, ChatGPT sign-in
+  # retired it, and every Codex chat and Run failed until a deploy.
+  describe ".default_model" do
+    around do |example|
+      original = ENV["SYRUS_CODEX_MODEL"]
+      example.run
+    ensure
+      ENV["SYRUS_CODEX_MODEL"] = original
     end
 
-    # Regression: ChatGPT sign-in stopped accepting gpt-5.6-sol, and with it
-    # as the default every Codex chat and Run failed.
-    it "does not default to a model ChatGPT sign-in has retired" do
-      expect(CodexInvocation::DEFAULT_MODEL).not_to eq("gpt-5.6-sol")
+    it "pins no model unless the operator configures one, so Codex runs the account's default" do
+      ENV.delete("SYRUS_CODEX_MODEL")
+      expect(described_class.default_model).to be_nil
+      expect(described_class.resolve_model(nil)).to be_nil
+    end
+
+    it "pins the instance-wide model the operator configured" do
+      ENV["SYRUS_CODEX_MODEL"] = "gpt-6.2-sol"
+      expect(described_class.resolve_model(nil)).to eq("gpt-6.2-sol")
     end
   end
 
@@ -167,7 +183,7 @@ RSpec.describe AgentProviders::Codex do
       expect(received[:effort_level]).to eq("high")
     end
 
-    it "passes the provider default model and no effort flag when neither is given, preserving current behavior" do
+    it "passes no model and no effort flag when neither is given, so Codex uses the account's default" do
       received = nil
       RunJob.agent_runner = ->(**kwargs) {
         received = kwargs
@@ -178,7 +194,7 @@ RSpec.describe AgentProviders::Codex do
 
       adapter.run(prompt: "do it", log_sink: ->(*, **) { })
 
-      expect(received[:model]).to eq(CodexInvocation::DEFAULT_MODEL)
+      expect(received[:model]).to be_nil
       expect(received[:effort_level]).to be_nil
     end
 

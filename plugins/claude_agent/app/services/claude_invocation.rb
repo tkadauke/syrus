@@ -205,7 +205,8 @@ class ClaudeInvocation
       silent_timed_out: !cleanup_timeout && runner_result.silent_timed_out,
       stopped: runner_result.stopped,
       operator_killed: runner_result.operator_killed,
-      aliveness_failed: runner_result.aliveness_failed
+      aliveness_failed: runner_result.aliveness_failed,
+      model: metadata[:model]
     )
   end
 
@@ -407,6 +408,7 @@ class ClaudeInvocation
         end
         updates = {}
         updates[:session_id] = event["session_id"] if event["session_id"]
+        updates[:model] = event["model"] if event["model"].present?
         if (required_update = required_mcp_tools_update(servers, tools, log_sink))
           updates.merge!(required_update)
         elsif servers&.any? { |server| server["status"] == "failed" }

@@ -10,7 +10,9 @@ class ReviewEvidence < ApplicationRecord
   validates :run_id, uniqueness: true
   validates :review_kind, presence: true
   validates :state, inclusion: { in: STATES }
-  validates :provider, :model, :reviewed_base_sha, :reviewed_head_sha,
+  # `model` may be blank at capture: a reviewer with no pinned model runs the
+  # account's default, recorded once the CLI reports it (Runs::ReportedModel).
+  validates :provider, :reviewed_base_sha, :reviewed_head_sha,
             :canonical_diff_sha256, :prompt_version, :checklist_version,
             :tool_policy_version, presence: true
   validate :lineage_matches_run
@@ -59,6 +61,8 @@ class ReviewEvidence < ApplicationRecord
                    reviewed_base_sha reviewed_head_sha canonical_diff_sha256 prompt_version
                    checklist_version tool_policy_version]
     changed = changes_to_save.keys & immutable
+    # A model not known at capture is recorded once, when the CLI reports it.
+    changed -= [ "model" ] if model_in_database.blank?
     errors.add(:base, :review_evidence_provenance_immutable, attributes: changed.join(", ")) if changed.any?
   end
 

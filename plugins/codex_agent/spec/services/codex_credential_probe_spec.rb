@@ -27,6 +27,17 @@ RSpec.describe CodexCredentialProbe do
     expect(CredentialProbe.probe_handler_for("codex_auth_json")).to eq(described_class)
   end
 
+  # Regression: the probe pinned the same retired default as every Run, so a
+  # credential test failed for a model reason, not a credential one.
+  it "names no model in the probe config unless the operator configured one" do
+    probe = described_class.allocate
+    allow(CodexInvocation).to receive(:configured_model).and_return(nil)
+    expect(probe.send(:codex_config)).not_to match(/^model = /)
+
+    allow(CodexInvocation).to receive(:configured_model).and_return("gpt-6.2-sol")
+    expect(probe.send(:codex_config)).to include(%(model = "gpt-6.2-sol"))
+  end
+
   it "rejects Codex API key tests when Codex is in ChatGPT auth mode" do
     user.update!(codex_auth_mode: "chatgpt_login", codex_auth_json: Factories.codex_auth_json)
 

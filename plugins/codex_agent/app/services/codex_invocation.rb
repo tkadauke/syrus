@@ -3,20 +3,17 @@ require "json"
 
 class CodexInvocation
   DEFAULT_TIMEOUT_SECONDS = Syrus::Host::AgentRuntime.default_timeout_seconds
-  # Overridable instance-wide via SYRUS_CODEX_MODEL, and per routing rule via
-  # a candidate's `model`. Worth knowing when changing this: a model the
-  # account cannot use fails every invocation with a 400 rather than
-  # degrading, which ProviderModelUnsupported classifies and fails over on.
-  # ChatGPT sign-in stopped accepting gpt-5.6-sol, first for remote context
-  # compaction and then for every turn; this is the model the account's
-  # catalog ranks first.
-  DEFAULT_MODEL = "gpt-6.3-astra"
   MCP_STARTUP_TIMEOUT_SECONDS = 60
   MCP_TOOL_TIMEOUT_SECONDS = 120
   STARTUP_ERROR_MAX_BYTES = 4.kilobytes
 
+  # Syrus pins no Codex model of its own: with none configured, config.toml
+  # names no model and Codex runs the account's default. A pinned default
+  # outlived the model it named -- ChatGPT sign-in retired it, and every Codex
+  # chat and Run failed until a deploy replaced it. SYRUS_CODEX_MODEL pins one
+  # instance-wide; a routing rule candidate's `model` pins one per rule.
   def self.configured_model
-    ENV.fetch("SYRUS_CODEX_MODEL", DEFAULT_MODEL).presence
+    ENV["SYRUS_CODEX_MODEL"].to_s.strip.presence
   end
 
   def initialize(workspace_path, prompt:, api_key: nil,
@@ -256,7 +253,8 @@ class CodexInvocation
       final_text: metadata[:final_text],
       session_id: metadata[:session_id],
       transcript_path: transcript_path,
-      transcript_jsonl: read_transcript(transcript_path),
+      transcript_jsonl: (transcript_jsonl = read_transcript(transcript_path)),
+      model: reported_model(transcript_jsonl),
       input_tokens: metadata[:input_tokens],
       output_tokens: metadata[:output_tokens],
       cache_creation_input_tokens: metadata[:cache_creation_input_tokens],
@@ -594,6 +592,28 @@ class CodexInvocation
   def read_transcript(path)
     return nil if path.blank? || !File.exist?(path)
     File.read(path)
+  end
+
+  # The model this invocation's turn ran on, as Codex recorded it in the
+  # rollout: each turn's `turn_context` names its model, and
+  # `thread_settings_applied` names it when settings change. A resumed rollout
+  # holds every earlier turn, so the last entry is this one's.
+  def reported_model(transcript_jsonl)
+    transcript_jsonl.to_s.each_line.reverse_each do |line|
+      next unless line.include?("turn_context") || line.include?("thread_settings_applied")
+
+      entry = JSON.parse(line) rescue next
+      payload = entry["payload"]
+      next unless payload.is_a?(Hash)
+
+      model = if entry["type"] == "turn_context"
+        payload["model"]
+      elsif payload["type"] == "thread_settings_applied"
+        payload.dig("thread_settings", "model")
+      end
+      return model.to_s.strip if model.present?
+    end
+    nil
   end
 
   # Restores a resumable rollout for `session_id` and returns its path, or

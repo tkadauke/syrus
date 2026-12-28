@@ -329,6 +329,25 @@ RSpec.describe Steps::Base, :ci_only do
       handler.send(:run_agent, prompt: "summarize")
     end
 
+    # With no pinned model the CLI runs the account's default; the Run records
+    # the model it reported, and never overwrites one that was pinned.
+    it "records the model the CLI reported when nothing pinned one" do
+      reported = AgentInvocation::Result.new(
+        turns: 1, exit_status: 0, timed_out: false, is_error: false, outcome: "success",
+        final_text: "done", session_id: nil, model: "claude-opus-4-8"
+      )
+      fake_adapter = instance_double(AgentProviders::Base, run: reported)
+      allow(handler).to receive(:agent_adapter).and_return(fake_adapter)
+      allow(fake_adapter).to receive(:record_result!).and_return(reported)
+
+      handler.send(:run_agent, prompt: "summarize")
+      expect(run.reload.model).to eq("claude-opus-4-8")
+
+      run.update!(model: "claude-pinned")
+      handler.send(:run_agent, prompt: "summarize")
+      expect(run.reload.model).to eq("claude-pinned")
+    end
+
     it "passes the resolved model/effort_level through to the adapter" do
       workflow.update!(model: "sonnet", effort_level: "medium")
       run.update!(model: "opus", effort_level: "high")

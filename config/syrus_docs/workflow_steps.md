@@ -387,7 +387,9 @@ dispatch preserves the structured hold decision instead of substituting the
 hardcoded provider fallback.
 Candidate providers come from the enabled agent-provider plugin catalog,
 model choices come from that provider's `.available_models`, and
-`effort_level` can be left blank to use the provider default. Editor options
+`effort_level` can be left blank to use the provider default. A blank `model`
+likewise runs the provider account's default model -- Claude and Codex pin
+none of their own -- and the Run records the model the provider reported. Editor options
 come from the same live registries: chat roles from `AgentRole`, agentic step
 kinds from `Step::Kind` including plugin-provided entries, workflow-origin
 conditions from `Workflow::TriggerKind`, and provider/model/effort data from

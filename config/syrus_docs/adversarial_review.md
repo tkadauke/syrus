@@ -51,7 +51,10 @@ If the agent does not call the required `submit_adversarial_review` tool, the st
 
 Each new reviewer Run also owns immutable, SHA-bound review evidence. Syrus
 freezes the reviewed base, head, canonical diff digest, routed provider/model,
-and review-policy versions before invoking the reviewer. Submission succeeds
+and review-policy versions before invoking the reviewer. When routing pins no
+model, the reviewer runs the provider account's default model, and the
+evidence records the model the provider reported for the session once, after
+the reviewer runs. Submission succeeds
 only while the workspace still matches that snapshot. Changed source marks the
 evidence stale permanently, rejects the verdict, and forces repair/rereview to
 produce fresh evidence. Findings artifacts remain authoritative; their

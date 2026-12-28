@@ -63,7 +63,7 @@ RSpec.describe CodexInvocation do
         codex_home: "/tmp/codex-home",
         resume_session_id: "abc",
         resume_transcript_jsonl: "jsonl",
-        model: described_class::DEFAULT_MODEL,
+        model: nil,
         effort_level: "high",
         startup_timing: startup_timing
       )
@@ -125,7 +125,9 @@ RSpec.describe CodexInvocation do
         expect(captured[:cmd].last).to eq("-")
         expect(captured[:cmd]).not_to include("P")
         expect(captured[:stdin]).to eq("P")
-        expect(File.read(File.join(home, "config.toml"))).to include(%(model = "#{described_class::DEFAULT_MODEL}"))
+        # Regression: a pinned default outlived the model it named. With none
+        # configured, config.toml names no model and Codex runs the account's.
+        expect(File.read(File.join(home, "config.toml"))).not_to match(/^model = /)
       end
     end
 
@@ -481,7 +483,7 @@ RSpec.describe CodexInvocation do
 
         config = File.read(File.join(home, "config.toml"))
         expect(config).to include('cli_auth_credentials_store = "file"')
-        expect(config).to include(%(model = "#{described_class::DEFAULT_MODEL}"))
+        expect(config).not_to match(/^model = /)
         expect(config).to include('[mcp_servers.syrus-mcp-sidecar]')
         expect(config).to include('command = "/app/bin/syrus-mcp-sidecar"')
         expect(config).to include('args = ["--run-id", "12"]')
@@ -568,7 +570,7 @@ RSpec.describe CodexInvocation do
         config = File.read(File.join(home, "config.toml"))
         expect(config).to include('cli_auth_credentials_store = "file"')
         expect(config).to include('approval_policy = "never"')
-        expect(config).to include(%(model = "#{described_class::DEFAULT_MODEL}"))
+        expect(config).not_to match(/^model = /)
         expect(config).not_to include("[mcp_servers.syrus-mcp-sidecar]")
         expect(config).not_to include("stale")
       end
@@ -1445,6 +1447,40 @@ RSpec.describe CodexInvocation do
       expect(logs[0]).to include(tool_name: "syrus-mcp-sidecar.submit_adversarial_review", tool_use_id: "call-7", tool_input: { "verdict" => "ok" })
       expect(logs[1]).to include(tool_name: "syrus-mcp-sidecar.submit_adversarial_review", tool_use_id: "call-7", tool_result_error: false)
       expect(logs[1][:tool_result_content]).to eq([ { "type" => "text", "text" => "recorded" } ])
+    end
+  end
+
+  # With no pinned model Codex runs the account's default; its rollout is the
+  # only record of which model that was.
+  describe "#reported_model" do
+    let(:invocation) { described_class.new("/workspace", prompt: "P") }
+
+    def rollout(*entries)
+      entries.map { |entry| JSON.generate(entry) }.join("\n") + "\n"
+    end
+
+    it "reads this turn's model from the last turn_context of a resumed rollout" do
+      jsonl = rollout(
+        { "type" => "turn_context", "payload" => { "model" => "gpt-5.6-sol" } },
+        { "type" => "event_msg", "payload" => { "type" => "thread_settings_applied", "thread_settings" => { "model" => "gpt-6.3-astra" } } },
+        { "type" => "turn_context", "payload" => { "model" => "gpt-6.3-astra" } },
+        { "type" => "event_msg", "payload" => { "type" => "agent_message", "message" => "done" } }
+      )
+
+      expect(invocation.send(:reported_model, jsonl)).to eq("gpt-6.3-astra")
+    end
+
+    it "falls back to the applied thread settings" do
+      jsonl = rollout(
+        { "type" => "event_msg", "payload" => { "type" => "thread_settings_applied", "thread_settings" => { "model" => "gpt-6.3-astra" } } }
+      )
+
+      expect(invocation.send(:reported_model, jsonl)).to eq("gpt-6.3-astra")
+    end
+
+    it "reports nothing without a rollout or a recorded model" do
+      expect(invocation.send(:reported_model, nil)).to be_nil
+      expect(invocation.send(:reported_model, rollout({ "type" => "session_meta", "payload" => {} }) + "not json\n")).to be_nil
     end
   end
 end
