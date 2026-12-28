@@ -29,6 +29,7 @@ module App
         recovery_timeline: recovery_timeline,
         recovery: recovery_action,
         failed_step: failed_step_action,
+        retry_from_source: source_action,
         failed_step_blocker: failed_step_blocker&.as_json,
         implementation: implementation_action,
         availability: repair_availability.entries.transform_values(&:as_json),
@@ -76,6 +77,17 @@ module App
         step_kind: failed_step.kind,
         step_label: Step::Kind.label_for(failed_step.kind),
         path: "/api/v1/app/jobs/#{job.id}/workflows/#{latest_workflow.id}/retry_step"
+      }
+    end
+
+    def source_action
+      return unless repair_availability.retry_from_source.available?
+
+      {
+        key: "retry_from_source", label: I18n.t("repairs.retry_from_source"),
+        workflow_id: latest_workflow.id, step_id: failed_step.id, step_kind: failed_step.kind,
+        step_label: Step::Kind.label_for(failed_step.kind),
+        path: "/api/v1/app/jobs/#{job.id}/workflows/#{latest_workflow.id}/retry_step?mode=retry_from_source"
       }
     end
 

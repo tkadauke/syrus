@@ -1,6 +1,14 @@
 models:
 - model: CheckpointLineage.lean
   mirrors:
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: retry_gates
+    sha: 80c19100705da161
+  - path: app/services/retry_jobs/modes/retry_from_source.rb
+    owner: RetryFromSource
+    method: source_workflow
+    sha: b61a46822ab13a43
   - path: app/services/run_checkpoint_resume.rb
     owner: RunCheckpointResume
     method: source_workflow

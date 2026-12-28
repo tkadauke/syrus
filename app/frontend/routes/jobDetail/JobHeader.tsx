@@ -49,6 +49,7 @@ const HEADER_ACTION_ORDER: Record<string, number> = {
   run_visual_diff: 310,
 
   retry_failed_step: 400,
+  retry_from_source: 405,
   retry_with: 410,
   restart: 500,
   reset_job: 505,
@@ -596,6 +597,13 @@ export function headerActions(payload: JobDetailPayload, t: ReturnType<typeof us
       input: { method: "post", path: actions.retry_failed_step_action.path },
       tone: "primary"
     })
+  if (actions.retry_from_source_action)
+    available.push({
+      key: "retry_from_source",
+      label: actions.retry_from_source_action.label,
+      input: { method: "post", path: actions.retry_from_source_action.path },
+      tone: "secondary"
+    })
   if (actions.retry_implementation_action)
     available.push({
       key: "retry_with",
@@ -740,6 +748,8 @@ function primaryHeaderActionKeys(payload: JobDetailPayload, actions: HeaderActio
     add("cancel_local_mode")
   } else if (availableKeys.has("retry_failed_step")) {
     add("retry_failed_step")
+  } else if (availableKeys.has("retry_from_source")) {
+    add("retry_from_source")
   } else if (availableKeys.has("approve")) {
     add("approve")
   } else if (availableKeys.has("close_investigation")) {

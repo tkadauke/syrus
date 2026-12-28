@@ -18,12 +18,64 @@ models:
   mirrors:
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
+    method: self.quarantine_for_retry!
+    sha: 00e67937fe776621
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: WorkflowWorkspaceRecovery
+    method: durable_candidates
+    sha: f743c407caa6725d
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: WorkflowWorkspaceRecovery
+    method: retry_point
+    sha: e756b41a0a1d695d
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: WorkflowWorkspaceRecovery
+    method: recorded_pr_head
+    sha: 93dc230684edce27
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: WorkflowWorkspaceRecovery
+    method: durable_head?
+    sha: 139663c725ef2780
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: WorkflowWorkspaceRecovery
+    method: remote_sha
+    sha: 427453c3bfe95e4e
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: WorkflowWorkspaceRecovery
+    method: mutation_recovery_point
+    sha: b57b2512ed717dac
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: WorkflowWorkspaceRecovery
+    method: preserves_latest_mutation?
+    sha: 1b6a2ad831296c51
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: WorkflowWorkspaceRecovery
+    method: self.latest_mutation_head
+    sha: e38587b53576f2eb
+  - path: app/services/workflow_workspace.rb
+    owner: RetrySourceUnavailable
+    method: declared_problem
+    sha: 9b83fdc42b143281
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: prepare_checkout!
+    sha: bc7e6163d2906778
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: restore_source_retry!
+    sha: 638669447863b8c1
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: checkout_checkpoint_ref!
+    sha: 9a1bbbd128301687
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
     method: initialize
     sha: 81da43b08ae71665
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: setup_locked
-    sha: 393619e2e2baccf2
+    sha: 1f0d7349ffe73bd0
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: verify_required_branch!

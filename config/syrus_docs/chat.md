@@ -142,12 +142,14 @@ higher-risk case this infrastructure exists for.
 `retry_job` accepts an explicit retry mode for both single and grouped calls.
 Use `auto` (the default) to select the canonical recovery operation without
 changing the base, `failed_step` to resume, rerun, or repair the failed step or
-grader loop against the same
-immutable source snapshot, `implementation` to begin a fresh implementation
-attempt from the Job's current effective base, and `refresh_base` to restore a
-published mutation checkpoint onto the current effective base. Base refresh
-requires an audit `reason`. `failed_step` and `implementation` also accept a
-`context`: operator guidance for the retrying agent. With `failed_step` it joins
+grader loop against the same immutable source snapshot, and `retry_from_source`
+to retry that step after workspace loss or corruption. The latter uses a verified
+snapshot, checkpoint, published mutation or recorded PR head. Local edits and
+session state are lost. Use `implementation` for a fresh attempt from the Job's
+current effective base and `refresh_base` to restore a published mutation
+checkpoint onto that base. Base refresh requires an audit `reason`.
+`failed_step`, `retry_from_source` and `implementation` also accept operator
+guidance in `context`. With either step retry it joins
 the existing attempt's operator context, so the next repair round sees it on
 the current branch -- the way to steer a Job that has not reached implemented,
 where `submit_chat_feedback` does not apply yet. With `implementation` it is the
