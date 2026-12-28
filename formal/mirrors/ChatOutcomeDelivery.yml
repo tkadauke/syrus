@@ -23,6 +23,26 @@ models:
     owner: ChatWorkEvents
     method: publish_for_chat!
     sha: 6f8cbbe0a0c80456
+  - path: app/services/chat_work_events.rb
+    owner: ChatWorkEvents
+    method: publish!
+    sha: ab407591ed106a81
+  - path: app/services/chat_work_events.rb
+    owner: ChatWorkEvents
+    method: member_landing_covered_by_unit?
+    sha: c8e3150e1c03923c
+  - path: app/services/chat_landing_unit_outcome.rb
+    owner: ChatLandingUnitOutcome
+    method: self.complete?
+    sha: 429c31a296aa3f88
+  - path: app/services/chat_landing_unit_outcome.rb
+    owner: ChatLandingUnitOutcome
+    method: complete?
+    sha: 6df7d82547f045b4
+  - path: app/services/chat_scoped_event_recipients.rb
+    owner: ChatScopedEventRecipients
+    method: chat_sessions
+    sha: 676252a4fc0e9ae9
   - path: app/models/chat_scoped_event.rb
     owner: ChatScopedEvent
     method: self.record!
@@ -86,11 +106,15 @@ models:
   - path: app/jobs/chat_scoped_event_delivery_reconciler_job.rb
     owner: ChatScopedEventDeliveryReconcilerJob
     method: perform
-    sha: ebcf5d7a2f2da8f3
+    sha: 6444edf9135cf20f
   - path: app/jobs/chat_scoped_event_delivery_reconciler_job.rb
     owner: ChatScopedEventDeliveryReconcilerJob
     method: recover_missing_job_outcomes
     sha: 9ba7d38d7aaa4647
+  - path: app/jobs/chat_scoped_event_delivery_reconciler_job.rb
+    owner: ChatScopedEventDeliveryReconcilerJob
+    method: recover_missing_landing_unit_outcomes
+    sha: b1c1ee23c3407546
   - path: app/jobs/chat_scoped_event_delivery_reconciler_job.rb
     owner: ChatScopedEventDeliveryReconcilerJob
     constant: RECOVERY_WINDOW

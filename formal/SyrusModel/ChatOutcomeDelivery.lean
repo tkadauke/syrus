@@ -36,6 +36,13 @@ cannot select the completed response when another turn wrote a newer partial;
 a response before taking the event lock can deliver a deleted row;
 The recovery-window hypotheses are necessary: routine transitions and old
 transitions are deliberately outside the recovery scan.
+
+Landing-unit aggregation is modelled per recipient chat. A recipient may or
+may not have its aggregate row when publication stops between chats. Membership
+in the successfully landed unit suppresses the member wakeup independently of
+that row, and a fair recovery pass fills the missing aggregate. Unresolved
+members are outside that membership predicate and retain their later repair
+outcomes.
 -/
 
 namespace SyrusModel
@@ -347,6 +354,41 @@ theorem concurrent_publication_still_has_exactly_one_event (transitionId : Nat) 
 theorem routine_transition_is_never_recovered (transitionId : Nat) :
     recoverMissingPublication false true true none transitionId = none := by
   simp [recoverMissingPublication]
+
+/-- Per-chat state after a landing-unit publication attempt. `aggregate`
+    may differ between recipients when persistence fails partway through the
+    recipient set. -/
+structure LandingRecipient where
+  aggregate : Bool
+  memberWakeup : Bool
+  deriving DecidableEq, Repr
+
+/-- The Ruby suppression predicate is durable merge-train membership, not the
+    presence of this recipient's aggregate row. Unresolved members pass
+    `landedMember = false` and may publish their later repair outcome. -/
+def publishLandingMember (landedMember : Bool) (recipient : LandingRecipient) : LandingRecipient :=
+  if landedMember then recipient else { recipient with memberWakeup := true }
+
+/-- A fair landing-unit recovery pass creates the missing aggregate for this
+    recipient without manufacturing or removing a member wakeup. -/
+def recoverLandingAggregate (recipient : LandingRecipient) : LandingRecipient :=
+  { recipient with aggregate := true }
+
+/-- For every recipient independently, including one whose initial aggregate
+    write failed, a landed member stays suppressed and recovery supplies the
+    aggregate row. Applying the theorem to every member of the recipient set
+    covers failures at any position in the sequential publication loop. -/
+theorem partial_landing_publication_recovers_without_member_wakeup
+    (recipient : LandingRecipient) (h : recipient.memberWakeup = false) :
+    let recovered := recoverLandingAggregate (publishLandingMember true recipient)
+    recovered.aggregate = true ∧ recovered.memberWakeup = false := by
+  simp [recoverLandingAggregate, publishLandingMember, h]
+
+/-- An unresolved member is deliberately outside aggregate suppression so a
+    later repair may publish its own outcome. -/
+theorem unresolved_member_repair_can_notify (recipient : LandingRecipient) :
+    (publishLandingMember false recipient).memberWakeup = true := by
+  simp [publishLandingMember]
 
 end ChatOutcomeDelivery
 end SyrusModel

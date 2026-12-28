@@ -12,6 +12,15 @@ class ChatLandingUnitOutcome
     "landing-unit:merge-train:#{merge_train_id}:#{integration_sha}"
   end
 
+  def self.complete?(merge_train:, integration_sha:)
+    outcome = new(
+      merge_train: merge_train,
+      integration_sha: integration_sha,
+      unresolved_members: merge_train.members.reject { |member| member.state == "merged" }
+    )
+    outcome.complete?
+  end
+
   def initialize(merge_train:, integration_sha:, unresolved_members:)
     @merge_train = merge_train
     @integration_sha = integration_sha
@@ -33,6 +42,13 @@ class ChatLandingUnitOutcome
     )
   end
 
+  def complete?
+    recipient_ids = recipients.chat_sessions.ids
+    return true if recipient_ids.empty?
+
+    ChatScopedEvent.where(chat_session_id: recipient_ids, dedupe_key: dedupe_key).count == recipient_ids.size
+  end
+
   private
 
   attr_reader :merge_train, :integration_sha, :unresolved_job_ids
@@ -43,6 +59,14 @@ class ChatLandingUnitOutcome
 
   def member_jobs
     @member_jobs ||= members.map(&:job).compact
+  end
+
+  def recipients
+    @recipients ||= ChatScopedEventRecipients.new(
+      repository: merge_train.repository,
+      epic: merge_train.epic,
+      jobs: member_jobs
+    )
   end
 
   def landed_jobs
