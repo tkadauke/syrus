@@ -7,7 +7,10 @@ class CodexInvocation
   # a candidate's `model`. Worth knowing when changing this: a model the
   # account cannot use fails every invocation with a 400 rather than
   # degrading, which ProviderModelUnsupported classifies and fails over on.
-  DEFAULT_MODEL = "gpt-5.6-sol"
+  # ChatGPT sign-in stopped accepting gpt-5.6-sol, first for remote context
+  # compaction and then for every turn; this is the model the account's
+  # catalog ranks first.
+  DEFAULT_MODEL = "gpt-6.3-astra"
   MCP_STARTUP_TIMEOUT_SECONDS = 60
   MCP_TOOL_TIMEOUT_SECONDS = 120
   STARTUP_ERROR_MAX_BYTES = 4.kilobytes
