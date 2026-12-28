@@ -83,6 +83,15 @@ module PendingActions
 
     private
 
+    def repair_availability_entry
+      operation = case payload.fetch("mode", "auto")
+      when "failed_step", "auto" then "retry_step"
+      when "implementation" then "retry_from_source"
+      else "retry_from_source"
+      end
+      Repairs::Availability.for(repair_action_job).fetch(operation)
+    end
+
     def recovery_presentation(member)
       member_payload = member.payload.to_h
       {
