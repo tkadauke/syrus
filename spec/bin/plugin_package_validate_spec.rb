@@ -83,7 +83,7 @@ RSpec.describe "bin/plugin-package-validate" do
       package = File.join(directory, "round-trip.tar.gz")
       cli_env = { "HOME" => directory }
 
-      _stdout, stderr, status = Open3.capture3({ "GOWORK" => "off" }, "mise", "exec", "go@1.26.5", "--", "go", "build", "-o", binary, ".",
+      _stdout, stderr, status = Open3.capture3({ "GOWORK" => "off" }, *SpecGoToolchain.command, "build", "-o", binary, ".",
         chdir: Rails.root.join("cli").to_s)
       expect(status).to be_success, stderr
 
