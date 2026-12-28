@@ -4,12 +4,14 @@ module DataInvariants
 
     def self.verify!(definition, database)
       passes = Array.new(2) { new(definition, database) }
-      database.verify(definition.sql, binds: definition.binds, timeout_ms: definition.evaluation.fetch("timeout_ms"),
+      source = database.verify(definition.sql, binds: definition.binds, timeout_ms: definition.evaluation.fetch("timeout_ms"),
         on_columns: ->(fields, pass) { passes.fetch(pass).columns!(fields) }) do |row, pass|
         passes.fetch(pass).add!(row)
       end
       raise Invalid unless passes.all?(&:columns_checked?) && passes.first.identities == passes.last.identities
-      passes.first.types
+      raise Invalid unless Database::Source === source
+
+      [ passes.first.types, source ]
     end
 
     attr_reader :identities, :types
