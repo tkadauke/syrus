@@ -61,6 +61,26 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     expect { DataInvariants::Callbacks.on_tick }.to change(rule.checks, :count).by(1)
   end
 
+  it "batches the latest scheduled checks for rules that are not due" do
+    version = rule.current_version
+    12.times do |index|
+      sibling = target.rules.create!(name: "Sibling #{index}", max_rows: rule.max_rows)
+      sibling.versions.build(version.attributes.slice("sql", "number", "evaluation")).save!(context: :publication)
+      sibling.update!(enabled: true)
+      DataInvariants::Scheduler.due!(sibling).cancel!
+    end
+    DataInvariants::Scheduler.due!(rule)
+
+    reads = []
+    capture = lambda do |*, payload|
+      reads << payload[:sql] if payload[:sql].match?(/SELECT .*data_invariants_(rules|checks)/i)
+    end
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      expect { DataInvariants::Callbacks.on_tick }.not_to have_enqueued_job(described_class)
+    end
+    expect(reads.size).to be <= 4
+  end
+
   it "runs a manual check on one snapshot and exposes progress without row data" do
     post "#{path}/rules/#{rule.id}/checks", headers: headers
     expect(response).to have_http_status(:accepted)
@@ -100,6 +120,49 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     rows.clear
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(state: "cancelled", outcome: "unknown")
+  end
+
+  it "keeps the target occupied across disable and re-enable until the read returns" do
+    plugin = PluginRecord.find_by!(name: "data_invariants")
+    queued = DataInvariants::Scheduler.manual!(rule, user: admin)
+    rows.clear
+    allow(client).to receive(:set_single_row_mode) do
+      plugin.update!(enabled: false)
+      DataInvariants::Callbacks.on_disable
+      expect(queued.reload).to have_attributes(state: "disabled", finished_at: be_present)
+      expect(check.reload).to have_attributes(state: "disabling", outcome: "unknown", finished_at: nil)
+      plugin.update!(enabled: true)
+      other = DataInvariants::Scheduler.manual!(rule, user: admin)
+      described_class.perform_now(other.id)
+      expect(other.reload.failure).to eq("code" => "target_busy")
+    end
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(state: "disabled", outcome: "unknown", finished_at: be_present,
+      failure: { "code" => "plugin_disabled" })
+    expect(offsets).to eq([ 0 ])
+  end
+
+  it "acknowledges a disable request after the final empty page without passing" do
+    rows.clear
+    allow(client).to receive(:exec).with("ROLLBACK") { check.reload.disable! }
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(state: "disabled", pages_completed: 1, outcome: "unknown",
+      finished_at: be_present, failure: { "code" => "plugin_disabled" })
+  end
+
+  it "recovers abandoned stopping checks and preserves the first stop request" do
+    target.update!(max_concurrent_checks: 2)
+    check.update!(state: "running", started_at: Time.current)
+    check.cancel!.disable!
+    expect(check.state).to eq("cancelling")
+    other = DataInvariants::Scheduler.manual!(rule, user: admin)
+    other.update!(state: "running", started_at: Time.current)
+    other.disable!.cancel!
+    expect(other.state).to eq("disabling")
+    [ check, other ].each { |record| record.update_columns(updated_at: 16.minutes.ago) }
+    DataInvariants::Callbacks.on_tick
+    expect(check.reload).to have_attributes(state: "cancelled", finished_at: be_present, outcome: "unknown")
+    expect(other.reload).to have_attributes(state: "disabled", finished_at: be_present, outcome: "unknown")
   end
 
   it "rejects a changed source before sending the stored query" do

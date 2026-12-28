@@ -39,6 +39,11 @@ A check that encounters a full queue or a busy target is recorded as skipped.
 A pending limit of zero suspends new work on that target. Checks without
 progress for 15 minutes expire on a later tick.
 
+Disabling the plugin stops queued checks immediately. In-flight checks stay
+in `disabling` or `cancelling` with an unknown outcome and keep their target
+slots until the worker stops or the check expires. Re-enabling the plugin
+does not resume those checks.
+
 A complete empty result is passing. Each returned row counts as one violation.
 Queued, running, skipped, disabled, cancelled, failed and unavailable checks
 all have an unknown outcome, even with zero violations. Counts cover completed

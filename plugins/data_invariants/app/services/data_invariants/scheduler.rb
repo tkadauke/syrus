@@ -1,12 +1,28 @@
 module DataInvariants
   class Scheduler
+    def self.schedule_due!
+      Rule.where(enabled: true).find_in_batches do |rules|
+        latest_ids = Check.where(rule_id: rules.map(&:id), trigger_kind: "scheduled")
+          .group(:rule_id).select("MAX(id)")
+        latest = Check.where(id: latest_ids).select(:rule_id, :created_at, :finished_at).index_by(&:rule_id)
+        now = Time.current
+        # This batch is only a prefilter. Recheck candidates under the rule
+        # lock in case another tick scheduled them since the batch was read.
+        rules.each { |rule| due!(rule) if due?(rule, latest[rule.id], now) }
+      end
+    end
+
+    def self.due?(rule, last, now)
+      last.nil? || (last.finished_at && last.created_at + rule.interval_seconds <= now)
+    end
+
     def self.due!(rule)
       rule.with_lock do
         next unless rule.enabled? && DataInvariants.enabled?
 
         last = rule.checks.where(trigger_kind: "scheduled").last
         now = Time.current
-        next if last && (last.finished_at.nil? || last.created_at + rule.interval_seconds > now)
+        next unless due?(rule, last, now)
 
         version = rule.current_version
         next unless version
@@ -43,6 +59,6 @@ module DataInvariants
       check.stop!("failed", "enqueue_failed")
     end
 
-    private_class_method :submit!, :enqueue
+    private_class_method :due?, :submit!, :enqueue
   end
 end
