@@ -1389,6 +1389,7 @@ en:
       done: "Stale locks released."
     availability:
       delivery_evidence: "Landing or deployment evidence prevents closure."
+      existing_pull_request: "A follow-up without changes cannot resolve an existing pull request."
       no_change_evidence_missing: "No current failure confirms that there are no changes."
       already_paused: "This Job is already paused."
       no_relaunch: "There is no pending relaunch to hold."

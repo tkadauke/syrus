@@ -11,7 +11,6 @@ require "open3"
 # build syrus_oracle`), so the regular suite does not need Lean.
 module LeanOracle
   BINARY = Rails.root.join("formal/.lake/build/bin/syrus_oracle")
-  ACTIVE_RUN_STATES = %w[queued running].freeze
 
   module_function
 
@@ -53,8 +52,7 @@ module LeanOracle
     { cleanup_workflows: Set.new, outcome_units: Set.new, lock_units: Set.new }
   end
 
-  # Kernel issues projected onto modelled targets, with the two documented
-  # ordering exceptions applied.
+  # Kernel issues projected onto modelled targets, accounting for implicit lock release.
   def kernel_targets(world, report)
     step_workflow = world.fetch("steps").to_h { |step| [ step.fetch("id"), step.fetch("workflow") ] }
     run_workflow = world.fetch("runs").to_h { |run| [ run.fetch("id"), step_workflow[run.fetch("step")] ] }
@@ -71,20 +69,11 @@ module LeanOracle
       end
     end
 
-    # Ordering exception 1: a unit taking its Workflow's outcome loses its
+    # A unit taking its Workflow's outcome loses its
     # locks in the same repair (WorkUnit#mark_terminal! releases them), so Ruby
     # reports only the outcome; the kernel's lock issue is implied by it.
     targets[:lock_units] -= targets[:outcome_units]
 
-    # Ordering exception 2: the kernel gives a unit its Workflow's outcome in
-    # the same pass that cleans up that Workflow's Runs. Ruby waits for the
-    # Runs first (`next if workflow.runs.active.exists?`) and reports the
-    # outcome on a later pass, so while the Workflow still has active Runs the
-    # kernel's outcome issue is not yet a Ruby issue.
-    busy_workflows = world.fetch("runs").select { |run| ACTIVE_RUN_STATES.include?(run.fetch("state")) }
-                          .to_set { |run| run_workflow[run.fetch("id")] }
-    targets[:outcome_units] -= world.fetch("units").select { |unit| busy_workflows.include?(unit["workflow"]) }
-                                    .map { |unit| unit.fetch("id") }
     targets
   end
 
