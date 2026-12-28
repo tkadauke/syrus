@@ -194,7 +194,8 @@ module Api
             render_error("validation_failed", t("api.job_run_commands.errors.workflow_not_failed"), status: :unprocessable_content)
             return
           end
-          unless workflow.retry_available?
+          mode_name = params[:mode] == "retry_from_source" ? "retry_from_source" : "failed_step"
+          unless mode_name == "retry_from_source" || workflow.retry_available?
             render_error("validation_failed", t("api.job_run_commands.errors.workspace_cleaned_up"), status: :unprocessable_content)
             return
           end
@@ -205,7 +206,7 @@ module Api
             return
           end
 
-          mode = RetryJobs::Modes::FailedStep.new(
+          mode = RetryJobs::Mode.for(mode_name).new(
             job:, source_workflow_id: workflow.id, retry_context: params[:retry_context],
             recovery_action: params[:recovery_action]
           )
@@ -228,7 +229,7 @@ module Api
           result = RecoveryInterventions::Perform.call(
             job:, source_workflow: workflow,
             action: mode.recovery_action,
-            mode: "failed_step", actor_type: "operator", actor: Current.user,
+            mode: mode_name, actor_type: "operator", actor: Current.user,
             origin: "job_page", reason: params[:reason], guidance: params[:retry_context]
           ) do |plan|
             mode.execute(plan:)

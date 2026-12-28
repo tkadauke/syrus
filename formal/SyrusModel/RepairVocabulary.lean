@@ -1,3 +1,6 @@
+import SyrusModel.WorkspaceCheckoutSource
+import SyrusModel.CheckpointLineage
+
 /-!
 # Repair vocabulary availability
 
@@ -27,7 +30,8 @@ inductive Operation where
   deriving DecidableEq, Repr
 
 inductive Gate where
-  | reusableAuthority | managesExecution | workflowFailed | latestWorkflow | workspacePresent | changeNeeded
+  | reusableAuthority | managesExecution | sourceNeeded | sourceResolves | eligibilityAllows
+  | workflowFailed | latestWorkflow | workspacePresent | changeNeeded
   | ordinaryWorkflow | divergenceUnresolved | failedStep | remediationAllows
   | noActiveJobRun | noActiveBranchRun | noActiveLock | trainDispatchable
   | capableWorker | resumeSupported | sessionPresent | parkedQuestion
@@ -43,17 +47,17 @@ structure State where
 /-- The stored mode selects the workspace gate after MCP resolves a recommendation.
     A stored auto action launches a new workflow. -/
 inductive RetryMode where
-  | auto | failedStep | implementation | refreshBase
-
-def retryOperation : RetryMode → Operation
-  | .failedStep => .retryStep
-  | _ => .retryFromSource
+  | auto | failedStep | retryFromSource | implementation | refreshBase
 
 def gates : Operation → List Gate
   | .retryStep => [.openJob, .workflowFailed, .reusableAuthority, .latestWorkflow, .workspacePresent, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows,
       .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
       .capableWorker]
+  | .retryFromSource => [.openJob, .workflowFailed, .reusableAuthority, .latestWorkflow, .changeNeeded,
+      .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows,
+      .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
+      .capableWorker, .sourceNeeded, .eligibilityAllows, .sourceResolves]
   | .resumeSession => [.openJob, .resumeSupported, .workflowFailed, .reusableAuthority, .latestWorkflow,
       .workspacePresent, .noActiveJobRun, .noActiveLock, .sessionPresent]
   | .answerQuestion => [.parkedQuestion]
@@ -66,9 +70,14 @@ def gates : Operation → List Gate
   | .releaseLock => [.boundLock, .inactiveOrStale, .noLiveRun]
   | _ => [.executorPresent]
 
+def retryGates : RetryMode → List Gate
+  | .failedStep => gates .retryStep
+  | .retryFromSource => gates .retryFromSource
+  | _ => []
+
 theorem only_failed_step_reuses_workspace (mode : RetryMode) :
-    Gate.workspacePresent ∈ gates (retryOperation mode) ↔ mode = .failedStep := by
-  cases mode <;> simp [retryOperation, gates]
+    Gate.workspacePresent ∈ retryGates mode ↔ mode = .failedStep := by
+  cases mode <;> simp [retryGates, gates]
 
 def firstFailure : List Gate → State → Option Gate
   | [], _ => none
@@ -180,6 +189,50 @@ def holdReason (runaway scheduled queued : Bool) : Option HoldReason :=
 theorem hold_has_trigger (runaway scheduled queued : Bool) :
     (holdReason runaway scheduled queued).isSome = (runaway || scheduled || queued) := by
   cases runaway <;> cases scheduled <;> cases queued <;> rfl
+
+/-- A stored snapshot, checkpoint or PR head has a recorded revision. A
+published Job branch qualifies only by matching the last successful mutation.
+The base is never a source for a failed-step retry. -/
+inductive RetrySource where
+  | snapshot (sha : Nat) | checkpoint (sha : Nat) | pullRequest (sha : Nat)
+  | branch | base
+
+def recordedRevision (source : RetrySource) (mutation : Option Nat) : Option Nat :=
+  match source with
+  | .snapshot sha | .checkpoint sha | .pullRequest sha => some sha
+  | .branch => mutation
+  | .base => none
+
+def resolves (source : RetrySource) (mutation remote : Option Nat) (pin : Nat) : Bool :=
+  recordedRevision source mutation == some pin && remote == some pin &&
+    (mutation.isNone || mutation == some pin)
+
+theorem cannot_retry_base (mutation remote : Option Nat) (pin : Nat) :
+    resolves .base mutation remote pin = false := by simp [resolves, recordedRevision]
+
+/-- Recheck lineage and the required mutation at admission. A second
+observation at checkout can differ if the ref moved in the meantime. -/
+def retryStarts (s : State) (attempts : List CheckpointLineage.Attempt)
+    (requested pinned : Nat) (source : RetrySource) (mutation remote fetched : Option Nat) : Prop :=
+  executorAccepts .retryFromSource s = true ∧
+  CheckpointLineage.retryFromSource attempts requested = true ∧
+  resolves source mutation remote pinned = true ∧
+  WorkspaceCheckoutSource.retryCheckout pinned fetched ≠ .unavailable
+
+theorem retry_from_source_uses_required_tree (s : State)
+    (attempts : List CheckpointLineage.Attempt) (requested pinned : Nat)
+    (source : RetrySource) (mutation remote fetched : Option Nat)
+    (started : retryStarts s attempts requested pinned source mutation remote fetched) :
+    attempts.getLast?.map (·.id) = some requested ∧
+    fetched = recordedRevision source mutation ∧ fetched = remote ∧
+    (mutation ≠ none → fetched = mutation) := by
+  obtain ⟨_, latest, verified, checked⟩ := started
+  have exactHead := (WorkspaceCheckoutSource.retry_selection_is_required pinned fetched checked).1
+  simp [resolves] at verified
+  obtain ⟨⟨recorded, observed⟩, matchesHead⟩ := verified
+  exact ⟨CheckpointLineage.retry_from_source_newest attempts requested latest,
+    exactHead.trans recorded.symm, exactHead.trans observed.symm,
+    fun present => exactHead.trans (matchesHead.resolve_left present).symm⟩
 
 end RepairVocabulary
 end SyrusModel

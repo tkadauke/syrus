@@ -1402,6 +1402,22 @@ describe("JobDetailView", () => {
     expect(screen.getByRole("menuitem", { name: "Give feedback" })).toBeInTheDocument()
   })
 
+  it("offers a verified source retry when the workspace is gone", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Retrying." }))
+    const path = "/api/v1/app/jobs/1/workflows/2/retry_step?mode=retry_from_source"
+    const payload = jobPayload({ job: { ...baseJob(), state: "failed", summary_state: "failed" } })
+    renderJobDetail({
+      ...payload,
+      actions: {
+        ...payload.actions,
+        retry_failed_step_action: null,
+        retry_from_source_action: { key: "retry_from_source", label: "Retry from source", path }
+      }
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Retry from source" }))
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(path, expect.objectContaining({ method: "POST" })))
+  })
+
   it("combines retry implementation provider and feedback variants into one modal action", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Retrying." }))
     const payload = jobPayload({ job: { ...baseJob(), state: "failed", summary_state: "failed" } })

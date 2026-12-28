@@ -2,6 +2,7 @@ module RetryJobs
   class Mode
     MODES = {
       "auto" => "RetryJobs::Modes::Auto",
+      "retry_from_source" => "RetryJobs::Modes::RetryFromSource",
       "failed_step" => "RetryJobs::Modes::FailedStep",
       "implementation" => "RetryJobs::Modes::Implementation",
       "refresh_base" => "RetryJobs::Modes::RefreshBase"

@@ -106,5 +106,25 @@ theorem successful_selection_is_required (requirement : Requirement)
 theorem before_merge_train_worker_hop_selected_wrong_tree :
     ¬ satisfies .integration .publishedBranch true true true := by simp [satisfies]
 
+/-- A source retry quarantines even an existing checkout. The fetched HEAD,
+not the earlier remote probe, determines whether the Step may start. -/
+def retryCheckout (required : Nat) (fetched : Option Nat) : Source :=
+  if fetched = some required then .checkpoint else .unavailable
+
+theorem retry_selection_is_required (required : Nat) (fetched : Option Nat)
+    (ok : retryCheckout required fetched ≠ .unavailable) :
+    fetched = some required ∧
+    satisfies .checkpoint (retryCheckout required fetched) false true false := by
+  simp [retryCheckout] at ok
+  refine ⟨ok, ?_⟩
+  rw [retryCheckout, ite_eq_left ok]
+  exact successful_selection_is_required .checkpoint false false false false true
+    true false false false false false (by simp [coherent]) (by simp [select])
+
+/-- Quarantine is only safe when no surviving process holds the checkout. -/
+def mayPrepareRetry (present exclusive : Bool) : Bool := !present || exclusive
+
+theorem held_checkout_is_never_replaced : mayPrepareRetry true false = false := rfl
+
 end WorkspaceCheckoutSource
 end SyrusModel
