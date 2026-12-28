@@ -18,6 +18,39 @@ The responses omit SQL, evaluation settings and credential handles. Agent
 permissions for observation and management ask for each invocation. Enabling
 the plugin does not add chat tools.
 
+## Rule lifecycle
+
+Open **Admin → Data Invariants** to see the active and latest saved versions.
+A new rule is a draft. Publishing an edit leaves an enabled rule on its active
+version. Choose the version and cursor action, then **Test and activate**.
+Activation runs a fresh bounded draft test. An unsuccessful test of a different
+candidate leaves the active version in place.
+
+**Disable** suspends observation, scheduling and automatic Job eligibility.
+Queued work stops immediately. Running checks stop at the next safe boundary,
+even after a quick re-enable. Open violations remain open. The last completed
+cursor, check history and versions remain available.
+
+For automation, use these administrator endpoints under
+`/api/v1/admin/data_invariants/rules/{id}`.
+
+- `POST /disable` suspends an active rule.
+- `POST /activate` takes a `version_id` from the rule inventory and an explicit
+  `operation`. Choose `full_reset` for first activation, a changed identity,
+  source or cursor, or a scan from the beginning. For a compatible incremental
+  version, `resume` carries the last completed upper bound. Use `rewind` with
+  `from_check_id` to replay from a completed interval of the previous active
+  version at or before that bound. The rule applies the configured overlap.
+  Run a normal check or wait for the schedule. A failed or cancelled scan
+  leaves the decision pending until a successful interval commits.
+
+An invalid rule suspends observation. The inventory includes `invalid_reason`
+with a code and version ID, plus recovery instructions. For `schema_drift`,
+restore the expected tables, columns and key types or publish a corrected
+version. For `missing_credentials`, restore the target credential. For
+`invalid_query`, correct the SQL and publish a new version. Test and activate
+again to resume. A transient connection failure leaves the rule enabled.
+
 ## Running checks
 
 The scheduler looks for due rules about once a minute. The first tick after
@@ -29,7 +62,7 @@ the requesting administrator and leave the schedule unchanged.
 Use an administrator bearer token with the following endpoints. Replace
 `{id}` with a rule ID for creation and a check ID for inspection or cancellation.
 
-- `POST /api/v1/admin/data_invariants/rules/{id}/checks` requests the current saved version.
+- `POST /api/v1/admin/data_invariants/rules/{id}/checks` requests the active version.
 - `GET /api/v1/admin/data_invariants/checks/{id}` returns progress and the outcome.
 - `POST /api/v1/admin/data_invariants/checks/{id}/cancel` requests cancellation.
   A running statement may take until its timeout to stop.
@@ -79,8 +112,7 @@ credential. For `mysql` or `postgresql`, reference an active Credential Store
 record by numeric ID. Keep connection strings, usernames and passwords in
 Credential Store. Never put secrets in SQL or names.
 
-Rules start disabled. Save a version before enabling a rule. The highest
-version number is current. Each publication records the exact SQL, adapter,
+Save a version before activating a draft. Each publication records the exact SQL, adapter,
 typed parameters, output columns, consistency, pagination, cursor and limits.
 Edits append a version. A stale edit must be retried from the latest version.
 The inventory endpoints remain read-only.
@@ -190,7 +222,7 @@ and limits without reading or advancing the incremental watermark. They can
 discover historical rows missed by the incremental window. A full scan must
 finish in one attempt to close absent episodes.
 
-Each version starts without a lower bound. Only a completed check advances
+A reset starts without a lower bound. Only a completed check advances
 the cursor. A second request while that version is active is skipped. Check
 details include the strategy, operation, overlap and source check IDs under
 `observations.cursor`. Bounds, page keys and fingerprints stay private.

@@ -39,7 +39,8 @@ RSpec.describe DataInvariants::Keyset do
 
   def publish!
     DataInvariants::RuleVersions.publish!(rule: rule, context: context, expected_number: 0, **query)
-    rule.update!(enabled: true)
+    DataInvariants::RuleActivation.new(rule, context).activate!(version_id: rule.current_version.id, operation: "full_reset")
+    rule.reload
     calls.clear
   end
 
@@ -51,6 +52,10 @@ RSpec.describe DataInvariants::Keyset do
   before do
     %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
     allow(DataInvariants::Database).to receive(:for).and_return(database)
+    # Reuse the driver's two-pass fixture for the activation preview.
+    allow(database).to receive(:preview) do |sql, binds:, timeout_ms:, on_columns:, **, &block|
+      database.verify(sql, binds: binds, timeout_ms: timeout_ms, on_columns: on_columns, &block)
+    end
     allow(database).to receive(:source_current?).with(source).and_return(true)
   end
 

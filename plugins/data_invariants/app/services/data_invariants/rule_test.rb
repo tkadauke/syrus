@@ -11,6 +11,9 @@ module DataInvariants
       new(cancelled).call(rule, context, draft)
     end
 
+    # Keep source identity internal. The operator report remains redacted.
+    attr_reader :source, :types
+
     def initialize(cancelled)
       @cancelled = cancelled
       @stop = Object.new
@@ -103,6 +106,8 @@ module DataInvariants
         warn_once(:order_by_unique_key)
         return :unstable_order
       end
+      @source = source
+      @types = @passes.first.types
       @report[:stable_order] = :observed if first.any? && @ordered
       :ok
     end

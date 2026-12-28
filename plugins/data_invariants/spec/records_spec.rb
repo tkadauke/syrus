@@ -14,13 +14,14 @@ RSpec.describe "Data Invariants records" do
   it "keeps configuration on the stable rule and selects the highest version within it" do
     expect(rule).to have_attributes(enabled: false, evidence_columns: [], job_policy: nil)
     first = version
-    rule.update!(enabled: true, severity: "critical", interval_seconds: 60, evidence_columns: [ "id" ],
+    expect { rule.update!(enabled: true) }.to raise_error(ActiveRecord::RecordInvalid)
+    rule.reload.update!(severity: "critical", interval_seconds: 60, evidence_columns: [ "id" ],
       job_policy: "root_cause", timeout_ms: 750, max_rows: 10, max_bytes: 2048)
     second = historical_version(rule, number: 2, sql: "SELECT 1")
     historical_version(target.rules.create!(name: "Other"), number: 3, sql: "SELECT 2")
     expect(rule.reload.current_version).to eq(second)
     expect(first.reload.evaluation).to eq("identity_columns" => [ "id" ])
-    expect(rule).to be_enabled
+    expect(rule.state).to eq("draft")
     expect(rule.destroy).to be(false)
     expect(target.destroy).to be(false)
   end

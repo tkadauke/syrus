@@ -1,0 +1,22 @@
+{
+  "title": "Dateninvarianten",
+  "description": "Die Aktivierung prüft die gespeicherte Abfrage zweimal. Beim Deaktivieren bleiben Cursor und offene Verstöße erhalten.",
+  "loading": "Regeln werden geladen…",
+  "error": "Regeln konnten nicht aktualisiert oder geladen werden.",
+  "empty": "Noch keine Regeln.",
+  "draft": "Entwurf",
+  "enabled": "Aktiviert",
+  "disabled": "Deaktiviert",
+  "invalid": "Ungültig",
+  "suspended": "Beobachtung ausgesetzt",
+  "disable": "Deaktivieren",
+  "version": "Version",
+  "current": "(aktuell)",
+  "cursor": "Cursor",
+  "choose": "Aktion wählen",
+  "resume": "Fortsetzen",
+  "rewind": "Zurücksetzen bis zur Prüfung",
+  "reset": "Zurücksetzen und alle Zeilen prüfen",
+  "check": "ID der abgeschlossenen Prüfung",
+  "activate": "Testen und aktivieren"
+}

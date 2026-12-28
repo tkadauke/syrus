@@ -70,7 +70,9 @@ plugin's admin-only Action Cable channel.
 
 Data Invariants exposes token-only operator automation under
 `/api/v1/admin/data_invariants`. Administrators can list targets and rules,
-start a manual check, inspect its progress and outcome, and request cancellation.
+activate or disable a rule, start a manual check, inspect its progress and outcome,
+and request cancellation. The in-app administrator page uses the session-authenticated
+list, activation and disable routes under `/api/v1/app/admin/data_invariants/rules`.
 Responses omit SQL and credentials.
 
 The Monitors deploy announcement, `POST /api/v1/admin/monitors/targets/:id/deploys`,

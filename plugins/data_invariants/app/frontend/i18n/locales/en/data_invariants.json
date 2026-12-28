@@ -1,0 +1,22 @@
+{
+  "title": "Data Invariants",
+  "description": "Activation tests the saved query twice. Disabling a rule preserves its cursor and open violations.",
+  "loading": "Loading rules…",
+  "error": "Could not update or load the rules.",
+  "empty": "No rules yet.",
+  "draft": "Draft",
+  "enabled": "Enabled",
+  "disabled": "Disabled",
+  "invalid": "Invalid",
+  "suspended": "Observation suspended",
+  "disable": "Disable",
+  "version": "Version",
+  "current": "(current)",
+  "cursor": "Cursor",
+  "choose": "Choose an action",
+  "resume": "Resume",
+  "rewind": "Rewind",
+  "reset": "Reset and scan all rows",
+  "check": "Completed check ID",
+  "activate": "Test and activate"
+}

@@ -9,3 +9,8 @@ en:
   api:
     data_invariants:
       invalid_cursor_operation: "Choose a valid cursor operation and a compatible check for this rule version."
+      invalid_activation: "Check the version, cursor choice and database connection. Activation requires a successful bounded test."
+      recovery:
+        schema_drift: "Check the table, column names and identity types. Restore the schema or publish a corrected version, then test and activate."
+        missing_credentials: "Restore the target credential, then test and activate the rule."
+        invalid_query: "Correct the SQL and publish a new version, then test and activate it."
