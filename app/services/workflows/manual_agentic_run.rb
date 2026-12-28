@@ -13,7 +13,7 @@ module Workflows
         "prepare",
         Workflows::RetryUntil.new(
           max_iterations: AppSetting.grade_max_iterations,
-          repair: [ :manual_agentic_run ],
+          repair: [ trigger_kind.to_sym ],
           check: [ :grader_fanout, :grader_collect ]
         ),
         "summarize_amend",

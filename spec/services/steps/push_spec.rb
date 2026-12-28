@@ -84,6 +84,20 @@ RSpec.describe Steps::Push do
     handler.call
   end
 
+  it "verifies break-glass remote outcomes even with publication disabled" do
+    workflow.update!(trigger_kind: "break_glass_repair")
+    workflow.set_artifact!("manual_agentic_run_push", false)
+    workflow.set_artifact!("manual_agentic_run_github_access", true)
+    handler = described_class.new(run)
+    allow(handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: nil))
+    verifier = instance_double(ManualAgenticRun::OutcomeVerifier)
+    expect(ManualAgenticRun::OutcomeVerifier).to receive(:new).with(workflow).and_return(verifier)
+    expect(verifier).to receive(:verify!)
+    expect(handler).not_to receive(:streaming_git)
+
+    handler.call
+  end
+
   it "rebases onto the remote branch and retries when a follow-up push is not a fast-forward" do
     job.update!(branch_name: "syrus/issue-42")
     handler = described_class.new(run)

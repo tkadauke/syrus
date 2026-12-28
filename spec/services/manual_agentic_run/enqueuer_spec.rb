@@ -34,6 +34,27 @@ RSpec.describe ManualAgenticRun::Enqueuer do
     expect(WorkUnits::Launcher).to have_received(:start!).with(result.workflow)
   end
 
+  it "launches GitHub access through the dedicated repair WorkUnit and role" do
+    # Test uses a single database without live Solid Queue workers.
+    allow_any_instance_of(RunQueueResolver).to receive(:live_worker_payloads).and_return([ {
+      hostname: "broker", capability_diagnostics: {}, queues: [ "runs_gh_broker" ], capabilities: { "os" => [ "linux" ], "toolchain" => [ "gh_broker" ] }
+    } ])
+    result = described_class.call(job: job, base: "current_pr_branch", instructions: "Inspect the branch.",
+      reason: "Check remote state.", github_access: true, expected_outcomes: { remote_branch: { name: job.branch_name, sha: "local_head" } })
+    workflow = result.workflow
+    expect(workflow.trigger_kind).to eq("break_glass_repair")
+    expect(workflow.work_unit.kind).to eq("break_glass_repair")
+    expect(workflow.steps.pluck(:kind)).to eq(%w[prepare break_glass_repair grader_fanout grader_collect summarize_amend push])
+    expect(workflow.artifact("manual_agentic_run_github_destructive")).to be(false)
+    repair = workflow.steps.find_by!(kind: "break_glass_repair")
+    expect(AgentRole.for_step_kind(repair.kind)).to eq(AgentRole::WORKFLOW_BREAK_GLASS_REPAIR)
+    repair_run = Run.new(step: repair)
+    expect(ManualAgenticRun::GithubAccess.for(repair_run)).to be_enabled
+    request = double(run: repair_run, agent: nil, chat_session: nil)
+    expect(Permissions::ExecutionGate.new.send(:role_for, request)).to eq(AgentRole::WORKFLOW_BREAK_GLASS_REPAIR)
+    expect(ManualAgenticRun::GithubAccess.for(Run.new(step: workflow.steps.find_by!(kind: "summarize_amend")))).not_to be_enabled
+  end
+
   it "rejects pushing from a fresh checkout" do
     expect {
       described_class.call(

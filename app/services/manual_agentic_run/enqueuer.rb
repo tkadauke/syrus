@@ -36,7 +36,7 @@ module ManualAgenticRun
       raise ArgumentError, base_result.message unless base_result.success?
 
       workflow = WorkUnits::Launcher.instantiate(
-        kind: "manual_agentic_run",
+        kind: repair_kind,
         job: @job,
         artifacts: artifacts(base_result),
         agent_provider: @agent_provider
@@ -50,6 +50,10 @@ module ManualAgenticRun
 
     private
 
+    def repair_kind
+      @github_access ? Workflows::BreakGlassRepair.trigger_kind : Workflows::ManualAgenticRun.trigger_kind
+    end
+
     def validate!
       raise ArgumentError, "reason is required" if @reason.blank?
       raise ArgumentError, "instructions are required" if @instructions.blank?
@@ -57,7 +61,9 @@ module ManualAgenticRun
       raise ArgumentError, "push requires an existing PR branch." if @push && @job.branch_name.blank?
       raise ArgumentError, "push requires an existing PR." if @push && (@job.pr_number.presence || @job.external_pr_number.presence).blank?
       raise ArgumentError, "fresh_checkout cannot push to the existing PR branch; use current_pr_branch or disable push." if @push && @base == "fresh_checkout"
-      raise ArgumentError, "A manual agentic run is already active for this Job." if WorkUnits::Ownership.active_for_job_kind?(@job, "manual_agentic_run")
+      if REPAIR_KINDS.any? { |kind| WorkUnits::Ownership.active_for_job_kind?(@job, kind) }
+        raise ArgumentError, "A manual agentic run is already active for this Job."
+      end
       raise ArgumentError, "expected outcomes are required for GitHub access." if @github_access && @expected_outcomes.blank?
       raise ArgumentError, "destructive operations require GitHub access." if @destructive_github_operations && !@github_access
     end
@@ -72,7 +78,7 @@ module ManualAgenticRun
         "manual_agentic_run_reason" => @reason,
         "manual_agentic_run_push" => @push,
         "manual_agentic_run_requested_at" => Time.current.iso8601,
-        "repair_action" => "manual_agentic_run",
+        "repair_action" => repair_kind,
         "repair_reason" => @reason,
         "manual_agentic_run_github_access" => @github_access,
         "manual_agentic_run_github_destructive" => @destructive_github_operations,
@@ -83,7 +89,7 @@ module ManualAgenticRun
     def audit!(run, workflow, base_result)
       JobLog.append!(
         run: run,
-        chunk: "[operator repair] started manual_agentic_run workflow ##{workflow.id}; base=#{@base}; source=#{base_result.message}; push=#{@push}; reason=#{@reason}; instructions=#{@instructions}",
+        chunk: "[operator repair] started #{workflow.trigger_kind} workflow ##{workflow.id}; base=#{@base}; source=#{base_result.message}; push=#{@push}; reason=#{@reason}; instructions=#{@instructions}",
         kind: "system"
       )
     end
