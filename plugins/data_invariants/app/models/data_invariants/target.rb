@@ -17,7 +17,8 @@ module DataInvariants
 
     # Check the handle without loading or decrypting the payload.
     def active_credential
-      errors.add(:credential_id, :invalid) unless CredentialStore::Credential.active.exists?(credential_id)
+      credential = CredentialStore::Credential.active.select(:expires_at).find_by(id: credential_id)
+      errors.add(:credential_id, :invalid) unless credential && !credential.expired?
     end
   end
 end
