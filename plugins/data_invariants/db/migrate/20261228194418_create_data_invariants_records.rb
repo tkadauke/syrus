@@ -37,7 +37,8 @@ class CreateDataInvariantsRecords < ActiveRecord::Migration[8.1]
       t.json :evaluation, null: false
       t.datetime :created_at, null: false
       t.index %i[rule_id number], unique: true
-      t.check_constraint "number > 0 AND length(trim(sql)) > 0", name: "data_invariants_version_definition"
+      t.check_constraint "number > 0 AND length(trim(#{connection.quote_column_name(:sql)})) > 0",
+                         name: "data_invariants_version_definition"
     end
   end
 end

@@ -11,6 +11,13 @@ module DataInvariants
 
     def readonly? = persisted? || super
 
+    # Both increment! and decrement! write counters without checking readonly?.
+    def increment!(...)
+      raise ActiveRecord::ReadOnlyRecord if readonly?
+
+      super
+    end
+
     # Active Record's delete bypasses the readonly check used by destroy.
     def delete
       raise ActiveRecord::ReadOnlyRecord if readonly?

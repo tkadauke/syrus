@@ -15,6 +15,7 @@
 # snapshot into MySQL.
 
 ActiveRecord::Schema[8.1].define(version: 2026_12_29_031555) do
+
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -1671,7 +1672,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_031555) do
     t.json "evaluation", null: false
     t.datetime "created_at", null: false
     t.index ["rule_id", "number"], name: "index_data_invariants_rule_versions_on_rule_id_and_number", unique: true
-    t.check_constraint "number > 0 AND length(trim(sql)) > 0", name: "data_invariants_version_definition"
+    t.check_constraint "number > 0 AND length(trim(\"sql\")) > 0", name: "data_invariants_version_definition"
   end
 
   create_table "data_invariants_rules", force: :cascade do |t|
