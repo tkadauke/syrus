@@ -1,0 +1,152 @@
+require "rails_helper"
+require "pg"
+
+RSpec.describe DataInvariants::CheckJob, type: :request do
+  let(:admin) { Factories.user(admin: true) }
+  let(:headers) { { "Authorization" => "Bearer #{admin.generate_api_token!}" } }
+  let(:path) { "/api/v1/admin/data_invariants" }
+  let(:credential) do
+    CredentialStore::Credential.create!(name: "Reporting", credential_type: "database",
+      scope_type: "instance", created_by: admin, payload: "private connection")
+  end
+  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "postgresql", credential_id: credential.id) }
+  let(:rule) { target.rules.create!(name: "Owners", max_rows: 2) }
+  let(:source) { DataInvariants::Database::Source.new("reports", credential.updated_at) }
+  let(:client) { double("PostgreSQL") }
+  let(:rows) { [ { "id" => 7 }, { "id" => 9 } ] }
+  let(:offsets) { [] }
+  let(:check) { DataInvariants::Scheduler.manual!(rule, user: admin) }
+
+  before do
+    %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
+    context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: admin)
+    adapter = target.database(context: context)
+    allow(DataInvariants::Database).to receive(:for).and_return(adapter)
+    allow(adapter).to receive(:verify) do |_, on_columns:, **|
+      2.times { |pass| on_columns.call([ "id" ], pass) }
+      source
+    end
+    DataInvariants::RuleVersions.publish!(rule: rule, context: context, expected_number: 0,
+      adapter: "postgresql", sql: "SELECT id FROM accounts WHERE id > ? ORDER BY id LIMIT ? OFFSET ?",
+      identity_columns: [ "id" ], parameters: %w[start size offset].zip([ 3, 1, 0 ]).map do |name, value|
+        { "name" => name, "type" => "integer", "value" => value }
+      end, cursor: { "columns" => [ "id" ], "parameters" => [ "start" ] },
+      pagination: { "limit" => "size", "offset" => "offset" }, consistency: "snapshot")
+    rule.update!(enabled: true)
+
+    # Exercise the snapshot, bind and result paths without a live external server.
+    allow(adapter).to receive(:with_client).and_yield(client, source)
+    allow(client).to receive(:exec).and_return([ { "epoch" => "123456", "replica" => "t", "replay_epoch" => "123450" } ])
+    allow(client).to receive(:type_map_for_results=)
+    allow(client).to receive(:set_single_row_mode)
+    allow(client).to receive(:send_query_params) do |_, binds|
+      offsets << binds.last.fetch(:value).to_i
+      result = double("result", fields: [ "id" ], check: true, clear: nil)
+      allow(result).to receive(:each) { |&block| rows.slice(offsets.last, 1).each(&block) }
+      allow(client).to receive(:get_result).and_return(result, nil)
+    end
+  end
+
+  it "claims each due interval once, jitters on the consumed plugin queue and keeps manual cadence independent" do
+    expect(described_class.queue_name).to eq("plugin_data_invariants_maintenance")
+    expect { 2.times { DataInvariants::Callbacks.on_tick } }.to have_enqueued_job(described_class).once
+    scheduled = rule.checks.sole
+    expect(scheduled).to have_attributes(trigger_kind: "scheduled", user_id: admin.id, rule_version: rule.current_version)
+    expect(scheduled.scheduled_at).to be_between(scheduled.created_at - 1.second, scheduled.created_at + 30.seconds)
+    scheduled.cancel!
+    check.cancel!
+    DataInvariants::Callbacks.on_tick
+    expect(rule.checks.count).to eq(2)
+    scheduled.update_columns(created_at: 2.hours.ago)
+    expect { DataInvariants::Callbacks.on_tick }.to change(rule.checks, :count).by(1)
+  end
+
+  it "runs a manual check on one snapshot and exposes progress without row data" do
+    post "#{path}/rules/#{rule.id}/checks", headers: headers
+    expect(response).to have_http_status(:accepted)
+    record = rule.checks.sole
+    expect(record).to have_attributes(trigger_kind: "manual", outcome: "unknown", target: target)
+    2.times { described_class.perform_now(record.id) }
+    expect(offsets).to eq([ 0, 1, 2 ])
+    expect(client).to have_received(:exec).with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").once
+    expect(record.reload).to have_attributes(outcome: "violations", pages_completed: 3, rows_processed: 2,
+      violation_count: 2, bytes_processed: rows.sum { |row| row.to_json.bytesize }, cursor_lower: [ 3 ], cursor_upper: [ 9 ],
+      started_at: be_present, finished_at: be_present, server_time: Time.at(123456),
+      observations: { "available" => true, "replica" => true, "replay_epoch" => "123450" })
+    get "#{path}/checks/#{record.id}", headers: headers
+    expect(response.parsed_body.fetch("check")).to include("outcome" => "violations")
+    expect(response.body).not_to include("cursor", "SELECT", "private")
+  end
+
+  it "only passes after a complete empty result" do
+    rows.clear
+    described_class.perform_now(check.id)
+    expect(check.reload.outcome).to eq("passing")
+  end
+
+  it "retains completed pages and reports unknown on budget exhaustion" do
+    rows << { "id" => 11 }
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(outcome: "unknown", pages_completed: 2, failure: { "code" => "limit_exceeded" })
+  end
+
+  it "honors cancellation during the read even if no violations are returned" do
+    allow(client).to receive(:set_single_row_mode) do
+      other = DataInvariants::Scheduler.manual!(rule, user: admin)
+      expect(DataInvariants::Check.find(check.id).cancel!.state).to eq("cancelling")
+      described_class.perform_now(other.id)
+      expect(other.reload.failure).to eq("code" => "target_busy")
+    end
+    rows.clear
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(state: "cancelled", outcome: "unknown")
+  end
+
+  it "rejects a changed source before sending the stored query" do
+    changed = DataInvariants::Database::Source.new("other", credential.updated_at)
+    allow(DataInvariants::Database.for(target, context: nil)).to receive(:with_client).and_yield(client, changed)
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(state: "failed", outcome: "unknown")
+    expect(offsets).to be_empty
+  end
+
+  it "expires abandoned work and ignores late delivery" do
+    check.update_columns(updated_at: 16.minutes.ago)
+    DataInvariants::Callbacks.on_tick
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(outcome: "unknown", failure: { "code" => "worker_timeout" })
+    expect(offsets).to be_empty
+  end
+
+  it "skips a full target before opening a connection" do
+    check.update!(state: "running", started_at: Time.current)
+    other = DataInvariants::Scheduler.manual!(rule, user: admin)
+    described_class.perform_now(other.id)
+    expect(other.reload).to have_attributes(outcome: "unknown", failure: { "code" => "target_busy" })
+    target.update!(max_pending_checks: 0)
+    skipped = DataInvariants::Scheduler.manual!(rule, user: admin)
+    expect(skipped).to have_attributes(outcome: "unknown", failure: { "code" => "target_pressure" })
+    expect(offsets).to be_empty
+  end
+
+  it "does not pass disabled or unavailable checks and never persists diagnostics" do
+    allow(client).to receive(:exec).and_raise(PG::Error, "private diagnostic")
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(state: "unavailable", outcome: "unknown")
+    expect(check.failure.to_json).not_to include("private")
+    rule.update!(enabled: false)
+    disabled = DataInvariants::Scheduler.manual!(rule, user: admin)
+    expect(disabled).to have_attributes(state: "disabled", outcome: "unknown")
+  end
+
+  it "does not run a cancelled request or a rule disabled while queued" do
+    post "#{path}/checks/#{check.id}/cancel", headers: headers
+    expect(response.parsed_body.fetch("check")).to include("state" => "cancelled", "outcome" => "unknown")
+    described_class.perform_now(check.id)
+    other = DataInvariants::Scheduler.manual!(rule, user: admin)
+    rule.update!(enabled: false)
+    described_class.perform_now(other.id)
+    expect(other.reload).to have_attributes(state: "disabled", outcome: "unknown")
+    expect(offsets).to be_empty
+  end
+end
