@@ -31,9 +31,18 @@ module DataInvariants
       violation_count.zero? ? "passing" : "violations"
     end
 
+    # Fence a worker that returns after the scheduler recovered its slot.
+    def start!
+      update!(state: "running", started_at: Time.current)
+      @claimed_at = started_at
+    end
+
+    def current_attempt? = !@claimed_at || @claimed_at == started_at
+    def running_attempt? = current_attempt? && state == "running"
+
     def stop!(status, code)
       with_lock do
-        next if finished_at
+        next if finished_at || !current_attempt?
 
         status, code = STOP_REQUESTS.fetch(state) if stopping?
         self.observations = { available: false } if status == "unavailable" && observations.nil?
