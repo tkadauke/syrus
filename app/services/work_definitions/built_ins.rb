@@ -617,6 +617,11 @@ module WorkDefinitions
     self.scope = "job"
   end
 
+  class BreakGlassRepair < ManualAgenticRun
+    self.kind = "break_glass_repair"
+    self.workflow_trigger_kind = "break_glass_repair"
+  end
+
   class ExternalPrIngest < Base
     include ResumesFailedSteps
     include CheckpointPreemptable
