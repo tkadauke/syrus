@@ -36,9 +36,7 @@ module ManualAgenticRun
 
     # The grant belongs to the operator-requested manual repair step only;
     # later agent steps in the same Workflow (summarize, amend) run without it.
-    STEP_KIND = "manual_agentic_run"
-
-    def enabled? = @run.step.kind == STEP_KIND && @workflow.artifact("manual_agentic_run_github_access") == true
+    def enabled? = REPAIR_KINDS.include?(@run.step.kind) && @workflow.artifact("manual_agentic_run_github_access") == true
 
     def environment
       return {} unless enabled?

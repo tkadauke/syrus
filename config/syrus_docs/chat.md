@@ -1003,6 +1003,11 @@ provider-verifiable `expected_outcomes`. The confirmation identifies the
 repository, GitHub App identity, permissions, credential use, external-write
 risk, and whether destructive operations were separately requested.
 
+Confirmation starts a `break_glass_repair` Workflow on a worker advertising
+`toolchain:gh_broker`. A failed `gh` check blocks the repair agent. Each repair
+Run stops at 15 minutes or 100 provider-reported tool calls and requires
+operator review if either limit is reached.
+
 The credential exists only for that manual Run, is scoped to the Job's
 repository, and is removed when the agent invocation ends. Authenticated
 repository-scoped `gh api` and Git transport reject other repositories.
