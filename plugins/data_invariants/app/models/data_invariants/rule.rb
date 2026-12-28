@@ -4,6 +4,7 @@ module DataInvariants
 
     belongs_to :target, inverse_of: :rules, optional: false
     has_many :checks, dependent: :restrict_with_error
+    has_many :violations, dependent: :restrict_with_error
     has_many :versions, class_name: "DataInvariants::RuleVersion", inverse_of: :rule, dependent: :restrict_with_error
 
     VERSION_SETTINGS = %w[evidence_columns timeout_ms max_rows max_bytes].freeze

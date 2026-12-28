@@ -129,7 +129,7 @@ module DataInvariants
     def observe!(row, pass)
       bytes = @passes.fetch(pass).add!(row)
       return unless bytes
-      key = row.values_at(*@config.fetch("identity_columns"))
+      key = row.values_at(*RuleDefinition.identity_keys(@config))
       @sequences.fetch(pass) << key
       return unless pass.zero?
 
@@ -161,7 +161,7 @@ module DataInvariants
       tokens = []
       Database::Statement.compile(@definition.sql, @definition.binds, top_level: tokens) { "?" }
       index = tokens.rindex("order")
-      keys = @config.dig("cursor", "columns") || @config.fetch("identity_columns")
+      keys = @config.dig("cursor", "columns") || RuleDefinition.identity_keys(@config)
       order = index && tokens[index + 1] == "by" ? tokens.drop(index + 2) : []
       terms = order.take_while { |token| !%w[limit offset].include?(token) }.join(" ").split(/ *, */)
       columns = terms.map { |term| term[/\A(?:\w+ \. )?(\w+)(?: asc)?\z/, 1] }
