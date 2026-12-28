@@ -15,6 +15,15 @@ module DataInvariants
     validates :trigger_kind, inclusion: { in: %w[scheduled manual] }
     validates :state, inclusion: { in: OCCUPIED + %w[queued completed skipped failed cancelled disabled unavailable] }
 
+    # Match queued rows first so a concurrent claim either loses to the
+    # first update or becomes visible to the second. Preserve prior stops.
+    def self.disable_active!
+      now = Time.current
+      status, code = STOP_REQUESTS.fetch("disabling")
+      where(state: "queued").update_all(state: status, failure: { code: code }, finished_at: now, updated_at: now)
+      where(state: "running").update_all(state: "disabling", updated_at: now)
+    end
+
     def outcome
       return "unknown" unless state == "completed" && started_at && finished_at && server_time &&
         observations&.fetch("available", false) && pages_completed.positive? && failure.nil?
@@ -35,18 +44,14 @@ module DataInvariants
 
     def stopping? = STOP_REQUESTS.key?(state)
     def acknowledge_stop! = stop!(*STOP_REQUESTS.fetch(state))
-    def cancel! = request_stop!("cancelling")
-    def disable! = request_stop!("disabling")
-
-    private
 
     # The first request wins. Keep the slot until the driver closes and the
     # worker acknowledges the request, even if the plugin is enabled again.
-    def request_stop!(request)
+    def cancel!
       with_lock do
         next if finished_at || stopping?
 
-        started_at ? update!(state: request) : stop!(*STOP_REQUESTS.fetch(request))
+        started_at ? update!(state: "cancelling") : stop!(*STOP_REQUESTS.fetch("cancelling"))
       end
       self
     end

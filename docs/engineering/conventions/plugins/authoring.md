@@ -1546,7 +1546,7 @@ the original precedent), `syrus_rails` (`SyrusRails::McpToolSet`), `browser`
 ## `callbacks`
 
 Plugins that include `Syrus::Plugin::Callbacks` participate in the lifecycle
-event system. Five nil-default methods can be overridden:
+event system. The following methods have no-op defaults.
 
 | Method | When called |
 |---|---|
@@ -1554,9 +1554,10 @@ event system. Five nil-default methods can be overridden:
 | `on_shutdown` | Every process, via `at_exit` |
 | `on_enable` | When an operator enables the plugin at runtime (via `PluginLifecycleJob`) |
 | `on_disable` | When an operator disables the plugin at runtime (via `PluginLifecycleJob`) |
+| `on_disable_in_transaction` | During the database update that disables the plugin, before commit |
 | `on_tick` | On a recurring schedule declared by `tick_interval` (via `PluginTickJob`) |
 
-All five methods are available as class methods on the provider thanks to the
+These methods are available as class methods on the provider thanks to the
 module's `included` hook, which calls `base.extend(self)`. Plugins only need
 to override the methods they care about; the nil defaults make the others silent
 no-ops.
@@ -1622,6 +1623,11 @@ an interval shorter than that ticks at most once per minute.
 `on_enable` and `on_disable` are enqueued asynchronously via `PluginLifecycleJob`
 from a `PluginRecord` `after_commit` callback whenever the operator toggles a
 plugin's enabled state through Admin → Plugins.
+
+The job skips stale events if the operator has already reversed the toggle.
+Use `on_disable_in_transaction` for short, local database updates that must
+survive a rapid re-enable. An exception rolls back the toggle and the updates
+together. Keep remote calls and teardown in the asynchronous callback.
 
 ### Effect registration (`effect`)
 
