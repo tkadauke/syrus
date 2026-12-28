@@ -1329,6 +1329,7 @@ la:
       done: "Vincula obsoleta soluta."
     availability:
       delivery_evidence: "Indicium integrationis aut distributionis clausuram impedit."
+      existing_pull_request: "Cursus subsequens sine mutationibus petitionem integrationis exstantem absolvere non potest."
       no_change_evidence_missing: "Nullus error recens absentiam mutationum confirmat."
       already_paused: "Hoc opus iam sistitur."
       no_relaunch: "Nullus conatus exspectat."

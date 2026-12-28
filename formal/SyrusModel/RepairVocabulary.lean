@@ -32,7 +32,7 @@ inductive Gate where
   | noActiveJobRun | noActiveBranchRun | noActiveLock | trainDispatchable
   | capableWorker | resumeSupported | sessionPresent | parkedQuestion
   | newAttemptEligible | implemented | ordinaryJob | autoMergeEnabled
-  | openJob | noDeliveryEvidence | noChangeEvidence | relaunchPending | unpaused
+  | openJob | noDeliveryEvidence | noPullRequest | noChangeEvidence | relaunchPending | unpaused
   | boundLock | inactiveOrStale | noLiveRun
   | revisionFresh | closed | transitionAllowed | executorPresent
   deriving DecidableEq, Repr
@@ -51,7 +51,7 @@ def gates : Operation → List Gate
   | .newAttempt => [.newAttemptEligible]
   | .approve => [.implemented, .ordinaryJob, .autoMergeEnabled, .revisionFresh]
   | .reopen => [.closed, .ordinaryJob, .transitionAllowed]
-  | .closeNoChange => [.openJob, .transitionAllowed, .noDeliveryEvidence, .workflowFailed, .latestWorkflow, .noChangeEvidence]
+  | .closeNoChange => [.openJob, .transitionAllowed, .noDeliveryEvidence, .noPullRequest, .workflowFailed, .latestWorkflow, .noChangeEvidence]
   | .abandon => [.openJob, .transitionAllowed, .noDeliveryEvidence]
   | .hold => [.openJob, .unpaused, .relaunchPending]
   | .releaseLock => [.boundLock, .inactiveOrStale, .noLiveRun]
@@ -108,6 +108,11 @@ theorem disabled_reason_is_failing_gate (checks : List Gate) (state : State) (ga
         cases value : state.passes head
         · rfl
         · contradiction
+
+theorem existing_pull_request_prevents_successful_closure (s : State)
+    (pr : s.passes .noPullRequest = false) : offered .closeNoChange s = false := by
+  rw [offered_iff_accepted]
+  simp [executorAccepts, gates, pr]
 
 /-- A successful no-change close and an unsuccessful abandonment are both
     operator decisions. Runaway protection changes the suggested outcome
