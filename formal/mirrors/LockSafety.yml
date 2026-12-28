@@ -3,8 +3,12 @@ models:
   mirrors:
   - path: app/services/repair_preflight.rb
     owner: RepairPreflight
+    method: terminal_lock_blockers
+    sha: 6ad505c9750e5459
+  - path: app/services/repair_preflight.rb
+    owner: RepairPreflight
     method: terminal_work_unit
-    sha: 86694587f3e49e23
+    sha: daba9d704feed446
   - path: app/services/work_units/terminal_lock_cleanup.rb
     owner: TerminalLockCleanup
     method: self.call
