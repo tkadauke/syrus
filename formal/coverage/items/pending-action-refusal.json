@@ -1,0 +1,17 @@
+{
+  "id": "pending-action-refusal",
+  "area": "retries",
+  "title": "Unavailable repairs create no card and lapsed confirmations cancel as moot",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "PendingActions::Base availability validation and ChatPendingAction confirmation",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "PendingActionRefusal.card_only_if_available, PendingActionRefusal.confirm_or_moot",
+  "notes": "Repair MCP cards are gated before persistence and revalidated immediately before their effect. A lapsed precondition is a typed moot cancellation, not a failed card."
+}
