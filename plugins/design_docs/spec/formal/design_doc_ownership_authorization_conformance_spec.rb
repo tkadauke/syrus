@@ -15,13 +15,20 @@ RSpec.describe "Design doc ownership authorization model conformance" do
   it "matches visibility, policy decisions, and real write/suggest routing" do
     expect(cases.size).to eq(256)
 
+    users = {
+      owner: Factories.user(email_address: "owner@example.com"),
+      owner_admin: Factories.user(email_address: "owner-admin@example.com", admin: true),
+      actor: Factories.user(email_address: "actor@example.com"),
+      actor_admin: Factories.user(email_address: "actor-admin@example.com", admin: true)
+    }
+
     cases.each_with_index do |example, index|
-      owner = Factories.user(email_address: "owner-#{index}@example.com")
-      actor = example.fetch("owner") ? owner : Factories.user(
-        email_address: "actor-#{index}@example.com",
-        admin: example.fetch("admin")
-      )
-      actor.update!(global_role: "admin") if example.fetch("owner") && example.fetch("admin")
+      owner = users.fetch(example.fetch("owner") && example.fetch("admin") ? :owner_admin : :owner)
+      actor = if example.fetch("owner")
+        owner
+      else
+        users.fetch(example.fetch("admin") ? :actor_admin : :actor)
+      end
       repository = Factories.repository(user: owner, owner: "formal", name: "design-doc-#{index}")
       doc = DesignDoc.create!(
         owner_user: owner,
