@@ -29,9 +29,15 @@ class RepairPreflight
         )
       end
 
+      blockers = JobStateRepair::ReconcileMode.for(mode: mode, job: job, reason: "preflight").eligibility_blockers
       RepairEligibility.new(
-        status: "eligible", operation: "reconcile_job_state", target_state: explicit_target_state(mode),
-        expected_mutations: { jobs: 1 }, affected_ids: { job_ids: [ job.id ] }, facts: { job_state: job.state }
+        status: blockers.empty? ? "eligible" : "rejected",
+        operation: "reconcile_job_state",
+        target_state: explicit_target_state(mode),
+        blocking_preconditions: blockers,
+        expected_mutations: { jobs: blockers.empty? ? 1 : 0 },
+        affected_ids: { job_ids: [ job.id ] },
+        facts: { job_state: job.state }
       )
     end
 
