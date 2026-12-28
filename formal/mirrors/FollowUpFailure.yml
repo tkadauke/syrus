@@ -4,11 +4,11 @@ models:
   - path: app/services/workflows/job_lifecycle_propagation.rb
     owner: JobLifecyclePropagation
     method: fail!
-    sha: d94031b51415ef1c
-  - path: app/services/workflows/job_lifecycle_propagation.rb
-    owner: JobLifecyclePropagation
-    method: job_has_pull_request?
-    sha: 5619fe0cb91d9e9d
+    sha: 3eb30db5a81483c7
+  - path: app/models/job.rb
+    owner: Job
+    method: has_pull_request?
+    sha: 9ee8b11b8027f131
   - path: app/services/workflows/job_lifecycle_propagation.rb
     owner: JobLifecyclePropagation
     method: no_changes_produced_failure?

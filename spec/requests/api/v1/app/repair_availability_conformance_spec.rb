@@ -39,6 +39,22 @@ RSpec.describe "Job repair availability conformance", type: :request do
     expect(job.reload).to have_attributes(state: "closed", closure_reason: "not_needed")
   end
 
+  it "rechecks for a pull request before treating an empty follow-up as successful" do
+    job, workflow, run = failed_attempt
+    workflow.update!(trigger_kind: "rebase")
+    run.update!(agent_outcome: "no_changes_produced")
+    expect(offered?(job, "close_no_change")).to be(true)
+
+    job.update!(pr_number: 42)
+    actions = payload(job).fetch("actions")
+    expect(actions.dig("repair_availability", "close_no_change", "reason_code")).to eq("existing_pull_request")
+    expect(actions.dig("recovery_decision", "recommended_action")).not_to eq("close_no_change")
+    expect(actions.dig("repair_availability", "abandon", "available")).to be(true)
+    repair(job, "close_no_change")
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(job.reload).to have_attributes(state: "failed", pr_number: 42, closure_reason: nil)
+  end
+
   it "allows abandonment of exhausted empty publication but rechecks delivery evidence" do
     job, _workflow, run = failed_attempt
     run.step.update!(details: { "failure_code" => "pr_open_no_commits_between" })
