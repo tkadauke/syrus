@@ -1336,4 +1336,6 @@ la:
       not_implemented: "Haec actio in statu praesenti praesto non est."
       not_closed: "Solum Job clausum denuo aperiri potest."
       infrastructure_job: "Job infrastructurae hic denuo aperiri non possunt."
+      workspace_in_use: "Area operis Workflow adhuc a Step, Run, vel processibus activis adhibetur."
+      missing_branch: "Nullus ramus huic Job adscriptus est."
       revision_stale: "Job mutatum est. Iterum inspice antequam probes."
