@@ -1,4 +1,13 @@
 {
+  "repair_unpause": "Opus resume",
+  "repair_close_no_change": "Claude ut supervacuum",
+  "repair_close_no_change_confirm": "Sine mutationibus feliciter claudere? Ita condiciones successus implentur.",
+  "repair_abandon": "Opus desere",
+  "repair_abandon_confirm": "Laborem interrumpere et opus ut revocatum claudere? Petitiones apertae et ramus auferri possunt.",
+  "repair_hold": "Iterata initia siste",
+  "repair_hold_confirm": "Conatus et opera exspectantia sistere donec opus manu resumas? Labor iam inceptus perfici potest.",
+  "repair_release_lock": "Vincula unitatis {{unit}} solve",
+  "repair_release_lock_confirm": "Vincula obsoleta unitatis {{unit}} solvere?",
   "live_activity_start": "In velo clauso persequi",
   "title": "Opera",
   "loading": "Opus oneratur...",

@@ -7,6 +7,19 @@ class RecoveryDecision
 
   def self.for(job:, workflow: nil)
     selected = Recovery::WorkflowSelection.for(job, workflow:)
+    if selected&.failed?
+      availability = Repairs::Availability.new(job, workflow: selected)
+      if availability.close_no_change.available?
+        code = availability.no_change_code
+        operation = job.runaway_protection.present? ? :abandon : :close_no_change
+        return Decision.new(
+          kind: code, outcome: "operator_needed", headline: I18n.t("repairs.#{operation}.label"),
+          recommended_action: Recovery::Plan::ACTIONS.fetch(operation), mode: "closure",
+          explanation: I18n.t("repairs.#{operation}.detail"), guidance: nil,
+          evidence: { source_workflow_id: selected.id, failure_classification: code }
+        )
+      end
+    end
     new(selected ? Recovery::Plan.for(selected) : nil).decision
   end
 
