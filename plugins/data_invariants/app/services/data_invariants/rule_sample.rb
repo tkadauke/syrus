@@ -32,7 +32,8 @@ module DataInvariants
       @max_rows = max_rows
       @remaining = max_bytes
       @identities = Set.new
-      if config["cursor"]
+      @incremental = definition.incremental
+      if config["cursor"] && !@incremental
         @cursor_binds = definition.cursor_binds
         @previous = @cursor_binds.map(&:value)
         @previous = nil if @previous.all?(&:nil?)
@@ -87,6 +88,8 @@ module DataInvariants
 
     def check_cursor!(row)
       current = row.values_at(*@cursor)
+      return @incremental.validate!(current) if @incremental
+
       current.zip(@cursor_binds) { |value, bind| Database::Bind.new(type: bind.type, value: value) }
       order = @database.compare_cursor(current, @previous || current)
       raise Invalid if @previous && !order.positive?

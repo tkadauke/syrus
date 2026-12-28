@@ -318,7 +318,7 @@ RSpec.describe DataInvariants::Database do
       statement = instance_double(Mysql2::Statement, execute: result, close: nil)
       client = instance_double(Mysql2::Client, prepare: statement, query: nil, close: nil)
       allow(Mysql2::Client).to receive(:new).and_return(client)
-      allow(client).to receive(:query).with("SELECT UNIX_TIMESTAMP() AS epoch").and_return([ { "epoch" => 123456 } ])
+      allow(client).to receive(:query).with("SELECT UNIX_TIMESTAMP(CURRENT_TIMESTAMP(6)) AS epoch").and_return([ { "epoch" => 123456 } ])
       check = DataInvariants::Scheduler.due!(rule)
       DataInvariants::CheckJob.perform_now(check.id)
       expect(check.reload).to have_attributes(outcome: "violations", rule_version: version,
@@ -478,7 +478,7 @@ RSpec.describe DataInvariants::Database do
     end
 
     it "uses the database clock" do
-      prepare("SELECT UNIX_TIMESTAMP() AS epoch", rows: [ { "epoch" => 123 } ])
+      prepare("SELECT UNIX_TIMESTAMP(CURRENT_TIMESTAMP(6)) AS epoch", rows: [ { "epoch" => 123 } ])
       expect(database.server_time).to eq(Time.at(123).utc)
     end
   end

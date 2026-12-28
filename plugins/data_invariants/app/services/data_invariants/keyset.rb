@@ -13,6 +13,11 @@ module DataInvariants
       raise RuleDefinition::Invalid unless Integer === size && size.between?(1, config.fetch("max_rows"))
       raise RuleDefinition::Invalid unless ColumnNames.valid?(@columns) &&
         @columns.sort == config.fetch("identity_columns").sort && @columns.map(&:downcase).uniq.size == @columns.size
+      self.class.validate_projection!(tokens, @columns)
+      @nulls = config.fetch("adapter") == "postgresql" ? " NULLS FIRST" : ""
+    end
+
+    def self.validate_projection!(tokens, columns)
       raise RuleDefinition::Invalid unless tokens.first == "select" && tokens.count("select") == 1 &&
         (tokens & %w[order limit union intersect except over]).empty?
 
@@ -40,9 +45,7 @@ module DataInvariants
 
         match[2] || match[1]
       end
-      raise RuleDefinition::Invalid unless (@columns.map(&:downcase) - direct).empty?
-
-      @nulls = config.fetch("adapter") == "postgresql" ? " NULLS FIRST" : ""
+      raise RuleDefinition::Invalid unless (columns.map(&:downcase) - direct).empty?
     end
 
     def sql(base)
