@@ -22,6 +22,10 @@ module DataInvariants
       keys
     end
 
+    def self.cursor_uses_evidence?(config)
+      config.dig("cursor", "columns")&.intersect?(config.fetch("evidence_columns"))
+    end
+
     def self.published(version)
       config = version.evaluation
       query = config.slice("adapter", "identity_columns", "discriminator_column", "parameters", "pagination", "cursor", "consistency")
@@ -70,6 +74,8 @@ module DataInvariants
       elsif !cursor.nil?
         validate_cursor(cursor)
       end
+      raise InvalidCursor if self.class.cursor_uses_evidence?(@evaluation)
+
       @keyset = Keyset.new(@evaluation, tokens) unless pagination.nil?
       @query_sql = keyset ? keyset.sql(@sql) : @sql
     end
