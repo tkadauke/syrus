@@ -1311,7 +1311,28 @@ la:
     unauthorized: "Tessera pontis MCP valida requiritur."
     name_required: "Da tesserae nomen."
   repairs:
+    close_no_change:
+      label: "Claude ut supervacuum"
+      detail: "Sine mutationibus feliciter claudere? Ita condiciones successus implentur."
+      done: "Clausum ut supervacuum."
+    abandon:
+      label: "Opus desere"
+      detail: "Laborem interrumpere et opus ut revocatum claudere? Petitiones apertae et ramus auferri possunt."
+      done: "Opus revocatum."
+    hold:
+      label: "Iterata initia siste %{job}"
+      detail: "Conatus et opera exspectantia sistere donec opus manu resumas? Labor iam inceptus perfici potest."
+      done: "Initia sistuntur donec opus manu resumas."
+    release_lock:
+      label: "Vincula unitatis %{unit} solve"
+      detail: "Vincula obsoleta unitatis %{unit} solvere?"
+      done: "Vincula obsoleta soluta."
     availability:
+      delivery_evidence: "Indicium integrationis aut distributionis clausuram impedit."
+      no_change_evidence_missing: "Nullus error recens absentiam mutationum confirmat."
+      already_paused: "Hoc opus iam sistitur."
+      no_relaunch: "Nullus conatus exspectat."
+      no_stale_lock: "Nullum vinculum obsoletum solvi potest."
       available: "Praesto"
       unavailable: "Haec reparatio in statu praesenti praesto non est."
       workspace_lost: "Area operis fluxus iam non adest."

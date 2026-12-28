@@ -14,12 +14,13 @@ module App
       "operator_only" => "Operator decision needed"
     }.freeze
 
-    def self.for(job)
-      new(job).as_json
+    def self.for(job, can_release_lock: false)
+      new(job, can_release_lock:).as_json
     end
 
-    def initialize(job)
+    def initialize(job, can_release_lock: false)
       @job = job
+      @can_release_lock = can_release_lock
     end
 
     def as_json
@@ -30,7 +31,8 @@ module App
         failed_step: failed_step_action,
         failed_step_blocker: failed_step_blocker&.as_json,
         implementation: implementation_action,
-        availability: repair_availability.entries.transform_values(&:as_json)
+        availability: repair_availability.entries.transform_values(&:as_json),
+        releasable_work_unit_id: repair_availability.releasable_unit&.id
       }
     end
 
@@ -79,7 +81,7 @@ module App
 
     def recovery_action
       action = recovery_decision.recommended_action
-      return if action.in?(%w[operator_only wait])
+      return if action.in?(%w[operator_only wait close_no_change abandon])
 
       if action == "fresh_implementation"
         return implementation_action&.merge(label: recovery_action_label)
@@ -106,7 +108,7 @@ module App
     end
 
     def repair_availability
-      @repair_availability ||= Repairs::Availability.new(job)
+      @repair_availability ||= Repairs::Availability.new(job, can_release_lock: @can_release_lock)
     end
 
     def failed_step_blocker

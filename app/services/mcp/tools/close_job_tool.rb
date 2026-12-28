@@ -9,6 +9,8 @@ module Mcp::Tools
     tool_name "close_job"
 
     description <<~DESC
+      For a recovery decision pass operation close_no_change with reason not_needed
+      or operation abandon with reason cancelled. Both recheck delivery evidence.
       Close a Syrus Job with a registered semantic reason. Agents must always
       provide a reason, plus references and notes when the reason requires
       them. The request is presented to the operator for confirmation when the
@@ -19,6 +21,7 @@ module Mcp::Tools
       properties: {
         job_id: { type: "integer", description: "Syrus Job id to close." },
         reason: { type: "string", enum: Job::ClosureReason.values, description: "Registered closure reason." },
+        operation: { type: "string", enum: Repairs::JobOperation::CLOSURES.keys },
         references: {
           type: "array",
           items: {
@@ -37,7 +40,7 @@ module Mcp::Tools
     )
 
     class << self
-      def call(job_id:, reason:, references: nil, note: nil, server_context:)
+      def call(job_id:, reason:, operation: nil, references: nil, note: nil, server_context:)
         return Mcp::Tools.invalid("reason is required") if reason.blank?
         definition = Job::ClosureReason.find(reason)
         return Mcp::Tools.invalid("unknown closure reason: #{reason}") unless definition
@@ -51,9 +54,16 @@ module Mcp::Tools
         return Mcp::Tools.invalid("#{job.slug} is already closed.") if job.closed?
         return Mcp::Tools.invalid("#{job.slug} cannot be closed from #{job.state}.") unless job.may_close?
 
+        if operation
+          return Mcp::Tools.invalid("operation and reason disagree") unless Repairs::JobOperation::CLOSURES[operation] == reason
+          return Mcp::Tools.invalid("Job unavailable") unless current_user.admin? || job.user_id == current_user.id
+          entry = Repairs::Availability.new(job).public_send(operation)
+          return Mcp::Tools.invalid(entry.message) unless entry.available?
+        end
+
         normalized_references = normalize_references!(job, references)
         context = McpToolContext.from_server_context(server_context)
-        if autonomous_coworker_close?(context:, job:, definition:, arguments: {
+        if !operation && autonomous_coworker_close?(context:, job:, definition:, arguments: {
           job_id:, reason:, references: references.presence, note: note.to_s.presence
         }.compact)
           StateTransition.with_source("operator", user: context.user, reason: definition.reason,
@@ -77,6 +87,7 @@ module Mcp::Tools
           payload: {
             "job_id" => job.id,
             "closure_reason" => definition.reason,
+            "operation" => operation,
             "references" => normalized_references,
             "note" => note.to_s.strip.presence
           }.compact,
@@ -88,7 +99,7 @@ module Mcp::Tools
         # A coworker's repository-scoped autonomy rule covers closing its own
         # Job the way cancelling did: only with an unsuccessful reason. A
         # successful reason satisfies dependents, so it keeps confirmation.
-        autonomous = !definition.success &&
+        autonomous = !operation && !definition.success &&
           AuthorizationSupport.complete_autonomous_pending_action!(pending_action, server_context, job:)
 
         Mcp::Tools.success(

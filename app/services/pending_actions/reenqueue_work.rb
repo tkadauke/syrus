@@ -1,7 +1,7 @@
 module PendingActions
   class ReenqueueWork < Base
     action_key "reenqueue_work"
-    availability_operation :release_lock
+    availability_operation :reconcile
 
     def perform
       job = repair_action_job
