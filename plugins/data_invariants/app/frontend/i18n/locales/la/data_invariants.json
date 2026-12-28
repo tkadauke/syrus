@@ -1,0 +1,22 @@
+{
+  "title": "Invariabilia datorum",
+  "description": "Activatio interrogationem servatam bis probat. Regula deactivata cursorem et violationes apertas servat.",
+  "loading": "Regulae leguntur…",
+  "error": "Regulae renovari aut legi non potuerunt.",
+  "empty": "Nullae regulae adhuc.",
+  "draft": "Adumbrata",
+  "enabled": "Activa",
+  "disabled": "Inactiva",
+  "invalid": "Invalida",
+  "suspended": "Observatio suspensa",
+  "disable": "Deactiva",
+  "version": "Versio",
+  "current": "(praesens)",
+  "cursor": "Cursor",
+  "choose": "Elige actionem",
+  "resume": "Continua",
+  "rewind": "Recede",
+  "reset": "Restitue et omnes ordines examina",
+  "check": "Numerus probationis perfectae",
+  "activate": "Proba et activa"
+}

@@ -20,6 +20,10 @@ RSpec.describe DataInvariants::Violation do
   before do
     %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
     allow(DataInvariants::Database).to receive(:for).and_return(database)
+    # Reuse the driver's two-pass fixture for the activation preview.
+    allow(database).to receive(:preview) do |sql, binds:, timeout_ms:, on_columns:, **, &block|
+      database.verify(sql, binds: binds, timeout_ms: timeout_ms, on_columns: on_columns, &block)
+    end
     allow(database).to receive(:source_current?).and_return(true)
     allow(database).to receive(:verify) do |_, on_columns:, **, &block|
       2.times do |pass|
@@ -37,7 +41,8 @@ RSpec.describe DataInvariants::Violation do
       source
     end
     DataInvariants::RuleVersions.publish!(**options, expected_number: 0)
-    rule.update!(enabled: true)
+    DataInvariants::RuleActivation.new(rule, context).activate!(version_id: rule.current_version.id, operation: "full_reset")
+    rule.reload
   end
 
   def scan
@@ -57,6 +62,7 @@ RSpec.describe DataInvariants::Violation do
     rule.update!(name: "Renamed", severity: "critical")
     rows.first["note"] = nil
     DataInvariants::RuleVersions.publish!(**options, expected_number: 1, settings: { max_rows: 20 })
+    DataInvariants::RuleActivation.new(rule, context).activate!(version_id: rule.current_version.id, operation: "full_reset")
     second = scan
     expect(second.rule_version_id).not_to eq(first.rule_version_id)
     expect(episode.reload).to have_attributes(detection_count: 2, first_detected_at: first.occurrences.sole.detected_at,
@@ -98,6 +104,7 @@ RSpec.describe DataInvariants::Violation do
     expect { DataInvariants::RuleVersions.publish!(**options, expected_number: 1, discriminator_column: nil) }
       .to raise_error(DataInvariants::RuleVersions::ResetRequired)
     DataInvariants::RuleVersions.reset_identity!(**options, expected_number: 1)
+    DataInvariants::RuleActivation.new(rule, context).activate!(version_id: rule.current_version.id, operation: "full_reset")
     scan
     expect(rule.violations.distinct.count(:fingerprint)).to eq(6)
   end

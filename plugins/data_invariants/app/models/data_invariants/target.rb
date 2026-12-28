@@ -17,12 +17,16 @@ module DataInvariants
 
     def database(context:) = Database.for(self, context: context)
 
+    def credential_available?
+      credential = CredentialStore::Credential.active.select(:expires_at).find_by(id: credential_id)
+      credential && !credential.expired?
+    end
+
     private
 
     # Check the handle without loading or decrypting the payload.
     def active_credential
-      credential = CredentialStore::Credential.active.select(:expires_at).find_by(id: credential_id)
-      errors.add(:credential_id, :invalid) unless credential && !credential.expired?
+      errors.add(:credential_id, :invalid) unless credential_available?
     end
   end
 end
