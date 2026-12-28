@@ -87,7 +87,7 @@ module DataInvariants
       end
       @sequences = [ [], [] ]
       @plan = ExplainSummary.new
-      source = database.preview(@definition.sql, binds: @definition.binds,
+      source = database.preview(@definition.query_sql, binds: @definition.query_binds,
         timeout_ms: [ @config.fetch("timeout_ms"), TIMEOUT_MS ].min,
         before_dispatch: method(:check_cancelled!), on_plan: method(:plan!), on_columns: method(:columns!)) do |row, pass|
         check_cancelled!
@@ -155,6 +155,8 @@ module DataInvariants
     # Only simple outer ORDER BY columns establish a deterministic key.
     # Inner sorts, window functions and quoted literals cannot satisfy it.
     def check_order_clause
+      return @ordered = true if @definition.keyset
+
       tokens = []
       Database::Statement.compile(@definition.sql, @definition.binds, top_level: tokens) { "?" }
       index = tokens.rindex("order")

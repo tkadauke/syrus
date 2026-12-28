@@ -14,7 +14,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
   let(:source) { DataInvariants::Database::Source.new("reports", credential.updated_at) }
   let(:client) { double("PostgreSQL") }
   let(:rows) { [ { "id" => 7 }, { "id" => 9 } ] }
-  let(:offsets) { [] }
+  let(:seeks) { [] }
   let(:check) { DataInvariants::Scheduler.manual!(rule, user: admin) }
 
   before do
@@ -27,11 +27,10 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
       source
     end
     DataInvariants::RuleVersions.publish!(rule: rule, context: context, expected_number: 0,
-      adapter: "postgresql", sql: "SELECT id FROM accounts WHERE id > ? ORDER BY id LIMIT ? OFFSET ?",
-      identity_columns: [ "id" ], parameters: %w[start size offset].zip([ 3, 1, 0 ]).map do |name, value|
-        { "name" => name, "type" => "integer", "value" => value }
-      end, cursor: { "columns" => [ "id" ], "parameters" => [ "start" ] },
-      pagination: { "limit" => "size", "offset" => "offset" }, consistency: "snapshot")
+      adapter: "postgresql", sql: "SELECT id FROM accounts WHERE id > ?",
+      identity_columns: [ "id" ], parameters: [ { "name" => "start", "type" => "integer", "value" => 3 } ],
+      cursor: { "columns" => [ "id" ], "parameters" => [ "start" ] },
+      pagination: { "columns" => [ "id" ], "page_size" => 1 }, consistency: "snapshot")
     rule.update!(enabled: true)
 
     # Exercise the snapshot, bind and result paths without a live external server.
@@ -40,9 +39,11 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     allow(client).to receive(:type_map_for_results=)
     allow(client).to receive(:set_single_row_mode)
     allow(client).to receive(:send_query_params) do |_, binds|
-      offsets << binds.last.fetch(:value).to_i
+      seeks << binds[-2].fetch(:value)&.to_i
       result = double("result", fields: [ "id" ], check: true, clear: nil)
-      allow(result).to receive(:each) { |&block| rows.slice(offsets.last, 1).each(&block) }
+      allow(result).to receive(:each) do |&block|
+        rows.select { |row| !seeks.last || row["id"] > seeks.last }.first(binds.last.fetch(:value).to_i).each(&block)
+      end
       allow(client).to receive(:get_result).and_return(result, nil)
     end
   end
@@ -87,15 +88,15 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     record = rule.checks.sole
     expect(record).to have_attributes(trigger_kind: "manual", outcome: "unknown", target: target)
     2.times { described_class.perform_now(record.id) }
-    expect(offsets).to eq([ 0, 1, 2 ])
+    expect(seeks).to eq([ nil, 7 ])
     expect(client).to have_received(:exec).with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").once
-    expect(record.reload).to have_attributes(outcome: "violations", pages_completed: 3, rows_processed: 2,
+    expect(record.reload).to have_attributes(outcome: "violations", pages_completed: 2, rows_processed: 2,
       violation_count: 2, bytes_processed: rows.sum { |row| row.to_json.bytesize }, cursor_lower: [ 3 ], cursor_upper: [ 9 ],
       started_at: be_present, finished_at: be_present, server_time: Time.at(123456),
       observations: { "available" => true, "replica" => true, "replay_epoch" => "123450" })
     get "#{path}/checks/#{record.id}", headers: headers
     expect(response.parsed_body.fetch("check")).to include("outcome" => "violations")
-    expect(response.body).not_to include("cursor", "SELECT", "private")
+    expect(response.body).not_to include("cursor", "page_checkpoint", "SELECT", "private")
   end
 
   it "only passes after a complete empty result" do
@@ -138,7 +139,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(state: "disabled", outcome: "unknown", finished_at: be_present,
       failure: { "code" => "plugin_disabled" })
-    expect(offsets).to eq([ 0 ])
+    expect(seeks).to eq([ nil ])
   end
 
   it "rejects queued checks even when the disable job arrives after re-enablement" do
@@ -150,7 +151,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     PluginLifecycleJob.perform_now(plugin.name, "on_disable")
 
     described_class.perform_now(scheduled.id)
-    expect(offsets).to be_empty
+    expect(seeks).to be_empty
     expect(scheduled.reload).to have_attributes(state: "disabled", outcome: "unknown",
       failure: { "code" => "plugin_disabled" })
     rows.clear
@@ -219,7 +220,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     allow(DataInvariants::Database.for(target, context: nil)).to receive(:with_client).and_yield(client, changed)
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(state: "failed", outcome: "unknown")
-    expect(offsets).to be_empty
+    expect(seeks).to be_empty
   end
 
   it "expires abandoned work and ignores late delivery" do
@@ -227,7 +228,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     DataInvariants::Callbacks.on_tick
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(outcome: "unknown", failure: { "code" => "worker_timeout" })
-    expect(offsets).to be_empty
+    expect(seeks).to be_empty
   end
 
   it "skips a full target before opening a connection" do
@@ -238,7 +239,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     target.update!(max_pending_checks: 0)
     skipped = DataInvariants::Scheduler.manual!(rule, user: admin)
     expect(skipped).to have_attributes(outcome: "unknown", failure: { "code" => "target_pressure" })
-    expect(offsets).to be_empty
+    expect(seeks).to be_empty
   end
 
   it "does not pass disabled or unavailable checks and never persists diagnostics" do
@@ -259,6 +260,6 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     rule.update!(enabled: false)
     described_class.perform_now(other.id)
     expect(other.reload).to have_attributes(state: "disabled", outcome: "unknown")
-    expect(offsets).to be_empty
+    expect(seeks).to be_empty
   end
 end
