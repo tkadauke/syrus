@@ -1148,6 +1148,9 @@ saving a version, activating a rule, advancing its cursor or opening violations.
 Reports flag full scans and uncertain ordering and include up to five masked
 samples. Each statement is limited to five seconds and each read to 100 rows
 and 65,536 JSON bytes. Smaller rule limits take precedence.
+Draft tests distinguish SQL syntax errors and missing tables or columns from
+connection failures. Cancellation is checked before each statement and while
+processing results.
 
 Use non-null finite numbers, dates or timestamps for ascending cursor keys.
 Text keys are unsupported because their order depends on database collation.

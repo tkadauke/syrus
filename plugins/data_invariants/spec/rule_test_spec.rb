@@ -68,6 +68,14 @@ RSpec.describe DataInvariants::RuleTest do
     expect(preview(cursor: {})[:cursor]).to eq(:invalid)
   end
 
+  it "rejects missing budgets on new drafts before planning" do
+    expect(database).not_to receive(:preview)
+    %i[timeout_ms max_rows max_bytes].each do |budget|
+      draft = target.rules.build(name: "Draft", budget => nil)
+      expect(preview(rule: draft)).to include(status: :invalid_definition, classification: :unchecked)
+    end
+  end
+
   it "reports unsupported targets without opening a connection" do
     local = DataInvariants::Target.create!(name: "Local", adapter: "syrus")
     expect(preview(rule: local.rules.create!(name: "Local"), adapter: "syrus"))

@@ -5,6 +5,8 @@ module DataInvariants
 
     class Rejected < StandardError; end
     class Unavailable < StandardError; end
+    class InvalidSql < Unavailable; end
+    class InvalidSchema < Unavailable; end
     class Interrupted < Unavailable; end
     class Unsupported < Unavailable; end
 
@@ -30,8 +32,9 @@ module DataInvariants
     end
 
     # Keep planning and both reads on one credential lease and connection.
-    def preview(sql, binds:, timeout_ms:, on_plan:, on_columns:, &block)
-      run(:preview, sql, binds, timeout_ms, on_plan: on_plan, on_columns: on_columns, &block)
+    def preview(sql, binds:, timeout_ms:, on_plan:, on_columns:, before_dispatch: nil, &block)
+      run(:preview, sql, binds, timeout_ms, on_plan: on_plan, on_columns: on_columns,
+        before_dispatch: before_dispatch, &block)
     end
 
     def explain(sql, binds: [], timeout_ms: 5_000, &block)
@@ -77,7 +80,7 @@ module DataInvariants
       Digest::SHA256.hexdigest(JSON.generate([ host, port, database, username ]))
     end
 
-    def run(operation, sql, binds, timeout_ms, on_columns: nil, on_plan: nil)
+    def run(operation, sql, binds, timeout_ms, on_columns: nil, on_plan: nil, before_dispatch: nil)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       rows = 0
       outcome = :rejected
@@ -93,9 +96,11 @@ module DataInvariants
       with_client(on_plan ? timeout_ms : nil) do |client, resolved|
         source = resolved
         if on_plan
-          stream(client, "EXPLAIN #{statement}", binds, timeout_ms, nil) { |row, _| on_plan.call(row) }
+          stream(client, "EXPLAIN #{statement}", binds, timeout_ms, nil, before_dispatch) do |row, _|
+            on_plan.call(row)
+          end
         end
-        stream(client, statement, binds, timeout_ms, on_columns) do |row, pass|
+        stream(client, statement, binds, timeout_ms, on_columns, before_dispatch) do |row, pass|
           rows += 1
           on_columns ? yield(row, pass) : yield(row)
         end

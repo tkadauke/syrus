@@ -12,6 +12,8 @@ module DataInvariants
       private
 
       def driver_failure(error)
+        return InvalidSql if PG::SyntaxError === error
+        return InvalidSchema if PG::UndefinedTable === error || PG::UndefinedColumn === error
         return Interrupted if PG::QueryCanceled === error
         return Unsupported if PG::FeatureNotSupported === error
 
@@ -68,11 +70,13 @@ module DataInvariants
         map
       end
 
-      def stream(client, sql, binds, timeout_ms, on_columns)
+      def stream(client, sql, binds, timeout_ms, on_columns, before_dispatch)
+        before_dispatch&.call
         client.exec(on_columns ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN READ ONLY")
         client.exec("SET LOCAL statement_timeout = #{timeout_ms}")
         client.type_map_for_results = result_types
         (on_columns ? 2 : 1).times do |pass|
+          before_dispatch&.call
           client.send_query_params(sql, binds.map(&:pg_param))
           client.set_single_row_mode
           first = true

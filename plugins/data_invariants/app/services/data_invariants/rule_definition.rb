@@ -35,6 +35,7 @@ module DataInvariants
       raise Invalid unless ColumnNames.valid?(identity_columns) && identity_columns.any?
       raise Invalid unless ColumnNames.valid?(rule.evidence_columns) && rule.evidence_columns.size <= 32
       raise Invalid unless (identity_columns & rule.evidence_columns).empty?
+      raise Invalid unless [ rule.timeout_ms, rule.max_rows, rule.max_bytes ].all?(Integer)
       raise Invalid unless rule.timeout_ms.between?(1, 60_000) && rule.max_rows.between?(1, 10_000) &&
         rule.max_bytes.between?(1, 10.megabytes)
 
