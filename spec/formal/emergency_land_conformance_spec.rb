@@ -108,6 +108,7 @@ RSpec.describe "EmergencyLand model conformance" do
     EmergencyLandConfirmJob.perform_now(mismatched.id)
     expect(EmergencyLand::Lander).not_to have_received(:land)
     expect(Job.order(:id).last).to be_failed
+    expect(mismatched.reload).to have_attributes(state: "cancelled", execution_status: "moot")
 
     merged = direct_action("c" * 40)
     allow(CodingHandoffCapture).to receive(:capture!).and_return(
