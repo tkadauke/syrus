@@ -49,6 +49,10 @@ module DataInvariants
       else
         @report.merge!(status: :rejected, classification: :rejected)
       end
+    rescue Database::InvalidSql
+      @report.merge!(status: :invalid_sql, classification: :invalid)
+    rescue Database::InvalidSchema
+      @report.merge!(status: :invalid_schema, schema: :invalid)
     rescue Database::Unsupported
       warn_once(:check_adapter_version_and_query_features)
       @report.merge!(status: :unsupported_feature)
@@ -85,7 +89,7 @@ module DataInvariants
       @plan = ExplainSummary.new
       source = database.preview(@definition.sql, binds: @definition.binds,
         timeout_ms: [ @config.fetch("timeout_ms"), TIMEOUT_MS ].min,
-        on_plan: method(:plan!), on_columns: method(:columns!)) do |row, pass|
+        before_dispatch: method(:check_cancelled!), on_plan: method(:plan!), on_columns: method(:columns!)) do |row, pass|
         check_cancelled!
         observe!(row, pass)
       end

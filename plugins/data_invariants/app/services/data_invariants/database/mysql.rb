@@ -23,6 +23,8 @@ module DataInvariants
 
       def driver_failure(error)
         return Unavailable unless Mysql2::Error === error
+        return InvalidSql if error.error_number == 1064
+        return InvalidSchema if [ 1054, 1109, 1146 ].include?(error.error_number)
         return Interrupted if Mysql2::Error::TimeoutError === error || [ 1317, 3024 ].include?(error.error_number)
         return Unsupported if [ 1193, 1235, 1295 ].include?(error.error_number)
 
@@ -53,14 +55,17 @@ module DataInvariants
         end
       end
 
-      def stream(client, sql, binds, timeout_ms, on_columns)
+      def stream(client, sql, binds, timeout_ms, on_columns, before_dispatch)
+        before_dispatch&.call
         client.query("SET SESSION max_execution_time = #{timeout_ms}")
         client.query("SET SESSION time_zone = '+00:00'")
         client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ") if on_columns
         client.query("START TRANSACTION READ ONLY")
         transaction_open = true
+        before_dispatch&.call
         statement = client.prepare(sql)
         (on_columns ? 2 : 1).times do |pass|
+          before_dispatch&.call
           result = statement.execute(*binds.map(&:value), stream: true, cache_rows: false, as: :hash,
             database_timezone: :utc, application_timezone: :utc)
           on_columns&.call(result.fields, pass)
