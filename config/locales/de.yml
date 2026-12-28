@@ -1329,6 +1329,7 @@ de:
       done: "Veraltete Sperren gelöst."
     availability:
       delivery_evidence: "Landing oder Deployment verhindert das Schließen."
+      existing_pull_request: "Ein Folgelauf ohne Änderungen kann einen bestehenden Pull Request nicht abschließen."
       no_change_evidence_missing: "Kein aktueller Fehler bestätigt fehlende Änderungen."
       already_paused: "Dieser Job ist bereits pausiert."
       no_relaunch: "Kein Neustart steht an."

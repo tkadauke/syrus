@@ -102,8 +102,7 @@ RSpec.describe "Lean oracle differential testing", :work_engine_simulation_asser
     # Kernel gap: the first kernel left an active Run on a finished Step of a
     # live Workflow alone; Ruby skips it (`active_run_on_terminal_step`).
     "an active Run on a skipped Step of a live Workflow" => [ [ :step, 1, 1, "skipped" ], [ :run, 1, 1, "queued" ] ],
-    # Ordering exception: Ruby gives the unit its outcome only once the
-    # cancelled Workflow's Runs are gone; the kernel does both in one pass.
+    # Both diagnoses defer the unit outcome until the last active Run stops.
     "a running Run under a cancelled Workflow" => [ [ :run, 1, 0, "running" ], [ :workflow, 1, "cancelled" ] ]
   }.each do |name, mutations|
     it "agrees on #{name}" do

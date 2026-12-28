@@ -44,7 +44,7 @@ theorem reconcile_valid {w : World} (hv : w.Valid) : w.reconcile.Valid where
     show ((w.runs.map w.fixRun).map Run.id).Nodup
     rw [map_ids_eq _ _ (fixRun_id w)]; exact hv.runsUnique
   lockKeysUnique := by
-    show ((w.locks.filter w.lockKeep).map Lock.key).Nodup
+    show ((w.locks.filter w.settledLockKeep).map Lock.key).Nodup
     exact hv.lockKeysUnique.sublist ((List.filter_sublist (l := w.locks)).map _)
   unitIntent := by
     intro u hu
@@ -102,11 +102,11 @@ theorem fixUnit_changed_only_from_own_workflow (w : World) (u : Unit) (h : w.fix
     u.state.active = true ∧ ∃ wf x o, u.workflow = some wf ∧ w.workflow? wf = some x ∧
       unitOutcome x = some o ∧ w.fixUnit u = { u with state := o } := by
   unfold fixUnit at h ⊢
-  cases ht : w.unitTarget u with
+  cases ht : w.settledTarget u with
   | none => simp [ht] at h
   | some o =>
     simp only [ht] at h ⊢
-    unfold unitTarget at ht
+    unfold settledTarget at ht
     by_cases ha : u.state.active = true
     · simp only [ha, ite_true] at ht
       cases hwf : u.workflow with
@@ -119,23 +119,42 @@ theorem fixUnit_changed_only_from_own_workflow (w : World) (u : Unit) (h : w.fix
 
 /-- A lock is dropped only if its holder is not active after the unit sync. -/
 theorem lock_dropped_only_if_holder_inactive (w : World) (l : Lock) (hl : l ∈ w.locks)
-    (hd : l ∉ w.reconcile.locks) : w.lockKeep l = false := by
-  cases hk : w.lockKeep l with
+    (hd : l ∉ w.reconcile.locks) : w.settledLockKeep l = false := by
+  cases hk : w.settledLockKeep l with
   | false => rfl
   | true => exact absurd (List.mem_filter.mpr ⟨hl, hk⟩) hd
 
-/-- The operator may release one holder's locks only after the same unit
-    sync used by reconciliation and only once all its live Runs are gone. -/
-def operatorLocks (w : World) (holder : Id) (noLiveRun : Bool) : List Lock :=
-  w.locks.filter fun l => l.unit != holder || !noLiveRun || w.lockKeep l
+/-- The caller binds the authorized holder under lock. A missing Workflow
+    requires a terminal holder. A blocked primary cannot retire an active
+    holder (settledLockKeep), and a live Workflow vetoes even a terminal one. -/
+def operatorReady (w : World) (holder : Id) : Bool :=
+  match w.units.find? (·.id == holder) with
+  | none => false
+  | some u =>
+    match u.workflow.bind w.workflow? with
+    | none => !u.state.active
+    | some wf => wf.state.terminal && !w.unitBusy u
 
-theorem operator_release_safe (w : World) (l : Lock) (holder : Id) (noLiveRun : Bool)
-    (hl : l ∈ w.locks) (hd : l ∉ w.operatorLocks holder noLiveRun) :
-    l.unit = holder ∧ noLiveRun = true ∧ w.lockKeep l = false := by
+def operatorLocks (w : World) (holder : Id) : List Lock :=
+  w.locks.filter fun l => l.unit != holder || !w.operatorReady holder || w.settledLockKeep l
+
+theorem operator_release_safe (w : World) (l : Lock) (holder : Id)
+    (hl : l ∈ w.locks) (hd : l ∉ w.operatorLocks holder) :
+    l.unit = holder ∧ w.operatorReady holder = true ∧ w.settledLockKeep l = false := by
   simp [operatorLocks, hl] at hd
   have gone : l ∉ w.reconcile.locks := by
     simp [reconcile, hd]
   exact ⟨hd.1.1, hd.1.2, lock_dropped_only_if_holder_inactive w l hl gone⟩
+
+/-- Even a terminal holder cannot be released while its Workflow is live
+    or a Run is still active on its terminal Workflow. -/
+theorem operator_release_requires_quiescence (w : World) (l : Lock) (holder : Id)
+    (u : Unit) (wf : Workflow) (owner : w.units.find? (·.id == holder) = some u)
+    (attached : u.workflow.bind w.workflow? = some wf)
+    (hl : l ∈ w.locks) (hd : l ∉ w.operatorLocks holder) :
+    wf.state.terminal = true ∧ w.unitBusy u = false := by
+  have ready := (operator_release_safe w l holder hl hd).2.1
+  simpa [operatorReady, owner, attached] using ready
 
 /-- Reconciliation never creates records: every reconciled Run, Step, unit or
     lock comes from one in the original world with the same id or key. -/
