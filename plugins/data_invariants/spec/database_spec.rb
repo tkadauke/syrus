@@ -1,0 +1,201 @@
+require "rails_helper"
+require "pg"
+require "mysql2"
+
+RSpec.describe DataInvariants::Database do
+  let!(:user) { Factories.user(admin: true) }
+  let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user) }
+  let(:credential) do
+    CredentialStore::Credential.create!(name: "Reports", credential_type: "data_invariants.postgresql",
+      created_by: user, scope_type: "instance", safe_metadata: { host: "reports.example.org" },
+      target_constraints: { allowed_hosts: [ "reports.example.org" ] }, allowed_tools: [ "data_invariants" ],
+      payload: { database: "reports", username: "reader", password: "private-login" }.to_json)
+  end
+  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "postgresql", credential_id: credential.id) }
+  let(:database) { target.database(context: context) }
+  let(:bind) { described_class::Bind.new(type: :integer, value: 42) }
+  let(:audits) { [] }
+
+  before do
+    %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
+    allow(Rails.logger).to receive(:info).and_wrap_original do |original, *args, &block|
+      audits << JSON.parse(args.first) if args.first.to_s.start_with?('{"event":"data_invariants_query"')
+      original.call(*args, &block)
+    end
+  end
+
+  it "refuses unsafe reads before resolving a secret or opening either driver" do
+    expect(CredentialStore::Broker).not_to receive(:with_credential_payload)
+    expect(CredentialStore::Broker).not_to receive(:with_credential_env)
+    expect(PG).not_to receive(:connect)
+    expect(Mysql2::Client).not_to receive(:new)
+    %w[mysql postgresql].each do |engine|
+      adapter = DataInvariants::Target.new(adapter: engine, credential_id: credential.id).database(context: context)
+      [
+        "", "UPDATE t SET a=2", "WITH x AS (DELETE FROM t RETURNING *) SELECT * FROM x",
+        "WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x", "SELECT 1; SELECT 2",
+        "SELECT * FROM t FOR NO KEY UPDATE", "SELECT * FROM t FOR SHARE", "SELECT * FROM t LOCK IN SHARE MODE",
+        "SELECT /*! INTO OUTFILE 'secret' */ 1", "SELECT /*M! secret */ 1", "SELECT /*+ SET_VAR(x=1) */ 1",
+        "SELECT 1 INTO DUMPFILE 'secret'", "SELECT 1 INTO OUTFILE 'secret'", "SELECT @x := 1",
+        "SELECT set_config('secret','x',false)", "SELECT pg_advisory_lock(1)", "SELECT GET_LOCK('secret', 1)",
+        "SELECT pg_catalog.set_config('x','y',true)", "SELECT dangerous()", "SELECT \"dangerous\"()",
+        "SET TRANSACTION READ WRITE", "SELECT 'unterminated", "SELECT ?", "SELECT 1 -- secret", "WITH x AS (SELECT 1) TABLE x", "SELECT (1"
+      ].each do |sql|
+        expect { adapter.each_row(sql) { } }.to raise_error(described_class::Rejected), sql
+        expect { adapter.explain(sql) { } }.to raise_error(described_class::Rejected), sql
+      end
+    end
+    expect(audits).not_to be_empty
+    expect(audits.pluck("outcome").uniq).to eq([ "rejected" ])
+    expect(audits.to_json).not_to include("secret")
+  end
+
+  it "checks types, timeout bounds and cursor order" do
+    expect { described_class::Bind.new(type: :integer, value: "42") }.to raise_error(described_class::Rejected)
+    expect { database.each_row("SELECT 1", timeout_ms: "1") { } }.to raise_error(described_class::Rejected)
+    expect { database.each_row("SELECT 1", timeout_ms: 0) { } }.to raise_error(described_class::Rejected)
+    expect(database.compare_cursor([ 1, 10 ], [ 1, 2 ])).to eq(1)
+    expect(database.compare_cursor(1, 1)).to eq(0)
+    expect { database.compare_cursor(1, "1") }.to raise_error(described_class::Rejected)
+  end
+
+  it "blocks non-admin and disabled access before leasing a credential" do
+    expect(CredentialStore::Broker).not_to receive(:with_credential_payload)
+    other = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: Factories.user(admin: false))
+    expect { target.database(context: other).server_time }.to raise_error(described_class::Rejected)
+    PluginRecord.find_by!(name: "data_invariants").update!(enabled: false)
+    expect { database.server_time }.to raise_error(described_class::Rejected)
+  end
+
+  it "rejects credentials restricted to another host" do
+    credential.update!(target_constraints: { allowed_hosts: [ "other.example.org" ] })
+    expect(PG).not_to receive(:connect)
+    expect { database.server_time }.to raise_error(described_class::Unavailable)
+  end
+
+  it "normalizes typed values and keeps SQL syntax inside binds opaque" do
+    time = Time.new(2026, 1, 1, 12, 0, 0, "+02:00")
+    expect(described_class::Bind.new(type: :timestamp, value: time).pg_param)
+      .to eq(type: 1184, value: "2026-01-01T10:00:00.000000Z")
+    expect(described_class::Bind.new(type: :boolean, value: false).pg_param).to eq(type: 16, value: "false")
+    expect(described_class::Bind.new(type: :text, value: nil).pg_param).to eq(type: 25, value: nil)
+    text = described_class::Bind.new(type: :text, value: "'; DELETE FROM t")
+    expect(described_class::Statement.compile("SELECT ?", [ text ]) { "$1" }).to eq("SELECT $1")
+  end
+
+  describe "PostgreSQL" do
+    let(:client) { instance_double(PG::Connection) }
+    let(:result) { instance_double(PG::Result) }
+
+    before do
+      allow(client).to receive(:set_notice_processor)
+      allow(client).to receive(:type_map_for_results=).with(instance_of(PG::TypeMapByOid))
+    end
+
+    it "clears a failed result and exits the connection block without sending further commands" do
+      closed = false
+      allow(PG).to receive(:connect) do |&block|
+        block.call(client)
+      ensure
+        closed = true
+      end
+      expect(client).to receive(:exec).with("BEGIN READ ONLY")
+      expect(client).to receive(:exec).with("SET LOCAL statement_timeout = 5000")
+      expect(client).to receive(:send_query_params).with(/EXPLAIN SELECT/, [])
+      expect(client).to receive(:set_single_row_mode)
+      expect(client).to receive(:get_result).and_return(result)
+      expect(result).to receive(:check).and_raise(PG::Error, "secret")
+      expect(result).to receive(:clear)
+      expect { database.explain("SELECT 1") { } }.to raise_error(described_class::Unavailable)
+      expect(closed).to be(true)
+      expect(audits.sole).to include("outcome" => "failed")
+    end
+
+    it "leases a restricted login, streams typed parameters and clears each result" do
+      expect(PG).to receive(:connect).with(hash_including(host: "reports.example.org", password: "private-login",
+        user: "reader", dbname: "reports", sslmode: "verify-full")).and_yield(client)
+      expect(client).to receive(:exec).with("BEGIN READ ONLY").ordered
+      expect(client).to receive(:exec).with("SET LOCAL statement_timeout = 750").ordered
+      expect(client).to receive(:send_query_params).with("WITH x AS (SELECT $1 AS id) SELECT id, '?' FROM x",
+        [ { type: 20, value: "42" } ]).ordered
+      expect(client).to receive(:set_single_row_mode).ordered
+      expect(client).to receive(:get_result).ordered.and_return(result)
+      expect(result).to receive(:check).ordered
+      expect(result).to receive(:each).ordered.and_yield({ "id" => "42" })
+      expect(result).to receive(:clear).ordered
+      expect(client).to receive(:get_result).ordered.and_return(nil)
+      expect(client).to receive(:exec).with("ROLLBACK").ordered
+      rows = []
+      database.each_row("WITH x AS (SELECT ? AS id) SELECT id, '?' FROM x", binds: [ bind ], timeout_ms: 750) { |row| rows << row }
+      expect(rows).to eq([ { "id" => "42" } ])
+      expect(audits.sole).to include("rows" => 1, "outcome" => "success", "target_id" => target.id)
+    end
+
+    it "checks revocation at execution time" do
+      database
+      credential.update!(revoked_at: Time.current)
+      expect(PG).not_to receive(:connect)
+      expect { database.schema { } }.to raise_error(described_class::Unavailable)
+    end
+
+    it "omits SQL, binds, credentials and driver diagnostics from failures and audits" do
+      expect(PG).to receive(:connect).and_raise(PG::Error, "secret" * 1000)
+      text = described_class::Bind.new(type: :text, value: "secret")
+      expect { database.explain("SELECT ?, 'secret'", binds: [ text ]) { } }.to raise_error(described_class::Unavailable) do |error|
+        expect(error.cause).to be_nil
+      end
+      expect(audits.sole).to include("operation" => "explain", "outcome" => "failed")
+      expect(audits.to_json.bytesize).to be < 300
+      expect(audits.to_json).not_to match(/private-login|secret|SELECT/)
+    end
+  end
+
+  describe "MySQL" do
+    let(:connection) do
+      Syrus::Host::MysqlConnection.new(label: "Reporting", host: "reports.example.org", port: 3306,
+        username: "reader", default_database: "reports", allow_writes: true).tap(&:save!)
+    end
+    let(:credential) { MysqlDbBrowser::CredentialMaterial.store!(connection, "private-login", user: user) }
+    let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "mysql", credential_id: credential.id) }
+    let(:client) { instance_double(Mysql2::Client) }
+    let(:statement) { instance_double(Mysql2::Statement) }
+
+    before do
+      PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: true)
+      expect(Mysql2::Client).to receive(:new).with(hash_including(password: "private-login", database: "reports",
+        reconnect: false, local_infile: false)).and_return(client)
+      expect(client).to receive(:query).with("SET SESSION max_execution_time = 5000").ordered
+      expect(client).to receive(:query).with("SET SESSION time_zone = '+00:00'").ordered
+      expect(client).to receive(:query).with("START TRANSACTION READ ONLY").ordered
+    end
+
+    after do
+      expect(statement).to have_received(:close)
+      expect(client).to have_received(:close)
+    end
+
+    def prepare(sql, *params, rows:)
+      allow(client).to receive(:close)
+      expect(client).to receive(:query).with("ROLLBACK")
+      allow(statement).to receive(:close)
+      expect(client).to receive(:prepare).with(sql).ordered.and_return(statement)
+      expect(statement).to receive(:execute).with(*params, hash_including(stream: true, cache_rows: false)).and_return(rows)
+    end
+
+    it "uses a read-only transaction even on a write-enabled connection and closes on early exit" do
+      prepare("EXPLAIN SELECT ?", 42, rows: [ { "plan" => "private" }, {} ])
+      database.explain("SELECT ?", binds: [ bind ]) { break }
+      expect(audits.sole).to include("rows" => 1, "outcome" => "interrupted")
+    end
+
+    it "inspects columns in the configured database" do
+      prepare(/information_schema.columns WHERE table_schema = DATABASE\(\)/, rows: [ { "column_name" => "id" } ])
+      expect { |block| database.schema(&block) }.to yield_with_args({ "column_name" => "id" })
+    end
+
+    it "uses the database clock" do
+      prepare("SELECT UNIX_TIMESTAMP() AS epoch", rows: [ { "epoch" => 123 } ])
+      expect(database.server_time).to eq(Time.at(123).utc)
+    end
+  end
+end
