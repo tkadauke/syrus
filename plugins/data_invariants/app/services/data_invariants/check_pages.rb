@@ -14,7 +14,8 @@ module DataInvariants
         config.fetch("target_id") == check.target_id && version.rule_id == check.rule_id
 
       @definition = RuleDefinition.published(version)
-      @incremental = definition.incremental
+      @resolution = Resolution.new(check, definition, database)
+      @incremental = definition.incremental unless check.reconciliation?
       @config = config
       @keyset = definition.keyset
       @checkpoint = check.page_checkpoint || {}
@@ -26,7 +27,7 @@ module DataInvariants
       @upper = check.cursor_upper
       @sample = RuleSample.new(definition, database, max_rows: config.fetch("max_rows") - @rows,
         max_bytes: config.fetch("max_bytes") - @bytes, previous_cursor: @upper, after: @after)
-      return if @incremental
+      return if @incremental || check.reconciliation?
 
       @cursor = config.dig("cursor", "columns")
       @lower = definition.cursor_binds.map { |bind| serialize(bind.value) } if @cursor
@@ -52,7 +53,14 @@ module DataInvariants
       persist!(server_time: time, observations: observations, cursor_lower: @lower, cursor_upper: @upper)
     end
 
+    def finish! = @resolution.finish!
+
     def each
+      @resolution.probe do |sql, binds|
+        @probing = true
+        yield binds, :targeted, sql
+        @probing = false
+      end
       page = @check.pages_completed
       loop do
         raise Database::Rejected unless DataInvariants.enabled? && @check.reload.running_attempt? && @check.rule.enabled?
@@ -78,11 +86,15 @@ module DataInvariants
     end
 
     def columns!(fields, _pass)
+      return @resolution.columns!(fields) if @probing
+
       @sample.columns!(fields)
       @columns = true
     end
 
     def add!(row)
+      return @resolution.add!(row) if @probing
+
       bytes = @sample.add!(row)
       return unless bytes
 

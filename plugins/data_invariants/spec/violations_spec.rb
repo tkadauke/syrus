@@ -131,13 +131,16 @@ RSpec.describe DataInvariants::Violation do
     expect { check.occurrences.sole.dup.save!(validate: false) }.to raise_error(ActiveRecord::RecordNotUnique)
   end
 
-  it "rolls back episode changes and progress together on occurrence failure and never resolves from absence" do
+  it "rolls back episode changes and progress together on occurrence failure and resolves only after a complete check" do
     scan
     episode = rule.violations.sole
     allow(DataInvariants::Occurrence).to receive(:insert_all!).and_raise(ActiveRecord::StatementInvalid)
     expect(scan).to have_attributes(state: "failed", pages_completed: 0, violation_count: 0)
-    rows.clear
-    expect(scan.outcome).to eq("passing")
     expect(episode.reload).to have_attributes(detection_count: 1, resolved_at: nil)
+    rows.clear
+    complete = scan
+    expect(complete.outcome).to eq("passing")
+    expect(episode.reload).to have_attributes(detection_count: 1, resolved_at: be_present,
+      resolution_reason: "complete check #{complete.id}")
   end
 end

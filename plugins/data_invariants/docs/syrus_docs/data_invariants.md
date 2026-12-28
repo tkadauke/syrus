@@ -54,7 +54,11 @@ and the last replay time when available. The API omits cursor values and rows.
 
 Each committed page records one occurrence per detected violation for that
 check. An interrupted check keeps earlier committed pages. A retry skips those
-pages. An empty result never closes an earlier violation automatically.
+pages. An episode closes automatically only when a successful targeted read
+or a complete scan of the current rule version confirms its absence. A fixed
+cursor, an explicit SQL limit or a scan resumed across snapshots cannot
+establish complete coverage. Failed, truncated, cancelled, disabled and
+unavailable checks leave episodes open.
 
 A violation stays in the same episode across repeated checks and compatible
 rule edits. Its first detection, latest detection and count cover that episode.
@@ -167,8 +171,24 @@ continues to order by immutable identity, even when timestamps change.
 Cursor values must be non-null. Overlap defaults to zero. Size it for delayed
 commits, replica lag and timestamp rounding. Changes further behind the
 cursor need a rewind or reset. Repeated observations of the same identity
-share a fingerprint within the rule's identity generation. Counts describe
-each check's interval. An empty interval says nothing about older violations.
+share a fingerprint within the rule's identity generation.
+
+Before scanning candidates, each incremental check rechecks up to 100 open
+identities, oldest detection first, against the original rule without cursor
+bounds. This separate read uses the rule's timeout and byte limit and never
+requests more identities than the row limit. It includes waived and accepted
+episodes. A fix that prevents new bad writes leaves existing bad rows open.
+An empty interval cannot close an untested episode. Row and byte progress
+describe the candidate scan. The violation count includes confirmed older
+rows, counting an identity seen in both reads once.
+
+To also scan the entire rule daily, add `"reconcile_interval_seconds":86400`
+to the cursor object. Use a positive integer in seconds. Omit it to disable
+scheduled full scans. The first full scan is due immediately. Subsequent
+`reconciliation` checks have their own schedule and use the rule's pagination
+and limits without reading or advancing the incremental watermark. They can
+discover historical rows missed by the incremental window. A full scan must
+finish in one attempt to close absent episodes.
 
 Each version starts without a lower bound. Only a completed check advances
 the cursor. A second request while that version is active is skipped. Check
