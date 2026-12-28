@@ -5,6 +5,8 @@ module DataInvariants
 
     class Rejected < StandardError; end
     class Unavailable < StandardError; end
+    class Interrupted < Unavailable; end
+    class Unsupported < Unavailable; end
 
     def self.for(target, context:)
       { "mysql" => Mysql, "postgresql" => Postgresql }.fetch(target.adapter) { raise Rejected }
@@ -25,6 +27,11 @@ module DataInvariants
     # row hash can collapse duplicate aliases, even for an empty result.
     def verify(sql, binds:, timeout_ms:, on_columns:, &block)
       run(:verify, sql, binds, timeout_ms, on_columns: on_columns, &block)
+    end
+
+    # Keep planning and both reads on one credential lease and connection.
+    def preview(sql, binds:, timeout_ms:, on_plan:, on_columns:, &block)
+      run(:preview, sql, binds, timeout_ms, on_plan: on_plan, on_columns: on_columns, &block)
     end
 
     def explain(sql, binds: [], timeout_ms: 5_000, &block)
@@ -70,7 +77,7 @@ module DataInvariants
       Digest::SHA256.hexdigest(JSON.generate([ host, port, database, username ]))
     end
 
-    def run(operation, sql, binds, timeout_ms, on_columns: nil)
+    def run(operation, sql, binds, timeout_ms, on_columns: nil, on_plan: nil)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       rows = 0
       outcome = :rejected
@@ -82,13 +89,21 @@ module DataInvariants
       statement = "EXPLAIN #{statement}" if operation == :explain
       outcome = :interrupted
       source = nil
-      with_client do |client, resolved|
+      failure = Unavailable
+      with_client(on_plan ? timeout_ms : nil) do |client, resolved|
         source = resolved
+        if on_plan
+          stream(client, "EXPLAIN #{statement}", binds, timeout_ms, nil) { |row, _| on_plan.call(row) }
+        end
         stream(client, statement, binds, timeout_ms, on_columns) do |row, pass|
           rows += 1
           on_columns ? yield(row, pass) : yield(row)
         end
         nil
+      rescue StandardError => error
+        # The credential broker sanitizes exceptions before returning control.
+        failure = driver_failure(error)
+        raise
       end
       outcome = :success
       on_columns ? source : rows
@@ -97,7 +112,7 @@ module DataInvariants
     rescue StandardError
       outcome = :failed
       # Driver exceptions can contain SQL, parameter values and connection details.
-      raise Unavailable, cause: nil
+      raise (failure || Unavailable), cause: nil
     ensure
       Rails.logger.info({
         event: "data_invariants_query", target_id: @target_id, user_id: context.user&.id,
