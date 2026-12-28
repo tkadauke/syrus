@@ -308,9 +308,7 @@ export function collapseDismissedScopedEventTurns(
   for (const [eventId, eventMessages] of messagesByEvent) {
     const event = eventMessages[0]?.scoped_event_turn
     if (!event || event.disposition !== "dismissed" || activeQuestionEventIds.has(eventId)) continue
-    const hasAttentionArtifact = eventMessages.some(
-      (message) => Boolean(message.pending_action) || messageRequiresOperatorAttention(message)
-    )
+    const hasAttentionArtifact = eventMessages.some((message) => Boolean(message.pending_action) || messageRequiresOperatorAttention(message))
     if (!hasAttentionArtifact) collapsible.set(eventId, event)
   }
 
