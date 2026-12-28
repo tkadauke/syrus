@@ -36,7 +36,7 @@ class RetryFailedStepEnqueuer
     # consumes the retry pin before the step uses its checkout.
     def source_refusal
       return :remediation_requires_new_attempt unless remediation.resume_step?
-      return :source_requires_workspace unless step.placement_policy == Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE
+      :source_requires_workspace unless step.placement_policy == Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE
     end
 
     def eligible?
