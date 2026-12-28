@@ -46,9 +46,33 @@ RSpec.describe "Saved database profile compatibility", type: :request do
   it "requests hostname verification only for profiles configured for verified TLS" do
     connection = Factories.mysql_connection(tls_mode: "verify_full")
     client = instance_double(Mysql2::Client, query: [], close: nil)
-    expect(Mysql2::Client).to receive(:new).with(hash_including(ssl_mode: :verify_identity)).and_return(client)
+    expect(MysqlDbBrowser::ClientOptions::VerifiedClient).to receive(:new).with(hash_including(ssl_mode: :verify_identity)).and_return(client)
     expect(MysqlDbBrowser::ConnectionTester.test(connection)).to eq(success: true)
     expect(MysqlDbBrowser::ClientOptions.tls(nil)).to eq({})
     expect { MysqlDbBrowser::ClientOptions.tls("prefer") }.to raise_error(Mysql2::Error)
+  end
+
+  it "reaches the native connect only after identity verification is accepted" do
+    stub_const("Mysql2::Client::SSL_MODE_VERIFY_IDENTITY", 5)
+    expect_any_instance_of(Mysql2::Client).to receive(:ssl_mode=).with(5).and_return(0)
+    expect_any_instance_of(Mysql2::Client).to receive(:connect).and_raise(Mysql2::Error, "reached native connect")
+
+    result = MysqlDbBrowser::ConnectionTester.test(Factories.mysql_connection(tls_mode: "verify_full"))
+    expect(result).to eq(success: false, error: "reached native connect")
+  end
+
+  [ nil, 1 ].each do |status|
+    it "stops every client before connecting when the native SSL setter returns #{status.inspect}" do
+      connection = Factories.mysql_connection(tls_mode: "verify_full")
+      stub_const("Mysql2::Client::SSL_MODE_VERIFY_IDENTITY", 5)
+      allow_any_instance_of(Mysql2::Client).to receive(:ssl_mode=).with(5).and_return(status)
+      expect_any_instance_of(Mysql2::Client).not_to receive(:connect)
+
+      expect(MysqlDbBrowser::ConnectionTester.test(connection)).to eq(success: false, error: "Verified TLS is unavailable")
+      expect { MysqlDbBrowser::SchemaInspector.new(connection).databases }
+        .to raise_error(MysqlDbBrowser::SchemaInspector::Unavailable, "Verified TLS is unavailable")
+      expect { MysqlDbBrowser::QueryExecutor.new(connection).execute("SELECT 1", user: admin) }
+        .to raise_error(MysqlDbBrowser::QueryExecutor::Unavailable, "Verified TLS is unavailable")
+    end
   end
 end
