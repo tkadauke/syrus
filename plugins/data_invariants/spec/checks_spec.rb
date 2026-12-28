@@ -171,6 +171,14 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
       finished_at: be_present, failure: { "code" => "plugin_disabled" })
   end
 
+  it "preserves completed checks when the plugin is disabled" do
+    rows.clear
+    described_class.perform_now(check.id)
+    expect(check.reload.outcome).to eq("passing")
+    expect { PluginRecord.find_by!(name: "data_invariants").update!(enabled: false) }
+      .not_to change { check.reload.attributes }
+  end
+
   it "rolls back the stop requests with a failed disable transaction" do
     plugin = PluginRecord.find_by!(name: "data_invariants")
     check
