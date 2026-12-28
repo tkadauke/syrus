@@ -1152,7 +1152,8 @@ from identity keys, discriminators and fixed or incremental cursors. Evidence sn
 non-null values and are limited to 4,096 JSON bytes. Waivers and acceptance
 of legacy data retain their reasons while detections continue. Resolution
 ends the episode. A recurrence starts a new one without the previous decision.
-A missing row alone never resolves a violation.
+Only a successful targeted check or complete scan can confirm that an
+identity is gone. Partial, failed, cancelled or disabled checks leave it open.
 
 Internal draft tests run plain EXPLAIN and compare two bounded reads without
 saving a version, activating a rule, advancing its cursor or opening violations.
@@ -1180,7 +1181,15 @@ for UTC timestamps with an integer tie-breaker. Project non-null cursor
 columns directly. The database supplies the maximum key or server time
 before the scan. Overlap rechecks a range of keys or seconds for late commits
 and timestamp rounding. Each rule version starts fresh. Only a completed
-interval advances its cursor. Counts apply to that interval alone.
+interval advances its cursor. Before scanning the interval, Syrus rechecks
+up to 100 open identities, oldest detections first, subject to the rule's
+limits. Confirmed historical violations count once even if the interval also
+includes them. Preventing new bad writes leaves existing violations open.
+
+Add `"reconcile_interval_seconds":86400` inside `cursor` for a daily full
+scan, or choose another positive interval in seconds. Full scans start on
+their own schedule, can find older rows outside the window and leave the
+incremental cursor unchanged. Omit the setting to skip scheduled full scans.
 
 After an interruption, a statement-consistent check can retry once from its
 last committed page. Inserts ahead of the key can appear in the new snapshot.
