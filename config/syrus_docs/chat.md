@@ -1007,6 +1007,8 @@ Confirmation starts a `break_glass_repair` Workflow on a worker advertising
 `toolchain:gh_broker`. A failed `gh` check blocks the repair agent. Each repair
 Run stops at 15 minutes or 100 provider-reported tool calls and requires
 operator review if either limit is reached.
+Distributed graders use their own target requirements and can run on workers
+without the broker capability.
 
 The credential exists only for that manual Run, is scoped to the Job's
 repository, and is removed when the agent invocation ends. Authenticated
