@@ -134,6 +134,13 @@ RSpec.describe AppSetting, :reset_plugin_registry do
     expect(AppSetting.grade_max_iterations).to eq(2)
   end
 
+  it "leaves merge-train failure behavior to the policy rungs" do
+    expect(described_class).not_to respond_to(
+      :merge_train_keeps_assembly_on_failure?,
+      :merge_train_keeps_fixes_on_failure?
+    )
+  end
+
   it ".adversarial_review_rounds defaults to 0 and reflects the setting" do
     expect(AppSetting.adversarial_review_rounds).to eq(0)
 
