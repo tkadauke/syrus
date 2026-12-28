@@ -14,6 +14,7 @@ RSpec.describe DataInvariants::RuleVersions do
     { rule: rule, context: context, expected_number: 0, adapter: "mysql", sql: "SELECT id, note FROM accounts",
       identity_columns: [ "id" ], settings: { evidence_columns: [ "note" ], timeout_ms: 100, max_rows: 2, max_bytes: 256 } }
   end
+  let(:source) { DataInvariants::Database::Source.new("reports", 1) }
   let(:fields) { %w[id note] }
   let(:rows) { [ { "id" => 1, "note" => "private evidence" } ] }
   let(:passes) { [ rows, rows ] }
@@ -21,11 +22,13 @@ RSpec.describe DataInvariants::RuleVersions do
   before do
     adapter = database
     allow(DataInvariants::Database).to receive(:for).with(target, context: context).and_return(adapter)
+    allow(database).to receive(:source_current?).with(source).and_return(true)
     allow(database).to receive(:verify) do |_, on_columns:, **_, &block|
       passes.each_with_index do |sample, pass|
         on_columns.call(fields, pass)
         sample.each { |row| block.call(row, pass) }
       end
+      source
     end
   end
 
@@ -40,7 +43,7 @@ RSpec.describe DataInvariants::RuleVersions do
       "identity_generation" => 1, "identity_reset" => false, "identity_columns" => [ "id" ],
       "evidence_columns" => [ "note" ], "max_rows" => 2, "timeout_ms" => 100, "max_bytes" => 256)
     expect(first.evaluation.to_json).not_to include("private")
-    second = publish(expected_number: 1, sql: "SELECT id, note FROM accounts WHERE id > 0",
+    second = publish(expected_number: 1, confirm_same_identity: true, sql: "SELECT id, note FROM accounts WHERE id > 0",
       settings: { max_rows: 5 }, consistency: "snapshot")
     expect(rule.reload.current_version).to eq(second)
     expect(second.reload.evaluation).to include("max_rows" => 5, "consistency" => "snapshot", "identity_generation" => 1)
@@ -50,6 +53,25 @@ RSpec.describe DataInvariants::RuleVersions do
     expect { rule.update!(max_rows: 6) }.to raise_error(ActiveRecord::RecordInvalid)
     expect { rule.versions.create!(number: 3, sql: first.sql, evaluation: first.evaluation) }
       .to raise_error(ActiveRecord::RecordInvalid)
+  end
+
+  it "requires an explicit decision for a different identity expression with the same alias and type" do
+    publish(sql: "SELECT account_id AS id, note FROM accounts")
+    edit = options.merge(expected_number: 1, sql: "SELECT owner_id AS id, note FROM accounts")
+    expect { described_class.publish!(**edit) }.to raise_error(described_class::ResetRequired)
+    expect { described_class.publish!(**edit, confirm_same_identity: "false") }.to raise_error(described_class::ResetRequired)
+    replacement = described_class.reset_identity!(**edit)
+    expect(replacement.evaluation).to include("identity_generation" => 2, "identity_confirmed" => false)
+  end
+
+  it "records confirmation for changes to parameters that may affect identity" do
+    query = { sql: "SELECT id + ? AS id, note FROM accounts",
+      parameters: [ { "name" => "delta", "type" => "integer", "value" => 1 } ] }
+    publish(**query)
+    query[:parameters].first["value"] = 2
+    expect { publish(expected_number: 1, **query) }.to raise_error(described_class::ResetRequired)
+    version = publish(expected_number: 1, confirm_same_identity: true, **query)
+    expect(version.reload.evaluation).to include("identity_generation" => 1, "identity_confirmed" => true)
   end
 
   it "checks aliases even for no violations" do
@@ -116,6 +138,7 @@ RSpec.describe DataInvariants::RuleVersions do
     allow(database).to receive(:verify) do |_, on_columns:, **|
       2.times { |pass| on_columns.call(fields, pass) }
       rule.update!(max_bytes: 123)
+      source
     end
     expect { publish }.to raise_error(described_class::Stale)
     expect(rule.reload.versions).to be_empty

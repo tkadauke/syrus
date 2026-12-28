@@ -5,8 +5,8 @@ module DataInvariants
     class Stale < StandardError; end
     class ResetRequired < StandardError; end
 
-    def self.publish!(**options)
-      new(**options).append!(reset: false)
+    def self.publish!(confirm_same_identity: false, **options)
+      new(**options).append!(reset: false, confirm_same_identity: confirm_same_identity)
     end
 
     def self.reset_identity!(**options)
@@ -30,32 +30,40 @@ module DataInvariants
       @definition = RuleDefinition.new(@rule, **query)
     end
 
-    def append!(reset:)
+    def append!(reset:, confirm_same_identity: false)
       previous = check_current!(@rule)
       evaluation = @definition.evaluation
       prior = previous&.evaluation
+      query_changed = previous && (previous.sql != @definition.sql || prior["parameters"] != evaluation["parameters"])
       if reset
         raise ResetRequired unless previous
+      elsif query_changed && !confirm_same_identity.equal?(true)
+        raise ResetRequired
       elsif previous && prior.values_at(*IDENTITY_FIELDS) != evaluation.values_at(*IDENTITY_FIELDS)
         raise ResetRequired
       end
 
       # Do not hold a host database lock during remote I/O.
-      types = RuleSample.verify!(@definition, @rule.target.database(context: @context))
+      database = @rule.target.database(context: @context)
+      types, source = RuleSample.verify!(@definition, database)
       number = @expected + 1
       generation = number
       if previous && !reset
+        raise ResetRequired unless prior["source_fingerprint"] == source.fingerprint
+
         old_types = prior["identity_types"]
         raise ResetRequired if old_types && types && old_types != types
         types ||= old_types
         generation = prior.fetch("identity_generation")
       end
       snapshot = evaluation.merge("identity_generation" => generation, "identity_types" => types,
+        "source_fingerprint" => source.fingerprint, "identity_confirmed" => !!query_changed && !reset,
         "identity_reset" => reset, "author_id" => @context.user.id)
       Rule.transaction do
         locked = Rule.lock.find(@rule.id)
         raise Stale unless locked.attributes == @original && Target.lock.find(locked.target_id).attributes == @target
         check_current!(locked)
+        raise Stale unless database.source_current?(source)
         version = locked.versions.build(number: number, sql: @definition.sql, evaluation: snapshot)
         version.save!(context: :publication)
         locked.update!(@rule.attributes.slice(*Rule::VERSION_SETTINGS))
