@@ -25,7 +25,12 @@ module PendingActions
       job.with_lock do
         job.reload(lock: true)
         eligibility = RepairPreflight.reconcile_job_state(job: job, mode: mode)
-        eligibility.ensure_eligible!
+        unless eligibility.eligible?
+          raise PreconditionMoot.new(
+            eligibility.blocking_preconditions.join("; "),
+            reason_code: "reconcile_unavailable"
+          )
+        end
         JobStateRepair.reconcile!(job: job, mode: mode, reason: reason).job
       end
     end
@@ -57,6 +62,21 @@ module PendingActions
     repairs_job!
 
     private
+
+    def repair_availability_entry
+      job = repair_action_job_or_nil
+      return unless job && MODES.include?(payload["mode"].to_s)
+
+      eligibility = RepairPreflight.reconcile_job_state(job: job, mode: payload["mode"])
+      return Repairs::Availability.for(job).fetch("reconcile") if eligibility.eligible?
+
+      Repairs::Availability::Entry.new(
+        operation: "reconcile",
+        status: "disabled",
+        reason_code: "reconcile_unavailable",
+        message: eligibility.blocking_preconditions.join("; ")
+      )
+    end
 
     def validate_transition_guard(errors)
       return unless action.new_record?

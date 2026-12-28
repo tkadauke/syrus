@@ -6,7 +6,12 @@ module PendingActions
     def execute
       workflow = Workflow.find(payload.fetch("workflow_id"))
       progress!("Cleaning workspace for #{workflow.slug}...")
-      raise ArgumentError, "Workflow workspace is still in use by active steps, runs, or spawned processes." unless workflow.cleanup_workspace!
+      unless workflow.cleanup_workspace!
+        raise PreconditionMoot.new(
+          "Workflow workspace is still in use by active steps, runs, or spawned processes.",
+          reason_code: "workspace_in_use"
+        )
+      end
 
       nil
     end
@@ -41,7 +46,17 @@ module PendingActions
 
     def repair_availability_entry
       workflow = Workflow.find_by(id: payload["workflow_id"])
-      Repairs::Availability.for(workflow.job).fetch("recheck_external") if workflow
+      return unless workflow
+      if workflow.cleanup_blocked_by_active_descendants?
+        return Repairs::Availability::Entry.new(
+          operation: "recheck_external",
+          status: "disabled",
+          reason_code: "workspace_in_use",
+          message: "Workflow workspace is still in use by active steps, runs, or spawned processes."
+        )
+      end
+
+      Repairs::Availability.for(workflow.job).fetch("recheck_external")
     end
   end
 end
