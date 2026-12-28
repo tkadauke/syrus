@@ -5,6 +5,7 @@ RSpec.describe Problem::Kind do
     def emitted_classifications
       classifier_source = Rails.root.join("app/services/run_failure_classifier.rb").read
       repair_executor_source = Rails.root.join("app/services/work_engine/repair_executor.rb").read
+      budget_source = Rails.root.join("app/services/manual_agentic_run/budget.rb").read
       step_sources = Step::Kind.entries.flat_map do |entry|
         entry.handler_class.ancestors.take_while { |ancestor| ancestor != Object }.flat_map do |ancestor|
           methods = ancestor.public_instance_methods(false) + ancestor.protected_instance_methods(false) +
@@ -19,6 +20,7 @@ RSpec.describe Problem::Kind do
 
       classifier_source.scan(/result\(\s*"([a-z_]+)"/).flatten + classifier_constants +
         repair_executor_source.scan(/classification:\s*"([a-z_]+)"/).flatten +
+        budget_source.scan(/problem_code:\s*:([a-z0-9_]+)/).flatten +
         step_sources.flat_map { |path| File.read(path).scan(/(?:fail_with!\(|problem_code )[:\s]*:([a-z0-9_]+)/).flatten } +
         # Codes declared at the agent-result boundary rather than by a Step raise.
         step_sources.flat_map { |path| File.read(path).scan(/return "([a-z_]+)" if (?:McpInvocationContext|generic)/).flatten } +
