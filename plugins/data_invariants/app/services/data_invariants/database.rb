@@ -19,6 +19,12 @@ module DataInvariants
       run(:select, sql, binds, timeout_ms, &block)
     end
 
+    # Both passes see the same snapshot. Inspect driver metadata before a
+    # row hash can collapse duplicate aliases, even for an empty result.
+    def verify(sql, binds:, timeout_ms:, on_columns:, &block)
+      run(:verify, sql, binds, timeout_ms, on_columns: on_columns, &block)
+    end
+
     def explain(sql, binds: [], timeout_ms: 5_000, &block)
       run(:explain, sql, binds, timeout_ms, &block)
     end
@@ -58,7 +64,7 @@ module DataInvariants
       Time === value || Date === value || (Numeric === value && value.real? && value.finite?)
     end
 
-    def run(operation, sql, binds, timeout_ms)
+    def run(operation, sql, binds, timeout_ms, on_columns: nil)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       rows = 0
       outcome = :rejected
@@ -70,9 +76,9 @@ module DataInvariants
       statement = "EXPLAIN #{statement}" if operation == :explain
       outcome = :interrupted
       with_client do |client|
-        stream(client, statement, binds, timeout_ms) do |row|
+        stream(client, statement, binds, timeout_ms, on_columns) do |row, pass|
           rows += 1
-          yield row
+          on_columns ? yield(row, pass) : yield(row)
         end
         nil
       end
