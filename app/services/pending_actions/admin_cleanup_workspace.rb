@@ -1,6 +1,7 @@
 module PendingActions
   class AdminCleanupWorkspace < Base
     action_key "admin_cleanup_workspace"
+    availability_operation :recheck_external
 
     def execute
       workflow = Workflow.find(payload.fetch("workflow_id"))
@@ -34,6 +35,13 @@ module PendingActions
     def repair_snapshot_targets
       workflow = Workflow.find_by(id: payload["workflow_id"])
       [ workflow&.job ]
+    end
+
+    private
+
+    def repair_availability_entry
+      workflow = Workflow.find_by(id: payload["workflow_id"])
+      Repairs::Availability.for(workflow.job).fetch("recheck_external") if workflow
     end
   end
 end

@@ -1,6 +1,7 @@
 module PendingActions
   class ReconcileJobState < Base
     action_key "reconcile_job_state"
+    availability_operation :reconcile
 
     MODES = %w[
       auto
