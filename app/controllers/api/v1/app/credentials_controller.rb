@@ -233,10 +233,10 @@ module Api
             return render_oauth_provider_account(account)
           end
           Current.user.update!(codex_auth_mode: "chatgpt_login", codex_auth_json: auth_json)
-          refresh_affected_provider_availability(Current.user.saved_changes.keys)
           session.delete(:codex_oauth)
 
           probe = CredentialProbe.call(user: Current.user, credential: "codex_auth_json")
+          commit_provider_recovery!("codex", Current.user.default_provider_account("codex")) if probe.ok
           render json: { credential_test: probe.as_json, message: probe.message }
         rescue StandardError => e
           raise unless oauth_exchange_error?(e)
@@ -339,9 +339,15 @@ module Api
         def render_oauth_provider_account(account)
           result = AgentProviders.for(account.provider_key).refresh_usage!(user: Current.user, provider_account: account, force: true)
           availability = ::App::ProviderAvailability.for_user(Current.user, account.provider_key, provider_account: account, cached: false)
+          validated = result.respond_to?(:ok?) && result.ok?
+          if validated
+            commit_provider_recovery!(account.provider_key, account)
+            availability = ::App::ProviderAvailability.for_user(Current.user, account.provider_key, provider_account: account, cached: false)
+          end
+          credential_ok = result.respond_to?(:ok?) ? result.ok? : availability&.dig(:state) != "auth_error"
           render json: {
             provider_account: provider_account_json(account, availability: availability),
-            credential_test: { credential: account.authentication_kind, ok: true, message: result.try(:message) || availability&.dig(:message), details: {} },
+            credential_test: { credential: account.authentication_kind, ok: credential_ok, message: result.try(:message) || availability&.dig(:message), details: {} },
             message: result.try(:message) || availability&.dig(:message)
           }
         end
@@ -581,6 +587,12 @@ module Api
             refresh_provider_availability(provider)
             ProviderAvailabilityWakeup.call(provider: provider, user: Current.user)
           end
+        end
+
+        def commit_provider_recovery!(provider, account)
+          return unless account
+
+          ProviderCredentialRecovery.commit!(user: Current.user, provider: provider, provider_account: account)
         end
 
         def blank_write_only_value?(key, value)

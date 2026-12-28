@@ -35,6 +35,7 @@ class ProviderAccount < ApplicationRecord
 
   before_validation :assign_public_id, on: :create
   before_validation :assign_generated_label, on: :create
+  before_save :advance_credential_generation, if: :will_save_change_to_credential_payload?
 
   scope :enabled, -> { where(enabled: true) }
   scope :in_position_order, -> { order(:position, :id) }
@@ -107,6 +108,12 @@ class ProviderAccount < ApplicationRecord
 
   def assign_public_id
     self.public_id ||= SecureRandom.uuid
+  end
+
+  def advance_credential_generation
+    return if new_record?
+
+    self.credential_generation = credential_generation.to_i + 1
   end
 
   def provider_is_registered

@@ -834,13 +834,17 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
     saved = JSON.parse(user.codex_auth_json)
     expect(saved["auth_mode"]).to eq("chatgpt")
     expect(saved.dig("tokens", "access_token")).to eq("access-token-new")
-    expect(AgentProviders::Codex).to have_received(:refresh_usage!).with(user: user, force: true)
-    expect(ProviderAvailabilityWakeup).to have_received(:call).with(provider: "codex", user: user).at_least(:once)
+    account = user.default_provider_account("codex")
+    expect(account.recovered_credential_generation).to eq(account.credential_generation)
+    expect(ProviderAvailabilityEvidence.find_by!(account_id: account.public_id, source: "credential_recheck").status).to eq("available")
+    expect(ProviderAvailabilityWakeup).to have_received(:call)
+      .with(provider: "codex", user: user, provider_account: account).at_least(:once)
   end
 
   it "names an OAuth-connected Codex subscription after the id_token email" do
     sign_in_as(user)
-    allow(AgentProviders::Codex).to receive(:refresh_usage!).and_return(nil)
+    usage_result = CodexUsageProbe::Result.new(status: "ok", snapshot: {}, message: "Codex credentials are valid.")
+    allow(AgentProviders::Codex).to receive(:refresh_usage!).and_return(usage_result)
     allow(ProviderAvailabilityWakeup).to receive(:call)
     allow(CodexOauth).to receive(:start_callback_listener).and_return(true)
     post "/api/v1/app/credentials/codex_oauth_start", params: { provider_account: true }
@@ -853,6 +857,31 @@ RSpec.describe "API: /api/v1/app/credentials", type: :request do
 
     expect(response).to have_http_status(:ok), response.body
     expect(parse_body.dig("provider_account", "name")).to eq("Codex - dev@example.com")
+    account = user.provider_accounts.find_by!(public_id: parse_body.dig("provider_account", "id"))
+    expect(account.recovered_credential_generation).to eq(account.credential_generation)
+  end
+
+  it "commits recovery for a reauthenticated named Codex account" do
+    sign_in_as(user)
+    account = user.provider_accounts.create!(
+      provider_key: "codex", position: 1, label: "Work", authentication_kind: "chatgpt_login",
+      credential_payload: { "codex_auth_mode" => "chatgpt_login", "codex_auth_json" => "old" }
+    )
+    old_generation = account.credential_generation
+    usage_result = CodexUsageProbe::Result.new(status: "ok", snapshot: {}, message: "Codex credentials are valid.")
+    allow(AgentProviders::Codex).to receive(:refresh_usage!).and_return(usage_result)
+    allow(CodexOauth).to receive(:start_callback_listener).and_return(true)
+    post "/api/v1/app/credentials/codex_oauth_start", params: { provider_account_id: account.public_id }
+    state = Rack::Utils.parse_query(URI(parse_body["authorize_url"]).query)["state"]
+    stub_request(:post, CodexOauth::TOKEN_URL)
+      .to_return(status: 200, body: { id_token: "i", access_token: "a", refresh_token: "r" }.to_json, headers: { "Content-Type" => "application/json" })
+
+    post "/api/v1/app/credentials/codex_oauth_exchange", params: { code: "auth-code##{state}" }
+
+    expect(response).to have_http_status(:ok), response.body
+    account.reload
+    expect(account.credential_generation).to be > old_generation
+    expect(account.recovered_credential_generation).to eq(account.credential_generation)
   end
 
   it "names an OAuth-connected Claude subscription after the token response email, then falls back" do

@@ -190,14 +190,15 @@ module Admin
 
       def current_negative_evidence(user_id, provider, status)
         latest_negative_evidence(user_id, provider, status: status).presence&.then do |evidence|
-          evidence unless suppressed_by_positive_after?(user_id, provider, evidence)
+          evidence unless evidence.superseded_by_credential_recovery? || suppressed_by_positive_after?(user_id, provider, evidence)
         end
       end
 
       def latest_displayable_evidence(user_id, provider)
         evidence_for(user_id, provider).detect do |evidence|
           !evidence.repaired_for_circuit? &&
-            !(evidence.status == "auth_error" && suppressed_by_positive_after?(user_id, provider, evidence))
+            !(evidence.status == "auth_error" &&
+              (evidence.superseded_by_credential_recovery? || suppressed_by_positive_after?(user_id, provider, evidence)))
         end
       end
 
