@@ -108,6 +108,8 @@ RSpec.describe DataInvariants::Incremental, type: :request do
     second, replay = run_with_fingerprints
     expect(second).to have_attributes(cursor_lower: [ 6 ], cursor_upper: [ 9 ], rows_processed: 4)
     expect(original & replay).to have_attributes(size: 2)
+    expect(second.occurrences.pluck(:fingerprint)).to match_array(replay)
+    expect(rule.violations.where(detection_count: 2).pluck(:fingerprint)).to match_array(original & replay)
     expect(second.observations["cursor"]).to include("previous_check_id" => first.id, "overlap" => 2)
   end
 
