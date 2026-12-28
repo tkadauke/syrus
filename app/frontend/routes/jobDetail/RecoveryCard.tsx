@@ -21,10 +21,26 @@ const ACTION_KEYS: Record<JobRecoveryDecision["recommended_action"], string> = {
   wait: "recovery_action_wait",
   operator_only: "recovery_action_operator_only"
 }
+
+const HISTORY_ACTIONS: Record<string, string> = {
+  hold: "recovery_held",
+  release_lock: "recovery_locks_released"
+}
+
+const HISTORY_REASONS: Record<string, string> = {
+  scheduled_retry: "recovery_scheduled_retry",
+  queued_relaunch: "recovery_queued_relaunch",
+  runaway_protection: "recovery_runaway_protection",
+  inactive_holder: "recovery_inactive_holder"
+}
+
 export function RecoveryCard({ command, payload }: { command: ReturnType<typeof useJobCommand>; payload: JobDetailPayload }) {
   const { t } = useT("jobs")
   const [dialogOpen, setDialogOpen] = useState(false)
   const decision = payload.actions.recovery_decision
+  function historyLabel(labels: Record<string, string>, value: string, fallback = value) {
+    return Object.hasOwn(labels, value) ? t(labels[value]) : fallback
+  }
   const repairs = <RepairControls command={command} payload={payload} />
   if (!decision || !["failed", "blocked", "cancelled"].includes(payload.job.state)) return repairs
   const closure = decision.mode === "closure"
@@ -75,13 +91,15 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
             <ol className="mt-2 space-y-2 border-l border-border pl-4 text-sm">
               {timeline.map((item) => (
                 <li key={item.id}>
-                  <span className="font-medium text-text-primary">{item.action.replaceAll("_", " ")}</span>
+                  <span className="font-medium text-text-primary">{historyLabel(HISTORY_ACTIONS, item.action, item.action.replaceAll("_", " "))}</span>
                   <span className="text-text-secondary">
                     {" "}
                     · {item.actor} · {item.origin.replaceAll("_", " ")}
                   </span>
                   {item.resulting_revision ? <code className="ml-2 text-xs">{item.resulting_revision.slice(0, 8)}</code> : null}
-                  {item.reason || item.guidance ? <p className="mt-0.5 text-xs text-text-muted">{item.reason || item.guidance}</p> : null}
+                  {item.reason || item.guidance ? (
+                    <p className="mt-0.5 text-xs text-text-muted">{item.reason ? historyLabel(HISTORY_REASONS, item.reason) : item.guidance}</p>
+                  ) : null}
                 </li>
               ))}
             </ol>
