@@ -56,10 +56,16 @@ module DataInvariants
 
     # A lost snapshot cannot be continued on another connection. Only
     # statement-consistent checks can resume across leases, once per check.
-    def self.retry_or_stop!(check, status, code)
-      check.with_lock do
+    def self.retry_or_stop!(check, status, code, stale_before: nil)
+      # Disable locks the plugin before sweeping queued and running checks.
+      # Take locks in that order so a retry cannot move between the sweeps.
+      Check.transaction do
+        plugin = Syrus::Host::PluginRecords.find_by_name("data_invariants")&.lock!
+        check.lock!
+        next if stale_before && check.updated_at >= stale_before
+
         checkpoint = check.page_checkpoint
-        unless check.running_attempt? && checkpoint&.dig("key") && !checkpoint["retried"] &&
+        unless plugin&.enabled? && check.running_attempt? && checkpoint&.dig("key") && !checkpoint["retried"] &&
             check.rule_version.evaluation["consistency"] == "statement" && DataInvariants.enabled? && check.rule.enabled?
           next check.stop!(status, code)
         end
