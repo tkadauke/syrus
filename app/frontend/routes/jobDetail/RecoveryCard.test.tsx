@@ -61,12 +61,15 @@ describe("RecoveryCard", () => {
   })
 
   it("offers a hold outside failed Jobs and hides lock release without an authorized holder", () => {
-    const data = payload({
-      repair_availability: {
-        hold: { operation: "hold", status: "available", available: true },
-        release_lock: { operation: "release_lock", status: "available", available: true }
-      }
-    }, { state: "queued" })
+    const data = payload(
+      {
+        repair_availability: {
+          hold: { operation: "hold", status: "available", available: true },
+          release_lock: { operation: "release_lock", status: "available", available: true }
+        }
+      },
+      { state: "queued" }
+    )
     render(<RecoveryCard command={command()} payload={data} />)
     expect(screen.getByRole("button", { name: "Hold relaunches" })).toBeVisible()
     expect(screen.queryByRole("button", { name: /Release locks/ })).toBeNull()
