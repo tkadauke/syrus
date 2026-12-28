@@ -39,4 +39,4 @@ models:
     path: app/services/mcp/tools/runtime_start_tool.rb
     owner: RuntimeStartTool
     method: assign_relay_worker!
-    sha: 719efca7bfd5f54c
+    sha: df244f184c72aee7
