@@ -15,11 +15,12 @@ module PendingActions
       actor = action.subject
       actor_type = closure_actor_type(actor)
       actor_id = actor&.id || (action.requested_by == "agent" ? action.chat_session_id : user.id)
-      StateTransition.with_source("operator", user:, reason: definition.reason,
-                                  metadata: { "actor_type" => actor_type,
-                                              "actor_id" => actor_id,
-                                              "chat_session_id" => action.chat_session_id,
-                                              "via" => "tool" }.compact) do
+      metadata = { "actor_type" => actor_type, "actor_id" => actor_id, "chat_session_id" => action.chat_session_id, "via" => "tool" }.compact
+      if payload["operation"]
+        return Repairs::JobOperation.call(job:, user:, operation: payload.fetch("operation"), origin: "tool", note:, metadata:, references:)
+      end
+
+      StateTransition.with_source("operator", user:, reason: definition.reason, metadata:) do
         ApplicationRecord.transaction do
           job.cancel_active_execution!
           job.update!(canonical_job:) if canonical_job
@@ -34,6 +35,9 @@ module PendingActions
       # A request stored before a rename keeps the legacy name (F175, as F170).
       definition = payload["closure_reason"].present? && Job::ClosureReason.find(Job::ClosureReason.normalize(payload["closure_reason"]))
       errors.add(:payload, "closure_reason is invalid") unless definition
+      if payload["operation"] && Repairs::JobOperation::CLOSURES[payload["operation"]] != definition&.reason
+        errors.add(:payload, "operation and reason disagree")
+      end
       validate_requirements!(definition, Array(payload["references"]), payload["note"], errors:) if definition
     end
 
@@ -43,6 +47,14 @@ module PendingActions
     def presentation_detail = payload["note"].presence
 
     private
+
+    def repair_availability_entry
+      operation = payload["operation"]
+      return unless Repairs::JobOperation::CLOSURES.key?(operation)
+
+      job = repair_action_job_or_nil
+      Repairs::Availability.new(job).public_send(operation) if job
+    end
 
     def canonical_job_for(definition, references, job)
       return unless definition.reason == "duplicate"

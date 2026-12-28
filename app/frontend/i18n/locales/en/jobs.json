@@ -1,4 +1,13 @@
 {
+  "repair_unpause": "Unpause Job",
+  "repair_close_no_change": "Close as not needed",
+  "repair_close_no_change_confirm": "Close successfully without changes? This satisfies success dependencies.",
+  "repair_abandon": "Abandon Job",
+  "repair_abandon_confirm": "Cancel active work and close this Job as cancelled? Open pull requests and the Job branch may be removed.",
+  "repair_hold": "Hold relaunches",
+  "repair_hold_confirm": "Pause retries and queued work until you unpause the Job? Running work can finish.",
+  "repair_release_lock": "Release locks for WorkUnit {{unit}}",
+  "repair_release_lock_confirm": "Release stale locks held by WorkUnit {{unit}}?",
   "live_activity_start": "Follow on Lock Screen",
   "title": "Jobs",
   "loading": "Loading Job...",

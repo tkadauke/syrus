@@ -1,6 +1,7 @@
 module Recovery
   class Plan
     ACTIONS = {
+      close_no_change: "close_no_change", abandon: "abandon",
       retry_step: "retry_fresh_session", resume_step: "resume", repair_with: "repair_with_guidance",
       restart_grade_loop: "restart_grade_loop", rerun_iteration: "rerun_unchanged", branch: "run_branch",
       rebuild_unit: "rebuild_unit", restart_workflow: "fresh_implementation", defer: "wait",

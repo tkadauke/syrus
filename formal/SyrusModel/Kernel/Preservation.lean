@@ -124,6 +124,19 @@ theorem lock_dropped_only_if_holder_inactive (w : World) (l : Lock) (hl : l ∈ 
   | false => rfl
   | true => exact absurd (List.mem_filter.mpr ⟨hl, hk⟩) hd
 
+/-- The operator may release one holder's locks only after the same unit
+    sync used by reconciliation and only once all its live Runs are gone. -/
+def operatorLocks (w : World) (holder : Id) (noLiveRun : Bool) : List Lock :=
+  w.locks.filter fun l => l.unit != holder || !noLiveRun || w.lockKeep l
+
+theorem operator_release_safe (w : World) (l : Lock) (holder : Id) (noLiveRun : Bool)
+    (hl : l ∈ w.locks) (hd : l ∉ w.operatorLocks holder noLiveRun) :
+    l.unit = holder ∧ noLiveRun = true ∧ w.lockKeep l = false := by
+  simp [operatorLocks, hl] at hd
+  have gone : l ∉ w.reconcile.locks := by
+    simp [reconcile, hd]
+  exact ⟨hd.1.1, hd.1.2, lock_dropped_only_if_holder_inactive w l hl gone⟩
+
 /-- Reconciliation never creates records: every reconciled Run, Step, unit or
     lock comes from one in the original world with the same id or key. -/
 theorem reconcile_no_new_runs (w : World) (r : Run) (hr : r ∈ w.reconcile.runs) :

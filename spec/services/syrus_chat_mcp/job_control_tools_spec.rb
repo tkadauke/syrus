@@ -38,6 +38,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
         Mcp::Tools::UpdateJobTool,
         Mcp::Tools::CancelJobTool,
         Mcp::Tools::CloseJobTool,
+        Mcp::Tools::HoldJobRelaunchesTool,
         Mcp::Tools::CloseJobSuccessfullyTool,
         Mcp::Tools::RetryJobTool,
         Mcp::Tools::BaseRefreshRetryJobTool,
@@ -129,6 +130,40 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(pending_action).to have_attributes(action: "cancel_job", requested_by: "agent")
     expect(pending_action.payload).to eq("job_id" => job.id, "reason" => "No longer needed.")
     expect(job.reload).to be_open
+  end
+
+  it "checks typed closure evidence before the card and cancels a moot abandon" do
+    job = Factories.job_record(repository:, state: "failed")
+    response = call_tool("close_job", job_id: job.id, operation: "close_no_change", reason: "not_needed")
+    expect(response.dig(:result, :isError)).to be(true)
+    expect(ChatPendingAction.where(chat_session:)).to be_empty
+
+    response = call_tool("close_job", job_id: job.id, operation: "abandon", reason: "cancelled")
+    pending = ChatPendingAction.find(payload(response).fetch(:pending_action_id))
+    job.update!(landed_sha: "a" * 40)
+    expect { pending.confirm!(user:) }.to raise_error(PendingActions::PreconditionMoot)
+    expect(pending.reload).to have_attributes(state: "cancelled", execution_error_code: "delivery_evidence")
+    expect(job.reload).to be_failed
+  end
+
+  it "confirms a typed no-change closure with the registered successful reason" do
+    job = Factories.job_record(repository:, state: "failed")
+    workflow = Workflow.create!(job:, trigger_kind: "initial", agent_provider: job.agent_provider, state: "failed")
+    workflow.steps.create!(kind: "implement", position: 1, state: "failed", details: { "failure_code" => "no_changes_produced" })
+    response = call_tool("close_job", job_id: job.id, operation: "close_no_change", reason: "not_needed")
+    ChatPendingAction.find(payload(response).fetch(:pending_action_id)).confirm!(user:)
+    expect(job.reload).to have_attributes(state: "closed", closure_reason: "not_needed")
+  end
+
+  it "holds relaunches without requiring a dependency edit" do
+    job = Factories.job_record(repository:, state: "failed")
+    arguments = { job_id: job.id, reason: "Inspect repeated launches" }
+    expect(call_tool("hold_job_relaunches", arguments).dig(:result, :isError)).to be(true)
+    job.update!(runaway_protection: "failed_workflows")
+    pending = ChatPendingAction.find(payload(call_tool("hold_job_relaunches", arguments)).fetch(:pending_action_id))
+    expect(pending.payload).to include("reason_code" => "runaway_protection", "release_condition" => "manual_unpause")
+    pending.confirm!(user:)
+    expect(job.reload).to be_manual_paused
   end
 
   it "requires a registered close_job reason and its declared evidence" do
@@ -1335,6 +1370,7 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
           Mcp::Tools::UnapproveJobTool,
           Mcp::Tools::SetJobPriorityTool,
           Mcp::Tools::CloseJobTool,
+        Mcp::Tools::HoldJobRelaunchesTool,
           Mcp::Tools::RetryJobTool,
           Mcp::Tools::ForceFailJobTool,
           Mcp::Tools::RebaseJobTool

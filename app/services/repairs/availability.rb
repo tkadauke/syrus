@@ -19,9 +19,10 @@ module Repairs
 
     def self.for(job) = new(job).entries
 
-    def initialize(job)
+    def initialize(job, workflow: nil, can_release_lock: true)
       @job = job
-      @workflow = Recovery::WorkflowSelection.for(job)
+      @can_release_lock = can_release_lock
+      @workflow = Recovery::WorkflowSelection.for(job, workflow:)
     end
 
     def entries
@@ -105,10 +106,75 @@ module Repairs
 
     def retry_from_source = available(:retry_from_source)
 
+    NO_CHANGE_CODES = %w[no_changes_produced pr_open_no_commits_between empty_commit].freeze
+
+    def close_no_change
+      return hidden(:close_no_change, :terminal_job) unless job.may_close?
+      return hidden(:close_no_change, :delivery_evidence) if delivery_evidence?
+      return hidden(:close_no_change, :no_failed_workflow) unless workflow&.failed?
+      return hidden(:close_no_change, :not_latest_workflow) unless workflow.latest_for_job?
+      return hidden(:close_no_change, :no_change_evidence_missing) unless no_change_code
+
+      available(:close_no_change)
+    end
+
+    def no_change_code
+      return @no_change_code if defined?(@no_change_code)
+
+      run = RetryFailedStepEnqueuer.failure_evidence_run(failed_step)
+      codes = [
+        workflow.problem&.code, failed_step&.failure_problem&.code, failed_step&.details.to_h["failure_code"],
+        run&.run_failure_classification&.classification, run&.agent_outcome
+      ]
+      @no_change_code = codes.find { |code| NO_CHANGE_CODES.include?(code) }
+    end
+
+    def abandon
+      return hidden(:abandon, :terminal_job) unless job.may_close?
+      return hidden(:abandon, :delivery_evidence) if delivery_evidence?
+
+      available(:abandon)
+    end
+
+    def hold
+      return hidden(:hold, :terminal_job) if job.closed?
+      return hidden(:hold, :already_paused) if job.manual_paused?
+      return hidden(:hold, :no_relaunch) unless hold_reason
+
+      available(:hold)
+    end
+
+    def hold_reason
+      @hold_reason ||= relaunch_reason
+    end
+
+    def relaunch_reason
+      return "runaway_protection" if job.runaway_protection.present?
+      return "scheduled_retry" if job.auto_retry_attempts.pending.exists?
+      "queued_relaunch" if job.workflows.where(state: "queued").where.not(id: job.workflows.minimum(:id)).exists?
+    end
+
+    def release_lock
+      releasable_unit ? available(:release_lock) : hidden(:release_lock, :no_stale_lock)
+    end
+
+    def releasable_unit
+      return unless @can_release_lock
+      return @releasable_unit if defined?(@releasable_unit)
+
+      @releasable_unit = WorkUnitLock.active.where(lock_key: relevant_lock_keys).includes(:work_unit).order(:id)
+        .map(&:work_unit).find { |unit| RepairPreflight.terminal_work_unit(work_unit: unit, stale_only: true).eligible? }
+    end
+
+    def relevant_lock_keys
+      keys = [ "job:#{job.id}" ]
+      keys.concat(WorkDefinitions.landing_all_lane_keys_for(job)) if job.approved? || job.landing?
+      keys
+    end
+
     # These operations have payload-specific executor preconditions. Their
     # availability entry deliberately remains broad so a missing/stale id is
     # reported by the command that owns that distinction.
-    def release_lock = available(:release_lock)
     def reconcile = available(:reconcile)
     def recheck_external = available(:recheck_external)
     def break_glass = available(:break_glass)
@@ -125,6 +191,12 @@ module Repairs
     private
 
     attr_reader :job, :workflow
+
+    def delivery_evidence?
+      return @delivery_evidence if defined?(@delivery_evidence)
+
+      @delivery_evidence = job.landed_sha.present? || job.emergency_landed_at.present? || job.deployment_stage_statuses.exists?
+    end
 
     def failed_step
       @failed_step ||= RetryFailedStepEnqueuer.failed_step_for(workflow) if workflow

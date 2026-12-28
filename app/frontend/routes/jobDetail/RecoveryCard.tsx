@@ -3,10 +3,12 @@ import { Button } from "../../components/Button"
 import { Section } from "../../components/ui"
 import { useT } from "../../hooks/useT"
 import type { JobDetailPayload, JobRecoveryDecision } from "../../api/jobs"
-import { useJobCommand } from "./command"
+import { CommandButton, useJobCommand } from "./command"
 import { RetryFeedbackDialog } from "./JobHeader"
 
 const ACTION_KEYS: Record<JobRecoveryDecision["recommended_action"], string> = {
+  close_no_change: "repair_close_no_change",
+  abandon: "repair_abandon",
   rerun_unchanged: "recovery_action_rerun",
   retry_fresh_session: "recovery_action_retry_fresh_session",
   resume: "recovery_action_resume",
@@ -23,7 +25,9 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   const { t } = useT("jobs")
   const [dialogOpen, setDialogOpen] = useState(false)
   const decision = payload.actions.recovery_decision
-  if (!decision || !["failed", "blocked", "cancelled"].includes(payload.job.state)) return null
+  const repairs = <RepairControls command={command} payload={payload} />
+  if (!decision || !["failed", "blocked", "cancelled"].includes(payload.job.state)) return repairs
+  const closure = decision.mode === "closure"
   const operatorDirected = decision.recommended_action === "operator_only"
   const action =
     payload.actions.recovery_action ||
@@ -87,7 +91,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
           <p className="text-sm font-medium text-text-primary">
             {operatorDirected ? t("recovery_available_options") : t("recovery_next_step", { action: actionLabel })}
           </p>
-          {operatorDirected && !action ? null : nonActionable ? (
+          {closure ? null : operatorDirected && !action ? null : nonActionable ? (
             <span className="text-sm font-medium text-text-secondary">{actionLabel}</span>
           ) : (
             <Button disabled={!payload.actions.can_write || !action || command.isPending} onClick={() => setDialogOpen(true)} variant="primary">
@@ -95,11 +99,12 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
             </Button>
           )}
         </div>
+        {repairs}
         {blocker && payload.actions.can_write ? (
           <p className="text-xs text-text-muted">{blocker.message}</p>
         ) : !payload.actions.can_write ? (
           <p className="text-xs text-text-muted">{t("recovery_action_permission_disabled")}</p>
-        ) : !action ? (
+        ) : !action && !closure ? (
           <p className="text-xs text-text-muted">{t(operatorDirected ? "recovery_operator_no_action" : "recovery_action_unavailable")}</p>
         ) : null}
         <details className="text-xs text-text-muted">
@@ -128,6 +133,46 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
     </Section.Root>
   )
 }
+function RepairControls({ command, payload }: { command: ReturnType<typeof useJobCommand>; payload: JobDetailPayload }) {
+  const { t } = useT("jobs")
+  const { repair_availability: entries, releasable_work_unit_id: unit, recovery_decision: decision } = payload.actions
+  if (!payload.actions.can_manage_execution || !entries) return null
+
+  const operations = ["close_no_change", "abandon", "hold", "release_lock"].filter((operation) => {
+    if (!entries[operation]?.available) return false
+    if (operation === "release_lock") return Boolean(unit)
+    if (operation === "abandon") return Boolean(decision)
+    return true
+  })
+  const paused = entries.hold?.reason_code === "already_paused"
+  if (!operations.length && !paused) return null
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {paused ? (
+        <CommandButton command={command} input={{ method: "post", path: `/api/v1/app/jobs/${payload.job.id}/unpause` }} tone="secondary">
+          {t("repair_unpause")}
+        </CommandButton>
+      ) : null}
+      {operations.map((operation) => (
+        <CommandButton
+          key={operation}
+          command={command}
+          tone={operation === "abandon" ? "danger-outline" : decision?.recommended_action === operation ? "primary" : "secondary"}
+          input={{
+            method: "post",
+            path: `/api/v1/app/jobs/${payload.job.id}/repair`,
+            body: operation === "release_lock" ? { operation, work_unit_id: unit } : { operation },
+            confirm: t(`repair_${operation}_confirm`, { unit })
+          }}
+        >
+          {t(`repair_${operation}`, { unit })}
+        </CommandButton>
+      ))}
+    </div>
+  )
+}
+
 function EvidenceList({ label, values }: { label: string; values: string[] }) {
   return (
     <div>

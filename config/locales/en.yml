@@ -1371,7 +1371,28 @@ en:
     unauthorized: "A valid MCP bridge token is required."
     name_required: "Give the token a name."
   repairs:
+    close_no_change:
+      label: "Close as not needed"
+      detail: "Close successfully without changes? This satisfies success dependencies."
+      done: "Closed as not needed."
+    abandon:
+      label: "Abandon Job"
+      detail: "Cancel active work and close this Job as cancelled? Open pull requests and the Job branch may be removed."
+      done: "Job cancelled."
+    hold:
+      label: "Hold relaunches %{job}"
+      detail: "Pause retries and queued work until you unpause the Job? Running work can finish."
+      done: "Relaunches held until manual unpause."
+    release_lock:
+      label: "Release locks for WorkUnit %{unit}"
+      detail: "Release stale locks held by WorkUnit %{unit}?"
+      done: "Stale locks released."
     availability:
+      delivery_evidence: "Landing or deployment evidence prevents closure."
+      no_change_evidence_missing: "No current failure confirms that there are no changes."
+      already_paused: "This Job is already paused."
+      no_relaunch: "There is no pending relaunch to hold."
+      no_stale_lock: "No stale lock can be released."
       available: "Available"
       unavailable: "This repair is unavailable in the current state."
       no_failed_workflow: "There is no failed workflow to repair."

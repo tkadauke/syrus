@@ -36,7 +36,7 @@ models:
   - path: app/services/work_units/terminal_workflow_sync.rb
     owner: TerminalWorkflowSync
     method: sync_work_unit_from_terminal_workflow
-    sha: 6b2924751230ef31
+    sha: 55a98cfbfe6581d2
   - path: app/models/workflow.rb
     owner: Workflow
     method: cancel_active_descendants!

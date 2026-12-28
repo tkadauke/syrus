@@ -1,6 +1,22 @@
 models:
 - model: LockSafety.lean
   mirrors:
+  - path: app/services/repair_preflight.rb
+    owner: RepairPreflight
+    method: terminal_work_unit
+    sha: 86694587f3e49e23
+  - path: app/services/work_units/terminal_lock_cleanup.rb
+    owner: TerminalLockCleanup
+    method: self.call
+    sha: 8ea354449cde8961
+  - path: app/services/work_units/terminal_lock_cleanup.rb
+    owner: TerminalLockCleanup
+    method: call
+    sha: ff54942d6ab75a49
+  - path: app/services/repairs/job_operation.rb
+    owner: JobOperation
+    method: release_lock
+    sha: a73523715908df4e
   - path: app/models/work_unit.rb
     owner: WorkUnit
     method: mark_running!

@@ -38,6 +38,14 @@ RSpec.describe WorkUnits::TerminalLockCleanup do
     expect(intent.reload).to be_requested
   end
 
+  it "releases leftover locks of a terminal holder without rewriting its outcome" do
+    _workflow, unit = leaked_unit
+    unit.update!(state: "succeeded")
+    expect(described_class.call(work_unit: unit).status).to eq("applied")
+    expect(unit.reload).to be_succeeded
+    expect(unit.work_unit_locks.active).to be_empty
+  end
+
   it "is an explicit no-op when repeated" do
     _workflow, unit = leaked_unit
     described_class.call(work_unit: unit)

@@ -81,6 +81,9 @@ module WorkUnits
 
     def sync_work_unit_from_terminal_workflow
       return false unless workflow.work_unit&.active?
+      # Reconciliation cancels live descendants first. A read-side sync must
+      # leave ownership intact until those Runs have stopped.
+      return false if workflow.runs.active.exists?
 
       if WorkUnit::TERMINAL_STATES.include?(workflow.state)
         workflow.work_unit.mark_terminal!(workflow.state)

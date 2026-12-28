@@ -113,6 +113,17 @@ The server rechecks the same safety conditions when an action is submitted, so
 a state change after the page loaded is refused rather than starting unsafe or
 duplicate work.
 
+When a failed attempt produced no changes or had no commits to publish,
+**Close as not needed** records a successful outcome and satisfies success
+dependencies. **Abandon Job** cancels active work and closes the Job as
+cancelled. Neither repair is available after landing or deployment.
+
+Use **Hold relaunches** to pause scheduled retries, queued relaunches or a
+Job that tripped runaway protection. Running work can finish. **Unpause**
+releases the hold without changing dependencies or clearing other blockers.
+Administrators can release stale Job and landing locks on the Job page.
+Syrus checks the holder again and refuses release if any Run is live.
+
 Syrus prefers the smallest safe retry:
 
 - Retry failed step: continue the current attempt when the workspace and

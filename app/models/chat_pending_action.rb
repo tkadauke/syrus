@@ -67,6 +67,7 @@ class ChatPendingAction < ApplicationRecord
     force_state_transition
     cancel_stale_work
     hold_job
+    hold_job_relaunches
     reset_job
     reenqueue_work
     repair_queue_affinity
@@ -148,6 +149,7 @@ class ChatPendingAction < ApplicationRecord
     force_state_transition
     cancel_stale_work
     hold_job
+    hold_job_relaunches
     reset_job
     reenqueue_work
     repair_queue_affinity

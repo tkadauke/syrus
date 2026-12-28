@@ -16,6 +16,39 @@ RSpec.describe Repairs::Availability do
     allow(RunQueueResolver).to receive(:resolve_candidate).and_return(decision)
   end
 
+  it "holds a pending automatic retry without consuming the attempt" do
+    job, workflow, step = failed_job
+    run = step.runs.create!(job:, trigger_kind: "initial", agent_provider: job.agent_provider, state: "failed")
+    attempt = AutoRetryAttempt.create!(
+      job:, workflow:, run:, agent_provider: job.agent_provider, failure_classification: "worker_died",
+      retry_kind: "failed_step", attempt_number: 1, scheduled_at: 1.minute.from_now
+    )
+    expect(described_class.new(job).hold).to be_available
+    Repairs::JobOperation.call(job:, operation: "hold", user:, origin: "UI")
+    expect(job.recovery_interventions.last.reason).to eq("scheduled_retry")
+    expect(StepDispatcher.manually_paused?(workflow.reload)).to be(true)
+    expect(AutoRetryAttempt.pending).to include(attempt)
+  end
+
+  it "does not treat a blocked primary workflow or a running holder as stale" do
+    job, workflow, = failed_job
+    unit = attach_work_unit(workflow, state: "blocked")
+    %w[blocked running].each do |state|
+      workflow.update_columns(state:)
+      expect(described_class.new(job).release_lock).to be_hidden
+      expect(unit.work_unit_locks.active).not_to be_empty
+    end
+  end
+
+  it "refuses closure evidence from a superseded attempt" do
+    job, _workflow, step = failed_job
+    step.declare_failure_problem(Problem.resolve("empty_commit"))
+    step.save!
+    expect(described_class.new(job).close_no_change).to be_available
+    Workflow.create!(job:, trigger_kind: "initial", state: "queued", agent_provider: job.agent_provider)
+    expect(described_class.new(job).close_no_change).to be_hidden
+  end
+
   it "returns one typed entry for every repair vocabulary operation" do
     entries = described_class.for(Factories.job_record(user:, repository:))
 
