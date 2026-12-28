@@ -1,0 +1,17 @@
+{
+  "id": "retry-from-source",
+  "area": "recovery",
+  "title": "Source retry consumes only the recorded revision on a pinned target",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "RetryFailedStepEnqueuer, WorkflowWorkspaceRecovery, WorkflowWorkspace",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "done_by": "RepairVocabulary.lean",
+  "notes": "RepairVocabulary.retry_from_source_uses_required_tree proves that consuming a retry pin requires a pinned effective target, the newest attempt and a fetched HEAD matching the recorded source, remote observation and any successful mutation. Assumes truthful database and Git observations, ordered attempts, serialized staging, stable target placement and use of WorkflowWorkspace.setup before mutable work. Lock and transport failures cannot consume the pin. The model quantifies over the chosen candidate and arbitrary later fetches. It does not prove scheduling, filesystem isolation or crash recovery. spec/services/retry_jobs/retry_from_source_spec.rb covers target redirects, source selection and rollback. spec/services/workflow_workspace_spec.rb exercises lock contention and moved refs."
+}

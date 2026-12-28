@@ -1312,7 +1312,7 @@ la:
     name_required: "Da tesserae nomen."
   repairs:
     retry_from_source: "Ex fonte iterum tempta"
-    source_warning: "Iterum ex %{source} ad %{sha}. Mutationes nondum publicatae vel mandatae et status sessionis localis desunt."
+    source_warning: "Iterum ex %{source} ad %{sha}. Nova copia mutationes nondum publicatas vel mandatas et statum sessionis localis non continet."
     close_no_change:
       label: "Claude ut supervacuum"
       detail: "Sine mutationibus feliciter claudere? Ita condiciones successus implentur."
@@ -1338,6 +1338,7 @@ la:
       no_stale_lock: "Nullum vinculum obsoletum solvi potest."
       available: "Praesto"
       unavailable: "Haec reparatio in statu praesenti praesto non est."
+      source_requires_workspace: "Iteratio ex fonte gradum postulat qui spatio operis Workflow utitur."
       source_unavailable: "Nullus fons permanens revisioni requisitae congruit."
       workspace_lost: "Area operis fluxus iam non adest."
       no_capable_worker: "Nullus operarius vivus requisitis collocationis satisfacit."

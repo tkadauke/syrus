@@ -84,6 +84,7 @@ module App
       return unless repair_availability.retry_from_source.available?
 
       {
+        guidance_required: RetryJobs::Modes::RetryFromSource.guidance_required?(recovery_decision, workflow: latest_workflow),
         key: "retry_from_source", label: I18n.t("repairs.retry_from_source"),
         workflow_id: latest_workflow.id, step_id: failed_step.id, step_kind: failed_step.kind,
         step_label: Step::Kind.label_for(failed_step.kind),

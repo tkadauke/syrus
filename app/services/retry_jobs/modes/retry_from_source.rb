@@ -3,6 +3,12 @@ module RetryJobs
     class RetryFromSource < FailedStep
       def recovery_action = "retry_from_source"
 
+      # Cleanup takes precedence in Recovery::Shapes. A fresh checkout still
+      # needs the guidance that stopped the original loop.
+      def self.guidance_required?(decision, workflow:)
+        super || (workflow.present? && Recovery::Shapes::NoProgress.match?(workflow))
+      end
+
       private
 
       def availability_operation = :retry_from_source
