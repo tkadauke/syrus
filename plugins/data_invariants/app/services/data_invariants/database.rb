@@ -38,12 +38,14 @@ module DataInvariants
       time || raise(Unavailable)
     end
 
-    # Lexicographic order over non-null, like-typed scalar or composite keys.
+    # Ascending lexicographic order. Strings carry no database collation.
     def compare_cursor(left, right)
       a = Array(left)
       b = Array(right)
       raise Rejected if a.empty? || a.size != b.size
-      raise Rejected unless a.zip(b).all? { |x, y| (Numeric === x || String === x || Time === x || Date === x) && y.instance_of?(x.class) }
+      a.zip(b).each do |x, y|
+        raise Rejected unless y.instance_of?(x.class) && cursor_value?(x) && cursor_value?(y)
+      end
 
       (a <=> b) || raise(Rejected)
     end
@@ -51,6 +53,10 @@ module DataInvariants
     private
 
     attr_reader :credential_id, :context
+
+    def cursor_value?(value)
+      Time === value || Date === value || (Numeric === value && value.real? && value.finite?)
+    end
 
     def run(operation, sql, binds, timeout_ms)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
