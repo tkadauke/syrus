@@ -18,7 +18,7 @@ models:
   - path: app/services/chat_job_outcome.rb
     owner: ChatJobOutcome
     method: self.publish!
-    sha: 00db14bbc56cde36
+    sha: 45222953673623ca
   - path: app/services/chat_work_events.rb
     owner: ChatWorkEvents
     method: publish_for_chat!
@@ -30,7 +30,7 @@ models:
   - path: app/services/chat_work_events.rb
     owner: ChatWorkEvents
     method: member_landing_covered_by_unit?
-    sha: c8e3150e1c03923c
+    sha: 2a96a84574ed21cf
   - path: app/services/chat_landing_unit_outcome.rb
     owner: ChatLandingUnitOutcome
     method: self.complete?
@@ -123,6 +123,10 @@ models:
     owner: ChatScopedEventRetryFailedJob
     method: perform
     sha: bde6998e6a3c77c3
+  - path: app/services/work_engine/repair_executor.rb
+    owner: RepairMergeTrainMemberReconciliation
+    method: perform
+    sha: 1869243a1b29e51f
   - path: app/jobs/chat_scoped_event_evaluator_job.rb
     owner: ChatScopedEventEvaluatorJob
     method: perform

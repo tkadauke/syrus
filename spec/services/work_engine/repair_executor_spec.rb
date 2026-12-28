@@ -788,6 +788,27 @@ RSpec.describe WorkEngine::RepairExecutor do
       expect(member_job.closure_reason).to eq("pr_merged")
       expect(member_job.source_issue_closed_at).to be_nil
     end
+
+    it "publishes the repaired member outcome after the partial landing-unit warning" do
+      chat = ChatSession.create!(user: member_job.user, repository: member_job.repository)
+      ChatProposal.create!(chat_session: chat, repository: member_job.repository, job: member_job, kind: "job",
+        state: "confirmed", slug: "repair-member-outcome", title: "Repair member outcome",
+        body: "Repair the unresolved member", confirmed_at: Time.current)
+      member = train.members.find_by!(job: member_job)
+      ChatLandingUnitOutcome.publish!(merge_train: train, integration_sha: train.integration_sha,
+        unresolved_members: [ member ])
+
+      reconcile!
+
+      expect(member.reload.state).to eq("merged")
+      transition = StateTransition.for_subject(member_job).where(to_state: "closed").sole
+      expect(transition).to have_attributes(source: "reconciler")
+      expect(transition.metadata).to include("reason_key" => "repair_merge_train_member_reconciliation")
+      expect(chat.scoped_events.pluck(:source_kind)).to contain_exactly(
+        ChatLandingUnitOutcome::BUNDLE_KIND,
+        "job_landed"
+      )
+    end
   end
 
   describe "resume_queued_step on a CI repair held behind a superseded base" do
