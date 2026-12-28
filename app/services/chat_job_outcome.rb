@@ -26,7 +26,8 @@ class ChatJobOutcome
         "landing_failure_code" => job.landing_failure_code,
         "state_transition_id" => transition.id,
         "state_transition_source" => transition.source,
-        "state_transition_reason_key" => transition.metadata.to_h["reason_key"]
+        "state_transition_reason_key" => transition.metadata.to_h["reason_key"],
+        "state_transition_repair_action" => transition.metadata.to_h["repair_action"]
       }.compact,
       dedupe_key: "job-transition:#{transition.id}",
       deterministic: true

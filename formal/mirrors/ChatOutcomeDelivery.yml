@@ -18,7 +18,7 @@ models:
   - path: app/services/chat_job_outcome.rb
     owner: ChatJobOutcome
     method: self.publish!
-    sha: 45222953673623ca
+    sha: 9665852302ed5b31
   - path: app/services/chat_work_events.rb
     owner: ChatWorkEvents
     method: publish_for_chat!
@@ -30,7 +30,7 @@ models:
   - path: app/services/chat_work_events.rb
     owner: ChatWorkEvents
     method: member_landing_covered_by_unit?
-    sha: 2a96a84574ed21cf
+    sha: 62cda5a4229c9d2d
   - path: app/services/chat_landing_unit_outcome.rb
     owner: ChatLandingUnitOutcome
     method: self.complete?
