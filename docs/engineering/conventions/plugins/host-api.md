@@ -1487,6 +1487,19 @@ Supported members:
 
 - `register`
 
+### `Syrus::Host::DatabaseProfiles`
+
+Since: `0.1.16`
+
+Lists and finds saved database metadata for admin contexts without secrets (list and find with context:). Credential Store checks managed_credential_type? and excluding_referenced_credentials during cleanup. Metadata grants no database access. Only the listed members are supported.
+
+Supported members:
+
+- `excluding_referenced_credentials`
+- `find`
+- `list`
+- `managed_credential_type?`
+
 ### `Syrus::Host::DeliveryPolicy`
 
 Since: `0.1.16`

@@ -525,6 +525,12 @@ warning instead of presenting the recorder process's local zero as complete.
 Raw one-minute samples are retained for seven days—the longest window the
 dashboard plots—and a daily recurring task prunes older rows.
 
+Syrus keeps saved database profiles when you disable or remove MySQL DB
+Browser. Purging the browser also preserves credentials referenced by those
+profiles and their access history. Reinstalling the browser restores access
+to the same MySQL connection IDs once you enable it. The browser's existing
+routes and agent tools only accept MySQL profiles.
+
 MySQL DB Browser connections inherit access from their Credential Store scope:
 user, repository, team, or instance. New connections default to the creating
 user, while existing instance-scoped connections remain shared until an admin

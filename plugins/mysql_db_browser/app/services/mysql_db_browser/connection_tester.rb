@@ -21,17 +21,17 @@ module MysqlDbBrowser
           port: connection.port,
           username: connection.username,
           password: password,
-          database: connection.default_database
+          database: connection.default_database, tls_mode: connection.tls_mode
         )
       end
     end
 
-    def self.test_params(host:, port:, username:, password:, database: nil)
-      new.test(host: host, port: port, username: username, password: password, database: database)
+    def self.test_params(host:, port:, username:, password:, database: nil, tls_mode: nil)
+      new.test(host: host, port: port, username: username, password: password, database: database, tls_mode: tls_mode)
     end
 
-    def test(host:, port:, username:, password:, database: nil)
-      client = build_client(host: host, port: port, username: username, password: password, database: database)
+    def test(host:, port:, username:, password:, database: nil, tls_mode: nil)
+      client = build_client(host: host, port: port, username: username, password: password, database: database, tls_mode: tls_mode)
       client.query("SELECT 1")
 
       { success: true }
@@ -43,8 +43,9 @@ module MysqlDbBrowser
 
     private
 
-    def build_client(host:, port:, username:, password:, database:)
+    def build_client(host:, port:, username:, password:, database:, tls_mode:)
       self.class.client_factory.call(
+        **ClientOptions.tls(tls_mode),
         host: host,
         port: port,
         username: username,
