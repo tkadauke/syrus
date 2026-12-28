@@ -70,14 +70,25 @@ module DataInvariants
         map
       end
 
-      def stream(client, sql, binds, timeout_ms, on_columns, before_dispatch)
+      def observe(client, timeout_ms)
+        client.exec("SET statement_timeout = #{timeout_ms}")
+        client.exec(<<~SQL).first
+          SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) AS epoch,
+                 pg_is_in_recovery() AS replica,
+                 EXTRACT(EPOCH FROM pg_last_xact_replay_timestamp()) AS replay_epoch
+        SQL
+      rescue PG::InsufficientPrivilege, PG::UndefinedFunction
+        client.exec(clock_sql).first
+      end
+
+      def stream(client, sql, binds, timeout_ms, on_columns, before_dispatch, pages = nil)
         before_dispatch&.call
         client.exec(on_columns ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN READ ONLY")
         client.exec("SET LOCAL statement_timeout = #{timeout_ms}")
         client.type_map_for_results = result_types
-        (on_columns ? 2 : 1).times do |pass|
+        each_pass(binds, on_columns, pages) do |parameters, pass|
           before_dispatch&.call
-          client.send_query_params(sql, binds.map(&:pg_param))
+          client.send_query_params(sql, parameters.map(&:pg_param))
           client.set_single_row_mode
           first = true
           while (result = client.get_result)

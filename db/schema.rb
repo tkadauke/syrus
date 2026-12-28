@@ -1652,6 +1652,33 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_033836) do
     t.index ["scope_type", "scope_id", "credential_type"], name: "idx_credential_store_credentials_scope_type"
   end
 
+  create_table "data_invariants_checks", force: :cascade do |t|
+    t.integer "rule_id", null: false
+    t.integer "rule_version_id", null: false
+    t.integer "target_id", null: false
+    t.bigint "user_id"
+    t.string "trigger_kind", null: false
+    t.string "state", default: "queued", null: false
+    t.datetime "scheduled_at", null: false
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.datetime "server_time"
+    t.json "cursor_lower"
+    t.json "cursor_upper"
+    t.json "observations"
+    t.json "failure"
+    t.integer "pages_completed", default: 0, null: false
+    t.integer "rows_processed", default: 0, null: false
+    t.bigint "bytes_processed", default: 0, null: false
+    t.integer "violation_count", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["rule_id", "trigger_kind", "id"], name: "idx_on_rule_id_trigger_kind_id_a3525f0d05"
+    t.index ["rule_version_id"], name: "index_data_invariants_checks_on_rule_version_id"
+    t.index ["state", "updated_at"], name: "index_data_invariants_checks_on_state_and_updated_at"
+    t.index ["target_id", "state"], name: "index_data_invariants_checks_on_target_id_and_state"
+  end
+
   create_table "data_invariants_rule_versions", force: :cascade do |t|
     t.integer "rule_id", null: false
     t.integer "number", null: false
@@ -1687,6 +1714,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_033836) do
     t.bigint "credential_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "max_concurrent_checks", default: 1, null: false
+    t.integer "max_pending_checks", default: 20, null: false
     t.index ["name"], name: "index_data_invariants_targets_on_name", unique: true
     t.check_constraint "(adapter = 'syrus' AND credential_id IS NULL) OR (adapter IN ('mysql', 'postgresql') AND credential_id IS NOT NULL AND credential_id > 0)", name: "data_invariants_target_connection"
   end
