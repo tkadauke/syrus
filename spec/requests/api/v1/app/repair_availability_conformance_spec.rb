@@ -119,7 +119,10 @@ RSpec.describe "Job repair availability conformance", type: :request do
   it "keeps every reserved operation hidden while it has no executor" do
     job = Factories.job_record(user:, repository:)
     entries = payload(job).dig("actions", "repair_availability")
-    executable = %w[retry_step resume_session answer_question new_attempt approve reopen]
+    executable = %w[
+      retry_step retry_from_source resume_session answer_question repair_ci new_attempt rebase
+      release_lock recheck_external reconcile break_glass approve reopen
+    ]
     reserved = Repairs::Availability::OPERATIONS - executable
 
     expect(entries.keys).to match_array(Repairs::Availability::OPERATIONS)
