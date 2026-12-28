@@ -4,15 +4,20 @@ models:
     mode: fixture
     oracle: loosening_approval
     spec: spec/formal/loosening_approval_conformance_spec.rb
-    domain: 'The model takes the six loosening kinds as given and Ruby derives them
-      from two definitions in Diff. The fixture covers every combination of the six
-      kinds, each produced by one concrete edit (a removed assertion, a removed step,
-      a longer timeout, a larger latency budget, a lower minimum length, a step disabled
-      without an expiry) and, for each kind a case does not carry, the opposite edit.
+    domain: 'The model takes seven loosening classes as given and Ruby derives them
+      from definition and monitor-state transitions. The fixture covers every combination of the seven
+      classes, each produced by one concrete definition edit (a removed assertion,
+      a removed step, a longer timeout, a larger latency budget, a lower minimum
+      length, a step disable, or a step-disable extension) and, for each class a
+      case does not carry, the opposite edit. Separate focused examples exercise
+      whole-monitor disable and extension through RuleService, the HTTP controller,
+      and the MCP operation. The fixture also records every StepState.enabled?
+      branch and every persisted Monitor#enabled? state, which the conformance spec
+      compares with the real readers.
       Other edits that Diff also classifies as loosening (a changed expected value,
       a different path, an opaque script or schema assertion changed, a step replaced
       by another type, a longer poll deadline) are covered by spec/services/monitors/diff_spec.rb
-      and fold into the same six kinds. The decisions are RuleService#approve and
+      and fold into the same classes. The decisions are RuleService#approve and
       #reject on the saved version in order; a decision on a version that is not
       pending is refused by Ruby and leaves the state as the model leaves it. Not
       modelled: an approval refused because the monitor''s current version changed
@@ -24,19 +29,19 @@ models:
       transaction, so it cannot disagree), and the confirmation card it creates
       saves the edit through RuleService#update_monitor when executed; the step
       pause tool saves through #set_step_enabled. They add no rule of their own and
-      the same fixture is replayed through them by the third example group of the
-      conformance spec. The UI controllers are a second path to the same operations: PATCH /monitors/:id
+      the harmless case and each loosening class are replayed through them by the
+      third example group of the conformance spec. The UI controllers are a second path to the same operations: PATCH /monitors/:id
       saves the edit through RuleService#update_monitor, the step controls through
       #set_step_enabled, and the version endpoints decide through #approve and #reject.
-      The controllers add no rule of their own; the same fixture is replayed through them
-      by the second example group of the conformance spec.
+      The controllers add no rule of their own; the harmless case and each loosening
+      class are replayed through them by the second example group of the conformance spec.
 
       '
   mirrors:
   - path: app/services/monitors/diff.rb
     owner: Diff
     constant: LOOSENING_KINDS
-    sha: d43245fd0155ca1d
+    sha: ebb798ca62d0b1c7
   - path: app/services/monitors/diff.rb
     owner: Change
     method: loosening?
@@ -49,6 +54,34 @@ models:
     owner: Result
     method: loosening?
     sha: 2ddb4d83b858656c
+  - path: app/services/monitors/diff.rb
+    owner: Diff
+    method: diff_enabled_state
+    sha: 799d512a5c883690
+  - path: app/services/monitors/disable_expiry.rb
+    owner: DisableExpiry
+    method: self.extended?
+    sha: a8eabd903e03ff30
+  - path: app/services/monitors/disable_expiry.rb
+    owner: DisableExpiry
+    method: self.normalize
+    sha: 2855bdc4efce5549
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: set_step_enabled
+    sha: 667e8fdbd0ce18d8
+  - path: app/services/monitors/rule_service.rb
+    owner: RuleService
+    method: set_monitor_enabled
+    sha: 9c49154b48c67e14
+  - path: app/services/monitors/step_state.rb
+    owner: StepState
+    method: self.enabled?
+    sha: 9546429e6ec54d64
+  - path: app/models/monitors/monitor.rb
+    owner: Monitor
+    method: enabled
+    sha: 326eae04cc1a899f
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: update_monitor
@@ -64,7 +97,7 @@ models:
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: decide
-    sha: 19c613f64febe1fd
+    sha: 23cda02eb7fdce55
   - path: app/models/monitors/monitor_version.rb
     owner: MonitorVersion
     method: usable_as_current?

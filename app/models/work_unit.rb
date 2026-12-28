@@ -106,6 +106,7 @@ class WorkUnit < ApplicationRecord
 
   before_validation :normalize_blocked_details
   before_validation :sync_active_dedup_key
+  after_update_commit :broadcast_affecting_job_invalidations, if: :saved_changes_for_affecting_job_invalidation?
 
   validates :kind, :state, :scope_type, presence: true
   validates :state, inclusion: { in: STATES }
@@ -424,6 +425,24 @@ class WorkUnit < ApplicationRecord
 
   def primary_job
     work_unit_members.includes(:job).find { |member| member.role == "primary" }&.job
+  end
+
+  def broadcast_affecting_job_invalidations
+    return unless workflow_id
+
+    work_unit_members.distinct.pluck(:job_id).each do |job_id|
+      AppEvents.broadcast_job_resource(
+        job_id:,
+        type: "job.updated",
+        resource: "job",
+        id: job_id,
+        changed: [ "workflow.work_unit_updated", *saved_changes.keys.map(&:to_s) ]
+      )
+    end
+  end
+
+  def saved_changes_for_affecting_job_invalidation?
+    (saved_changes.keys - [ "updated_at" ]).any?
   end
 
   def normalize_blocked_details

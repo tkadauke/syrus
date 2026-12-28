@@ -1296,6 +1296,175 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       "scope_type" => "epic",
       "scope_id" => epic.id
     )
+
+    get "/api/v1/app/jobs/#{first.id}"
+    expect(parse_body.fetch("active_affecting_workflows")).to include(include(
+      "workflow_id" => workflow.id,
+      "workflow_kind" => "merge_train",
+      "directly_owned" => false,
+      "scope" => include("type" => "epic", "id" => epic.id)
+    ))
+  end
+
+  it "names an active Epic-scoped workflow attached to a sibling Job" do
+    epic = Factories.epic(user: user, repository: repo)
+    member = Factories.job_record(user: user, repository: repo, epic: epic, state: "implemented")
+    owner = Factories.job_record(user: user, repository: repo, epic: epic)
+    workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: owner)
+    unit = workflow.work_unit
+    unit.update!(scope_type: "epic", scope_id: epic.id)
+    unit.work_unit_members.find_or_create_by!(job: member, role: "member")
+    workflow.update!(state: "running", started_at: Time.current)
+    unit.update!(state: "running", started_at: Time.current)
+    workflow.steps.first.update!(state: "running", started_at: Time.current)
+
+    get "/api/v1/app/jobs/#{member.id}"
+
+    affecting = parse_body.fetch("active_affecting_workflows").sole
+    expect(affecting).to include(
+      "workflow_id" => workflow.id,
+      "workflow_slug" => workflow.slug,
+      "workflow_path" => include("/jobs/#{owner.id}?", "#workflow-#{workflow.id}"),
+      "workflow_kind" => "stack_rebase",
+      "directly_owned" => false,
+      "responsible_for_summary_state" => true,
+      "scope" => include("type" => "epic", "id" => epic.id, "label" => epic.display_number),
+      "current_step" => include("kind" => "stack_auto_rebase", "state" => "running"),
+      "other_members" => include(include("id" => owner.id, "slug" => owner.slug))
+    )
+    expect(parse_body.dig("job", "summary_state")).to eq("running")
+
+    unit.update!(state: "succeeded", finished_at: Time.current)
+    workflow.update!(state: "succeeded", finished_at: Time.current)
+    get "/api/v1/app/jobs/#{member.id}"
+    expect(parse_body.fetch("active_affecting_workflows")).to be_empty
+  end
+
+  it "names active epicless bundle work without exposing the debug payload" do
+    owner = Factories.job_record(user: user, repository: repo)
+    member = Factories.job_record(user: user, repository: repo, state: "implemented")
+    workflow = WorkUnits::Launcher.instantiate(kind: "job_bundle", job: owner, member_jobs: [ owner, member ])
+
+    get "/api/v1/app/jobs/#{member.id}"
+
+    body = parse_body
+    expect(body).not_to have_key("active_work")
+    expect(body.fetch("active_affecting_workflows").sole).to include(
+      "workflow_id" => workflow.id,
+      "directly_owned" => false,
+      "scope" => include("type" => "job_bundle", "label" => "Job bundle")
+    )
+  end
+
+  it "redacts an inaccessible Job scope from affecting Workflow details" do
+    allow_any_instance_of(User).to receive(:admin?).and_return(false)
+    owner = Factories.job_record(user: user, repository: repo)
+    member = Factories.job_record(user: user, repository: repo, state: "implemented")
+    hidden_user = Factories.user
+    hidden_repo = Factories.repository(user: hidden_user, owner: "hidden", name: "private")
+    hidden_job = Factories.job_record(user: hidden_user, repository: hidden_repo)
+    expect(Job.visible_to(user.reload)).not_to include(hidden_job)
+    workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: owner)
+    workflow.work_unit.update!(scope_type: "job", scope_id: hidden_job.id)
+    workflow.work_unit.work_unit_members.create!(job: member, role: "member")
+
+    get "/api/v1/app/jobs/#{member.id}"
+
+    expect(response).to have_http_status(:ok)
+    affecting = parse_body.fetch("active_affecting_workflows").sole
+    expect(affecting).to include(
+      "workflow_id" => workflow.id,
+      "owning_job" => include("id" => owner.id, "slug" => owner.slug),
+      "scope" => { "type" => "job", "id" => nil, "label" => nil }
+    )
+    expect(response.body).not_to include(hidden_job.slug)
+  end
+
+  it "omits affecting Workflows whose owning Job is inaccessible" do
+    allow_any_instance_of(User).to receive(:admin?).and_return(false)
+    member = Factories.job_record(user: user, repository: repo, state: "implemented")
+    hidden_user = Factories.user
+    hidden_repo = Factories.repository(user: hidden_user, owner: "hidden", name: "private")
+    hidden_owner = Factories.job_record(user: hidden_user, repository: hidden_repo)
+    workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: hidden_owner)
+    workflow.work_unit.work_unit_members.create!(job: member, role: "member")
+
+    get "/api/v1/app/jobs/#{member.id}"
+
+    expect(response).to have_http_status(:ok)
+    expect(parse_body.fetch("active_affecting_workflows")).to be_empty
+    expect(response.body).not_to include(hidden_owner.slug, workflow.slug)
+  end
+
+  it "bounds other member context independently for each affecting Workflow" do
+    member = Factories.job_record(user: user, repository: repo, state: "implemented")
+    first_owner = Factories.job_record(user: user, repository: repo)
+    first_workflow = WorkUnits::Launcher.instantiate(
+      kind: "job_bundle",
+      job: first_owner,
+      member_jobs: [ first_owner, member, *Array.new(6) { Factories.job_record(user: user, repository: repo) } ]
+    )
+    second_owner = Factories.job_record(user: user, repository: repo)
+    second_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: second_owner)
+    second_workflow.work_unit.work_unit_members.create!(job: member, role: "member")
+
+    get "/api/v1/app/jobs/#{member.id}"
+
+    affecting = parse_body.fetch("active_affecting_workflows").index_by { |item| item.fetch("workflow_id") }
+    expect(affecting.fetch(first_workflow.id)).to include(
+      "other_members_count" => 7,
+      "other_members_truncated" => true
+    )
+    expect(affecting.fetch(first_workflow.id).fetch("other_members").size).to eq(5)
+    expect(affecting.fetch(second_workflow.id).fetch("other_members")).to include(
+      include("id" => second_owner.id)
+    )
+  end
+
+  it "changes the workflows ETag for membership and non-latest WorkUnit updates" do
+    member = Factories.job_record(user: user, repository: repo, state: "implemented")
+    first_owner = Factories.job_record(user: user, repository: repo)
+    first_workflow = WorkUnits::Launcher.instantiate(kind: "job_bundle", job: first_owner, member_jobs: [ first_owner, member ])
+    second_owner = Factories.job_record(user: user, repository: repo)
+    second_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: second_owner)
+    second_workflow.work_unit.work_unit_members.create!(job: member, role: "member")
+    first_workflow.work_unit.update_column(:updated_at, 2.days.ago)
+    second_workflow.work_unit.update_column(:updated_at, 1.day.ago)
+
+    initial_etag = App::JobDetailPayload.workflows_etag(job: member, user: user)
+    first_workflow.work_unit.update!(blocked_reason: "admission_control")
+    work_unit_etag = App::JobDetailPayload.workflows_etag(job: member, user: user)
+    expect(work_unit_etag).not_to eq(initial_etag)
+
+    another_member = Factories.job_record(user: user, repository: repo)
+    first_workflow.work_unit.work_unit_members.create!(job: another_member, role: "member")
+    expect(App::JobDetailPayload.workflows_etag(job: member, user: user)).not_to eq(work_unit_etag)
+  end
+
+  it "loads affecting Workflow scopes and navigation positions with constant query counts" do
+    member = Factories.job_record(user: user, repository: repo, state: "implemented")
+    first_epic = Factories.epic(user: user, repository: repo)
+    first_owner = Factories.job_record(user: user, repository: repo, epic: first_epic)
+    first_workflow = WorkUnits::Launcher.instantiate(kind: "stack_rebase", job: first_owner)
+    first_workflow.work_unit.update!(scope_type: "epic", scope_id: first_epic.id)
+    first_workflow.work_unit.work_unit_members.create!(job: member, role: "member")
+    second_epic = Factories.epic(user: user, repository: repo)
+    second_owner = Factories.job_record(user: user, repository: repo, epic: second_epic)
+    second_workflow = WorkUnits::Launcher.instantiate(kind: "job_bundle", job: second_owner, member_jobs: [ second_owner, member ])
+    second_workflow.work_unit.update!(scope_type: "epic", scope_id: second_epic.id)
+
+    queries = capture_sql do
+      get "/api/v1/app/jobs/#{member.id}/workflows"
+    end
+
+    expect(response).to have_http_status(:ok)
+    scopes = parse_body.fetch("active_affecting_workflows").to_h do |item|
+      [ item.fetch("workflow_id"), item.dig("scope", "id") ]
+    end
+    expect(scopes).to include(first_workflow.id => first_epic.id, second_workflow.id => second_epic.id)
+    expect(queries.grep(/ranked_affecting_workflows/i).size).to eq(1)
+    expect(queries.grep(/FROM ["`]?epics["`]?/i).size).to eq(1)
+    expect(queries.grep(/COUNT\(\*\).*workflows.*created_at >/i)).to be_empty
   end
 
   it "returns only collapsed workflow summaries and pagination for live refreshes" do
@@ -1310,10 +1479,14 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     body = parse_body
-    expect(body.keys).to contain_exactly("v", "workflows", "workflows_pagination", "ui_workflow_actions")
+    expect(body.keys).to contain_exactly("v", "workflows", "active_affecting_workflows", "workflows_pagination", "ui_workflow_actions")
     summary = body.fetch("workflows").first
     expect(summary).not_to include("app_retry_step_path", "app_push_commits_path")
     expect(summary.fetch("steps").first).not_to include("runs", "details", "warnings")
+    expect(body.fetch("active_affecting_workflows")).to include(include(
+      "workflow_id" => run.workflow.id,
+      "directly_owned" => true
+    ))
   end
 
   it "keeps WorkUnit diagnostics out of the workflow list when debug mode is enabled" do
@@ -1330,7 +1503,7 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
     expect(response).to have_http_status(:ok)
     body = parse_body
-    expect(body.keys).to contain_exactly("v", "workflows", "workflows_pagination", "ui_workflow_actions")
+    expect(body.keys).to contain_exactly("v", "workflows", "active_affecting_workflows", "workflows_pagination", "ui_workflow_actions")
   end
 
   it "loads full step and run detail only from the expanded workflow endpoint" do

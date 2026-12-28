@@ -227,17 +227,17 @@ RSpec.describe Monitors::Diff, :monitors do
   describe "disabling a step" do
     def disabled(**attributes) = step(**{ "enabled" => false, "disabled_reason" => "flaky" }.merge(attributes.transform_keys(&:to_s)).symbolize_keys)
 
-    it "loosens without an expiry, and not with one" do
-      expect(loosening_kinds(definition(step), definition(disabled))).to eq([ :step_disabled_without_expiry ])
-      expect(loosens?(definition(step), definition(disabled("disabled_until" => "2030-01-01T00:00:00Z")))).to be(false)
-      expect(diff(definition(step), definition(disabled("disabled_until" => "2030-01-01T00:00:00Z"))).kinds).to eq([ :step_disabled ])
+    it "loosens with or without an expiry" do
+      expect(loosening_kinds(definition(step), definition(disabled))).to eq([ :step_disabled ])
+      expect(loosening_kinds(definition(step), definition(disabled("disabled_until" => "2030-01-01T00:00:00Z")))).to eq([ :step_disabled ])
     end
 
-    it "loosens when an expiry is dropped, and not when one is extended" do
+    it "loosens when an expiry is dropped or extended" do
       with_expiry = definition(disabled("disabled_until" => "2030-01-01T00:00:00Z"))
 
       expect(loosens?(with_expiry, definition(disabled))).to be(true)
-      expect(loosens?(with_expiry, definition(disabled("disabled_until" => "2031-01-01T00:00:00Z")))).to be(false)
+      expect(loosening_kinds(with_expiry, definition(disabled("disabled_until" => "2031-01-01T00:00:00Z")))).to eq([ :step_disable_extended ])
+      expect(loosens?(with_expiry, definition(disabled("disabled_until" => "2029-01-01T00:00:00Z")))).to be(false)
     end
 
     it "does not loosen enabling a step or changing the reason of a disable that was already open-ended" do
@@ -266,5 +266,18 @@ RSpec.describe Monitors::Diff, :monitors do
 
       expect(loosening_kinds(before, after)).to include(:step_removed, :assertion_removed, :deadline_widened)
     end
+  end
+end
+
+RSpec.describe Monitors::DisableExpiry, :monitors do
+  it "classifies extensions consistently for normalized strings and times" do
+    earlier = Time.iso8601("2030-01-01T00:00:00Z")
+    later = Time.iso8601("2031-01-01T00:00:00Z")
+
+    expect(described_class.extended?(earlier, later)).to be(true)
+    expect(described_class.extended?(earlier.iso8601, later.iso8601)).to be(true)
+    expect(described_class.extended?(later, earlier)).to be(false)
+    expect(described_class.extended?(earlier, nil)).to be(true)
+    expect(described_class.extended?(nil, later)).to be(false)
   end
 end

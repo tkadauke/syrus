@@ -117,6 +117,7 @@ module App
           ui_tabs: ::App::UiSlotsPayload.panels_for(slot: "job.detail.tab", context: { job: @job, user: Current.user }),
           landing_queue_entry: PerformanceLogging.phase("job_detail.landing_queue_entry", job_id: @job.id) { landing_queue_entry_json },
           workflows: [],
+          active_affecting_workflows: PerformanceLogging.phase("job_detail.active_affecting_workflows", job_id: @job.id) { active_affecting_workflows_json },
           workflows_pagination: PerformanceLogging.phase("job_detail.workflows_pagination", job_id: @job.id) { workflows_pagination_json },
           feature_flags: feature_flags_json,
           actions: PerformanceLogging.phase("job_detail.actions", job_id: @job.id) { actions_json },
@@ -156,6 +157,7 @@ module App
       PerformanceLogging.phase("job_workflows_payload", job_id: @job.id, page: workflows_page) do
         {
           workflows: PerformanceLogging.phase("job_workflows.workflows", job_id: @job.id, page: workflows_page) { workflows_json },
+          active_affecting_workflows: active_affecting_workflows_json,
           workflows_pagination: workflows_pagination_json,
           ui_workflow_actions: workflow_action_panels
         }
@@ -168,6 +170,7 @@ module App
         job_id: @job.id,
         current_intent: work_unit_debug_enabled? ? current_intent_json : nil,
         work_units: work_unit_debug_enabled? ? work_units_json : [],
+        active_affecting_workflows: active_affecting_workflows_json,
         workflows: hydrate_queue_wait(workflows_json),
         workflows_pagination: workflows_pagination_json,
         feature_flags: feature_flags_json,

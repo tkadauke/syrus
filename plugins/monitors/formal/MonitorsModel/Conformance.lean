@@ -132,19 +132,20 @@ def retentionSafety : Model :=
 
 /-! ## `loosening_approval`: `Diff`, `RuleService#update_monitor` and `#decide` -/
 
-/-- The six loosening kinds a change carries, `LooseningApproval.Change`. -/
+/-- The seven loosening classes a change carries, `LooseningApproval.Change`. -/
 structure ChangeJ where
   assertion_removed : Bool
   step_removed : Bool
   deadline_widened : Bool
   latency_widened : Bool
   assertion_relaxed : Bool
-  step_disabled_without_expiry : Bool
+  disabled : Bool
+  disable_extended : Bool
   deriving ToJson, FromJson, BEq
 
 def ChangeJ.change (c : ChangeJ) : LooseningApproval.Change :=
   ⟨c.assertion_removed, c.step_removed, c.deadline_widened, c.latency_widened,
-   c.assertion_relaxed, c.step_disabled_without_expiry⟩
+   c.assertion_relaxed, c.disabled, c.disable_extended⟩
 
 /-- A change, then decisions in order: `approve` or `reject`. -/
 structure LooseningApprovalInput where
@@ -159,6 +160,10 @@ structure LooseningApprovalOutput where
   initial : String
   /-- Whether the version is the monitor's current one after the decisions. -/
   current : Bool
+  /-- `StepState.enabled?` for every branch of its normalized state space. -/
+  step_enabled : List Bool
+  /-- `Monitor#enabled?` for the corresponding persisted states. -/
+  monitor_enabled : List Bool
   deriving ToJson, FromJson
 
 def approvalName : LooseningApproval.Approval → String
@@ -176,13 +181,24 @@ def looseningApprovalAnswer (i : LooseningApprovalInput) : Except String Looseni
     loosening := LooseningApproval.loosening c
     initial := approvalName (LooseningApproval.initialState (LooseningApproval.loosening c))
     current := LooseningApproval.isCurrent c ds
+    step_enabled := [
+      LooseningApproval.stepEnabled .enabled,
+      LooseningApproval.stepEnabled .permanent,
+      LooseningApproval.stepEnabled .beforeExpiry,
+      LooseningApproval.stepEnabled .afterExpiry,
+      LooseningApproval.stepEnabled .invalid]
+    monitor_enabled := [
+      LooseningApproval.monitorEnabled .enabled,
+      LooseningApproval.monitorEnabled .permanent,
+      LooseningApproval.monitorEnabled .beforeExpiry,
+      LooseningApproval.monitorEnabled .afterExpiry]
   }
 
-/-- Every combination of the six kinds. -/
+/-- Every combination of the seven classes. -/
 def allChanges : List ChangeJ :=
   let bs := [false, true]
   bs.flatMap fun a => bs.flatMap fun b => bs.flatMap fun c => bs.flatMap fun d =>
-    bs.flatMap fun e => bs.map fun f => ⟨a, b, c, d, e, f⟩
+    bs.flatMap fun e => bs.flatMap fun f => bs.map fun g => ⟨a, b, c, d, e, f, g⟩
 
 /-- No decision, each decision alone and every ordered pair. -/
 def decisionSequences : List (List String) :=

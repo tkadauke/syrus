@@ -10,14 +10,14 @@ vi.mock("@app/lib/actionCable", () => ({ getAppConsumer: () => ({ subscriptions:
 
 type Write = (url: string, init: RequestInit) => Response | undefined
 
-function renderDetail(detail = monitorDetail(), write: Write = () => undefined) {
+function renderDetail(detail: ReturnType<typeof monitorDetail> | (() => ReturnType<typeof monitorDetail>) = monitorDetail(), write: Write = () => undefined) {
   const spy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
     const url = String(input)
     if (init?.method && init.method !== "GET") return Promise.resolve(write(url, init) ?? jsonResponse({}))
     if (url.includes("/history")) return Promise.resolve(jsonResponse(historyPayload()))
     if (url.includes("/versions")) return Promise.resolve(jsonResponse(versionsPayload()))
     if (url.includes("/diff")) return Promise.resolve(jsonResponse(diffPayload()))
-    return Promise.resolve(jsonResponse(detail))
+    return Promise.resolve(jsonResponse(typeof detail === "function" ? detail() : detail))
   })
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -66,13 +66,21 @@ describe("monitor controls", () => {
   })
 
   it("disables the monitor with a required reason and an optional expiry", async () => {
-    const spy = renderDetail()
+    const spy = renderDetail(monitorDetail(), (url) =>
+      url.endsWith("/disable")
+        ? jsonResponse({
+            monitor_id: 1,
+            version: { number: 4, approval_state: "pending", pending: true, loosening: true, current: false },
+            held_for_approval: true,
+            changes: []
+          })
+        : undefined
+    )
     fireEvent.click(await screen.findByRole("button", { name: "Disable monitor" }))
 
     const form = screen.getByRole("form", { name: "Disable this monitor" })
     expect(within(form).getByRole("button", { name: "Disable" })).toBeDisabled()
-    expect(within(form).getByText("Without an expiry, this monitor stays disabled until an operator enables it.")).toBeInTheDocument()
-    expect(within(form).queryByText(/loosens the check/)).not.toBeInTheDocument()
+    expect(within(form).getByText("Disabling this monitor waits for an operator's approval, with or without an expiry.")).toBeInTheDocument()
     fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "maintenance" } })
     fireEvent.change(within(form).getByLabelText("Expires (optional)"), { target: { value: "2030-01-01T10:00" } })
     fireEvent.click(within(form).getByRole("button", { name: "Disable" }))
@@ -80,6 +88,7 @@ describe("monitor controls", () => {
     await waitFor(() => expect(writes(spy)).toHaveLength(1))
     expect(writes(spy)[0][0]).toBe("/api/v1/app/monitors/1/disable")
     expect(JSON.parse(String(writes(spy)[0][1].body))).toEqual({ reason: "maintenance", until: new Date("2030-01-01T10:00").toISOString() })
+    expect(await screen.findByText("Approval requested. The monitor stays enabled until version 4 is approved.")).toBeInTheDocument()
   })
 
   it("enables a disabled monitor", async () => {
@@ -91,6 +100,35 @@ describe("monitor controls", () => {
     await waitFor(() => expect(writes(spy)).toHaveLength(1))
     expect(writes(spy)[0][0]).toBe("/api/v1/app/monitors/1/enable")
     expect(screen.queryByRole("button", { name: "Disable monitor" })).not.toBeInTheDocument()
+  })
+
+  it("clears the disable-approval notice after enabling", async () => {
+    let detail = monitorDetail()
+    const spy = renderDetail(
+      () => detail,
+      (url) => {
+        if (url.endsWith("/disable")) {
+          detail = { ...detail, monitor: { ...detail.monitor, state: "disabled", enabled: false, disabled_reason: "maintenance" } }
+          return jsonResponse({
+            monitor_id: 1,
+            version: { number: 4, approval_state: "pending", pending: true, loosening: true, current: false },
+            held_for_approval: true,
+            changes: []
+          })
+        }
+        return url.endsWith("/enable") ? jsonResponse({ monitor_id: 1, held_for_approval: false }) : undefined
+      }
+    )
+
+    fireEvent.click(await screen.findByRole("button", { name: "Disable monitor" }))
+    const form = screen.getByRole("form", { name: "Disable this monitor" })
+    fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "maintenance" } })
+    fireEvent.click(within(form).getByRole("button", { name: "Disable" }))
+    expect(await screen.findByText(/Approval requested/)).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole("button", { name: "Enable monitor" }))
+
+    await waitFor(() => expect(writes(spy)).toHaveLength(2))
+    expect(screen.queryByText(/Approval requested/)).not.toBeInTheDocument()
   })
 
   it("disables one step with a reason and no expiry and says that the change is held for approval", async () => {

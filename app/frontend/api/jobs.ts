@@ -840,6 +840,31 @@ export type JobWorkUnit = {
   finished_at: string | null
 }
 
+export type JobAffectingWorkflow = {
+  workflow_id: number
+  workflow_slug: string
+  workflow_path: string
+  workflow_kind: string
+  workflow_label: string
+  workflow_state: string
+  work_unit_id: number
+  work_unit_kind: string
+  work_unit_state: string
+  directly_owned: boolean
+  responsible_for_summary_state: boolean
+  summary_state: string
+  owning_job: { id: number; slug: string; path: string }
+  scope: { type: string; id: number | null; label: string | null; path?: string | null }
+  current_step: { id: number; kind: string; display_name: string; state: string; position: number } | null
+  progress_label: string
+  blocked_reason: string | null
+  blocked_label: string | null
+  started_at: string | null
+  other_members: Array<{ id: number; slug: string; path: string }>
+  other_members_count: number
+  other_members_truncated: boolean
+}
+
 export type JobWorkIntent = {
   id: number
   kind: string
@@ -1431,6 +1456,7 @@ export type JobDetailPayload = {
   current_intent?: JobWorkIntent | null
   active_work?: JobWorkUnit | null
   work_units?: JobWorkUnit[]
+  active_affecting_workflows?: JobAffectingWorkflow[]
   workflows: JobWorkflow[]
   workflows_pagination: JobWorkflowsPagination
   deployment_stages?: JobDeploymentStage[]
@@ -1500,7 +1526,7 @@ export type JobDeploymentStage = {
   tag_sha: string | null
 }
 
-export type JobWorkflowsPayload = Pick<JobDetailPayload, "workflows" | "workflows_pagination" | "ui_workflow_actions">
+export type JobWorkflowsPayload = Pick<JobDetailPayload, "workflows" | "workflows_pagination" | "ui_workflow_actions" | "active_affecting_workflows">
 export type JobTabPayload = Partial<JobDetailPayload>
 
 export type PendingFeedbackPayload = {

@@ -60,6 +60,7 @@ export function mergeJobWorkflowsPayload(
   return {
     ...payload,
     workflows: workflows.workflows,
+    active_affecting_workflows: workflows.active_affecting_workflows,
     workflows_pagination: workflows.workflows_pagination,
     ui_workflow_actions: workflows.ui_workflow_actions,
     actions,

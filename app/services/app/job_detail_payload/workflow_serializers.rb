@@ -13,6 +13,7 @@ module App
       AgentSessionSummary = Data.define(:session_id, :provider, :transcript_pruned, :transcript_bytes, :transcript_lines)
       MAX_RUNS_PER_STEP = [ Integer(ENV["SYRUS_JOB_DETAIL_MAX_RUNS_PER_STEP"], exception: false) || 20, 1 ].max
       MAX_COMMAND_SPANS_PER_RUN = [ Integer(ENV["SYRUS_JOB_DETAIL_MAX_COMMAND_SPANS_PER_RUN"], exception: false) || 50, 1 ].max
+      MAX_AFFECTING_MEMBERS = 5
       ACTIVE_RUN_STATES = %w[queued running].freeze
       GRADER_DETAIL_EXCLUDED_KEYS = %w[
         log_bytes
@@ -25,9 +26,56 @@ module App
       GRADER_NAME_WORD_OVERRIDES = { "rspec" => "RSpec", "ci" => "CI", "api" => "API", "db" => "DB" }.freeze
 
       def workflows_etag
-        App::JobWorkflowsSnapshotCache.fingerprint(
+        [ App::JobWorkflowsSnapshotCache.fingerprint(
           job: @job, page: workflows_page, admin: @user.admin?, evidence_access: review_evidence_access?
-        )
+        ), affecting_workflows_fingerprint ].join(":")
+      end
+
+      # Stable operator-facing projection of active WorkUnits that include this
+      # Job. This intentionally stays much smaller than the debug WorkUnit
+      # payload and follows membership rather than Workflow#job_id.
+      def active_affecting_workflows_json
+        visible_job_ids = visible_affecting_job_ids
+        entries = work_unit_members_for_job.filter_map do |member|
+          unit = member.work_unit
+          workflow = unit.workflow
+          [ unit, workflow ] if workflow && visible_job_ids.include?(workflow.job_id)
+        end.uniq { |_unit, workflow| workflow.id }
+        navigation_pages = affecting_workflow_navigation_pages(entries.map(&:last))
+        visible_scopes = visible_affecting_scopes(entries.map(&:first))
+
+        entries.map do |unit, workflow|
+          other_members = affecting_members_by_unit_id.fetch(unit.id, [])
+            .map { |candidate| { id: candidate.job_id, slug: candidate.job.slug, path: job_path(candidate.job_id) } }
+          visible_other_count = affecting_member_counts_by_unit_id.fetch(unit.id, 0)
+          current_step = current_work_unit_step_json(unit)
+
+          {
+            workflow_id: workflow.id,
+            workflow_slug: workflow.slug,
+            workflow_path: workflow_navigation_path(workflow, page: navigation_pages.fetch(workflow.id)),
+            workflow_kind: workflow.trigger_kind,
+            workflow_label: Workflow::TriggerKind.label_for(workflow.trigger_kind),
+            workflow_state: workflow.state,
+            work_unit_id: unit.id,
+            work_unit_kind: unit.kind,
+            work_unit_state: unit.state,
+            directly_owned: workflow.job_id == @job.id,
+            responsible_for_summary_state: summary_state(@job) != @job.state,
+            summary_state: summary_state(@job),
+            owning_job: { id: workflow.job_id, slug: workflow.job.slug, path: job_path(workflow.job_id) },
+            scope: App::AffectingWorkflowScope.for(unit.scope_type)
+              .new(unit: unit, current_job: @job, visible_scopes: visible_scopes).as_json,
+            current_step: current_step,
+            progress_label: current_step ? "#{current_step[:display_name]} · #{current_step[:state].to_s.humanize}" : workflow.state.humanize,
+            blocked_reason: unit.blocked_reason,
+            blocked_label: unit.blocked_reason.present? ? blocked_reason_label(unit.blocked_reason) : nil,
+            started_at: iso8601(unit.started_at || workflow.started_at),
+            other_members: other_members,
+            other_members_count: visible_other_count,
+            other_members_truncated: visible_other_count > other_members.length
+          }
+        end
       end
 
       def workflows_json
@@ -247,7 +295,7 @@ module App
         @work_unit_members_for_job ||= PerformanceLogging.phase("job_detail.work_units.query", job_id: @job.id) do
           WorkUnitMember
             .joins(:work_unit)
-            .includes(work_unit: [ { workflow: :job }, :work_intent, :parent_work_unit, :preempted_by_work_unit ])
+            .includes(work_unit: [ { workflow: [ :job, :steps ] }, :work_intent, :parent_work_unit, :preempted_by_work_unit ])
             .where(job_id: @job.id, work_units: { state: WorkUnits::Ownership::ACTIVE_STATES })
             .order(WorkUnits::Ownership.active_priority_order)
             .limit(50)
@@ -255,19 +303,132 @@ module App
         end
       end
 
+      def visible_affecting_job_ids
+        @visible_affecting_job_ids ||= begin
+          ids = work_unit_members_for_job.filter_map { |member| member.work_unit.workflow&.job_id }
+          ids.concat(affecting_members_by_unit_id.values.flatten.map(&:job_id))
+          Job.visible_to(@user).where(id: ids).pluck(:id).to_set
+        end
+      end
+
+      def affecting_members_by_unit_id
+        @affecting_members_by_unit_id ||= begin
+          unit_ids = work_unit_members_for_job.map(&:work_unit_id)
+          if unit_ids.empty?
+            {}
+          else
+            ranked_member_ids = WorkUnitMember.joins(:job)
+              .merge(Job.visible_to(@user))
+              .where(work_unit_id: unit_ids)
+              .where.not(job_id: @job.id)
+              .select(
+                "work_unit_members.id, ROW_NUMBER() OVER " \
+                "(PARTITION BY work_unit_members.work_unit_id ORDER BY work_unit_members.id) AS syrus_member_rank"
+              )
+
+            bounded_member_ids = WorkUnitMember.from("(#{ranked_member_ids.to_sql}) ranked_work_unit_members")
+              .where("syrus_member_rank <= ?", MAX_AFFECTING_MEMBERS)
+              .select(:id)
+
+            WorkUnitMember.where(id: bounded_member_ids)
+              .includes(:job)
+              .order(:work_unit_id, :id)
+              .group_by(&:work_unit_id)
+          end
+        end
+      end
+
+      def affecting_member_counts_by_unit_id
+        @affecting_member_counts_by_unit_id ||= begin
+          unit_ids = work_unit_members_for_job.map(&:work_unit_id)
+          if unit_ids.empty?
+            {}
+          else
+            WorkUnitMember.joins(:job)
+              .merge(Job.visible_to(@user))
+              .where(work_unit_id: unit_ids)
+              .where.not(job_id: @job.id)
+              .group(:work_unit_id)
+              .count
+          end
+        end
+      end
+
+      def visible_affecting_scopes(units)
+        job_ids = units.filter_map { |unit| unit.scope_id if unit.scope_type == "job" }.uniq
+        epic_ids = units.filter_map { |unit| unit.scope_id if unit.scope_type == "epic" }.uniq
+        scopes = {}
+
+        unless job_ids.empty?
+          Job.visible_to(@user).where(id: job_ids).find_each do |job|
+            scopes[[ "job", job.id ]] = job
+          end
+        end
+
+        unless epic_ids.empty?
+          Epic.accessible_to(@user).where(id: epic_ids).find_each do |epic|
+            scopes[[ "epic", epic.id ]] = epic
+          end
+        end
+
+        scopes
+      end
+
+      def affecting_workflow_navigation_pages(workflows)
+        return {} if workflows.empty?
+
+        workflow_ids = workflows.map(&:id).map { |id| Integer(id) }
+        job_ids = workflows.map(&:job_id).compact.uniq.map { |id| Integer(id) }
+        rows = ApplicationRecord.connection.select_all(<<~SQL.squish)
+          SELECT id, syrus_workflow_rank
+          FROM (
+            SELECT
+              workflows.id,
+              ROW_NUMBER() OVER (
+                PARTITION BY workflows.job_id
+                ORDER BY workflows.created_at DESC, workflows.id DESC
+              ) AS syrus_workflow_rank
+            FROM workflows
+            WHERE workflows.job_id IN (#{job_ids.join(",")})
+          ) ranked_affecting_workflows
+          WHERE id IN (#{workflow_ids.join(",")})
+        SQL
+
+        rows.to_h do |row|
+          rank = row.fetch("syrus_workflow_rank").to_i
+          [ row.fetch("id").to_i, ((rank - 1) / App::WorkflowNavigation::PER_PAGE) + 1 ]
+        end
+      end
+
+      def affecting_workflows_fingerprint
+        unit_ids = WorkUnitMember.joins(:work_unit)
+          .where(job_id: @job.id, work_units: { state: WorkUnits::Ownership::ACTIVE_STATES })
+          .limit(50).pluck(:work_unit_id)
+        return "none" if unit_ids.empty?
+
+        workflow_ids = WorkUnit.where(id: unit_ids).where.not(workflow_id: nil).pluck(:workflow_id)
+        [
+          WorkUnit.where(id: unit_ids).order(:id).pluck(:id, :updated_at)
+            .map { |id, updated_at| [ id, updated_at&.to_f ] },
+          Workflow.where(id: workflow_ids).pick(Arel.sql("COUNT(*)"), Arel.sql("SUM(entity_revision)")),
+          Step.where(workflow_id: workflow_ids).pick(Arel.sql("COUNT(*)"), Arel.sql("SUM(entity_revision)")),
+          Run.joins(:step).where(steps: { workflow_id: workflow_ids }).pick(Arel.sql("COUNT(*)"), Arel.sql("SUM(runs.entity_revision)"))
+        ].join(":")
+      end
+
       def current_work_unit_step_json(unit)
         workflow = unit.workflow
         return nil unless workflow
 
-        step = current_projected_step(workflow)
+        steps = workflow.steps.sort_by { |candidate| [ candidate.position, candidate.id ] }
+        step = steps.find(&:running?) || steps.find(&:blocked?) || steps.find(&:queued?)
         return nil unless step
 
-        projection = step_state_projection(step)
         {
           id: step.id,
           kind: step.kind,
           display_name: step_display_name(step, workflow: workflow),
-          state: projection.visible_state,
+          state: step.state,
           position: step.position
         }
       end
@@ -395,7 +556,7 @@ module App
       def workflow_navigation_path(workflow, page: nil)
         unless workflow.job_id == @job.id
           query = { tab: "workflows" }
-          page = workflow_navigation_page(workflow)
+          page ||= workflow_navigation_page(workflow)
           query[:workflows_page] = page if page.to_i > 1
 
           return "#{job_path(workflow.job_id)}?#{query.to_query}#workflow-#{workflow.id}"
