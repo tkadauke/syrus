@@ -51,16 +51,7 @@ module OperatorBriefing
     def self.tool_classes_for(context)
       return TOOL_CLASSES unless context
 
-      step_kind = context.run&.step&.kind
-      if step_kind == "briefing_generate_run"
-        [ Tools::SubmitBriefingBlockTool, Tools::ReadBriefingGitDiffTool, Tools::ListRecentWorkflowsTool ]
-      elsif step_kind == "briefing_dive_investigate"
-        [ Tools::ReadBriefingTool ]
-      elsif step_kind == "submit_dive_report"
-        [ Tools::ReadBriefingTool, Tools::ListBriefingTopicsTool, Tools::ReadBriefingTopicTool, Tools::SubmitDiveReportTool ]
-      else
-        []
-      end
+      StepToolPolicy::Base.for(context.run&.step&.kind).tool_classes
     end
   end
 end

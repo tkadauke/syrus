@@ -46,6 +46,17 @@ RSpec.describe OperatorBriefing::McpToolSet do
       .to eq(%w[read_briefing list_briefing_topics read_briefing_topic submit_dive_report])
   end
 
+  it "delegates each step kind to a step tool policy" do
+    expect(OperatorBriefing::StepToolPolicy::Base.for("briefing_generate_run"))
+      .to be_a(OperatorBriefing::StepToolPolicy::GenerateRun)
+    expect(OperatorBriefing::StepToolPolicy::Base.for("briefing_dive_investigate"))
+      .to be_a(OperatorBriefing::StepToolPolicy::DiveInvestigate)
+    expect(OperatorBriefing::StepToolPolicy::Base.for("submit_dive_report"))
+      .to be_a(OperatorBriefing::StepToolPolicy::SubmitDiveReport)
+    expect(OperatorBriefing::StepToolPolicy::Base.for("implement"))
+      .to be_a(OperatorBriefing::StepToolPolicy::None)
+  end
+
   it "reads the full briefing for the run anchor job" do
     revision.update!(
       content_blocks: [
