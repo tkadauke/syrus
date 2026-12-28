@@ -1411,6 +1411,17 @@ decision, and handoff prompt. The admin overview includes operator/debug
 visibility for this path: recent scoped events, 24-hour `no_op`/`respond`/`act`
 counts, evaluator state counts, and recent failure reasons. Failed evaluator
 events can be retried without duplicating already delivered visible wakeups.
+Deterministic outcomes from confirmed proposals use the same lineage. A
+standalone Job landing starts its own outcome turn, while an Epic merge train or
+epicless Job bundle produces one aggregate landing turn per originating chat
+after member reconciliation, listing the integration commit plus landed and
+unresolved members. Partial reconciliation is shown as a warning, and delivery
+recovery uses the landing unit's dedupe identity instead of recreating member
+wakeups. When the agent explicitly dismisses an event as irrelevant, the whole
+tagged turn collapses into an expandable audit row that retains commentary,
+routine provider telemetry, tools and results, and the dismissal reason.
+Questions, pending confirmations, warnings, errors, failed tools, and structured
+operator-attention requests keep the turn expanded.
 In the V2 layout, the
 sidebar search field opens a dedicated search
 page where operators can search Jobs, Epics, chat messages, and enabled

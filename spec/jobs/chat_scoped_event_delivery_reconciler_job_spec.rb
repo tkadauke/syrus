@@ -31,6 +31,30 @@ RSpec.describe ChatScopedEventDeliveryReconcilerJob do
     expect(Syrus::Metrics.counter(:syrus_chat_job_outcomes_recovered_total).samples.sum(&:last)).to be >= 1
   end
 
+  it "recovers a landing unit before its missing member outcomes" do
+    repository = Factories.repository(user: user)
+    epic = Factories.epic(user: user, repository: repository, state: "in_progress")
+    member_job = Factories.job_record(user: user, repository: repository, epic: epic, state: "closed",
+      closure_reason: "pr_merged", landed_sha: "integration-sha")
+    associate(member_job, repository, "recover-landing-unit")
+    train = MergeTrain.create!(repository: repository, epic: epic, base_branch: "main", state: "succeeded",
+      integration_sha: "integration-sha", finished_at: Time.current)
+    MergeTrainMember.create!(merge_train: train, job: member_job, position: 0, state: "merged")
+    transition = StateTransition.create!(subject: member_job, from_state: "landing", to_state: "closed",
+      source: "system", event_name: "close")
+
+    expect(ChatScopedEvent.where(chat_session: chat)).to be_empty
+
+    described_class.perform_now
+
+    expect(chat.scoped_events.pluck(:source_kind)).to eq([ ChatLandingUnitOutcome::EPIC_KIND ])
+    expect(chat.scoped_events.sole.dedupe_key).to eq(
+      ChatLandingUnitOutcome.dedupe_key(merge_train_id: train.id, integration_sha: train.integration_sha)
+    )
+    expect(chat.scoped_events.where(dedupe_key: "job-transition:#{transition.id}")).to be_empty
+    expect(ChatWakeup.where(chat_session: chat).count).to eq(1)
+  end
+
   it "creates one event when reconciliation races successful publication" do
     repository = Factories.repository(user: user)
     job = Factories.job_record(user: user, repository: repository, state: "implemented")

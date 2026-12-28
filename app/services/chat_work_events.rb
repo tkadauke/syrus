@@ -25,9 +25,10 @@ class ChatWorkEvents
         details: details,
         dedupe_key: dedupe_key
       )
+      covering_landing_unit_keys = covering_landing_unit_keys(event, recipients.job)
 
       recipients.chat_sessions.filter_map do |chat|
-        next if member_landing_covered_by_unit?(chat, event, recipients.job)
+        next if member_landing_covered_by_unit?(chat, covering_landing_unit_keys)
 
         publish_for_chat!(
           chat,
@@ -43,14 +44,18 @@ class ChatWorkEvents
 
     private
 
-    def member_landing_covered_by_unit?(chat, event, job)
-      return false unless job && event["kind"].in?(%w[job_landed pr_merged])
+    def covering_landing_unit_keys(event, job)
+      return [] unless job && event["kind"].in?(%w[job_landed pr_merged]) && job.landed_sha.present?
 
-      chat.scoped_events.where(source_kind: [ ChatLandingUnitOutcome::EPIC_KIND, ChatLandingUnitOutcome::BUNDLE_KIND ]).find_each.any? do |aggregate|
-        details = aggregate.payload["details"].to_h
-        Array(details["landed_job_ids"]).map(&:to_i).include?(job.id) &&
-          details["integration_sha"].to_s == job.landed_sha.to_s
-      end
+      MergeTrain.joins(:members)
+        .where(state: "succeeded", integration_sha: job.landed_sha)
+        .where(merge_train_members: { job_id: job.id, state: "merged" })
+        .pluck(:id)
+        .map { |id| ChatLandingUnitOutcome.dedupe_key(merge_train_id: id, integration_sha: job.landed_sha) }
+    end
+
+    def member_landing_covered_by_unit?(chat, dedupe_keys)
+      dedupe_keys.any? && chat.scoped_events.where(dedupe_key: dedupe_keys).exists?
     end
 
     def publish_for_chat!(chat, event, repository:, job:, epic:, proposal:, deterministic:)

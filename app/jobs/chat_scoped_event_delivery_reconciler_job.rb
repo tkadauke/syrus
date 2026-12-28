@@ -10,6 +10,7 @@ class ChatScopedEventDeliveryReconcilerJob < ApplicationJob
   queue_as :low_priority_maintenance
 
   def perform
+    recover_missing_landing_unit_outcomes
     recover_missing_job_outcomes
 
     ChatScopedEvent.includes(:chat_wakeup, chat_session: :user)
@@ -21,6 +22,21 @@ class ChatScopedEventDeliveryReconcilerJob < ApplicationJob
   end
 
   private
+
+  def recover_missing_landing_unit_outcomes
+    recent_landed_trains.find_each(batch_size: RECOVERY_BATCH_SIZE) do |train|
+      ChatLandingUnitOutcome.publish!(
+        merge_train: train,
+        integration_sha: train.integration_sha,
+        unresolved_members: train.members.reject { |member| member.state == "merged" }
+      )
+    rescue StandardError => error
+      Rails.logger.error(
+        "[ChatScopedEventDeliveryReconcilerJob] landing unit outcome recovery failed " \
+          "merge_train_id=#{train.id}: #{error.class}: #{error.message}"
+      )
+    end
+  end
 
   def recover_missing_job_outcomes
     recovered = 0
@@ -42,6 +58,14 @@ class ChatScopedEventDeliveryReconcilerJob < ApplicationJob
     StateTransition
       .where(subject_type: Job.polymorphic_name, created_at: RECOVERY_WINDOW.ago..)
       .includes(subject: :repository)
+      .order(:id)
+  end
+
+  def recent_landed_trains
+    MergeTrain
+      .where(state: "succeeded", finished_at: RECOVERY_WINDOW.ago..)
+      .where.not(integration_sha: [ nil, "" ])
+      .includes(:epic, :repository, members: :job)
       .order(:id)
   end
 end

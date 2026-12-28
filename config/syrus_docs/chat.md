@@ -412,12 +412,22 @@ bold title without a separate dot.
 Meaningful outcomes for a Job created from a confirmed proposal automatically
 start a turn in each originating chat. This includes becoming ready for review,
 implementation or landing failure, successful landing, and abnormal closure.
+When an Epic merge train or an epicless Job bundle lands, Syrus sends one
+aggregate landing turn per originating chat after member reconciliation instead
+of waking the agent once for every landed member. The aggregate identifies the
+landing unit and integration commit and lists both landed and unresolved member
+Jobs. A partial reconciliation is a warning; a later repair can notify only for
+the members that were unresolved. Standalone Job landings remain separate.
 Routine scheduling and progress states do not start turns. These outcome turns
 go directly to the normal live chat agent rather than through ambient-event
 relevance filtering. The agent first checks current Job state, then responds or
 acts normally when useful. If the full conversation shows that the outcome is
-irrelevant, the agent can explicitly dismiss that one event; dismissal is
-recorded but adds no visible assistant response. Future subscription features
+irrelevant, the agent can explicitly dismiss that one event. Once dismissal is
+recorded, the complete event turn collapses into an expandable audit row,
+including progress commentary, routine provider telemetry, inspection and
+dismissal tools, their results, and the dismissal reason. An active question,
+pending confirmation, warning or error, failed tool, or structured request for
+operator attention keeps the turn expanded. Future subscription features
 may widen the watched transitions, but are not required for this baseline
 delivery behavior.
 
