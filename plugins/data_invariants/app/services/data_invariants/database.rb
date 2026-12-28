@@ -37,6 +37,12 @@ module DataInvariants
         before_dispatch: before_dispatch, &block)
     end
 
+    def scan(pages)
+      definition = pages.definition
+      run(:scan, definition.sql, definition.binds, definition.evaluation.fetch("timeout_ms"),
+        pages: pages, on_columns: pages.method(:columns!)) { |row, _| pages.add!(row) }
+    end
+
     def explain(sql, binds: [], timeout_ms: 5_000, &block)
       run(:explain, sql, binds, timeout_ms, &block)
     end
@@ -72,6 +78,12 @@ module DataInvariants
 
     attr_reader :credential_id, :context
 
+    def each_pass(binds, on_columns, pages, &block)
+      return pages.each(&block) if pages
+
+      (on_columns ? 2 : 1).times { |pass| block.call(binds, pass) }
+    end
+
     def cursor_value?(value)
       Time === value || Date === value || (Numeric === value && value.real? && value.finite?)
     end
@@ -80,7 +92,7 @@ module DataInvariants
       Digest::SHA256.hexdigest(JSON.generate([ host, port, database, username ]))
     end
 
-    def run(operation, sql, binds, timeout_ms, on_columns: nil, on_plan: nil, before_dispatch: nil)
+    def run(operation, sql, binds, timeout_ms, on_columns: nil, on_plan: nil, before_dispatch: nil, pages: nil)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       rows = 0
       outcome = :rejected
@@ -93,21 +105,26 @@ module DataInvariants
       outcome = :interrupted
       source = nil
       failure = Unavailable
-      with_client(on_plan ? timeout_ms : nil) do |client, resolved|
+      with_client((on_plan || pages) ? timeout_ms : nil) do |client, resolved|
         source = resolved
+        if pages
+          raise Rejected unless resolved.fingerprint == pages.fingerprint
+
+          pages.observe!(observe(client, timeout_ms))
+        end
         if on_plan
           stream(client, "EXPLAIN #{statement}", binds, timeout_ms, nil, before_dispatch) do |row, _|
             on_plan.call(row)
           end
         end
-        stream(client, statement, binds, timeout_ms, on_columns, before_dispatch) do |row, pass|
+        stream(client, statement, binds, timeout_ms, on_columns, before_dispatch, pages) do |row, pass|
           rows += 1
           on_columns ? yield(row, pass) : yield(row)
         end
         nil
       rescue StandardError => error
         # The credential broker sanitizes exceptions before returning control.
-        failure = driver_failure(error)
+        failure = Rejected === error ? error.class : driver_failure(error)
         raise
       end
       outcome = :success

@@ -194,7 +194,9 @@ RSpec.describe "queue partitioning" do
       end
     end
 
-    unknown = declarations.reject { |_path, queue| BASE_APP_QUEUES.include?(queue) }
+    unknown = declarations.reject do |_path, queue|
+      BASE_APP_QUEUES.any? { |pattern| File.fnmatch?(pattern, queue) }
+    end
     message = "job classes declare unconsumed queues: " \
               "#{unknown.map { |path, queue| "#{path} => #{queue}" }.join(", ")}"
     expect(unknown).to be_empty, message

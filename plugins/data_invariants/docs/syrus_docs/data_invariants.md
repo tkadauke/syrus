@@ -3,7 +3,7 @@
 Data Invariants stores rules for finding inconsistent records. Each row returned
 by a rule's read-only SQL represents one violation. The plugin exposes a read-only
 inventory and supports internal read-only queries against external targets.
-Enabling it does not schedule checks, expose a query endpoint or create Jobs.
+Enabled rules run on a schedule. Checks do not create Jobs or accept arbitrary SQL.
 
 ## Enable and inspect
 
@@ -17,6 +17,34 @@ Use an administrator bearer token with these GET endpoints.
 The responses omit SQL, evaluation settings and credential handles. Agent
 permissions for observation and management ask for each invocation. Enabling
 the plugin does not add chat tools.
+
+## Running checks
+
+The scheduler looks for due rules about once a minute. The first tick after
+activation can schedule a check. Later ticks use the rule interval, skip
+overlapping scheduled runs and add up to 30 seconds of random delay. Scheduled
+checks use the administrator who published that version. Manual requests use
+the requesting administrator and leave the schedule unchanged.
+
+Use an administrator bearer token with the following endpoints. Replace
+`{id}` with a rule ID for creation and a check ID for inspection or cancellation.
+
+- `POST /api/v1/admin/data_invariants/rules/{id}/checks` requests the current saved version.
+- `GET /api/v1/admin/data_invariants/checks/{id}` returns progress and the outcome.
+- `POST /api/v1/admin/data_invariants/checks/{id}/cancel` requests cancellation.
+  A running statement may take until its timeout to stop.
+
+Each target defaults to one concurrent check and 20 pending checks.
+A check that encounters a full queue or a busy target is recorded as skipped.
+A pending limit of zero suspends new work on that target. Checks without
+progress for 15 minutes expire on a later tick.
+
+A complete empty result is passing. Each returned row counts as one violation.
+Queued, running, skipped, disabled, cancelled, failed and unavailable checks
+all have an unknown outcome, even with zero violations. Counts cover completed
+pages. Limits apply across the whole check. Checks start at the published
+cursor bound and read pages in one snapshot. PostgreSQL reports replica status
+and the last replay time when available. The API omits cursor values and rows.
 
 ## Definitions
 
@@ -138,7 +166,7 @@ Text remains available in parameters and result columns.
 
 ## Disable and remove
 
-Disable Data Invariants to withdraw its permissions and block both endpoints.
+Disable Data Invariants to withdraw its permissions and block the endpoints.
 Disabling preserves targets, rules and version history. Inspect ownership with
 `bin/rails 'plugin:data[data_invariants]'`. For permanent removal, follow the
 host's plugin uninstall and purge procedure. Purging the plugin's tables
