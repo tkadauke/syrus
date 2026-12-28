@@ -7,6 +7,7 @@ import { createMemoryRouter, Link, MemoryRouter, Route, RouterProvider, Routes, 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import i18n from "@app/i18n"
 import { ApiError } from "@app/api/client"
+import { registerDismissLayer } from "@app/lib/dismissLayers"
 import ReviewWorkspaceRoute from "./ReviewWorkspace"
 import { resetReviewSessionStoreForTests } from "../lib/reviewSession"
 
@@ -262,6 +263,35 @@ describe("ReviewWorkspaceRoute", () => {
     )
     renderRoute()
     expect(await screen.findByRole("heading", { name: "All caught up" })).toBeInTheDocument()
+  })
+
+  it("exits the caught-up workspace on Escape", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ count: 0, jobs: [] }), { status: 200, headers: { "Content-Type": "application/json" } })
+    )
+    renderSessionRouter("/dashboard/jobs", "/review")
+    fireEvent.click(screen.getByRole("link", { name: "Enter review" }))
+    expect(await screen.findByRole("heading", { name: "All caught up" })).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: "Escape" })
+
+    expect(await screen.findByTestId("location")).toHaveTextContent("/dashboard/jobs")
+  })
+
+  it("leaves the workspace open when Escape belongs to a nested preview", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ count: 1, jobs: [job()] }), { status: 200, headers: { "Content-Type": "application/json" } })
+    )
+    const router = renderSessionRouter("/dashboard/jobs", "/review/JOB-42", 1280)
+    fireEvent.click(screen.getByRole("link", { name: "Enter review" }))
+    await screen.findByRole("heading", { name: "Review me" })
+    const unregisterPreview = registerDismissLayer(vi.fn())
+    try {
+      fireEvent.keyDown(window, { key: "Escape" })
+      expect(router.state.location.pathname).toBe("/review/JOB-42")
+    } finally {
+      unregisterPreview()
+    }
   })
 
   it("uses the compact mobile hierarchy and progresses after approval", async () => {
