@@ -574,6 +574,7 @@ Supported members:
 - `effect`
 - `on_boot`
 - `on_disable`
+- `on_disable_in_transaction`
 - `on_enable`
 - `on_metrics_scrape`
 - `on_shutdown`

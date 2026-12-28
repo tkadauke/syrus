@@ -41,9 +41,11 @@ module DataInvariants
 
     def self.submit!(rule, version, trigger, user_id, at)
       target = Target.lock.find(rule.target_id)
+      # Serialize insertion with the disable transaction's sweep of active checks.
+      plugin = Syrus::Host::PluginRecords.find_by_name("data_invariants")&.lock!
       check = rule.checks.create!(target: target, rule_version: version, user_id: user_id,
         trigger_kind: trigger, scheduled_at: at)
-      return check.stop!("disabled", "disabled") unless rule.enabled? && DataInvariants.enabled?
+      return check.stop!("disabled", "disabled") unless plugin&.enabled? && rule.enabled? && DataInvariants.enabled?
 
       pending = Check.where(target_id: target.id, state: "queued").lock.pluck(:id)
       return check.stop!("skipped", "target_pressure") if pending.size > target.max_pending_checks
