@@ -21,11 +21,19 @@ module DataInvariants
         Source.new(fingerprint, connection.id)
       end
 
+      def driver_failure(error)
+        return Unavailable unless Mysql2::Error === error
+        return Interrupted if Mysql2::Error::TimeoutError === error || [ 1317, 3024 ].include?(error.error_number)
+        return Unsupported if [ 1193, 1235, 1295 ].include?(error.error_number)
+
+        Unavailable
+      end
+
       def placeholder(_index) = "?"
       def schema_expression = "DATABASE()"
       def clock_sql = "SELECT UNIX_TIMESTAMP() AS epoch"
 
-      def with_client
+      def with_client(preview_timeout_ms)
         raise Unavailable unless "MysqlDbBrowser".safe_constantize&.enabled?
 
         connection = connections.sole
@@ -34,8 +42,10 @@ module DataInvariants
         material = "MysqlDbBrowser::CredentialMaterial".safe_constantize || raise(Unavailable)
         material.with_password(connection, context: context,
           purpose: "Read Data Invariants target", tool_name: material::ADMIN_TOOL_NAME) do |password, _|
+          # EXPLAIN may fall outside the server SELECT timer. Bound socket waits too.
+          read_timeout = preview_timeout_ms ? preview_timeout_ms.fdiv(1000).ceil : 65
           client = Mysql2::Client.new(host: connection.host, port: connection.port, database: connection.default_database,
-            username: connection.username, password: password, connect_timeout: 5, read_timeout: 65,
+            username: connection.username, password: password, connect_timeout: 5, read_timeout: read_timeout,
             reconnect: false, local_infile: false, encoding: "utf8mb4")
           yield client, resolved_source(connection)
         ensure

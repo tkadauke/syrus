@@ -180,6 +180,40 @@ RSpec.describe DataInvariants::Database do
       expect(database.source_current?(source)).to be(false)
     end
 
+    it "clears a timed-out draft result, closes the lease and never starts another pass" do
+      rule = target.rules.create!(name: "Accounts", timeout_ms: 200)
+      closed = false
+      allow(PG).to receive(:connect) do |&block|
+        block.call(client)
+      ensure
+        closed = true
+      end
+      plan = instance_double(PG::Result, check: nil)
+      expect(plan).to receive(:each).and_yield({ "QUERY PLAN" => "Seq Scan on private (cost=2)" })
+      expect(plan).to receive(:clear)
+      expect(client).to receive(:exec).with("BEGIN READ ONLY").ordered
+      expect(client).to receive(:exec).with("SET LOCAL statement_timeout = 200").ordered
+      params = [ { type: 20, value: "42" } ]
+      expect(client).to receive(:send_query_params).with("EXPLAIN SELECT $1 AS id", params).ordered
+      expect(client).to receive(:exec).with("ROLLBACK").ordered
+      expect(client).to receive(:exec).with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").ordered
+      expect(client).to receive(:exec).with("SET LOCAL statement_timeout = 200").ordered
+      expect(client).to receive(:send_query_params).with("SELECT $1 AS id", params).ordered
+      expect(client).to receive(:set_single_row_mode).twice
+      allow(client).to receive(:get_result).and_return(plan, nil, result)
+      expect(result).to receive(:check).and_raise(PG::QueryCanceled, "private timeout")
+      expect(result).to receive(:clear)
+
+      report = DataInvariants::RuleTest.call(rule: rule, context: context, adapter: "postgresql",
+        sql: "SELECT ? AS id", identity_columns: [ "id" ],
+        parameters: [ { "name" => "key", "type" => "integer", "value" => 42 } ])
+      expect(report[:status]).to eq(:interrupted)
+      expect(report[:explain]).to include(full_scans: 1)
+      expect(closed).to be(true)
+      expect([ report, audits ].to_json).not_to include("private")
+      expect(rule.reload.versions).to be_empty
+    end
+
     it "checks revocation at execution time" do
       database
       credential.update!(revoked_at: Time.current)
@@ -241,6 +275,39 @@ RSpec.describe DataInvariants::Database do
       allow(result).to receive(:each) { connection.update!(default_database: "other") }
       expect { DataInvariants::RuleVersions.publish!(**options) }.to raise_error(DataInvariants::RuleVersions::Stale)
       expect(rule.reload.current_version).to be_nil
+    end
+  end
+
+  describe "cancelling a MySQL draft" do
+    include_context "MySQL target"
+
+    it "closes both statements, rolls back and releases the connection on mid-stream cancellation" do
+      PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: true)
+      rule = target.rules.create!(name: "Accounts")
+      client = instance_double(Mysql2::Client, query: nil)
+      expect(Mysql2::Client).to receive(:new).with(hash_including(read_timeout: 5)).and_return(client)
+      sql = "SELECT id FROM accounts ORDER BY id"
+      plan = instance_double(Mysql2::Statement, execute: [ { "type" => "ref", "key" => "private" } ])
+      rows = instance_double(Mysql2::Result, fields: [ "id" ])
+      statement = instance_double(Mysql2::Statement, execute: rows)
+      expect(client).to receive(:prepare).with("EXPLAIN #{sql}").ordered.and_return(plan)
+      expect(plan).to receive(:close).ordered
+      expect(client).to receive(:prepare).with(sql).ordered.and_return(statement)
+      cancelled = false
+      expect(rows).to receive(:each) do |&block|
+        block.call({ "id" => 1 })
+        cancelled = true
+        block.call({ "id" => 2 })
+        raise "stream should have stopped"
+      end
+      expect(statement).to receive(:close).ordered
+      expect(client).to receive(:close).ordered
+      report = DataInvariants::RuleTest.call(rule: rule, context: context, adapter: "mysql",
+        sql: sql, identity_columns: [ "id" ], cancelled: -> { cancelled })
+      expect(report).to include(status: :cancelled, rows: 1)
+      expect(client).to have_received(:query).with("ROLLBACK").twice
+      expect(audits.sole).to include("outcome" => "interrupted")
+      expect(rule.reload.versions).to be_empty
     end
   end
 
