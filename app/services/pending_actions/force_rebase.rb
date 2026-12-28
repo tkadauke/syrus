@@ -1,6 +1,7 @@
 module PendingActions
   class ForceRebase < Base
     action_key "force_rebase"
+    availability_operation :rebase
 
     def perform
       job = repair_action_job
