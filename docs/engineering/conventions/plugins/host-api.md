@@ -2395,6 +2395,7 @@ Supported members:
 - `final_text`
 - `input_tokens`
 - `is_error`
+- `model`
 - `new`
 - `outcome`
 - `output_tokens`
