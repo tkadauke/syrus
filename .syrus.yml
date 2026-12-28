@@ -816,7 +816,11 @@ grade:
       - "website/src/content/docs/generated/**/*.md"
       - "docs/metrics-catalog.md"
     timeout_minutes: 60
-    focused_timeout_minutes: 10
+    # A focused round runs parallel_rspec at whatever width its worker grants.
+    # A broad change's selection finished in about 8 minutes on 12 processes
+    # but outlasted 10 on 3, so a busy worker timed it out on every retry with
+    # no failure, and the loop gave up on a passing tree.
+    focused_timeout_minutes: 20
     # The CI variant runs 17,000+ main examples, then 4,900+ ci_only examples,
     # including schema-mutating cases, in an isolated serial pass. A one-CPU
     # worker needs about 106 minutes for the main pass alone, so preserve enough
