@@ -6,3 +6,6 @@ en:
           attributes:
             enabled:
               missing_version: "requires a saved rule version"
+  api:
+    data_invariants:
+      invalid_cursor_operation: "Choose a valid cursor operation and a compatible check for this rule version."

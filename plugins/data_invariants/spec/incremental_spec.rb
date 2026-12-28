@@ -1,0 +1,208 @@
+require "rails_helper"
+require "sqlite3"
+require "pg"
+
+RSpec.describe DataInvariants::Incremental, type: :request do
+  let(:admin) { Factories.user(admin: true) }
+  let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: admin) }
+  let(:credential) do
+    CredentialStore::Credential.create!(name: "Reports", credential_type: "database",
+      scope_type: "instance", created_by: admin, payload: "private connection")
+  end
+  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: engine, credential_id: credential.id) }
+  let(:rule) { target.rules.create!(name: "Accounts") }
+  let(:database) { target.database(context: context) }
+  let(:source) { DataInvariants::Database::Source.new("reports", 1) }
+  let(:client) { double("client") }
+  let(:engine) { "mysql" }
+  let(:cursor) { { "strategy" => "append_only", "columns" => [ "id" ], "overlap" => 2 } }
+  let(:pagination) { { "columns" => [ "id" ], "page_size" => 1 } }
+  let(:query) do
+    { adapter: engine, sql: "SELECT id FROM accounts", identity_columns: [ "id" ],
+      pagination: pagination, cursor: cursor }
+  end
+  let(:after_read) { ->(_) { } }
+
+  around do |example|
+    @db = SQLite3::Database.new(":memory:")
+    @db.execute_batch("CREATE TABLE accounts (id INTEGER, updated_at REAL);
+      INSERT INTO accounts VALUES (1, 100), (4, 99), (6, 100), (8, 110);")
+    example.run
+  ensure
+    @db.close
+  end
+
+  before do
+    %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
+    allow(DataInvariants::Database).to receive(:for).and_return(database)
+    allow(database).to receive(:source_current?).and_return(true)
+    allow(database).to receive(:with_client).and_yield(client, source)
+    allow(database).to receive(:observe).and_return("epoch" => "100.125")
+    allow(client).to receive(:query)
+    allow(client).to receive(:prepare) do |sql|
+      statement = double("statement", close: nil)
+      allow(statement).to receive(:execute) { |*values, **| execute(sql, values) }
+      statement
+    end
+  end
+
+  # Execute the generated predicates and driver binds locally. Advance the
+  # source between reads to exercise bounds independently of snapshot isolation.
+  def execute(sql, values)
+    fields, *data = @db.execute2(sql, values)
+    result = double("result", fields: fields, check: true, clear: nil)
+    allow(result).to receive(:each) do |&block|
+      data.each do |values|
+        row = fields.zip(values).to_h
+        row["updated_at"] = Time.at(row["updated_at"]).utc if row["updated_at"]
+        block.call(row)
+      end
+      after_read.call(fields)
+    end
+    result
+  end
+
+  def publish
+    DataInvariants::RuleVersions.publish!(rule: rule, context: context,
+      expected_number: rule.versions.count, **query)
+    rule.update!(enabled: true)
+  end
+
+  def run_check(record = DataInvariants::Scheduler.manual!(rule, user: admin))
+    DataInvariants::CheckJob.perform_now(record.id)
+    record.reload
+  end
+
+  def request_check(**params)
+    post "/api/v1/admin/data_invariants/rules/#{rule.id}/checks", params: params, as: :json,
+      headers: { "Authorization" => "Bearer #{admin.generate_api_token!}" }
+  end
+
+  it "bounds before reading, replays late keys and keeps identity fingerprints stable" do
+    publish
+    inserted = false
+    allow(after_read).to receive(:call) do |fields|
+      if fields == [ "high_key" ] && !inserted
+        @db.execute("INSERT INTO accounts VALUES (9, 103)")
+        inserted = true
+      end
+    end
+    first = run_check
+    expect(first).to have_attributes(state: "completed", cursor_lower: nil, cursor_upper: [ 8 ], rows_processed: 4)
+    @db.execute("INSERT INTO accounts VALUES (7, 99)")
+    second = run_check
+    expect(second).to have_attributes(cursor_lower: [ 6 ], cursor_upper: [ 9 ], rows_processed: 4)
+    expect(first.page_checkpoint["fingerprints"] & second.page_checkpoint["fingerprints"]).to have_attributes(size: 2)
+    expect(second.observations["cursor"]).to include("previous_check_id" => first.id, "overlap" => 2)
+  end
+
+  it "keeps a failed interval out of the watermark and explicitly resumes its frozen pages" do
+    publish
+    first = run_check
+    @db.execute("INSERT INTO accounts VALUES (10, 102)")
+    allow(after_read).to receive(:call) do |fields|
+      raise Mysql2::Error, "interrupted" if fields == [ "id" ] && rule.checks.last.pages_completed == 1
+    end
+    partial = run_check
+    expect(partial.state).to eq("queued")
+    expect(run_check(partial)).to have_attributes(state: "unavailable", pages_completed: 1, cursor_upper: [ 10 ])
+    candidate = DataInvariants::Scheduler.manual!(rule, user: admin)
+    expect(candidate.cursor_lower).to eq([ 6 ])
+    expect(candidate.observations["cursor"]["previous_check_id"]).to eq(first.id)
+    expect(DataInvariants::Scheduler.manual!(rule, user: admin).failure).to eq("code" => "cursor_busy")
+    candidate.cancel!
+    @db.execute("INSERT INTO accounts VALUES (11, 103)")
+    allow(after_read).to receive(:call)
+    request_check(operation: "resume", from_check_id: partial.id)
+    expect(response).to have_http_status(:accepted)
+    expect(response.body).not_to include("fingerprints", "cursor_upper", "cursor_lower")
+    expect(run_check(rule.checks.last)).to have_attributes(state: "completed", cursor_upper: [ 10 ], rows_processed: 3)
+    request_check(operation: "resume", from_check_id: partial.id)
+    expect(response.status).to eq(422)
+  end
+
+  it "rewinds and resets without pagination and isolates version history" do
+    query[:pagination] = nil
+    cursor["overlap"] = 0
+    publish
+    first = run_check
+    expect(run_check).to have_attributes(rows_processed: 0, cursor_upper: [ 8 ])
+    @db.execute("INSERT INTO accounts VALUES (12, 103)")
+    expect(run_check.rows_processed).to eq(1)
+    request_check(operation: "rewind", from_check_id: first.id)
+    expect(run_check(rule.checks.last)).to have_attributes(cursor_lower: [ 8 ], rows_processed: 1)
+    request_check(operation: "full_reset")
+    expect(run_check(rule.checks.last)).to have_attributes(cursor_lower: nil, rows_processed: 5)
+    publish
+    request_check(operation: "rewind", from_check_id: first.id)
+    expect(response.status).to eq(422)
+    expect(run_check).to have_attributes(cursor_lower: nil, rows_processed: 5)
+  end
+
+  it "rejects malformed strategies and cursor expressions before dispatch" do
+    [
+      cursor.merge("strategy" => "unknown"),
+      cursor.merge("columns" => %w[id id]),
+      cursor.merge("columns" => [ "missing" ]),
+      cursor.merge("overlap" => -1),
+      cursor.merge("overlap" => "2"),
+      cursor.merge("parameters" => [ "start" ]),
+      cursor.merge("strategy" => "updated_at")
+    ].each do |invalid|
+      expect { DataInvariants::RuleDefinition.draft(rule, **query.merge(cursor: invalid)) }
+        .to raise_error(DataInvariants::RuleDefinition::Invalid)
+    end
+    query[:pagination] = nil
+    query[:sql] = "SELECT id + 1 AS id FROM accounts"
+    expect { publish }.to raise_error(DataInvariants::RuleDefinition::Invalid)
+  end
+
+  it "keeps an empty source unbounded below and fails closed on a null cursor" do
+    @db.execute("DELETE FROM accounts")
+    publish
+    expect(run_check).to have_attributes(state: "completed", cursor_upper: nil, rows_processed: 0)
+    @db.execute("INSERT INTO accounts VALUES (2, 99)")
+    expect(run_check).to have_attributes(cursor_lower: nil, rows_processed: 1)
+    @db.execute("INSERT INTO accounts VALUES (NULL, 99)")
+    expect(run_check.state).to eq("failed")
+  end
+
+  context "timestamp selection with independent identity pagination" do
+    let(:engine) { "postgresql" }
+    let(:cursor) { { "strategy" => "updated_at", "columns" => %w[updated_at id], "overlap" => 1 } }
+
+    before do
+      query[:sql] = "SELECT id, updated_at FROM accounts"
+      allow(client).to receive(:exec)
+      allow(client).to receive(:type_map_for_results=)
+      allow(client).to receive(:set_single_row_mode)
+      allow(client).to receive(:send_query_params) do |sql, params|
+        values = params.map { |p| p[:type] == 1184 ? Time.iso8601(p[:value]).to_f : p[:value]&.to_i }
+        result = execute(sql, values)
+        allow(client).to receive(:get_result).and_return(result, nil)
+      end
+    end
+
+    it "does not move the watermark back when the server clock regresses" do
+      publish
+      first = run_check
+      allow(database).to receive(:observe).and_return("epoch" => "99")
+      expect(run_check.state).to eq("failed")
+      allow(database).to receive(:observe).and_return("epoch" => "101")
+      expect(run_check.observations["cursor"]["previous_check_id"]).to eq(first.id)
+    end
+
+    it "uses the server clock, defers updates beyond it and includes late ties at the overlap edge" do
+      publish
+      allow(after_read).to receive(:call) { @db.execute("UPDATE accounts SET updated_at = 101 WHERE id = 6") }
+      first = run_check
+      expect(first).to have_attributes(state: "completed", rows_processed: 2, server_time: Time.at(100.125),
+        cursor_upper: [ "1970-01-01T00:01:40.125000Z", 2**63 - 1 ])
+      @db.execute("INSERT INTO accounts VALUES (0, 99.125)")
+      allow(database).to receive(:observe).and_return("epoch" => "102")
+      second = run_check
+      expect(second).to have_attributes(rows_processed: 3, cursor_lower: [ "1970-01-01T00:01:39.125000Z", -(2**63) ])
+      expect(second.page_checkpoint["fingerprints"]).to include(first.page_checkpoint["fingerprints"].first)
+    end
+  end
+end

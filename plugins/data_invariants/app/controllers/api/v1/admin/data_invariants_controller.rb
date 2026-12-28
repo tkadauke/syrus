@@ -17,8 +17,14 @@ module Api
 
         def create_check
           rule = ::DataInvariants::Rule.find(params[:id])
-          record = ::DataInvariants::Scheduler.manual!(rule, user: current_api_user)
+          from = params[:from_check_id]
+          raise ::DataInvariants::CursorPlan::Invalid if !from.nil? && !/\A[1-9]\d*\z/.match?(from.to_s)
+
+          record = ::DataInvariants::Scheduler.manual!(rule, user: current_api_user,
+            operation: params[:operation], from_check_id: from&.to_i)
           render json: payload(record), status: :accepted
+        rescue ::DataInvariants::CursorPlan::Invalid
+          render_error("invalid_cursor_operation", I18n.t("api.data_invariants.invalid_cursor_operation"), status: :unprocessable_content)
         end
 
         def check

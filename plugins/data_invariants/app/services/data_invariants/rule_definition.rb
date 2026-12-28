@@ -14,7 +14,13 @@ module DataInvariants
       end
     }.freeze
 
-    attr_reader :evaluation, :binds, :sql, :keyset, :query_sql
+    attr_reader :evaluation, :binds, :sql, :keyset, :query_sql, :incremental
+
+    def self.published(version)
+      config = version.evaluation
+      query = config.slice("adapter", "identity_columns", "parameters", "pagination", "cursor", "consistency")
+      draft(version.rule, sql: version.sql, settings: config.slice(*Rule::VERSION_SETTINGS), **query.symbolize_keys)
+    end
 
     def self.draft(rule, settings: {}, **query)
       raise Invalid unless Hash === settings && settings.keys.map(&:to_s).uniq.size == settings.size
@@ -45,19 +51,29 @@ module DataInvariants
         "parameters" => parameters, "pagination" => pagination, "cursor" => cursor, "consistency" => consistency
       }.merge(rule.attributes.slice(*Rule::VERSION_SETTINGS)).deep_dup
       @binds = build_binds(@evaluation.fetch("parameters"))
-      validate_cursor(cursor) unless cursor.nil?
       tokens = []
       Database::Statement.compile(@sql, binds, tokens: tokens) { "?" }
       raise Invalid if tokens.include?("offset") || tokens.each_cons(3).any? { |a, _, c| a == "limit" && c == "," }
 
+      if Hash === cursor && cursor.key?("strategy")
+        @incremental = Incremental.build(cursor, @sql)
+        Keyset.validate_projection!(tokens, cursor.fetch("columns"))
+      elsif !cursor.nil?
+        validate_cursor(cursor)
+      end
       @keyset = Keyset.new(@evaluation, tokens) unless pagination.nil?
       @query_sql = keyset ? keyset.sql(@sql) : @sql
+    end
+
+    def bound!(lower, upper)
+      bounded, @interval_binds = incremental.bounded(lower, upper)
+      @query_sql = keyset ? keyset.sql(bounded) : bounded
     end
 
     def page_size = keyset&.size || evaluation.fetch("max_rows")
 
     def query_binds(after: nil)
-      keyset ? binds + keyset.binds(after) : binds
+      binds + Array(@interval_binds) + (keyset ? keyset.binds(after) : [])
     end
 
     def cursor_binds

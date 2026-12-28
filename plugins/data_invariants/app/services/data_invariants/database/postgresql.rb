@@ -85,6 +85,7 @@ module DataInvariants
         before_dispatch&.call
         client.exec(on_columns ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN READ ONLY")
         client.exec("SET LOCAL statement_timeout = #{timeout_ms}")
+        client.exec("SET LOCAL TIME ZONE 'UTC'") if pages&.definition&.incremental
         client.type_map_for_results = result_types
         each_pass(binds, on_columns, pages) do |parameters, pass|
           before_dispatch&.call
