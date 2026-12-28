@@ -125,6 +125,8 @@
   "start_discussion_chat_error": "Colloquium incipi non potuit.",
   "retry_feedback_title": "Cum responso itera",
   "retry_feedback_description": "Elige provisorem et responsum promptui iterationis adde si opus est.",
+  "retry_source_description": "Nova sessio sine mutationibus nondum publicatis vel mandatis incipiet.",
+  "retry_source_required": "Nova sessio sine mutationibus nondum publicatis vel mandatis incipiet. Ante iterationem responsum necessarium adde.",
   "retry_feedback_description_required": "Elige provisorem et responsum huic promptui iterationis necessarium adde.",
   "retry_provider_label": "Provisor",
   "retry_feedback_label": "Responsum",

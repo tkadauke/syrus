@@ -20,7 +20,7 @@ module RetryJobs
         return failure("No failed step or grader loop is available to retry.") unless step
 
         decision = RecoveryDecision.for(job: job, workflow: workflow)
-        if guidance_required?(decision) && @retry_context.blank?
+        if self.class.guidance_required?(decision, workflow:) && @retry_context.blank?
           return failure("Guidance is required to repair a grader loop that stopped for no measurable progress.")
         end
         return failure("The requested recovery action is no longer recommended.") if @recovery_action && @recovery_action != decision.recommended_action
@@ -36,7 +36,7 @@ module RetryJobs
 
         plan ||= Recovery::Plan.for(workflow)
         decision = RecoveryDecision.new(plan).decision
-        return refused("Guidance is required to repair a grader loop that stopped for no measurable progress.") if guidance_required?(decision) && @retry_context.blank?
+        return refused("Guidance is required to repair a grader loop that stopped for no measurable progress.") if self.class.guidance_required?(decision, workflow:) && @retry_context.blank?
 
         OperatorRetryContext.with_context(workflow, @retry_context) do
           arguments = {
@@ -56,6 +56,10 @@ module RetryJobs
         action == "operator_only" ? "repair" : action
       end
 
+      def self.guidance_required?(decision, workflow:)
+        decision.guidance == "required" && !decision.recommended_action.in?(%w[operator_only wait])
+      end
+
       private
 
       def availability_operation = :retry_step
@@ -70,10 +74,6 @@ module RetryJobs
 
       def refused(message)
         RetryFailedStepEnqueuer::Result.new(run: nil, workflow: nil, step: nil, error: message)
-      end
-
-      def guidance_required?(decision)
-        decision.guidance == "required" && !decision.recommended_action.in?(%w[operator_only wait])
       end
 
       def alternate_provider_recovery?(plan)
