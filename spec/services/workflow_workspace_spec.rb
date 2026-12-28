@@ -39,6 +39,51 @@ RSpec.describe WorkflowWorkspace, :ci_only do
     FileUtils.rm_rf(@data_root) if @data_root
   end
 
+  describe "a pending source retry" do
+    let(:ws) { described_class.new(workflow) }
+    let(:ref) { "refs/heads/recovery" }
+    let(:sha) { GitRunner.new.run("rev-parse", ref, chdir: bare_remote_dir.to_s).strip }
+
+    before do
+      seed_remote_branch("recovery", "recovered")
+      FileUtils.mkdir_p(ws.path)
+      ws.path.join("local.txt").write("unpublished")
+    end
+
+    it "sets aside a corrupt checkout and consumes the pin only after verified setup" do
+      workflow.set_artifact!("pending_source_retry", { "ref" => ref, "sha" => sha })
+      ws.setup
+      expect(ws.path.join("integration.txt").read).to eq("recovered")
+      expect(ws.path.join("local.txt")).not_to exist
+      expect(described_class.scratch_path_for(workflow).glob("replaced-workspaces/*/local.txt").sole.read).to eq("unpublished")
+      expect(workflow.reload.artifact("pending_source_retry")).to be_nil
+      ws.setup
+      expect(ws.path.join("integration.txt").read).to eq("recovered")
+    end
+
+    it "keeps the checkout intact while a live process holds its shared lock" do
+      workflow.set_artifact!("pending_source_retry", { "ref" => ref, "sha" => sha })
+      lock = described_class.lock_path_for(workflow)
+      FileUtils.mkdir_p(lock.dirname)
+      File.open(lock, "w") do |file|
+        file.flock(File::LOCK_SH)
+        expect { ws.setup }.to raise_error(described_class::PreparationLockUnavailable)
+      end
+      expect(ws.path.join("local.txt").read).to eq("unpublished")
+      expect(workflow.reload.artifact("pending_source_retry")).to be_present
+    end
+
+    it "fails closed when the worker fetches a different revision" do
+      workflow.update!(cleaned_up_at: Time.current)
+      workflow.set_artifact!("pending_source_retry", { "ref" => ref, "sha" => "f" * 40 })
+      expect { ws.setup }.to raise_error(described_class::RetrySourceUnavailable) do |error|
+        expect(error.declared_problem.code).to eq("workspace_recovery_failed")
+      end
+      expect(workflow.reload.artifact("pending_source_retry")).to be_present
+      expect(workflow.cleaned_up_at).to be_present
+    end
+  end
+
   describe ".path_for" do
     it "is keyed on workflow id, lives under workflows/" do
       expect(described_class.path_for(workflow))

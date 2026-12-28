@@ -46,4 +46,4 @@ models:
   - path: app/services/app/job_detail_payload.rb
     owner: JobDetailPayload
     method: actions_json
-    sha: f5b1e656a73c2390
+    sha: 630443a6176e1fd5

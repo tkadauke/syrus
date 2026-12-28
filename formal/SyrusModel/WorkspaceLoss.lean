@@ -95,5 +95,15 @@ theorem after_no_pinned (runs : List RunClass) (r w : Bool) :
     simp only [List.map_cons, List.contains_cons, ih, Bool.or_false]
     cases o <;> cases c <;> simp [place]
 
+/-- Fresh checkouts and dead holders release the affinity before enqueue. -/
+def retryAffinity (source holderLive : Bool) (previous : Option Nat) : Option Nat :=
+  if source || !holderLive then none else previous
+
+theorem retry_releases_lost_storage (source : Bool) (previous : Option Nat) :
+    retryAffinity source false previous = none := by simp [retryAffinity]
+
+theorem retry_from_source_unpinned (live : Bool) (previous : Option Nat) :
+    retryAffinity true live previous = none := by simp [retryAffinity]
+
 end WorkspaceLoss
 end SyrusModel

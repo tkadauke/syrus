@@ -104,6 +104,11 @@ class WorkflowWorkspaceRecovery
   PARALLEL_GRADER_KINDS = %w[grader preflight_grader].freeze
   REPLAY_SAFE_KINDS = (PARALLEL_GRADER_KINDS + %w[grader_collect preflight_grader_collect]).freeze
 
+  def self.holder_gone?(workflow)
+    key = workflow.worker_storage_key.presence || workflow.worker_hostname.presence
+    key.present? && !InstanceVersion.worker_queue_live?(Workflow.resume_queue_name(key))
+  end
+
   def self.replay_safe?(run)
     step = run.step
     step.kind.in?(REPLAY_SAFE_KINDS) || WORKSPACE_FREE_PLACEMENTS.include?(step.placement_policy)
@@ -225,7 +230,7 @@ class WorkflowWorkspaceRecovery
     SolidQueueRunJobPruner.delete_pending_for_run!(run.id)
   end
 
-  def durable_candidates
+  def durable_candidates(include_branches: true)
     candidates = []
     WorkflowSourceSnapshots.current_for(workflow)&.then do |snapshot|
       candidates << Candidate.new(ref: snapshot.source_ref, sha: snapshot.source_sha,
@@ -237,6 +242,8 @@ class WorkflowWorkspaceRecovery
       candidates << Candidate.new(ref: checkpoint.remote_ref, sha: checkpoint.commit_sha,
         published_at: checkpoint.published_at, id: checkpoint.id, source: "run_checkpoint")
     end
+    return candidates unless include_branches
+
     branch = workflow.job.branch_name.presence
     if branch && (sha = remote_sha("refs/heads/#{branch}")) && preserves_latest_mutation?(sha)
       candidates << Candidate.new(ref: "refs/heads/#{branch}", sha: sha,
@@ -244,6 +251,18 @@ class WorkflowWorkspaceRecovery
     end
     candidates.concat(base_branch_candidates)
     candidates
+  end
+
+  # A failed attempt can only resume from recorded evidence. A moving base
+  # or an unrecorded branch tip cannot establish what the failed Step saw.
+  def retry_point
+    point = if mutated?
+      mutation_recovery_point
+    else
+      durable_candidates(include_branches: false)
+        .max_by { |entry| [ entry.published_at, entry.id ] }
+    end
+    point || recorded_pr_head
   end
 
   # True once any of the Workflow's mutation Runs succeeded with a head.
@@ -262,6 +281,17 @@ class WorkflowWorkspaceRecovery
   end
 
   private
+
+  def recorded_pr_head
+    job = workflow.job
+    sha = job.mergeability_head_sha.presence || job.pr_checks_sha.presence
+    return unless job.pr_number && sha && preserves_latest_mutation?(sha)
+
+    ref = "refs/pull/#{job.pr_number}/head"
+    return unless remote_sha(ref) == sha
+
+    Candidate.new(ref:, sha:, published_at: workflow.created_at, id: job.pr_number, source: "pr_head")
+  end
 
   # Between a successful prepare and the first mutation, a workflow has no
   # source snapshot, no published checkpoint, and no branch of its own. That is
@@ -293,7 +323,7 @@ class WorkflowWorkspaceRecovery
   end
 
   def durable_head?(ref, sha)
-    remote_sha(ref) == sha && preserves_latest_mutation?(sha)
+    preserves_latest_mutation?(sha) && remote_sha(ref) == sha
   end
 
   # A snapshot or checkpoint from before the latest successful mutation is a
@@ -341,7 +371,7 @@ class WorkflowWorkspaceRecovery
     output = GithubAuthenticatedGit.run(
       repository: workflow.job.repository, user: workflow.job.user, git: git,
       operation_type: "git_workspace_recovery_ls_remote"
-    ) { |url| git.run("ls-remote", url, ref, chdir: workspace.path.dirname.to_s, env: { "GIT_TERMINAL_PROMPT" => "0" }) }
+    ) { |url| git.run("ls-remote", url, ref, chdir: Dir.tmpdir, env: { "GIT_TERMINAL_PROMPT" => "0" }) }
     GitRunner.remote_ref_sha(output, ref)
   rescue StandardError => e
     Rails.logger.info(
