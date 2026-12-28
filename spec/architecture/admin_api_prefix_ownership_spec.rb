@@ -290,6 +290,11 @@ RSpec.describe "admin API prefix ownership" do
     admin_mysql GET /api/v1/admin/mysql api/v1/admin/mysql#show
     admin_mysql POST /api/v1/admin/mysql/kill_query api/v1/admin/mysql#kill_query
     build_cache GET /api/v1/admin/build_cache api/v1/admin/build_cache#show
+    data_invariants GET /api/v1/admin/data_invariants/checks/:id api/v1/admin/data_invariants#check
+    data_invariants GET /api/v1/admin/data_invariants/rules api/v1/admin/data_invariants#rules
+    data_invariants GET /api/v1/admin/data_invariants/targets api/v1/admin/data_invariants#targets
+    data_invariants POST /api/v1/admin/data_invariants/checks/:id/cancel api/v1/admin/data_invariants#cancel_check
+    data_invariants POST /api/v1/admin/data_invariants/rules/:id/checks api/v1/admin/data_invariants#create_check
     design_docs GET /api/v1/admin/design_docs api/v1/admin/design_docs#index
     design_docs GET /api/v1/admin/design_docs/:id api/v1/admin/design_docs#show
     design_docs GET /api/v1/admin/design_docs/:id/versions api/v1/admin/design_docs#versions
