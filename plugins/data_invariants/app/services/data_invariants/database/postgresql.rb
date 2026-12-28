@@ -11,11 +11,18 @@ module DataInvariants
 
       private
 
+      def driver_failure(error)
+        return Interrupted if PG::QueryCanceled === error
+        return Unsupported if PG::FeatureNotSupported === error
+
+        Unavailable
+      end
+
       def placeholder(index) = "$#{index}"
       def schema_expression = "CURRENT_SCHEMA()"
       def clock_sql = "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) AS epoch"
 
-      def with_client
+      def with_client(_preview_timeout_ms)
         host = CredentialStore::Credential.where(id: credential_id).pick(:safe_metadata).fetch("host")
         raise Unavailable unless /\A[a-zA-Z0-9.:-]+\z/.match?(host)
 

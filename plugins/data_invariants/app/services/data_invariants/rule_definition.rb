@@ -3,6 +3,7 @@ module DataInvariants
   # are converted, in the order of the positional placeholders.
   class RuleDefinition
     class Invalid < Database::Rejected; end
+    class InvalidCursor < Invalid; end
 
     DECODERS = {
       "decimal" => ->(value) { BigDecimal(value).tap { |n| raise Invalid unless n.finite? } },
@@ -14,6 +15,17 @@ module DataInvariants
     }.freeze
 
     attr_reader :evaluation, :binds, :sql
+
+    def self.draft(rule, settings: {}, **query)
+      raise Invalid unless Hash === settings && settings.keys.map(&:to_s).uniq.size == settings.size
+      settings.each do |key, value|
+        raise Invalid unless Rule::VERSION_SETTINGS.include?(key.to_s)
+        raise Invalid unless key.to_s == "evidence_columns" || Integer === value
+      end
+
+      rule.assign_attributes(settings.deep_dup)
+      new(rule, **query)
+    end
 
     def initialize(rule, adapter:, sql:, identity_columns:, parameters: [], pagination: nil,
       cursor: nil, consistency: "statement")
@@ -79,13 +91,13 @@ module DataInvariants
     end
 
     def validate_cursor(cursor, page)
-      raise Invalid unless Hash === cursor && cursor.keys.to_set == %w[columns parameters].to_set
+      raise InvalidCursor unless Hash === cursor && cursor.keys.to_set == %w[columns parameters].to_set
       columns, names = cursor.values_at("columns", "parameters")
-      raise Invalid unless ColumnNames.valid?(columns) && columns.any? &&
+      raise InvalidCursor unless ColumnNames.valid?(columns) && columns.any? &&
         ColumnNames.valid?(names) && names.size == columns.size && (names & Array(page&.values)).empty?
-      raise Invalid unless names.all? { |name| %i[integer decimal date timestamp].include?(@named[name]&.type) }
+      raise InvalidCursor unless names.all? { |name| %i[integer decimal date timestamp].include?(@named[name]&.type) }
       values = cursor_binds.map(&:value)
-      raise Invalid if values.any?(&:nil?) && !values.all?(&:nil?)
+      raise InvalidCursor if values.any?(&:nil?) && !values.all?(&:nil?)
     end
   end
 end
