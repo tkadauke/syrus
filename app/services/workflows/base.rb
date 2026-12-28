@@ -36,6 +36,7 @@ module Workflows
     def self.agentic? = true
 
     def self.queue_name = :runs
+    def self.required_toolchain = nil
 
     # `workflow.priority` overrides `job.priority` for this workflow's
     # dispatch when it has been explicitly set away from the default

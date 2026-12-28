@@ -45,7 +45,8 @@ RSpec.describe AgentRole do
         described_class::WORKFLOW_SECURITY_REVIEWER,
         described_class::WORKFLOW_COWORKER_REVIEWER,
         described_class::WORKFLOW_VISUAL_REVIEWER,
-        described_class::WORKFLOW_MANUAL
+        described_class::WORKFLOW_MANUAL,
+        described_class::WORKFLOW_BREAK_GLASS_REPAIR
       )
     end
 
@@ -112,7 +113,7 @@ RSpec.describe AgentRole do
       specialized_kinds = %w[
         agent_rebase stack_agent_rebase push_agent_rebase merge_train_agent_rebase stack_base_agent_rebase
         summarize summarize_amend test_plan refresh_job_metadata submit_report
-        adversarial_review security_review
+        adversarial_review security_review break_glass_repair
       ]
 
       declared_kinds = Step::Kind::BUILT_IN_ENTRIES.filter_map do |entry|

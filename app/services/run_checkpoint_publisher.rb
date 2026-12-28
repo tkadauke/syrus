@@ -7,6 +7,7 @@ class RunCheckpointPublisher
     analyze_and_fix
     run_skill
     manual_agentic_run
+    break_glass_repair
     merge_train_reconcile
     landing_fix
     push_agent_rebase

@@ -1,0 +1,18 @@
+{"model": "break_glass", "mode": "sampled", "cases": [
+  {"input":{"broker":false,"calls":99,"elapsed":899,"healthy":false},"output":{"eligible":false,"remaining":true}},
+  {"input":{"broker":false,"calls":100,"elapsed":899,"healthy":false},"output":{"eligible":false,"remaining":false}},
+  {"input":{"broker":false,"calls":99,"elapsed":900,"healthy":false},"output":{"eligible":false,"remaining":false}},
+  {"input":{"broker":false,"calls":100,"elapsed":900,"healthy":false},"output":{"eligible":false,"remaining":false}},
+  {"input":{"broker":false,"calls":99,"elapsed":899,"healthy":true},"output":{"eligible":false,"remaining":true}},
+  {"input":{"broker":false,"calls":100,"elapsed":899,"healthy":true},"output":{"eligible":false,"remaining":false}},
+  {"input":{"broker":false,"calls":99,"elapsed":900,"healthy":true},"output":{"eligible":false,"remaining":false}},
+  {"input":{"broker":false,"calls":100,"elapsed":900,"healthy":true},"output":{"eligible":false,"remaining":false}},
+  {"input":{"broker":true,"calls":99,"elapsed":899,"healthy":false},"output":{"eligible":false,"remaining":true}},
+  {"input":{"broker":true,"calls":100,"elapsed":899,"healthy":false},"output":{"eligible":false,"remaining":false}},
+  {"input":{"broker":true,"calls":99,"elapsed":900,"healthy":false},"output":{"eligible":false,"remaining":false}},
+  {"input":{"broker":true,"calls":100,"elapsed":900,"healthy":false},"output":{"eligible":false,"remaining":false}},
+  {"input":{"broker":true,"calls":99,"elapsed":899,"healthy":true},"output":{"eligible":true,"remaining":true}},
+  {"input":{"broker":true,"calls":100,"elapsed":899,"healthy":true},"output":{"eligible":true,"remaining":false}},
+  {"input":{"broker":true,"calls":99,"elapsed":900,"healthy":true},"output":{"eligible":true,"remaining":false}},
+  {"input":{"broker":true,"calls":100,"elapsed":900,"healthy":true},"output":{"eligible":true,"remaining":false}}
+]}

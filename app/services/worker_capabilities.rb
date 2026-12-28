@@ -199,6 +199,9 @@ class WorkerCapabilities
       queue_arch = ARCH_QUEUE_ALIASES.fetch(arch, queue_token(arch))
 
       queues = []
+      if base_queue.to_s == "runs" && Array(capabilities["toolchain"]).include?("gh_broker")
+        queues << "runs_gh_broker"
+      end
       queues << base_queue.to_s if blank_value?(os) || os == "linux"
       queues << [ base_queue, queue_token(os), queue_arch ].join("-") if present_value?(os) && present_value?(queue_arch)
       queues.uniq

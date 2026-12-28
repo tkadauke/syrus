@@ -10,6 +10,7 @@ class Run < ApplicationRecord
   # row by Steps::Base#ensure_run_still_active!. Nil when the Run was not
   # claimed by a RunJob in this process.
   attr_accessor :claimed_execution_attempt
+  attr_accessor :agent_budget
   # Thread-local list of Runs created while a RunJob drives their Workflow
   # inline, and therefore not enqueued (see #enqueue_run_job).
   INLINE_HELD_RUN_IDS = :syrus_inline_held_run_ids
