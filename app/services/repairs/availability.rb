@@ -75,6 +75,7 @@ module Repairs
 
     def approve
       return hidden(:approve, :not_implemented) unless job.implemented? && !job.investigation?
+      return disabled(:approve, :auto_merge_disabled) unless job.auto_merge_enabled?
       return disabled(:approve, :revision_stale) unless current_entity_revision == job.entity_revision
 
       available(:approve)

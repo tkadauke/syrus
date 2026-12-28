@@ -32,7 +32,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: approve
-    sha: 53b79eb1aef95bf3
+    sha: 195d6fd59b55d2cd
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: current_entity_revision
