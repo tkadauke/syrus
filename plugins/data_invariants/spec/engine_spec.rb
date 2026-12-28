@@ -15,7 +15,8 @@ RSpec.describe DataInvariants::Engine, type: :request do
     expect(permission_providers).to include(DataInvariants::PermissionProvider)
     target = DataInvariants::Target.create!(name: "Local", adapter: "syrus")
     rule = target.rules.create!(name: "Owners")
-    version = rule.versions.create!(number: 1, sql: "SELECT 42")
+    version = rule.versions.build(number: 1, sql: "SELECT 42")
+    version.save!(validate: false) # Historical inventory entry from before publication checks.
     get "#{path}/targets", headers: headers
     expect(response.parsed_body.fetch("targets")).to eq([ { "id" => target.id, "name" => "Local", "adapter" => "syrus" } ])
     get "#{path}/rules", headers: headers
