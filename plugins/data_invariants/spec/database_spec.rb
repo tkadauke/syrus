@@ -312,6 +312,22 @@ RSpec.describe DataInvariants::Database do
       allow(result).to receive(:each).and_yield({ "id" => 1 })
     end
 
+    it "checks the published version with its brokered login, clock and read-only snapshot" do
+      version = DataInvariants::RuleVersions.publish!(**options)
+      rule.update!(enabled: true)
+      statement = instance_double(Mysql2::Statement, execute: result, close: nil)
+      client = instance_double(Mysql2::Client, prepare: statement, query: nil, close: nil)
+      allow(Mysql2::Client).to receive(:new).and_return(client)
+      allow(client).to receive(:query).with("SELECT UNIX_TIMESTAMP() AS epoch").and_return([ { "epoch" => 123456 } ])
+      check = DataInvariants::Scheduler.due!(rule)
+      DataInvariants::CheckJob.perform_now(check.id)
+      expect(check.reload).to have_attributes(outcome: "violations", rule_version: version,
+        pages_completed: 1, server_time: Time.at(123456), violation_count: 1)
+      expect(client).to have_received(:query).with("START TRANSACTION READ ONLY")
+      expect(client).to have_received(:query).with("ROLLBACK")
+      expect(client).to have_received(:close)
+    end
+
     it "requires a reset when the same credential points at another database" do
       first = DataInvariants::RuleVersions.publish!(**options)
       connection.update!(default_database: "other")

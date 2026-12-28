@@ -6,6 +6,8 @@ module DataInvariants
 
     has_many :rules, inverse_of: :target, dependent: :restrict_with_error
 
+    validates :max_concurrent_checks, numericality: { only_integer: true, greater_than: 0 }
+    validates :max_pending_checks, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
     validates :name, presence: true, length: { maximum: 120 }, uniqueness: true
     validates :adapter, inclusion: { in: [ "syrus", *EXTERNAL_ADAPTERS ] }
     validates :credential_id, absence: true, if: -> { adapter == "syrus" }

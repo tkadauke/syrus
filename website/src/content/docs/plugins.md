@@ -1154,7 +1154,17 @@ processing results.
 
 Use non-null finite numbers, dates or timestamps for ascending cursor keys.
 Text keys are unsupported because their order depends on database collation.
-Enabling the plugin does not run rules automatically or file Jobs.
+Enabled rules run at their configured intervals with up to 30 seconds of
+jitter. The scheduler checks for due rules about once a minute. Scheduled
+runs use the publishing administrator’s permissions. Each target defaults to
+one running and 20 pending checks. Excess work is skipped. Checks do not file Jobs.
+
+To run a saved rule manually, send an administrator request to
+`POST /api/v1/admin/data_invariants/rules/{rule_id}/checks`. Inspect progress at
+`GET /api/v1/admin/data_invariants/checks/{check_id}` or request cancellation at
+`POST /api/v1/admin/data_invariants/checks/{check_id}/cancel`. Only a completed
+check with no violations passes. Incomplete, skipped, disabled, cancelled,
+failed and unavailable checks have an unknown outcome.
 
 Enable instance beta mode, then enable Credential Store and Data Invariants
 under **Admin → Plugins**. External targets reference a Credential Store ID.
