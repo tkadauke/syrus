@@ -574,6 +574,7 @@ Supported members:
 - `effect`
 - `on_boot`
 - `on_disable`
+- `on_disable_in_transaction`
 - `on_enable`
 - `on_metrics_scrape`
 - `on_shutdown`
@@ -2395,6 +2396,7 @@ Supported members:
 - `final_text`
 - `input_tokens`
 - `is_error`
+- `model`
 - `new`
 - `outcome`
 - `output_tokens`
