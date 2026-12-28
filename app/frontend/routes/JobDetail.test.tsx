@@ -1402,7 +1402,7 @@ describe("JobDetailView", () => {
     expect(screen.getByRole("menuitem", { name: "Give feedback" })).toBeInTheDocument()
   })
 
-  it("offers a verified source retry when the workspace is gone", async () => {
+  it.each([true, false])("collects source retry feedback after cleanup (required %s)", async (required) => {
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Retrying." }))
     const path = "/api/v1/app/jobs/1/workflows/2/retry_step?mode=retry_from_source"
     const payload = jobPayload({ job: { ...baseJob(), state: "failed", summary_state: "failed" } })
@@ -1411,11 +1411,28 @@ describe("JobDetailView", () => {
       actions: {
         ...payload.actions,
         retry_failed_step_action: null,
-        retry_from_source_action: { key: "retry_from_source", label: "Retry from source", path }
+        retry_from_source_action: { key: "retry_from_source", label: "Retry from source", path, guidance_required: required }
       }
     })
     fireEvent.click(screen.getByRole("button", { name: "Retry from source" }))
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(path, expect.objectContaining({ method: "POST" })))
+    const dialog = within(screen.getByRole("dialog"))
+    expect(dialog.getByText(/without unpublished commits/)).toBeInTheDocument()
+    expect(dialog.queryByLabelText("Provider")).not.toBeInTheDocument()
+    const submit = dialog.getByRole("button", { name: "Retry from source" })
+    if (required) {
+      expect(submit).toBeDisabled()
+      fireEvent.change(dialog.getByLabelText("Feedback"), { target: { value: "Repair the flaky check" } })
+    }
+    fireEvent.click(submit)
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith(
+        path,
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify(required ? { retry_context: "Repair the flaky check" } : {})
+        })
+      )
+    )
   })
 
   it("combines retry implementation provider and feedback variants into one modal action", async () => {

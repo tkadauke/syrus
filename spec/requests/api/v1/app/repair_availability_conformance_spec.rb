@@ -154,6 +154,22 @@ RSpec.describe "Job repair availability conformance", type: :request do
     [ job, workflow, run ]
   end
 
+  it "preserves a no-progress guidance requirement after workspace cleanup" do
+    job, workflow, run = failed_attempt(cleaned_up: true)
+    workflow.update!(failure_reason: GraderLoopProgress::NO_PROGRESS_REASON)
+    WorkflowSourceSnapshots.record!(workflow:, creator_step: run.step, source_ref: "refs/syrus/snapshot",
+      source_sha: "a" * 40, tree_sha: "b" * 40)
+    allow_any_instance_of(WorkflowWorkspaceRecovery).to receive(:remote_sha).and_return("a" * 40)
+    action = payload(job).dig("actions", "retry_from_source_action")
+    expect(action.fetch("guidance_required")).to be(true)
+    post action.fetch("path"), as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(workflow.reload).to be_failed
+    post action.fetch("path"), params: { retry_context: "Fix the clock dependency" }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(workflow.reload.artifact("replay_context")).to include("Fix the clock dependency")
+  end
+
   def implementation_retry_job
     job = Factories.job(repository:, user:)
     job.update!(state: "failed")
