@@ -77,6 +77,11 @@ Counts describe accepted rows from the first read. Up to five samples use
 temporary identity labels and mask non-null evidence. The report omits SQL,
 binds, raw plans and database diagnostics.
 
+Missing budgets fail validation before planning. The report distinguishes SQL
+syntax errors and missing tables or columns from connection failures. Tests
+check for cancellation before EXPLAIN, before each read and while processing
+results. An in-flight statement may take until its timeout to stop.
+
 For a scan warning, check filter selectivity and indexes on filter and sort
 columns. A full scan alone cannot prove an index is missing. Use an outer
 ORDER BY starting with the ascending cursor or unique identity columns.
