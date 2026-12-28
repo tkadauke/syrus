@@ -68,12 +68,12 @@ RSpec.describe Repairs::Availability do
     expect(described_class.new(job).answer_question).to be_available
   end
 
-  it "gates approval on auto-merge and reopen on the AASM transition" do
+  it "keeps manual approval independent of auto-merge and gates reopen on the AASM transition" do
     job = Factories.job_record(user:, repository:, state: "implemented")
     expect(described_class.new(job).approve).to be_available
 
     repository.update!(auto_merge_enabled: false)
-    expect(described_class.new(job.reload).approve).to have_attributes(status: "disabled", reason_code: "auto_merge_disabled")
+    expect(described_class.new(job.reload).approve).to be_available
 
     closed = Factories.job_record(user:, repository:, state: "closed")
     expect(described_class.new(closed).reopen.available?).to eq(closed.may_reopen?)

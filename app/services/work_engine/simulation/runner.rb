@@ -1658,6 +1658,7 @@ module WorkEngine
         run.step&.update!(details: run.step.details.to_h.merge(step_details.to_h)) if step_details.present?
         if failure_code.present?
           stamp_simulated_failure_code!(run, failure_code)
+          problem_code ||= Problem::Kind.resolve(failure_code)&.code
         end
         if error_message.present? || error_class.present? || problem_code.present?
           record_simulated_diagnostic!(run, error_class: error_class, error_message: error_message,

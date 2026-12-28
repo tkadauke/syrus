@@ -47,7 +47,7 @@ def gates : Operation → List Gate
       .workspacePresent, .noActiveJobRun, .noActiveLock, .sessionPresent]
   | .answerQuestion => [.parkedQuestion]
   | .newAttempt => [.newAttemptEligible]
-  | .approve => [.implemented, .ordinaryJob, .autoMergeEnabled, .revisionFresh]
+  | .approve => [.implemented, .ordinaryJob, .revisionFresh]
   | .reopen => [.closed, .ordinaryJob, .transitionAllowed]
   | _ => [.executorPresent]
 
