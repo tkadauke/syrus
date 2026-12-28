@@ -739,21 +739,41 @@ module Steps
     def finish_landed_train!(train, integration_sha, unverified_members)
       slugs = unverified_members.map { |member| member.job&.slug }.compact
       train.update!(state: "succeeded", failure_reason: nil, finished_at: Time.current)
-      return if unverified_members.empty?
+      if unverified_members.any?
+        reason = "merge_train: landed integration #{integration_sha.to_s.first(9)} but could not verify " \
+                 "#{slugs.size}/#{train.members.size} member(s): #{slugs.join(', ')}; " \
+                 "landing succeeded and unresolved members remain open for reconciliation"
+        workflow.set_artifact!(
+          MEMBER_RECONCILIATION_ARTIFACT,
+          {
+            "status" => "partial",
+            "integration_sha" => integration_sha,
+            "member_count" => train.members.size,
+            "unresolved_job_ids" => unverified_members.map(&:job_id)
+          }
+        )
+        log(reason, kind: "system")
+      end
 
-      reason = "merge_train: landed integration #{integration_sha.to_s.first(9)} but could not verify " \
-               "#{slugs.size}/#{train.members.size} member(s): #{slugs.join(', ')}; " \
-               "landing succeeded and unresolved members remain open for reconciliation"
-      workflow.set_artifact!(
-        MEMBER_RECONCILIATION_ARTIFACT,
-        {
-          "status" => "partial",
-          "integration_sha" => integration_sha,
-          "member_count" => train.members.size,
-          "unresolved_job_ids" => unverified_members.map(&:job_id)
-        }
+      publish_landing_unit_outcome!(train, integration_sha, unverified_members)
+    end
+
+    # Chat delivery is post-landing bookkeeping. A wakeup enqueue failure is
+    # recorded on the durable scoped event and retried by the delivery
+    # reconciler; it must not reinterpret an integration commit that is
+    # already on the base branch as a failed landing.
+    def publish_landing_unit_outcome!(train, integration_sha, unverified_members)
+      ChatLandingUnitOutcome.publish!(
+        merge_train: train,
+        integration_sha: integration_sha,
+        unresolved_members: unverified_members
       )
-      log(reason, kind: "system")
+    rescue StandardError => e
+      log(
+        "merge_train: landed integration #{integration_sha.to_s.first(9)}, but aggregate chat outcome " \
+        "delivery needs reconciliation after #{e.class}: #{e.message.to_s.lines.first.to_s.strip}",
+        kind: "system"
+      )
     end
 
     def delete_branch_after_landing(client, branch_name)
