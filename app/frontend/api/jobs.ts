@@ -1171,7 +1171,7 @@ export type JobActions = {
   can_retry_pr_ingestion: boolean
   can_retry: boolean
   can_retry_from_failed_step: boolean
-  retry_from_source_action?: JobRetryAction | null
+  retry_from_source_action?: (JobRetryAction & { guidance_required: boolean }) | null
   retry_failed_step_action?: JobRetryAction | null
   retry_failed_step_blocker?: JobRetryBlocker | null
   retry_implementation_action?: JobRetryAction | null

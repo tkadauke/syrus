@@ -8,6 +8,7 @@ models:
       spec/requests/api/v1/app/repair_availability_conformance_spec.rb creates an
       accepted and refused state for the executable repair operations, compares the
       serialized offer with the real executor, and pins later-child operations hidden.
+      Source placement and rollback are exercised by spec/services/retry_jobs/retry_from_source_spec.rb.
   mirrors:
   - path: app/services/repairs/availability.rb
     owner: Availability
@@ -18,6 +19,24 @@ models:
     method: active_retry_run?
     sha: f1391b55cf4bfc71
   - path: app/frontend/routes/jobDetail/JobHeader.tsx
+    function: HeaderActions
+    sha: 8e70dbb5791694b9
+  - path: app/frontend/routes/jobDetail/JobHeader.tsx
+    function: RetryFeedbackDialog
+    sha: c8547056cad1d697
+  - path: app/services/retry_jobs/modes/failed_step.rb
+    owner: FailedStep
+    method: self.guidance_required?
+    sha: 86e84b390a219ac3
+  - path: app/services/retry_jobs/modes/retry_from_source.rb
+    owner: RetryFromSource
+    method: self.guidance_required?
+    sha: e3f3477b733048d5
+  - path: app/services/recovery/shapes.rb
+    owner: NoProgress
+    method: self.match?
+    sha: c69bfe192f6266fd
+  - path: app/frontend/routes/jobDetail/JobHeader.tsx
     function: headerActions
     sha: 9cd40b64543cbd56
   - path: app/frontend/routes/jobDetail/JobHeader.tsx
@@ -26,7 +45,7 @@ models:
   - path: app/services/app/job_retry_actions.rb
     owner: JobRetryActions
     method: source_action
-    sha: f9b31ad0b2f3e3b5
+    sha: 280e2c43fcb4fa22
   - path: app/services/agent_environment_snapshot.rb
     owner: AgentEnvironmentSnapshot
     method: run_lines
@@ -34,7 +53,7 @@ models:
   - path: app/services/mcp/tools/retry_job_tool.rb
     owner: RetryJobTool
     method: call
-    sha: b04f73bd2bf3a8a8
+    sha: ce530dfc8df18d0f
   - path: app/services/mcp/tools/retry_job_tool.rb
     owner: RetryJobTool
     constant: CONTEXT_MODES
@@ -66,7 +85,7 @@ models:
   - path: app/services/retry_jobs/modes/failed_step.rb
     owner: FailedStep
     method: preflight
-    sha: 59fcc15779f04b2f
+    sha: 4fb92b9cd2708346
   - path: app/services/retry_jobs/modes/failed_step.rb
     owner: FailedStep
     method: workspace_refusal
@@ -82,7 +101,15 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: self.resumable?
-    sha: b8f7e7bba9701edb
+    sha: 10a01c71eb3c036d
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: self.retry_refusal
+    sha: b84ebeaf52fdf847
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: ResumeEligibility
+    method: source_refusal
+    sha: 6bd14d6e52616ec7
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: from_source?
@@ -90,7 +117,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: stage_source_retry!
-    sha: 3921fe2b7a4605cd
+    sha: 0d9192e4f7754c05
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: remediation_for
@@ -98,7 +125,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_gates
-    sha: 80c19100705da161
+    sha: 2d85180202c31823
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: workspace_unusable?
@@ -342,11 +369,11 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call_with_locked_job
-    sha: 2e697da7059d6029
+    sha: 3f2ae9d535c659b9
   - path: app/services/retry_jobs/modes/failed_step.rb
     owner: FailedStep
     method: execute
-    sha: 12b6e38b192b0ddd
+    sha: b3d57877923ed65c
   - path: app/services/resume_workflow_enqueuer.rb
     owner: ResumeWorkflowEnqueuer
     method: call

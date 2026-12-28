@@ -111,8 +111,9 @@ export function HeaderActions({
   onApprove?: () => void
 }) {
   const { t } = useT("jobs")
-  const [retryFeedbackOpen, setRetryFeedbackOpen] = useState(false)
-  const [retryFeedbackInput, setRetryFeedbackInput] = useState<RetryPostInput | null>(null)
+  const [retryDialog, setRetryDialog] = useState<HeaderAction | null>(null)
+  const fromSource = retryDialog?.key === "retry_from_source"
+  const guidanceRequired = fromSource && payload.actions.retry_from_source_action?.guidance_required === true
   const [placementConfirmationOpen, setPlacementConfirmationOpen] = useState(false)
   const [placementOverrideOpen, setPlacementOverrideOpen] = useState(false)
   const actions = headerActions(payload, t)
@@ -165,24 +166,15 @@ export function HeaderActions({
       onApprove()
     } else if (action.key === "accept_triage" && payload.job.triaging_reason === "placement_confirmation") {
       setPlacementConfirmationOpen(true)
-    } else if (opensRetryDialog(action)) {
-      openRetryDialog(action)
+    } else if (usesRetryDialog(action)) {
+      setRetryDialog(action)
     } else {
       command.mutate(action.input)
     }
   }
 
-  function opensRetryDialog(action: HeaderAction) {
-    return action.key === "retry_with" || (action.key === "retry_failed_step" && failedStepRetryRequiresGuidance(payload))
-  }
-
-  function openRetryDialog(action: HeaderAction) {
-    setRetryFeedbackInput(action.input as RetryPostInput)
-    setRetryFeedbackOpen(true)
-  }
-
-  function handleOverflowActionClick(action: HeaderAction) {
-    handleActionClick(action)
+  function usesRetryDialog(action: HeaderAction) {
+    return action.key === "retry_with" || action.key === "retry_from_source" || (action.key === "retry_failed_step" && failedStepRetryRequiresGuidance(payload))
   }
 
   return (
@@ -198,8 +190,8 @@ export function HeaderActions({
               <button className={buttonClass(primaryAction.tone)} disabled={command.isPending} onClick={() => setPlacementConfirmationOpen(true)} type="button">
                 {primaryAction.label}
               </button>
-            ) : opensRetryDialog(primaryAction) ? (
-              <button className={buttonClass(primaryAction.tone)} disabled={command.isPending} onClick={() => handleActionClick(primaryAction)} type="button">
+            ) : usesRetryDialog(primaryAction) ? (
+              <button className={buttonClass(primaryAction.tone)} disabled={command.isPending} onClick={() => setRetryDialog(primaryAction)} type="button">
                 {primaryAction.label}
               </button>
             ) : (
@@ -214,7 +206,7 @@ export function HeaderActions({
               command={command}
               dataTourFeedback={canGiveFeedback}
               extraItems={overflowExtraItems}
-              onActionClick={handleOverflowActionClick}
+              onActionClick={handleActionClick}
             />
           ) : null}
         </div>
@@ -229,7 +221,7 @@ export function HeaderActions({
           group={shortcutGroup}
           keys="alt+r"
           onTrigger={() => {
-            if (opensRetryDialog(retryAction)) openRetryDialog(retryAction)
+            if (usesRetryDialog(retryAction)) setRetryDialog(retryAction)
             else command.mutate({ ...retryAction.input, confirm: t("confirm_retry_shortcut") })
           }}
         />
@@ -249,17 +241,17 @@ export function HeaderActions({
         />
       ) : null}
       {pinAction ? <JobShortcut description={pinAction.label} group={shortcutGroup} keys="alt+p" onTrigger={() => command.mutate(pinAction.input)} /> : null}
-      {retryFeedbackOpen ? (
+      {retryDialog ? (
         <RetryFeedbackDialog
           command={command}
-          initialFeedback={guidance.initialFeedback}
-          input={retryFeedbackInput || { method: "post", path: payload.actions.retry_implementation_action?.path || payload.paths.app_run_again_path }}
-          onClose={() => {
-            setRetryFeedbackOpen(false)
-            setRetryFeedbackInput(null)
-          }}
+          initialFeedback={fromSource ? "" : guidance.initialFeedback}
+          input={retryDialog.input as RetryPostInput}
+          onClose={() => setRetryDialog(null)}
           payload={payload}
-          required={guidance.required}
+          showProvider={!fromSource}
+          required={fromSource ? guidanceRequired : guidance.required}
+          description={fromSource ? t(guidanceRequired ? "retry_source_required" : "retry_source_description") : undefined}
+          submitLabel={fromSource ? retryDialog.label : undefined}
         />
       ) : null}
       {placementConfirmationOpen && payload.job.placement_recommendation ? (
@@ -901,6 +893,7 @@ function HeaderActionsMenu({
 
 export function RetryFeedbackDialog({
   command,
+  description,
   initialFeedback = "",
   input,
   onClose,
@@ -910,6 +903,7 @@ export function RetryFeedbackDialog({
   submitLabel
 }: {
   command: ReturnType<typeof useJobCommand>
+  description?: string
   initialFeedback?: string
   input: RetryPostInput
   onClose: () => void
@@ -960,7 +954,7 @@ export function RetryFeedbackDialog({
               {t("retry_feedback_title")}
             </h2>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              {t(required ? "retry_feedback_description_required" : "retry_feedback_description")}
+              {description ?? t(required ? "retry_feedback_description_required" : "retry_feedback_description")}
             </p>
           </div>
           <button
