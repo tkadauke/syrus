@@ -211,7 +211,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::BugReportRouter` (since 0.1.16) — Resolves the repository a bug report about Syrus itself should be filed against for a user; routing rules are not promised. Only the listed members are supported. Supported members: `new`, `target_repository`.
 - `Syrus::Host::BulkPendingActionToolSupport` (since 0.1.16) — Mixin for MCP tools that act on pending actions in batches; MAX_BATCH_SIZE is the batch cap and may change. Only the listed members are supported.
 - `Syrus::Host::CableChannel` (since 0.1.16) — Bases plugin-owned Action Cable channels; connection authentication and stream naming of core channels are not promised. Only the listed members are supported.
-- `Syrus::Host::Callbacks` (since 0.1.16) — Defines plugin lifecycle callbacks; callback scheduling and storage are not promised. Only the listed members are supported. Supported members: `effect`, `on_boot`, `on_disable`, `on_enable`, `on_metrics_scrape`, `on_shutdown`, `on_tick`.
+- `Syrus::Host::Callbacks` (since 0.1.16) — Defines plugin lifecycle callbacks; callback scheduling and storage are not promised. Only the listed members are supported. Supported members: `effect`, `on_boot`, `on_disable`, `on_disable_in_transaction`, `on_enable`, `on_metrics_scrape`, `on_shutdown`, `on_tick`.
 - `Syrus::Host::CapabilityDescriptor` (since 0.1.16) — Builds the permission capability descriptor for a plugin MCP tool definition; descriptor storage and evaluation are not promised. Only the listed members are supported. Supported members: `for_plugin_definition`.
 - `Syrus::Host::CapabilityDispatch` (since 0.1.16) — Invokes declared capability providers through their composition and health boundaries. Only the listed members are supported. Supported members: `call`.
 - `Syrus::Host::CapabilityFamily` (since 0.1.16) — Defines provider-neutral capability families and their composition contracts; registry internals are not promised. Only the listed members are supported. Supported members: `define`, `fetch`.
@@ -687,4 +687,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 161222 bytes (UTF-8, including this line).
+Size: 161251 bytes (UTF-8, including this line).
