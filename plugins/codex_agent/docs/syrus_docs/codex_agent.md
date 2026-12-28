@@ -24,7 +24,7 @@ passed as a CLI mcp-config flag:
 ```toml
 cli_auth_credentials_store = "file"
 approval_policy = "never"
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "<level>"          # only when set and not "none"
 
 [mcp_servers.syrus-mcp-sidecar]
@@ -40,7 +40,7 @@ KEY = "value"
 
 `write_config` skips the actual file write when the generated content is
 byte-identical to what's already on disk (`:unchanged`), avoiding
-unnecessary churn on every invocation. `DEFAULT_MODEL` is `gpt-5.6-sol`,
+unnecessary churn on every invocation. `DEFAULT_MODEL` is `gpt-6.3-astra`,
 overridable instance-wide via `SYRUS_CODEX_MODEL` and per routing rule via a
 candidate's `model`. A candidate's model must also appear in
 `AgentProviders::Codex.available_models`, which `ProviderRoutingRule`
@@ -60,6 +60,11 @@ failing with
 
     400 invalid_request_error
     The '<model>' model is not supported when using Codex with a ChatGPT account.
+
+A retirement can also start inside a single feature: ChatGPT sign-in
+refused `gpt-5.6-sol` for remote context compaction first, so long chat
+sessions failed with "Error running remote compact task: ... not supported"
+while short Runs still succeeded, before every turn was refused.
 
 Two things make that hard to read the first time. The message says
 "not supported" rather than "retired", so it looks like misconfiguration; and

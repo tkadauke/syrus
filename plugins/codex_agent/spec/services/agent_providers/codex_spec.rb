@@ -41,6 +41,12 @@ RSpec.describe AgentProviders::Codex do
     it "includes the default model so it can be named in a routing rule" do
       expect(described_class.available_models.map(&:id)).to include(CodexInvocation::DEFAULT_MODEL)
     end
+
+    # Regression: ChatGPT sign-in stopped accepting gpt-5.6-sol, and with it
+    # as the default every Codex chat and Run failed.
+    it "does not default to a model ChatGPT sign-in has retired" do
+      expect(CodexInvocation::DEFAULT_MODEL).not_to eq("gpt-5.6-sol")
+    end
   end
 
   it "resolves its configured default model for immutable provenance" do
