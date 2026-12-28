@@ -32,6 +32,13 @@ class RetryFailedStepEnqueuer
   end
 
   ResumeEligibility = Data.define(:step, :source_step, :remediation) do
+    # Immutable graders read their own snapshot. Only the pinned workspace
+    # consumes the retry pin before the step uses its checkout.
+    def source_refusal
+      return :remediation_requires_new_attempt unless remediation.resume_step?
+      return :source_requires_workspace unless step.placement_policy == Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE
+    end
+
     def eligible?
       remediation.resume_step? || remediation.rebuild_unit?
     end
@@ -60,8 +67,14 @@ class RetryFailedStepEnqueuer
   # makes: offering a retry that resume_eligibility then refuses leaves the
   # operator with a button that only ever fails.
   def self.resumable?(workflow:, failed_step:, from_source: false)
+    retry_refusal(workflow:, failed_step:, from_source:).nil?
+  end
+
+  def self.retry_refusal(workflow:, failed_step:, from_source: false)
     eligibility = new(workflow:, availability_operation: (:retry_from_source if from_source)).resume_eligibility(failed_step)
-    from_source ? eligibility.remediation.resume_step? : eligibility.eligible?
+    return eligibility.source_refusal if from_source
+
+    :remediation_requires_new_attempt unless eligibility.eligible?
   end
 
   def self.fresh_workflow_required_for?(step)
@@ -340,6 +353,9 @@ class RetryFailedStepEnqueuer
     failed_step = targeted_failed_step || self.class.failed_step_for(workflow)
     return failure("No failed step to retry.") unless failed_step
     eligibility = resume_eligibility(failed_step)
+    if from_source? && (reason = eligibility.source_refusal)
+      return failure(I18n.t("repairs.availability.#{reason}"), reason_code: reason.to_s)
+    end
     failed_step = eligibility.step
     recovery_source_step = eligibility.source_step
     recovery_branch = if recovery_source_step != failed_step
@@ -456,7 +472,7 @@ class RetryFailedStepEnqueuer
     WorkflowWorkspaceLifecycle.clear_routing_affinity!(workflow, actor: "retry_from_source", reason: "fresh checkout", storage_lost: false)
     workflow.delete_artifacts!(WorkflowWorkspace::CLONE_CHECKOUT_RECOVERY_ARTIFACT)
     evidence = { "source" => point.source, "ref" => point.ref, "sha" => point.sha,
-      "lost" => %w[unpublished_commits uncommitted_changes local_session] }
+      "excluded_from_checkout" => %w[unpublished_commits uncommitted_changes local_session] }
     workflow.set_artifact!("pending_source_retry", evidence)
     workflow.workflow_warnings.create!(
       job: workflow.job, step:, kind: "retry_from_source", severity: "medium", evidence:,

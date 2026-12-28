@@ -1318,7 +1318,7 @@ de:
     publish_to: "Branch %{branch} für %{repo}#%{number} veröffentlichen."
     target_changed: "Das bestätigte Veröffentlichungsziel fehlt oder hat sich geändert. Fordere eine neue Bestätigung an."
     retry_from_source: "Aus Quelle erneut versuchen"
-    source_warning: "Neuer Versuch aus %{source} bei %{sha}. Unveröffentlichte Commits, lokale Änderungen und der lokale Sitzungsstand sind nicht verfügbar."
+    source_warning: "Neuer Versuch aus %{source} bei %{sha}. Der neue Checkout enthält keine unveröffentlichten Commits, lokalen Änderungen oder lokalen Sitzungsdaten."
     close_no_change:
       label: "Als nicht benötigt schließen"
       detail: "Ohne Änderungen erfolgreich schließen? Damit sind Erfolgsabhängigkeiten erfüllt."
@@ -1346,6 +1346,7 @@ de:
       no_stale_lock: "Keine veraltete Sperre verfügbar."
       available: "Verfügbar"
       unavailable: "Diese Reparatur ist im aktuellen Zustand nicht verfügbar."
+      source_requires_workspace: "Für diesen Versuch muss der Schritt den Workflow-Arbeitsbereich verwenden."
       source_unavailable: "Keine dauerhafte Quelle entspricht der benötigten Revision."
       workspace_lost: "Der Workflow-Arbeitsbereich ist nicht mehr verfügbar."
       no_capable_worker: "Kein aktiver Worker erfüllt die Platzierungsanforderungen."

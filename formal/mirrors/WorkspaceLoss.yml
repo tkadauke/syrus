@@ -25,11 +25,11 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call_with_locked_job
-    sha: 2e697da7059d6029
+    sha: 3f2ae9d535c659b9
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: stage_source_retry!
-    sha: 3921fe2b7a4605cd
+    sha: 0d9192e4f7754c05
   - path: app/services/workflow_workspace_recovery.rb
     owner: WorkflowWorkspaceRecovery
     method: self.holder_gone?

@@ -203,9 +203,8 @@ module Repairs
 
       step = failed_step
       return disabled(operation, :no_failed_step) unless step
-      unless RetryFailedStepEnqueuer.resumable?(workflow:, failed_step: step, from_source: operation == :retry_from_source)
-        return disabled(operation, :remediation_requires_new_attempt)
-      end
+      refusal = RetryFailedStepEnqueuer.retry_refusal(workflow:, failed_step: step, from_source: operation == :retry_from_source)
+      return disabled(operation, refusal) if refusal
       return disabled(operation, :active_run) if active_retry_run?(step)
       return disabled(operation, retry_blocker.reason_code) if retry_blocker
       return disabled(operation, :merge_train_dispatch_blocked) if merge_train_dispatch_blocked?

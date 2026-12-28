@@ -1378,7 +1378,7 @@ en:
     publish_to: "Publish branch %{branch} for %{repo}#%{number}."
     target_changed: "The confirmed publication target is missing or has changed. Request a new confirmation."
     retry_from_source: "Retry from source"
-    source_warning: "Retry from %{source} at %{sha}. Unpublished commits, uncommitted changes and local session state are unavailable."
+    source_warning: "Retry from %{source} at %{sha}. The fresh checkout excludes unpublished commits, uncommitted changes and local session state."
     close_no_change:
       label: "Close as not needed"
       detail: "Close successfully without changes? This satisfies success dependencies."
@@ -1408,6 +1408,7 @@ en:
       unavailable: "This repair is unavailable in the current state."
       no_failed_workflow: "There is no failed workflow to repair."
       not_latest_workflow: "A newer workflow has superseded this attempt."
+      source_requires_workspace: "Retry from source requires a step that uses the Workflow workspace."
       source_unavailable: "No durable source matches the required revision."
       workspace_lost: "The workflow workspace is no longer available."
       no_change_needed: "No changes were needed."

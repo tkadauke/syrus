@@ -30,7 +30,7 @@ inductive Operation where
   deriving DecidableEq, Repr
 
 inductive Gate where
-  | reusableAuthority | managesExecution | sourceNeeded | sourceResolves | eligibilityAllows
+  | reusableAuthority | managesExecution | sourceNeeded | sourceResolves | eligibilityAllows | pinnedTarget
   | workflowFailed | latestWorkflow | workspacePresent | changeNeeded
   | ordinaryWorkflow | divergenceUnresolved | failedStep | remediationAllows
   | noActiveJobRun | noActiveBranchRun | noActiveLock | trainDispatchable
@@ -55,7 +55,7 @@ def gates : Operation → List Gate
       .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
       .capableWorker]
   | .retryFromSource => [.openJob, .workflowFailed, .reusableAuthority, .latestWorkflow, .changeNeeded,
-      .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows,
+      .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows, .pinnedTarget,
       .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
       .capableWorker, .sourceNeeded, .eligibilityAllows, .sourceResolves]
   | .resumeSession => [.openJob, .resumeSupported, .workflowFailed, .reusableAuthority, .latestWorkflow,
@@ -210,29 +210,83 @@ def resolves (source : RetrySource) (mutation remote : Option Nat) (pin : Nat) :
 theorem cannot_retry_base (mutation remote : Option Nat) (pin : Nat) :
     resolves .base mutation remote pin = false := by simp [resolves, recordedRevision]
 
-/-- Recheck lineage and the required mutation at admission. A second
-observation at checkout can differ if the ref moved in the meantime. -/
-def retryStarts (s : State) (attempts : List CheckpointLineage.Attempt)
-    (requested pinned : Nat) (source : RetrySource) (mutation remote fetched : Option Nat) : Prop :=
-  executorAccepts .retryFromSource s = true ∧
-  CheckpointLineage.retryFromSource attempts requested = true ∧
-  resolves source mutation remote pinned = true ∧
-  WorkspaceCheckoutSource.retryCheckout pinned fetched ≠ .unavailable
+/-- Placement is that of the effective target after remediation redirects
+(e.g. a collect redirected to its failed grader). Only a pinned target may
+stage a pin. All non-pinned placements are refused, including immutable
+graders which would otherwise read an independent snapshot. -/
+inductive Placement where
+  | pinned | immutable | control | external
+  deriving DecidableEq
 
-theorem retry_from_source_uses_required_tree (s : State)
+/-- The preparation lock serializes the checkout. A missing or mismatched
+HEAD leaves the pin pending. Transport, quarantine and lock failures are
+represented by no fetched HEAD since none can consume a pin. -/
+inductive RetryOutcome where
+  | refused | pending | consumed
+
+def prepareRetry (target : Placement) (pin : Nat) (fetched : Option Nat) : RetryOutcome :=
+  if target ≠ .pinned then .refused
+  else if WorkspaceCheckoutSource.retryCheckout pin fetched = .unavailable then .pending
+  else .consumed
+
+theorem immutable_retry_refused (pin : Nat) (fetched : Option Nat) :
+    prepareRetry .immutable pin fetched = .refused := by simp [prepareRetry]
+
+/-- The dialog can be offered before feedback is supplied. The retry mode
+checks the submitted context at preflight and execution. The no-progress
+observation comes from the structured failure reason or stop artifact,
+independently of the cleanup shape that can mask it in the decision. -/
+structure Guidance where
+  required : Bool
+  operatorOnlyOrWait : Bool
+  noProgress : Bool
+  supplied : Bool
+
+def guidanceAccepted (g : Guidance) : Bool :=
+  g.supplied || !(g.noProgress || (g.required && !g.operatorOnlyOrWait))
+
+theorem no_progress_needs_guidance (g : Guidance) (stopped : g.noProgress = true)
+    (accepted : guidanceAccepted g = true) : g.supplied = true := by
+  simpa [guidanceAccepted, stopped] using accepted
+
+/-- The locked checks may observe a different target from the earlier offer.
+Candidate ordering is abstracted by quantifying over every chosen source.
+The worker can see any later revision, independently of the remote probe. -/
+def retryOutcome (s : State) (guidance : Guidance) (attempts : List CheckpointLineage.Attempt)
+    (requested pinned : Nat) (target : Placement) (source : RetrySource)
+    (mutation remote fetched : Option Nat) : RetryOutcome :=
+  if guidanceAccepted guidance && executorAccepts .retryFromSource s &&
+      CheckpointLineage.retryFromSource attempts requested &&
+      resolves source mutation remote pinned then prepareRetry target pinned fetched
+  else .refused
+
+theorem retry_from_source_uses_required_tree (s : State) (guidance : Guidance)
     (attempts : List CheckpointLineage.Attempt) (requested pinned : Nat)
-    (source : RetrySource) (mutation remote fetched : Option Nat)
-    (started : retryStarts s attempts requested pinned source mutation remote fetched) :
-    attempts.getLast?.map (·.id) = some requested ∧
+    (target : Placement) (source : RetrySource) (mutation remote fetched : Option Nat)
+    (started : retryOutcome s guidance attempts requested pinned target source mutation remote fetched = .consumed) :
+    target = .pinned ∧ attempts.getLast?.map (·.id) = some requested ∧
     fetched = recordedRevision source mutation ∧ fetched = remote ∧
     (mutation ≠ none → fetched = mutation) := by
-  obtain ⟨_, latest, verified, checked⟩ := started
-  have exactHead := (WorkspaceCheckoutSource.retry_selection_is_required pinned fetched checked).1
-  simp [resolves] at verified
-  obtain ⟨⟨recorded, observed⟩, matchesHead⟩ := verified
-  exact ⟨CheckpointLineage.retry_from_source_newest attempts requested latest,
-    exactHead.trans recorded.symm, exactHead.trans observed.symm,
-    fun present => exactHead.trans (matchesHead.resolve_left present).symm⟩
+  unfold retryOutcome at started
+  split at started
+  next admitted =>
+    simp only [Bool.and_eq_true] at admitted
+    obtain ⟨⟨_, latest⟩, verified⟩ := admitted
+    unfold prepareRetry at started
+    split at started
+    · contradiction
+    next pinnedTarget =>
+      split at started
+      · contradiction
+      next checked =>
+        refine ⟨by simpa using pinnedTarget, ?_⟩
+        have exactHead := (WorkspaceCheckoutSource.retry_selection_is_required pinned fetched checked).1
+        simp [resolves] at verified
+        obtain ⟨⟨recorded, observed⟩, matchesHead⟩ := verified
+        exact ⟨CheckpointLineage.retry_from_source_newest attempts requested latest,
+          exactHead.trans recorded.symm, exactHead.trans observed.symm,
+          fun present => exactHead.trans (matchesHead.resolve_left present).symm⟩
+  next => contradiction
 
 end RepairVocabulary
 end SyrusModel

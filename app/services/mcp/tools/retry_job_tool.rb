@@ -107,9 +107,9 @@ module Mcp::Tools
         end
 
         guidance_needed = recoveries.values.select do |recovery|
-          recovery[:decision].recommended_action == "repair_with_guidance" &&
-            recovery[:effective_mode].in?(%w[failed_step retry_from_source]) &&
-            context.blank?
+          next false if context.present? || !recovery[:effective_mode].in?(%w[failed_step retry_from_source])
+
+          RetryJobs::Mode.for(recovery[:effective_mode]).guidance_required?(recovery[:decision], workflow: recovery[:source])
         end
         if guidance_needed.any?
           return Mcp::Tools.success(
@@ -124,9 +124,9 @@ module Mcp::Tools
         preflights = jobs.to_h do |job|
           recovery = recoveries.fetch(job.id)
           mode_class = RetryJobs::Mode.for(recovery[:effective_mode])
-          mode_arguments = { job: job, source_workflow_id: recovery[:source]&.id, reason: reason }
+          mode_arguments = { job: job, source_workflow_id: source_workflow_id.presence || recovery[:source]&.id, reason: reason }
           mode_arguments[:explicit_operator_intent] = true if recovery[:effective_mode] == "implementation"
-          mode_arguments[:retry_context] = context if recovery[:effective_mode] == "retry_from_source"
+          mode_arguments[:retry_context] = context if CONTEXT_MODES.include?(recovery[:effective_mode])
           [ job.id, mode_class.new(**mode_arguments).preflight ]
         end
         selected_job_ids = jobs.map(&:id)

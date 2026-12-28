@@ -924,6 +924,24 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(response.dig(:result, :content, 0, :text)).to include("job not found")
   end
 
+  it "requires guidance for retry_from_source after cleanup and never substitutes a missing source id" do
+    job = make_retryable_job(state: "failed")
+    classify_retryable_timeout(job)
+    workflow = job.latest_workflow
+    workflow.update!(cleaned_up_at: Time.current, failure_reason: GraderLoopProgress::NO_PROGRESS_REASON)
+    WorkflowSourceSnapshots.record!(workflow:, creator_step: workflow.steps.first, source_ref: "refs/syrus/snapshot",
+      source_sha: "a" * 40, tree_sha: "b" * 40)
+    allow_any_instance_of(WorkflowWorkspaceRecovery).to receive(:remote_sha).and_return("a" * 40)
+    args = { job_id: job.id, mode: "retry_from_source" }
+    expect(payload(call_tool("retry_job", **args))).to include(status: "guidance_required")
+    expect(call_tool("retry_job", **args, source_workflow_id: -1, context: "Fix the race").dig(:result, :isError)).to be(true)
+    expect(chat_session.pending_actions).to be_empty
+    response = call_tool("retry_job", **args, context: "Fix the race")
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    expect(PendingActions::RetryJob.new(pending).execute).to eq(workflow)
+    expect(workflow.reload.artifact("replay_context")).to include("Fix the race")
+  end
+
   it "offers retry_from_source only while the failed attempt has a verified source" do
     job = make_retryable_job(state: "failed")
     classify_retryable_timeout(job)
