@@ -40,10 +40,16 @@ identity, evidence and cursor columns, including when no rows match.
 
 - Choose one or more ordered identity columns. Use nonblank text or integers
   that identify the same violation across runs. Keep evidence separate.
-  Changing identity columns, their order, observed types, adapter or credential
-  reference requires an explicit identity reset. Also reset if the meaning of
-  an expression changes under the same alias. A reset starts a new identity
-  generation and keeps earlier versions available for audit.
+  Reset identity when changing the columns, their order, observed types,
+  adapter, credential reference or resolved source (host, port, database or
+  username). A source change during validation invalidates the sample.
+  Versions retain a fingerprint of the source without storing login details.
+- For SQL or parameter edits, explicitly confirm that the same keys still
+  identify the same violations or reset identity. For example, replacing
+  `account_id AS id` with `owner_id AS id` requires a reset even if both
+  columns are integers. Confirmation cannot override a detected identity or
+  source change. A reset starts a new generation and preserves earlier versions
+  for audit. Versions without a source fingerprint require a reset on edit.
 - Declare parameters in placeholder order with a unique name, type and value.
   Use JSON integers, booleans and text, decimal strings, ISO dates or ISO
   timestamps with a time zone. Values may be null. Never include secrets.
