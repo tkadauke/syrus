@@ -51,14 +51,9 @@ module BroadcastsJobProgress
     owner_job = job_for_progress_broadcast
     return unless owner_job&.user
 
-    AppEvents.broadcast(
-      user: owner_job.user,
-      type: "job.updated",
-      resource: "job",
-      id: owner_job.id,
-      changed: [ "#{self.class.name.underscore}.#{action}", *changed.map(&:to_s) ].uniq,
-      revision: owner_job.entity_revision,
-      payload: { fields: App::JobEventFields.for(owner_job) }
+    App::JobRollupBroadcasts.job_updated(
+      owner_job,
+      changed: [ "#{self.class.name.underscore}.#{action}", *changed.map(&:to_s) ].uniq
     )
 
     # A second, resource-specific event alongside the job-level rollup above:
@@ -81,7 +76,7 @@ module BroadcastsJobProgress
     )
     broadcast_affecting_job_invalidations(owner_job)
 
-    owner_job.broadcast_app_chat_job_status_updates
+    App::JobRollupBroadcasts.chat_status(owner_job)
     broadcast_landing_lanes_changed(owner_job) if landing_lane_progress?
   end
 

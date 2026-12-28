@@ -6876,6 +6876,36 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(confirmation_message.content.fetch("text")).to include("The Epic was started; ready child Jobs are dispatching.")
   end
 
+  # Regression: every Workflow, Step and Run save during the confirm
+  # recomputed its Job's event fields and chat status, so filing and starting
+  # an Epic ran thousands of statements; production took 54 seconds.
+  it "sends each child Job's rollup broadcast once when it confirms and starts an Epic" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
+    proposal = chat.proposals.create!(slug: "ship-auth", title: "Ship auth", body: "Group the auth work.", kind: "epic", repository: repository)
+    previous = nil
+    3.times do |index|
+      child = proposal.child_proposals.create!(chat_session: chat, slug: "auth-#{index}", title: "Auth #{index}", body: "Step #{index}.", repository: repository)
+      ChatProposalDependency.create!(proposal: child, depends_on: previous) if previous
+      previous = child
+    end
+    field_rollups = Hash.new(0)
+    allow(App::JobEventFields).to receive(:for).and_wrap_original do |original, job|
+      field_rollups[job.id] += 1
+      original.call(job)
+    end
+    allow(ChatJobStatusQuery).to receive(:call).and_call_original
+
+    post "/api/v1/app/chats/#{chat.id}/proposals/#{proposal.id}/confirm", params: { start: true }
+
+    expect(response).to have_http_status(:ok)
+    job_ids = proposal.reload.epic.jobs.pluck(:id)
+    expect(job_ids.size).to eq(3)
+    expect(field_rollups.keys).to match_array(job_ids)
+    expect(field_rollups.values).to all(eq(1))
+    expect(ChatJobStatusQuery).to have_received(:call).at_most(3).times
+  end
+
   it "rolls proposal filing back when a requested Epic start raises unexpectedly" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
