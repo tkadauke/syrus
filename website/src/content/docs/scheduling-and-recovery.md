@@ -272,6 +272,9 @@ Run a separate worker built from your matching worker image with
 This image installs the GitHub CLI and advertises `toolchain:gh_broker`.
 Keep that token if you override `SYRUS_WORKER_CAPABILITIES`. Without a live
 broker worker, the repair waits. A failed `gh` check blocks the repair agent.
+Distributed graders keep their own platform and toolchain requirements. For
+example, a Linux broker can run the repair while a regular macOS worker runs
+a macOS grader.
 
 Syrus mints a short-lived credential for that Run and repository only, exposes
 authenticated repository-scoped `gh api` and Git transport only inside the
