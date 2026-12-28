@@ -1,6 +1,7 @@
 module PendingActions
   class RerunCiRepair < Base
     action_key "rerun_ci_repair"
+    availability_operation :repair_ci
 
     def perform
       job = repair_action_job
