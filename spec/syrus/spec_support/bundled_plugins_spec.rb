@@ -177,9 +177,12 @@ RSpec.describe Syrus::SpecSupport::BundledPlugins do
     reported_failures = described_class.instance_variable_get(:@reported_beta_mode_failures)
     described_class.instance_variable_set(:@reported_beta_mode_failures, Set.new)
     example = Struct.new(:metadata).new({ file_path: "./spec/models/feature_spec.rb" })
-    AppSetting.current.update!(beta_mode_enabled: true)
+    settings = AppSetting.current
+    allow(AppSetting).to receive(:current).and_return(settings)
+    allow(settings).to receive(:reload).and_return(settings)
+    allow(settings).to receive(:beta_mode_enabled?).and_return(true)
     allow(described_class).to receive(:app_settings_table_available?).and_return(true)
-    allow_any_instance_of(AppSetting).to receive(:update!).and_raise(ActiveRecord::RecordInvalid.new(AppSetting.current))
+    allow(settings).to receive(:update!).and_raise(ActiveRecord::RecordInvalid.new(settings))
     expect(described_class).to receive(:warn).with(
       %r{\[bundled_plugins\] could not set beta mode for \./spec/models/feature_spec\.rb: ActiveRecord::RecordInvalid}
     )
