@@ -82,6 +82,9 @@ RSpec.describe "engineering documentation hierarchy" do
     expect(overview).to include("policy-enforcing\nbroker")
     expect(overview).to include("top-level API\nversion is one cross-client contract")
     expect(overview).to include("Concurrent-writer models additionally bind to executable interleaving specs")
+    expect(overview).to include("The optional Monitors plugin is a separate execution plane")
+    expect(overview).to include("monitor runs do not create core Jobs, Workflows,\nSteps, or Runs")
+    expect(overview).to include("plugins/monitors/docs/syrus_docs/monitors.md")
     focused_guides.keys.each do |section|
       expect(overview).to include("docs/engineering/#{section}/")
     end
