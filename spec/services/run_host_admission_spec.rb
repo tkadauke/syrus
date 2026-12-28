@@ -7,8 +7,10 @@ RSpec.describe RunHostAdmission do
   let(:workflow) { Workflows::Initial.instantiate(job: job, agent_provider: "codex") }
   let(:run) { workflow.first_step.runs.create!(job: job, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider) }
   let(:memory_psi) { { memory_pressure_some: 0.0 } }
+  let(:concurrency_target_path) { Pathname.new(Dir.tmpdir).join("syrus-host-concurrency-spec-#{SecureRandom.hex}.json") }
 
   before do
+    allow(HostConcurrencyTarget).to receive(:default_path).and_return(concurrency_target_path)
     HostConcurrencyTarget.reset!
     AppSetting.current.update!(workflow_admission_control_enabled: true)
     allow(SyrusVersion).to receive(:hostname).and_return("worker-a")
