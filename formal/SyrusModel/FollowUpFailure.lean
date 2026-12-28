@@ -3,7 +3,7 @@
 
 "Feedback and repair Workflows on an existing Job never regress its state."
 This is `Workflows::JobLifecyclePropagation#fail!`, branch for branch, with
-`job_has_pull_request?`, `no_changes_produced_failure?`,
+`Job#has_pull_request?`, `no_changes_produced_failure?`,
 `never_started_while_job_queued?`, `newer_active_workflow?` and
 `Workflows::CiFailureNotReproduced.applies?`/`.call`.
 
@@ -22,7 +22,7 @@ still had an open, unmerged PR. The `landed` dependency mode counts such a
 closure as landed.
 
 After the fix, the `not_needed` closure applies only to a Job without a PR.
-`job_has_pull_request?` counts the Job's own PR, an external PR, and a
+`Job#has_pull_request?` counts the Job's own PR, an external PR, and a
 fork-review staging PR; the diversion (`CiFailureNotReproduced.applies?`)
 counts only the first two (`ownPR`). A ci_failure no-diff failure on a Job
 whose only PR is a fork-review PR therefore marks the Job failed instead of
@@ -77,7 +77,7 @@ structure Input where
   newerActive : Bool
 deriving Repr
 
-/-- `job_has_pull_request?`. -/
+/-- `Job#has_pull_request?`. -/
 def Input.hasPR (i : Input) : Bool := i.ownPR || i.forkPR
 
 /-- `CiFailureNotReproduced.applies?`. -/

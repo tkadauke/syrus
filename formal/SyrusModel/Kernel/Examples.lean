@@ -26,8 +26,10 @@ def lostCleanup : World where
 
 example : lostCleanup.diagnose =
     [ .activeRunUnderTerminalWorkflow 5000,
-      .activeStepUnderTerminalWorkflow 1000,
-      .activeUnitBehindTerminalWorkflow 10 .failed,
+      .activeStepUnderTerminalWorkflow 1000 ] := by decide
+
+example : lostCleanup.afterDescendants.diagnose =
+    [ .activeUnitBehindTerminalWorkflow 10 .failed,
       .lockOfInactiveUnit "job:7" ] := by decide
 
 example : lostCleanup.reconcile =
