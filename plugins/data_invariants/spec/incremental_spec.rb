@@ -89,24 +89,41 @@ RSpec.describe DataInvariants::Incremental, type: :request do
       headers: { "Authorization" => "Bearer #{admin.generate_api_token!}" }
   end
 
-  it "suspends observation and filing without losing a check, episode, cursor or version on rapid re-enable" do
+  it "suspends scheduling when the append-only high key changes from integer to text" do
+    publish
+    rule.update!(job_policy: "root_cause")
+    first = run_check
+    @db.execute_batch("DROP TABLE accounts; CREATE TABLE accounts (id TEXT); INSERT INTO accounts VALUES ('9');")
+
+    expect(run_check).to have_attributes(state: "failed", failure: { "code" => "schema_drift" })
+    expect(rule.reload.state).to eq("invalid")
+    get "/api/v1/admin/data_invariants/rules", headers: { "Authorization" => "Bearer #{admin.generate_api_token!}" }
+    expect(response.parsed_body.fetch("rules").sole).to include("observability" => "suspended",
+      "invalid_reason" => { "code" => "schema_drift", "version_id" => first.rule_version_id },
+      "recovery" => be_present, "automatic_job_filing_eligible" => false)
+    expect { DataInvariants::Callbacks.on_tick }.not_to change(rule.checks, :count)
+  end
+
+  it "suspends observation and filing eligibility without losing a check, episode, cursor or version on rapid re-enable" do
     publish
     rule.update!(job_policy: "root_cause")
     first = run_check
     history = first.attributes
     episodes = rule.violations.order(:id).map(&:attributes)
     queued = DataInvariants::Scheduler.manual!(rule, user: admin)
-    expect(rule.automatic_job_filing?).to be(true)
+    expect(rule.automatic_job_filing_eligible?).to be(true)
     post "/api/v1/admin/data_invariants/rules/#{rule.id}/disable",
       headers: { "Authorization" => "Bearer #{admin.generate_api_token!}" }
-    expect(response.parsed_body.fetch("rule")).to include("state" => "disabled", "observability" => "suspended")
-    expect(rule.reload.automatic_job_filing?).to be(false)
+    expect(response.parsed_body.fetch("rule")).to include("state" => "disabled", "observability" => "suspended",
+      "automatic_job_filing_eligible" => false, "job_policy" => "root_cause")
+    expect(rule.reload.automatic_job_filing_eligible?).to be(false)
     expect { DataInvariants::Callbacks.on_tick }.not_to change(rule.checks, :count)
     expect(rule.violations.order(:id).map(&:attributes)).to eq(episodes)
     expect(first.reload.attributes).to eq(history)
     expect(rule.versions.sole.id).to eq(first.rule_version_id)
     activate("resume")
     expect(response.status).to eq(200)
+    expect(response.parsed_body.fetch("rule")).to include("automatic_job_filing_eligible" => true)
     expect(run_check(queued).state).to eq("disabled")
     expect(run_check.cursor_lower).to eq([ 6 ])
   end

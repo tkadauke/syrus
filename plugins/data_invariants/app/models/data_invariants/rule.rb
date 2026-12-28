@@ -32,7 +32,7 @@ module DataInvariants
     end
 
     def observability = enabled? ? "active" : "suspended"
-    def automatic_job_filing? = enabled? && job_policy.present? && DataInvariants.enabled?
+    def automatic_job_filing_eligible? = enabled? && job_policy.present? && DataInvariants.enabled?
     def active_version = active_version_id && versions.find_by(id: active_version_id)
     def current_version = versions.order(number: :desc).first
 

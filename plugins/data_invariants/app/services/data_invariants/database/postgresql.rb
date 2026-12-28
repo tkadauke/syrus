@@ -14,6 +14,8 @@ module DataInvariants
       def driver_failure(error)
         return InvalidSql if PG::SyntaxError === error
         return InvalidSchema if PG::UndefinedTable === error || PG::UndefinedColumn === error
+        # PostgreSQL reports a missing comparison operator after a type change as undefined_function.
+        return InvalidSchema if PG::UndefinedFunction === error || PG::DatatypeMismatch === error
         return Interrupted if PG::QueryCanceled === error
         return Unsupported if PG::FeatureNotSupported === error
 

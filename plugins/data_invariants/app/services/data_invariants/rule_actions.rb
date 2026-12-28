@@ -45,7 +45,7 @@ module DataInvariants
       fields = %w[id name target_id enabled severity interval_seconds timeout_ms max_rows max_bytes evidence_columns
         job_policy active_version_id invalid_reason]
       rule.attributes.slice(*fields).merge(state: rule.state, observability: rule.observability,
-        automatic_job_filing_eligible: rule.automatic_job_filing?,
+        automatic_job_filing_eligible: rule.automatic_job_filing_eligible?,
         recovery: reason && I18n.t("api.data_invariants.recovery.#{reason.fetch('code')}"),
         versions: versions.map do |version|
           { id: version.id, number: version.number, incremental: !!version.evaluation.dig("cursor", "strategy") }
