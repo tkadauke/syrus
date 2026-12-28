@@ -20,7 +20,7 @@ models:
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: fail_confirmation!
-    sha: 23ecbcd378ab5c0b
+    sha: 79e158af8eefa60f
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: cancel!
