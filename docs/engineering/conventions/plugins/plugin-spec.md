@@ -370,7 +370,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::InstanceWorkers` (since 0.1.16) — Reports the worker processes the instance has recently heard from; version bookkeeping is not promised. Supported members: `fresh`.
 - `Syrus::Host::Invariants` (since 0.1.16) — Reads the invariant monitor's recorded episodes as plain hashes (open_violations, resolved_violations, catalog with each invariant's rolling window, reconciler_events for sampled evidence) and builds the open-violations system alert; detection, persistence, and thresholds are not promised. Supported members: `catalog`, `open_violations`, `open_violations_alert`, `reconciler_events`, `resolved_violations`.
 - `Syrus::Host::InvestigationJobCreator` (since 0.1.16) — Creates an investigation job from a plugin trigger; deduplication details are not promised. Only the listed members are supported. Supported members: `call`.
-- `Syrus::Host::InvocationResult` (since 0.1.16) — Carries an agent or chat invocation result; invocation-engine internals are not promised. Only the listed members are supported. Supported members: `cost_usd`, `exit_status`, `final_text`, `input_tokens`, `is_error`, `new`, `outcome`, `output_tokens`, `quota_reset_at`, `session_id`, `success?`, `timed_out`, `transcript_jsonl`, `transcript_path`, `turns`.
+- `Syrus::Host::InvocationResult` (since 0.1.16) — Carries an agent or chat invocation result; invocation-engine internals are not promised. Only the listed members are supported. Supported members: `cost_usd`, `exit_status`, `final_text`, `input_tokens`, `is_error`, `model`, `new`, `outcome`, `output_tokens`, `quota_reset_at`, `session_id`, `success?`, `timed_out`, `transcript_jsonl`, `transcript_path`, `turns`.
 - `Syrus::Host::Job` (since 0.1.16) — Reads a job's identity, state, title, repository, owner, and workflows through find and visibility-scoped lookups; transitions, persistence, callbacks, and other associations are not promised. Supported members: `accessible_to`, `find`, `id`, `repository`, `state`, `title`, `user`, `visible_to`, `workflows`.
 - `Syrus::Host::JobApproval` (since 0.1.16) — Queries job approval records. Supported members: `joins`, `where`.
 - `Syrus::Host::JobDefinitionUpdater` (since 0.1.16) — Updates a job's definition; Immutable is the error raised for locked definitions. Supported members: `Immutable`, `new`.
@@ -688,4 +688,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 161520 bytes (UTF-8, including this line).
+Size: 161529 bytes (UTF-8, including this line).
