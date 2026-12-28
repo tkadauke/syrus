@@ -167,6 +167,18 @@ RSpec.describe "Job repair availability conformance", type: :request do
   # executor and one state it refuses. Compare that result with the operation
   # entry serialized by the Job-detail request in the same state.
   {
+    "retry_from_source" => {
+      available: -> {
+        job, workflow, run = failed_attempt(cleaned_up: true)
+        WorkflowSourceSnapshots.record!(workflow:, creator_step: run.step, source_ref: "refs/syrus/snapshot",
+          source_sha: "a" * 40, tree_sha: "b" * 40)
+        allow_any_instance_of(WorkflowWorkspaceRecovery).to receive(:remote_sha).and_return("a" * 40)
+        expect(payload(job).dig("actions", "retry_from_source_action", "label")).to eq("Retry from source")
+        [ job, workflow ]
+      },
+      unavailable: -> { failed_attempt(cleaned_up: true) },
+      request: ->(records) { post "/api/v1/app/jobs/#{records[0].id}/workflows/#{records[1].id}/retry_step?mode=retry_from_source", as: :json }
+    },
     "retry_step" => {
       available: -> { failed_attempt },
       unavailable: -> { failed_attempt(cleaned_up: true) },

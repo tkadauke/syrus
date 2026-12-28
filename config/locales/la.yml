@@ -1311,6 +1311,8 @@ la:
     unauthorized: "Tessera pontis MCP valida requiritur."
     name_required: "Da tesserae nomen."
   repairs:
+    retry_from_source: "Ex fonte iterum tempta"
+    source_warning: "Iterum ex %{source} ad %{sha}. Mutationes nondum publicatae vel mandatae et status sessionis localis desunt."
     close_no_change:
       label: "Claude ut supervacuum"
       detail: "Sine mutationibus feliciter claudere? Ita condiciones successus implentur."
@@ -1336,6 +1338,7 @@ la:
       no_stale_lock: "Nullum vinculum obsoletum solvi potest."
       available: "Praesto"
       unavailable: "Haec reparatio in statu praesenti praesto non est."
+      source_unavailable: "Nullus fons permanens revisioni requisitae congruit."
       workspace_lost: "Area operis fluxus iam non adest."
       no_capable_worker: "Nullus operarius vivus requisitis collocationis satisfacit."
       active_run: "Opus activum finiendum est antequam haec reparatio fiat."
