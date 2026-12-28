@@ -6,9 +6,169 @@ models:
     note: The Ruby decision is inseparable from database state and mutating HTTP
       executors, so it has no pure Lean fixture. The generated request matrix in
       spec/requests/api/v1/app/repair_availability_conformance_spec.rb creates an
-      accepted and refused state for every executable A1 operation, compares the
+      accepted and refused state for the executable repair operations, compares the
       serialized offer with the real executor, and pins later-child operations hidden.
   mirrors:
+  - path: app/services/pending_actions/hold_job_relaunches.rb
+    owner: HoldJobRelaunches
+    method: presentation_detail
+    sha: 7729757ae61e35f7
+  - path: app/services/pending_actions/hold_job_relaunches.rb
+    owner: HoldJobRelaunches
+    method: presentation_label
+    sha: ec29e4916400d690
+  - path: app/services/repairs/job_operation.rb
+    owner: JobOperation
+    method: initialize
+    sha: bd2540e207100111
+  - path: app/services/app/job_retry_actions.rb
+    owner: JobRetryActions
+    method: repair_availability
+    sha: 6c72aa1affbac47c
+  - path: app/services/app/job_retry_actions.rb
+    owner: JobRetryActions
+    method: initialize
+    sha: 986f6dd341b5a3ff
+  - path: app/services/app/job_retry_actions.rb
+    owner: JobRetryActions
+    method: self.for
+    sha: dfbb7d4b74bf219c
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: initialize
+    sha: 3c37f5e560111020
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: close_no_change
+    sha: 591f015f540abce4
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: no_change_code
+    sha: 12ce8f1a06868e64
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    constant: NO_CHANGE_CODES
+    sha: 80de72de957be9fa
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: delivery_evidence?
+    sha: f157335cba41450e
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: abandon
+    sha: 7367bac926c18810
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: hold
+    sha: 7d753d4dbcceec3f
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: hold_reason
+    sha: 77b2171b2cc98d14
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: relaunch_reason
+    sha: 06e095c2e35548ee
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: release_lock
+    sha: 8931a83cdfb5389b
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: relevant_lock_keys
+    sha: f624089d7e0df8ba
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: releasable_unit
+    sha: a0c7d7136a4999a3
+  - path: app/services/repairs/job_operation.rb
+    owner: JobOperation
+    constant: CLOSURES
+    sha: d1158bac58f78f64
+  - path: app/services/repairs/job_operation.rb
+    owner: JobOperation
+    constant: RELEASE_CONDITION
+    sha: 116b953722a873bd
+  - path: app/services/repairs/job_operation.rb
+    owner: JobOperation
+    constant: OPERATIONS
+    sha: 3d34a9cc38847b95
+  - path: app/services/repairs/job_operation.rb
+    owner: JobOperation
+    method: self.call
+    sha: 8a62f0b0a34fcf67
+  - path: app/services/repairs/job_operation.rb
+    owner: JobOperation
+    method: call
+    sha: a13df98807146eca
+  - path: app/services/repairs/job_operation.rb
+    owner: JobOperation
+    method: release_lock
+    sha: a73523715908df4e
+  - path: app/services/repairs/job_operation.rb
+    owner: JobOperation
+    method: record!
+    sha: f363d546b6c236f3
+  - path: app/services/repairs/job_operation.rb
+    owner: JobOperation
+    method: refuse!
+    sha: 7938cd7e356cbe0f
+  - path: app/services/recovery_decision.rb
+    owner: RecoveryDecision
+    method: self.for
+    sha: b40e2884dc14e4f8
+  - path: app/services/recovery/plan.rb
+    owner: Plan
+    constant: ACTIONS
+    sha: fc1afee786ecd3fa
+  - path: app/services/app/job_retry_actions.rb
+    owner: JobRetryActions
+    method: as_json
+    sha: ee0c20c78e52f2f0
+  - path: app/services/app/job_retry_actions.rb
+    owner: JobRetryActions
+    method: recovery_action
+    sha: 57745347aa163582
+  - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
+    owner: JobLifecycleController
+    method: repair
+    sha: 37aa3818ccffb83d
+  - path: app/services/mcp/tools/close_job_tool.rb
+    owner: CloseJobTool
+    method: call
+    sha: 2f6caf2f8f735977
+  - path: app/services/mcp/tools/hold_job_relaunches_tool.rb
+    owner: HoldJobRelaunchesTool
+    method: self.call
+    sha: 9e53bbf1bb9147c6
+  - path: app/services/pending_actions/close_job.rb
+    owner: CloseJob
+    method: execute
+    sha: 8fcfd7fb303392c8
+  - path: app/services/pending_actions/close_job.rb
+    owner: CloseJob
+    method: validate_payload
+    sha: 62a70841a84c8a53
+  - path: app/services/pending_actions/close_job.rb
+    owner: CloseJob
+    method: repair_availability_entry
+    sha: 0786aab4b048718c
+  - path: app/services/pending_actions/hold_job_relaunches.rb
+    owner: HoldJobRelaunches
+    method: execute
+    sha: da1ad8e7c629922b
+  - path: app/services/pending_actions/hold_job_relaunches.rb
+    owner: HoldJobRelaunches
+    method: validate_payload
+    sha: d42c9f658ab70028
+  - path: app/services/job_manual_pause.rb
+    owner: JobManualPause
+    method: self.pause!
+    sha: bda38c0d32031ded
+  - path: app/services/job_manual_pause.rb
+    owner: JobManualPause
+    method: self.unpause!
+    sha: 58fe462bfac9e529
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: entries

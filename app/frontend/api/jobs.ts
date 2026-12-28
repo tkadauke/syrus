@@ -1151,6 +1151,7 @@ export type JobActions = {
   recovery_decision?: JobRecoveryDecision | null
   recovery_timeline?: JobRecoveryIntervention[]
   recovery_action?: JobRetryAction | null
+  releasable_work_unit_id?: number | null
   repair_availability?: Record<
     string,
     { operation: string; status: "available" | "disabled" | "hidden"; available: boolean; reason_code?: string; message?: string }
@@ -1213,6 +1214,8 @@ export type JobRecoveryDecision = {
   outcome?: "measured_failure" | "no_verdict" | "interrupted" | "restart_required" | "operator_needed"
   headline?: string
   recommended_action:
+    | "close_no_change"
+    | "abandon"
     | "rerun_unchanged"
     | "retry_fresh_session"
     | "resume"

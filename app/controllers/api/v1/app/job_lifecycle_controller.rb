@@ -420,6 +420,17 @@ module Api
           render_job(job.reload, message: reopen_notice(prior_reason), changed: [ "state" ])
         end
 
+        def repair
+          job = find_mutable_job
+          return unless authorize_job_mutation!(job)
+
+          operation = params[:operation].to_s
+          Repairs::JobOperation.call(job:, operation:, user: Current.user, origin: "UI", work_unit_id: params[:work_unit_id])
+          render_job(job.reload, message: I18n.t("repairs.#{operation}.done"), changed: %w[state manual_pause workflows runs])
+        rescue PendingActions::PreconditionMoot => error
+          render_error(error.reason_code, error.message, status: :unprocessable_content)
+        end
+
         def pause
           job = find_mutable_job
           return unless authorize_job_mutation!(job)
