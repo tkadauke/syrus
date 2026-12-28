@@ -163,6 +163,9 @@ Send one of these JSON bodies to the manual check endpoint.
 - `{"operation":"rewind","from_check_id":42}` starts from a completed check's
   upper bound with the configured overlap.
 - `{"operation":"full_reset"}` scans from the beginning to a fresh upper bound.
+  Use it after a database clock correction or when the maximum key falls.
+  Only a successful reset can move the cursor backward or clear it when
+  an append-only result is empty.
 
 References must belong to the current rule version. A failed rewind or reset
 leaves the previous completed cursor intact.

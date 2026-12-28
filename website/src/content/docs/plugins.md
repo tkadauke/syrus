@@ -1194,6 +1194,9 @@ failed and unavailable checks have an unknown outcome.
 Manual incremental checks default to `{"operation":"resume"}`. Use
 `{"operation":"rewind","from_check_id":42}` to replay from a completed check
 of the same version or `{"operation":"full_reset"}` to read from the beginning.
+A successful full reset accepts a lower maximum or corrected database clock
+and clears the cursor for an empty append-only result. A failed reset leaves
+the previous cursor in place.
 For a failed or unavailable statement-consistent check with a saved page,
 send `{"operation":"resume","from_check_id":42}` before a newer check completes
 to continue within the original bounds. Check details show the operation and
