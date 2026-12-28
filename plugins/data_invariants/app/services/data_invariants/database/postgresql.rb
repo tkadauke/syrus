@@ -3,6 +3,12 @@ require "pg"
 module DataInvariants
   class Database
     class Postgresql < Database
+      # The database name lives inside the brokered payload. Recheck the
+      # leased record's revision without reading that payload outside the broker.
+      def source_current?(source)
+        source.revision.present? && CredentialStore::Credential.where(id: credential_id).lock.pick(:updated_at) == source.revision
+      end
+
       private
 
       def placeholder(index) = "$#{index}"
@@ -13,7 +19,13 @@ module DataInvariants
         host = CredentialStore::Credential.where(id: credential_id).pick(:safe_metadata).fetch("host")
         raise Unavailable unless /\A[a-zA-Z0-9.:-]+\z/.match?(host)
 
+        revision = nil
+        capture_revision = lambda do |credential|
+          revision = credential.updated_at
+          nil
+        end
         CredentialStore::Broker.with_credential_payload(context: context, credential: credential_id,
+          credential_validator: capture_revision,
           type: "data_invariants.postgresql", purpose: "Read Data Invariants target",
           tool_name: "data_invariants", target: { host: host }) do |payload, metadata|
           settings = metadata.fetch(:safe_metadata)
@@ -32,7 +44,7 @@ module DataInvariants
             password: login.fetch("password"), connect_timeout: 5, sslmode: "verify-full",
             options: "-c client_encoding=UTF8 -c search_path=public") do |client|
             client.set_notice_processor { |_| nil }
-            yield client
+            yield client, Source.new(source_fingerprint(host, port, database, login.fetch("username")), revision)
           end
         end
       end
