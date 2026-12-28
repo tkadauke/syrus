@@ -39,6 +39,25 @@ RSpec.describe "Job repair availability conformance", type: :request do
     expect(job.reload).to have_attributes(state: "closed", closure_reason: "not_needed")
   end
 
+  %w[close_no_change abandon].each do |operation|
+    it "withdraws retry and resume offers after #{operation} even with a failed workflow" do
+      job, _workflow, run = failed_attempt(session: true)
+      run.update!(agent_outcome: "no_changes_produced")
+      before_close = payload(job).fetch("actions")
+      expect(before_close.fetch("can_retry_from_failed_step")).to be(true)
+      expect(before_close.dig("repair_availability", "resume_session", "available")).to be(true)
+
+      repair(job, operation)
+      expect(response).to have_http_status(:ok)
+      actions = payload(job.reload).fetch("actions")
+      expect(actions).to include("can_retry" => false, "can_retry_from_failed_step" => false,
+        "retry_failed_step_action" => nil, "recovery_action" => nil)
+      %w[retry_step resume_session].each do |key|
+        expect(actions.dig("repair_availability", key)).to include("status" => "hidden", "reason_code" => "terminal_job")
+      end
+    end
+  end
+
   it "rechecks for a pull request before treating an empty follow-up as successful" do
     job, workflow, run = failed_attempt
     workflow.update!(trigger_kind: "rebase")
