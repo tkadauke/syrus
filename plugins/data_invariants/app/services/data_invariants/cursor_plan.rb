@@ -4,7 +4,9 @@ module DataInvariants
   class CursorPlan
     class Invalid < StandardError; end
 
-    def initialize(version, operation, from)
+    def initialize(version, operation, from, pending: nil)
+      @pending = pending
+      raise Invalid if pending && (operation || from)
       @version = version
       @cursor = version.evaluation["cursor"]
       @operation = operation.nil? ? "resume" : operation
@@ -17,6 +19,8 @@ module DataInvariants
       # raw bounds from older checks while scheduling that rejection.
       return {} if RuleDefinition.cursor_uses_evidence?(@version.evaluation)
 
+      return pending_attributes if @pending
+
       latest = @checks.where(state: "completed").select(:id, :cursor_upper).last
       @origin = latest
       @provenance = { "strategy" => @cursor.fetch("strategy"), "operation" => @operation,
@@ -27,6 +31,12 @@ module DataInvariants
     end
 
     private
+
+    def pending_attributes
+      prior = Check.where(rule_id: @version.rule_id, state: "completed").find(@pending["from_check_id"]) if @pending["from_check_id"]
+      @provenance = @pending.merge("strategy" => @cursor.fetch("strategy"), "overlap" => @cursor.fetch("overlap", 0))
+      start_at(prior).merge(observations: { "cursor" => @provenance })
+    end
 
     def resume
       return start_at(@origin) if @from.nil?

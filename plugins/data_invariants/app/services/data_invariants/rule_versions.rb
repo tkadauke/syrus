@@ -20,6 +20,10 @@ module DataInvariants
       @expected = expected_number
       @original = @rule.attributes
       @target = @rule.target.attributes
+      # Further edits inherit the staged settings while checks keep using the active version.
+      if @rule.active_version_id
+        @rule.assign_attributes(@rule.current_version.evaluation.slice(*Rule::VERSION_SETTINGS))
+      end
       @definition = RuleDefinition.draft(@rule, settings: settings, **query)
     end
 
@@ -59,7 +63,7 @@ module DataInvariants
         raise Stale unless database.source_current?(source)
         version = locked.versions.build(number: number, sql: @definition.sql, evaluation: snapshot)
         version.save!(context: :publication)
-        locked.update!(@rule.attributes.slice(*Rule::VERSION_SETTINGS))
+        locked.update!(@rule.attributes.slice(*Rule::VERSION_SETTINGS)) unless locked.active_version_id
         version
       end
     end
