@@ -121,9 +121,120 @@ RSpec.describe DataInvariants::Incremental, type: :request do
     second, replay = run_with_fingerprints
     expect(second).to have_attributes(cursor_lower: [ 6 ], cursor_upper: [ 9 ], rows_processed: 4)
     expect(original & replay).to have_attributes(size: 2)
-    expect(second.occurrences.pluck(:fingerprint)).to match_array(replay)
-    expect(rule.violations.where(detection_count: 2).pluck(:fingerprint)).to match_array(original & replay)
+    expect(second.occurrences.pluck(:fingerprint)).to match_array(original | replay)
+    expect(rule.violations.where(detection_count: 2).pluck(:fingerprint)).to match_array(original)
     expect(second.observations["cursor"]).to include("previous_check_id" => first.id, "overlap" => 2)
+  end
+
+  it "keeps historical bad rows after a prevention-only fix and resolves only confirmed repairs" do
+    cursor["overlap"] = 0
+    publish
+    run_check
+    # The writer now prevents new bad accounts. No historical data was repaired.
+    second = run_check
+    expect(second).to have_attributes(rows_processed: 0, violation_count: 4, outcome: "violations")
+    expect(rule.violations.unresolved.count).to eq(4)
+    repaired = rule.violations.order(:id).first
+    @db.execute("DELETE FROM accounts WHERE id = 1")
+    third = run_check
+    expect(third).to have_attributes(rows_processed: 0, violation_count: 3)
+    expect(repaired.reload).to have_attributes(resolved_at: be_present, resolution_reason: "targeted check #{third.id}")
+    expect(rule.violations.unresolved.pluck(:detection_count)).to eq([ 3, 3, 3 ])
+  end
+
+  it "rotates bounded probes and never infers absence for identities outside the batch" do
+    stub_const("DataInvariants::Resolution::BATCH_SIZE", 2)
+    cursor["overlap"] = 0
+    publish
+    run_check
+    @db.execute("DELETE FROM accounts WHERE id = 6")
+    expect(run_check.violation_count).to eq(2)
+    expect(rule.violations.unresolved.count).to eq(4)
+    expect(run_check.violation_count).to eq(1)
+    expect(rule.violations.unresolved.count).to eq(3)
+  end
+
+  it "binds composite text identities, discriminators and rule parameters before scanning candidates" do
+    query.merge!(sql: "SELECT id, label FROM accounts WHERE id > ?", pagination: nil,
+      identity_columns: [ "label" ], discriminator_column: "id",
+      parameters: [ { "name" => "minimum", "type" => "integer", "value" => 0 } ])
+    @db.execute("ALTER TABLE accounts ADD COLUMN label TEXT")
+    @db.execute("UPDATE accounts SET label = ?", [ "private'key" ])
+    publish
+    run_check
+    statements = []
+    allow(self).to receive(:execute).and_wrap_original do |method, sql, values|
+      statements << [ sql, values ]
+      method.call(sql, values)
+    end
+    expect(run_check.state).to eq("completed")
+    expect(statements.map(&:first)).to match([ /MAX/, /known_rows.label = .*known_rows.id = .*LIMIT/, /cursor_rows/ ])
+    expect(statements[1].first).not_to include("private")
+    expect(statements[1].last).to eq([ 0, "private'key", 1, "private'key", 4, "private'key", 6, "private'key", 8, 5 ])
+  end
+
+  it "discards targeted absence when a later statement fails, the source changes or the check stops" do
+    publish
+    run_check
+    @db.execute("DELETE FROM accounts WHERE id = 1")
+    [ -> { raise Mysql2::Error::TimeoutError }, -> { raise Mysql2::Error },
+      -> { allow(database).to receive(:source_current?).and_return(false) },
+      -> { rule.checks.last.cancel! }, -> { rule.update!(enabled: false) } ].each do |interrupt|
+      reads = 0
+      allow(after_read).to receive(:call) do |fields|
+        next unless fields == [ "id" ]
+
+        reads += 1
+        interrupt.call if reads == 2
+      end
+      expect(run_check.outcome).to eq("unknown")
+      expect(reads).to be >= 2
+      expect(rule.violations.unresolved.count).to eq(4)
+      allow(database).to receive(:source_current?).and_return(true)
+    end
+  end
+
+  it "rejects an overfull targeted result without resolving missing identities" do
+    publish
+    run_check
+    @db.execute("DELETE FROM accounts WHERE id = 1")
+    @db.execute("INSERT INTO accounts VALUES (8, 110), (8, 110)")
+    expect(run_check).to have_attributes(state: "failed", pages_completed: 0)
+    expect(rule.violations.unresolved.count).to eq(4)
+  end
+
+  it "schedules an independent complete scan that finds late rows without moving the watermark" do
+    cursor["reconcile_interval_seconds"] = 600
+    publish
+    original = run_check
+    @db.execute("DELETE FROM accounts WHERE id = 1")
+    @db.execute("INSERT INTO accounts VALUES (2, 99), (12, 99)")
+    DataInvariants::Scheduler.schedule_due!
+    full = run_check(rule.checks.last)
+    expect(full).to have_attributes(trigger_kind: "reconciliation", state: "completed", rows_processed: 5,
+      cursor_lower: nil, cursor_upper: nil)
+    expect(rule.violations.unresolved.count).to eq(5)
+    expect(rule.violations.order(:id).first.resolution_reason).to eq("complete check #{full.id}")
+    DataInvariants::Scheduler.schedule_due!
+    normal = run_check(rule.checks.last)
+    expect(normal).to have_attributes(trigger_kind: "scheduled", cursor_lower: [ 6 ])
+    expect(normal.observations.dig("cursor", "previous_check_id")).to eq(original.id)
+    expect { DataInvariants::Scheduler.schedule_due! }.not_to change(rule.checks, :count)
+    full.update_columns(created_at: 601.seconds.ago)
+    expect { DataInvariants::Scheduler.schedule_due! }.to change(rule.checks, :count).by(1)
+    expect(rule.checks.last).to be_reconciliation
+  end
+
+  it "keeps every episode open when full reconciliation exceeds the check budget" do
+    cursor["reconcile_interval_seconds"] = 600
+    rule.update!(max_rows: 4)
+    publish
+    run_check
+    @db.execute("DELETE FROM accounts WHERE id = 1")
+    @db.execute("INSERT INTO accounts VALUES (10, 99), (12, 99)")
+    full = run_check(DataInvariants::Scheduler.due!(rule))
+    expect(full).to have_attributes(outcome: "unknown", failure: { "code" => "limit_exceeded" })
+    expect(rule.violations.order(:id).first.resolved_at).to be_nil
   end
 
   it "keeps a failed interval out of the watermark and explicitly resumes its frozen pages" do
@@ -205,6 +316,8 @@ RSpec.describe DataInvariants::Incremental, type: :request do
   it "rejects malformed strategies and cursor expressions before dispatch" do
     [
       cursor.merge("strategy" => "unknown"),
+      cursor.merge("reconcile_interval_seconds" => 0),
+      cursor.merge("reconcile_interval_seconds" => "60"),
       cursor.merge("columns" => %w[id id]),
       cursor.merge("columns" => [ "missing" ]),
       cursor.merge("overlap" => -1),

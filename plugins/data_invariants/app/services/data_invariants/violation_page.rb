@@ -20,6 +20,7 @@ module DataInvariants
     end
 
     def fingerprints = @detections.keys
+    def exclude!(keys) = @detections.except!(*keys)
 
     # Called inside the checkpoint transaction with the rule and check locked.
     # Lock existing episodes against concurrent resolution or disposition.

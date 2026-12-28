@@ -49,7 +49,9 @@ module DataInvariants
       @sql = sql
       @columns = cursor["columns"]
       @overlap = cursor.fetch("overlap", 0)
-      raise RuleDefinition::InvalidCursor unless (cursor.keys - %w[strategy columns overlap]).empty? &&
+      cadence = cursor.fetch("reconcile_interval_seconds", 1)
+      raise RuleDefinition::InvalidCursor unless (cursor.keys - %w[strategy columns overlap reconcile_interval_seconds]).empty? &&
+        Integer === cadence && cadence.between?(1, MAX) &&
         Integer === @overlap && @overlap.between?(0, MAX) &&
         ColumnNames.valid?(@columns) && @columns.map(&:downcase).uniq.size == types.size && @columns.size == types.size
     end

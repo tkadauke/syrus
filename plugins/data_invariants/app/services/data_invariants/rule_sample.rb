@@ -20,12 +20,12 @@ module DataInvariants
 
     attr_reader :identities, :types, :last_key, :more
 
-    def initialize(definition, database, previous_cursor: nil, after: nil,
+    def initialize(definition, database, previous_cursor: nil, after: nil, targeted: false,
       max_rows: definition.page_size, max_bytes: definition.evaluation.fetch("max_bytes"))
       config = definition.evaluation
       @database = database
       @last_key = after
-      @keyset = definition.keyset
+      @keyset = definition.keyset unless targeted
       @identity = RuleDefinition.identity_keys(config)
       @cursor = config.dig("cursor", "columns") || []
       @columns = @identity | config.fetch("evidence_columns") | @cursor

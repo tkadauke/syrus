@@ -87,9 +87,9 @@ module DataInvariants
         client.exec("SET LOCAL statement_timeout = #{timeout_ms}")
         client.exec("SET LOCAL TIME ZONE 'UTC'") if pages&.definition&.incremental
         client.type_map_for_results = result_types
-        each_pass(binds, on_columns, pages) do |parameters, pass|
+        each_pass(binds, on_columns, pages) do |parameters, pass, targeted|
           before_dispatch&.call
-          client.send_query_params(sql, parameters.map(&:pg_param))
+          client.send_query_params(targeted || sql, parameters.map(&:pg_param))
           client.set_single_row_mode
           first = true
           while (result = client.get_result)
