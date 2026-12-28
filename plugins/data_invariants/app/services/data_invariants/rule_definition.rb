@@ -56,8 +56,8 @@ module DataInvariants
 
     def page_size = keyset&.size || evaluation.fetch("max_rows")
 
-    def query_binds(after: nil, lookahead: false)
-      keyset ? binds + keyset.binds(after, lookahead: lookahead) : binds
+    def query_binds(after: nil)
+      keyset ? binds + keyset.binds(after) : binds
     end
 
     def cursor_binds

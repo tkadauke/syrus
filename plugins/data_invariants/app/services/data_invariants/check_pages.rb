@@ -43,16 +43,15 @@ module DataInvariants
       loop do
         raise Database::Rejected unless DataInvariants.enabled? && @check.reload.running_attempt? && @check.rule.enabled?
 
-        @page_start = @rows
-        @columns = @more = false
-        yield definition.query_binds(after: @after, lookahead: true), page
+        @columns = false
+        yield definition.query_binds(after: @after), page
         raise RuleSample::Invalid unless @columns
 
         page += 1
         checkpoint = @checkpoint.merge("key" => @after) if @keyset
         persist!(pages_completed: page, cursor_upper: @upper, rows_processed: @rows,
           bytes_processed: @bytes, violation_count: @rows, page_checkpoint: checkpoint)
-        break unless @more
+        break unless @sample.more
       end
     end
 
@@ -62,17 +61,10 @@ module DataInvariants
     end
 
     def add!(row)
-      # Inspect one extra key before committing. A duplicate straddling the
-      # boundary would otherwise disappear behind the strict seek predicate.
-      if @rows - @page_start >= definition.page_size
-        raise RuleSample::Truncated unless @keyset && !@more
+      bytes = @sample.add!(row)
+      return unless bytes
 
-        @keyset.advance(row, @after)
-        @more = true
-        return
-      end
-
-      @bytes += @sample.add!(row)
+      @bytes += bytes
       raise RuleSample::Invalid if @types && @types != @sample.types
 
       @after = @sample.last_key
