@@ -109,7 +109,7 @@ module Workflows
       # with a PR, a follow-up that gave up without a diff says nothing about
       # the PR's work: closing it would drop an unmerged PR, and the `landed`
       # dependency mode counts a not_needed closure as landed. It fails.
-      if no_changes_produced_failure? && !job_has_pull_request?
+      if no_changes_produced_failure? && !job.has_pull_request?
         return unless job.may_close?
 
         StateTransition.with_source("propagate") do
@@ -240,10 +240,6 @@ module Workflows
         .where("created_at > ? OR (created_at = ? AND id > ?)", cutoff, cutoff, workflow.id)
         .reject(&:infrastructure_workflow?)
         .any?
-    end
-
-    def job_has_pull_request?
-      job.pr_number.present? || job.external_pr_number.present? || job.fork_review_pr_number.present?
     end
 
     def no_changes_produced_failure?

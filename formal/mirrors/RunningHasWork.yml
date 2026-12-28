@@ -8,7 +8,7 @@ models:
   - path: app/services/workflows/job_lifecycle_propagation.rb
     owner: JobLifecyclePropagation
     method: fail!
-    sha: d94031b51415ef1c
+    sha: 3eb30db5a81483c7
   - path: app/services/workflows/job_lifecycle_propagation.rb
     owner: JobLifecyclePropagation
     method: cancel!

@@ -1141,8 +1141,12 @@ class Job < ApplicationRecord
     validity == "valid" && !triaging_reason_pending_epic_ref? && !blocked_by_epic_before_execution?
   end
 
+  def has_pull_request?
+    pr_number.present? || external_pr_number.present? || fork_review_pr_number.present?
+  end
+
   def backlog_move_allowed?
-    return false if pr_number.present? || external_pr_number.present? || fork_review_pr_number.present?
+    return false if has_pull_request?
     return false if workflows.where(state: %w[queued running]).exists?
     return false if runs.active.exists?
 
