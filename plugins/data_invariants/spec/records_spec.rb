@@ -3,7 +3,12 @@ require "rails_helper"
 RSpec.describe "Data Invariants records" do
   let(:target) { DataInvariants::Target.create!(name: "Local", adapter: "syrus") }
   let(:rule) { target.rules.create!(name: "Missing owners") }
-  let(:version) { rule.versions.create!(number: 1, sql: "SELECT id FROM accounts WHERE owner_id IS NULL",
+  # Historical records predate the publication service.
+  def historical_version(owner, **attributes)
+    owner.versions.build(attributes).tap { |record| record.save!(validate: false) }
+  end
+
+  let(:version) { historical_version(rule, number: 1, sql: "SELECT id FROM accounts WHERE owner_id IS NULL",
     evaluation: { "identity_columns" => [ "id" ] }) }
 
   it "keeps configuration on the stable rule and selects the highest version within it" do
@@ -11,8 +16,8 @@ RSpec.describe "Data Invariants records" do
     first = version
     rule.update!(enabled: true, severity: "critical", interval_seconds: 60, evidence_columns: [ "id" ],
       job_policy: "root_cause", timeout_ms: 750, max_rows: 10, max_bytes: 2048)
-    second = rule.versions.create!(number: 2, sql: "SELECT 1")
-    target.rules.create!(name: "Other").versions.create!(number: 3, sql: "SELECT 2")
+    second = historical_version(rule, number: 2, sql: "SELECT 1")
+    historical_version(target.rules.create!(name: "Other"), number: 3, sql: "SELECT 2")
     expect(rule.reload.current_version).to eq(second)
     expect(first.reload.evaluation).to eq("identity_columns" => [ "id" ])
     expect(rule).to be_enabled
@@ -30,7 +35,7 @@ RSpec.describe "Data Invariants records" do
 
   it "prevents counter writes from changing the current version" do
     first = version
-    current = rule.versions.create!(number: 3, sql: "SELECT 3")
+    current = historical_version(rule, number: 3, sql: "SELECT 3")
     expect { first.increment!(:number, 3) }.to raise_error(ActiveRecord::ReadOnlyRecord)
     expect { current.decrement!(:number) }.to raise_error(ActiveRecord::ReadOnlyRecord)
     expect(first.reload.number).to eq(1)

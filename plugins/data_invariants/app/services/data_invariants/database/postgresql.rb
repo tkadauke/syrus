@@ -49,18 +49,23 @@ module DataInvariants
         map
       end
 
-      def stream(client, sql, binds, timeout_ms)
-        client.exec("BEGIN READ ONLY")
+      def stream(client, sql, binds, timeout_ms, on_columns)
+        client.exec(on_columns ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN READ ONLY")
         client.exec("SET LOCAL statement_timeout = #{timeout_ms}")
         client.type_map_for_results = result_types
-        client.send_query_params(sql, binds.map(&:pg_param))
-        client.set_single_row_mode
-        while (result = client.get_result)
-          begin
-            result.check
-            result.each { |row| yield row }
-          ensure
-            result.clear
+        (on_columns ? 2 : 1).times do |pass|
+          client.send_query_params(sql, binds.map(&:pg_param))
+          client.set_single_row_mode
+          first = true
+          while (result = client.get_result)
+            begin
+              result.check
+              on_columns&.call(result.fields, pass) if first
+              first = false
+              result.each { |row| yield row, pass }
+            ensure
+              result.clear
+            end
           end
         end
         # An interrupted stream leaves unread results. Closing the dedicated
