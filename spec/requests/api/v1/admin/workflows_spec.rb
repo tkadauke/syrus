@@ -53,6 +53,31 @@ RSpec.describe "API: /api/v1/admin/workflows/:id/*", type: :request do
       )
     end
 
+    # Regression: retry_context reached the intervention record but not the
+    # retry mode, so a failure whose recovery requires guidance (a grader loop
+    # that stopped for no measurable progress) was refused even with it.
+    context "when the failure's recovery requires guidance" do
+      before do
+        allow_any_instance_of(RetryJobs::Modes::FailedStep).to receive(:guidance_required?).and_return(true)
+      end
+
+      it "refuses without retry_context" do
+        post "/api/v1/admin/workflows/#{workflow.id}/retry_step", headers: auth
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(parse_body.dig("error", "code")).to eq("retry_failed_step_unavailable")
+      end
+
+      it "retries with the guidance given as retry_context" do
+        post "/api/v1/admin/workflows/#{workflow.id}/retry_step", headers: auth,
+             params: { retry_context: "Only the German locale string is wrong; regrade." }
+
+        expect(response).to be_successful
+        expect(parse_body["ok"]).to be true
+        expect(workflow.reload.state).to eq("running")
+      end
+    end
+
     it "preserves the workflow agent provider on the retry run" do
       workflow.update!(agent_provider: "codex")
 
