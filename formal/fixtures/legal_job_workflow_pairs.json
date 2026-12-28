@@ -1,0 +1,10 @@
+{"model": "legal_job_workflow_pairs", "mode": "fixture", "cases": [
+  {"input":{"kind":"ordinary","state":"queued"},"output":{"after_start":"running","drift":false}},
+  {"input":{"kind":"ordinary","state":"implemented"},"output":{"after_start":"running","drift":false}},
+  {"input":{"kind":"nonApprovalBlocking","state":"implemented"},"output":{"after_start":"implemented","drift":false}},
+  {"input":{"kind":"nonApprovalBlocking","state":"approved"},"output":{"after_start":"approved","drift":false}},
+  {"input":{"kind":"landingKind","state":"approved"},"output":{"after_start":"approved","drift":false}},
+  {"input":{"kind":"landingKind","state":"landing"},"output":{"after_start":"landing","drift":false}},
+  {"input":{"kind":"infrastructure","state":"queued"},"output":{"after_start":"queued","drift":false}},
+  {"input":{"kind":"infrastructure","state":"running"},"output":{"after_start":"running","drift":false}}
+]}

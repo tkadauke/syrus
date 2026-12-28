@@ -1,3 +1,4 @@
+import SyrusModel.LegalJobWorkflowPairs
 import SyrusModel.AutoApproval
 import SyrusModel.BranchCleanup
 import SyrusModel.BranchTruthPublication
@@ -1853,15 +1854,33 @@ def retryOffer : Model :=
          executor_accepts := RetryOffer.executorAccepts input } : RetryOfferOutput))
     retryOfferInputs
 
+structure PairInput where
+  state : LegalJobWorkflowPairs.JobState
+  kind : LegalJobWorkflowPairs.Kind
+  deriving ToJson, FromJson
+
+structure PairOutput where
+  after_start : LegalJobWorkflowPairs.JobState
+  drift : Bool
+  deriving ToJson, FromJson
+
+def legalPairs : Model :=
+  open LegalJobWorkflowPairs in
+  Model.ofFn "legal_job_workflow_pairs" .fixture
+    (fun (i : PairInput) =>
+      let state := afterStart i.state i.kind
+      (⟨state, reportsDrift true state i.kind⟩ : PairOutput))
+    (kinds.flatMap fun k => (launchedFrom k).map fun s => (⟨s, k⟩ : PairInput))
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    sourceTransfer, sourceFingerprint, deploySecretRedaction, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 752, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
 
 end Oracle
 end SyrusModel

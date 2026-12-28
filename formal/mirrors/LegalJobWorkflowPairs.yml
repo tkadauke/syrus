@@ -22,7 +22,7 @@ models:
     method: classify_job_workflow_drift
     sha: 29edceff4b5d7d35
   conformance:
-    mode: pending
-    note: Two pure decisions over (Job state, Workflow kind category); a fixture that
-      starts one Workflow of each category from each launch state and runs classify_job_workflow_drift
-      would compare with afterStart and reportsDrift true.
+    mode: fixture
+    oracle: legal_job_workflow_pairs
+    spec: spec/formal/legal_job_workflow_pairs_conformance_spec.rb
+    domain: One first-class active Workflow for each modelled launch state and kind, without a repair or start block.

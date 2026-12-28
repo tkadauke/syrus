@@ -1,3 +1,5 @@
+import Lean.Data.Json
+
 /-!
 # DOC-44 job state: the drift classifier agrees with start propagation
 
@@ -41,14 +43,14 @@ inductive JobState where
   | failed
   | triaging
   | backlog
-deriving DecidableEq, Repr
+deriving DecidableEq, Repr, Lean.ToJson, Lean.FromJson
 
 inductive Kind where
   | ordinary
   | nonApprovalBlocking
   | landingKind
   | infrastructure
-deriving DecidableEq, Repr
+deriving DecidableEq, Repr, Lean.ToJson, Lean.FromJson
 
 open JobState Kind
 
@@ -79,8 +81,23 @@ def launchedFrom : Kind → List JobState
   | .landingKind => [approved, landing]
   | .infrastructure => [queued, running]
 
+inductive Repair where
+  | closeNoChange | abandon | hold | releaseLock
+
+/-- Both closures cancel active execution. A pause changes scheduling only,
+    and lock cleanup only touches a terminal workflow or inactive holder. -/
+def afterRepair (pair : JobState × Kind) : Repair → Option (JobState × Kind)
+  | .closeNoChange | .abandon => none
+  | .hold | .releaseLock => some pair
+
 def check : Bool :=
-  kinds.all fun k => (launchedFrom k).all fun s => !reportsDrift true (afterStart s k) k
+  kinds.all fun k => (launchedFrom k).all fun s =>
+    let pair := (afterStart s k, k)
+    !reportsDrift true pair.1 pair.2 &&
+      [Repair.closeNoChange, .abandon, .hold, .releaseLock].all fun op =>
+        match afterRepair pair op with
+        | none => true
+        | some (state, kind) => !reportsDrift true state kind
 
 theorem legal_pairs_not_reported : check = true := by native_decide
 
