@@ -265,6 +265,28 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(group.reason).to eq("Recover from shared base drift.")
   end
 
+  it "refuses rebase_job before creating a card when the Job has no PR" do
+    job = Factories.job_record(repository: repository, pr_number: nil, external_pr_number: nil)
+
+    response = call_tool("rebase_job", job_id: job.id, reason: "Bring the branch current.")
+
+    expect(response.dig(:result, :isError)).to be true
+    expect(response.dig(:result, :content, 0, :text)).to include("no PR")
+    expect(chat_session.pending_actions.where(action: "rebase_job")).to be_empty
+  end
+
+  it "cancels rebase_job as moot when the PR is removed before confirmation" do
+    job = Factories.job_record(repository: repository, pr_number: 41)
+    response = call_tool("rebase_job", job_id: job.id, reason: "Bring the branch current.")
+    action = chat_session.pending_actions.find(payload(response).fetch(:pending_action_id))
+    job.update_columns(pr_number: nil, external_pr_number: nil)
+
+    expect { action.confirm!(user: user) }.to raise_error(PendingActions::PreconditionMoot)
+    expect(action.reload).to have_attributes(
+      state: "cancelled", execution_status: "moot", execution_error_code: "missing_pull_request"
+    )
+  end
+
   it "collapses a bulk rebase selection to one confirmation per stack" do
     root = Factories.job_record(repository: repository, pr_number: 100, branch_name: "stack/root")
     stack = 21.times.each_with_object([ root ]) do |index, jobs|
@@ -900,6 +922,34 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
 
     expect([ job.reload.state, workflow.reload.state, step.reload.state, step.latest_run.reload.state ]).to eq(states)
     expect(job.workflows.where(trigger_kind: "retry")).to be_empty
+  end
+
+  it "classifies a source-mode preflight lapse as moot after availability revalidation passes" do
+    job = make_retryable_job(state: "failed")
+    classify_retryable_timeout(job)
+    response = call_tool("retry_job", job_id: job.id, mode: "failed_step")
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    job.update_columns(landing_failure_reason: "Landing failed after the card was proposed.")
+
+    expect { pending.confirm!(user: user) }
+      .to raise_error(PendingActions::PreconditionMoot, /Landing failed/)
+    expect(pending.reload).to have_attributes(
+      state: "cancelled", execution_status: "moot", execution_error_code: "retry_unavailable"
+    )
+  end
+
+  it "classifies an implementation-mode preflight lapse as moot" do
+    job = make_retryable_job(state: "failed")
+    response = call_tool("retry_job", job_id: job.id, mode: "implementation")
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
+    workflow.work_unit.work_unit_locks.find_or_create_by!(lock_key: "job:#{job.id}")
+
+    expect { pending.confirm!(user: user) }
+      .to raise_error(PendingActions::PreconditionMoot, /Active mutation work/)
+    expect(pending.reload).to have_attributes(
+      state: "cancelled", execution_status: "moot", execution_error_code: "retry_unavailable"
+    )
   end
 
   it "returns structured guidance_required for a measured failure without creating an action" do
