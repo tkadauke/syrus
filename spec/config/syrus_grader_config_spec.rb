@@ -139,6 +139,16 @@ RSpec.describe "Syrus grader configuration" do
     expect(grader.fetch("focused_timeout_minutes")).to eq(30)
   end
 
+  # Regression: a broad change's focused RSpec selection passed in about 8
+  # minutes on a wide worker but timed out at 10 on a narrow one, on every
+  # retry, and the grade loop gave up on a passing tree.
+  it "gives focused RSpec rounds enough time on a narrow worker" do
+    config = YAML.safe_load_file(Rails.root.join(".syrus.yml"))
+    grader = config.fetch("grade").find { |entry| entry["name"] == "rspec" }
+
+    expect(grader.fetch("focused_timeout_minutes")).to be >= 20
+  end
+
   it "allows every e2e shard to dismiss failures inherited from the base revision" do
     config = SyrusYml.new(Rails.root.join(".syrus.yml").read).parse
     shards = config.grade.steps.select { |step| step.name.start_with?("e2e-") }
