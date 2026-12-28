@@ -46,6 +46,16 @@ RSpec.describe WorkUnits::TerminalLockCleanup do
     expect(unit.work_unit_locks.active).to be_empty
   end
 
+  it "keeps a terminal holder's locks while its Workflow is running without Runs" do
+    workflow, unit = leaked_unit
+    unit.update!(state: "failed")
+    workflow.update_columns(state: "running")
+    expect(Repairs::Availability.new(job).release_lock).to be_hidden
+    expect { described_class.call(work_unit: unit, lock_keys: [ "job:#{job.id}" ]) }
+      .to raise_error(RepairEligibility::Ineligible)
+    expect(unit.work_unit_locks.active).not_to be_empty
+  end
+
   it "is an explicit no-op when repeated" do
     _workflow, unit = leaked_unit
     described_class.call(work_unit: unit)
