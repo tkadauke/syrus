@@ -7,21 +7,25 @@ module DataInvariants
 
     def self.verify!(definition, database)
       passes = Array.new(2) { new(definition, database) }
-      source = database.verify(definition.sql, binds: definition.binds, timeout_ms: definition.evaluation.fetch("timeout_ms"),
-        on_columns: ->(fields, pass) { passes.fetch(pass).columns!(fields) }) do |row, pass|
+      source = database.verify(definition.query_sql, binds: definition.query_binds,
+        timeout_ms: definition.evaluation.fetch("timeout_ms"), on_columns: ->(fields, pass) { passes.fetch(pass).columns!(fields) }) do |row, pass|
         passes.fetch(pass).add!(row)
       end
       raise Invalid unless passes.all?(&:columns_checked?) && passes.first.identities == passes.last.identities
+      raise Invalid if definition.keyset && passes.first.identities.to_a != passes.last.identities.to_a
       raise Invalid unless Database::Source === source
 
       [ passes.first.types, source ]
     end
 
-    attr_reader :identities, :types
+    attr_reader :identities, :types, :last_key
 
-    def initialize(definition, database, max_rows: definition.page_size, max_bytes: definition.evaluation.fetch("max_bytes"))
+    def initialize(definition, database, previous_cursor: nil, after: nil,
+      max_rows: definition.page_size, max_bytes: definition.evaluation.fetch("max_bytes"))
       config = definition.evaluation
       @database = database
+      @last_key = after
+      @keyset = definition.keyset
       @identity = config.fetch("identity_columns")
       @cursor = config.dig("cursor", "columns") || []
       @columns = @identity | config.fetch("evidence_columns") | @cursor
@@ -32,6 +36,12 @@ module DataInvariants
         @cursor_binds = definition.cursor_binds
         @previous = @cursor_binds.map(&:value)
         @previous = nil if @previous.all?(&:nil?)
+        if previous_cursor
+          @previous = @cursor_binds.zip(previous_cursor).map do |bind, value|
+            decoder = RuleDefinition::DECODERS[bind.type.to_s]
+            decoder ? decoder.call(value) : value
+          end
+        end
       end
     end
 
@@ -50,6 +60,7 @@ module DataInvariants
       @remaining -= bytes
       raise Truncated if @remaining.negative?
 
+      @last_key = @keyset.advance(row, @last_key) if @keyset
       key = row.values_at(*@identity)
       raise Invalid unless key.all? { |value| Integer === value || (String === value && value.present?) }
       row_types = key.map { |value| value.class.name }

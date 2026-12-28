@@ -14,7 +14,7 @@ module DataInvariants
       end
     }.freeze
 
-    attr_reader :evaluation, :binds, :sql
+    attr_reader :evaluation, :binds, :sql, :keyset, :query_sql
 
     def self.draft(rule, settings: {}, **query)
       raise Invalid unless Hash === settings && settings.keys.map(&:to_s).uniq.size == settings.size
@@ -45,14 +45,19 @@ module DataInvariants
         "parameters" => parameters, "pagination" => pagination, "cursor" => cursor, "consistency" => consistency
       }.merge(rule.attributes.slice(*Rule::VERSION_SETTINGS)).deep_dup
       @binds = build_binds(@evaluation.fetch("parameters"))
-      validate_pagination(pagination, rule.max_rows) unless pagination.nil?
-      validate_cursor(cursor, pagination) unless cursor.nil?
-      Database::Statement.compile(@sql, binds) { "?" }
+      validate_cursor(cursor) unless cursor.nil?
+      tokens = []
+      Database::Statement.compile(@sql, binds, tokens: tokens) { "?" }
+      raise Invalid if tokens.include?("offset") || tokens.each_cons(3).any? { |a, _, c| a == "limit" && c == "," }
+
+      @keyset = Keyset.new(@evaluation, tokens) unless pagination.nil?
+      @query_sql = keyset ? keyset.sql(@sql) : @sql
     end
 
-    def page_size
-      name = evaluation.dig("pagination", "limit")
-      name ? @named.fetch(name).value : evaluation.fetch("max_rows")
+    def page_size = keyset&.size || evaluation.fetch("max_rows")
+
+    def query_binds(after: nil, lookahead: false)
+      keyset ? binds + keyset.binds(after, lookahead: lookahead) : binds
     end
 
     def cursor_binds
@@ -84,18 +89,11 @@ module DataInvariants
       raise Invalid, cause: nil
     end
 
-    def validate_pagination(page, max_rows)
-      raise Invalid unless Hash === page && page.keys.to_set == %w[limit offset].to_set
-      limit, offset = @named.values_at(page["limit"], page["offset"])
-      raise Invalid unless limit&.type == :integer && limit.value&.between?(1, max_rows) &&
-        offset&.type == :integer && offset.value == 0
-    end
-
-    def validate_cursor(cursor, page)
+    def validate_cursor(cursor)
       raise InvalidCursor unless Hash === cursor && cursor.keys.to_set == %w[columns parameters].to_set
       columns, names = cursor.values_at("columns", "parameters")
       raise InvalidCursor unless ColumnNames.valid?(columns) && columns.any? &&
-        ColumnNames.valid?(names) && names.size == columns.size && (names & Array(page&.values)).empty?
+        ColumnNames.valid?(names) && names.size == columns.size
       raise InvalidCursor unless names.all? { |name| %i[integer decimal date timestamp].include?(@named[name]&.type) }
       values = cursor_binds.map(&:value)
       raise InvalidCursor if values.any?(&:nil?) && !values.all?(&:nil?)

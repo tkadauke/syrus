@@ -27,7 +27,7 @@ module DataInvariants
           check.stop!("skipped", "target_busy")
           next false
         end
-        check.update!(state: "running", started_at: Time.current)
+        check.start!
       end
     end
 
@@ -39,6 +39,7 @@ module DataInvariants
       database = check.target.database(context: context)
       source = database.scan(CheckPages.new(check, database))
       check.with_lock do
+        next unless check.current_attempt?
         next check.acknowledge_stop! if check.stopping?
         next unless check.state == "running"
 
@@ -53,9 +54,9 @@ module DataInvariants
     rescue Database::InvalidSql, Database::InvalidSchema
       check.stop!("failed", "invalid_query")
     rescue Database::Interrupted
-      check.stop!("failed", "interrupted")
+      Scheduler.retry_or_stop!(check, "failed", "interrupted")
     rescue Database::Unavailable
-      check.stop!("unavailable", "database_unavailable")
+      Scheduler.retry_or_stop!(check, "unavailable", "database_unavailable")
     rescue RuleSample::Truncated
       check.stop!("failed", "limit_exceeded")
     rescue Database::Rejected
