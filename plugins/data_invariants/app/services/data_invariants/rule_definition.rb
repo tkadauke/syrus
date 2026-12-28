@@ -27,9 +27,17 @@ module DataInvariants
     end
 
     def self.published(version)
+      draft(version.rule, **published_options(version))
+    rescue Invalid
+      raise
+    rescue Database::Rejected, ArgumentError
+      raise Invalid
+    end
+
+    def self.published_options(version)
       config = version.evaluation
       query = config.slice("adapter", "identity_columns", "discriminator_column", "parameters", "pagination", "cursor", "consistency")
-      draft(version.rule, sql: version.sql, settings: config.slice(*Rule::VERSION_SETTINGS), **query.symbolize_keys)
+      { sql: version.sql, settings: config.slice(*Rule::VERSION_SETTINGS), **query.symbolize_keys }
     end
 
     def self.draft(rule, settings: {}, **query)

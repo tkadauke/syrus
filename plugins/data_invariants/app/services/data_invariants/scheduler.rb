@@ -3,7 +3,7 @@ module DataInvariants
     def self.schedule_due!
       Rule.where(enabled: true).find_in_batches do |rules|
         ids = rules.map(&:id)
-        version_ids = RuleVersion.where(rule_id: ids).group(:rule_id).select("MAX(id)")
+        version_ids = rules.map(&:active_version_id)
         versions = RuleVersion.where(id: version_ids).index_by(&:rule_id)
         latest_ids = Check.where(rule_id: ids, trigger_kind: %w[scheduled reconciliation])
           .group(:rule_id, :trigger_kind).select("MAX(id)")
@@ -35,7 +35,7 @@ module DataInvariants
       rule.with_lock do
         next unless rule.enabled? && DataInvariants.enabled?
 
-        version = rule.current_version
+        version = rule.active_version
         next unless version
 
         now = Time.current
@@ -63,7 +63,7 @@ module DataInvariants
 
     def self.manual!(rule, user:, operation: nil, from_check_id: nil)
       rule.with_lock do
-        version = rule.current_version || raise(ActiveRecord::RecordNotFound)
+        version = rule.active_version || rule.current_version || raise(ActiveRecord::RecordNotFound)
         submit!(rule, version, "manual", user.id, Time.current, operation, from_check_id)
       end
     end
@@ -75,7 +75,7 @@ module DataInvariants
       attrs = {}
       if version.evaluation.dig("cursor", "strategy")
         busy = rule.checks.active.where(rule_version_id: version.id).lock.exists?
-        attrs = CursorPlan.new(version, operation, from).attributes unless trigger == "reconciliation"
+        attrs = CursorPlan.new(version, operation, from, pending: rule.pending_cursor).attributes unless trigger == "reconciliation"
       elsif !operation.nil? || !from.nil?
         raise CursorPlan::Invalid
       end

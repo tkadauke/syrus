@@ -1143,6 +1143,25 @@ observed types or the resolved database connection requires a reset, even if
 the credential reference stays the same. Local Syrus targets do not yet
 support publication.
 
+In **Admin → Data Invariants**, a new rule starts as a draft. Saving an edit
+leaves the active version running. Select a version, choose a cursor action
+and use **Test and activate**. Every activation requires a successful bounded
+test. Reset for the first scan or a change to the source, identity generation
+or cursor. Compatible incremental versions can resume from the last completed
+interval or rewind to an earlier completed check ID. A failed scan preserves
+the last completed cursor.
+
+Disabling a rule suspends observation, scheduling and automatic Job eligibility.
+Queued checks stop and running checks cannot commit further pages. Open
+violations, check history, versions and cursors remain intact. An invalid rule
+shows recovery instructions. Restore missing credentials, repair the schema
+or publish corrected SQL, then test and activate again.
+
+Administrators can also use `POST /api/v1/admin/data_invariants/rules/{id}/disable`
+and `POST /api/v1/admin/data_invariants/rules/{id}/activate`. Send the saved
+`version_id` and an explicit `operation` of `resume`, `rewind` or `full_reset`
+for activation. Include `from_check_id` for a rewind.
+
 Each committed page adds one occurrence per violation to the check history.
 The target, rule, identity generation and declared keys identify an episode.
 Use an optional `discriminator_column` to distinguish multiple violations for
@@ -1180,7 +1199,7 @@ integer keys or `{"strategy":"updated_at","columns":["updated_at","id"],"overlap
 for UTC timestamps with an integer tie-breaker. Project non-null cursor
 columns directly. The database supplies the maximum key or server time
 before the scan. Overlap rechecks a range of keys or seconds for late commits
-and timestamp rounding. Each rule version starts fresh. Only a completed
+and timestamp rounding. A reset starts without a lower bound. Only a completed
 interval advances its cursor. Before scanning the interval, Syrus rechecks
 up to 100 open identities, oldest detections first, subject to the rule's
 limits. Confirmed historical violations count once even if the interval also

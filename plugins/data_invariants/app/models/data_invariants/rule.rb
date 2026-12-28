@@ -21,15 +21,39 @@ module DataInvariants
     validate :evidence_allowlist
     validate :version_required, if: :enabled?
 
+    validate :activation_required
+    after_update :stop_checks, if: :saved_change_to_enabled?
+
+    def state
+      return "invalid" if invalid_reason
+      return "enabled" if enabled?
+
+      active_version_id ? "disabled" : "draft"
+    end
+
+    def observability = enabled? ? "active" : "suspended"
+    def automatic_job_filing? = enabled? && job_policy.present? && DataInvariants.enabled?
+    def active_version = active_version_id && versions.find_by(id: active_version_id)
     def current_version = versions.order(number: :desc).first
 
     private
+
+    def activation_required
+      return if validation_context == :activation
+      return unless will_save_change_to_active_version_id? || (enabled? && will_save_change_to_enabled?)
+
+      errors.add(:enabled, :invalid)
+    end
+
+    def stop_checks
+      checks.disable_active!(code: invalid_reason ? "rule_invalid" : "rule_disabled") unless enabled?
+    end
 
     def published_settings
       fields = VERSION_SETTINGS + [ "target_id" ]
       return unless fields.any? { |field| will_save_change_to_attribute?(field) }
 
-      snapshot = current_version&.evaluation
+      snapshot = (active_version || current_version)&.evaluation
       return unless snapshot&.key?("identity_generation")
 
       fields.each { |field| errors.add(field, :invalid) unless self[field] == snapshot[field] }

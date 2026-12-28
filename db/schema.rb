@@ -1728,6 +1728,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.string "job_policy"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.json "invalid_reason"
+    t.json "pending_cursor"
+    t.bigint "active_version_id"
     t.index ["target_id", "name"], name: "index_data_invariants_rules_on_target_id_and_name", unique: true
     t.check_constraint "interval_seconds > 0 AND timeout_ms > 0 AND max_rows > 0 AND max_bytes > 0", name: "data_invariants_rule_limits"
     t.check_constraint "job_policy IN ('root_cause', 'remediation')", name: "data_invariants_rule_job_policy"

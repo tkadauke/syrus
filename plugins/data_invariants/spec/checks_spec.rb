@@ -3,6 +3,7 @@ require "pg"
 
 RSpec.describe DataInvariants::CheckJob, type: :request do
   let(:admin) { Factories.user(admin: true) }
+  let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: admin) }
   let(:headers) { { "Authorization" => "Bearer #{admin.generate_api_token!}" } }
   let(:path) { "/api/v1/admin/data_invariants" }
   let(:credential) do
@@ -19,9 +20,12 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
 
   before do
     %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
-    context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: admin)
     adapter = target.database(context: context)
     allow(DataInvariants::Database).to receive(:for).and_return(adapter)
+    # Reuse the driver's two-pass fixture for the activation preview.
+    allow(adapter).to receive(:preview) do |sql, binds:, timeout_ms:, on_columns:, **, &block|
+      adapter.verify(sql, binds: binds, timeout_ms: timeout_ms, on_columns: on_columns, &block)
+    end
     allow(adapter).to receive(:verify) do |_, on_columns:, **|
       2.times { |pass| on_columns.call([ "id" ], pass) }
       source
@@ -31,7 +35,8 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
       identity_columns: [ "id" ], parameters: [ { "name" => "start", "type" => "integer", "value" => 3 } ],
       cursor: { "columns" => [ "id" ], "parameters" => [ "start" ] },
       pagination: { "columns" => [ "id" ], "page_size" => 1 }, consistency: "snapshot")
-    rule.update!(enabled: true)
+    DataInvariants::RuleActivation.new(rule, context).activate!(version_id: rule.current_version.id, operation: "full_reset")
+    rule.reload
 
     # Exercise the snapshot, bind and result paths without a live external server.
     allow(adapter).to receive(:with_client).and_yield(client, source)
@@ -46,6 +51,58 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
       end
       allow(client).to receive(:get_result).and_return(result, nil)
     end
+  end
+
+  { PG::UndefinedColumn => "schema_drift", PG::SyntaxError => "invalid_query" }.each do |exception, code|
+    it "suspends a rule on #{code} and exposes redacted recovery instructions" do
+      allow(client).to receive(:send_query_params).and_raise(exception, "private diagnostic")
+      described_class.perform_now(check.id)
+      expect(check.reload.outcome).to eq("unknown")
+      expect(rule.reload.state).to eq("invalid")
+      get "#{path}/rules", headers: headers
+      expect(response.parsed_body.fetch("rules").sole).to include("observability" => "suspended",
+        "invalid_reason" => { "code" => code, "version_id" => check.rule_version_id }, "recovery" => be_present)
+      expect(response.body).not_to include("private", "SELECT", "credential_id")
+      expect { DataInvariants::Callbacks.on_tick }.not_to change(rule.checks, :count)
+    end
+  end
+
+  it "requires a fresh successful test to recover after credential revocation" do
+    credential.update!(revoked_at: Time.current)
+    described_class.perform_now(check.id)
+    expect(rule.reload.invalid_reason.fetch("code")).to eq("missing_credentials")
+    expect(seeks).to be_empty
+    expect { rule.update!(enabled: true) }.to raise_error(ActiveRecord::RecordInvalid)
+    credential.update!(revoked_at: nil)
+    restored = DataInvariants::Database::Source.new("reports", credential.updated_at)
+    adapter = target.database(context: context)
+    allow(adapter).to receive(:preview) do |_, on_columns:, **|
+      2.times { |pass| on_columns.call([ "id" ], pass) }
+      restored
+    end
+    DataInvariants::RuleActivation.new(rule, context).activate!(version_id: check.rule_version_id, operation: "resume")
+    expect(rule.reload).to have_attributes(state: "enabled", invalid_reason: nil)
+  end
+
+  it "serves the same lifecycle controls to signed-in administrators" do
+    sign_in_as(admin)
+    base = "/api/v1/app/admin/data_invariants/rules"
+    get base
+    expect(response.parsed_body.fetch("rules").sole).to include("state" => "enabled")
+    post "#{base}/#{rule.id}/disable"
+    expect(response.parsed_body.fetch("rule")).to include("state" => "disabled")
+    post "#{base}/#{rule.id}/activate", params: { operation: "resume", version_id: rule.active_version_id }, as: :json
+    expect(response.parsed_body.fetch("rule")).to include("state" => "enabled")
+  end
+
+  it "fences a running check even if the rule resumes before its statement finishes" do
+    allow(client).to receive(:exec).with("ROLLBACK") do
+      DataInvariants::RuleActivation.disable!(rule)
+      DataInvariants::RuleActivation.new(rule, context).activate!(version_id: rule.active_version_id, operation: "resume")
+    end
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(state: "disabled", outcome: "unknown", failure: { "code" => "rule_disabled" })
+    expect(rule.reload).to be_enabled
   end
 
   it "claims each due interval once, jitters on the consumed plugin queue and keeps manual cadence independent" do
@@ -67,7 +124,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     12.times do |index|
       sibling = target.rules.create!(name: "Sibling #{index}", max_rows: rule.max_rows)
       sibling.versions.build(version.attributes.slice("sql", "number", "evaluation")).save!(context: :publication)
-      sibling.update!(enabled: true)
+      DataInvariants::RuleActivation.new(sibling, context).activate!(version_id: sibling.current_version.id, operation: "full_reset")
       DataInvariants::Scheduler.due!(sibling).cancel!
     end
     DataInvariants::Scheduler.due!(rule)

@@ -35,6 +35,8 @@ module DataInvariants
       user = Syrus::Host::Users.where(id: check.user_id).first
       return check.stop!("unavailable", "administrator_unavailable") unless user&.admin?
 
+      return invalidate(check, "missing_credentials") unless check.target.credential_available?
+
       context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user)
       database = check.target.database(context: context)
       pages = CheckPages.new(check, database)
@@ -46,23 +48,30 @@ module DataInvariants
         next check.acknowledge_stop! if check.stopping?
         next unless check.state == "running"
 
-        if !DataInvariants.enabled? || !rule.enabled?
+        if !DataInvariants.enabled? || !rule.enabled? || rule.active_version_id != check.rule_version_id
           check.stop!("disabled", "disabled")
         elsif !pages.complete || !source || !database.source_current?(source) || check.pages_completed.zero?
           check.stop!("unavailable", "source_unavailable")
         else
-          pages.finish! if rule.current_version.id == check.rule_version_id
+          pages.finish!
+          rule.update!(pending_cursor: nil) if rule.pending_cursor && !check.reconciliation?
           check.update!(state: "completed", finished_at: Time.current)
         end
       end
-    rescue Database::InvalidSql, Database::InvalidSchema
-      check.stop!("failed", "invalid_query")
+    rescue RuleSample::Truncated
+      check.stop!("failed", "limit_exceeded")
+    rescue Database::InvalidSql
+      invalidate(check, "invalid_query")
+    rescue Database::InvalidSchema, RuleSample::Invalid
+      invalidate(check, "schema_drift")
+    rescue RuleDefinition::Invalid
+      invalidate(check, "invalid_query", "rejected")
     rescue Database::Interrupted
       Scheduler.retry_or_stop!(check, "failed", "interrupted")
     rescue Database::Unavailable
+      return invalidate(check, "missing_credentials") unless check.target.credential_available?
+
       Scheduler.retry_or_stop!(check, "unavailable", "database_unavailable")
-    rescue RuleSample::Truncated
-      check.stop!("failed", "limit_exceeded")
     rescue Database::Rejected
       if DataInvariants.enabled? && check.rule.reload.enabled?
         check.stop!("failed", "rejected")
@@ -71,6 +80,18 @@ module DataInvariants
       end
     rescue StandardError
       check.stop!("failed", "execution_failed")
+    end
+
+    def invalidate(check, reason, failure = reason)
+      Rule.transaction do
+        rule = Rule.lock.find(check.rule_id)
+        check.lock!
+        next check.acknowledge_stop! if check.stopping?
+        next unless check.running_attempt?
+
+        check.stop!("failed", failure)
+        RuleActivation.invalidate!(rule, check.rule_version_id, reason)
+      end
     end
   end
 end
