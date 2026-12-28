@@ -158,6 +158,25 @@ RSpec.describe DataInvariants::Database do
       expect(audits.sole).to include("rows" => 1, "outcome" => "success", "target_id" => target.id)
     end
 
+    it "reads raw aliases on both empty passes in one repeatable-read transaction" do
+      allow(PG).to receive(:connect).and_yield(client)
+      expect(client).to receive(:exec).with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").ordered
+      expect(client).to receive(:exec).with("SET LOCAL statement_timeout = 500").ordered
+      expect(client).to receive(:send_query_params).with("SELECT id FROM accounts", []).twice
+      expect(client).to receive(:set_single_row_mode).twice
+      allow(client).to receive(:get_result).and_return(result, nil, result, nil)
+      allow(result).to receive(:check)
+      allow(result).to receive(:fields).and_return([ "id" ])
+      allow(result).to receive(:each)
+      expect(result).to receive(:clear).twice
+      expect(client).to receive(:exec).with("ROLLBACK").ordered
+
+      columns = []
+      database.verify("SELECT id FROM accounts", binds: [], timeout_ms: 500,
+        on_columns: ->(fields, pass) { columns << [ fields, pass ] }) { raise "unexpected row" }
+      expect(columns).to eq([ [ [ "id" ], 0 ], [ [ "id" ], 1 ] ])
+    end
+
     it "checks revocation at execution time" do
       database
       credential.update!(revoked_at: Time.current)
@@ -185,6 +204,7 @@ RSpec.describe DataInvariants::Database do
     let(:credential) { MysqlDbBrowser::CredentialMaterial.store!(connection, "private-login", user: user) }
     let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "mysql", credential_id: credential.id) }
     let(:client) { instance_double(Mysql2::Client) }
+    let(:verifying) { false }
     let(:statement) { instance_double(Mysql2::Statement) }
 
     before do
@@ -193,6 +213,7 @@ RSpec.describe DataInvariants::Database do
         reconnect: false, local_infile: false)).and_return(client)
       expect(client).to receive(:query).with("SET SESSION max_execution_time = 5000").ordered
       expect(client).to receive(:query).with("SET SESSION time_zone = '+00:00'").ordered
+      expect(client).to receive(:query).with("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ").ordered if verifying
       expect(client).to receive(:query).with("START TRANSACTION READ ONLY").ordered
     end
 
@@ -213,6 +234,27 @@ RSpec.describe DataInvariants::Database do
       prepare("EXPLAIN SELECT ?", 42, rows: [ { "plan" => "private" }, {} ])
       database.explain("SELECT ?", binds: [ bind ]) { break }
       expect(audits.sole).to include("rows" => 1, "outcome" => "interrupted")
+    end
+
+    context "when validating a version" do
+      let(:verifying) { true }
+
+      it "publishes through both streaming passes with the declared evidence and composite identity" do
+        sql = "SELECT tenant, id, note FROM accounts"
+        result = instance_double(Mysql2::Result, fields: %w[tenant id note])
+        allow(result).to receive(:each).and_yield({ "tenant" => 1, "id" => 2, "note" => nil })
+          .and_yield({ "tenant" => 2, "id" => 2, "note" => "private" })
+        allow(client).to receive(:close)
+        expect(client).to receive(:query).with("ROLLBACK")
+        allow(statement).to receive(:close)
+        expect(client).to receive(:prepare).with(sql).and_return(statement)
+        expect(statement).to receive(:execute).with(hash_including(stream: true)).twice.and_return(result)
+        rule = target.rules.create!(name: "Accounts")
+        version = DataInvariants::RuleVersions.publish!(rule: rule, context: context, expected_number: 0,
+          sql: sql, adapter: "mysql", identity_columns: %w[tenant id], settings: { evidence_columns: [ "note" ] })
+        expect(version.reload.sql).to eq(sql)
+        expect(audits.sole).to include("rows" => 4, "operation" => "verify")
+      end
     end
 
     it "inspects columns in the configured database" do
