@@ -108,6 +108,7 @@ module MysqlDbBrowser
 
     def build_client(password)
       self.class.client_factory.call(
+        **ClientOptions.tls(connection.tls_mode),
         host: connection.host,
         port: connection.port,
         username: connection.username,

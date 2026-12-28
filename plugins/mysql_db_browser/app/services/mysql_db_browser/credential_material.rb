@@ -48,6 +48,8 @@ module MysqlDbBrowser
       end
 
       def with_password(connection, context:, purpose:, tool_name: nil)
+        raise ArgumentError, "Expected a MySQL connection" unless connection.engine == "mysql"
+
         if connection.credential_store_credential_id.present?
           raise CredentialStoreUnavailable, "credential_store plugin must be enabled to read MySQL connection passwords" unless credential_store_enabled?
 

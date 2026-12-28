@@ -6,6 +6,7 @@ require "syrus/host/disk_usage"
 require "syrus/host/agent_runtime"
 require "syrus/host/agent_prompts"
 require "syrus/host/skill_catalog"
+require "syrus/host/database_profiles"
 require "syrus/host/runtime_images"
 require "syrus/host/system_alert"
 require "syrus/host/system_alert_provider"
@@ -831,6 +832,7 @@ module Syrus
         PlatformConfigBase: [ "Bases the per-platform configuration class a chat-platform plugin defines; only subclassing is promised.", %w[new] ],
         AgentRuntime: [ "Reads shared agent runtime defaults and exposes narrow workload-policy and cross-worker termination operations; the invocation engine and the values themselves may change between releases.", %w[default_timeout_seconds silent_timeout_seconds default_max_turns max_event_bytes forwarded_env_keys oversized_event_handler chat_workload_policy terminate_chat_processes] ],
         AgentPrompts: [ "Renders shared agent prompts and fragments; wording may change between releases.", %w[memory_context chat_system implementation_contract git_safety_text submit_summary_instructions_text] ],
+        DatabaseProfiles: [ "Lists and finds saved database metadata for admin contexts without secrets (list and find with context:). Credential Store checks managed_credential_type? and excluding_referenced_credentials during cleanup. Metadata grants no database access.", %w[list find managed_credential_type? excluding_referenced_credentials] ],
         SkillCatalog: [ "Resolves, validates and renders named skills (resolve, validate_arguments!, render) and exposes the name_pattern and the resolution_errors and argument_errors they raise; skill discovery and markdown parsing are not promised.", %w[name_pattern resolve validate_arguments! render resolution_errors argument_errors] ],
         Events: [ "Publishes a named domain event for subscribers (publish); delivery, ordering and retries are not promised.", %w[publish] ],
         Installer: [ "Syncs plugin-owned installed assets (sync!); what is installed and when is not promised.", %w[sync!] ],
