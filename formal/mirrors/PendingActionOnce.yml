@@ -27,7 +27,7 @@ models:
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: execute_confirmation!
-    sha: 54785eb17a4d3dee
+    sha: 2fca97c3a214f837
   - path: app/models/chat_pending_action.rb
     owner: ChatPendingAction
     method: claim_confirmation_execution!

@@ -37,6 +37,12 @@ module Mcp::Tools
           return Mcp::Tools.invalid("job not found: #{depends_on_job_id}") unless depends_on_job
         end
 
+        if depends_on_epic_id
+          epic_scope = user.admin? ? Epic.all : Epic.accessible_to(user)
+          epic = epic_scope.find_by(id: depends_on_epic_id)
+          return Mcp::Tools.invalid("epic not found: #{depends_on_epic_id}") unless epic
+        end
+
         begin
           ApplicationRecord.transaction do
             if depends_on_job
