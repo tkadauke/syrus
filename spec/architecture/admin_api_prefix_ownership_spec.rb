@@ -215,6 +215,9 @@ RSpec.describe "admin API prefix ownership" do
     connected_accounts GET /api/v1/app/admin/connected_accounts/provider_configs/:provider api/v1/app/connected_accounts/provider_configs#show
     connected_accounts PATCH /api/v1/app/admin/connected_accounts/provider_config api/v1/app/connected_accounts/provider_configs#update
     connected_accounts PATCH /api/v1/app/admin/connected_accounts/provider_configs/:provider api/v1/app/connected_accounts/provider_configs#update
+    data_invariants GET /api/v1/app/admin/data_invariants/rules api/v1/app/admin/data_invariants#rules
+    data_invariants POST /api/v1/app/admin/data_invariants/rules/:id/activate api/v1/app/admin/data_invariants#activate
+    data_invariants POST /api/v1/app/admin/data_invariants/rules/:id/disable api/v1/app/admin/data_invariants#disable
     github_source GET /api/v1/app/admin/github_api_usage api/v1/app/admin/github_api_usage#show
     k8s_cluster DELETE /api/v1/app/admin/kubernetes_clusters/:id api/v1/app/admin/kubernetes_clusters#destroy
     k8s_cluster GET /api/v1/app/admin/kubernetes_clusters api/v1/app/admin/kubernetes_clusters#index
@@ -294,7 +297,9 @@ RSpec.describe "admin API prefix ownership" do
     data_invariants GET /api/v1/admin/data_invariants/rules api/v1/admin/data_invariants#rules
     data_invariants GET /api/v1/admin/data_invariants/targets api/v1/admin/data_invariants#targets
     data_invariants POST /api/v1/admin/data_invariants/checks/:id/cancel api/v1/admin/data_invariants#cancel_check
+    data_invariants POST /api/v1/admin/data_invariants/rules/:id/activate api/v1/admin/data_invariants#activate
     data_invariants POST /api/v1/admin/data_invariants/rules/:id/checks api/v1/admin/data_invariants#create_check
+    data_invariants POST /api/v1/admin/data_invariants/rules/:id/disable api/v1/admin/data_invariants#disable
     design_docs GET /api/v1/admin/design_docs api/v1/admin/design_docs#index
     design_docs GET /api/v1/admin/design_docs/:id api/v1/admin/design_docs#show
     design_docs GET /api/v1/admin/design_docs/:id/versions api/v1/admin/design_docs#versions

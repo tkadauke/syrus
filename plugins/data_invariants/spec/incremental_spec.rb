@@ -35,6 +35,10 @@ RSpec.describe DataInvariants::Incremental, type: :request do
   before do
     %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
     allow(DataInvariants::Database).to receive(:for).and_return(database)
+    # Reuse the driver's two-pass fixture for the activation preview.
+    allow(database).to receive(:preview) do |sql, binds:, timeout_ms:, on_columns:, **, &block|
+      database.verify(sql, binds: binds, timeout_ms: timeout_ms, on_columns: on_columns, &block)
+    end
     allow(database).to receive(:source_current?).and_return(true)
     allow(database).to receive(:with_client).and_yield(client, source)
     allow(database).to receive(:observe).and_return("epoch" => "100.125")
@@ -65,7 +69,8 @@ RSpec.describe DataInvariants::Incremental, type: :request do
   def publish
     DataInvariants::RuleVersions.publish!(rule: rule, context: context,
       expected_number: rule.versions.count, **query)
-    rule.update!(enabled: true)
+    DataInvariants::RuleActivation.new(rule, context).activate!(version_id: rule.current_version.id, operation: "full_reset")
+    rule.reload
   end
 
   def run_check(record = DataInvariants::Scheduler.manual!(rule, user: admin))
@@ -76,6 +81,81 @@ RSpec.describe DataInvariants::Incremental, type: :request do
   def request_check(**params)
     post "/api/v1/admin/data_invariants/rules/#{rule.id}/checks", params: params, as: :json,
       headers: { "Authorization" => "Bearer #{admin.generate_api_token!}" }
+  end
+
+  def activate(operation, from: nil, version: rule.current_version)
+    post "/api/v1/admin/data_invariants/rules/#{rule.id}/activate",
+      params: { operation: operation, version_id: version.id, from_check_id: from }, as: :json,
+      headers: { "Authorization" => "Bearer #{admin.generate_api_token!}" }
+  end
+
+  it "suspends observation and filing without losing a check, episode, cursor or version on rapid re-enable" do
+    publish
+    rule.update!(job_policy: "root_cause")
+    first = run_check
+    history = first.attributes
+    episodes = rule.violations.order(:id).map(&:attributes)
+    queued = DataInvariants::Scheduler.manual!(rule, user: admin)
+    expect(rule.automatic_job_filing?).to be(true)
+    post "/api/v1/admin/data_invariants/rules/#{rule.id}/disable",
+      headers: { "Authorization" => "Bearer #{admin.generate_api_token!}" }
+    expect(response.parsed_body.fetch("rule")).to include("state" => "disabled", "observability" => "suspended")
+    expect(rule.reload.automatic_job_filing?).to be(false)
+    expect { DataInvariants::Callbacks.on_tick }.not_to change(rule.checks, :count)
+    expect(rule.violations.order(:id).map(&:attributes)).to eq(episodes)
+    expect(first.reload.attributes).to eq(history)
+    expect(rule.versions.sole.id).to eq(first.rule_version_id)
+    activate("resume")
+    expect(response.status).to eq(200)
+    expect(run_check(queued).state).to eq("disabled")
+    expect(run_check.cursor_lower).to eq([ 6 ])
+  end
+
+  it "replays the selected completed bound until successful, then returns to ordinary cursor movement" do
+    publish
+    first = run_check
+    @db.execute("INSERT INTO accounts VALUES (12, 112)")
+    run_check
+    DataInvariants::RuleActivation.disable!(rule)
+    activate("rewind", from: first.id + 100)
+    expect(response.status).to eq(422)
+    activate("rewind", from: first.id)
+    expect(response.status).to eq(200)
+    interrupted = DataInvariants::Scheduler.manual!(rule, user: admin)
+    expect(interrupted.cursor_lower).to eq([ 6 ])
+    interrupted.cancel!
+    expect(run_check.cursor_lower).to eq([ 6 ])
+    expect(run_check.cursor_lower).to eq([ 10 ])
+    DataInvariants::RuleActivation.disable!(rule)
+    activate("full_reset")
+    expect(run_check.cursor_lower).to be_nil
+    expect(run_check.cursor_lower).to eq([ 10 ])
+  end
+
+  it "keeps the old version live until a compatible version passes the bounded test with an explicit decision" do
+    publish
+    first = run_check
+    candidate = DataInvariants::RuleVersions.publish!(rule: rule, context: context, expected_number: 1, **query)
+    expect(run_check.rule_version_id).to eq(first.rule_version_id)
+    activate(nil)
+    expect(response.status).to eq(422)
+    allow(database).to receive(:preview).and_raise(DataInvariants::Database::InvalidSql)
+    activate("resume")
+    expect(response.status).to eq(422)
+    expect(rule.reload).to have_attributes(state: "enabled", active_version_id: first.rule_version_id)
+    allow(database).to receive(:preview) do |sql, binds:, timeout_ms:, on_columns:, **, &block|
+      database.verify(sql, binds: binds, timeout_ms: timeout_ms, on_columns: on_columns, &block)
+    end
+    activate("resume")
+    expect(response.status).to eq(200)
+    expect(run_check).to have_attributes(rule_version_id: candidate.id, cursor_lower: [ 6 ])
+    cursor["overlap"] = 0
+    DataInvariants::RuleVersions.publish!(rule: rule, context: context, expected_number: 2, **query)
+    activate("resume")
+    expect(response.status).to eq(422)
+    expect(rule.reload.active_version_id).to eq(candidate.id)
+    activate("full_reset")
+    expect(run_check.cursor_lower).to be_nil
   end
 
   # During each read the previous page is still the committed checkpoint.

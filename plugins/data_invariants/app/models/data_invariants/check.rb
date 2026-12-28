@@ -18,11 +18,11 @@ module DataInvariants
 
     # Match queued rows first so a concurrent claim either loses to the
     # first update or becomes visible to the second. Preserve prior stops.
-    def self.disable_active!
+    def self.disable_active!(code: "plugin_disabled")
       now = Time.current
-      status, code = STOP_REQUESTS.fetch("disabling")
+      status = STOP_REQUESTS.fetch("disabling").first
       where(state: "queued").update_all(state: status, failure: { code: code }, finished_at: now, updated_at: now)
-      where(state: "running").update_all(state: "disabling", updated_at: now)
+      where(state: "running").update_all(state: "disabling", failure: { code: code }, updated_at: now)
     end
 
     def reconciliation? = trigger_kind == "reconciliation"
@@ -47,7 +47,10 @@ module DataInvariants
       with_lock do
         next if finished_at || !current_attempt?
 
-        status, code = STOP_REQUESTS.fetch(state) if stopping?
+        if stopping?
+          status, requested_code = STOP_REQUESTS.fetch(state)
+          code = failure&.fetch("code", nil) || requested_code
+        end
         self.observations = { available: false } if status == "unavailable" && observations.nil?
         update!(state: status, failure: { code: code }, finished_at: Time.current)
       end
