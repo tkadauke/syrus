@@ -901,11 +901,11 @@ RSpec.describe CodexInvocation do
   describe "provider cleanup timeout handling" do
     let(:null_sink) { ->(_chunk, **) { } }
 
-    def stub_process_runner(runner_result, emit_line: nil)
+    def stub_process_runner(runner_result, emit_line: nil, emit_lines: nil)
       allow(ProcessRunner).to receive(:new) do |**kwargs|
         fake = double("ProcessRunner")
         allow(fake).to receive(:run) do
-          kwargs[:on_output_line]&.call(emit_line) if emit_line
+          Array(emit_lines || emit_line).each { |line| kwargs[:on_output_line]&.call(line) }
           runner_result
         end
         fake
@@ -1029,6 +1029,101 @@ RSpec.describe CodexInvocation do
         expect(result).not_to be_success
         expect(result.timed_out).to be true
         expect(result.is_error).to be true
+      end
+    end
+
+    describe "a turn that fails on a model the account no longer serves" do
+      # What `codex exec --json` streams when the provider refuses a retired
+      # model while compacting a resumed session: prose only, no error code.
+      let(:refusal) do
+        "Error running remote compact task: The 'old-model' model is not supported when using Codex with a ChatGPT account."
+      end
+
+      def failed_exit
+        ProcessRunner::Result.new(
+          exit_status: 1, timed_out: false, stopped: false, silent_timed_out: false,
+          operator_killed: false, aliveness_failed: false, duration_s: 3.0, spawned_process_id: nil
+        )
+      end
+
+      def write_catalog(home, slugs)
+        File.write(File.join(home, "models_cache.json"),
+                   { fetched_at: "2026-12-28T19:00:00Z", models: slugs.map { |slug| { slug: slug } } }.to_json)
+      end
+
+      def refusal_lines(session_id: nil)
+        [
+          (session_id && { type: "thread.started", thread_id: session_id }.to_json),
+          { type: "error", message: refusal }.to_json,
+          { type: "turn.failed", error: { message: refusal } }.to_json
+        ].compact
+      end
+
+      it "reports the refusal as an unsupported model when the account's catalog lacks it" do
+        Dir.mktmpdir do |home|
+          write_catalog(home, %w[new-model other-model])
+          invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test", model: "old-model",
+                                           codex_home: home, log_sink: null_sink)
+          stub_process_runner(failed_exit, emit_lines: refusal_lines)
+
+          result = invocation.run
+
+          expect(result.is_error).to be true
+          expect(result.outcome).to eq(Syrus::Host::ProviderModelUnsupported::OUTCOME)
+          expect(result.final_text).to eq(refusal)
+        end
+      end
+
+      it "judges the model the resumed session actually ran when nothing pinned one" do
+        session_id = "01a29e60-dc52-7622-b161-4019209a59f2"
+        Dir.mktmpdir do |home|
+          write_catalog(home, %w[new-model])
+          rollout_dir = File.join(home, "sessions", "2026", "12", "28")
+          FileUtils.mkdir_p(rollout_dir)
+          File.write(File.join(rollout_dir, "rollout-2026-12-28T19-11-20-#{session_id}.jsonl"),
+                     { type: "turn_context", payload: { model: "old-model" } }.to_json + "\n")
+          invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test",
+                                           codex_home: home, log_sink: null_sink)
+          stub_process_runner(failed_exit, emit_lines: refusal_lines(session_id: session_id))
+
+          result = invocation.run
+
+          expect(result.model).to eq("old-model")
+          expect(result.outcome).to eq(Syrus::Host::ProviderModelUnsupported::OUTCOME)
+        end
+      end
+
+      it "leaves the failure generic when the catalog still lists the model" do
+        Dir.mktmpdir do |home|
+          write_catalog(home, %w[old-model new-model])
+          invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test", model: "old-model",
+                                           codex_home: home, log_sink: null_sink)
+          stub_process_runner(failed_exit, emit_lines: refusal_lines)
+
+          expect(invocation.run.outcome).to eq("turn_failed").or eq("error")
+        end
+      end
+
+      it "leaves the failure generic when there is no catalog to ask" do
+        Dir.mktmpdir do |home|
+          invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test", model: "old-model",
+                                           codex_home: home, log_sink: null_sink)
+          stub_process_runner(failed_exit, emit_lines: refusal_lines)
+
+          expect(invocation.run.outcome).not_to eq(Syrus::Host::ProviderModelUnsupported::OUTCOME)
+        end
+      end
+
+      it "keeps a structured outcome rather than reconsidering it" do
+        Dir.mktmpdir do |home|
+          write_catalog(home, %w[new-model])
+          limited = { type: "turn.failed", error: { "type" => "usage_limit_reached", "message" => "limit" }.to_json }.to_json
+          invocation = described_class.new("/tmp/wkt", prompt: "x", api_key: "sk-test", model: "old-model",
+                                           codex_home: home, log_sink: null_sink)
+          stub_process_runner(failed_exit, emit_lines: [ limited ])
+
+          expect(invocation.run.outcome).to eq(Syrus::Host::ProviderUsageLimit::OUTCOME)
+        end
       end
     end
   end
