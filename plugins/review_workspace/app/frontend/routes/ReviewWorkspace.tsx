@@ -550,13 +550,13 @@ function JobRail({
 }) {
   const { t } = useT("review_workspace")
   return (
-    <aside aria-label={t("ready_now")} className="hidden overflow-y-auto border-r border-border bg-surface p-3 lg:block">
+    <aside aria-label={t("ready_now")} className="hidden min-w-0 overflow-y-auto border-r border-border bg-surface p-3 lg:block">
       <h2 className="px-2 pb-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">{t("ready_now")}</h2>
       <div className="space-y-1">
         {jobs.map((job) => (
           <Link
             aria-current={job.id === active.id ? "page" : undefined}
-            className={`block rounded-lg border p-3 ${job.id === active.id ? "border-brand bg-brand-subtle" : "border-transparent hover:bg-surface-subtle"}`}
+            className={`block min-w-0 rounded-lg border p-3 ${job.id === active.id ? "border-brand bg-brand-subtle" : "border-transparent hover:bg-surface-subtle"}`}
             key={job.id}
             replace
             state={sessionState}
@@ -566,7 +566,7 @@ function JobRail({
               <span>{job.slug}</span>
               <span>{t("ready")}</span>
             </div>
-            <div className="mt-1 text-sm font-medium leading-snug">{job.title}</div>
+            <div className="mt-1 min-w-0 break-words text-sm font-medium leading-snug [overflow-wrap:anywhere]">{job.title}</div>
           </Link>
         ))}
       </div>
@@ -656,7 +656,7 @@ function JobReview({
           <span aria-hidden="true">·</span>
           <span className="ml-1 min-w-0 truncate">{job.repository.slug}</span>
         </p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{job.title}</h1>
+        <h1 className="mt-1 min-w-0 break-words text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{job.title}</h1>
       </div>
       {isDesktop ? (
         <CanonicalReviewWorkspace
