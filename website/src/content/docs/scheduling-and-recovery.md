@@ -133,6 +133,9 @@ Syrus prefers the smallest safe retry:
   snapshot, checkpoint, branch at the last successful mutation, or recorded PR
   head and checks the revision again after fetching. The agent starts a fresh
   session with a warning about missing local edits and unpublished commits.
+  This option applies to steps that use the Workflow workspace. Distributed
+  graders use their own snapshot. The confirmation dialog requires guidance
+  if the previous repair loop stopped for lack of progress.
   If the previous worker is gone, an ordinary step retry can also move to
   another capable worker.
 - Retry failed step: continue the current attempt when the workspace and

@@ -33,8 +33,64 @@ RSpec.describe RetryJobs::Modes::RetryFromSource do
     expect(workflow.artifact("pending_source_retry")).to include("sha" => sha, "source" => "source_snapshot")
     warning = workflow.workflow_warnings.sole
     expect(warning).to have_attributes(kind: "retry_from_source", step_id: step.id)
-    expect(warning.evidence.fetch("lost")).to include("uncommitted_changes")
+    expect(warning.evidence.fetch("excluded_from_checkout")).to include("uncommitted_changes")
     expect(AgentEnvironmentSnapshot.for_run(@result.run, workspace_path: nil)).to include("source_snapshot", sha, "uncommitted changes")
+  end
+
+  it "rejects a collect redirected to an immutable grader even when a checkpoint resolves" do
+    allow(Feature).to receive(:distributed_workflow_dag_enabled?).and_return(true)
+    unavailable = snapshot
+    refs.clear
+    step.update!(kind: "grader", placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+      details: { "source_snapshot_id" => unavailable.id, "name" => "tests", "required" => true })
+    collect = workflow.steps.create!(kind: "grader_collect", position: 3, state: "failed",
+      details: { Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY => true })
+    collect.runs.create!(job:, trigger_kind: "initial", state: "failed")
+    ref = RunCheckpoint.remote_ref_for(run)
+    refs[ref] = sha
+    RunCheckpoint.create!(run:, workflow:, step:, job:, repository:, user:, step_kind: step.kind,
+      commit_sha: sha, remote_ref: ref, status: "published", published_at: Time.current)
+    expect(WorkflowWorkspaceRecovery.new(workflow:).retry_point.source).to eq("run_checkpoint")
+    expect(RetryFailedStepEnqueuer.resumable?(workflow:, failed_step: collect)).to be(true)
+    expect(RetryFailedStepEnqueuer.resumable?(workflow:, failed_step: collect, from_source: true)).to be(false)
+    expect(mode.preflight).not_to be_eligible
+    expect(mode.execute).to have_attributes(reason_code: "source_requires_workspace")
+    expect(workflow.reload.artifact("pending_source_retry")).to be_nil
+    expect(workflow.workflow_warnings).to be_empty
+  end
+
+  it "rechecks the plan target when it differs from the step used for availability" do
+    snapshot
+    allow(Feature).to receive(:distributed_workflow_dag_enabled?).and_return(true)
+    grader = workflow.steps.create!(kind: "grader", position: 1, state: "failed",
+      placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT)
+    expect(mode.preflight).to be_eligible
+    result = RetryFailedStepEnqueuer.call(workflow:, failed_step: grader, availability_operation: :retry_from_source)
+    expect(result.reason_code).to eq("source_requires_workspace")
+    expect(workflow.reload).to be_failed
+    expect(workflow.artifact("pending_source_retry")).to be_nil
+    expect(workflow.workflow_warnings).to be_empty
+  end
+
+  it "rolls back the pin and warning if reopening fails" do
+    snapshot
+    allow_any_instance_of(Workflow).to receive(:reopen!).and_raise(ActiveRecord::RecordInvalid)
+    expect { mode.execute }.to raise_error(ActiveRecord::RecordInvalid)
+    expect(workflow.reload.artifact("pending_source_retry")).to be_nil
+    expect(workflow.workflow_warnings).to be_empty
+    expect(workflow).to be_failed
+  end
+
+  it "uses the latest attempt without operator context and refuses an explicitly stale id" do
+    snapshot
+    old = workflow.id
+    newer = Workflow.create!(job:, trigger_kind: "retry", state: "failed", cleaned_up_at: Time.current)
+    newer_step = newer.steps.create!(kind: "implement", position: 1, state: "failed")
+    newer_step.runs.create!(job:, trigger_kind: "retry", state: "failed")
+    WorkflowSourceSnapshots.record!(workflow: newer, creator_step: newer_step, source_ref: refs.keys.first,
+      source_sha: sha, tree_sha: "b" * 40)
+    expect(described_class.new(job:, source_workflow_id: old).execute.reason_code).to eq("not_latest_workflow")
+    expect(described_class.new(job:).execute.run.step).to eq(newer_step)
   end
 
   it "accepts a published checkpoint for the newest mutation and rejects a stale snapshot" do
