@@ -2,7 +2,7 @@ module DataInvariants
   # The adapter drives this iterator inside one read-only repeatable-read
   # transaction. Only the seek key changes between statements.
   class CheckPages
-    attr_reader :definition, :fingerprint
+    attr_reader :definition, :fingerprint, :complete
 
     def initialize(check, database)
       @check = check
@@ -13,11 +13,13 @@ module DataInvariants
       raise Database::Rejected unless config.fetch("credential_id") == check.target.credential_id &&
         config.fetch("target_id") == check.target_id && version.rule_id == check.rule_id
 
-      query = config.slice("adapter", "identity_columns", "parameters", "pagination", "cursor", "consistency")
-      @definition = RuleDefinition.draft(check.rule, sql: version.sql,
-        settings: config.slice(*Rule::VERSION_SETTINGS), **query.symbolize_keys)
+      @definition = RuleDefinition.published(version)
+      @incremental = definition.incremental
+      @identity = config.fetch("identity_columns")
+      @namespace = [ check.rule_id, config.fetch("identity_generation") ]
       @keyset = definition.keyset
       @checkpoint = check.page_checkpoint || {}
+      @fingerprints = @checkpoint.fetch("fingerprints", []).to_set if @incremental
       @after = @checkpoint["key"]
       raise Database::Rejected if check.pages_completed.positive? && (!@keyset || !@after)
 
@@ -26,16 +28,30 @@ module DataInvariants
       @upper = check.cursor_upper
       @sample = RuleSample.new(definition, database, max_rows: config.fetch("max_rows") - @rows,
         max_bytes: config.fetch("max_bytes") - @bytes, previous_cursor: @upper, after: @after)
+      return if @incremental
+
       @cursor = config.dig("cursor", "columns")
       @lower = definition.cursor_binds.map { |bind| serialize(bind.value) } if @cursor
     end
 
-    def observe!(row)
+    def observe!(row, &capture)
       time = Time.at(BigDecimal(row.fetch("epoch").to_s)).utc
       observations = { available: true }
       observations[:replica] = row["replica"] == "t" if row.key?("replica")
       observations[:replay_epoch] = row["replay_epoch"] if row["replay_epoch"]
-      persist!(server_time: time, observations: observations, cursor_lower: @lower)
+      if @incremental
+        @lower = @check.cursor_lower
+        time = @check.server_time || time
+        @upper = @incremental.capture(time, &capture) unless @check.server_time
+        observations[:cursor] = @check.observations.fetch("cursor")
+        previous_id = observations[:cursor]["previous_check_id"]
+        if previous_id
+          previous = Check.where(id: previous_id).pick(:cursor_upper)
+          raise Database::Rejected if previous && (!@upper || (@upper <=> previous).negative?)
+        end
+        definition.bound!(@lower, @upper)
+      end
+      persist!(server_time: time, observations: observations, cursor_lower: @lower, cursor_upper: @upper)
     end
 
     def each
@@ -49,10 +65,15 @@ module DataInvariants
 
         page += 1
         checkpoint = @checkpoint.merge("key" => @after) if @keyset
+        if @incremental
+          checkpoint ||= {}
+          checkpoint["fingerprints"] = @fingerprints.to_a
+        end
         persist!(pages_completed: page, cursor_upper: @upper, rows_processed: @rows,
           bytes_processed: @bytes, violation_count: @rows, page_checkpoint: checkpoint)
         break unless @sample.more
       end
+      @complete = true
     end
 
     def columns!(fields, _pass)
@@ -68,6 +89,10 @@ module DataInvariants
       raise RuleSample::Invalid if @types && @types != @sample.types
 
       @after = @sample.last_key
+      if @incremental
+        fingerprint = Digest::SHA256.hexdigest(JSON.generate([ *@namespace, row.values_at(*@identity) ]))
+        raise RuleSample::Invalid unless @fingerprints.add?(fingerprint)
+      end
       @rows += 1
       @upper = row.values_at(*@cursor).map { |value| serialize(value) } if @cursor
     end

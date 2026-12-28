@@ -6,3 +6,6 @@ la:
           attributes:
             enabled:
               missing_version: "versionem regulae servatam requirit"
+  api:
+    data_invariants:
+      invalid_cursor_operation: "Elige operationem cursoris validam et probationem huic regulae versioni congruentem."

@@ -47,8 +47,7 @@ does not resume those checks, even if you switch it back on immediately.
 A complete empty result is passing. Each returned row counts as one violation.
 Queued, running, skipped, disabled, cancelled, failed and unavailable checks
 all have an unknown outcome, even with zero violations. Counts cover completed
-pages. Limits apply across the whole check. Checks start at the published
-cursor bound and read pages in one snapshot per attempt. PostgreSQL reports replica status
+pages. Limits apply across the whole check. Checks read pages in one snapshot per attempt. PostgreSQL reports replica status
 and the last replay time when available. The API omits cursor values and rows.
 
 ## Definitions
@@ -86,7 +85,7 @@ identity, evidence and cursor columns, including when no rows match.
 - Declare parameters in placeholder order with a unique name, type and value.
   Use JSON integers, booleans and text, decimal strings, ISO dates or ISO
   timestamps with a time zone. Values may be null. Never include secrets.
-- For incremental checks, pair each ascending cursor column
+- For a fixed starting point, pair each ascending cursor column
   with a matching parameter. Start with all nulls or a complete lower bound.
   Every returned cursor must advance strictly beyond the previous one.
 - Choose statement consistency or require a snapshot across pages. Validation
@@ -114,7 +113,7 @@ the rule's row limit. The engine looks one row ahead to detect ties across
 pages. Only committed rows count toward progress.
 
 Pagination does not require an incremental cursor. The checkpoint belongs to
-one check. Each new check starts from its published parameters. With statement
+one check. Fixed parameters stay the same on each new check. With statement
 consistency, a database interruption or worker timeout after a committed
 page can trigger one automatic retry from the last committed key. The retry
 keeps the remaining row and byte budgets. Its new snapshot can include inserts
@@ -122,6 +121,51 @@ ahead of the key. Inserts at or behind the key wait for a new check. Choose
 snapshot consistency to require one snapshot throughout. Losing that snapshot
 ends the check with an unknown outcome. Cancellation and disablement prevent
 automatic resumption.
+
+### Incremental selection
+
+Omit a cursor strategy to keep reading the full rule result or to use fixed
+parameters. To opt in, set `cursor` on the rule version. Use a single SELECT
+with direct cursor columns and the same query restrictions as keyset pagination.
+Leave the interval predicates to the engine. Pagination remains optional and
+continues to order by immutable identity, even when timestamps change.
+
+- Use `{"strategy":"append_only","columns":["id"],"overlap":20}` for an
+  immutable, increasing signed 64-bit integer key. Before scanning, the
+  database computes the maximum key in the rule result. The next check
+  includes keys from that maximum minus 20 through the new maximum.
+  With zero overlap it starts strictly after the previous maximum.
+- Use `{"strategy":"updated_at","columns":["updated_at","id"],"overlap":60}`
+  for mutable rows. Use a UTC timestamp updated on every relevant change
+  and a stable signed 64-bit integer that breaks ties. The upper bound
+  includes every tie at the target database's current time. The next check
+  includes all ties starting 60 seconds before that time.
+
+Cursor values must be non-null. Overlap defaults to zero. Size it for delayed
+commits, replica lag and timestamp rounding. Changes further behind the
+cursor need a rewind or reset. Repeated observations of the same identity
+share a fingerprint within the rule's identity generation. Counts describe
+each check's interval. An empty interval says nothing about older violations.
+
+Each version starts without a lower bound. Only a completed check advances
+the cursor. A second request while that version is active is skipped. Check
+details include the strategy, operation, overlap and source check IDs under
+`observations.cursor`. Bounds, page keys and fingerprints stay private.
+
+Send one of these JSON bodies to the manual check endpoint.
+
+- `{"operation":"resume"}` starts at the latest successful cursor. This is
+  also the default for manual and scheduled checks.
+- `{"operation":"resume","from_check_id":42}` continues a failed or unavailable
+  statement-consistent check with a committed page. It keeps the original
+  bounds, page progress and remaining budgets. A newer completed check
+  invalidates this request.
+- `{"operation":"rewind","from_check_id":42}` starts from a completed check's
+  upper bound with the configured overlap.
+- `{"operation":"full_reset"}` scans from the beginning to a fresh upper bound.
+
+References must belong to the current rule version. A failed rewind or reset
+leaves the previous completed cursor intact.
 
 ### Draft tests
 

@@ -32,20 +32,29 @@ module DataInvariants
       end
     end
 
-    def self.manual!(rule, user:)
+    def self.manual!(rule, user:, operation: nil, from_check_id: nil)
       rule.with_lock do
         version = rule.current_version || raise(ActiveRecord::RecordNotFound)
-        submit!(rule, version, "manual", user.id, Time.current)
+        submit!(rule, version, "manual", user.id, Time.current, operation, from_check_id)
       end
     end
 
-    def self.submit!(rule, version, trigger, user_id, at)
+    def self.submit!(rule, version, trigger, user_id, at, operation = nil, from = nil)
       target = Target.lock.find(rule.target_id)
       # Serialize insertion with the disable transaction's sweep of active checks.
       plugin = Syrus::Host::PluginRecords.find_by_name("data_invariants")&.lock!
+      attrs = {}
+      if version.evaluation.dig("cursor", "strategy")
+        busy = rule.checks.active.where(rule_version_id: version.id).lock.exists?
+        attrs = CursorPlan.new(version, operation, from).attributes
+      elsif !operation.nil? || !from.nil?
+        raise CursorPlan::Invalid
+      end
       check = rule.checks.create!(target: target, rule_version: version, user_id: user_id,
-        trigger_kind: trigger, scheduled_at: at)
+        trigger_kind: trigger, scheduled_at: at, **attrs)
       return check.stop!("disabled", "disabled") unless plugin&.enabled? && rule.enabled? && DataInvariants.enabled?
+
+      return check.stop!("skipped", "cursor_busy") if busy
 
       pending = Check.where(target_id: target.id, state: "queued").lock.pluck(:id)
       return check.stop!("skipped", "target_pressure") if pending.size > target.max_pending_checks
