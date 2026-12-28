@@ -338,6 +338,29 @@ describe("ReviewWorkspaceRoute", () => {
     expect(approve.compareDocumentPosition(findings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it("wraps long unbroken Job titles in the desktop rail and main heading without truncating them", async () => {
+    const longTitle = "TestHydrateEvictionRaceNeverLeaksNotFoundEvenWhenTheReviewRailIsNarrow"
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ count: 1, jobs: [{ ...job(), title: longTitle }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      })
+    )
+    renderRoute("/review/JOB-42", 1280)
+
+    const rail = await screen.findByRole("complementary", { name: "Ready now" })
+    const railTitle = within(rail).getByText(longTitle)
+    const heading = await screen.findByRole("heading", { name: longTitle })
+
+    expect(rail).toHaveClass("min-w-0")
+    expect(railTitle).toHaveClass("min-w-0", "break-words", "[overflow-wrap:anywhere]")
+    expect(heading).toHaveClass("min-w-0", "break-words", "[overflow-wrap:anywhere]")
+    expect(railTitle).not.toHaveClass("truncate", "text-ellipsis", "line-clamp-1")
+    expect(heading).not.toHaveClass("truncate", "text-ellipsis", "line-clamp-1")
+    expect(railTitle).toHaveTextContent(longTitle)
+    expect(heading).toHaveTextContent(longTitle)
+  })
+
   it("approves immediately from the desktop action without confirmation", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ count: 1, jobs: [job()] }), { status: 200, headers: { "Content-Type": "application/json" } })
