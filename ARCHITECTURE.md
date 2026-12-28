@@ -1,6 +1,6 @@
 # Syrus architecture
 
-_Last reviewed: 2026-12-20._
+_Last reviewed: 2026-12-27._
 
 This is the canonical system-wide overview and routing map. It explains how
 Syrus fits together; focused engineering documents own subsystem detail.
@@ -106,6 +106,30 @@ and [Coworker base image](docs/engineering/operations/coworker-base-image.md).
 
 Read [Workflow execution](docs/engineering/architecture/workflow-execution.md)
 and [Workspace lifecycle](docs/engineering/architecture/workspace-lifecycle.md).
+
+## Deterministic monitoring
+
+The optional Monitors plugin is a separate execution plane for short,
+deterministic checks against deployed applications. Targets, immutable monitor
+versions, runs, step results, artifacts, confirmation repeats, and incidents
+are plugin-owned records; monitor runs do not create core Jobs, Workflows,
+Steps, or Runs. A scheduler and deploy detector launch eligible checks through
+a capability-aware worker pool, while a dedicated Node runner executes HTTP,
+browser, network, email, wait, and sandboxed script steps under target host and
+credential boundaries.
+
+Definitions must pass a target dry run before activation. The shared rule
+service validates every human and agent edit, and changes that loosen a check
+remain pending until explicitly approved. Failed checks are repeated before
+they become confirmed incidents, so flakes stay monitoring evidence rather
+than work items. A confirmed incident may cross into the core work system by
+starting an investigation Job; the investigation agent reads bounded evidence
+through plugin MCP tools and reports a verdict and proposed action, but does
+not repair production as part of the monitoring run. The plugin owns its UI,
+chat tools, alerts, retention, runner, migrations, and Lean models and
+conformance fixtures.
+
+Read the [Monitors operator reference](plugins/monitors/docs/syrus_docs/monitors.md).
 
 ## Repository content and GitHub
 
