@@ -27,9 +27,13 @@ module DataInvariants
 
     private
 
+    # Existing rows may predate validation. New definitions must go through
+    # RuleVersions so a raw association create cannot skip the sample.
     def evaluation_shape
-      return if evaluation.is_a?(Hash) && evaluation.keys.all? { |key| key.to_s == "identity_columns" } &&
-        ColumnNames.valid?(evaluation.with_indifferent_access.fetch(:identity_columns, []))
+      return if persisted?
+      return if validation_context == :publication && Hash === evaluation &&
+        ColumnNames.valid?(evaluation["identity_columns"]) && evaluation["identity_columns"].any? &&
+        evaluation["identity_generation"].is_a?(Integer)
 
       errors.add(:evaluation, :invalid)
     end
