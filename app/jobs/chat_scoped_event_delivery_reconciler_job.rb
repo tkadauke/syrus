@@ -25,6 +25,8 @@ class ChatScopedEventDeliveryReconcilerJob < ApplicationJob
 
   def recover_missing_landing_unit_outcomes
     recent_landed_trains.find_each(batch_size: RECOVERY_BATCH_SIZE) do |train|
+      next if ChatLandingUnitOutcome.complete?(merge_train: train, integration_sha: train.integration_sha)
+
       ChatLandingUnitOutcome.publish!(
         merge_train: train,
         integration_sha: train.integration_sha,

@@ -19,18 +19,14 @@ class ChatScopedEventRecipients
   def chat_sessions
     ids = Set.new
     ids << proposal.chat_session_id if proposal&.confirmed?
-    ids.merge(chat_ids_for_job(job)) if job
-    @jobs.each { |member_job| ids.merge(chat_ids_for_job(member_job)) }
+    job_ids = [ job&.id, *@jobs.map(&:id) ].compact.uniq
+    ids.merge(proposal_scope.where(job_id: job_ids).pluck(:chat_session_id)) if job_ids.any?
     ids.merge(chat_ids_for_epic(epic)) if epic
 
     ChatSession.where(id: ids.to_a, system_kind: nil)
   end
 
   private
-
-  def chat_ids_for_job(job)
-    proposal_scope.where(job_id: job.id).pluck(:chat_session_id)
-  end
 
   def chat_ids_for_epic(epic)
     proposal_scope.where(epic_id: epic.id).pluck(:chat_session_id)

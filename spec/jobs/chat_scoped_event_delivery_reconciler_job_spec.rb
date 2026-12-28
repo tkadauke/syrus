@@ -55,6 +55,24 @@ RSpec.describe ChatScopedEventDeliveryReconcilerJob do
     expect(ChatWakeup.where(chat_session: chat).count).to eq(1)
   end
 
+  it "does not republish landing units whose recipient set is complete" do
+    repository = Factories.repository(user: user)
+    epic = Factories.epic(user: user, repository: repository, state: "in_progress")
+    member_job = Factories.job_record(user: user, repository: repository, epic: epic, state: "closed",
+      closure_reason: "pr_merged", landed_sha: "integration-sha")
+    associate(member_job, repository, "complete-landing-unit")
+    train = MergeTrain.create!(repository: repository, epic: epic, base_branch: "main", state: "succeeded",
+      integration_sha: "integration-sha", finished_at: Time.current)
+    MergeTrainMember.create!(merge_train: train, job: member_job, position: 0, state: "merged")
+    ChatLandingUnitOutcome.publish!(merge_train: train, integration_sha: train.integration_sha, unresolved_members: [])
+    allow(ChatLandingUnitOutcome).to receive(:publish!).and_call_original
+
+    described_class.perform_now
+
+    expect(ChatLandingUnitOutcome).not_to have_received(:publish!)
+    expect(chat.scoped_events.where(source_kind: ChatLandingUnitOutcome::EPIC_KIND).count).to eq(1)
+  end
+
   it "creates one event when reconciliation races successful publication" do
     repository = Factories.repository(user: user)
     job = Factories.job_record(user: user, repository: repository, state: "implemented")
