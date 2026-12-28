@@ -172,9 +172,12 @@ RSpec.describe DataInvariants::Database do
       expect(client).to receive(:exec).with("ROLLBACK").ordered
 
       columns = []
-      database.verify("SELECT id FROM accounts", binds: [], timeout_ms: 500,
+      source = database.verify("SELECT id FROM accounts", binds: [], timeout_ms: 500,
         on_columns: ->(fields, pass) { columns << [ fields, pass ] }) { raise "unexpected row" }
       expect(columns).to eq([ [ [ "id" ], 0 ], [ [ "id" ], 1 ] ])
+      expect(database.source_current?(source)).to be(true)
+      credential.update!(payload: { database: "other", username: "reader", password: "private-login" }.to_json)
+      expect(database.source_current?(source)).to be(false)
     end
 
     it "checks revocation at execution time" do
@@ -196,13 +199,53 @@ RSpec.describe DataInvariants::Database do
     end
   end
 
-  describe "MySQL" do
+  shared_context "MySQL target" do
     let(:connection) do
       Syrus::Host::MysqlConnection.new(label: "Reporting", host: "reports.example.org", port: 3306,
         username: "reader", default_database: "reports", allow_writes: true).tap(&:save!)
     end
     let(:credential) { MysqlDbBrowser::CredentialMaterial.store!(connection, "private-login", user: user) }
     let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "mysql", credential_id: credential.id) }
+  end
+
+  describe "publishing against a mutable MySQL connection" do
+    include_context "MySQL target"
+    let(:rule) { target.rules.create!(name: "Accounts") }
+    let(:options) do
+      { rule: rule, context: context, expected_number: 0, adapter: "mysql",
+        sql: "SELECT id FROM accounts", identity_columns: [ "id" ] }
+    end
+    let(:result) { instance_double(Mysql2::Result, fields: [ "id" ]) }
+
+    before do
+      PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: true)
+      statement = instance_double(Mysql2::Statement, execute: result, close: nil)
+      client = instance_double(Mysql2::Client, prepare: statement, query: nil, close: nil)
+      allow(Mysql2::Client).to receive(:new).and_return(client)
+      allow(result).to receive(:each).and_yield({ "id" => 1 })
+    end
+
+    it "requires a reset when the same credential points at another database" do
+      first = DataInvariants::RuleVersions.publish!(**options)
+      connection.update!(default_database: "other")
+      edit = options.merge(expected_number: 1)
+      expect { DataInvariants::RuleVersions.publish!(**edit, confirm_same_identity: true) }
+        .to raise_error(DataInvariants::RuleVersions::ResetRequired)
+      second = DataInvariants::RuleVersions.reset_identity!(**edit)
+      expect(second.evaluation["identity_generation"]).to eq(2)
+      expect(second.evaluation["source_fingerprint"]).not_to eq(first.reload.evaluation["source_fingerprint"])
+      expect(second.evaluation.to_json).not_to match(/reports.example.org|other|private-login|reader/)
+    end
+
+    it "discards a sample when the database changes during verification" do
+      allow(result).to receive(:each) { connection.update!(default_database: "other") }
+      expect { DataInvariants::RuleVersions.publish!(**options) }.to raise_error(DataInvariants::RuleVersions::Stale)
+      expect(rule.reload.current_version).to be_nil
+    end
+  end
+
+  describe "MySQL" do
+    include_context "MySQL target"
     let(:client) { instance_double(Mysql2::Client) }
     let(:verifying) { false }
     let(:statement) { instance_double(Mysql2::Statement) }
