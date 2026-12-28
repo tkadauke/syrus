@@ -237,6 +237,49 @@ RSpec.describe DataInvariants::Incremental, type: :request do
     expect(rule.violations.order(:id).first.resolved_at).to be_nil
   end
 
+  it "leaves absent episodes open when reconciliation resumes on a new snapshot" do
+    cursor["reconcile_interval_seconds"] = 600
+    publish
+    run_check
+    @db.execute("DELETE FROM accounts WHERE id = 1")
+    full = DataInvariants::Scheduler.due!(rule)
+    allow(after_read).to receive(:call) do
+      raise Mysql2::Error if full.reload.pages_completed == 1
+    end
+    expect(run_check(full)).to have_attributes(state: "queued", pages_completed: 1)
+    allow(after_read).to receive(:call)
+    expect(run_check(full)).to have_attributes(state: "completed", rows_processed: 3)
+    expect(rule.violations.unresolved.count).to eq(4)
+  end
+
+  it "rejects limited incremental SQL even without pagination and preserves historical episodes" do
+    cursor["reconcile_interval_seconds"] = 600
+    query[:pagination] = nil
+    publish
+    run_check
+    [ "LIMIT 1", "FETCH FIRST 1 ROW ONLY" ].each do |limit|
+      query[:sql] = "SELECT id FROM accounts #{limit}"
+      expect { publish }.to raise_error(DataInvariants::Database::Rejected)
+    end
+    expect(rule.versions.count).to eq(1)
+    expect(rule.violations.unresolved.count).to eq(4)
+  end
+
+  it "counts candidates from every explicit resume once while recording fresh confirmations" do
+    publish
+    check = DataInvariants::Scheduler.manual!(rule, user: admin)
+    [ 1, 2 ].each do |pages|
+      allow(after_read).to receive(:call) do
+        raise DataInvariants::Database::Rejected if check.reload.pages_completed == pages
+      end
+      expect(run_check(check)).to have_attributes(state: "failed", pages_completed: pages)
+      check = DataInvariants::Scheduler.manual!(rule, user: admin, operation: "resume", from_check_id: check.id)
+    end
+    allow(after_read).to receive(:call)
+    expect(run_check(check)).to have_attributes(state: "completed", rows_processed: 4, violation_count: 4)
+    expect(check.occurrences.count).to eq(4)
+  end
+
   it "keeps a failed interval out of the watermark and explicitly resumes its frozen pages" do
     publish
     first = run_check
@@ -257,7 +300,8 @@ RSpec.describe DataInvariants::Incremental, type: :request do
     request_check(operation: "resume", from_check_id: partial.id)
     expect(response).to have_http_status(:accepted)
     expect(response.body).not_to include("fingerprints", "cursor_upper", "cursor_lower")
-    expect(run_check(rule.checks.last)).to have_attributes(state: "completed", cursor_upper: [ 10 ], rows_processed: 3)
+    expect(run_check(rule.checks.last)).to have_attributes(state: "completed", cursor_upper: [ 10 ], rows_processed: 3,
+      violation_count: 5)
     request_check(operation: "resume", from_check_id: partial.id)
     expect(response.status).to eq(422)
   end
