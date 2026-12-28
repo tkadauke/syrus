@@ -2169,7 +2169,8 @@ function jobSummaryNotices({
   if (payload.merge_train_status && !mergeTrainFailed) notices.push({ id: "merge-train", node: <JobMergeTrainPanel payload={payload} /> })
   if (payload.landing_queue_entry) notices.push({ id: "landing-queue", node: <LandingQueuePanel payload={payload} prefix={prefix} /> })
   if (prChecksPending) notices.push({ id: "pr-checks", node: <PrChecksBanner command={command} payload={payload} /> })
-  if (payload.job.retry_state && (payload.job.retry_state.state_label !== "No failure" || payload.job.retry_state.classification)) {
+  const retry = payload.job.retry_state
+  if (payload.job.state !== "closed" && retry && (retry.state_label !== "No failure" || retry.classification)) {
     notices.push({ id: "retry-state", node: <RetryStatePanel payload={payload} /> })
   }
 

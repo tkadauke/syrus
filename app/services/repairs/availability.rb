@@ -30,6 +30,7 @@ module Repairs
     end
 
     def retry_step
+      return hidden(:retry_step, :terminal_job) if job.closed?
       return hidden(:retry_step, :no_failed_workflow) unless workflow&.failed?
       return disabled(:retry_step, :not_latest_workflow) unless workflow.latest_for_job?
       return disabled(:retry_step, :workspace_lost) if workflow.cleaned_up_at.present?
@@ -51,6 +52,7 @@ module Repairs
     end
 
     def resume_session
+      return hidden(:resume_session, :terminal_job) if job.closed?
       return hidden(:resume_session, :resume_unavailable) if resume_unavailable_problem?
       return hidden(:resume_session, :no_failed_workflow) unless workflow&.failed?
       return disabled(:resume_session, :not_latest_workflow) unless workflow.latest_for_job?

@@ -34,6 +34,22 @@ describe("RecoveryCard", () => {
     }
   })
 
+  it("describes hold and lock release history without exposing internal reason codes", () => {
+    const actor = { actor: "Operator", actor_type: "human", origin: "UI" }
+    const data = payload({
+      recovery_decision: { kind: "no_changes_produced", mode: "closure", recommended_action: "close_no_change", explanation: "No changes", evidence: {} },
+      recovery_timeline: [
+        { ...actor, id: 1, action: "hold", reason: "scheduled_retry" },
+        { ...actor, id: 2, action: "release_lock", reason: "inactive_holder" }
+      ]
+    })
+    render(<RecoveryCard command={command()} payload={data} />)
+    expect(screen.getByText("Relaunches held")).toBeVisible()
+    expect(screen.getByText("Scheduled retry")).toBeVisible()
+    expect(screen.getByText("Locks released")).toBeVisible()
+    expect(screen.getByText("Inactive lock holder")).toBeVisible()
+  })
+
   it("releases a hold through the existing unpause command", () => {
     const control = command()
     const data = payload({

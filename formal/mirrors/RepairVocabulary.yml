@@ -188,11 +188,11 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_step
-    sha: 27a4ac3c782926da
+    sha: a5a1967347a86d52
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: resume_session
-    sha: b9d56aea1812e8f2
+    sha: cdc64d35d6350743
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: answer_question

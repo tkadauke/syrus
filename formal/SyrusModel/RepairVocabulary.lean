@@ -41,11 +41,11 @@ structure State where
   passes : Gate → Bool
 
 def gates : Operation → List Gate
-  | .retryStep => [.workflowFailed, .latestWorkflow, .workspacePresent, .changeNeeded,
+  | .retryStep => [.openJob, .workflowFailed, .latestWorkflow, .workspacePresent, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows,
       .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
       .capableWorker]
-  | .resumeSession => [.resumeSupported, .workflowFailed, .latestWorkflow,
+  | .resumeSession => [.openJob, .resumeSupported, .workflowFailed, .latestWorkflow,
       .workspacePresent, .noActiveJobRun, .noActiveLock, .sessionPresent]
   | .answerQuestion => [.parkedQuestion]
   | .newAttempt => [.newAttemptEligible]
@@ -108,6 +108,10 @@ theorem disabled_reason_is_failing_gate (checks : List Gate) (state : State) (ga
         cases value : state.passes head
         · rfl
         · contradiction
+
+theorem closed_job_prevents_retry_and_resume (s : State) (h : s.passes .openJob = false) :
+    offered .retryStep s = false ∧ offered .resumeSession s = false := by
+  simp [offered, gates, firstFailure, h]
 
 theorem existing_pull_request_prevents_successful_closure (s : State)
     (pr : s.passes .noPullRequest = false) : offered .closeNoChange s = false := by

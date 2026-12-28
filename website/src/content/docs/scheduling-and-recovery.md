@@ -118,6 +118,7 @@ When a failed attempt produced no changes or had no commits to publish,
 dependencies. It is unavailable when the Job already has a pull request,
 even if a follow-up produced no changes. **Abandon Job** cancels active
 work and closes the Job as cancelled. Neither repair is available after landing or deployment.
+After either closure, reopen the Job before retrying a failed step or resuming a session.
 
 Use **Hold relaunches** to pause scheduled retries, queued relaunches or a
 Job that tripped runaway protection. Running work can finish. **Unpause**
