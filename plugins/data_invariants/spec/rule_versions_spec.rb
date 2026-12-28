@@ -159,10 +159,10 @@ RSpec.describe DataInvariants::RuleVersions do
 
   it "binds ordered parameters, enforces ascending cursors and retains precise parameter values" do
     parameters = [ [ "after_id", "integer", 0 ], [ "minimum", "decimal", "1.200" ],
-      [ "start", "timestamp", "2026-10-01T12:15:32.123456Z" ], [ "size", "integer", 2 ], [ "skip", "integer", 0 ] ]
+      [ "start", "timestamp", "2026-10-01T12:15:32.123456Z" ] ]
       .map { |name, type, value| { "name" => name, "type" => type, "value" => value } }
-    query = { sql: "SELECT id, note FROM accounts WHERE id > ? AND amount > ? AND created_at > ? ORDER BY id LIMIT ? OFFSET ?",
-      parameters: parameters, pagination: { "limit" => "size", "offset" => "skip" },
+    query = { sql: "SELECT id, note FROM accounts WHERE id > ? AND amount > ? AND created_at > ?",
+      parameters: parameters, pagination: { "columns" => [ "id" ], "page_size" => 2 },
       cursor: { "columns" => [ "id" ], "parameters" => [ "after_id" ] } }
     rows.first["id"] = 0
     expect { publish(**query) }.to raise_error(DataInvariants::RuleSample::Invalid)
@@ -170,9 +170,9 @@ RSpec.describe DataInvariants::RuleVersions do
     version = publish(**query)
     expect(version.reload.evaluation).to include(query.except(:sql).stringify_keys)
     expect(database).to have_received(:verify).twice do |sql, binds:, timeout_ms:, **|
-      expect(sql).to eq(query[:sql])
+      expect(sql).to include(query[:sql], "ORDER BY page_rows.id ASC LIMIT ?")
       expect(timeout_ms).to eq(100)
-      expect(binds.map(&:value)).to eq([ 0, BigDecimal("1.2"), Time.iso8601("2026-10-01T12:15:32.123456Z"), 2, 0 ])
+      expect(binds.map(&:value)).to eq([ 0, BigDecimal("1.2"), Time.iso8601("2026-10-01T12:15:32.123456Z"), 1, nil, 2 ])
     end
   end
 end
