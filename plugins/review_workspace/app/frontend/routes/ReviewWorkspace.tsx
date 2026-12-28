@@ -8,6 +8,7 @@ import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
 import { addAppEventListener } from "@app/lib/appEvents"
+import { hasDismissLayers } from "@app/lib/dismissLayers"
 import { normalizeJobDetailPayload } from "@app/lib/entityStore"
 import { Markdown } from "@app/lib/Markdown"
 import { routePrefix, withRoutePrefix } from "@app/lib/routing"
@@ -969,6 +970,7 @@ function DecisionPanel({
       if (event.key === "Escape") {
         if (feedbackOpen) setFeedbackOpen(false)
         else if (confirming) setConfirming(false)
+        else if (event.defaultPrevented || hasDismissLayers()) return
         else onExit()
       }
     }
@@ -1165,6 +1167,14 @@ function WorkspaceMessage({ children }: { children: ReactNode }) {
 }
 function EmptyWorkspace({ onExit }: { onExit: () => void }) {
   const { t } = useT("review_workspace")
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || hasDismissLayers()) return
+      onExit()
+    }
+    window.addEventListener("keydown", escape)
+    return () => window.removeEventListener("keydown", escape)
+  }, [onExit])
   return (
     <WorkspaceMessage>
       <div className="text-center">
