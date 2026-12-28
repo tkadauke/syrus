@@ -19,9 +19,11 @@ class EmergencyLandConfirmJob < ApplicationJob
       user.repositories.active.find(Job.find(payload.fetch("job_id")).repository_id)
     end
 
-    raise ArgumentError, "Emergency land is not enabled on this instance" unless Feature.emergency_land_enabled?
-    raise ArgumentError, "emergency_land is only available in Coding Mode chat sessions" unless chat.coding?
-    raise ArgumentError, "Emergency land requires repository admin permissions" unless EmergencyLand::Permission.granted?(user: user, repository: repository)
+    raise PendingActions::PreconditionMoot.new("Emergency land is not enabled on this instance", reason_code: "feature_disabled") unless Feature.emergency_land_enabled?
+    raise PendingActions::PreconditionMoot.new("emergency_land is only available in Coding Mode chat sessions", reason_code: "coding_mode_lapsed") unless chat.coding?
+    unless EmergencyLand::Permission.granted?(user: user, repository: repository)
+      raise PendingActions::PreconditionMoot.new("Emergency land requires repository admin permissions", reason_code: "permission_lapsed")
+    end
 
     action.update_confirmation_progress!("running", "Capturing and emergency landing the confirmed change...")
     if payload["job_id"].present?
@@ -32,10 +34,13 @@ class EmergencyLandConfirmJob < ApplicationJob
     end
     expected_sha = payload.fetch("head_sha")
     if direct_capture_created && !snapshot_sha_matches?(job.emergency_land_source_sha, expected_sha)
-      raise ArgumentError, "The confirmed head moved from #{expected_sha} to #{job.emergency_land_source_sha}; request a new emergency-land confirmation."
+      raise PendingActions::PreconditionMoot.new(
+        "The confirmed head moved from #{expected_sha} to #{job.emergency_land_source_sha}; request a new emergency-land confirmation.",
+        reason_code: "head_moved"
+      )
     end
     result = EmergencyLand::Lander.land(job: job, user: user, expected_sha: direct_capture_created ? job.emergency_land_source_sha : expected_sha)
-    raise ArgumentError, result.message if result.refused?
+    raise PendingActions::PreconditionMoot.new(result.message, reason_code: "github_mergeability_lapsed") if result.refused?
     raise StandardError, result.message if result.failure?
     merge_completed = true
 
