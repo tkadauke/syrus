@@ -2295,7 +2295,7 @@ module WorkEngine
           return skipped("MergeTrain ##{train.id} is #{train.state}, not succeeded") unless train.state == "succeeded"
           return skipped("MergeTrain ##{train.id} has no integration SHA") if train.integration_sha.blank?
 
-          repaired = repair_members!(train)
+          repaired = with_transition_reason { repair_members!(train) }
 
           return skipped("no merge-train members repaired") if repaired.zero?
 
