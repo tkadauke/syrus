@@ -62,7 +62,7 @@ module Steps
     end
 
     def upstream_agentic_run
-      latest_succeeded_run_for(%w[respond analyze_and_fix manual_agentic_run])
+      latest_succeeded_run_for(%w[respond analyze_and_fix] + ::ManualAgenticRun::REPAIR_KINDS)
     end
 
     def fallback_prompt

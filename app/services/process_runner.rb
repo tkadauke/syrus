@@ -708,7 +708,8 @@ class ProcessRunner
     @unsetenv_others = unsetenv_others
     @pgroup = pgroup
     @resource_limits = resource_limits
-    @stop_requested = stop_requested
+    budget = run.agent_budget if kind == "agent" && run.respond_to?(:agent_budget)
+    @stop_requested = budget ? -> { budget.exhausted? || stop_requested.call } : stop_requested
     @on_output_chunk = on_output_chunk
     @on_output_line = on_output_line
     @on_output_line_fragment = on_output_line_fragment

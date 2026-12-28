@@ -76,6 +76,10 @@ module Permissions
     end
 
     def role_for(request)
+      if request.run && AgentRole.for_step_kind(request.run.step&.kind) == AgentRole::WORKFLOW_BREAK_GLASS_REPAIR
+        return AgentRole::WORKFLOW_BREAK_GLASS_REPAIR
+      end
+
       candidate = request.agent.to_s
       return candidate if AgentRole::ALL_ROLES.include?(candidate)
 
