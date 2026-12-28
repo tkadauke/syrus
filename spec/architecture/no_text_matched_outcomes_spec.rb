@@ -86,7 +86,6 @@ RSpec.describe "text-matched outcomes" do
     "app/services/runtime_images/builds/runner.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/runtime_images/oci_registry/diagnostics.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/skills/add_ci_workflow.rb" => { count: 1, reason: TEXT_PARSING },
-    "app/services/steps/base.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/syrus_mcp/submit_visual_artifact_tool.rb" => { count: 1, reason: TEXT_PARSING },
     "app/services/work_engine/reconciler.rb" => { count: 1, reason: TEXT_OUTCOME },
     "app/services/work_engine/repair_executor.rb" => { count: 1, reason: TEXT_OUTCOME },
