@@ -58,9 +58,11 @@ module DataInvariants
 
     def validate!(values)
       values.zip(types).each do |value, type|
-        raise RuleSample::InvalidCursor if value.nil? || (Integer === value && !value.between?(MIN, MAX))
+        raise Database::Rejected if value.nil? || (Integer === value && !value.between?(MIN, MAX))
         Database::Bind.new(type: type, value: value)
       end
+    rescue Database::Rejected
+      raise RuleSample::InvalidCursor
     end
 
     def bounded(lower, upper)

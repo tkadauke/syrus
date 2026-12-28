@@ -46,8 +46,8 @@ For automation, use these administrator endpoints under
 
 An invalid rule suspends observation. The inventory includes `invalid_reason`
 with a code and version ID, plus recovery instructions. For `schema_drift`,
-restore the expected tables, columns and key types or publish a corrected
-version. For `missing_credentials`, restore the target credential. For
+restore the expected tables, columns, cursor types and comparison operators
+or publish a corrected version. For `missing_credentials`, restore the target credential. For
 `invalid_query`, correct the SQL and publish a new version. Test and activate
 again to resume. A transient connection failure leaves the rule enabled.
 
@@ -277,8 +277,11 @@ unsupported feature, check the target server version and SQL dialect.
   10,000 rows and 10 MiB per pass.
 - Up to 32 named evidence columns are eligible for disclosure. The default empty
   list permits none. Wildcards and duplicate names are rejected.
-- Leave Job policy unset for no filing. Use `root_cause` for preventing new
-  violations or `remediation` for correcting existing data.
+- Job policy records the intent to prevent new violations (`root_cause`) or
+  correct existing data (`remediation`). The inventory reports
+  `automatic_job_filing_eligible` only as a policy indicator. It is true for
+  enabled rules with a policy and false for drafts, disabled or invalid rules.
+  Checks do not enqueue or create Jobs.
 
 ## External database access
 

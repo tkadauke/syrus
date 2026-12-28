@@ -1152,9 +1152,11 @@ interval or rewind to an earlier completed check ID. A failed scan preserves
 the last completed cursor.
 
 Disabling a rule suspends observation, scheduling and automatic Job eligibility.
+Job eligibility reflects the saved policy and rule state. Checks do not file Jobs.
 Queued checks stop and running checks cannot commit further pages. Open
 violations, check history, versions and cursors remain intact. An invalid rule
-shows recovery instructions. Restore missing credentials, repair the schema
+shows recovery instructions. Check cursor types and comparison operators
+when a column type changes. Restore missing credentials, repair the schema
 or publish corrected SQL, then test and activate again.
 
 Administrators can also use `POST /api/v1/admin/data_invariants/rules/{id}/disable`

@@ -53,8 +53,13 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     end
   end
 
-  { PG::UndefinedColumn => "schema_drift", PG::SyntaxError => "invalid_query" }.each do |exception, code|
-    it "suspends a rule on #{code} and exposes redacted recovery instructions" do
+  {
+    PG::UndefinedColumn => "schema_drift",
+    PG::UndefinedFunction => "schema_drift",
+    PG::DatatypeMismatch => "schema_drift",
+    PG::SyntaxError => "invalid_query"
+  }.each do |exception, code|
+    it "suspends a rule on #{exception} and exposes redacted recovery instructions" do
       allow(client).to receive(:send_query_params).and_raise(exception, "private diagnostic")
       described_class.perform_now(check.id)
       expect(check.reload.outcome).to eq("unknown")
