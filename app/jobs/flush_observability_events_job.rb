@@ -18,7 +18,7 @@ class FlushObservabilityEventsJob < ApplicationJob
   private
 
   def prune_expired(model, index: nil)
-    index&.prune_before(model::RETENTION.ago) if index
+    prune_expired_index(index, model::RETENTION.ago) if index
     deleted = 0
     MAX_DELETE_BATCHES.times do
       ids = model.expired.reorder(nil).limit(DELETE_BATCH_SIZE).pluck(:id)
@@ -31,5 +31,12 @@ class FlushObservabilityEventsJob < ApplicationJob
     end
     Rails.logger.info("[FlushObservabilityEventsJob] pruned #{deleted} #{model.name} rows") if deleted.positive?
     deleted
+  end
+
+  def prune_expired_index(index, cutoff)
+    MAX_DELETE_BATCHES.times do
+      deleted = index.prune_before(cutoff, limit: DELETE_BATCH_SIZE)
+      break if deleted.to_i < DELETE_BATCH_SIZE
+    end
   end
 end

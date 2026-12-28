@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -34,10 +35,11 @@ func main() {
 }
 
 func run() error {
-	token := os.Getenv("GIT_MIRROR_TOKEN")
-	if len(token) < minTokenLength {
-		return fmt.Errorf("GIT_MIRROR_TOKEN must be set to at least %d characters", minTokenLength)
+	tokens, err := parseTokens(os.Getenv("GIT_MIRROR_TOKEN"))
+	if err != nil {
+		return err
 	}
+	logConfiguredTokens(log.Default(), len(tokens))
 	syncInterval, err := durationEnv("GIT_MIRROR_SYNC_INTERVAL", 30*time.Second)
 	if err != nil {
 		return err
@@ -63,7 +65,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              envOr("GIT_MIRROR_LISTEN", ":8080"),
-		Handler:           server.New(store, token),
+		Handler:           server.NewWithTokens(store, tokens, log.Default()),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
@@ -77,6 +79,28 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+func parseTokens(raw string) ([]string, error) {
+	var tokens []string
+	for _, entry := range strings.Split(raw, ",") {
+		token := strings.TrimSpace(entry)
+		if token == "" {
+			continue
+		}
+		if len(token) < minTokenLength {
+			return nil, fmt.Errorf("GIT_MIRROR_TOKEN entries must each be at least %d characters", minTokenLength)
+		}
+		tokens = append(tokens, token)
+	}
+	if len(tokens) == 0 {
+		return nil, fmt.Errorf("GIT_MIRROR_TOKEN must be set to at least %d characters", minTokenLength)
+	}
+	return tokens, nil
+}
+
+func logConfiguredTokens(logger *log.Logger, count int) {
+	logger.Printf("git-mirror: %d tokens configured", count)
 }
 
 // healthcheck lets the image's HEALTHCHECK work without curl or wget.

@@ -313,31 +313,96 @@ describe("landing queue status column", () => {
     expect(status).toHaveAttribute("title", "CI repair made no effective change and checks are still failing on JOB-2")
   })
 
-  it("renders true landing blockers with warning styling in the same column", () => {
+  it.each([
+    ["evidence_warning_pending", "Landing held: visual review approved without usable screenshots"],
+    ["landing_paused", "Landing paused"]
+  ])("renders the cautionary %s blocker with warning styling", (key, label) => {
     renderTable([
       jobItem({
         id: 2,
-        landing_queue_blocked_reason: { key: "landing_paused" },
+        landing_queue_blocked_reason: { key },
         landing_queue_wait_reason: null
       })
     ])
 
-    const status = screen.getByText("Landing paused").closest("[data-status-pill]")
-    expect(status?.className).toContain("bg-danger-surface")
+    const status = screen.getByText(label).closest("[data-status-pill]")
+    expect(status?.className).toContain("bg-warning-surface")
+    expect(status?.className).not.toContain("bg-danger-surface")
   })
 
-  it("renders queued bundle membership with non-danger styling", () => {
+  it.each([
+    ["active_workflow", "Active workflow"],
+    ["auto_retry_backoff", "Auto-retry backoff"],
+    ["blocked_by_active_landing_unit", "Blocked by active landing unit"],
+    ["epic_sibling_implementation_active", "Epic sibling implementation active"],
+    ["epic_wide_workflow_active", "Epic-wide workflow active"],
+    ["preempted", "Preempted"],
+    ["pr_checks_pending", "PR checks pending on"],
+    ["queued_in_bundle", "Queued in bundle"],
+    ["urgent_job_active", "Urgent job active"],
+    ["waiting_active_merge_train", "Job bundle waiting for active merge train"],
+    ["waiting_rebase_slot", "Waiting for a rebase slot"]
+  ])("renders the neutral %s blocker with informational styling", (key, label) => {
     renderTable([
       jobItem({
         id: 3,
-        landing_queue_blocked_reason: { key: "queued_in_bundle" },
+        landing_queue_blocked_reason: { key, params: { slug: "JOB-3" } },
         landing_queue_wait_reason: null
       })
     ])
 
-    const status = screen.getByText("Queued in bundle").closest("[data-status-pill]")
+    const status = screen.getByText(label, { exact: false }).closest("[data-status-pill]")
     expect(status?.className).toContain("bg-info-surface")
     expect(status?.className).not.toContain("bg-danger-surface")
+  })
+
+  it.each([
+    ["approval_not_satisfied", "Delivery approval no longer satisfied"],
+    ["dependency_approval_withdrawn", "Dependency approval withdrawn"],
+    ["dependency_failed", "Dependency failed"],
+    ["pr_checks_failing", "PR checks failing on"],
+    ["review_requested_changes", "Review requested changes"],
+    ["unapplied_chat_feedback", "Chat feedback was cancelled before it was pushed"]
+  ])("renders the problem %s blocker with danger styling", (key, label) => {
+    renderTable([
+      jobItem({
+        id: 4,
+        landing_queue_blocked_reason: { key, params: { slug: "JOB-4" } },
+        landing_queue_wait_reason: null
+      })
+    ])
+
+    const status = screen.getByText(label, { exact: false }).closest("[data-status-pill]")
+    expect(status?.className).toContain("bg-danger-surface")
+    expect(status?.className).not.toContain("bg-warning-surface")
+  })
+
+  it("renders a neutral string reason with informational styling", () => {
+    renderTable([
+      jobItem({
+        id: 5,
+        landing_queue_blocked_reason: "Merge train queued: urgent job active",
+        landing_queue_wait_reason: null
+      })
+    ])
+
+    const status = screen.getByText("Merge train queued: urgent job active").closest("[data-status-pill]")
+    expect(status?.className).toContain("bg-info-surface")
+    expect(status?.className).not.toContain("bg-danger-surface")
+  })
+
+  it("keeps an error string reason styled as a problem", () => {
+    renderTable([
+      jobItem({
+        id: 6,
+        landing_queue_blocked_reason: "Landing state drift: no active workflow",
+        landing_queue_wait_reason: null
+      })
+    ])
+
+    const status = screen.getByText("Landing state drift: no active workflow").closest("[data-status-pill]")
+    expect(status?.className).toContain("bg-danger-surface")
+    expect(status?.className).not.toContain("bg-warning-surface")
   })
 
   it("renders blocked-folder reasons with copyable slug buttons", () => {

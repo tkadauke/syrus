@@ -912,11 +912,19 @@ export function RetryFeedbackDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (required && !trimmedFeedback) return
 
     const body = { ...(input.body as Record<string, unknown> | undefined) }
     if (provider && provider !== defaultProvider) body.agent_provider = provider
     if (trimmedFeedback) body.retry_context = trimmedFeedback
     command.mutate({ ...input, method: "post", body }, { onSuccess: onClose })
+  }
+
+  function submitOnShortcut(event: KeyboardEvent<HTMLFormElement>) {
+    if (command.isPending || event.key !== "Enter" || (!event.metaKey && !event.ctrlKey)) return
+
+    event.preventDefault()
+    event.currentTarget.requestSubmit()
   }
 
   return (
@@ -944,7 +952,7 @@ export function RetryFeedbackDialog({
             <CloseIcon className="h-4 w-4" />
           </button>
         </div>
-        <form className="mt-4 space-y-3" onSubmit={submit}>
+        <form className="mt-4 space-y-3" onKeyDown={submitOnShortcut} onSubmit={submit}>
           {showProvider ? (
             <>
               <label className="block text-sm font-medium text-text-secondary" htmlFor="retry-provider">

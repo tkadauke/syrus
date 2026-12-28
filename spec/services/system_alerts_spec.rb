@@ -428,6 +428,13 @@ RSpec.describe SystemAlerts do
         include(text: "Recheck Codex", path: "/api/v1/app/credentials/recheck_provider_availability")
       )
       expect(described_class.active_for(user: user).map(&:id)).not_to include("codex_usage:#{user.id}")
+
+      user.update!(codex_auth_mode: "api_key", codex_api_key: "old-key")
+      account = user.default_provider_account("codex")
+      account.update!(credential_payload: account.credential_payload.merge("codex_api_key" => "replacement"))
+      ProviderCredentialRecovery.commit!(user: user, provider: "codex", provider_account: account.reload)
+
+      expect(described_class.active_for(user: user).map(&:id)).not_to include("provider_auth:codex:#{user.id}")
     end
 
     it "adds a scoped reauthorization modal action for connectable providers" do
