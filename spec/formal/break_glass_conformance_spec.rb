@@ -16,20 +16,59 @@ RSpec.describe "Break-glass worker and budget conformance" do
     resolver
   end
 
-  it "matches the Lean admission and exhaustion decisions at both boundaries" do
+  let(:prepare) { Step.create!(workflow: workflow, kind: "prepare", position: 1) }
+  let(:grader) do
+    Step.create!(workflow: workflow, kind: "grader", position: 2,
+      placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+      details: { "name" => "mac", "required_capabilities" => { "os" => [ "macos" ], "arch" => [ "arm64" ] } })
+  end
+
+  it "routes the workspace and retries to Linux brokers while independent graders use their own Mac queue" do
+    allow(Feature).to receive(:distributed_workflow_dag_enabled?).and_return(true)
+    rows = FormalConformance.cases("break_glass")
+    expect(rows.size).to eq(64)
+    rows.uniq { |row| row.values_at("distributed", "repair", "workflow", "broker", "healthy") }.each do |row|
+      workflow.trigger_kind = row.fetch("workflow") ? "break_glass_repair" : "retry"
+      candidate = row.fetch("repair") ? step : prepare
+      candidate = grader if row.fetch("distributed")
+      resolver = RunQueueResolver.new(workflow: workflow, step: candidate)
+      check = row.fetch("repair") ? "gh" : "git"
+      diagnostics = { WorkerEnvironmentSmoke::DIAGNOSTIC_KEY => { "failed" => row.fetch("healthy") ? [] : [ check ] } }
+      # Stub the live Solid Queue heartbeat boundary in the single-database test environment.
+      allow(resolver).to receive(:live_worker_payloads).and_return([
+        { hostname: "linux", queues: [ "runs_gh_broker" ], capability_diagnostics: diagnostics,
+          capabilities: { "os" => [ "linux" ], "toolchain" => row.fetch("broker") ? [ "gh_broker" ] : [] } },
+        { hostname: "mac", queues: [ "runs-macos-arm64" ], capability_diagnostics: diagnostics,
+          capabilities: { "os" => [ "macos" ], "arch" => [ "arm64" ] } }
+      ])
+      decision = resolver.resolve
+      expect(decision.queue_name).to eq(row.fetch("needsBroker") ? "runs_gh_broker" : "runs-macos-arm64")
+      expect(Array(decision.requirements["toolchain"]).include?("gh_broker")).to eq(row.fetch("needsBroker"))
+      expect(decision.blocked?).to eq(!row.fetch("eligible")), row.inspect
+    end
+  end
+
+  it "matches stop polls and classified failures at both budget boundaries" do
     freeze_time do
-      rows = FormalConformance.cases("break_glass")
-      expect(rows.size).to eq(16)
-      rows.each do |row|
-        tools = row.fetch("broker") ? [ "gh_broker" ] : []
-        decision = resolver_for(tools, healthy: row.fetch("healthy")).resolve
-        expect(decision.queue_name).to eq("runs_gh_broker")
-        expect(decision.requirements.fetch("toolchain")).to include("gh_broker")
-        expect(decision.blocked?).to eq(!row.fetch("eligible")), row.inspect
+      run = Run.new(step: step)
+      FormalConformance.cases("break_glass").uniq { |row| row.values_at("elapsed", "calls", "requested", "timedOut") }.each do |row|
         budget = ManualAgenticRun::Budget.new(started_at: row.fetch("elapsed").seconds.ago, calls: row.fetch("calls"))
-        expect(budget.exhausted?).to eq(!row.fetch("remaining")), row.inspect
+        run.agent_budget = budget
+        runner = ProcessRunner.new(env: {}, command: [ "true" ], mounts: ProcessRunner.probe_mounts,
+          network: "grader", timeout: 1, kind: "agent", run: run, stop_requested: -> { row.fetch("requested") })
+        expect(runner.instance_variable_get(:@stop_requested).call).to eq(row.fetch("stop"))
+        expect(budget.exhausted?).to eq(!row.fetch("remaining"))
+        expect(failure_limit(budget, row.fetch("timedOut"))).to eq(row.fetch("failure"))
       end
     end
+  end
+
+  def failure_limit(budget, timed_out)
+    budget.check!(timed_out: timed_out)
+    "none"
+  rescue Steps::Base::StepFailed => error
+    expect(error.problem.code).to eq("repair_budget_exhausted")
+    error.evidence.fetch(:limit)
   end
 
   it "requires explicit broker membership even on a wildcard or local worker" do
