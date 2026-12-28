@@ -28,6 +28,16 @@ RSpec.describe "Data Invariants records" do
     expect(version.reload.sql).to include("owner_id")
   end
 
+  it "prevents counter writes from changing the current version" do
+    first = version
+    current = rule.versions.create!(number: 3, sql: "SELECT 3")
+    expect { first.increment!(:number, 3) }.to raise_error(ActiveRecord::ReadOnlyRecord)
+    expect { current.decrement!(:number) }.to raise_error(ActiveRecord::ReadOnlyRecord)
+    expect(first.reload.number).to eq(1)
+    expect(current.reload.number).to eq(3)
+    expect(rule.reload.current_version).to eq(current)
+  end
+
   it "validates version ownership, numbering, SQL and evaluation columns" do
     expect(DataInvariants::RuleVersion.new(number: 1, sql: "SELECT 1")).to be_invalid
     version
