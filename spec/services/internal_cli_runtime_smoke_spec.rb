@@ -99,23 +99,14 @@ RSpec.describe "Syrus CLI inside workflow runtime", :ci_only do
     return built if built.exist?
 
     FileUtils.mkdir_p(built.dirname)
-    go = go_command
     _stdout, stderr, status = Open3.capture3(
-      *go,
+      *SpecGoToolchain.command,
       "build", "-o", built.to_s, ".",
       chdir: Rails.root.join("cli").to_s
     )
     raise "failed to build Syrus CLI for smoke spec: #{stderr}" unless status.success?
 
     built
-  end
-
-  def go_command
-    if system("mise", "--version", out: File::NULL, err: File::NULL)
-      [ "mise", "exec", "go@1.26.5", "--", "go" ]
-    else
-      [ "go" ]
-    end
   end
 
   def around_env(values)
