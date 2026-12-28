@@ -11,12 +11,12 @@ module DataInvariants
       @open = Violation.unresolved.where(rule_id: check.rule_id, target_id: check.target_id,
         identity_generation: @config.fetch("identity_generation"))
       @database = database
-      @full = check.reconciliation? || (!@config["cursor"] && definition.unlimited?)
+      @full = definition.unlimited? && (check.reconciliation? || !@config["cursor"])
       @resumed = check.pages_completed.positive?
     end
 
     def probe
-      return unless @definition.incremental && !@full
+      return unless @definition.incremental && @definition.unlimited? && !@full
 
       # Confirmed rows move to the back of the queue. Bound the extra read
       # independently so a backlog cannot consume the candidate scan budget.
@@ -53,7 +53,11 @@ module DataInvariants
         missing = @expected.except(*@matches.fingerprints).values
         @matches.exclude!(@check.occurrences.where(fingerprint: @matches.fingerprints).pluck(:fingerprint))
         @matches.persist!
-        @check.violation_count += @matches.fingerprints.size
+        # A fresh confirmation deserves an occurrence on this check, even
+        # when an earlier page already counted it before an explicit resume.
+        carried = @check.page_checkpoint.fetch("candidate_check_ids", [])
+        overlap = Occurrence.where(check_id: carried, fingerprint: @matches.fingerprints).distinct.count(:fingerprint)
+        @check.violation_count += @matches.fingerprints.size - overlap
         resolve(@open.where(id: missing.map(&:id)), "targeted")
       elsif @full && !@resumed
         resolve(@open, "complete")
