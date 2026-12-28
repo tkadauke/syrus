@@ -70,6 +70,27 @@ RSpec.describe "Mcp::Tools side-effect pending tools" do
     expect(job.reload).to be_triaging
   end
 
+  it "refuses reopen_job before creating a card when the Job is not closed" do
+    job = Factories.job_record(repository: repository, state: "running")
+
+    response = call_tool("reopen_job", job_id: job.id)
+
+    expect(response.dig(:result, :isError)).to be true
+    expect(text(response)).to include("Only a closed Job can be reopened")
+    expect(chat_session.pending_actions.where(action: "reopen_job")).to be_empty
+  end
+
+  it "cancels reopen_job as moot when the Job is no longer closed at confirmation" do
+    job = Factories.job_record(repository: repository, state: "closed", closure_reason: "cancelled", finished_at: 1.hour.ago)
+    action = pending_action_from(call_tool("reopen_job", job_id: job.id))
+    job.update_columns(state: "triaging", closure_reason: nil, finished_at: nil)
+
+    expect { action.confirm! }.to raise_error(PendingActions::PreconditionMoot)
+    expect(action.reload).to have_attributes(
+      state: "cancelled", execution_status: "moot", execution_error_code: "not_closed"
+    )
+  end
+
   it "creates a grouped pending action for reopen_job job_ids" do
     job_one = Factories.job_record(repository: repository, state: "closed", closure_reason: "cancelled", finished_at: 1.hour.ago)
     job_two = Factories.job_record(repository: repository, issue_number: 43, state: "closed", closure_reason: "cancelled", finished_at: 1.hour.ago)

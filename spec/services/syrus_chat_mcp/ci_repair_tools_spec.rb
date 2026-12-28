@@ -131,6 +131,16 @@ RSpec.describe "SyrusChatMcp CI repair tools", :full_chat_access do
     )
   end
 
+  it "refuses rerun_ci_repair before creating a card while a WorkUnit owns the Job lock" do
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
+    workflow.work_unit.work_unit_locks.find_or_create_by!(lock_key: "job:#{job.id}")
+
+    response = call_tool("rerun_ci_repair", { job_id: job.id, reason: "Retry the failed checks." })
+
+    expect(response.dig(:result, :isError)).to be true
+    expect(chat_session.pending_actions.where(action: "rerun_ci_repair")).to be_empty
+  end
+
   it "creates and confirms a no-op marker that escalates the landing explanation" do
     workflow = Workflows::CiFailure.instantiate(job: job, artifacts: { "head_sha" => sha, "failed_checks" => [] })
 

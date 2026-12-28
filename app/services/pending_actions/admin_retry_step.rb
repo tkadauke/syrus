@@ -8,7 +8,10 @@ module PendingActions
       step_slug = payload.fetch("step_slug").to_s
       failed_step = RetryFailedStepEnqueuer.failed_step_for(workflow)
       unless failed_step&.kind == step_slug
-        raise ArgumentError, "Step '#{step_slug}' is not the retryable failed step on #{workflow.slug}."
+        raise PreconditionMoot.new(
+          "Step '#{step_slug}' is no longer the retryable failed step on #{workflow.slug}.",
+          reason_code: "failed_step_changed"
+        )
       end
 
       progress!("Retrying #{step_slug} in #{workflow.slug}...")

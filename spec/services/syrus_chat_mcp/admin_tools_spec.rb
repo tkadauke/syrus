@@ -1173,6 +1173,36 @@ RSpec.describe "Mcp::Tools admin tools" do
       expect([ job.reload.state, workflow.reload.state, step.reload.state, run.reload.state ]).to eq(states)
     end
 
+    it "cancels admin_retry_step as moot when the failed step becomes non-resumable" do
+      workflow = Factories.job(user: admin, repository: repository).initial_run.step.workflow
+      step = workflow.steps.find_by!(kind: "implement")
+      step.update!(state: "failed")
+      response = call_tool(admin_session, "admin_retry_step",
+        { workflow_id: workflow.id, step_slug: "implement", reason: "Retry the failed implementation." })
+      action = admin_session.pending_actions.find(payload_for(response).fetch(:pending_action_id))
+      step.update!(details: step.details.merge("remediation" => "restart_workflow"))
+
+      expect { action.confirm!(user: admin) }.to raise_error(PendingActions::PreconditionMoot)
+      expect(action.reload).to have_attributes(
+        state: "cancelled", execution_status: "moot", execution_error_code: "remediation_requires_new_attempt"
+      )
+    end
+
+    it "cancels admin_retry_step as moot when a different step becomes retryable" do
+      workflow = Factories.job(user: admin, repository: repository).initial_run.step.workflow
+      original = workflow.steps.find_by!(kind: "implement")
+      original.update!(state: "failed")
+      response = call_tool(admin_session, "admin_retry_step",
+        { workflow_id: workflow.id, step_slug: "implement", reason: "Retry the failed implementation." })
+      action = admin_session.pending_actions.find(payload_for(response).fetch(:pending_action_id))
+      original.update!(state: "succeeded")
+      original.runs.update_all(state: "succeeded", finished_at: Time.current)
+      workflow.steps.create!(kind: "push", position: original.position + 1, state: "failed")
+
+      expect { PendingActions::AdminRetryStep.new(action).execute }
+        .to raise_error(PendingActions::PreconditionMoot, /no longer the retryable failed step/)
+    end
+
     it "rejects an admin_retry_step group atomically when one Workflow is non-resumable" do
       resumable_job = Factories.job_record(user: admin, repository: repository, state: "failed")
       resumable = Workflow.create!(job: resumable_job, trigger_kind: "initial", state: "failed")
@@ -1391,6 +1421,39 @@ RSpec.describe "Mcp::Tools admin tools" do
       expect(body.fetch(:plans).map { |plan| plan.fetch(:job_id) }).to contain_exactly(job_one.id, job_two.id)
       expect(group.reason).to eq("Both branches drifted behind the same base rewrite.")
       expect(group.chat_pending_actions.map { |a| a.payload["job_id"] }).to contain_exactly(job_one.id, job_two.id)
+    end
+
+    it "refuses force_rebase before creating a card when the Job has no PR" do
+      job = Factories.job_record(user: admin, repository: repository, state: "approved", branch_name: "syrus/direct-no-pr")
+
+      response = call_tool(admin_session, "force_rebase", { job_id: job.id, reason: "Refresh the branch." })
+
+      expect(response.dig(:result, :isError)).to be true
+      expect(error_text(response)).to include("repair is unavailable")
+      expect(admin_session.pending_actions.where(action: "force_rebase")).to be_empty
+    end
+
+    it "refuses force_rebase before creating a card when the Job has no branch" do
+      job = Factories.job_record(user: admin, repository: repository, state: "approved", branch_name: nil, pr_number: 205)
+
+      response = call_tool(admin_session, "force_rebase", { job_id: job.id, reason: "Refresh the branch." })
+
+      expect(response.dig(:result, :isError)).to be true
+      expect(error_text(response)).to include("No branch is recorded")
+      expect(admin_session.pending_actions.where(action: "force_rebase")).to be_empty
+    end
+
+    it "cancels force_rebase as moot when the PR is removed before confirmation" do
+      job = Factories.job_record(user: admin, repository: repository, state: "approved",
+        branch_name: "syrus/direct-pr", pr_number: 205)
+      response = call_tool(admin_session, "force_rebase", { job_id: job.id, reason: "Refresh the branch." })
+      action = admin_session.pending_actions.find(payload_for(response).fetch(:pending_action_id))
+      job.update_columns(pr_number: nil, external_pr_number: nil)
+
+      expect { action.confirm!(user: admin) }.to raise_error(PendingActions::PreconditionMoot)
+      expect(action.reload).to have_attributes(
+        state: "cancelled", execution_status: "moot", execution_error_code: "missing_pull_request"
+      )
     end
 
     it "rejects force_rebase dry_run combined with job_ids" do
