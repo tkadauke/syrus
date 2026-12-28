@@ -40,9 +40,10 @@ transitions are deliberately outside the recovery scan.
 Landing-unit aggregation is modelled per recipient chat. A recipient may or
 may not have its aggregate row when publication stops between chats. Membership
 in the successfully landed unit suppresses the member wakeup independently of
-that row, and a fair recovery pass fills the missing aggregate. Unresolved
-members are outside that membership predicate and retain their later repair
-outcomes.
+that row, and a fair recovery pass fills the missing aggregate. A member repair
+is identified by its durable transition reason and remains eligible to notify
+even though the repair changes its mutable member state to merged before the
+after-commit publisher runs.
 -/
 
 namespace SyrusModel
@@ -364,10 +365,12 @@ structure LandingRecipient where
   deriving DecidableEq, Repr
 
 /-- The Ruby suppression predicate is durable merge-train membership, not the
-    presence of this recipient's aggregate row. Unresolved members pass
-    `landedMember = false` and may publish their later repair outcome. -/
-def publishLandingMember (landedMember : Bool) (recipient : LandingRecipient) : LandingRecipient :=
-  if landedMember then recipient else { recipient with memberWakeup := true }
+    presence of this recipient's aggregate row. The reconciler's repair reason
+    exempts a later repaired member even though that transaction has already
+    changed `landedMember` to true when the after-commit publisher runs. -/
+def publishLandingMember (landedMember repairOutcome : Bool)
+    (recipient : LandingRecipient) : LandingRecipient :=
+  if landedMember && !repairOutcome then recipient else { recipient with memberWakeup := true }
 
 /-- A fair landing-unit recovery pass creates the missing aggregate for this
     recipient without manufacturing or removing a member wakeup. -/
@@ -380,14 +383,15 @@ def recoverLandingAggregate (recipient : LandingRecipient) : LandingRecipient :=
     covers failures at any position in the sequential publication loop. -/
 theorem partial_landing_publication_recovers_without_member_wakeup
     (recipient : LandingRecipient) (h : recipient.memberWakeup = false) :
-    let recovered := recoverLandingAggregate (publishLandingMember true recipient)
+    let recovered := recoverLandingAggregate (publishLandingMember true false recipient)
     recovered.aggregate = true ∧ recovered.memberWakeup = false := by
   simp [recoverLandingAggregate, publishLandingMember, h]
 
-/-- An unresolved member is deliberately outside aggregate suppression so a
-    later repair may publish its own outcome. -/
+/-- The production repair marks the member merged before after-commit chat
+    publication. Its durable repair reason still exempts the outcome from the
+    original aggregate suppression. -/
 theorem unresolved_member_repair_can_notify (recipient : LandingRecipient) :
-    (publishLandingMember false recipient).memberWakeup = true := by
+    (publishLandingMember true true recipient).memberWakeup = true := by
   simp [publishLandingMember]
 
 end ChatOutcomeDelivery
