@@ -53,6 +53,12 @@ RSpec.describe Repairs::Availability do
     expect(described_class.new(job).resume_session).to have_attributes(status: "disabled", reason_code: "workspace_lost")
   end
 
+  it "has no resume source when the job has no recovery workflow" do
+    job = Factories.job_record(user:, repository:, state: "implemented")
+
+    expect(described_class.new(job).resume_source_run).to be_nil
+  end
+
   it "offers answer_question only for a live parked workflow question" do
     job, _workflow, step = failed_job
     run = step.runs.create!(job:, trigger_kind: "initial", state: "failed")
