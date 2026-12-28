@@ -3,9 +3,9 @@
 require "rails_helper"
 
 RSpec.describe SpecGoToolchain do
-  def add_executable(directory, name)
+  def add_executable(directory, name, body: "exit 0")
     path = File.join(directory, name)
-    File.write(path, "")
+    File.write(path, "#!/bin/sh\n#{body}\n")
     FileUtils.chmod(0o755, path)
   end
 
@@ -20,6 +20,15 @@ RSpec.describe SpecGoToolchain do
 
   it "falls back to mise with the version declared by the CLI module" do
     Dir.mktmpdir do |directory|
+      add_executable(directory, "mise")
+
+      expect(described_class.command(path: directory)).to eq(["mise", "exec", "go@1.26.0", "--", "go"])
+    end
+  end
+
+  it "falls back to mise when go on PATH is a broken shim" do
+    Dir.mktmpdir do |directory|
+      add_executable(directory, "go", body: "exit 1")
       add_executable(directory, "mise")
 
       expect(described_class.command(path: directory)).to eq(["mise", "exec", "go@1.26.0", "--", "go"])
