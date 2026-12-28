@@ -251,5 +251,24 @@ theorem steps_lock_safe {w w' : World nI nU nK} (hu : w.UniqueRuntime) (h : w.Ho
   | refl => exact ⟨hu, h⟩
   | tail _ hstep ih => exact step_lock_safe ih.1 ih.2 hstep
 
+/-- Cleanup preserves the outcome of an inactive holder. A stale active
+    holder is retired atomically with its locks. Live runs veto both paths. -/
+def releaseLock (u : Fin nU) (terminalWorkflow noLiveRun : Bool) : World nI nU nK :=
+  if !noLiveRun then w
+  else if (w.unit u).state.terminal then w.releaseAll u
+  else if terminalWorkflow then ((w.setState u .cancelled).releaseAll u).sync u
+  else w
+
+theorem release_lock_inactive (u : Fin nU) (k : Fin nK) (terminalWorkflow noLiveRun : Bool)
+    (dropped : (w.releaseLock u terminalWorkflow noLiveRun).holder k ≠ w.holder k) :
+    noLiveRun = true ∧ ((w.releaseLock u terminalWorkflow noLiveRun).unit u).state.terminal = true := by
+  cases noLiveRun <;> simp [releaseLock] at dropped ⊢
+  split
+  · rename_i ht
+    simp [ht]
+  · split
+    · simp [sync_unit, UnitState.terminal]
+    · simp_all
+
 end World
 end SyrusModel

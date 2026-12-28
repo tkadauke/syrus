@@ -5,6 +5,16 @@ RSpec.describe WorkUnits::TerminalWorkflowSync do
   let(:repository) { Factories.repository(user: user) }
   let(:job) { Factories.job_record(user: user, repository: repository) }
 
+  it "keeps the lock while a terminal Workflow still has a running descendant" do
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job:)
+    workflow.update_columns(state: "failed")
+    step = workflow.steps.create!(kind: "implement", position: 1, state: "running")
+    step.runs.create!(job:, trigger_kind: "initial", agent_provider: job.agent_provider, state: "running")
+    lock = workflow.work_unit.work_unit_locks.active.find_by!(lock_key: "job:#{job.id}")
+    expect(described_class.call(workflow)).to be(false)
+    expect(lock.reload).to be_active
+  end
+
   it "marks an active WorkUnit terminal when its workflow is already terminal" do
     workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
     workflow.update_columns(state: "cancelled", finished_at: 1.minute.ago)
