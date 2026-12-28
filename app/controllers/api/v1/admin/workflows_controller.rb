@@ -52,7 +52,9 @@ module Api
             return
           end
 
-          mode = RetryJobs::Modes::FailedStep.new(job: workflow.job, source_workflow_id: workflow.id)
+          mode = RetryJobs::Modes::FailedStep.new(
+            job: workflow.job, source_workflow_id: workflow.id, retry_context: params[:retry_context]
+          )
           result = RecoveryInterventions::Perform.call(
             job: workflow.job, source_workflow: workflow, action: mode.recovery_action,
             mode: "failed_step", actor_type: "operator", actor: current_api_user,
