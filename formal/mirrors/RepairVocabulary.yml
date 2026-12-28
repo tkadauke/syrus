@@ -129,7 +129,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: ResumeEligibility
     method: source_refusal
-    sha: 6bd14d6e52616ec7
+    sha: fb2da651612e0a23
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: from_source?
