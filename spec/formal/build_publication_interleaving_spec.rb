@@ -24,9 +24,10 @@ RSpec.describe "runtime image build publication model conformance", :ci_only do
     )
     _, attempt = orchestrator.claim_next
     service = RuntimeImages::Service.new(provider: provider)
-    writer_barrier = nil
-    reaper_acquired_lock = Queue.new
-    published_before_reaper = Queue.new
+    provider_entered = Queue.new
+    reaper_attempting = Queue.new
+    interleaving = []
+    interleaving_lock = Mutex.new
     builder = double("interleaving builder")
     allow(builder).to receive(:build) do |control:, **|
       expect(control.heartbeat).to be(true)
@@ -39,13 +40,15 @@ RSpec.describe "runtime image build publication model conformance", :ci_only do
     end
     worker_lost = Class.new(Exception)
     interrupted = lambda do |**|
-      writer_barrier.wait(:published_before_failure)
       raise worker_lost, "worker exited"
     end
     allow(provider).to receive(:publish).and_wrap_original do |original, publication_request|
-      writer_barrier.wait(:provider_entered)
-      published_before_reaper << reaper_acquired_lock.pop(timeout: 0.2).nil?
-      original.call(publication_request)
+      interleaving_lock.synchronize { interleaving << :provider_entered }
+      provider_entered << true
+      reaper_attempting.pop
+      original.call(publication_request).tap do
+        interleaving_lock.synchronize { interleaving << :published }
+      end
     end
     # SQLite ignores SELECT ... FOR UPDATE. Preserve the production row-lock
     # semantics while still letting the real with_lock implementation own the
@@ -55,7 +58,7 @@ RSpec.describe "runtime image build publication model conformance", :ci_only do
     allow_any_instance_of(RuntimeImageBuildRequest).to receive(:with_lock).and_wrap_original do |original, *args, &block|
       lock = request_locks_guard.synchronize { request_locks[original.receiver.id] }
       lock.synchronize do
-        reaper_acquired_lock << true if Thread.current[:publication_reaper]
+        interleaving_lock.synchronize { interleaving << :reaper_acquired } if Thread.current[:publication_reaper]
         original.call(*args, &block)
       end
     end
@@ -63,8 +66,7 @@ RSpec.describe "runtime image build publication model conformance", :ci_only do
     expired_at = attempt.started_at + RuntimeImages::Builds::Config.max_attempt_runtime + 1.second
 
     writers = [
-      lambda do |barrier|
-        writer_barrier = barrier
+      lambda do |_barrier|
         begin
           RuntimeImages::Builds::Runner.new(
             orchestrator: RuntimeImages::Builds::Orchestrator.new, service: service, builder: builder,
@@ -74,9 +76,11 @@ RSpec.describe "runtime image build publication model conformance", :ci_only do
           # Simulates an uncatchable worker exit after the provider returned.
         end
       end,
-      lambda do |barrier|
+      lambda do |_barrier|
         Thread.current[:publication_reaper] = true
-        barrier.wait(:provider_entered)
+        provider_entered.pop
+        interleaving_lock.synchronize { interleaving << :reaper_attempting }
+        reaper_attempting << true
         reaped << RuntimeImages::Builds::Orchestrator.new.reap_expired(now: expired_at)
       end
     ]
@@ -91,7 +95,7 @@ RSpec.describe "runtime image build publication model conformance", :ci_only do
     run_concurrent_writers(writers, timeout: 10, cleanup:) do
       expect(request.reload).to be_failed
       expect(attempt.reload).to have_attributes(state: "failed", error_code: "publication_outcome_unknown", retryable: false)
-      expect(published_before_reaper.pop).to be(true)
+      expect(interleaving).to eq(%i[provider_entered reaper_attempting published reaper_acquired])
       expect(provider.calls.count { |name,| name == :publish }).to eq(1)
       expect(reaped.pop).to eq([ attempt ])
       expect(RuntimeImages::Builds::Orchestrator.new.claim_next).to be_nil
