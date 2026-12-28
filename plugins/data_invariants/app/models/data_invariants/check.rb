@@ -5,6 +5,7 @@ module DataInvariants
     belongs_to :target, optional: false
     belongs_to :rule, optional: false
     belongs_to :rule_version, optional: false
+    has_many :occurrences, dependent: :restrict_with_error
 
     STOP_REQUESTS = {
       "cancelling" => [ "cancelled", "cancelled" ],

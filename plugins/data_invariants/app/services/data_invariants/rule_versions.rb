@@ -1,6 +1,6 @@
 module DataInvariants
   class RuleVersions
-    IDENTITY_FIELDS = %w[identity_columns adapter target_id credential_id].freeze
+    IDENTITY_FIELDS = %w[identity_columns discriminator_column adapter target_id credential_id].freeze
 
     class Stale < StandardError; end
     class ResetRequired < StandardError; end

@@ -26,7 +26,7 @@ module DataInvariants
       @database = database
       @last_key = after
       @keyset = definition.keyset
-      @identity = config.fetch("identity_columns")
+      @identity = RuleDefinition.identity_keys(config)
       @cursor = config.dig("cursor", "columns") || []
       @columns = @identity | config.fetch("evidence_columns") | @cursor
       @max_rows = max_rows

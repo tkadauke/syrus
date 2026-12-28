@@ -12,7 +12,7 @@ module DataInvariants
       @size = page["page_size"]
       raise RuleDefinition::Invalid unless Integer === size && size.between?(1, config.fetch("max_rows"))
       raise RuleDefinition::Invalid unless ColumnNames.valid?(@columns) &&
-        @columns.sort == config.fetch("identity_columns").sort && @columns.map(&:downcase).uniq.size == @columns.size
+        @columns.sort == RuleDefinition.identity_keys(config).sort && @columns.map(&:downcase).uniq.size == @columns.size
       self.class.validate_projection!(tokens, @columns)
       @nulls = config.fetch("adapter") == "postgresql" ? " NULLS FIRST" : ""
     end

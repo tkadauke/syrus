@@ -15,8 +15,7 @@ module DataInvariants
 
       @definition = RuleDefinition.published(version)
       @incremental = definition.incremental
-      @identity = config.fetch("identity_columns")
-      @namespace = [ check.rule_id, config.fetch("identity_generation") ]
+      @config = config
       @keyset = definition.keyset
       @checkpoint = check.page_checkpoint || {}
       @after = @checkpoint["key"]
@@ -60,7 +59,7 @@ module DataInvariants
 
         # The seek key covers the complete identity and increases strictly,
         # including across retries. Only retain fingerprints for this page.
-        @fingerprints = [] if @incremental
+        @violations = ViolationPage.new(@check, @config)
         @columns = false
         yield definition.query_binds(after: @after), page
         raise RuleSample::Invalid unless @columns
@@ -69,7 +68,7 @@ module DataInvariants
         checkpoint = @checkpoint.merge("key" => @after) if @keyset
         if @incremental
           checkpoint ||= {}
-          checkpoint["fingerprints"] = @fingerprints
+          checkpoint["fingerprints"] = @violations.fingerprints
         end
         persist!(pages_completed: page, cursor_upper: @upper, rows_processed: @rows,
           bytes_processed: @bytes, violation_count: @rows, page_checkpoint: checkpoint)
@@ -91,9 +90,7 @@ module DataInvariants
       raise RuleSample::Invalid if @types && @types != @sample.types
 
       @after = @sample.last_key
-      if @incremental
-        @fingerprints << Digest::SHA256.hexdigest(JSON.generate([ *@namespace, row.values_at(*@identity) ]))
-      end
+      @violations.add!(row)
       @rows += 1
       @upper = row.values_at(*@cursor).map { |value| serialize(value) } if @cursor
     end
@@ -112,9 +109,12 @@ module DataInvariants
     end
 
     def persist!(**attributes)
-      @check.with_lock do
-        raise Database::Rejected unless @check.running_attempt? && DataInvariants.enabled? && @check.rule.enabled?
+      Check.transaction(requires_new: true) do
+        rule = Rule.lock.find(@check.rule_id)
+        @check.lock!
+        raise Database::Rejected unless @check.running_attempt? && DataInvariants.enabled? && rule.enabled?
 
+        @violations&.persist!
         @check.update!(attributes)
       end
     end

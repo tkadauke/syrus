@@ -50,6 +50,24 @@ all have an unknown outcome, even with zero violations. Counts cover completed
 pages. Limits apply across the whole check. Checks read pages in one snapshot per attempt. PostgreSQL reports replica status
 and the last replay time when available. The API omits cursor values and rows.
 
+## Violation history
+
+Each committed page records one occurrence per detected violation for that
+check. An interrupted check keeps earlier committed pages. A retry skips those
+pages. An empty result never closes an earlier violation automatically.
+
+A violation stays in the same episode across repeated checks and compatible
+rule edits. Its first detection, latest detection and count cover that episode.
+Each occurrence keeps its own evidence snapshot. Only declared evidence
+columns are included. Nulls remain null and every other value becomes
+`[redacted]` before storage. Snapshots stop at 4,096 JSON bytes.
+
+A waiver or acceptance of legacy data requires a reason. Further detections
+still count and preserve that decision. Explicit resolution records its reason
+and ends the episode. If the same violation returns, a new episode starts
+without the earlier waiver or acceptance. These records are internal and
+the check endpoint continues to return counts only.
+
 ## Definitions
 
 Choose the adapter explicitly. Use `syrus` for the local database without a
@@ -72,6 +90,9 @@ identity, evidence and cursor columns, including when no rows match.
 
 - Choose one or more ordered identity columns. Use nonblank text or integers
   that identify the same violation across runs. Keep evidence separate.
+  If one record can have several distinct violations, declare a separate
+  `discriminator_column` such as `field_id`. Apply the same identity rules to
+  that column and include it in the pagination key.
   Reset identity when changing the columns, their order, observed types,
   adapter, credential reference or resolved source (host, port, database or
   username). A source change during validation invalidates the sample.
