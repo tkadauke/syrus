@@ -22,4 +22,4 @@ models:
   - path: app/services/codex_invocation.rb
     owner: CodexInvocation
     method: merge_event_update!
-    sha: c3aa97ace45714af
+    sha: 7ee80c73401a8a48
