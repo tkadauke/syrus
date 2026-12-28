@@ -35,6 +35,7 @@ import SyrusModel.ForcePushLease
 import SyrusModel.GitFailureClassification
 import SyrusModel.RecoveryEffectSafety
 import SyrusModel.RecoveryRetryability
+import SyrusModel.BreakGlass
 import SyrusModel.RepositoryRoles
 import SyrusModel.RepositoryAccess
 import SyrusModel.RunQueueRouting
@@ -558,6 +559,28 @@ def recoveryEffectSafety : Model :=
       bools.map fun preservedMergeTrain =>
         ⟨semantics, automatic, inPlace, policyInPlace, policyRecovery, action, retryable, kindAllowsInPlace,
           preservedMergeTrain⟩)
+
+structure BreakGlassInput where
+  broker : Bool
+  healthy : Bool
+  elapsed : Nat
+  calls : Nat
+  deriving ToJson, FromJson
+
+structure BreakGlassOutput where
+  eligible : Bool
+  remaining : Bool
+  deriving ToJson, FromJson
+
+def breakGlass : Model :=
+  Model.ofFn "break_glass" .sampled
+    (fun (i : BreakGlassInput) =>
+      ({ eligible := BreakGlass.eligible i.broker i.healthy,
+         remaining := BreakGlass.remaining i.elapsed i.calls } : BreakGlassOutput))
+    ([false, true].flatMap fun broker =>
+      [false, true].flatMap fun healthy =>
+        [899, 900].flatMap fun elapsed =>
+          [99, 100].map fun calls => ⟨broker, healthy, elapsed, calls⟩)
 
 /-! ## `recovery_retryability`: declaration safety -/
 
@@ -2014,13 +2037,13 @@ def operatorRepairs : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, turnFlag, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, trainRepair, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, turnFlag, recoveryEffectSafety, recoveryRetryability, breakGlass, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, trainRepair, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    sourceTransfer, sourceFingerprint, deploySecretRedaction, runtimeResultFence, graderRerun, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety, operatorRepairs]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 10, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 10, 2304, 20, 16, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
 
 end Oracle
 end SyrusModel
