@@ -128,6 +128,21 @@ RSpec.describe EmergencyLandConfirmJob do
     expect(action.reload).to be_failed
   end
 
+  it "cancels as moot when GitHub mergeability lapses before confirmation runs" do
+    existing = Factories.job_record(user: owner, repository: repository, state: "implemented", branch_name: "syrus/existing")
+    action = existing_action(existing)
+    allow(EmergencyLand::Lander).to receive(:land).and_return(
+      EmergencyLand::Lander::Result.new(status: :refused, message: "GitHub no longer reports this PR mergeable", job: existing, pr_number: 7)
+    )
+
+    described_class.perform_now(action.id)
+
+    expect(existing.reload).to be_implemented
+    expect(action.reload).to have_attributes(
+      state: "cancelled", execution_status: "moot", execution_error_code: "github_mergeability_lapsed"
+    )
+  end
+
   it "refuses a direct capture whose full SHA only shares the confirmed prefix" do
     confirmed_sha = "a" * 40
     captured_sha = confirmed_sha + "b"
@@ -141,7 +156,9 @@ RSpec.describe EmergencyLandConfirmJob do
 
     expect(EmergencyLand::Lander).not_to have_received(:land)
     expect(Job.order(:id).last).to be_failed
-    expect(action.reload).to be_failed
+    expect(action.reload).to have_attributes(
+      state: "cancelled", execution_status: "moot", execution_error_code: "head_moved"
+    )
     expect(action.execution_error).to include("confirmed head moved", confirmed_sha, captured_sha)
   end
 

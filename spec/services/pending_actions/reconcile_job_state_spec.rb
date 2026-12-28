@@ -89,12 +89,13 @@ RSpec.describe PendingActions::ReconcileJobState do
       expect(action.reload.result).to eq(job)
     end
 
-    it "surfaces the underlying ArgumentError when the Job has no PR recorded" do
+    it "refuses the card before persistence when the Job has no PR recorded" do
       job = build_job("running")
       terminal_workflow_for(job)
-      action = pending_action_for(admin, admin_repository, "job_id" => job.id, "mode" => "mark_implemented_from_ready_pr")
 
-      expect { action.confirm!(user: admin) }.to raise_error(ArgumentError, /no PR recorded/)
+      expect {
+        pending_action_for(admin, admin_repository, "job_id" => job.id, "mode" => "mark_implemented_from_ready_pr")
+      }.to raise_error(ActiveRecord::RecordInvalid, /no PR recorded/)
     end
   end
 
@@ -121,6 +122,19 @@ RSpec.describe PendingActions::ReconcileJobState do
 
       expect(JobLog.where(run: newer).pluck(:chunk)).to include(a_string_matching(/reconciled Job state running -> failed/))
       expect(JobLog.where(run: older)).to be_empty
+    end
+
+    it "cancels as moot when the transition becomes unavailable before confirmation" do
+      job = build_job("running")
+      terminal_workflow_for(job)
+      action = pending_action_for(admin, admin_repository, "job_id" => job.id, "mode" => "mark_failed")
+      job.update_columns(state: "implemented")
+
+      expect { action.confirm!(user: admin) }
+        .to raise_error(PendingActions::PreconditionMoot, /expected queued or running/)
+      expect(action.reload).to have_attributes(
+        state: "cancelled", execution_status: "moot", execution_error_code: "reconcile_unavailable"
+      )
     end
   end
 

@@ -24,6 +24,10 @@ class JobStateRepair
       raise NotImplementedError
     end
 
+    def eligibility_blockers
+      raise NotImplementedError
+    end
+
     private
 
     attr_reader :job, :reason
@@ -50,6 +54,10 @@ class JobStateRepair
     def active_work?
       WorkUnits::TerminalWorkflowSync.for_job(job)
       job.reload.active_runtime_work?
+    end
+
+    def active_work_blockers
+      job.active_runtime_work? ? [ "#{job.slug} still has active work" ] : []
     end
 
     def terminal_latest_workflow?
@@ -80,6 +88,16 @@ class JobStateRepair
   end
 
   class MarkImplementedFromReadyPr < ReconcileMode
+    def eligibility_blockers
+      blockers = active_work_blockers
+      blockers << "#{job.slug} has no PR recorded" unless ready_pr?
+      blockers << "#{job.slug} has no terminal latest workflow" unless terminal_latest_workflow?
+      blockers << "#{job.slug} is #{job.state}; expected queued, running, or failed" unless job.state.in?(%w[queued running failed])
+      blockers << "#{job.slug} cannot be retried from failed" if job.failed? && !job.may_retry_after_failure?
+      blockers << "#{job.slug} cannot be marked implemented" if !job.failed? && !job.may_mark_implemented?
+      blockers
+    end
+
     def call
       with_job_lock do
         raise ArgumentError, "#{job.slug} has no PR recorded." unless ready_pr?
@@ -102,6 +120,14 @@ class JobStateRepair
   end
 
   class MarkFailed < ReconcileMode
+    def eligibility_blockers
+      blockers = active_work_blockers
+      blockers << "#{job.slug} is #{job.state}; expected queued or running" unless job.state.in?(%w[queued running])
+      blockers << "#{job.slug} cannot be marked failed" if job.running? && !job.may_mark_failed?
+      blockers << "#{job.slug} cannot start running" if job.queued? && !job.may_start_running?
+      blockers
+    end
+
     def call
       with_job_lock do
         raise ArgumentError, "#{job.slug} still has active work." if active_work?
@@ -122,6 +148,12 @@ class JobStateRepair
   end
 
   class MarkQueued < ReconcileMode
+    def eligibility_blockers
+      active_work_blockers.tap do |blockers|
+        blockers << "#{job.slug} cannot be marked queued from #{job.state}" unless job.may_retry_after_failure?
+      end
+    end
+
     def call
       with_job_lock do
         raise ArgumentError, "#{job.slug} still has active work." if active_work?

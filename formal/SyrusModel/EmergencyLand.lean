@@ -13,6 +13,12 @@ The model deliberately excludes GitHub violating its documented atomic
 expected-SHA merge contract, database corruption, and process loss. It proves
 the Ruby protocol's decisions for every SHA, guard/API result, direct/existing
 Job choice, and finite post-merge schedule in that domain.
+
+`Outcome` intentionally abstracts the pending card's terminal classification:
+pre-merge guard, exact-head, and mergeability refusals now cancel the Ruby card
+as typed moot, while transport and API failures fail it. Both classes have the
+same modeled merge and Job effects, and PendingActionRefusal models the card
+classification separately.
 -/
 
 namespace SyrusModel

@@ -9,9 +9,9 @@ module PendingActions
       mode_arguments[:explicit_operator_intent] = true if mode_name == "implementation"
       mode_arguments[:retry_context] = payload["context"] if payload["context"].present? && %w[failed_step implementation].include?(mode_name)
       mode = RetryJobs::Mode.for(mode_name).new(**mode_arguments)
-      if mode_name == "implementation"
-        preflight = mode.preflight
-        raise ArgumentError, preflight.message unless preflight.eligible?
+      preflight = mode.preflight
+      unless preflight.eligible?
+        raise PreconditionMoot.new(preflight.message, reason_code: "retry_unavailable")
       end
 
       progress!("Creating #{payload.fetch('mode', 'auto').humanize(capitalize: false)} retry for #{job.slug}...")
