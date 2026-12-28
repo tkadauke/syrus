@@ -13,6 +13,8 @@ module DataInvariants
       if: -> { EXTERNAL_ADAPTERS.include?(adapter) }
     validate :active_credential, if: -> { credential_id.present? && EXTERNAL_ADAPTERS.include?(adapter) }
 
+    def database(context:) = Database.for(self, context: context)
+
     private
 
     # Check the handle without loading or decrypting the payload.
