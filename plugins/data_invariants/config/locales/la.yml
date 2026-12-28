@@ -1,0 +1,8 @@
+la:
+  activerecord:
+    errors:
+      models:
+        data_invariants/rule:
+          attributes:
+            enabled:
+              missing_version: "versionem regulae servatam requirit"

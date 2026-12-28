@@ -1,0 +1,8 @@
+de:
+  activerecord:
+    errors:
+      models:
+        data_invariants/rule:
+          attributes:
+            enabled:
+              missing_version: "erfordert eine gespeicherte Regelversion"
