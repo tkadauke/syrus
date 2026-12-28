@@ -294,6 +294,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::CredentialProbe` (since 0.1.16) — Carries the outcome of validating a saved credential (Result) and the probe timeout (TIMEOUT_SECONDS) that agent-provider credential probes share, and validates a saved credential through call; the individual probes are not promised. Only the listed members are supported. Supported members: `Result`, `TIMEOUT_SECONDS`, `call`.
 - `Syrus::Host::Current` (since 0.1.16) — Exposes the request-local authenticated user; assignment and other current attributes are not promised. Only the listed members are supported. Supported members: `api_user`, `user`.
 - `Syrus::Host::DataCleanup` (since 0.1.16) — Runs a plugin's data cleanup when it is disabled or removed; scheduling is not promised. Only the listed members are supported. Supported members: `register`.
+- `Syrus::Host::DatabaseProfiles` (since 0.1.16) — Lists and finds saved database metadata for admin contexts without secrets (list and find with context:). Credential Store checks managed_credential_type? and excluding_referenced_credentials during cleanup. Metadata grants no database access. Only the listed members are supported. Supported members: `excluding_referenced_credentials`, `find`, `list`, `managed_credential_type?`.
 - `Syrus::Host::DeliveryPolicy` (since 0.1.16) — Main-branch health plugin access to a core workflow/landing internal; only the listed members are supported and everything else on it is internal. Only the listed members are supported. Supported members: `for`.
 - `Syrus::Host::DiffReviewAnnotationProvider` (since 0.1.16) — Declarative plugin point a plugin includes to contribute; the contribution hooks it documents are the contract and host dispatch is not promised. Only the listed members are supported.
 - `Syrus::Host::DiffReviewComment` (since 0.1.16) — Queries diff review comments by job, version, anchor and state; columns beyond those filters are not promised. Supported members: `none`, `where`.
@@ -688,4 +689,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 161570 bytes (UTF-8, including this line).
+Size: 162005 bytes (UTF-8, including this line).
