@@ -213,6 +213,50 @@ RSpec.describe MaintenanceTasks::Discovery do
     expect(task.finished_at).to be_present
   end
 
+  it "retires a revived closure-reason detector after the historical repair has succeeded" do
+    closure_definition = MaintenanceTasks::Definitions::JobClosureReasonBackfill.new
+    allow(MaintenanceTasks::Registry).to receive(:all).and_return([ closure_definition ])
+    MaintenanceTask.create!(
+      closure_definition.build_task_attributes(
+        trigger_kind: "migration",
+        trigger_key: closure_definition.key,
+        task_key: "migration:completed-closure-reason-backfill"
+      ).merge(state: "succeeded")
+    )
+    detector = MaintenanceTask.create!(
+      closure_definition.build_task_attributes(
+        trigger_kind: "detector",
+        trigger_key: closure_definition.key,
+        task_key: "detector:#{closure_definition.key}"
+      ).merge(state: "pending")
+    )
+    user = Factories.user
+    repository = Factories.repository(user: user)
+    Factories.job_record(user: user, repository: repository, state: "closed", closure_reason: "cancelled")
+
+    described_class.call
+
+    expect(detector.reload.state).to eq("not_needed")
+  end
+
+  it "continues reviving repeatable tasks when new work appears" do
+    repeatable_definition = Class.new(StubMaintenanceDefinition) do
+      recurrence "repeatable"
+    end.new
+    allow(MaintenanceTasks::Registry).to receive(:all).and_return([ repeatable_definition ])
+    task = MaintenanceTask.create!(
+      repeatable_definition.build_task_attributes(
+        trigger_kind: "detector",
+        trigger_key: repeatable_definition.key,
+        task_key: "detector:#{repeatable_definition.key}"
+      ).merge(state: "succeeded", completed_units: 5, finished_at: 1.hour.ago)
+    )
+
+    described_class.call
+
+    expect(task.reload).to have_attributes(state: "pending", completed_units: 0, finished_at: nil)
+  end
+
   it "marks a chat search repair not needed after eligible messages are rebuilt" do
     prepare_search_tables
     user = Factories.user
