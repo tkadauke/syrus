@@ -12,14 +12,12 @@ RSpec.describe "CLI plugin module boundary" do
   end
 
   it "builds the core CLI with no plugin directories present" do
-    skip "mise is required for the isolated CLI build" unless system("command -v mise >/dev/null 2>&1")
-
     Dir.mktmpdir("syrus-cli-without-plugins") do |directory|
       FileUtils.cp_r(Rails.root.join("cli"), directory)
       cli_directory = File.join(directory, "cli")
       output, status = Open3.capture2e(
         { "GOWORK" => "off" },
-        "mise", "exec", "go@1.26.5", "--", "go", "build", "./...",
+        *SpecGoToolchain.command, "build", "./...",
         chdir: cli_directory
       )
 

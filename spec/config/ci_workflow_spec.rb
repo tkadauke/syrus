@@ -22,6 +22,22 @@ RSpec.describe "CI workflow" do
     )
   end
 
+  it "installs the CLI Go toolchain before running RSpec" do
+    steps = workflow.dig("jobs", "rspec", "steps")
+    setup_go_index = steps.index { |step| step["uses"].to_s.start_with?("actions/setup-go@") }
+    rspec_index = steps.index { |step| step["run"].to_s.start_with?("bin/rspec-ci ") }
+
+    expect(setup_go_index).to be_present
+    expect(setup_go_index).to be < rspec_index
+    expect(steps.fetch(setup_go_index)).to include(
+      "uses" => a_string_starting_with("actions/setup-go@"),
+      "with" => a_hash_including(
+        "go-version-file" => "cli/go.mod",
+        "cache-dependency-path" => "cli/go.sum"
+      )
+    )
+  end
+
   # bin/release-cli runs this suite before building the release tarballs. CI
   # must run it on every push too, or a broken CLI test is first seen as a
   # failed release weeks after the commit that broke it.
