@@ -6,3 +6,6 @@ de:
           attributes:
             enabled:
               missing_version: "erfordert eine gespeicherte Regelversion"
+  api:
+    data_invariants:
+      invalid_cursor_operation: "Wähle eine gültige Cursor-Aktion und eine passende Prüfung für diese Regelversion."

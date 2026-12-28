@@ -1162,6 +1162,15 @@ immutable, non-null signed integer columns directly and leave ordering and
 limits to the engine. Offset pagination is rejected. A separate incremental
 cursor is optional. Row and byte limits cover the whole check.
 
+For incremental selection with or without pagination, set `cursor` to
+`{"strategy":"append_only","columns":["id"],"overlap":20}` for increasing
+integer keys or `{"strategy":"updated_at","columns":["updated_at","id"],"overlap":60}`
+for UTC timestamps with an integer tie-breaker. Project non-null cursor
+columns directly. The database supplies the maximum key or server time
+before the scan. Overlap rechecks a range of keys or seconds for late commits
+and timestamp rounding. Each rule version starts fresh. Only a completed
+interval advances its cursor. Counts apply to that interval alone.
+
 After an interruption, a statement-consistent check can retry once from its
 last committed page. Inserts ahead of the key can appear in the new snapshot.
 Earlier inserts wait for a new check. Checks requiring a single snapshot
@@ -1181,6 +1190,14 @@ To run a saved rule manually, send an administrator request to
 `POST /api/v1/admin/data_invariants/checks/{check_id}/cancel`. Only a completed
 check with no violations passes. Incomplete, skipped, disabled, cancelled,
 failed and unavailable checks have an unknown outcome.
+
+Manual incremental checks default to `{"operation":"resume"}`. Use
+`{"operation":"rewind","from_check_id":42}` to replay from a completed check
+of the same version or `{"operation":"full_reset"}` to read from the beginning.
+For a failed or unavailable statement-consistent check with a saved page,
+send `{"operation":"resume","from_check_id":42}` before a newer check completes
+to continue within the original bounds. Check details show the operation and
+source check IDs without exposing cursor values.
 
 Enable instance beta mode, then enable Credential Store and Data Invariants
 under **Admin → Plugins**. External targets reference a Credential Store ID.

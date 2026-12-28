@@ -1,0 +1,58 @@
+module DataInvariants
+  # Called under the rule lock. One outstanding interval per version makes
+  # the latest completed Check the durable cursor, including across retries.
+  class CursorPlan
+    class Invalid < StandardError; end
+
+    def initialize(version, operation, from)
+      @version = version
+      @cursor = version.evaluation["cursor"]
+      @operation = operation.nil? ? "resume" : operation
+      @from = from
+      @checks = Check.where(rule_id: version.rule_id, rule_version_id: version.id).lock
+    end
+
+    def attributes
+      latest = @checks.where(state: "completed").select(:id, :cursor_upper).last
+      @origin = latest
+      @provenance = { "strategy" => @cursor.fetch("strategy"), "operation" => @operation,
+        "overlap" => @cursor.fetch("overlap", 0), "previous_check_id" => latest&.id }
+      actions = { "resume" => method(:resume), "rewind" => method(:rewind), "full_reset" => method(:reset) }
+      attrs = actions.fetch(@operation) { raise Invalid }.call
+      attrs.merge(observations: { "cursor" => @provenance })
+    end
+
+    private
+
+    def resume
+      return start_at(@origin) if @from.nil?
+
+      prior = @checks.where(state: %w[failed unavailable]).find_by(id: @from)
+      raise Invalid unless prior&.server_time && prior.observations.dig("cursor", "previous_check_id") == @origin&.id
+      raise Invalid unless prior.page_checkpoint&.dig("key") && @version.evaluation["consistency"] == "statement"
+
+      @provenance["from_check_id"] = prior.id
+      prior.attributes.slice("cursor_lower", "cursor_upper", "server_time", "rows_processed", "bytes_processed",
+        "violation_count", "pages_completed", "page_checkpoint").symbolize_keys
+    end
+
+    def rewind
+      prior = @checks.where(state: "completed").find_by(id: @from)
+      raise Invalid unless prior
+
+      start_at(prior)
+    end
+
+    def reset
+      raise Invalid if @from
+
+      start_at(nil)
+    end
+
+    def start_at(prior)
+      @provenance["from_check_id"] = prior&.id
+      strategy = Incremental.build(@cursor, @version.sql)
+      { cursor_lower: strategy.lower(prior&.cursor_upper) }
+    end
+  end
+end

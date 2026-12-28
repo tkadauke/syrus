@@ -33,7 +33,7 @@ module DataInvariants
 
       def placeholder(_index) = "?"
       def schema_expression = "DATABASE()"
-      def clock_sql = "SELECT UNIX_TIMESTAMP() AS epoch"
+      def clock_sql = "SELECT UNIX_TIMESTAMP(CURRENT_TIMESTAMP(6)) AS epoch"
 
       def with_client(preview_timeout_ms)
         raise Unavailable unless "MysqlDbBrowser".safe_constantize&.enabled?
