@@ -1372,6 +1372,8 @@ en:
     unauthorized: "A valid MCP bridge token is required."
     name_required: "Give the token a name."
   repairs:
+    retry_from_source: "Retry from source"
+    source_warning: "Retry from %{source} at %{sha}. Unpublished commits, uncommitted changes and local session state are unavailable."
     close_no_change:
       label: "Close as not needed"
       detail: "Close successfully without changes? This satisfies success dependencies."
@@ -1399,6 +1401,7 @@ en:
       unavailable: "This repair is unavailable in the current state."
       no_failed_workflow: "There is no failed workflow to repair."
       not_latest_workflow: "A newer workflow has superseded this attempt."
+      source_unavailable: "No durable source matches the required revision."
       workspace_lost: "The workflow workspace is no longer available."
       no_change_needed: "No changes were needed."
       infrastructure_workflow: "Infrastructure workflows use their dedicated recovery action."

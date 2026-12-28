@@ -1326,6 +1326,7 @@ module App
           retry_failed_step_blocker: retry_actions[:failed_step_blocker],
           can_retry: writable && retry_actions[:implementation].present?,
           can_retry_from_failed_step: writable && retry_actions[:failed_step].present?,
+          retry_from_source_action: writable ? retry_actions[:retry_from_source] : nil,
           retry_failed_step_action: writable ? retry_actions[:failed_step] : nil,
           retry_implementation_action: writable ? retry_actions[:implementation] : nil,
           repair_availability: retry_actions[:availability],
