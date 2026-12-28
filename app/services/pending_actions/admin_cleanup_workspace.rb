@@ -8,7 +8,7 @@ module PendingActions
       progress!("Cleaning workspace for #{workflow.slug}...")
       unless workflow.cleanup_workspace!
         raise PreconditionMoot.new(
-          "Workflow workspace is still in use by active steps, runs, or spawned processes.",
+          I18n.t("repairs.availability.workspace_in_use"),
           reason_code: "workspace_in_use"
         )
       end
@@ -52,7 +52,7 @@ module PendingActions
           operation: "recheck_external",
           status: "disabled",
           reason_code: "workspace_in_use",
-          message: "Workflow workspace is still in use by active steps, runs, or spawned processes."
+          message: I18n.t("repairs.availability.workspace_in_use")
         )
       end
 

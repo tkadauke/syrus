@@ -67,7 +67,7 @@ module PendingActions
         operation: "rebase",
         status: "disabled",
         reason_code: "missing_branch",
-        message: "No branch is recorded for this Job."
+        message: I18n.t("repairs.availability.missing_branch")
       )
     end
 
