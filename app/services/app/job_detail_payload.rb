@@ -1318,7 +1318,7 @@ module App
       planned_execution_override = runtime_inputs.fetch(:planned_execution_override)
 
       retry_restart_actions = action_eligibility_phase("retry_restart") do
-        retry_actions = ::App::JobRetryActions.for(@job)
+        retry_actions = ::App::JobRetryActions.for(@job, can_release_lock: writable && can_administer)
         {
           recovery_decision: retry_actions[:recovery_decision],
           recovery_timeline: retry_actions[:recovery_timeline],
@@ -1329,6 +1329,7 @@ module App
           retry_failed_step_action: writable ? retry_actions[:failed_step] : nil,
           retry_implementation_action: writable ? retry_actions[:implementation] : nil,
           repair_availability: retry_actions[:availability],
+          releasable_work_unit_id: retry_actions[:releasable_work_unit_id],
           can_restart: writable && RestartJobs::Operation.preflight(@job).nil?,
           reset_job_action: reset_job_action(writable),
           retry_agent_options: @job.retry_with_agent_providers(
