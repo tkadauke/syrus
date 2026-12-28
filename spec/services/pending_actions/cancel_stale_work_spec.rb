@@ -161,4 +161,26 @@ RSpec.describe PendingActions::CancelStaleWork do
     expect { pending_action_for(admin, admin_repository, "job_id" => job.id, "run_ids" => [ 999_999 ]) }
       .to raise_error(ActiveRecord::RecordInvalid, /Run ids are not active work/)
   end
+
+  it "cancels the card as moot when all selected targets become inactive before confirmation" do
+    job = build_job(user: admin, repository: admin_repository)
+    workflow = active_workflow_for(job)
+    action = pending_action_for(
+      admin,
+      admin_repository,
+      "job_id" => job.id,
+      "workflow_ids" => [ workflow.id ],
+      "reconcile" => false
+    )
+    workflow.update!(state: "cancelled", finished_at: Time.current)
+
+    expect { action.confirm!(user: admin) }
+      .to raise_error(PendingActions::PreconditionMoot, /not active work/)
+
+    expect(action.reload).to have_attributes(
+      state: "cancelled",
+      execution_status: "moot",
+      execution_error_code: "stale_work_targets_changed"
+    )
+  end
 end
