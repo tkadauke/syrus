@@ -2,33 +2,62 @@ module DataInvariants
   class Scheduler
     def self.schedule_due!
       Rule.where(enabled: true).find_in_batches do |rules|
-        latest_ids = Check.where(rule_id: rules.map(&:id), trigger_kind: "scheduled")
-          .group(:rule_id).select("MAX(id)")
-        latest = Check.where(id: latest_ids).select(:rule_id, :created_at, :finished_at).index_by(&:rule_id)
+        ids = rules.map(&:id)
+        version_ids = RuleVersion.where(rule_id: ids).group(:rule_id).select("MAX(id)")
+        versions = RuleVersion.where(id: version_ids).index_by(&:rule_id)
+        latest_ids = Check.where(rule_id: ids, trigger_kind: %w[scheduled reconciliation])
+          .group(:rule_id, :trigger_kind).select("MAX(id)")
+        latest = Check.where(id: latest_ids).select(:rule_id, :rule_version_id, :trigger_kind, :created_at, :finished_at)
+          .index_by { |check| [ check.rule_id, check.trigger_kind ] }
         now = Time.current
-        # This batch is only a prefilter. Recheck candidates under the rule
-        # lock in case another tick scheduled them since the batch was read.
-        rules.each { |rule| due!(rule) if due?(rule, latest[rule.id], now) }
+        rules.each do |rule|
+          version = versions[rule.id]
+          next unless version
+
+          if due?(rule.interval_seconds, latest[[ rule.id, "scheduled" ]], now) ||
+              reconciliation_due?(version, latest[[ rule.id, "reconciliation" ]], now)
+            due!(rule)
+          end
+        end
       end
     end
 
-    def self.due?(rule, last, now)
-      last.nil? || (last.finished_at && last.created_at + rule.interval_seconds <= now)
+    def self.due?(interval, last, now)
+      last.nil? || (last.finished_at && last.created_at + interval <= now)
+    end
+
+    def self.reconciliation_due?(version, last, now)
+      interval = version.evaluation.dig("cursor", "reconcile_interval_seconds")
+      interval && (last&.rule_version_id != version.id || due?(interval, last, now))
     end
 
     def self.due!(rule)
       rule.with_lock do
         next unless rule.enabled? && DataInvariants.enabled?
 
-        last = rule.checks.where(trigger_kind: "scheduled").last
-        now = Time.current
-        next unless due?(rule, last, now)
-
         version = rule.current_version
         next unless version
 
-        delay = rand(0..[ 30, rule.interval_seconds / 2 ].min)
-        submit!(rule, version, "scheduled", version.evaluation["author_id"], now + delay)
+        now = Time.current
+        last = rule.checks.where(trigger_kind: "scheduled").last
+        cadence = version.evaluation.dig("cursor", "reconcile_interval_seconds")
+        full = rule.checks.where(trigger_kind: "reconciliation").last if cadence
+        scheduled = due?(rule.interval_seconds, last, now)
+        reconcile = reconciliation_due?(version, full, now)
+        next unless scheduled || reconcile
+        next if cadence && rule.checks.active.where(rule_version_id: version.id).exists?
+
+        # Alternate when both intervals are shorter than the scheduler tick.
+        if reconcile && (!scheduled || !full || (last && last.id > full.id))
+          trigger = "reconciliation"
+          interval = cadence
+        else
+          trigger = "scheduled"
+          interval = rule.interval_seconds
+        end
+
+        delay = rand(0..[ 30, interval / 2 ].min)
+        submit!(rule, version, trigger, version.evaluation["author_id"], now + delay)
       end
     end
 
@@ -46,7 +75,7 @@ module DataInvariants
       attrs = {}
       if version.evaluation.dig("cursor", "strategy")
         busy = rule.checks.active.where(rule_version_id: version.id).lock.exists?
-        attrs = CursorPlan.new(version, operation, from).attributes
+        attrs = CursorPlan.new(version, operation, from).attributes unless trigger == "reconciliation"
       elsif !operation.nil? || !from.nil?
         raise CursorPlan::Invalid
       end
@@ -92,6 +121,6 @@ module DataInvariants
       check.stop!("failed", "enqueue_failed")
     end
 
-    private_class_method :due?, :submit!, :enqueue
+    private_class_method :due?, :reconciliation_due?, :submit!, :enqueue
   end
 end
