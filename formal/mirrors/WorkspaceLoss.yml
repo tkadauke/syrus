@@ -22,6 +22,18 @@ models:
 
       '
   mirrors:
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: call_with_locked_job
+    sha: 2e697da7059d6029
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: stage_source_retry!
+    sha: 3921fe2b7a4605cd
+  - path: app/services/workflow_workspace_recovery.rb
+    owner: WorkflowWorkspaceRecovery
+    method: self.holder_gone?
+    sha: 5a13e6d61018501f
   - path: app/services/workflow_workspace_recovery.rb
     owner: Resume
     method: call
@@ -33,4 +45,4 @@ models:
   - path: app/services/workflow_workspace_recovery.rb
     owner: WorkflowWorkspaceRecovery
     method: live_execution?
-    sha: '099f72eb1368db36'
+    sha: 099f72eb1368db36

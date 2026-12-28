@@ -7,7 +7,7 @@ module PendingActions
       mode_name = payload.fetch("mode", "auto")
       mode_arguments = { job: job, source_workflow_id: payload["source_workflow_id"], reason: payload["reason"] }
       mode_arguments[:explicit_operator_intent] = true if mode_name == "implementation"
-      mode_arguments[:retry_context] = payload["context"] if payload["context"].present? && %w[failed_step implementation].include?(mode_name)
+      mode_arguments[:retry_context] = payload["context"] if payload["context"].present? && %w[failed_step retry_from_source implementation].include?(mode_name)
       mode = RetryJobs::Mode.for(mode_name).new(**mode_arguments)
       preflight = mode.preflight
       unless preflight.eligible?
@@ -84,13 +84,13 @@ module PendingActions
     private
 
     def repair_availability_entry
-      # Stored auto actions enqueue a new workflow. Only failed_step
-      # reuses the failed workflow and needs its workspace.
+      operation = case payload.fetch("mode", "auto")
+      when "failed_step" then "retry_step"
+      when "retry_from_source" then "retry_from_source"
+      else return # Fresh attempts and base refresh have their own mode preflights.
+      end
       job = repair_action_job_or_nil
-      return unless job
-
-      availability = Repairs::Availability.new(job)
-      payload["mode"] == "failed_step" ? availability.retry_step : availability.retry_from_source
+      Repairs::Availability.new(job).public_send(operation) if job
     end
 
     def recovery_presentation(member)

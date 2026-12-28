@@ -29,26 +29,24 @@ module Repairs
       OPERATIONS.index_with { |operation| public_send(operation) }
     end
 
-    def retry_step
-      return hidden(:retry_step, :terminal_job) if job.closed?
-      return hidden(:retry_step, :no_failed_workflow) unless workflow&.failed?
-      return disabled(:retry_step, :not_latest_workflow) unless workflow.latest_for_job?
-      return disabled(:retry_step, :workspace_lost) if workflow.cleaned_up_at.present?
-      return disabled(:retry_step, :no_change_needed) if job.no_change_needed?
-      return hidden(:retry_step, :infrastructure_workflow) if workflow.infrastructure_workflow?
-      return hidden(:retry_step, :divergence_resolved) if workflow.artifact("branch_divergence_recovery").present?
+    def retry_step = retry_gates(:retry_step)
 
-      step = failed_step
-      return disabled(:retry_step, :no_failed_step) unless step
-      return disabled(:retry_step, :remediation_requires_new_attempt) unless RetryFailedStepEnqueuer.resumable?(workflow:, failed_step: step)
-      return disabled(:retry_step, :active_run) if active_retry_run?(step)
-      return disabled(:retry_step, retry_blocker.reason_code) if retry_blocker
-      return disabled(:retry_step, :merge_train_dispatch_blocked) if merge_train_dispatch_blocked?
+    def retry_from_source
+      gates = retry_gates(:retry_from_source)
+      return gates unless gates.available?
+      return hidden(:retry_from_source, :not_applicable) unless source_retry_needed?
+      return disabled(:retry_from_source, :active_work_lock) if WorkUnits::Ownership.active_for_job?(job)
+      eligibility = RetryWorkflowEligibility.call(job:, workflow:)
+      return disabled(:retry_from_source, eligibility.code) unless eligibility.eligible?
+      return disabled(:retry_from_source, :source_unavailable) unless retry_point
 
-      placement = RunQueueResolver.resolve_candidate(workflow:, step:)
-      return disabled(:retry_step, :no_capable_worker) if placement.blocked?
+      gates
+    end
 
-      available(:retry_step)
+    def retry_point
+      return @retry_point if defined?(@retry_point)
+
+      @retry_point = WorkflowWorkspaceRecovery.new(workflow:).retry_point
     end
 
     def resume_session
@@ -56,7 +54,7 @@ module Repairs
       return hidden(:resume_session, :resume_unavailable) if resume_unavailable_problem?
       return hidden(:resume_session, :no_failed_workflow) unless workflow&.failed?
       return disabled(:resume_session, :not_latest_workflow) unless workflow.latest_for_job?
-      return disabled(:resume_session, :workspace_lost) if workflow.cleaned_up_at.present?
+      return disabled(:resume_session, :workspace_lost) if workspace_unusable?
       return disabled(:resume_session, :active_run) if job.active_runtime_work?
       return disabled(:resume_session, :active_work_lock) if retry_blocker
       return hidden(:resume_session, :session_missing) unless resumable_run
@@ -105,8 +103,6 @@ module Repairs
       eligibility = RepairPreflight.ci_repair(job: job)
       eligibility.eligible? ? available(:repair_ci) : disabled(:repair_ci, :active_work_lock)
     end
-
-    def retry_from_source = available(:retry_from_source)
 
     NO_CHANGE_CODES = %w[no_changes_produced pr_open_no_commits_between empty_commit].freeze
 
@@ -193,6 +189,47 @@ module Repairs
     private
 
     attr_reader :job, :workflow
+
+    def retry_gates(operation)
+      return hidden(operation, :terminal_job) if job.closed?
+      return hidden(operation, :no_failed_workflow) unless workflow&.failed?
+      return disabled(operation, :not_latest_workflow) unless workflow.latest_for_job?
+      return disabled(operation, :workspace_lost) if operation == :retry_step && workspace_unusable?
+      return disabled(operation, :no_change_needed) if job.no_change_needed?
+      return hidden(operation, :infrastructure_workflow) if workflow.infrastructure_workflow?
+      return hidden(operation, :divergence_resolved) if workflow.artifact("branch_divergence_recovery").present?
+
+      step = failed_step
+      return disabled(operation, :no_failed_step) unless step
+      unless RetryFailedStepEnqueuer.resumable?(workflow:, failed_step: step, from_source: operation == :retry_from_source)
+        return disabled(operation, :remediation_requires_new_attempt)
+      end
+      return disabled(operation, :active_run) if active_retry_run?(step)
+      return disabled(operation, retry_blocker.reason_code) if retry_blocker
+      return disabled(operation, :merge_train_dispatch_blocked) if merge_train_dispatch_blocked?
+
+      placement = RunQueueResolver.resolve_candidate(workflow:, step:)
+      return disabled(operation, :no_capable_worker) if placement.blocked?
+
+      available(operation)
+    end
+
+    def workspace_unusable?
+      workflow.cleaned_up_at.present? || workflow.workspace_lifecycle_state == "storage_lost" ||
+        workflow.artifact("pending_source_retry").present? ||
+        failure_code.in?(RetryFailedStepEnqueuer::WORKSPACE_FAILURES)
+    end
+
+    def failure_code
+      @failure_code ||= workflow.problem&.code ||
+        RetryFailedStepEnqueuer.failure_evidence_run(failed_step)&.run_failure_classification&.classification ||
+        failed_step&.details.to_h["failure_code"]
+    end
+
+    def source_retry_needed?
+      workspace_unusable? || failure_code.in?(%w[worker_died worker_died_under_resource_pressure timeout]) ||
+        WorkflowWorkspaceRecovery.holder_gone?(workflow)
+    end
 
     def delivery_evidence?
       return @delivery_evidence if defined?(@delivery_evidence)
