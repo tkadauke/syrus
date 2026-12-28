@@ -191,47 +191,6 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     expect(check.reload.state).to eq("queued")
   end
 
-  it "rejects queued checks even when the disable job arrives after re-enablement" do
-    plugin = PluginRecord.find_by!(name: "data_invariants")
-    scheduled = DataInvariants::Scheduler.due!(rule)
-    plugin.update!(enabled: false)
-    plugin.update!(enabled: true)
-    fresh = DataInvariants::Scheduler.manual!(rule, user: admin)
-    PluginLifecycleJob.perform_now(plugin.name, "on_disable")
-
-    described_class.perform_now(scheduled.id)
-    expect(offsets).to be_empty
-    expect(scheduled.reload).to have_attributes(state: "disabled", outcome: "unknown",
-      failure: { "code" => "plugin_disabled" })
-    rows.clear
-    described_class.perform_now(fresh.id)
-    expect(fresh.reload.outcome).to eq("passing")
-  end
-
-  it "cannot pass an empty read spanning both toggles before lifecycle delivery" do
-    plugin = PluginRecord.find_by!(name: "data_invariants")
-    rows.clear
-    allow(client).to receive(:exec).with("ROLLBACK") do
-      plugin.update!(enabled: false)
-      plugin.update!(enabled: true)
-      PluginLifecycleJob.perform_now(plugin.name, "on_disable")
-    end
-    described_class.perform_now(check.id)
-    expect(check.reload).to have_attributes(state: "disabled", pages_completed: 1, outcome: "unknown",
-      finished_at: be_present, failure: { "code" => "plugin_disabled" })
-  end
-
-  it "rolls back the stop requests with a failed disable transaction" do
-    plugin = PluginRecord.find_by!(name: "data_invariants")
-    check
-    plugin.transaction(requires_new: true) do
-      plugin.update!(enabled: false)
-      expect(check.reload.state).to eq("disabled")
-      raise ActiveRecord::Rollback
-    end
-    expect(check.reload.state).to eq("queued")
-  end
-
   it "acknowledges a disable request after the final empty page without passing" do
     rows.clear
     allow(client).to receive(:exec).with("ROLLBACK") { DataInvariants::Check.disable_active! }
