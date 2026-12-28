@@ -19,7 +19,6 @@ module DataInvariants
       @namespace = [ check.rule_id, config.fetch("identity_generation") ]
       @keyset = definition.keyset
       @checkpoint = check.page_checkpoint || {}
-      @fingerprints = @checkpoint.fetch("fingerprints", []).to_set if @incremental
       @after = @checkpoint["key"]
       raise Database::Rejected if check.pages_completed.positive? && (!@keyset || !@after)
 
@@ -42,12 +41,12 @@ module DataInvariants
       if @incremental
         @lower = @check.cursor_lower
         time = @check.server_time || time
-        @upper = @incremental.capture(time, &capture) unless @check.server_time
         observations[:cursor] = @check.observations.fetch("cursor")
-        previous_id = observations[:cursor]["previous_check_id"]
-        if previous_id
-          previous = Check.where(id: previous_id).pick(:cursor_upper)
-          raise Database::Rejected if previous && (!@upper || (@upper <=> previous).negative?)
+        # Frozen bounds already passed validation at capture. A resumed
+        # reset can legitimately precede the last completed check.
+        unless @check.server_time
+          @upper = @incremental.capture(time, &capture)
+          validate_upper!(observations[:cursor])
         end
         definition.bound!(@lower, @upper)
       end
@@ -59,6 +58,9 @@ module DataInvariants
       loop do
         raise Database::Rejected unless DataInvariants.enabled? && @check.reload.running_attempt? && @check.rule.enabled?
 
+        # The seek key covers the complete identity and increases strictly,
+        # including across retries. Only retain fingerprints for this page.
+        @fingerprints = [] if @incremental
         @columns = false
         yield definition.query_binds(after: @after), page
         raise RuleSample::Invalid unless @columns
@@ -67,7 +69,7 @@ module DataInvariants
         checkpoint = @checkpoint.merge("key" => @after) if @keyset
         if @incremental
           checkpoint ||= {}
-          checkpoint["fingerprints"] = @fingerprints.to_a
+          checkpoint["fingerprints"] = @fingerprints
         end
         persist!(pages_completed: page, cursor_upper: @upper, rows_processed: @rows,
           bytes_processed: @bytes, violation_count: @rows, page_checkpoint: checkpoint)
@@ -90,14 +92,20 @@ module DataInvariants
 
       @after = @sample.last_key
       if @incremental
-        fingerprint = Digest::SHA256.hexdigest(JSON.generate([ *@namespace, row.values_at(*@identity) ]))
-        raise RuleSample::Invalid unless @fingerprints.add?(fingerprint)
+        @fingerprints << Digest::SHA256.hexdigest(JSON.generate([ *@namespace, row.values_at(*@identity) ]))
       end
       @rows += 1
       @upper = row.values_at(*@cursor).map { |value| serialize(value) } if @cursor
     end
 
     private
+
+    def validate_upper!(cursor)
+      return if cursor.fetch("operation") == "full_reset" || !cursor["previous_check_id"]
+
+      previous = Check.where(id: cursor["previous_check_id"]).pick(:cursor_upper)
+      raise Database::Rejected if previous && (!@upper || (@upper <=> previous).negative?)
+    end
 
     def serialize(value)
       Time === value ? value.getutc.iso8601(6) : value.as_json
