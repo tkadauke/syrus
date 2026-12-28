@@ -20,14 +20,7 @@ module DataInvariants
       @expected = expected_number
       @original = @rule.attributes
       @target = @rule.target.attributes
-      raise RuleDefinition::Invalid unless Hash === settings && settings.keys.map(&:to_s).uniq.size == settings.size
-      settings.each do |key, value|
-        raise RuleDefinition::Invalid unless Rule::VERSION_SETTINGS.include?(key.to_s)
-        raise RuleDefinition::Invalid unless key.to_s == "evidence_columns" || Integer === value
-      end
-
-      @rule.assign_attributes(settings.deep_dup)
-      @definition = RuleDefinition.new(@rule, **query)
+      @definition = RuleDefinition.draft(@rule, settings: settings, **query)
     end
 
     def append!(reset:, confirm_same_identity: false)

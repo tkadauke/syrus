@@ -64,6 +64,25 @@ identity, evidence and cursor columns, including when no rows match.
   changing identities invalidate the sample. An empty result validates the
   aliases but cannot establish identity types. Validation retains no sample rows.
 
+### Draft tests
+
+Internal draft tests run plain EXPLAIN and read the query twice on one
+snapshot. They leave saved versions, activation, cursors, violations and Jobs
+untouched. The inventory endpoints do not accept queries.
+
+Each statement gets at most five seconds. Each read accepts at most 100 rows
+and 65,536 JSON bytes, with smaller rule limits taking precedence. The plan
+has a separate 100-row, 65,536-byte cap. A truncated test is incomplete.
+Counts describe accepted rows from the first read. Up to five samples use
+temporary identity labels and mask non-null evidence. The report omits SQL,
+binds, raw plans and database diagnostics.
+
+For a scan warning, check filter selectivity and indexes on filter and sort
+columns. A full scan alone cannot prove an index is missing. Use an outer
+ORDER BY starting with the ascending cursor or unique identity columns.
+Matching samples only establish the order observed during the test. For an
+unsupported feature, check the target server version and SQL dialect.
+
 ### Settings
 
 - Severity is `info`, `warning` (default), or `critical`.

@@ -22,7 +22,7 @@ module DataInvariants
         current_schema unix_timestamp row_number rank dense_rank lag lead
       ].to_set.freeze
 
-      def self.compile(sql, binds)
+      def self.compile(sql, binds, top_level: nil)
         raise Rejected unless String === sql && sql.bytesize <= 65_536 && sql.ascii_only?
         raise Rejected unless Array === binds && binds.all? { |bind| Bind === bind }
 
@@ -47,6 +47,7 @@ module DataInvariants
           if scanner.check(/\s*\(/) && word.match?(/\A[a-z_]/)
             raise Rejected if previous == "." || !BEFORE_PAREN.include?(word)
           end
+          top_level << word if top_level && depth.zero?
           depth += 1 if token == "("
           depth -= 1 if token == ")"
           raise Rejected if depth.negative?
