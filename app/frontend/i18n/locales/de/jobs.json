@@ -1,4 +1,13 @@
 {
+  "repair_unpause": "Job fortsetzen",
+  "repair_close_no_change": "Als nicht benötigt schließen",
+  "repair_close_no_change_confirm": "Ohne Änderungen erfolgreich schließen? Damit sind Erfolgsabhängigkeiten erfüllt.",
+  "repair_abandon": "Job aufgeben",
+  "repair_abandon_confirm": "Aktive Arbeit abbrechen und den Job als abgebrochen schließen? Offene Pull Requests und der Job-Branch können entfernt werden.",
+  "repair_hold": "Neustarts pausieren",
+  "repair_hold_confirm": "Wiederholungen und wartende Arbeit pausieren, bis du den Job fortsetzt? Laufende Arbeit kann enden.",
+  "repair_release_lock": "Sperren von WorkUnit {{unit}} lösen",
+  "repair_release_lock_confirm": "Veraltete Sperren von WorkUnit {{unit}} lösen?",
   "live_activity_start": "Auf Sperrbildschirm verfolgen",
   "title": "Jobs",
   "loading": "Job wird geladen...",

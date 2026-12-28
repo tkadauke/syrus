@@ -242,6 +242,18 @@ target before creating anything; one missing or ineligible target rejects the
 whole request. Once confirmed, grouped members execute independently and the
 group reports each member's success or failure.
 
+Use `hold_job_relaunches(job_id, reason)` to pause scheduled retries or
+queued relaunches, including after runaway protection trips. The confirmation
+records the trigger and the hold lasts until manual unpause. It keeps the
+current work and dependencies intact.
+
+For a recovery decision, pass `operation: "close_no_change"` and
+`reason: "not_needed"` to `close_job` for a successful no-change close.
+Use `operation: "abandon"` with `reason: "cancelled"` to cancel remaining
+work and close unsuccessfully. Both require confirmation and refuse landing
+or deployment evidence. No-change closure requires a current no-change or
+empty-publication failure.
+
 `hold_job` stops a Job that is executing before its turn without closing it.
 You may hold Jobs you own; admins may hold any Job. On confirmation it cancels
 the Job's active Runs and Workflows, releases their

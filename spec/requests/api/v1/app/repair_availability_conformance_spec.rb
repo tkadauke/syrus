@@ -21,6 +21,88 @@ RSpec.describe "Job repair availability conformance", type: :request do
     payload(job).dig("actions", "repair_availability", operation, "available")
   end
 
+  def repair(job, operation, **arguments)
+    post "/api/v1/app/jobs/#{job.id}/repair", params: { operation:, **arguments }, as: :json
+  end
+
+  it "offers successful closure only for current structured no-change evidence" do
+    job, workflow, run = failed_attempt
+    workflow.update!(failure_reason: "no_changes_produced")
+    expect(offered?(job, "close_no_change")).to be(false)
+    repair(job, "close_no_change")
+    expect(response).to have_http_status(:unprocessable_content)
+
+    run.update!(agent_outcome: "no_changes_produced")
+    expect(payload(job).dig("actions", "recovery_decision", "recommended_action")).to eq("close_no_change")
+    repair(job, "close_no_change")
+    expect(response).to have_http_status(:ok)
+    expect(job.reload).to have_attributes(state: "closed", closure_reason: "not_needed")
+  end
+
+  it "allows abandonment of exhausted empty publication but rechecks delivery evidence" do
+    job, _workflow, run = failed_attempt
+    run.step.update!(details: { "failure_code" => "pr_open_no_commits_between" })
+    job.update!(runaway_protection: "failed_workflows")
+    expect(payload(job).dig("actions", "recovery_decision", "recommended_action")).to eq("abandon")
+    job.update!(landed_sha: "a" * 40)
+    %w[abandon close_no_change].each do |operation|
+      expect(offered?(job, operation)).to be(false)
+      repair(job, operation)
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+    job.update!(landed_sha: nil)
+    repair(job, "abandon")
+    expect(response).to have_http_status(:ok)
+    expect(job.reload).to have_attributes(state: "closed", closure_reason: "cancelled")
+  end
+
+  it "holds a queued relaunch until manual unpause without cancelling it" do
+    job, = failed_attempt
+    repair(job, "hold")
+    expect(response).to have_http_status(:unprocessable_content)
+    workflow = Workflow.create!(job:, trigger_kind: "initial", agent_provider: job.agent_provider, state: "queued")
+    expect(offered?(job, "hold")).to be(true)
+    repair(job, "hold")
+    expect(response).to have_http_status(:ok)
+    expect(job.reload).to be_manual_paused
+    expect(job.recovery_interventions.last).to have_attributes(reason: "queued_relaunch", failure_evidence: { "release_condition" => "manual_unpause" })
+    expect(workflow.reload).to be_queued
+    expect(offered?(job, "hold")).to be(false)
+    post "/api/v1/app/jobs/#{job.id}/unpause", as: :json
+    expect(job.reload).not_to be_manual_paused
+  end
+
+  it "does not offer or execute lock release without administrative permission" do
+    user.update!(global_role: "user")
+    job, workflow, = failed_attempt
+    unit = attach_work_unit(workflow, state: "failed")
+    expect(offered?(job, "release_lock")).to be(false)
+    repair(job, "release_lock", work_unit_id: unit.id)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(unit.work_unit_locks.active).not_to be_empty
+  end
+
+  it "binds release to the stale holder and refuses live work" do
+    user.update!(global_role: "admin")
+    _holder, workflow, run = failed_attempt
+    job = Factories.job_record(user:, repository:, issue_number: 101, state: "approved")
+    unit = attach_work_unit(workflow, state: "running")
+    unit.work_unit_locks.create!(lock_key: WorkDefinitions.landing_lock_key_for(job))
+    expect(payload(job).dig("actions", "releasable_work_unit_id")).to eq(unit.id)
+    repair(job, "release_lock", work_unit_id: unit.id + 1)
+    expect(response).to have_http_status(:unprocessable_content)
+    run.update!(state: "running")
+    expect(offered?(job, "release_lock")).to be(false)
+    repair(job, "release_lock", work_unit_id: unit.id)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(unit.work_unit_locks.active).not_to be_empty
+    run.update!(state: "failed")
+    repair(job, "release_lock", work_unit_id: unit.id)
+    expect(response).to have_http_status(:ok)
+    expect(unit.reload).to be_cancelled
+    expect(unit.work_unit_locks.active).to be_empty
+  end
+
   def finish_work_units_for(job)
     WorkUnit.joins(:work_unit_members).where(work_unit_members: { job_id: job.id }).find_each do |unit|
       unit.mark_terminal!("succeeded")
@@ -121,7 +203,7 @@ RSpec.describe "Job repair availability conformance", type: :request do
     entries = payload(job).dig("actions", "repair_availability")
     executable = %w[
       retry_step retry_from_source resume_session answer_question repair_ci new_attempt rebase
-      release_lock recheck_external reconcile break_glass approve reopen
+      hold close_no_change abandon release_lock recheck_external reconcile break_glass approve reopen
     ]
     reserved = Repairs::Availability::OPERATIONS - executable
 
