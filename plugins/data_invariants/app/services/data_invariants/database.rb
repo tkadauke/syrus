@@ -1,6 +1,8 @@
 module DataInvariants
   # External targets only. Each operation owns one short-lived connection.
   class Database
+    Source = Data.define(:fingerprint, :revision)
+
     class Rejected < StandardError; end
     class Unavailable < StandardError; end
 
@@ -64,6 +66,10 @@ module DataInvariants
       Time === value || Date === value || (Numeric === value && value.real? && value.finite?)
     end
 
+    def source_fingerprint(host, port, database, username)
+      Digest::SHA256.hexdigest(JSON.generate([ host, port, database, username ]))
+    end
+
     def run(operation, sql, binds, timeout_ms, on_columns: nil)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       rows = 0
@@ -75,7 +81,9 @@ module DataInvariants
       statement = Statement.compile(sql, binds) { |index| placeholder(index) }
       statement = "EXPLAIN #{statement}" if operation == :explain
       outcome = :interrupted
-      with_client do |client|
+      source = nil
+      with_client do |client, resolved|
+        source = resolved
         stream(client, statement, binds, timeout_ms, on_columns) do |row, pass|
           rows += 1
           on_columns ? yield(row, pass) : yield(row)
@@ -83,7 +91,7 @@ module DataInvariants
         nil
       end
       outcome = :success
-      rows
+      on_columns ? source : rows
     rescue Rejected
       raise
     rescue StandardError

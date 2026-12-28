@@ -3,7 +3,23 @@ require "mysql2"
 module DataInvariants
   class Database
     class Mysql < Database
+      def source_current?(source)
+        connection = connections.lock.sole
+        resolved_source(connection) == source
+      rescue ActiveRecord::RecordNotFound, ActiveRecord::SoleRecordExceeded
+        false
+      end
+
       private
+
+      def connections
+        Syrus::Host::MysqlConnection.where(credential_store_credential_id: credential_id)
+      end
+
+      def resolved_source(connection)
+        fingerprint = source_fingerprint(connection.host, connection.port, connection.default_database, connection.username)
+        Source.new(fingerprint, connection.id)
+      end
 
       def placeholder(_index) = "?"
       def schema_expression = "DATABASE()"
@@ -12,7 +28,7 @@ module DataInvariants
       def with_client
         raise Unavailable unless "MysqlDbBrowser".safe_constantize&.enabled?
 
-        connection = Syrus::Host::MysqlConnection.where(credential_store_credential_id: credential_id).sole
+        connection = connections.sole
         raise Unavailable if connection.default_database.blank?
 
         material = "MysqlDbBrowser::CredentialMaterial".safe_constantize || raise(Unavailable)
@@ -21,7 +37,7 @@ module DataInvariants
           client = Mysql2::Client.new(host: connection.host, port: connection.port, database: connection.default_database,
             username: connection.username, password: password, connect_timeout: 5, read_timeout: 65,
             reconnect: false, local_infile: false, encoding: "utf8mb4")
-          yield client
+          yield client, resolved_source(connection)
         ensure
           client&.close
         end
