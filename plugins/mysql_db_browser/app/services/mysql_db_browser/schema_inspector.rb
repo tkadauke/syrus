@@ -24,7 +24,7 @@ module MysqlDbBrowser
     class Unavailable < StandardError; end
     class NotFound < StandardError; end
 
-    class_attribute :client_factory, default: ->(options) { Mysql2::Client.new(**options) }
+    class_attribute :client_factory, default: ClientOptions.method(:connect)
 
     def initialize(connection, context: nil, tool_name: nil)
       @connection = connection
