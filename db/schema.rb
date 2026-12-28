@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_28_195815) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_234828) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -3296,6 +3296,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_195815) do
     t.datetime "updated_at", null: false
     t.boolean "allow_writes", default: false, null: false
     t.bigint "credential_store_credential_id"
+    t.string "engine", default: "mysql", null: false
+    t.string "default_schema"
+    t.json "search_path"
+    t.string "tls_mode"
     t.index ["credential_store_credential_id"], name: "index_mysql_connections_on_credential_store_credential_id"
   end
 

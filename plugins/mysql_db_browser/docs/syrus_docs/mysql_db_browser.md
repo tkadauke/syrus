@@ -1,5 +1,10 @@
 # MySQL DB Browser
 
+Saved database profiles survive browser disablement, removal and purge.
+Credential Store retains referenced credentials and their access history.
+Existing MySQL IDs, agent grants and write settings stay in effect when
+you re-enable the browser. These routes and tools only accept MySQL profiles.
+
 The `mysql_db_browser` plugin (`plugins/mysql_db_browser/`) lets an operator
 register connections to arbitrary external MySQL databases and browse/query
 them in a grid-first, Sequel Pro/TablePlus-style browser. It is a
