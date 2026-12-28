@@ -92,6 +92,11 @@ RSpec.describe DataInvariants::Database do
     expect(described_class::Statement.compile("SELECT ?", [ text ]) { "$1" }).to eq("SELECT $1")
   end
 
+  def test_draft(cancelled: -> { false })
+    DataInvariants::RuleTest.call(rule: target.rules.build(name: "Accounts"), context: context,
+      adapter: target.adapter, sql: "SELECT id FROM accounts ORDER BY id", identity_columns: [ "id" ], cancelled: cancelled)
+  end
+
   describe "PostgreSQL" do
     let(:client) { instance_double(PG::Connection) }
     let(:result) { instance_double(PG::Result) }
@@ -99,6 +104,37 @@ RSpec.describe DataInvariants::Database do
     before do
       allow(client).to receive(:set_notice_processor)
       allow(client).to receive(:type_map_for_results=).with(instance_of(PG::TypeMapByOid))
+    end
+
+    { PG::SyntaxError => :invalid_sql, PG::UndefinedColumn => :invalid_schema,
+      PG::UndefinedTable => :invalid_schema }.each do |error, status|
+      it "reports #{error} during planning without disclosing diagnostics" do
+        allow(PG).to receive(:connect).and_yield(client)
+        allow(client).to receive(:exec)
+        expect(client).to receive(:send_query_params).with(/\AEXPLAIN /, [])
+        expect(client).to receive(:set_single_row_mode)
+        expect(client).to receive(:get_result).and_return(result)
+        expect(result).to receive(:check).and_raise(error, "private diagnostic")
+        expect(result).to receive(:clear)
+        report = test_draft
+        expect(report).to include(status: status, output: :unchecked)
+        expect(report[:schema]).to eq(:invalid) if status == :invalid_schema
+        expect([ report, audits ].to_json).not_to include("private")
+      end
+    end
+
+    it "does not dispatch a read when cancelled as EXPLAIN finishes" do
+      cancelled = false
+      allow(PG).to receive(:connect).and_yield(client)
+      allow(client).to receive(:exec)
+      expect(client).to receive(:send_query_params).with(/\AEXPLAIN /, [])
+      expect(client).to receive(:set_single_row_mode)
+      allow(client).to receive(:get_result).and_return(result, nil)
+      allow(result).to receive(:check)
+      expect(result).to receive(:each).and_yield({ "QUERY PLAN" => "Seq Scan on accounts (cost=1)" })
+      expect(result).to receive(:clear) { cancelled = true }
+      expect(test_draft(cancelled: -> { cancelled })).to include(status: :cancelled, rows: 0)
+      expect(client).to have_received(:exec).with("ROLLBACK")
     end
 
     it "orders real and double precision cursors using the installed PostgreSQL decoders" do
@@ -178,6 +214,23 @@ RSpec.describe DataInvariants::Database do
       expect(database.source_current?(source)).to be(true)
       credential.update!(payload: { database: "other", username: "reader", password: "private-login" }.to_json)
       expect(database.source_current?(source)).to be(false)
+    end
+
+    it "checks cancellation after consuming the first read's final result" do
+      cancelled = false
+      allow(PG).to receive(:connect).and_yield(client)
+      allow(client).to receive(:exec)
+      expect(client).to receive(:send_query_params).with(/\AEXPLAIN /, []).ordered
+      expect(client).to receive(:send_query_params).with(/\ASELECT /, []).once.ordered
+      expect(client).to receive(:set_single_row_mode).twice
+      plan = instance_double(PG::Result, check: nil, clear: nil)
+      allow(plan).to receive(:each).and_yield({ "QUERY PLAN" => "Seq Scan on accounts (cost=1)" })
+      allow(client).to receive(:get_result).and_return(plan, nil, result, nil)
+      allow(result).to receive_messages(check: nil, fields: [ "id" ])
+      expect(result).to receive(:each).and_yield({ "id" => 1 })
+      expect(result).to receive(:clear) { cancelled = true }
+      expect(test_draft(cancelled: -> { cancelled })).to include(status: :cancelled, rows: 1)
+      expect(audits.sole).to include("outcome" => "interrupted")
     end
 
     it "clears a timed-out draft result, closes the lease and never starts another pass" do
@@ -278,8 +331,44 @@ RSpec.describe DataInvariants::Database do
     end
   end
 
-  describe "cancelling a MySQL draft" do
+  describe "MySQL draft tests" do
     include_context "MySQL target"
+
+    { 1064 => :invalid_sql, 1054 => :invalid_schema, 1146 => :invalid_schema }.each do |number, status|
+      it "reports MySQL error #{number} during planning without disclosing diagnostics" do
+        PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: true)
+        client = instance_double(Mysql2::Client, query: nil)
+        allow(Mysql2::Client).to receive(:new).and_return(client)
+        expect(client).to receive(:prepare).with(/\AEXPLAIN /)
+          .and_raise(Mysql2::Error.new("private diagnostic", nil, number))
+        expect(client).to receive(:close)
+        report = test_draft
+        expect(report).to include(status: status, output: :unchecked)
+        expect(report[:schema]).to eq(:invalid) if status == :invalid_schema
+        expect(client).to have_received(:query).with("ROLLBACK")
+        expect([ report, audits ].to_json).not_to include("private")
+      end
+    end
+
+    it "does not execute a second pass when cancelled as the first pass finishes" do
+      PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: true)
+      client = instance_double(Mysql2::Client, query: nil)
+      allow(Mysql2::Client).to receive(:new).and_return(client)
+      plan = instance_double(Mysql2::Statement, execute: [ { "type" => "ref", "key" => "id" } ], close: nil)
+      statement = instance_double(Mysql2::Statement)
+      expect(client).to receive(:prepare).twice.and_return(plan, statement)
+      rows = instance_double(Mysql2::Result, fields: [ "id" ])
+      expect(statement).to receive(:execute).once.and_return(rows)
+      cancelled = false
+      expect(rows).to receive(:each) do |&block|
+        block.call({ "id" => 1 })
+        cancelled = true
+      end
+      expect(statement).to receive(:close)
+      expect(client).to receive(:close)
+      expect(test_draft(cancelled: -> { cancelled })).to include(status: :cancelled, rows: 1)
+      expect(client).to have_received(:query).with("ROLLBACK").twice
+    end
 
     it "closes both statements, rolls back and releases the connection on mid-stream cancellation" do
       PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: true)
