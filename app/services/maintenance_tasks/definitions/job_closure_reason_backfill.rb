@@ -27,6 +27,7 @@ module MaintenanceTasks
 
       step "normalize", "Normalize closure reasons", "Walks closed Jobs in primary-key windows and updates only rows with a deterministic mapping."
 
+      def pending? = !succeeded_once? && super
       def estimate_total_units = scope.count
       def pending_reason = "#{estimate_total_units} closed Job(s) have legacy closure metadata."
 
