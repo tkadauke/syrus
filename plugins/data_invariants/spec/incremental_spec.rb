@@ -78,21 +78,36 @@ RSpec.describe DataInvariants::Incremental, type: :request do
       headers: { "Authorization" => "Bearer #{admin.generate_api_token!}" }
   end
 
+  # During each read the previous page is still the committed checkpoint.
+  def run_with_fingerprints(&during_read)
+    pages = []
+    allow(after_read).to receive(:call) do |fields|
+      checkpoint = rule.checks.last.page_checkpoint
+      pages << checkpoint.fetch("fingerprints") if checkpoint
+      during_read&.call(fields)
+    end
+    check = run_check
+    pages << check.page_checkpoint.fetch("fingerprints")
+    expect(pages.size).to eq(check.pages_completed)
+    expect(pages.map(&:size)).to all(be <= pagination.fetch("page_size"))
+    expect(pages.flatten.uniq.size).to eq(check.rows_processed)
+    [ check, pages.flatten ]
+  end
+
   it "bounds before reading, replays late keys and keeps identity fingerprints stable" do
     publish
     inserted = false
-    allow(after_read).to receive(:call) do |fields|
+    first, original = run_with_fingerprints do |fields|
       if fields == [ "high_key" ] && !inserted
         @db.execute("INSERT INTO accounts VALUES (9, 103)")
         inserted = true
       end
     end
-    first = run_check
     expect(first).to have_attributes(state: "completed", cursor_lower: nil, cursor_upper: [ 8 ], rows_processed: 4)
     @db.execute("INSERT INTO accounts VALUES (7, 99)")
-    second = run_check
+    second, replay = run_with_fingerprints
     expect(second).to have_attributes(cursor_lower: [ 6 ], cursor_upper: [ 9 ], rows_processed: 4)
-    expect(first.page_checkpoint["fingerprints"] & second.page_checkpoint["fingerprints"]).to have_attributes(size: 2)
+    expect(original & replay).to have_attributes(size: 2)
     expect(second.observations["cursor"]).to include("previous_check_id" => first.id, "overlap" => 2)
   end
 
@@ -137,6 +152,39 @@ RSpec.describe DataInvariants::Incremental, type: :request do
     request_check(operation: "rewind", from_check_id: first.id)
     expect(response.status).to eq(422)
     expect(run_check).to have_attributes(cursor_lower: nil, rows_processed: 5)
+  end
+
+  it "only adopts a lower maximum after the entire reset succeeds, including on explicit resume" do
+    publish
+    first = run_check
+    @db.execute("DELETE FROM accounts WHERE id > 4")
+    expect(run_check.state).to eq("failed")
+    request_check(operation: "full_reset")
+    allow(after_read).to receive(:call) do |fields|
+      raise DataInvariants::Database::Rejected if fields == [ "id" ] && rule.checks.last.pages_completed == 1
+    end
+    partial = run_check(rule.checks.last)
+    expect(partial).to have_attributes(state: "failed", pages_completed: 1, cursor_upper: [ 4 ])
+    expect(partial.observations["cursor"]).to include("previous_check_id" => first.id)
+    expect(run_check).to have_attributes(state: "failed", cursor_lower: [ 6 ])
+    allow(after_read).to receive(:call)
+    request_check(operation: "resume", from_check_id: partial.id)
+    expect(response).to have_http_status(:accepted)
+    reset = run_check(rule.checks.last)
+    expect(reset).to have_attributes(state: "completed", cursor_upper: [ 4 ], rows_processed: 2)
+    expect(reset.page_checkpoint.fetch("fingerprints").size).to eq(1)
+    expect(run_check).to have_attributes(state: "completed", cursor_lower: [ 2 ], rows_processed: 1)
+  end
+
+  it "allows only a full reset to clear the watermark on an empty source" do
+    publish
+    run_check
+    @db.execute("DELETE FROM accounts")
+    expect(run_check.state).to eq("failed")
+    request_check(operation: "full_reset")
+    expect(run_check(rule.checks.last)).to have_attributes(state: "completed", cursor_upper: nil, rows_processed: 0)
+    @db.execute("INSERT INTO accounts VALUES (1, 99)")
+    expect(run_check).to have_attributes(state: "completed", cursor_lower: nil, rows_processed: 1)
   end
 
   it "rejects malformed strategies and cursor expressions before dispatch" do
@@ -192,17 +240,25 @@ RSpec.describe DataInvariants::Incremental, type: :request do
       expect(run_check.observations["cursor"]["previous_check_id"]).to eq(first.id)
     end
 
+    it "can reset to a corrected database clock and resume with overlap" do
+      publish
+      run_check
+      allow(database).to receive(:observe).and_return("epoch" => "99")
+      request_check(operation: "full_reset")
+      expect(run_check(rule.checks.last)).to have_attributes(state: "completed", server_time: Time.at(99))
+      expect(run_check).to have_attributes(state: "completed", cursor_lower: [ "1970-01-01T00:01:38.000000Z", -(2**63) ])
+    end
+
     it "uses the server clock, defers updates beyond it and includes late ties at the overlap edge" do
       publish
-      allow(after_read).to receive(:call) { @db.execute("UPDATE accounts SET updated_at = 101 WHERE id = 6") }
-      first = run_check
+      first, original = run_with_fingerprints { @db.execute("UPDATE accounts SET updated_at = 101 WHERE id = 6") }
       expect(first).to have_attributes(state: "completed", rows_processed: 2, server_time: Time.at(100.125),
         cursor_upper: [ "1970-01-01T00:01:40.125000Z", 2**63 - 1 ])
       @db.execute("INSERT INTO accounts VALUES (0, 99.125)")
       allow(database).to receive(:observe).and_return("epoch" => "102")
-      second = run_check
+      second, replay = run_with_fingerprints
       expect(second).to have_attributes(rows_processed: 3, cursor_lower: [ "1970-01-01T00:01:39.125000Z", -(2**63) ])
-      expect(second.page_checkpoint["fingerprints"]).to include(first.page_checkpoint["fingerprints"].first)
+      expect(replay).to include(original.first)
     end
   end
 end
