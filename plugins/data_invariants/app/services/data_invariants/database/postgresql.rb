@@ -1,0 +1,71 @@
+require "pg"
+
+module DataInvariants
+  class Database
+    class Postgresql < Database
+      private
+
+      def placeholder(index) = "$#{index}"
+      def schema_expression = "CURRENT_SCHEMA()"
+      def clock_sql = "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) AS epoch"
+
+      def with_client
+        host = CredentialStore::Credential.where(id: credential_id).pick(:safe_metadata).fetch("host")
+        raise Unavailable unless /\A[a-zA-Z0-9.:-]+\z/.match?(host)
+
+        CredentialStore::Broker.with_credential_payload(context: context, credential: credential_id,
+          type: "data_invariants.postgresql", purpose: "Read Data Invariants target",
+          tool_name: "data_invariants", target: { host: host }) do |payload, metadata|
+          settings = metadata.fetch(:safe_metadata)
+          raise Unavailable unless settings.fetch("host") == host
+
+          login = JSON.parse(payload)
+          raise Unavailable unless %w[database username password].all? do |key|
+            String === login[key] && login[key].present? && !login[key].include?("\0")
+          end
+          database = login.fetch("database")
+          raise Unavailable unless /\A[a-zA-Z0-9_-]+\z/.match?(database)
+          port = Integer(settings.fetch("port", 5432))
+          raise Unavailable unless port.between?(1, 65_535)
+
+          PG.connect(host: host, port: port, dbname: database, user: login.fetch("username"),
+            password: login.fetch("password"), connect_timeout: 5, sslmode: "verify-full",
+            options: "-c client_encoding=UTF8 -c search_path=public") do |client|
+            client.set_notice_processor { |_| nil }
+            yield client
+          end
+        end
+      end
+
+      # Preserve numeric and temporal cursor ordering without a catalog query.
+      def result_types
+        map = PG::TypeMapByOid.new
+        [ 20, 21, 23 ].each { |oid| map.add_coder(PG::TextDecoder::Integer.new(oid: oid)) }
+        map.add_coder(PG::TextDecoder::Numeric.new(oid: 1700))
+        map.add_coder(PG::TextDecoder::Date.new(oid: 1082))
+        map.add_coder(PG::TextDecoder::TimestampWithTimeZone.new(oid: 1184))
+        map.add_coder(PG::TextDecoder::TimestampWithoutTimeZone.new(oid: 1114))
+        map
+      end
+
+      def stream(client, sql, binds, timeout_ms)
+        client.exec("BEGIN READ ONLY")
+        client.exec("SET LOCAL statement_timeout = #{timeout_ms}")
+        client.type_map_for_results = result_types
+        client.send_query_params(sql, binds.map(&:pg_param))
+        client.set_single_row_mode
+        while (result = client.get_result)
+          begin
+            result.check
+            result.each { |row| yield row }
+          ensure
+            result.clear
+          end
+        end
+        # An interrupted stream leaves unread results. Closing the dedicated
+        # connection aborts that transaction without draining the result set.
+        client.exec("ROLLBACK")
+      end
+    end
+  end
+end
