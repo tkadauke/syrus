@@ -41,6 +41,7 @@ module DataInvariants
       def result_types
         map = PG::TypeMapByOid.new
         [ 20, 21, 23 ].each { |oid| map.add_coder(PG::TextDecoder::Integer.new(oid: oid)) }
+        [ 700, 701 ].each { |oid| map.add_coder(PG::TextDecoder::Float.new(oid: oid)) }
         map.add_coder(PG::TextDecoder::Numeric.new(oid: 1700))
         map.add_coder(PG::TextDecoder::Date.new(oid: 1082))
         map.add_coder(PG::TextDecoder::TimestampWithTimeZone.new(oid: 1184))
