@@ -42,7 +42,7 @@ progress for 15 minutes expire on a later tick.
 Disabling the plugin stops queued checks immediately. In-flight checks stay
 in `disabling` or `cancelling` with an unknown outcome and keep their target
 slots until the worker stops or the check expires. Re-enabling the plugin
-does not resume those checks.
+does not resume those checks, even if you switch it back on immediately.
 
 A complete empty result is passing. Each returned row counts as one violation.
 Queued, running, skipped, disabled, cancelled, failed and unavailable checks

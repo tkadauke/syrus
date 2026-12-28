@@ -99,6 +99,14 @@ RSpec.describe PluginRecord, :reset_plugin_registry do
   describe "after_commit lifecycle job enqueue" do
     let(:record) { PluginRecord.find_by!(name: "lifecycle_plugin") }
 
+    it "runs transactional invalidation only on disable and rolls back on failure" do
+      allow(callbacks_class).to receive(:on_disable_in_transaction).and_raise("invalidation failed")
+      record.update!(config: { "foo" => "bar" })
+      expect { record.update!(enabled: false) }.to raise_error("invalidation failed")
+      expect(record.reload).to be_enabled
+      expect(callbacks_class).to have_received(:on_disable_in_transaction).once
+    end
+
     it "enqueues PluginLifecycleJob with on_enable when enabled becomes true" do
       record.update!(enabled: false)
 
