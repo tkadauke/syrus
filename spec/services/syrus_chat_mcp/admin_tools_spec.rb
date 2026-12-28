@@ -509,6 +509,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   it "rejects a cancel_stale_work group as a whole when one target is ineligible" do
     eligible_workflow = Factories.job(user: admin, repository: repository).initial_run.step.workflow
     ineligible_workflow = Factories.job(user: admin, repository: repository).initial_run.step.workflow
+    ineligible_workflow.runs.update_all(state: "succeeded", finished_at: Time.current)
     ineligible_workflow.update!(state: "succeeded", finished_at: Time.current)
 
     expect {
