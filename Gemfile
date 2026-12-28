@@ -15,6 +15,7 @@ gem "kubeclient", "~> 4.13"
 gem "unicode-display_width", "~> 3.3"
 gem "websocket-driver", ">= 0.7"
 gem "mysql2", "~> 0.5"
+gem "pg", "~> 1.6", require: false
 # Use Tailwind CSS [https://github.com/rails/tailwindcss-rails]
 gem "tailwindcss-rails"
 # Build JSON APIs with ease [https://github.com/rails/jbuilder]
