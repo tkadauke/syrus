@@ -70,6 +70,11 @@ with a statement timeout of 1–60,000 milliseconds (default 5,000).
 Query audit log entries record target and user IDs, operation, outcome,
 row count and elapsed time. They omit SQL, parameters, rows and driver errors.
 
+For ascending cursors, use non-null finite numbers, dates or timestamps.
+Each component of a composite key must keep the same type across rows.
+Text keys are rejected because comparison depends on the database collation.
+Text remains available in parameters and result columns.
+
 ## Disable and remove
 
 Disable Data Invariants to withdraw its permissions and block both endpoints.

@@ -59,6 +59,15 @@ RSpec.describe DataInvariants::Database do
     expect { database.compare_cursor(1, "1") }.to raise_error(described_class::Rejected)
   end
 
+  it "rejects text regardless of collation and validates even trailing cursor components" do
+    %w[mysql postgresql].each do |engine|
+      adapter = DataInvariants::Target.new(adapter: engine).database(context: context)
+      expect { adapter.compare_cursor("A", "a") }.to raise_error(described_class::Rejected)
+      expect { adapter.compare_cursor([ 1, "a" ], [ 2, "b" ]) }.to raise_error(described_class::Rejected)
+      expect { adapter.compare_cursor([ 1, Float::NAN ], [ 2, 0.0 ]) }.to raise_error(described_class::Rejected)
+    end
+  end
+
   it "blocks non-admin and disabled access before leasing a credential" do
     expect(CredentialStore::Broker).not_to receive(:with_credential_payload)
     other = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: Factories.user(admin: false))
@@ -90,6 +99,24 @@ RSpec.describe DataInvariants::Database do
     before do
       allow(client).to receive(:set_notice_processor)
       allow(client).to receive(:type_map_for_results=).with(instance_of(PG::TypeMapByOid))
+    end
+
+    it "orders real and double precision cursors using the installed PostgreSQL decoders" do
+      allow(PG).to receive(:connect).and_yield(client)
+      allow(client).to receive(:exec)
+      allow(client).to receive(:send_query_params)
+      allow(client).to receive(:set_single_row_mode)
+      allow(client).to receive(:get_result).and_return(nil)
+      database.each_row("SELECT measurement FROM readings") { }
+
+      expect(client).to have_received(:type_map_for_results=) do |map|
+        decoders = map.coders.index_by(&:oid)
+        [ 700, 701 ].each do |oid|
+          decoder = decoders.fetch(oid)
+          expect(database.compare_cursor(decoder.decode("10"), decoder.decode("2"))).to eq(1)
+          expect(database.compare_cursor(decoder.decode("2.25"), decoder.decode("2.5"))).to eq(-1)
+        end
+      end
     end
 
     it "clears a failed result and exits the connection block without sending further commands" do
