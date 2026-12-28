@@ -16,6 +16,7 @@ module AgentRole
   WORKFLOW_COWORKER_REVIEWER        = "workflow:coworker_reviewer"
   WORKFLOW_VISUAL_REVIEWER          = "workflow:visual_reviewer"
   WORKFLOW_MANUAL                   = "workflow:manual"
+  WORKFLOW_BREAK_GLASS_REPAIR       = "workflow:break_glass_repair"
 
   # Infrastructure (future)
   INFRASTRUCTURE_MAIN_REPAIR = "infrastructure:main_repair"
@@ -38,7 +39,8 @@ module AgentRole
     WORKFLOW_SECURITY_REVIEWER,
     WORKFLOW_COWORKER_REVIEWER,
     WORKFLOW_VISUAL_REVIEWER,
-    WORKFLOW_MANUAL
+    WORKFLOW_MANUAL,
+    WORKFLOW_BREAK_GLASS_REPAIR
   ].freeze
 
   CHAT_ROLES = [

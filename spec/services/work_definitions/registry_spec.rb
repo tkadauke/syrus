@@ -158,6 +158,7 @@ RSpec.describe WorkDefinitions do
       local_mode_handoff
       main_branch_repair
       manual_agentic_run
+      break_glass_repair
       external_pr_ingest
       external_pr_feedback
       skill
@@ -206,6 +207,7 @@ RSpec.describe WorkDefinitions do
       local_mode_handoff
       main_branch_repair
       manual_agentic_run
+      break_glass_repair
       external_pr_ingest
       external_pr_feedback
       skill
@@ -324,7 +326,8 @@ RSpec.describe WorkDefinitions do
       "checkpoint_resume",
       "base_refresh_retry",
       "manual",
-      "manual_agentic_run"
+      "manual_agentic_run",
+      "break_glass_repair"
     )
     expect(described_class.retry_workflow_attempt_kinds).to contain_exactly(
       "retry",

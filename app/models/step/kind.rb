@@ -350,6 +350,8 @@ class Step
                 reconcile_strategy: :merge_train_land),
       Entry.new(kind: "manual",             handler: "Manual",             label: "Manual",                     style: "bg-gray-100 text-gray-700",   agentic: true),
       Entry.new(kind: "manual_agentic_run", handler: "ManualAgenticRun",   label: "Manual agentic run",         style: "bg-fuchsia-100 text-fuchsia-700", agentic: true),
+      Entry.new(kind: "break_glass_repair", handler: "ManualAgenticRun", label: "Break-glass repair", style: "bg-fuchsia-100 text-fuchsia-700", agentic: true,
+                agent_role: AgentRole::WORKFLOW_BREAK_GLASS_REPAIR, worker_checks: [ { name: "gh" } ]),
       Entry.new(kind: "dependency_audit",   handler: "DependencyAudit",   label: "Dependency audit",           style: "bg-orange-100 text-orange-700", agentic: false,
                 fail_policy: :advance,
                 repair_semantics: :deterministic_idempotent),
