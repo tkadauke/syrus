@@ -1126,3 +1126,17 @@ The tools use the same rules as the editor: a change is checked first, a
 change that cannot be saved or run is refused with a typed reason before any
 confirmation is offered, and one that loosens a check is held as a pending
 version until an operator approves it, exactly as in the UI.
+
+## Data Invariants
+
+Data Invariants stores versioned SQL rules for checking Syrus or an external
+MySQL or PostgreSQL database. Each result row represents a violation. The
+plugin currently provides a read-only inventory. It does not execute SQL,
+schedule checks or file Jobs.
+
+Enable instance beta mode, then enable Credential Store and Data Invariants
+under **Admin → Plugins**. External targets reference a Credential Store ID.
+Use an administrator bearer token to list targets at
+`GET /api/v1/admin/data_invariants/targets` and rule settings at
+`GET /api/v1/admin/data_invariants/rules`. Neither endpoint exposes SQL or
+credentials. Disabling the plugin blocks access and preserves rule history.
