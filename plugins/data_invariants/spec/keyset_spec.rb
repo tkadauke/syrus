@@ -22,7 +22,7 @@ RSpec.describe DataInvariants::Keyset do
   let(:check) { DataInvariants::Scheduler.manual!(rule, user: admin) }
   let(:client) { double("client") }
   let(:calls) { [] }
-  let(:on_row) { ->(_) {} }
+  let(:on_row) { ->(_) { } }
 
   def result_for(sql, values)
     calls << [ sql, values ]
@@ -252,7 +252,7 @@ RSpec.describe DataInvariants::Keyset do
   shared_examples "native keyset pagination" do
     let(:table) { "keyset_#{SecureRandom.hex(8)}" }
     let(:committed) { [] }
-    let(:after_page) { -> {} }
+    let(:after_page) { -> { } }
 
     around do |example|
       writer = connect
