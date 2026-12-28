@@ -23,12 +23,19 @@ function RuleControls({ rule }: { rule: Rule }) {
   const [operation, setOperation] = useState("")
   const [from, setFrom] = useState("")
   const [versionId, setVersionId] = useState(rule.versions.at(-1)?.id)
-  const version = rule.versions.find(item => item.id === versionId)
+  const version = rule.versions.find((item) => item.id === versionId)
   const mutation = useMutation({
     mutationFn: (action: "activate" | "disable") =>
-      postJson(`${path}/${rule.id}/${action}`, action === "activate" ? {
-        version_id: versionId, operation, from_check_id: operation === "rewind" ? from : undefined
-      } : {}),
+      postJson(
+        `${path}/${rule.id}/${action}`,
+        action === "activate"
+          ? {
+              version_id: versionId,
+              operation,
+              from_check_id: operation === "rewind" ? from : undefined
+            }
+          : {}
+      ),
     onSettled: () => client.invalidateQueries({ queryKey })
   })
   return (
@@ -46,17 +53,25 @@ function RuleControls({ rule }: { rule: Rule }) {
       {rule.recovery && <Notice tone="warning">{rule.recovery}</Notice>}
       {version && (
         <div className="flex flex-wrap items-end gap-3">
-          <label>{t("version")}
-            <Select value={versionId} onChange={event => { setVersionId(Number(event.target.value)); setOperation("") }}>
-              {rule.versions.map(item => (
+          <label>
+            {t("version")}
+            <Select
+              value={versionId}
+              onChange={(event) => {
+                setVersionId(Number(event.target.value))
+                setOperation("")
+              }}
+            >
+              {rule.versions.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.number} {item.id === rule.active_version_id ? t("current") : ""}
                 </option>
               ))}
             </Select>
           </label>
-          <label>{t("cursor")}
-            <Select value={operation} onChange={event => setOperation(event.target.value)}>
+          <label>
+            {t("cursor")}
+            <Select value={operation} onChange={(event) => setOperation(event.target.value)}>
               <option value="">{t("choose")}</option>
               {rule.active_version_id && version.incremental && <option value="resume">{t("resume")}</option>}
               {rule.active_version_id && version.incremental && <option value="rewind">{t("rewind")}</option>}
@@ -64,12 +79,16 @@ function RuleControls({ rule }: { rule: Rule }) {
             </Select>
           </label>
           {operation === "rewind" && (
-            <label>{t("check")}
-              <Input type="number" min="1" value={from} onChange={event => setFrom(event.target.value)} />
+            <label>
+              {t("check")}
+              <Input type="number" min="1" value={from} onChange={(event) => setFrom(event.target.value)} />
             </label>
           )}
-          <Button variant="primary" onClick={() => mutation.mutate("activate")}
-            disabled={mutation.isPending || !operation || (operation === "rewind" && !/^[1-9]\d*$/.test(from))}>
+          <Button
+            variant="primary"
+            onClick={() => mutation.mutate("activate")}
+            disabled={mutation.isPending || !operation || (operation === "rewind" && !/^[1-9]\d*$/.test(from))}
+          >
             {t("activate")}
           </Button>
         </div>
@@ -92,7 +111,7 @@ export default function AdminRules() {
       {rules.isPending && <Notice>{t("loading")}</Notice>}
       {rules.isError && <Notice tone="danger">{t("error")}</Notice>}
       {rules.data?.rules.length === 0 && <Notice>{t("empty")}</Notice>}
-      {rules.data?.rules.map(rule => (
+      {rules.data?.rules.map((rule) => (
         <RuleControls key={`${rule.id}-${rule.state}-${rule.versions.at(-1)?.id}-${rule.active_version_id}`} rule={rule} />
       ))}
     </Page.Root>
