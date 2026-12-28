@@ -1143,6 +1143,16 @@ observed types or the resolved database connection requires a reset, even if
 the credential reference stays the same. Local Syrus targets do not yet
 support publication.
 
+Each committed page adds one occurrence per violation to the check history.
+The target, rule, identity generation and declared keys identify an episode.
+Use an optional `discriminator_column` to distinguish multiple violations for
+one record. Include it in any pagination key. Compatible edits preserve the
+first and latest detection times and the count. Evidence snapshots mask all
+non-null values and are limited to 4,096 JSON bytes. Waivers and acceptance
+of legacy data retain their reasons while detections continue. Resolution
+ends the episode. A recurrence starts a new one without the previous decision.
+A missing row alone never resolves a violation.
+
 Internal draft tests run plain EXPLAIN and compare two bounded reads without
 saving a version, activating a rule, advancing its cursor or opening violations.
 Reports flag full scans and uncertain ordering and include up to five masked

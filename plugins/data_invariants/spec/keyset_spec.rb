@@ -125,9 +125,12 @@ RSpec.describe DataInvariants::Keyset do
       check
       expect { run_check }.to have_enqueued_job(DataInvariants::CheckJob).with(check.id)
       expect(check).to have_attributes(state: "queued", pages_completed: 1, rows_processed: 2, outcome: "unknown")
+      expect(check.occurrences.count).to eq(2)
       @writer.execute("INSERT INTO accounts VALUES (1, 1), (1, 7)")
       expect(run_check).to have_attributes(state: "completed", pages_completed: 3, violation_count: 5,
         rows_processed: 5, bytes_processed: 5 * { "tenant" => 1, "id" => 1 }.to_json.bytesize)
+      expect(check.occurrences.count).to eq(5)
+      expect(rule.violations.pluck(:detection_count)).to eq([ 1 ] * 5)
       expect(calls.map { |_, values| values[1, 2] }).to eq([ [ nil, nil ], [ 1, 6 ], [ 1, 6 ], [ 1, 8 ] ])
     end
   end

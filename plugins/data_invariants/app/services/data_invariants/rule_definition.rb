@@ -16,9 +16,15 @@ module DataInvariants
 
     attr_reader :evaluation, :binds, :sql, :keyset, :query_sql, :incremental
 
+    def self.identity_keys(config)
+      keys = config.fetch("identity_columns").dup
+      keys << config["discriminator_column"] if config["discriminator_column"]
+      keys
+    end
+
     def self.published(version)
       config = version.evaluation
-      query = config.slice("adapter", "identity_columns", "parameters", "pagination", "cursor", "consistency")
+      query = config.slice("adapter", "identity_columns", "discriminator_column", "parameters", "pagination", "cursor", "consistency")
       draft(version.rule, sql: version.sql, settings: config.slice(*Rule::VERSION_SETTINGS), **query.symbolize_keys)
     end
 
@@ -33,21 +39,24 @@ module DataInvariants
       new(rule, **query)
     end
 
-    def initialize(rule, adapter:, sql:, identity_columns:, parameters: [], pagination: nil,
+    def initialize(rule, adapter:, sql:, identity_columns:, discriminator_column: nil, parameters: [], pagination: nil,
       cursor: nil, consistency: "statement")
       raise Invalid unless String === sql && sql.bytesize <= 65_535
       @sql = sql.dup.freeze
       raise Invalid unless adapter == rule.target.adapter && %w[statement snapshot].include?(consistency)
       raise Invalid unless ColumnNames.valid?(identity_columns) && identity_columns.any?
       raise Invalid unless ColumnNames.valid?(rule.evidence_columns) && rule.evidence_columns.size <= 32
-      raise Invalid unless (identity_columns & rule.evidence_columns).empty?
+      columns = identity_columns.dup
+      columns << discriminator_column unless discriminator_column.nil?
+      raise Invalid unless ColumnNames.valid?(columns) && (columns & rule.evidence_columns).empty?
       raise Invalid unless [ rule.timeout_ms, rule.max_rows, rule.max_bytes ].all?(Integer)
       raise Invalid unless rule.timeout_ms.between?(1, 60_000) && rule.max_rows.between?(1, 10_000) &&
         rule.max_bytes.between?(1, 10.megabytes)
 
       @evaluation = {
         "target_id" => rule.target_id, "credential_id" => rule.target.credential_id, "adapter" => adapter,
-        "identity_columns" => identity_columns, "policy" => rule.attributes.slice("severity", "interval_seconds", "job_policy"),
+        "identity_columns" => identity_columns, "discriminator_column" => discriminator_column,
+        "policy" => rule.attributes.slice("severity", "interval_seconds", "job_policy"),
         "parameters" => parameters, "pagination" => pagination, "cursor" => cursor, "consistency" => consistency
       }.merge(rule.attributes.slice(*Rule::VERSION_SETTINGS)).deep_dup
       @binds = build_binds(@evaluation.fetch("parameters"))
