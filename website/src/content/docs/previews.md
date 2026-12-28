@@ -34,8 +34,11 @@ same branch while a user or reviewer investigates the change.
 
 If the seed exits with an error during visual review, Syrus returns the
 command's exit status and output tail to the implementing agent as a review
-finding, so the next iteration can fix the seed. A seed that times out, is
-killed, or a browser that cannot launch is retried as infrastructure instead.
+finding, so the next iteration can fix the seed. A preview setup command,
+such as a build, that fails the same way twice in a row is returned the same
+way, so a change that breaks the build gets fixed instead of retried. A seed
+or setup command that times out, is killed, or a browser that cannot launch is
+retried as infrastructure instead.
 
 When the bundled Rails plugin auto-detects a repository, SQLite development
 databases work without extra deployment configuration. A Rails repository

@@ -269,6 +269,65 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
       end
     end
 
+    def setup_launch_error(exit_status: 1, command: "GOWORK=off go build -o tmp/app .")
+      Syrus::Host::PreviewProcessLauncher::LaunchError.new(
+        "preview setup failed (exit #{exit_status}): #{command}",
+        details: {
+          "reason" => "preview_setup_failed", "phase" => "setup", "command" => command,
+          "exit_status" => exit_status, "timed_out" => false, "stopped" => false, "operator_killed" => false,
+          "output_tail" => "./accounts.go:124:37: invalid operation: operator ! not defined on u.Opaque\n"
+        }
+      )
+    end
+
+    def previous_setup_failure!(**overrides)
+      review_step.update!(details: review_step.details.to_h.merge(
+        "preview_preparation_failure" => {
+          "phase" => "setup", "command" => "GOWORK=off go build -o tmp/app .", "exit_status" => 1,
+          "timed_out" => false, "stopped" => false, "operator_killed" => false, "run_id" => run.id + 1000
+        }.merge(overrides)
+      ))
+    end
+
+    it "retries a setup command's first failure in place" do
+      start_runtime_failing_with(setup_launch_error)
+
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem.code).to eq("review_evidence_capture_failed")
+      }
+    end
+
+    # Regression: a preview build the change broke failed every retry the
+    # same way, and each was retried in place as a capture failure, so the
+    # compile error never reached an implementation that could fix it.
+    it "returns a setup command that failed the same way on the previous attempt as a needs_work finding" do
+      previous_setup_failure!
+      start_runtime_failing_with(setup_launch_error)
+      allow(ReviewFindingEvents).to receive(:record)
+
+      expect { handler.call }.not_to raise_error
+
+      finding = workflow.reload.artifact("visual_review_iterations").sole
+      expect(finding).to include("verdict" => "needs_work", "run_id" => run.id)
+      expect(finding["critique"]).to include("`GOWORK=off go build -o tmp/app .` exited 1", "not defined on u.Opaque")
+    end
+
+    it "keeps retrying a setup failure that differs from the previous attempt" do
+      previous_setup_failure!(command: "npm ci")
+      start_runtime_failing_with(setup_launch_error)
+
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) { |error|
+        expect(error.problem.code).to eq("review_evidence_capture_failed")
+      }
+    end
+
+    it "keeps retrying a repeated setup failure that timed out" do
+      previous_setup_failure!(timed_out: true)
+      start_runtime_failing_with(setup_launch_error)
+
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed)
+    end
+
     it "returns a legacy preview's failed seed as a finding instead of skipping the review" do
       allow(handler).to receive(:visual_review_runtime_targets).and_return([ double(legacy_browser: true, to_h: {}) ])
       allow_any_instance_of(PreviewPreparation).to receive(:call).and_raise(

@@ -267,8 +267,11 @@ module SyrusBrowser
       output_tail = failure["output_tail"]
       log("[visual_review] runtime session start failed: #{e.message}\n#{output_tail}".strip)
       workflow.set_artifact!("visual_review_runtime_failure", failure)
+      previous_failure = step.details.to_h["preview_preparation_failure"]
       step.update!(details: step.details.to_h.merge("preview_preparation_failure" => failure)) if command_failure.any?
-      return record_preview_command_finding!(failure) if workspace_preview_command_failure?(command_failure)
+      if workspace_preview_command_failure?(command_failure) || repeated_setup_failure?(previous_failure, command_failure)
+        return record_preview_command_finding!(failure)
+      end
 
       # A runtime that would not start is a transient capture failure, not an
       # unavailable review: reported as review_execution_unavailable it was
@@ -314,6 +317,28 @@ module SyrusBrowser
         !command_failure["timed_out"] && !command_failure["stopped"] && !command_failure["operator_killed"]
     end
 
+    # A setup command (an install, a build) can fail for reasons outside the
+    # workspace, so its first failure retries in place. The same command
+    # failing with the same status again, on a retry of this Step and so on
+    # the same commit, is the workspace's answer: a build the change broke
+    # fails identically every time, and retrying in place forever never
+    # reached the implementation that could fix it.
+    def repeated_setup_failure?(previous_failure, command_failure)
+      previous = previous_failure.to_h
+      command_failure["phase"] == "setup" &&
+        previous["phase"] == "setup" &&
+        previous["run_id"].present? && previous["run_id"] != run.id &&
+        previous["command"].present? && previous["command"] == command_failure["command"] &&
+        previous["exit_status"] == command_failure["exit_status"] &&
+        command_exit_answered?(command_failure) && command_exit_answered?(previous)
+    end
+
+    def command_exit_answered?(failure)
+      status = failure["exit_status"]
+      status.is_a?(Integer) && status.between?(1, 125) &&
+        !failure["timed_out"] && !failure["stopped"] && !failure["operator_killed"]
+    end
+
     # Hand the failure back the way a failed grader is: as a needs_work
     # finding the review loop gives the next implement iteration, which can
     # fix the seed and see that it now succeeds.
@@ -348,6 +373,19 @@ module SyrusBrowser
       command = failure["command"].presence || "the preview seed command"
       tail = failure["output_tail"].to_s
       tail = tail.byteslice(-FINDING_OUTPUT_TAIL_BYTES, FINDING_OUTPUT_TAIL_BYTES).scrub if tail.bytesize > FINDING_OUTPUT_TAIL_BYTES
+      if failure["phase"] == "setup"
+        return <<~MARKDOWN.strip
+          Visual review could not start the preview: the preview setup command `#{command}` exited #{failure["exit_status"]} in this workspace, the same way on a retry, so the change could not be reviewed in a browser.
+
+          The preview runs `.syrus.yml`'s preview setup in this workflow's workspace. A build that fails like this usually means the change does not compile or install: fix it, then run `#{command}` yourself and confirm it succeeds.
+
+          Output tail:
+          ```
+          #{tail.strip.presence || "(the command printed nothing)"}
+          ```
+        MARKDOWN
+      end
+
       <<~MARKDOWN.strip
         Visual review could not start the preview: the preview seed command `#{command}` exited #{failure["exit_status"]} in this workspace, so the change could not be reviewed in a browser.
 

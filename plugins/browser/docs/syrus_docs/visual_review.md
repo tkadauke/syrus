@@ -195,11 +195,16 @@ failing. The finding names the command, its exit status, and the tail of its
 output, and the repair loop hands it to the next implement iteration like any
 other review finding: the branch's migrations or seed data, or database state
 an earlier command left in the workspace, must be fixed before the change can
-be reviewed in a browser. Every other start-up failure -- a seed that timed out
-or was killed, a setup command, a browser that would not launch -- is treated
-as infrastructure: the failure message and Run log carry the command's exit
-status and output tail, and the review step is retried in place, without
-re-implementing the change.
+be reviewed in a browser. A setup command (an install or a build) that fails
+is retried in place once, since it can fail for reasons outside the workspace;
+if the same command exits with the same status (1-125) again on that retry, it
+is returned as a `needs_work` finding the same way, so a build the change broke
+reaches the implementation. Every other start-up failure -- a seed or setup
+command that timed out or was killed, a setup command that failed differently
+on the retry, a browser that would not launch -- is treated as infrastructure:
+the failure message and Run log carry the command's exit status and output
+tail, and the review step is retried in place, without re-implementing the
+change.
 
 ## Which workflows include visual review
 
