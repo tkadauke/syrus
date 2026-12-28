@@ -13,6 +13,10 @@ module DataInvariants
     end
 
     def attributes
+      # The worker rejects overlapping definitions before scanning. Don't copy
+      # raw bounds from older checks while scheduling that rejection.
+      return {} if RuleDefinition.cursor_uses_evidence?(@version.evaluation)
+
       latest = @checks.where(state: "completed").select(:id, :cursor_upper).last
       @origin = latest
       @provenance = { "strategy" => @cursor.fetch("strategy"), "operation" => @operation,
