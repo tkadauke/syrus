@@ -22,7 +22,7 @@ module DataInvariants
           next false
         end
         target = check.target
-        running = Check.where(target_id: target.id, state: %w[running cancelling]).lock.pluck(:id)
+        running = Check.where(target_id: target.id, state: Check::OCCUPIED).lock.pluck(:id)
         if running.size >= target.max_concurrent_checks
           check.stop!("skipped", "target_busy")
           next false
@@ -39,7 +39,7 @@ module DataInvariants
       database = check.target.database(context: context)
       source = database.scan(CheckPages.new(check, database))
       check.with_lock do
-        next check.stop!("cancelled", "cancelled") if check.state == "cancelling"
+        next check.acknowledge_stop! if check.stopping?
         next unless check.state == "running"
 
         if !DataInvariants.enabled? || !check.rule.enabled?
