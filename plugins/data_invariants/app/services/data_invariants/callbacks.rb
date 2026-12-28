@@ -13,10 +13,8 @@ module DataInvariants
       Scheduler.schedule_due!
     end
 
-    def self.on_disable
-      return if DataInvariants.enabled?
-
-      Check.active.find_each(&:disable!)
+    def self.on_disable_in_transaction
+      Check.disable_active!
     end
   end
 end
