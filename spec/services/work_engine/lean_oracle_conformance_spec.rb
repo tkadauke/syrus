@@ -9,7 +9,7 @@ RSpec.describe "Lean oracle conformance", :work_engine_simulation_assertions, :l
   def compare(label)
     world = WorkEngine::CanonicalWorld.export
     report = LeanOracle.call(world)
-    expect(report.fetch("valid")).to be(true), "#{label}: exported world is not valid for the kernel"
+    expect(report.fetch("valid")).to be(true), LeanOracle.invalid_world_message(label, world)
     expect(report.fetch("next_state_issues")).to be_empty
 
     ruby = LeanOracle.ruby_targets(WorkEngine::Reconciler.call(source: "lean_oracle_conformance_spec"))

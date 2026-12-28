@@ -24,10 +24,15 @@ RSpec.describe "macOS worker drain formal conformance", :ci_only do
     MacosWorkerDrain.where(worker_storage_key: @storage_key).delete_all
     WorkerHostHealthSample.where(worker_storage_key: @storage_key).delete_all
     InstanceVersion.where(hostname: @hostname, role: "worker").delete_all
+    # Non-transactional: the Job's owner (and with it the repository, Job and
+    # Workflow) would otherwise outlive the example.
+    complete_memory_offboarding!(User.find_by(id: @job_user_id)) if @job_user_id
+    ActiveRecord::Base.connection_handler.clear_all_connections!
   end
 
   def build_world
     job = Factories.job
+    @job_user_id = job.user_id
     run = job.initial_run
     run.workflow.update!(worker_storage_key: @storage_key, worker_hostname: @hostname)
     InstanceVersion.create!(

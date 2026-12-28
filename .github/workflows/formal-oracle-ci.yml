@@ -56,7 +56,9 @@ permissions:
 jobs:
   lean-oracle-specs:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The oracle build plus the :lean_oracle specs take about 45 minutes; a
+    # tighter limit cancels most runs before they report.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
 
