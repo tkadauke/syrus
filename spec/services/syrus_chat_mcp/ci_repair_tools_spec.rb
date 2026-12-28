@@ -118,6 +118,19 @@ RSpec.describe "SyrusChatMcp CI repair tools", :full_chat_access do
     expect(action.after_snapshot).to include("jobs")
   end
 
+  it "cancels rerun_ci_repair as moot when a WorkUnit takes the Job lock before confirmation" do
+    response = call_tool("rerun_ci_repair", { job_id: job.id, reason: "Retry the failed checks." })
+    action = ChatPendingAction.find(payload_for(response).fetch(:pending_action_id))
+    workflow = WorkUnits::Launcher.instantiate(kind: "initial", job: job)
+    workflow.work_unit.work_unit_locks.find_or_create_by!(lock_key: "job:#{job.id}")
+
+    expect { action.confirm! }
+      .to raise_error(PendingActions::PreconditionMoot, /currently owns this work/)
+    expect(action.reload).to have_attributes(
+      state: "cancelled", execution_status: "moot", execution_error_code: "active_work_lock"
+    )
+  end
+
   it "creates and confirms a no-op marker that escalates the landing explanation" do
     workflow = Workflows::CiFailure.instantiate(job: job, artifacts: { "head_sha" => sha, "failed_checks" => [] })
 
