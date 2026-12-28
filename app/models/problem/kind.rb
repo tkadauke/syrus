@@ -165,6 +165,8 @@ class Problem
       Entry.new(origin: :agentic, code: "agent_resume_unavailable", scope: :run, retryable: true,
                 default_remediation: :retry_step),
       Entry.new(origin: :agentic, code: "agent_max_turns", scope: :run, retryable: false, default_remediation: :escalate),
+      Entry.new(origin: :agentic, code: "repair_budget_exhausted", scope: :run, retryable: false,
+                default_remediation: :escalate, label: "Break-glass repair budget exhausted"),
       Entry.new(origin: :agentic, code: "agent_invocation_too_large", scope: :run, retryable: false,
                 default_remediation: :escalate),
       Entry.new(origin: :agentic, code: "muse_rules_context_too_large", scope: :run, retryable: false,
