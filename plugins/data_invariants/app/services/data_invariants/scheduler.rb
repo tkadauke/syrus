@@ -54,6 +54,22 @@ module DataInvariants
       check
     end
 
+    # A lost snapshot cannot be continued on another connection. Only
+    # statement-consistent checks can resume across leases, once per check.
+    def self.retry_or_stop!(check, status, code)
+      check.with_lock do
+        checkpoint = check.page_checkpoint
+        unless check.running_attempt? && checkpoint&.dig("key") && !checkpoint["retried"] &&
+            check.rule_version.evaluation["consistency"] == "statement" && DataInvariants.enabled? && check.rule.enabled?
+          next check.stop!(status, code)
+        end
+
+        check.update!(state: "queued", started_at: nil, scheduled_at: Time.current,
+          page_checkpoint: checkpoint.merge("retried" => true))
+        ActiveRecord.after_all_transactions_commit { enqueue(Check.find(check.id)) }
+      end
+    end
+
     def self.enqueue(check)
       job = CheckJob.set(wait_until: check.scheduled_at).perform_later(check.id)
       check.stop!("failed", "enqueue_failed") unless job

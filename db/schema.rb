@@ -1686,6 +1686,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.integer "violation_count", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.json "page_checkpoint"
     t.index ["rule_id", "trigger_kind", "id"], name: "idx_on_rule_id_trigger_kind_id_a3525f0d05"
     t.index ["rule_version_id"], name: "index_data_invariants_checks_on_rule_version_id"
     t.index ["state", "updated_at"], name: "index_data_invariants_checks_on_state_and_updated_at"

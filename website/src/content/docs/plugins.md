@@ -1154,6 +1154,19 @@ processing results.
 
 Use non-null finite numbers, dates or timestamps for ascending cursor keys.
 Text keys are unsupported because their order depends on database collation.
+
+To opt into keyset pagination, set `pagination` to
+`{"columns":["tenant_id","id"],"page_size":50}` or use a single key such as
+`["id"]`. List the complete unique identity in ascending sort order. Project
+immutable, non-null signed integer columns directly and leave ordering and
+limits to the engine. Offset pagination is rejected. A separate incremental
+cursor is optional. Row and byte limits cover the whole check.
+
+After an interruption, a statement-consistent check can retry once from its
+last committed page. Inserts ahead of the key can appear in the new snapshot.
+Earlier inserts wait for a new check. Checks requiring a single snapshot
+stop if it is lost. Cancelled checks do not resume.
+
 Enabled rules run at their configured intervals with up to 30 seconds of
 jitter. The scheduler checks for due rules about once a minute. Scheduled
 runs use the publishing administrator’s permissions. Each target defaults to
