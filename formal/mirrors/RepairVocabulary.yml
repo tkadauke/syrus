@@ -153,7 +153,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: source_retry_needed?
-    sha: 9637888e267807a7
+    sha: 6169306518983efd
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: failure_code

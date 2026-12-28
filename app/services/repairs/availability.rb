@@ -228,8 +228,7 @@ module Repairs
     end
 
     def source_retry_needed?
-      workspace_unusable? || failure_code.in?(%w[worker_died worker_died_under_resource_pressure timeout]) ||
-        WorkflowWorkspaceRecovery.holder_gone?(workflow)
+      workspace_unusable? || WorkflowWorkspaceRecovery.holder_gone?(workflow)
     end
 
     def delivery_evidence?

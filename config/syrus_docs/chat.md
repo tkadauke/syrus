@@ -147,8 +147,10 @@ higher-risk case this infrastructure exists for.
 Use `auto` (the default) to select the canonical recovery operation without
 changing the base, `failed_step` to resume, rerun, or repair the failed step or
 grader loop against the same immutable source snapshot, and `retry_from_source`
-to retry that step after workspace loss or corruption. The latter uses a verified
-snapshot, checkpoint, published mutation or recorded PR head. Local edits and
+to retry that step after workspace loss or corruption or when the worker
+holding it is gone. If a timeout leaves the workspace usable on a live worker,
+use `failed_step`. A source retry uses a verified snapshot, checkpoint,
+published mutation or recorded PR head. Local edits and
 session state are unavailable in the fresh checkout. Only steps using the
 pinned Workflow workspace qualify. Distributed graders keep their own immutable
 snapshot. Supply `context` if a repair loop stopped for lack of progress, even

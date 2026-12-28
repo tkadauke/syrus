@@ -42,7 +42,14 @@ inductive Gate where
   deriving DecidableEq, Repr
 
 structure State where
-  passes : Gate → Bool
+  observed : Gate → Bool
+  holderGone : Bool
+
+/-- A timeout or worker failure alone says nothing about whether the
+workspace is still usable on its current holder. -/
+def State.passes (s : State) : Gate → Bool
+  | .sourceNeeded => !(s.observed .workspacePresent) || s.holderGone
+  | gate => s.observed gate
 
 /-- The stored mode selects the workspace gate after MCP resolves a recommendation.
     A stored auto action launches a new workflow. -/
@@ -130,6 +137,13 @@ theorem disabled_reason_is_failing_gate (checks : List Gate) (state : State) (ga
         cases value : state.passes head
         · rfl
         · contradiction
+
+theorem usable_workspace_prevents_source_retry (s : State)
+    (usable : s.observed .workspacePresent = true) (live : s.holderGone = false) :
+    offered .retryFromSource s = false := by
+  have unnecessary : s.passes .sourceNeeded = false := by simp [State.passes, usable, live]
+  rw [offered_iff_accepted]
+  simp [executorAccepts, gates, unnecessary]
 
 theorem closed_job_prevents_retry_and_resume (s : State) (h : s.passes .openJob = false) :
     offered .retryStep s = false ∧ offered .resumeSession s = false := by

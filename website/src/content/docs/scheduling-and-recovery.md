@@ -130,22 +130,8 @@ Syrus checks the holder again and refuses release if any Run is live.
 
 Syrus prefers the smallest safe retry:
 
-- **Retry from source** reopens the failed step in the latest Workflow when
-  the workspace was cleaned up, lost, or corrupted. Syrus verifies a published
-  snapshot, checkpoint, branch at the last successful mutation, or recorded PR
-  head and checks the revision again after fetching. The agent starts a fresh
-  session with a warning about missing local edits and unpublished commits.
-  This option applies to steps that use the Workflow workspace. Distributed
-  graders use their own snapshot. The confirmation dialog requires guidance
-  if the previous repair loop stopped for lack of progress.
-  If the previous worker is gone, an ordinary step retry can also move to
-  another capable worker.
-- Retry failed step: continue the current attempt when the workspace and
-  branch are still trustworthy. A chat agent's `retry_job` (mode
-  `failed_step`) can carry operator guidance with it: the guidance joins the
-  attempt's operator context, so the next repair round works on the current
-  branch with it. Before a Job reaches implemented, when chat feedback is not
-  yet available, this is how to steer it without discarding its branch.
+- **Retry from source** reopens the failed step in the latest Workflow if its workspace was cleaned up, lost or corrupted, or its worker is unavailable. Syrus verifies a published snapshot, checkpoint, branch at the last successful mutation, or recorded PR head and checks the revision again after fetching. The agent starts a fresh session with a warning that the checkout excludes local edits and unpublished commits. Distributed graders use their own snapshot and cannot use this option. If the previous repair loop stopped for lack of progress, enter guidance in the confirmation dialog.
+- **Retry failed step** continues the current attempt when the workspace and branch are still trustworthy. If the previous worker is gone, the retry can move to another capable worker. A chat agent can use `retry_job` in `failed_step` mode to add guidance to the attempt’s operator context. This lets you steer the next repair round before chat feedback is available without discarding the branch.
 - Resume: continue after a pause or transient failure.
 - Retry workflow: start a new workflow for the same desired work.
 - Retry implementation: start a new implementation attempt when the previous
