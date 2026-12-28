@@ -3368,7 +3368,7 @@ module WorkEngine
 
         path = WorkflowWorkspace.path_for(workflow)
         next if File.directory?(path)
-        next unless workflow.live_descendants?
+        next unless workflow_live_descendants?(workflow)
 
         issue(
           kind: :workspace_missing,
@@ -3733,7 +3733,7 @@ module WorkEngine
     def classify_cleanup_blockers
       workflows.select { |workflow| %w[succeeded failed cancelled blocked].include?(workflow.state) }.filter_map do |workflow|
         next if workflow.cleaned_up_at.present?
-        next unless workflow.live_descendants?
+        next unless workflow_live_descendants?(workflow)
         next if workflow.terminal_cleanup_active_descendants?
 
         issue(
@@ -4164,6 +4164,17 @@ module WorkEngine
       workflow.active_descendants?
     end
 
+    # Classification reads one coherent snapshot before any repair executes.
+    # Workflow#live_descendants? performs several database existence checks;
+    # multiple classifiers asking the same question should share that answer
+    # instead of repeating those checks for every Workflow.
+    def workflow_live_descendants?(workflow)
+      @workflow_live_descendants ||= {}
+      @workflow_live_descendants.fetch(workflow.id) do
+        @workflow_live_descendants[workflow.id] = workflow.live_descendants?
+      end
+    end
+
     def orphaned_failed_step(workflow)
       failed_steps = workflow.steps
         .select(&:failed?)
@@ -4172,7 +4183,7 @@ module WorkEngine
         .reject(&:superseded_by_later_loop_iteration?)
         .reject { |step| advances_past_failure?(step) }
       return nil if failed_steps.empty?
-      return nil if workflow.live_descendants?
+      return nil if workflow_live_descendants?(workflow)
 
       failed_steps.max_by { |step| [ step.position || -1, step.id || -1 ] }
     end

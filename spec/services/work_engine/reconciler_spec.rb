@@ -4,6 +4,18 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
   include ActiveJob::TestHelper
   include HeavySortStatements
 
+  describe "live descendant snapshot" do
+    it "reuses the database-backed answer across classifiers" do
+      workflow = instance_double(Workflow, id: 123)
+      reconciler = described_class.new(source: "spec")
+
+      expect(workflow).to receive(:live_descendants?).once.and_return(true)
+
+      expect(reconciler.send(:workflow_live_descendants?, workflow)).to be(true)
+      expect(reconciler.send(:workflow_live_descendants?, workflow)).to be(true)
+    end
+  end
+
   let(:job) { Factories.job(agent_provider: "claude") }
   let(:workflow) { job.latest_workflow }
   let(:step) { workflow.first_step }
