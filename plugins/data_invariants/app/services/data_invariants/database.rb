@@ -161,7 +161,7 @@ module DataInvariants
 
       reader.with_session(snapshot, timeout_ms:, target_id: @target_id, operation:) do |session|
         yield session, source
-        raise Unavailable unless background || binding_current?
+        raise Unavailable unless binding_current?
       end
     end
 

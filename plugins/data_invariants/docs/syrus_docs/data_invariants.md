@@ -123,6 +123,16 @@ retain run access for scheduled checks. App actions by non-admin users
 require a credential available to that user on the `api` surface.
 Workers recheck the original user's access.
 
+In **Credential Store**, edit the credential for the saved connection and
+choose **Data Invariants access**. New browser connections start with access
+off. Choose **Validation and previews only** to test rules, or **Validation,
+previews and background checks** to activate and run them. Save changes.
+The latter adds the API surface to a restricted list and grants the shared
+`database.scheduled_read` permission. Choosing **Off** removes both invariant
+read permissions, including the shared scheduled grant. Review allowed
+surfaces separately if you also want to remove API access. The setting
+applies to every profile using that credential.
+
 For external MySQL and PostgreSQL connections, explicitly grant the credential
 the target host and the `data_invariants` tool on the initiating surface.
 Activation and background execution also require `database.scheduled_read`

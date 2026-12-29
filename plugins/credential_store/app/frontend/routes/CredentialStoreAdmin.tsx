@@ -126,6 +126,7 @@ type Draft = {
   target_constraints: string
   allowed_surfaces: string
   allowed_tools: string
+  invariant_access?: string
   expires_at: string
   ssh_private_key: string
   ssh_passphrase: string
@@ -469,7 +470,21 @@ function CredentialForm({
           values={splitList(draft.allowed_surfaces)}
           onChange={(values) => onChange({ ...draft, allowed_surfaces: values.join(", ") })}
         />
-        {!pluginManaged ? (
+        {existingCredential?.invariant_access ? (
+          <Field label={t("invariant_access")}>
+            <Select
+              value={draft.invariant_access ?? existingCredential.invariant_access}
+              onChange={(event) => onChange({ ...draft, invariant_access: event.target.value })}
+            >
+              <option value="off">{t("invariant_off")}</option>
+              <option value="preview">{t("invariant_preview")}</option>
+              <option value="checks">{t("invariant_checks")}</option>
+            </Select>
+            <Text muted variant="caption">
+              {t("invariant_hint")}
+            </Text>
+          </Field>
+        ) : !pluginManaged ? (
           <div className="space-y-1.5">
             <span className="text-sm font-medium text-text-primary">{t("allowed_credential_wrappers")}</span>
             <div className="space-y-2">
@@ -1229,6 +1244,8 @@ function inputFromDraft(
     allowed_tools: splitList(draft.allowed_tools),
     expires_at: draft.expires_at ? new Date(draft.expires_at).toISOString() : null
   }
+  if (draft.invariant_access) input.invariant_access = draft.invariant_access
+  if (draft.invariant_access === "checks" && input.allowed_surfaces.length && !input.allowed_surfaces.includes("api")) input.allowed_surfaces.push("api")
   if (ssh && draft.ssh_private_key.trim()) input.payload = sshCredentialPayload(draft.ssh_private_key, draft.ssh_passphrase)
   else if (draft.payload.trim()) input.payload = draft.payload
   return { input, errors: {} }
