@@ -322,6 +322,11 @@ class RetryFailedStepEnqueuer
     :restart_grade_loop, :failed_step
 
   def call_with_locked_job
+    # Direct and automatic callers can bypass the interactive preflight.
+    if ManualAgenticRun.requires_fresh_confirmation?(workflow)
+      return failure(I18n.t("repairs.availability.fresh_confirmation_required"), reason_code: "fresh_confirmation_required")
+    end
+
     if @availability_operation
       availability = Repairs::Availability.new(workflow.job).public_send(@availability_operation)
       return failure(availability.message, reason_code: availability.reason_code) unless availability.available?

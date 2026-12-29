@@ -36,6 +36,11 @@ def failStep (s : S) : S := { s with step := .failed }
 def retryOld (s : S) : S := if s.step = .failed then { step := .queued, active := s.active + 1 } else s
 def retryNew (s : S) : S := if s.step = .failed && s.active = 0 then { step := .queued, active := 1 } else s
 
+def retryWithAuthority (requiresConfirmation : Bool) (s : S) : S :=
+  if requiresConfirmation then s else retryNew s
+
+theorem no_retry_without_fresh_confirmation (s : S) : retryWithAuthority true s = s := rfl
+
 def stepWith (retry : S → S) (s : S) : Op → S
   | .dispatch => dispatch s
   | .retry => retry s
