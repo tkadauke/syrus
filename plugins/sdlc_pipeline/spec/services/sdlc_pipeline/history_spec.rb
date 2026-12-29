@@ -29,6 +29,17 @@ RSpec.describe SdlcPipeline::History do
     ])
   end
 
+  it "records failure and recovery without resetting the implementing duration" do
+    job = Factories.job_record(repository:, user:, state: "running", created_at: now - 4.days)
+    StateTransition.create!(subject: job, from_state: "running", to_state: "failed", source: "aasm", created_at: now - 2.days)
+    StateTransition.create!(subject: job, from_state: "failed", to_state: "running", source: "aasm", created_at: now - 1.day)
+
+    payload = described_class.new(repository:, user:, filter:, from: (now - 3.days).iso8601, now:).call
+
+    expect(payload[:deltas].map { |delta| delta.dig(:item, :item, :state) }).to eq(%w[failed running])
+    expect(payload.dig(:traces, 0, :segments)).to match([ include(stage: "implementing", dwell_seconds: 3.days.to_i) ])
+  end
+
   it "leaves legacy placements without lifecycle evidence unknown" do
     job = Factories.job_record(repository:, user:, state: "closed", created_at: now - 4.days)
     job.update_columns(closure_reason: "pr_merged", finished_at: now - 2.days)

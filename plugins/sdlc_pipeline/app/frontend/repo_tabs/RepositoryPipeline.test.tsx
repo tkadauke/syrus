@@ -439,6 +439,26 @@ describe("RepositoryPipelineRoute", () => {
       )
     }
 
+    it("distinguishes failure and recovery in one lane from stage movement, even at the selected tick", async () => {
+      const ticks = ["2026-10-31T10:00:00Z", "2026-10-31T11:00:00Z"]
+      const { history } = historyBody(ticks)
+      const deltas = ticks.map((at, index) => ({
+        at,
+        job_id: 9,
+        from_stage: "implementing",
+        to_stage: "implementing",
+        item: { job_id: 9, stage: "implementing", item: { id: 9, state: index ? "running" : "failed" } }
+      }))
+      mockFetch(async () => jsonResponse({ ...base, history: { ...history, deltas } }))
+      renderRoute()
+      const failure = await screen.findByRole("button", { name: /failure or blocked work/ })
+      expect(failure).toHaveTextContent("!")
+      expect(screen.getByRole("button", { name: /Job status change/ })).toHaveAttribute("data-event-kind", "status")
+      expect(screen.queryByRole("button", { name: /stage movement/ })).toBeNull()
+      fireEvent.click(failure)
+      expect(await screen.findByRole("button", { name: /View pipeline at.*failure or blocked work/ })).toHaveAttribute("aria-pressed", "true")
+    })
+
     it("renders exactly one navigator and window selector full-page, with markers when ticks exist", async () => {
       mockFetch(() => Promise.resolve(jsonResponse(historyBody(["2026-10-31T10:00:00Z", "2026-10-31T11:00:00Z"]))))
       renderRoute()
