@@ -41,7 +41,7 @@ module CredentialStore
 
     def self.grant_denial(credential, consumer, host)
       return "database consumer not granted" unless credential.allowed_tools.include?(consumer)
-      return "database host not granted" unless Array(credential.target_constraints["allowed_hosts"]).include?(host)
+      "database host not granted" unless Array(credential.target_constraints["allowed_hosts"]).include?(host)
     end
 
     def initialize(request)
