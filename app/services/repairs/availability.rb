@@ -276,7 +276,10 @@ module Repairs
     end
 
     def resumable_run
-      @resumable_run ||= begin
+      return unless workflow
+      return @resumable_run if defined?(@resumable_run)
+
+      @resumable_run = begin
         run_ids = workflow.runs.where(state: %w[failed cancelled]).select(:id)
         session_run_id = ProviderSession.where(run_id: run_ids).order(id: :desc).pick(:run_id)
         workflow.runs.find_by(id: session_run_id) if session_run_id
