@@ -270,6 +270,52 @@ RSpec.describe DataInvariants::Violation do
       end
     end
 
+    it "requires violation access on initial automatic filing and again on retry" do
+      operator = Factories.user(admin: false)
+      repo.repository_memberships.create!(user: operator, role: "write")
+      %w[manage_job_policy file_job].each { |action| target.action_grants.create!(user_id: operator.id, action: action) }
+      rule.view_grants.create!(user_id: operator.id, resource: "rules")
+      rule.update!(job_policy_user_id: operator.id)
+      expect { scan }.not_to change(Job, :count)
+      expect(rule.reload.automatic_job_filing_eligible?).to be(false)
+      visibility = rule.view_grants.create!(user_id: operator.id, resource: "violations")
+      expect(rule.automatic_job_filing_eligible?).to be(true)
+      allow(DataInvariants::JobLink).to receive(:new).and_raise(DataInvariants::JobFiling::Failed)
+      scan
+      expect(rule.reload.pending_filing_check_id).to be_present
+      allow(DataInvariants::JobLink).to receive(:new).and_call_original
+      visibility.destroy!
+      expect { DataInvariants::JobFiling.process(rule) }.not_to change(Job, :count)
+      expect(rule.reload.pending_filing_check_id).to be_nil
+      rule.view_grants.create!(user_id: operator.id, resource: "violations")
+      expect { scan }.to change(Job, :count).by(1)
+      expect(repo.jobs.sole.user_id).to eq(operator.id)
+    end
+
+    it "loads initial identity prompts in constant reads with separate evidence for each Job" do
+      policy = settings.merge("grouping_key" => "violation", "max_active_jobs" => 4)
+      reads = [ 1, 3 ].map do |count|
+        rule.update!(job_mode: "disabled", job_settings: {})
+        rows.replace((1..count).map { |part| rows.first.merge("part" => count * 10 + part) })
+        check = scan
+        rule.reload.update!(job_mode: "automatic", job_settings: policy, pending_filing_check_id: check.id)
+        queries = []
+        capture = lambda do |event|
+          sql = event.payload[:sql]
+          queries << sql if sql.match?(/\ASELECT .*FROM [`"]data_invariants_(rule_versions|violations|occurrences)[`"]/i)
+        end
+        expect do
+          ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { DataInvariants::JobFiling.process(rule) }
+        end.to change(Job, :count).by(count)
+        rule.violations.unresolved.each do |episode|
+          expect(episode.job_links.sole.instructions.fetch("violations").pluck("id")).to eq([ episode.id ])
+        end
+        queries.size
+      end
+      expect(reads.first).to be_positive
+      expect(reads.last).to eq(reads.first)
+    end
+
     it "reads active identity owners and instructions in constant queries across recurrences" do
       rule.update!(job_settings: settings.merge("grouping_key" => "violation", "max_active_jobs" => 3))
       samples = (1..3).map { |part| rows.first.merge("part" => part) }

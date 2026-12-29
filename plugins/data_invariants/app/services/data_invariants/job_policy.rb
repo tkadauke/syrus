@@ -55,7 +55,11 @@ module DataInvariants
 
       def operator
         user = super
-        user if user && AppAccess.new(user).actions.allowed?(:file_job, target: @rule.target)
+        return unless user
+
+        access = AppAccess.new(user)
+        user if access.actions.allowed?(:file_job, target: @rule.target) &&
+          access.views.accessible_rules("violations").exists?(id: @rule.id)
       end
 
       def valid?

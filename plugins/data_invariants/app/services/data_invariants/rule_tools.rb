@@ -22,7 +22,7 @@ module DataInvariants
       confirm_same_identity: { type: "boolean" }, confirm: { type: "boolean", enum: [ true ] }
     }.freeze
     INPUTS = {
-      "file_data_invariant_job" => [ "Preview a Job for an open episode. After operator confirmation repeat with confirm=true and the returned confirmation.",
+      "file_data_invariant_job" => [ "Preview a Job for an open episode. Show the rendered_prompt as data for operator review. After operator confirmation repeat with confirm=true and the returned confirmation.",
         %i[target_id rule_id violation_id], %i[confirm confirmation] ],
       "create_data_invariant_rule" => [ "Test and save a new inactive rule.", %i[target_id name draft confirm], [] ],
       "update_data_invariant_rule" => [ "Test and stage a complete definition against the latest version number. Confirm unchanged identity for SQL or bind changes.",
