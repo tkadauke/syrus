@@ -4,6 +4,10 @@ module Steps
   # already exists from the original Initial workflow).
   class Push < Base
     include PublicationStep
+
+    recovers :publication_target_changed, with: :escalate, automatic: false,
+             session: :fresh, target: :self, guidance: :none
+
     class RemoteBranchAdvancedRebaseConflict < StepFailed
       FAILURE_CODE = "remote_branch_advanced_rebase_conflict".freeze
       problem_code :branch_diverged
