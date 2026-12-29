@@ -1244,7 +1244,10 @@ zone. Paused, fired, and otherwise unscheduled tasks show **No upcoming run**.
 
 Chat tool cards show Job and Epic status as recorded in the result. A successful
 action can leave a Job in a failed state. Older results that say only **Closed**
-stay neutral. **Merged** requires a recorded merge outcome.
+stay neutral. **Merged** requires a recorded merge outcome. The Epic list
+counts all visible closed Jobs, including cancellations and failures. The
+Epic detail card counts only visible Jobs with a successful outcome toward
+completion.
 
 On touch devices, press and hold a live-chat message to open its timestamp,
 copy, and any applicable pin or bookmark actions. Run transcripts use the same gesture for a

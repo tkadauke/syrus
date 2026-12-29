@@ -56,6 +56,23 @@ RSpec.describe "Mcp::Tools job dependency tools", :full_chat_access do
       expect(dependency).to have_attributes(source: "manual", created_by_user: user)
     end
 
+    it "records visible target outcomes without disclosing status for inaccessible prerequisites" do
+      job = Factories.job_record(user: user, repository: repository)
+      hidden = Factories.job_record(repository: Factories.repository, state: "closed", closure_reason: "repair_exhausted")
+      job.dependencies.create!(depends_on_job: hidden, source: "manual", created_by_user: user)
+      target = Factories.job_record(user: user, repository: repository, issue_number: 43, state: "closed", closure_reason: "pr_merged")
+
+      response = call_tool("add_job_dependency", job_id: job.id, depends_on_job_id: target.id)
+      rows = payload(response).fetch(:dependencies).index_by { |row| row.fetch(:depends_on_job_id) }
+
+      expect(rows.fetch(target.id)).to include(
+        id: job.dependencies.find_by!(depends_on_job: target).id,
+        state: "closed", work_status: { state: "closed", effective_state: "merged", outcome: "merged" }
+      )
+      expect(rows.fetch(target.id)).not_to have_key(:closure_reason)
+      expect(rows.fetch(hidden.id).slice(:state, :work_status, :closure_reason)).to be_empty
+    end
+
     it "can create a closed-mode JobDependency for wait-until-closed cleanup gates" do
       job = Factories.job_record(user: user, repository: repository)
       prerequisite = Factories.job_record(user: user, repository: repository, issue_number: 43)
@@ -249,6 +266,7 @@ RSpec.describe "Mcp::Tools job dependency tools", :full_chat_access do
       response = call_tool("add_job_dependency", job_id: job.id, depends_on_epic_id: epic.id)
 
       expect(response.dig(:result, :isError)).to be_falsey
+      expect(payload(response).fetch(:dependencies).sole).to include(depends_on_epic_id: epic.id, state: epic.state)
       expect(payload(response)).to include(job_id: job.id, depends_on_job_ids: [], depends_on_epic_ids: [ epic.id ])
 
       dependency = job.reload.dependencies.sole
@@ -427,6 +445,7 @@ RSpec.describe "Mcp::Tools job dependency tools", :full_chat_access do
         remove_dependency_job_id: old_dependency.id, add_dependency_job_id: new_dependency.id)
 
       expect(response.dig(:result, :isError)).to be_falsey
+      expect(payload(response).fetch(:dependencies).sole).to include(depends_on_job_id: new_dependency.id, state: new_dependency.state)
       expect(job.reload.dependencies.sole).to have_attributes(depends_on_job: new_dependency, satisfaction_mode: "closed")
     end
 

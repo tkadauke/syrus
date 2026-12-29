@@ -2598,6 +2598,7 @@
   "tool_card_workflow_summary_label": "Summarium Workflow",
   "tool_card_protocol_workflow_id": "WORKFLOW-{{id}}",
   "tool_card_chunks_shown_truncated": "{{shown}} ex {{total}} fragmentis monstrata · truncata",
+  "tool_card_state_blocked": "Impedita",
   "tool_card_state_closed": "clausum",
   "tool_card_state_open": "apertum",
   "tool_card_state_succeeded": "successit",

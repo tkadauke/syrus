@@ -1,4 +1,4 @@
-import { toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
+import { recordedState, toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import { isPlainObject, type ToolCardContext, type ToolCardExample, type ToolCardRenderer } from "@app/pluginToolCards"
 import i18n from "../../../i18n"
 import { Badge, CardShell, displayValue, EmptyState, EntityReference, SectionLabel } from "../toolCardUi"
@@ -21,7 +21,7 @@ function parseJob(value: unknown): JobSummary | "incomplete" | null {
   const job = {
     id: displayValue(value.id),
     slug: displayValue(value.slug),
-    status: value.state ? toolStatus("job", value) : null,
+    status: recordedState(value) ? toolStatus("job", value) : null,
     kind: displayValue(value.kind),
     epicId: displayValue(value.epic_id)
   }
