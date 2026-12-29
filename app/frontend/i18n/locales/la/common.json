@@ -517,6 +517,7 @@
     "ci_repair_no_effective_change": "Reparatio CI nihil efficax mutavit et examina adhuc deficiunt in {{slug}}",
     "pr_checks_failing": "Examina PR in {{slug}} deficiunt",
     "pr_checks_pending": "Examina PR in {{slug}} exspectantur",
+    "waiting_for_combined_branch": "Exspectatur ramus qui omnes mutationes necessarias continet",
     "waiting_for_implementation": "Exspectatur ut implementatio {{slug}} perficiatur",
     "prerequisite_failed": "Opus necessarium {{slug}} defecit",
     "dependency_missing_branch": "Ramus {{slug}} deest",

@@ -6,7 +6,7 @@ module App
     def self.blocked_ids(scope)
       ids = []
       Job.where(id: scope.open_threads.reselect(:id).reorder(nil))
-        .select(:id, :user_id, :epic_id, :state, :dependencies_overridden_at)
+        .select(:id, :user_id, :repository_id, :epic_id, :state, :stack_base, :dependencies_overridden_at)
         .find_in_batches do |jobs|
           gates = new(jobs)
           jobs.each { |job| ids << job.id if gates.unmet(job).any? }
@@ -30,6 +30,7 @@ module App
       preload(epics, dependencies: [ :depends_on_epic, :depends_on_job ])
       @unfinished = epics.to_h { |epic| [ epic.id, epic.dependencies.reject(&:dependency_succeeded?).sort_by(&:id) ] }
       @early = early_releases(epics)
+      @fan_in = fan_in_stalls(jobs)
     end
 
     def unmet(job)
@@ -46,9 +47,12 @@ module App
       return [] if job.dependencies_overridden_at
 
       strict = landing?(job)
-      job.dependencies.reject do |edge|
+      unmet = job.dependencies.reject do |edge|
         (strict || edge.pending?) ? succeeded?(edge) : edge.execution_dependency_satisfied?
       end.sort_by(&:id)
+      return [ :fan_in ] if unmet.empty? && @fan_in.include?(job.id)
+
+      unmet
     end
 
     def landing?(job)
@@ -63,6 +67,57 @@ module App
     end
 
     private
+
+    # The resolver also records a generic stack wait when each implementation
+    # is usable but no single branch contains the others. Recheck the graph
+    # before showing that wait, even if the dispatcher has yet to retry.
+    def fan_in_stalls(jobs)
+      candidates = jobs.select do |job|
+        !job.closed? && !landing?(job) && !job.dependencies_overridden_at && job.dependencies.size > 1
+      end
+      return Set.new if candidates.empty?
+
+      recorded = WorkUnits::Ownership.blocked_unit_job_ids_scope(reasons: StepDispatcher::STACK_BLOCK_REASON)
+        .where(job_id: candidates.map(&:id)).pluck(:job_id, "work_units.blocked_details")
+        .filter_map { |id, details| id if details.to_h["kind"] == "fan_in_base_unavailable" }.to_set
+      parents = {}
+      candidates.each do |job|
+        next unless recorded.include?(job.id)
+
+        targets = job.dependencies.filter_map(&:depends_on_job)
+        next if job.stack_base_main? && !(job.epic_id && targets.any? { |parent| parent.epic_id == job.epic_id })
+
+        ids = job.dependencies.filter_map do |edge|
+          parent = edge.depends_on_job
+          parent.id if parent&.implemented? && parent.repository_id == job.repository_id && !succeeded?(edge)
+        end.uniq
+        parents[job.id] = ids if ids.size > 1
+      end
+      return Set.new if parents.empty?
+
+      independent_stacks(parents)
+    end
+
+    # Match JobStackResolver#stack_parent_for in one batched traversal. A
+    # single remaining tip contains every other prerequisite transitively.
+    def independent_stacks(parents)
+      roots = JobDependency.resolved.where(job_id: parents.values.flatten.uniq).select(:job_id, :depends_on_job_id)
+      pairs = JobDependency.connection.select_rows(<<~SQL)
+        WITH RECURSIVE reachable(root_id, parent_id) AS (
+          #{roots.to_sql}
+          UNION
+          SELECT reachable.root_id, edges.depends_on_job_id
+          FROM reachable JOIN job_dependencies edges ON edges.job_id = reachable.parent_id
+          WHERE edges.depends_on_job_id IS NOT NULL
+        )
+        SELECT root_id, parent_id FROM reachable
+      SQL
+      ancestors = pairs.group_by(&:first).transform_values { |rows| rows.map(&:last) }
+      parents.reject do |_, ids|
+        inherited = ids.flat_map { |id| ancestors.fetch(id, []) }
+        (ids - inherited).one?
+      end.keys.to_set
+    end
 
     def preload(records, associations)
       ActiveRecord::Associations::Preloader.new(records: records, associations: associations).call if records.any?
