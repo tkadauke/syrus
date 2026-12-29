@@ -31,7 +31,7 @@ export type Request = {
   can_withdraw: boolean
 }
 
-function DecisionCard({ row }: { row: Request }) {
+export function DecisionCard({ row }: { row: Request }) {
   const { t } = useT("incidents")
   const client = useQueryClient()
   const [editing, setEditing] = useState(false)
@@ -168,8 +168,12 @@ export function Decisions({ reference }: { reference?: string }) {
   )
 }
 
-export function ProposalCard({ id }: { id: number }) {
+export function ProposalUnavailable() {
   const { t } = useT("incidents")
+  return <p>{t("unavailable")}</p>
+}
+
+export function ProposalCard({ id }: { id: number }) {
   const { data, isError } = useQuery({
     queryKey: ["incidentDecisions", "card", id],
     queryFn: ({ signal }) => getJson<{ decision: Request }>(path + "/" + id, { signal }),
@@ -177,6 +181,6 @@ export function ProposalCard({ id }: { id: number }) {
     gcTime: 0,
     refetchInterval: (query) => (query.state.data?.decision?.decision ? false : 15000)
   })
-  if (isError) return <p>{t("unavailable")}</p>
+  if (isError) return <ProposalUnavailable />
   return data?.decision ? <DecisionCard row={data.decision} /> : null
 }

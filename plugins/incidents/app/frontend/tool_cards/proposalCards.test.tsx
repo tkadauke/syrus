@@ -2,10 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
+import { toolCardContextForExample } from "@app/pluginToolCards"
 import { jsonResponse } from "@app/testSupport"
 import { resetApiClientStateForTests } from "@app/api/clientTestState"
 import { Decisions } from "../Decisions"
-import propose from "./propose_incident"
+import propose, { examples } from "./propose_incident"
 import revise from "./revise_incident_proposal"
 import withdraw from "./withdraw_incident_proposal"
 import status from "./incident_proposal_status"
@@ -13,6 +14,25 @@ import status from "./incident_proposal_status"
 afterEach(() => {
   vi.restoreAllMocks()
   resetApiClientStateForTests()
+})
+
+it.each([propose, revise, withdraw, status])("renders separate read-only catalog states for $toolName without fetching a decision", (card) => {
+  const fetch = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({}))
+  const client = new QueryClient()
+  const preview = (id: string) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>{card.renderExpanded(toolCardContextForExample(card.toolName, examples.find((example) => example.id === id)!))}</MemoryRouter>
+    </QueryClientProvider>
+  )
+  const { rerender } = render(preview("pending_review"))
+  expect(fetch).not.toHaveBeenCalled()
+  expect(screen.getByText("Awaiting a decision")).toBeInTheDocument()
+  expect(screen.getByText("Checkout requests are timing out")).toBeInTheDocument()
+  expect(screen.queryByRole("button")).not.toBeInTheDocument()
+  rerender(preview("unavailable"))
+  expect(screen.getByText("Incidents unavailable.")).toBeInTheDocument()
+  expect(screen.queryByText("Awaiting a decision")).not.toBeInTheDocument()
+  expect(fetch).not.toHaveBeenCalled()
 })
 
 it("resolves each card for the signed-in viewer and shares a single reasoned dismissal", async () => {
