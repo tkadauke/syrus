@@ -2,7 +2,7 @@
 
 Data Invariants stores rules for finding inconsistent records. Each row returned
 by a rule's read-only SQL represents one violation. Use the sidebar to manage rules and inspect checks against external targets.
-Enabled rules run on a schedule. Checks do not create Jobs or accept arbitrary SQL.
+Enabled rules run on a schedule. Checks use saved SQL. Job filing is opt-in.
 
 ## Enable and inspect
 
@@ -33,7 +33,7 @@ Lists, version history and occurrence timelines return up to 20 entries by
 default, newest IDs first. Set `limit` up to 50 and pass `next_before_id`
 as `before_id` for another page. Wide results may return fewer entries to fit
 the 64 KiB response limit. Continue until `next_before_id` is null. Filter checks by `rule_id` or
-`rule_version_id`, violations by `rule_id`, and links by `violation_id`.
+`rule_version_id`, violations by `rule_id`, and links by `rule_id` or `violation_id`.
 Links include only Jobs visible to the user. Reads show failure codes,
 cursor progress and masked evidence. They omit SQL, connection details,
 raw cursor bounds, row identities and database messages.
@@ -52,7 +52,7 @@ View grants for saved results do not authorize actions.
 
 Administrators have all actions. Other operators need separate target grants
 for editing, testing, activation, running checks and changing cursors.
-Except when disabling a rule, the credential must be in scope for the
+Except when disabling a rule or filing a Job, the credential must be in scope for the
 operator and permit chat access. Operators with activation access can stop
 checks even if the credential is missing or restricted to another surface.
 These tools cannot change connections, credentials or grants. Coworkers and
@@ -484,12 +484,38 @@ bytes), a requested outcome, a violation limit (1–50) and an evidence budget
 (0–31,536,000 seconds), grouping by rule or violation, cooldown
 (1–31,536,000 seconds) and maximum active Jobs (1–100). Eligibility
 requires an enabled, valid rule and continuing authority for the operator
-who saved the policy. Checks themselves do not file Jobs. Disabling the
-policy clears its settings.
+who saved the policy, including the target’s `file_job` grant. Disabling
+the policy clears its settings.
 
 Each new link preserves the operator’s request, rendered prompt, rule
 version, violation IDs and masked evidence. Linked Jobs show the requested
 outcome. Only later observations can establish what changed.
+
+On a rule or open violation under `/data_invariants`, choose **File Job**,
+review the episode, destination and requested outcome, then confirm.
+You need the target’s `file_job` grant, access to the rule and violations,
+and write access to the active destination repository. The rule view offers
+the first eligible unlinked episode. Open a violation to select a specific one.
+In chat, call `file_data_invariant_job` with `target_id`, `rule_id` and
+`violation_id` for a preview. After operator approval, repeat with the
+returned `confirmation` and `confirm: true`. A changed policy or active
+version requires a fresh preview. You can retry a failed submission.
+
+Automatic filing counts completed checks of the active version and skips
+episodes with a recorded disposition. A failed filing is retried on the
+maintenance tick. Episodes in the same group share one active Job for the
+same requested outcome. The prompt includes a bounded sample. Later links
+preserve the original instructions. Automatic filing waits for the cooldown
+after completion and respects the rule’s active Job limit. A continuing
+episode alone never triggers another Job for that request.
+
+Use `list_data_invariant_job_links` with an optional `rule_id` or
+`violation_id`. Both the link grant and Job visibility are required.
+Closing or merging a prevention Job can leave historical data open.
+Each link shows whether an authoritative check confirmed resolution and
+whether a new episode appeared in the group after completion. A repeated
+sighting of the same open episode is not a recurrence. Absence of a new
+episode does not prove prevention.
 
 ## External database access
 
