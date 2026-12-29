@@ -1,4 +1,5 @@
 import { getJson, getJsonWithMeta, patchJson, postJson } from "./client"
+import type { EpicStage, WorkStatusPayload } from "../lib/workStatus"
 import type { JsonResponseMeta } from "./client"
 import type { JobDeliveryStatus, JobRetryState, LandingQueueBlockerJob, LandingQueueDependencyEdge } from "./jobs"
 import type { BlockedReason } from "../lib/translateBlockedReason"
@@ -508,7 +509,6 @@ export type DashboardEpicStatePayload = {
 
 export type DashboardGraphNode = {
   id: string
-  kind: "epic" | "job"
   label?: string
   slug?: string
   title?: string
@@ -516,7 +516,7 @@ export type DashboardGraphNode = {
   epic_id: number | null
   url?: string
   is_focal: boolean
-}
+} & ({ kind: "job"; work_status?: WorkStatusPayload } | { kind: "epic"; work_status?: WorkStatusPayload<EpicStage> })
 
 export type DashboardGraphEdge = {
   from_id: string
@@ -529,7 +529,7 @@ export type DashboardGraphPayload = {
 }
 
 type EpicGraphPage = {
-  nodes: Array<Omit<DashboardGraphNode, "label" | "url"> & { number: number; title: string }>
+  nodes: Array<Extract<DashboardGraphNode, { kind: "epic" }> & { number: number; title: string }>
   edges: DashboardGraphEdge[]
   pagination: { limit: number; offset: number; total_count: number; has_more: boolean }
 }
