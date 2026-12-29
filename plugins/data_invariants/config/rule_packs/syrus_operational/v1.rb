@@ -30,13 +30,6 @@ module OperationalPack
   end
 
   # Versioned lookups checked against the policy registries and coverage files.
-  AGENTIC = %w[
-    implement run_skill investigate unland_conflict submit_report adversarial_review security_review summarize
-    test_plan post_implementation_review respond summarize_amend refresh_job_metadata push_agent_rebase
-    stack_base_agent_rebase analyze_and_fix agent_rebase promotion_repair hotfix_sync_repair stack_agent_rebase
-    landing_fix coding_handoff_fix local_mode_handoff_fix merge_train_build merge_train_reconcile merge_train_agent
-    merge_train_agent_rebase manual manual_agentic_run review_plan visual_review visual_diff
-  ].freeze
   LANDING = %w[job_bundle_validation merge_train_validation job_bundle merge_train external_pr_merge landing_validation auto_merge].freeze
   OUTAGES = %w[github_api_transient provider_transient prepare_network_transient].freeze
   NEVER = {
@@ -130,8 +123,9 @@ module OperationalPack
         SELECT r.id, r.agent_provider, r.state, r.finished_at,
           MAX(CASE WHEN r.state = 'succeeded' THEN r.finished_at END) OVER (PARTITION BY r.agent_provider) AS last_success
         FROM runs r JOIN steps s ON s.id = r.step_id
+        JOIN agentic_step_kinds k ON k.version = 1 AND k.kind = s.kind
         WHERE r.finished_at BETWEEN #{ago} AND #{now} AND r.state IN ('failed','succeeded')
-          AND r.agent_provider <> '' AND s.kind IN ('#{AGENTIC.join("','")}')
+          AND r.agent_provider <> ''
       ), failures AS (
         SELECT o.agent_provider, o.finished_at, COALESCE(NULLIF(TRIM(d.problem_code),''),c.classification,'') AS code
         FROM outcomes o LEFT JOIN run_diagnostics d ON d.run_id = o.id
