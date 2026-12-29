@@ -585,6 +585,7 @@ PostgreSQL runs each read in a read-only transaction. Use a SELECT, a
 read-only CTE or EXPLAIN without ANALYZE. Writes, locking reads and Live
 diagnostics are unavailable. Chat and workflow agents use `postgresql_read`
 with a separate `postgresql.read` grant and agent access enabled on the profile.
+PostgreSQL query results sent to agents omit the SQL statement.
 
 With Credential Store enabled, integrations can list, test and read saved
 MySQL and PostgreSQL connections even when DB Browser is disabled.
