@@ -22,6 +22,15 @@ module DataInvariants
       providers = entries.select { |name, _| name == owner }
       return unless providers.one?
 
+      # Registry manifests can lag a disable in another process. Bypass
+      # the Rails query cache too, including between pages of a long scan.
+      enabled = Rule.uncached do
+        [ "data_invariants", owner ].uniq.all? do |name|
+          Syrus::Host::PluginRecords.find_by_name(name)&.effective_enabled?
+        end
+      end
+      return unless enabled
+
       provider = providers.first.last
       provider.const_get(:INVARIANT_PACK_ROOT, false) if Module === provider && provider.const_defined?(:INVARIANT_PACK_ROOT, false)
     end
