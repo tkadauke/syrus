@@ -1,3 +1,4 @@
+import { Participants } from "./Participants"
 import { useState } from "react"
 import { Filing } from "./Filing"
 import { Button } from "@app/components/Button"
@@ -33,6 +34,7 @@ function useIncidentData<T>(path: string) {
     queryFn: ({ signal }) => getJson<T>(`/api/v1/app/${path}`, { signal }),
     retry: false,
     gcTime: 0,
+    refetchInterval: 30000,
     refetchOnMount: "always"
   })
 }
@@ -115,11 +117,6 @@ export function IncidentDetail({ reference }: { reference: string }) {
         <h2 className="font-semibold">{record.planned ? t("objective") : t("impact")}</h2>
         <p className="mt-2 whitespace-pre-wrap">{record.planned ? record.objective : record.impact}</p>
       </Card>
-      {record.lead_user_id && (
-        <p>
-          {t("fields.lead_user_id")} · {t("human", { user: record.lead_user_id })}
-        </p>
-      )}
       <dl className="grid gap-3 sm:grid-cols-2">
         {Object.entries(record.intake ?? {}).map(([key, value]) => (
           <div key={key} className="min-w-0">
@@ -139,6 +136,7 @@ export function IncidentDetail({ reference }: { reference: string }) {
           </li>
         ))}
       </ul>
+      <Participants key={record.display_id} reference={record.display_id} repositories={record.repositories} />
       <Decisions reference={record.display_id} />
     </article>
   )

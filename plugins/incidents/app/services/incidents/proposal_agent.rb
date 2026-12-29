@@ -5,13 +5,13 @@ module Incidents
     COWORKERS = [ Syrus::Host::AgentRole::COWORKER_CHAT, Syrus::Host::AgentRole::COWORKER ].freeze
     attr_reader :user, :actor, :ids
 
-    def initialize(context)
+    def initialize(context, grant_name: GRANT)
       raise Decisions::Forbidden unless Incidents.enabled? && context.user && (context.chat? || context.run?)
 
       @user = context.user
       @ids = context.allowed_repository_ids
       if COWORKERS.include?(context.role) || context.agent_actor
-        grant = context.capability_scopes[GRANT]
+        grant = context.capability_scopes[grant_name]
         raise Decisions::Forbidden unless grant && context.agent_actor
 
         scoped = grant == "all" ? Policy.new(user).repositories.pluck(:id) : Array(grant).map(&:to_i)

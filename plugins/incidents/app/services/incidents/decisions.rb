@@ -11,7 +11,7 @@ module Incidents
     end
 
     # Trusted workflow callers supply a Run, never an acting user or an approval.
-    def self.propose!(action:, proposal:, rationale:, evidence:, idempotency_key:, incident_id: nil, run: nil, agent: nil, replaces: nil)
+    def self.propose!(action:, proposal:, rationale:, evidence:, idempotency_key:, incident_id: nil, run: nil, agent: nil, replaces: nil, preview_revision: nil)
       raise Forbidden unless Incidents.enabled?
       raise Invalid unless proposal.is_a?(Hash) && [ rationale, evidence, idempotency_key ].all? { |s| s.is_a?(String) && s.present? && s.bytesize <= 60_000 }
 
@@ -41,6 +41,9 @@ module Incidents
         request = DecisionRequest.create_or_find_by!(idempotency_key: idempotency_key) do |row|
           row.assign_attributes(attrs)
           snapshot = policy.snapshot
+          if preview_revision
+            raise Conflict unless action == "expand_audience" && policy.preview_revision(snapshot) == preview_revision
+          end
           row.audience_preview = policy.audience_preview(snapshot)
           row.revision = revision(row, snapshot)
         end

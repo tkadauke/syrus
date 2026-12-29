@@ -66,7 +66,8 @@
     "abort_conditions": "Condiciones intermissionis",
     "rollback_plan": "Consilium restitutionis",
     "success_criteria": "Normae successus",
-    "outcome": "Exitus"
+    "outcome": "Exitus",
+    "new_readers": "Novi lectores"
   },
   "expand_audience": "Historiam casus cum alio repositorio communica",
   "preview": "Relationem inspicere",
@@ -93,5 +94,27 @@
   "excerpt": "Retine tantum testimonia quae communicare vis",
   "previewEvidence": "Testimonia inspicere",
   "shareEvidence_one": "Solus lector huius casus hunc textum legere poterit.",
-  "shareEvidence_other": "Omnes lectores huius casus ({{count}}) hunc textum legere poterunt."
+  "shareEvidence_other": "Omnes lectores huius casus ({{count}}) hunc textum legere poterunt.",
+  "team": "Grex auxilii",
+  "lead": "Dux",
+  "responders": "Auxiliatores",
+  "coworker": "Socius {{user}}",
+  "subscribe": "Subscribere",
+  "unsubscribe": "Subscriptionem finire",
+  "join": "Auxilium ferre",
+  "leave": "E grege discedere",
+  "access": "Lectores nunc · {{readers}}. Neque subscriptio neque societas aditum ad repositoria dat.",
+  "manage": "Ducem et repositoria administrare",
+  "choose": "Mutationem elige",
+  "handover": "Ducatum tradere",
+  "handovers": "Traditiones recentes",
+  "add": "Repositorium addere",
+  "remove": "Repositorium removere",
+  "revocation": "Qui per hoc solum repositorium aditum habent statim eum amittent, tu quoque.",
+  "previewAccess": "Lectores inspicere",
+  "delta": "{{before}} → {{after}} lectores · {{new_readers}} novi",
+  "exposure": "Novi lectores commentarios, recensiones et fasciculos priores videre poterunt. Auxiliator humanus cui in novo repositorio scribere licet hoc inter decisiones confirmet.",
+  "request": "Confirmationem petere",
+  "teamError": "Mutatio fieri non potest. Aditum tuum inspice, ducatum ante discessum trade et saltem unum auxiliatorem humanum retine.",
+  "teamChanged": "Participatio casus mutata est."
 }
