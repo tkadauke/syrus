@@ -1,3 +1,4 @@
+import { dependencyModeLabel } from "./proposalDisplay"
 import { type ReactNode } from "react"
 import type { ToolCardContext } from "../../pluginToolCards"
 import { workerCapabilityEntries } from "../../lib/workerCapabilities"
@@ -49,7 +50,7 @@ export type ProposalOutcome = {
   materialized: MaterializedOutcome
 }
 
-type DependencyRequirement = { target: string; mode: string; stage: string | null }
+type DependencyRequirement = { jobId: string | null; target: string; mode: string; stage: string | null }
 type ProposalMedia = {
   reference: string
   title: string
@@ -123,7 +124,7 @@ function dependencyRequirements(value: unknown): DependencyRequirement[] {
     const slug = displayValue(item.proposal_slug ?? item.depends_on ?? item.slug)
     const target = jobId ? `JOB-${jobId}` : slug
     if (!target) return []
-    return [{ target, mode: displayValue(item.satisfaction_mode) || "success", stage: displayValue(item.required_deployment_stage_name) }]
+    return [{ jobId, target, mode: displayValue(item.satisfaction_mode) || "success", stage: displayValue(item.required_deployment_stage_name) }]
   })
 }
 
@@ -247,9 +248,13 @@ function humanizeKind(kind: string): string {
   return kind.includes("epic") ? i18n.t("chat:epic") : i18n.t("chat:job")
 }
 
+export function requirementSummaries(proposal: ProposalOutcome) {
+  return proposal.dependencyRequirements.map(({ target, mode, stage }) => [target, dependencyModeLabel(mode), stage].filter(Boolean).join(" · "))
+}
+
 export function proposalOutcomeSummary(proposal: ProposalOutcome): string {
   const label = proposal.title || proposal.slug
-  return `${humanizeKind(proposal.kind)} proposal: ${label} (${proposal.state})`
+  return [`${humanizeKind(proposal.kind)} proposal: ${label} (${proposal.state})`, ...requirementSummaries(proposal)].join(" · ")
 }
 
 export function MaterializedOutcomeDetail({ materialized }: { materialized: MaterializedOutcome }) {
@@ -396,12 +401,8 @@ export function ProposalOutcomeCard({ proposal, onLinkClick }: { proposal: Propo
             <DetailValue label={i18n.t("chat:dependency_requirements")}>
               {proposal.dependencyRequirements.map((requirement) => (
                 <div key={`${requirement.target}-${requirement.mode}`}>
-                  {requirement.target.startsWith("JOB-") ? (
-                    <EntityReference id={requirement.target.slice(4)} kind="job" />
-                  ) : (
-                    <EntityReference kind="proposal" slug={requirement.target} />
-                  )}{" "}
-                  · {requirement.mode.replace(/_/g, " ")}
+                  {requirement.jobId ? <EntityReference id={requirement.jobId} kind="job" /> : <EntityReference kind="proposal" slug={requirement.target} />} ·{" "}
+                  {dependencyModeLabel(requirement.mode)}
                   {requirement.stage ? `: ${requirement.stage}` : ""}
                 </div>
               ))}
