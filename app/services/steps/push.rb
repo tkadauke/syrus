@@ -9,6 +9,10 @@ module Steps
       problem_code :branch_diverged
     end
 
+    class PublicationTargetChanged < StepFailed
+      FAILURE_CODE = "publication_target_changed".freeze
+    end
+
     def call
       Generate.require_verified_landing!(workflow)
       workspace.setup
@@ -18,6 +22,7 @@ module Steps
         return
       end
 
+      verify_publication_target!
       log("push: pushing branch #{workspace.branch_name} (#{workflow.slug})")
       git = streaming_git(env: { "GIT_TERMINAL_PROMPT" => "0" })
       previous_head = break_glass_remote_head
@@ -33,12 +38,25 @@ module Steps
       journal_push!(previous_head) if previous_head
       record_accepted_push!
       persist_pushed_all_changes_version!
+      verify_publication_target!
       apply_job_metadata_refresh
       update_managed_pr_footers unless refreshed_job_metadata_applied?
       verify_manual_break_glass_outcomes!
     end
 
     private
+
+    def verify_publication_target!
+      return unless workflow.trigger_kind == Workflows::BreakGlassRepair.trigger_kind
+
+      target = workflow.artifact("break_glass_publication_target")
+      return if target == ::ManualAgenticRun.publication_target(job) &&
+        target == ::ManualAgenticRun.publication_target(Job.find(job.id)) &&
+        workspace.branch_name == target.fetch("branch_name")
+
+      mark_failure_code!(PublicationTargetChanged::FAILURE_CODE)
+      raise PublicationTargetChanged, I18n.t("repairs.target_changed")
+    end
 
     def break_glass_remote_head
       return unless workflow.trigger_kind == Workflows::BreakGlassRepair.trigger_kind
