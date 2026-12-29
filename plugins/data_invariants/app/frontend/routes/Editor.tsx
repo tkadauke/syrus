@@ -16,7 +16,7 @@ export type Report = {
   duration_ms?: number
   explain?: { full_scans: number; index_scans: number }
 }
-type Result = Report & { test?: Report; version_id?: number; rule_id?: number; check_id?: number; target?: { id: number } }
+type Result = Report & { state?: string; test?: Report; version_id?: number; rule_id?: number; check_id?: number; target?: { id: number } }
 
 export function useAction() {
   const client = useQueryClient()

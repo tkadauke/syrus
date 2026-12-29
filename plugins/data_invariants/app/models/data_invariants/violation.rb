@@ -12,7 +12,8 @@ module DataInvariants
     attr_readonly :fingerprint, :rule_id, :target_id, :identity_generation, :identity_values, :first_detected_at
 
     scope :unresolved, -> { where(open_slot: 1) }
-    validates :disposition, inclusion: { in: %w[waived accepted_legacy] }, allow_nil: true
+    DECISIONS = %w[acknowledged waived accepted_legacy prevention_claimed].freeze
+    validates :disposition, inclusion: { in: DECISIONS }, allow_nil: true
     validates :disposition_reason, :disposition_at, presence: true, if: :disposition?
     validates :resolution_reason, presence: true, if: :resolved_at?
     validates :disposition_reason, :resolution_reason, length: { maximum: 4096 }
@@ -32,8 +33,6 @@ module DataInvariants
         update!(resolved_at: Time.current, resolution_reason: reason, open_slot: nil)
       end
     end
-
-    private
 
     def tolerate!(decision, reason)
       with_lock do

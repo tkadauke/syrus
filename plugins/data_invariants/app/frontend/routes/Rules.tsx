@@ -6,6 +6,7 @@ import { getJson } from "@app/api/client"
 import { Button, Input, Notice, Page, Section, Select, Text } from "@app/components/ui"
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
+import { ViolationList, ViolationDetail, type ViolationPayload } from "./Violations"
 import { api, root, Editor, Feedback, TestReport, useAction, type Draft, type Report } from "./Editor"
 
 type Named = { id: number; name: string }
@@ -21,6 +22,7 @@ type Rule = Named & {
   versions: Version[]
   actions: string[]
   checks: boolean
+  violations: boolean
 }
 type Check = {
   id: number
@@ -35,6 +37,7 @@ type Check = {
   lower?: string[]
   upper?: string[]
   failure?: { code: string }
+  can_view_violations: boolean
   can_view_rule: boolean
   truncated: boolean
   pages_completed: number
@@ -47,8 +50,8 @@ type Check = {
   started_at: string
   finished_at: string
 }
-type Access = { rules: boolean; checks: boolean; targets: boolean; create_target: boolean }
-type Payload = {
+type Access = { violations: boolean; rules: boolean; checks: boolean; targets: boolean; create_target: boolean }
+type Payload = ViolationPayload & {
   rules?: Rule[]
   rule?: Rule
   targets?: Target[]
@@ -155,6 +158,7 @@ function RuleControls({ rule }: { rule: Rule }) {
         <Link to={root + "/targets/" + rule.target_id}>
           {t("target")} #{rule.target_id}
         </Link>
+        {rule.violations && <Link to={root + "/violations?rule_id=" + rule.id}>{t("violation_count")}</Link>}
         {rule.checks && <Link to={root + "/checks?rule_id=" + rule.id}>{t("checks")}</Link>}
         <Text>{t("every", { seconds: rule.interval_seconds })}</Text>
       </div>
@@ -271,6 +275,7 @@ function CheckDetail({ check }: { check: Check }) {
       <div className="flex flex-wrap gap-3">
         <Text>{t(check.outcome)}</Text>
         <Text>{t(check.state)}</Text>
+        {check.can_view_violations && <Link to={root + "/violations?check_id=" + check.id}>{t("violation_count")}</Link>}
         {check.can_view_rule ? (
           <Link to={root + "/rules/" + check.rule_id + "/versions/" + check.rule_version_id}>
             {t("version")} {check.version}
@@ -338,6 +343,8 @@ function Content({ path, access }: { path: string; access: Access }) {
   query.set("before_id", String(next_before_id))
   return (
     <>
+      {resource.data.violations && <ViolationList data={resource.data} />}
+      {resource.data.violation && <ViolationDetail data={resource.data} record={resource.data.violation} />}
       {targets && (
         <Panel title={t("targets")}>
           {targets.map((item) => (
@@ -434,7 +441,7 @@ export default function Rules() {
   usePageTitle(t("title"))
   const access = useResource<Access>("")
   const { pathname } = useLocation()
-  const sections = (["rules", "targets", "checks"] as const).filter((key) => access.data?.[key])
+  const sections = (["rules", "targets", "checks", "violations"] as const).filter((key) => access.data?.[key])
   const path =
     pathname
       .replace(/^\/app-shell/, "")
@@ -451,7 +458,7 @@ export default function Rules() {
           ariaLabel={t("title")}
           activeKey={path.split("/")[1]}
           className="flex flex-wrap border-b border-border"
-          items={sections.map((key) => ({ key, label: t(key), to: root + "/" + key }))}
+          items={sections.map((key) => ({ key, label: t(key === "violations" ? "violation_count" : key), to: root + "/" + key }))}
         />
       </Page.Nav>
       {access.isPending ? (

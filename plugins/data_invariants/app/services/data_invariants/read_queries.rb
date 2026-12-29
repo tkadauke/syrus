@@ -49,7 +49,7 @@ module DataInvariants
       episode = episodes.find(@args.fetch(:violation_id))
       occurrences = episode.occurrences.where(check_id: Check.where(rule_id: episode.rule_id, target_id: episode.target_id))
       page(:occurrences, occurrences, violation: violation_summary(episode)) do |event|
-        { id: event.id, check_id: event.check_id, detected_at: event.detected_at, evidence: mask(event.evidence) }
+        { id: event.id, check_id: event.check_id, detected_at: event.detected_at, evidence: ReadQueries.mask(event.evidence) }
       end
     end
 
@@ -115,10 +115,10 @@ module DataInvariants
         first_detected_at: episode.first_detected_at, last_detected_at: episode.last_detected_at,
         detection_count: episode.detection_count, disposition: episode.disposition,
         disposition_at: episode.disposition_at, resolved_at: episode.resolved_at,
-        evidence: mask(episode.current_evidence) }
+        evidence: ReadQueries.mask(episode.current_evidence) }
     end
 
-    def mask(evidence)
+    def self.mask(evidence)
       evidence.first(32).to_h do |key, value|
         [ key.first(64), value.nil? ? nil : "[redacted]" ]
       end
