@@ -24,6 +24,7 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
   before do
     PluginRecord.find_by!(name: "data_invariants").update!(enabled: true)
     rule.view_grants.create!(user_id: user.id, resource: "rules")
+    rule.view_grants.create!(user_id: user.id, resource: "violations")
     sign_in_as(user)
   end
 
@@ -58,6 +59,7 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
       record = target.rules.create!(name: name, job_mode: "automatic", job_policy_user_id: operator.id,
         job_settings: automatic.merge(repository_id: repository.id).stringify_keys)
       record.view_grants.create!(user_id: operator.id, resource: "rules")
+      record.view_grants.create!(user_id: operator.id, resource: "violations")
       published = record.versions.build(number: 1, sql: "SELECT private_sql", evaluation: { identity_generation: 1 })
       published.save!(validate: false)
       record.update_columns(enabled: true, active_version_id: published.id)
@@ -70,7 +72,7 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
     flags = -> { response.parsed_body.fetch("rules").to_h { |row| [ row.fetch("id"), row.fetch("automatic_job_filing_eligible") ] } }
     expect(flags.call).to eq(rule.id => true, shared.id => true, restricted.id => false, privileged.id => true)
 
-    shared.view_grants.delete_all
+    shared.view_grants.where(resource: "violations").delete_all
     target.action_grants.where(user_id: user.id).delete_all
     other.update!(archived_at: Time.current)
     inventory.call
@@ -254,8 +256,33 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
     before do
       episode
       grant
-      rule.view_grants.create!(user_id: user.id, resource: "violations")
       save(manual, "manual")
+    end
+
+    it "shows a separate policy manager's instructions and binds approval to the masked evidence" do
+      filer = Factories.user(admin: false)
+      repo.repository_memberships.create!(user: filer, role: "write")
+      target.action_grants.create!(user_id: filer.id, action: "file_job")
+      %w[rules violations].each { |resource| rule.view_grants.create!(user_id: filer.id, resource: resource) }
+      sign_in_as(filer)
+      get url
+      expect(response.parsed_body.fetch("rule")).not_to have_key("policy_editor")
+      preview = response.parsed_body.fetch("filing")
+      expect(preview.fetch("rendered_prompt")).to include("Review Owners v1 for repair_existing_instances")
+      check = rule.checks.create!(target: target, rule_version: version, scheduled_at: Time.current, trigger_kind: "manual",
+        state: "completed", started_at: Time.current, finished_at: Time.current, server_time: Time.current,
+        pages_completed: 1, observations: { available: true }, violation_count: 1)
+      episode.occurrences.create!(check: check, fingerprint: episode.fingerprint, detected_at: Time.current,
+        evidence: { note: "secret" })
+      post endpoint, params: preview.slice("violation_id", "confirmation").merge(confirm: true), as: :json
+      expect(response).to have_http_status(:not_found)
+      expect(repo.jobs).to be_empty
+      get url
+      updated = response.parsed_body.fetch("filing")
+      expect(updated.fetch("rendered_prompt")).to include("[redacted]")
+      expect(updated.fetch("rendered_prompt")).not_to include("secret")
+      post endpoint, params: updated.slice("violation_id", "confirmation").merge(confirm: true), as: :json
+      expect(repo.jobs.sole).to have_attributes(user_id: filer.id, issue_body: updated.fetch("rendered_prompt"))
     end
 
     it "lets a non-admin confirm from either detail view and protects the returned Job" do
@@ -348,6 +375,7 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
       permission = grant("file_job")
       preview = JSON.parse(call.call(args).content.first[:text])
       expect(preview.fetch("status")).to eq("confirmation_required")
+      expect(preview.fetch("rendered_prompt")).to include("Review Owners v1 for repair_existing_instances")
       confirmed = args.merge(confirm: true, confirmation: preview.fetch("confirmation"))
       expect { expect(call.call(confirmed).error?).to be_falsey }.to change(Job, :count).by(1)
       permission.destroy!

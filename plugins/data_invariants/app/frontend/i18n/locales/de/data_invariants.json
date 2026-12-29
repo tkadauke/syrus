@@ -155,6 +155,7 @@
   "savePolicy": "Job-Richtlinie speichern",
   "instructionLabel": "Auftrag für Version {{version}} · {{outcome}}",
   "fileJob": "Job anlegen",
+  "newJobPrompt": "Anweisungen für einen neuen Job",
   "reviewJob": "Job in {{repository}} für Verstoß #{{id}} anlegen oder wiederverwenden? Gewünschtes Ergebnis — {{outcome}}.",
   "confirmJob": "Anlegen bestätigen",
   "cancelJob": "Abbrechen",
