@@ -7330,7 +7330,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
     succeeding_job = Factories.job_record(repository: repository, state: "closed")
-    failing_job = Factories.job_record(repository: repository, issue_number: 43, state: "queued")
+    failing_job = Factories.job_record(repository: repository, issue_number: 43, state: "closed")
     group = PendingActionGroup.create_with_members!(
       chat_session: chat,
       member_attributes: [
@@ -7339,6 +7339,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
       ]
     )
     member_ids = group.chat_pending_actions.pluck(:id)
+    failing_job.destroy!
 
     get "/api/v1/app/chats/#{chat.id}"
 
@@ -7366,12 +7367,12 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(parse_body["message"]).to start_with("Batch result: 1 applied, 0 skipped/ineligible, 1 failed.\nFailed:")
     expect(group.reload).to be_confirmed
     expect(succeeding_job.reload).to be_open
-    expect(failing_job.reload.state).to eq("queued")
+    expect(Job.exists?(failing_job.id)).to be(false)
 
     expect(parse_body["pending_action_groups"]).to be_empty
     outcome = chat.messages.where(role: "system").order(:created_at, :id).last
     expect(outcome.content).to include("source" => "pending_action_group_notification", "outcome" => "confirmed")
-    expect(outcome.content.fetch("text")).to include("Batch result: 1 applied, 0 skipped/ineligible, 1 failed.", "Failed: Reopen #{failing_job.slug}", "isn't closed")
+    expect(outcome.content.fetch("text")).to include("Batch result: 1 applied, 0 skipped/ineligible, 1 failed.", "Failed: Reopen #{failing_job.slug}", "Couldn't find Job")
 
     get "/api/v1/app/chats/#{chat.id}"
     expect(parse_body["pending_action_groups"]).to be_empty
@@ -7605,7 +7606,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
     completed_action = chat.pending_actions.create!(action: "cancel_job", payload: { "job_id" => Factories.job_record(repository: repository).id })
-    action_without_outcome = chat.pending_actions.create!(action: "retry_job", payload: { "job_id" => Factories.job_record(repository: repository, issue_number: 44).id })
+    action_without_outcome = chat.pending_actions.create!(action: "retry_job", payload: { "job_id" => Factories.job_with_completed_initial(repository: repository, issue_number: 44).id })
     completed_action.update!(state: "confirmed", confirmed_at: Time.current)
     action_without_outcome.update_columns(state: "confirmed", confirmed_at: 1.minute.ago, updated_at: Time.current)
 
@@ -7824,7 +7825,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
   it "labels an unanchored reconcile_job_state repair action and links its target Job instead of rendering a blank card" do
     admin = Factories.user(admin: true)
     admin_repository = Factories.repository(user: admin, owner: "acme", name: "ops")
-    job = Factories.job_record(user: admin, repository: admin_repository)
+    job = Factories.job_with_completed_initial(user: admin, repository: admin_repository, pr_number: 17)
     chat = ChatSession.create!(user: admin, title: "Ops", pinned: true, last_message_at: Time.current)
     action = chat.pending_actions.create!(
       action: "reconcile_job_state",
@@ -8219,7 +8220,7 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     chat.proposals.create!(slug: "map-auth", title: "Map auth", body: "Map it.")
     chat.proposals.create!(slug: "confirmed-auth", title: "Confirmed auth", body: "Done.", state: "confirmed")
     chat.pending_actions.create!(action: "cancel_job", payload: { "job_id" => Factories.job_record(repository: repository).id })
-    chat.pending_actions.create!(action: "retry_job", state: "queued", payload: { "job_id" => Factories.job_record(repository: repository, issue_number: 44).id })
+    chat.pending_actions.create!(action: "retry_job", state: "queued", payload: { "job_id" => Factories.job_with_completed_initial(repository: repository, issue_number: 44).id })
 
     get "/api/v1/app/chats/#{chat.id}"
 

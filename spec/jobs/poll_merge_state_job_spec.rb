@@ -7,6 +7,7 @@ RSpec.describe PollMergeStateJob, :ci_only do
   let(:job) { Factories.job(user: user, repository: repository, pr_number: 7, branch_name: "syrus/issue-42-1") }
 
   def mark_workflows_succeeded_for_polling!(target)
+    target.runs.active.update_all(state: "succeeded", finished_at: Time.current)
     target.workflows.update_all(state: "succeeded")
     WorkUnits::TerminalWorkflowSync.for_job(target)
   end
