@@ -13,8 +13,8 @@ and attention indicators are separate.
 
 An in-progress Epic shows Landing while any visible child is landing. Focus,
 hover over, or tap its progress bar for counts by stage. Merged includes
-external PR merges. Other successful closures, cancellations, and failed Jobs
-do not count as merges.
+external PR merges. Cancelled Jobs are counted separately from external PRs closed
+without merging. Neither counts as a merge.
 
 The Inbox includes work actionable by the current user, including Jobs where
 the user is an eligible approver. Proposed direct Jobs can be reviewed and
