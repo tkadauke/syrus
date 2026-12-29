@@ -1237,6 +1237,18 @@ blocked. Terminal WorkUnit lock ownership is also reported immediately,
 once per owner. Each rule requests a full scan every hour to catch changes
 to related records.
 
+Version 1 of `syrus_operational` for MySQL and
+`syrus_operational_postgresql` for PostgreSQL checks for circular waits
+lasting 15 minutes, repeated failures within an hour, provider outages
+over the last 30 days, two hours without landing progress, and paused
+rebases holding approved or landing Jobs for an hour. It also reports
+reconciler events from the last 24 hours that formal proofs say should
+never occur. Each successful complete scan can resolve missing identities.
+
+Use a database with the current Syrus schema. Refresh the landing queue
+snapshot before checking branch capacity. Retry checks need three hours
+of failure history written by upgraded workers to cover the full lookback.
+
 Chat agents can list and read rules, checks and violation histories, and
 list links to visible Jobs. Administrators have access across rules. Other
 users need separate grants per rule for rules, checks, violations and Job
