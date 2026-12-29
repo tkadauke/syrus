@@ -35,6 +35,83 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
     post "#{url}/job_policy", params: { mode: mode, settings: settings }, as: :json
   end
 
+  it "batches inventory authorization across operators and keeps their grants separate" do
+    version
+    grant
+    save
+    headers = { "Authorization" => "Bearer #{admin.generate_api_token!}" }
+    inventory = lambda do
+      metrics = capture_performance_budget { get "/api/v1/admin/data_invariants/rules", headers: headers }
+      expect(response).to have_http_status(:ok)
+      metrics.fetch(:queries).grep(/\ASELECT/i).size
+    end
+    inventory.call # Warm request initialization before comparing reads.
+    baseline = inventory.call
+    teammate = Factories.user(admin: false)
+    team = Team.create!(name: "Operators")
+    team.team_memberships.create!(user: teammate, role: "member")
+    team.team_repositories.create!(repository: repo, role: "write")
+    target.action_grants.create!(user_id: teammate.id, action: "manage_job_policy")
+    other = Factories.repository(user: admin)
+    add_rule = lambda do |name, operator, repository|
+      record = target.rules.create!(name: name, job_mode: "automatic", job_policy_user_id: operator.id,
+        job_settings: automatic.merge(repository_id: repository.id).stringify_keys)
+      record.view_grants.create!(user_id: operator.id, resource: "rules")
+      published = record.versions.build(number: 1, sql: "SELECT private_sql", evaluation: { identity_generation: 1 })
+      published.save!(validate: false)
+      record.update_columns(enabled: true, active_version_id: published.id)
+      record
+    end
+    shared = add_rule.call("Team", teammate, repo)
+    restricted = add_rule.call("Restricted", teammate, other)
+    privileged = add_rule.call("Admin", admin, other)
+    expect(inventory.call).to eq(baseline)
+    flags = -> { response.parsed_body.fetch("rules").to_h { |row| [ row.fetch("id"), row.fetch("automatic_job_filing_eligible") ] } }
+    expect(flags.call).to eq(rule.id => true, shared.id => true, restricted.id => false, privileged.id => true)
+
+    shared.view_grants.delete_all
+    target.action_grants.where(user_id: user.id).delete_all
+    other.update!(archived_at: Time.current)
+    inventory.call
+    expect(flags.call.values).to all(be(false))
+  end
+
+  it "loads the latest active-version observations in constant reads and rejects missing observations" do
+    grant
+    checks = Array.new(2) do
+      rule.checks.create!(rule_version: version, target: target, trigger_kind: "manual", scheduled_at: Time.current)
+    end
+    draft = rule.versions.build(number: 2, sql: "SELECT other", evaluation: { identity_generation: 1 })
+    draft.save!(validate: false)
+    checks << rule.checks.create!(rule_version: draft, target: target, trigger_kind: "manual", scheduled_at: Time.current)
+    episodes = 5.times.map do |i|
+      episode = rule.violations.create!(target: target, fingerprint: i.to_s, identity_values: "private_key",
+        identity_generation: 1, first_detected_at: Time.current, last_detected_at: Time.current,
+        detection_count: 2, current_evidence: {})
+      checks.each_with_index do |check, index|
+        next if i == 4 && check != checks.last
+
+        episode.occurrences.create!(check: check, fingerprint: episode.fingerprint, detected_at: Time.current,
+          evidence: { "observation_#{index}" => "private" })
+      end
+      episode
+    end
+    save(automatic.merge(max_violations: 5, max_evidence_bytes: 1024))
+    job = Factories.job(repository: repo)
+    reads = lambda do |group|
+      links = nil
+      metrics = capture_performance_budget do
+        links = DataInvariants::JobLink.record!(rule: rule, job_id: job.id, violation_ids: group.map(&:id))
+      end
+      expect(links.map(&:violation_id)).to eq(group.map(&:id))
+      expect(links.first.instructions.fetch("violations").pluck("evidence")).to all(eq("observation_1" => "[redacted]"))
+      metrics.fetch(:queries).grep(/\ASELECT/i).size
+    end
+    baseline = reads.call(episodes.first(1))
+    expect(reads.call(episodes[1, 3])).to eq(baseline)
+    expect { reads.call(episodes.last(1)) }.to raise_error(ActiveRecord::RecordNotFound)
+  end
+
   it "defaults to disabled, including legacy intent, and denies viewers, editors and runners" do
     version
     rule.update!(job_policy: "root_cause")

@@ -43,8 +43,12 @@ module DataInvariants
     def observability = enabled? ? "active" : "suspended"
     def filing_policy = JobPolicy.for(self)
 
+    def automatic_job_candidate?
+      enabled? && !invalid_reason && filing_policy.automatic? && filing_policy.valid?
+    end
+
     def automatic_job_filing_eligible?
-      enabled? && !invalid_reason && DataInvariants.enabled? && filing_policy.automatic? && filing_policy.operator.present?
+      automatic_job_candidate? && DataInvariants.enabled? && filing_policy.operator.present?
     end
 
     def active_version = active_version_id && versions.find_by(id: active_version_id)
