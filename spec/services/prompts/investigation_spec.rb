@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Prompts::Investigation do
-  let(:issue) { instance_double("Issue", body: "Why does /dashboard feel slow?") }
+  let(:issue) { Struct.new(:body).new("Why does /dashboard feel slow?") }
 
   def build(**overrides)
     described_class.new(issue: issue, **overrides).to_s
