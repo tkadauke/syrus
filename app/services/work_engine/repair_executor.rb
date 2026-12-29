@@ -334,7 +334,8 @@ module WorkEngine
           return skipped("retry target is missing") unless workflow && job
 
           previous_provider = source_run&.agent_provider.presence || workflow.agent_provider || job.agent_provider
-          classification = source_run&.run_failure_classification&.classification.presence ||
+          classification = plan.preconditions["classification"].presence ||
+            source_run&.run_failure_classification&.classification.presence ||
             source_run&.agent_outcome.presence ||
             "unknown"
           agent_provider = retry_agent_provider_for(
@@ -342,6 +343,7 @@ module WorkEngine
             previous_provider: previous_provider,
             classification: classification
           )
+          agent_provider = plan.preconditions.fetch("provider") if retry_kind == "switch_provider"
           provider_switched = agent_provider != previous_provider
           if retry_kind == "retry_workflow" && workflow.auto_retry_attempts.retry_workflow.pending.exists?
             return skipped("retry_workflow already pending")
@@ -352,7 +354,7 @@ module WorkEngine
             previous_provider: previous_provider,
             current_provider: agent_provider,
             classification: classification
-          ) if provider_switched
+          ) if provider_switched && retry_kind != "switch_provider"
           retry_blocker = auto_retry_blocker_for(workflow, retry_kind, source_run)
           return skipped(retry_blocker) if retry_blocker
 
@@ -399,7 +401,9 @@ module WorkEngine
                 problem_code: classification
               )
               attempt_number = cursor.next_attempt_number
-              if attempt_number > retry_budget_limit(classification)
+              if plan.preconditions.key?("used") && RelaunchCircuit.new(workflow, classification).used != plan.preconditions["used"]
+                locked_skip = skipped("repair rung has changed")
+              elsif attempt_number > retry_budget_limit(classification)
                 locked_skip = skipped("retry budget exhausted for #{agent_provider}/#{classification}")
               else
                 attempt = AutoRetryAttempt.create!(
@@ -507,6 +511,29 @@ module WorkEngine
           if (existing = existing_unskipped_attempt_for_run(workflow, source_run, lock: lock))
             return "#{existing.retry_kind} auto-retry ##{existing.id} was already scheduled for this Run"
           end
+          if source_run
+            source_run.reload(lock: true) if lock
+            candidate = AutoRetryAttempt.new(job: workflow.job, workflow:, run: source_run, retry_kind:)
+            stale = candidate.stale_pending_skip
+            return stale.reason if stale
+            fresh = source_run.run_failure_classification
+            fresh = RunFailureClassifier.persist!(source_run) if !lock && fresh && !fresh.written_by_repair?
+            code = plan.preconditions["classification"].presence || fresh&.classification
+            if fresh && AutoRetryJob.retryability_recheck_skips?(retry_kind:, failure_classification: code, fresh:)
+              return "failure is not retryable"
+            end
+            if fresh && code.present? && fresh.classification != code
+              return "failure classification changed"
+            end
+            if !plan.preconditions.key?("rung_index") && code && same_rejected_decision?(workflow, source_run, retry_kind, code, lock:)
+              return "retry was already refused for this Run"
+            end
+            if retry_kind.in?(%w[retry_workflow switch_provider])
+              return "runaway protection active" if workflow.job.runaway_protection.present?
+              eligibility = RetryWorkflowEligibility.call(job: workflow.job, workflow:)
+              return eligibility.message unless eligibility.eligible?
+            end
+          end
           if retry_kind != AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND && Runs::RepeatedFailure.budget_exhausted?(source_run)
             return "the same failure repeated #{Runs::RepeatedFailure::MAX_IDENTICAL_FAILURES} times"
           end
@@ -514,9 +541,19 @@ module WorkEngine
               !Runs::RepeatedFailure.outage_retry_window_open?(source_run, now: now)
             return "the outage outlasted the #{(AutoRetryAttempt::OUTAGE_RETRY_HORIZON / 1.minute).round}-minute retry horizon"
           end
-          return nil unless retry_kind == "retry_workflow"
+          return nil unless retry_kind.in?(%w[retry_workflow switch_provider])
 
           "retry_workflow already scheduled for workflow" if AutoRetryAttempt.retry_workflow_scheduled_for?(workflow, lock: lock)
+        end
+
+        def same_rejected_decision?(workflow, run, kind, code, lock:)
+          prior = auto_retry_attempts_of(workflow, lock:).where(run:, failure_classification: code)
+            .reorder(id: :desc).first
+          return false unless prior&.retry_kind == kind && prior.skip_disposition == AutoRetryAttempt::CHARGED_DISPOSITION
+          return false if prior.skipped_reason_code.in?(AutoRetryAttempt::BUDGET_EXEMPT_SKIPPED_REASON_CODES)
+          return false if prior.skipped_reason_code == "enqueue_failed"
+
+          prior.skipped_reason.present?
         end
 
         def existing_unskipped_attempt_for_run(workflow, source_run, lock: false)
@@ -2560,9 +2597,32 @@ module WorkEngine
         end
       end
 
+      class RetryFromSource < Base
+        def perform = schedule_auto_retry!(retry_kind: "retry_from_source")
+      end
+
+      class RerunGraders < Base
+        def perform = schedule_auto_retry!(retry_kind: "rerun_graders")
+      end
+
+      class SwitchProvider < Base
+        def perform = schedule_auto_retry!(retry_kind: "switch_provider")
+      end
+
+      class HoldRepositorySchedule < Base
+        def perform
+          workflow = target_workflow
+          return skipped("source is no longer failed") unless workflow&.failed? && workflow.latest_for_job?
+
+          issue = RepositoryConfigIssue.open_from_problem!(workflow.job.repository, workflow.problem)
+          issue ? success("repository schedule held") : skipped("base branch is no longer missing")
+        end
+      end
+
       class RetryFailedStep < Base
         def perform
-          schedule_auto_retry!(retry_kind: "failed_step")
+          fresh = plan.preconditions["classification"] == "provider_transient" && plan.preconditions["operation"] == "retry_step"
+          schedule_auto_retry!(retry_kind: fresh ? "fresh_session" : "failed_step")
         end
       end
 
@@ -2638,6 +2698,11 @@ module WorkEngine
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
+
+          code = RelaunchCircuit.problem(target_run) || workflow.problem_code
+          return skipped("train repair exhausted") if RelaunchCircuit.new(workflow, code).open?
+          return skipped("train has been superseded") unless workflow.latest_for_job?
+          return schedule_auto_retry!(retry_kind: "rebuild_train") if plan.preconditions.key?("rung_index")
 
           result = RetryFailedStepEnqueuer.call(workflow: workflow, restart_grade_loop: false, rebuild_unit: true)
           result.success? ? success("started merge-train rebuild with #{run_label(result.run)}") : skipped(result.error)

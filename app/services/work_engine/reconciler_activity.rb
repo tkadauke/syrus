@@ -45,7 +45,7 @@ module WorkEngine
       if execute_repairs
         actionable_activity.each do |issue, plan, execution|
           record_issue!(issue)
-          record_plan!(plan)
+          record_plan!(plan, execution)
           record_execution!(execution, issue: issue, plan: plan)
         end
       end
@@ -98,16 +98,36 @@ module WorkEngine
     end
 
     def actionable_activity
-      result.repair_executions.each_with_index.filter_map do |execution, index|
+      @actionable_activity ||= result.repair_executions.each_with_index.filter_map do |execution, index|
         issue = result.issues[index]
         plan = result.repair_plans[index]
         next if execution.status == "skipped" && !repair_attention_required?(issue, plan, execution)
+        next if plan && unchanged?(plan, execution)
 
         [ issue, plan, execution ]
       end
     end
 
+    # Compare stable decision fields, never timestamps, messages or retry
+    # deadlines. Include unflushed events so two passes in a batch agree.
+    def unchanged?(plan, execution)
+      key = normalized_ids(plan.affected_ids).merge(issue_kind: plan.issue_kind, event_type: "repair_planned")
+      buffered = Observability::EventSink.buffered_events(:work_engine_reconciler_activity).reverse_each.find do |event|
+        key.all? { |field, value| event[field.to_s] == value }
+      end
+      details = buffered&.fetch("details", nil) ||
+        WorkEngineReconcilerActivityEvent.where(key).order(id: :desc).pick(:details)
+      details && details["decision"] == decision_for(plan, execution)
+    end
+
+    def decision_for(plan, execution)
+      [ plan.action, plan.target_type, plan.target_id, plan.auto_executable, execution.status,
+        plan.preconditions.slice("classification", "operator_rung", "rung_index", "operation") ]
+    end
+
     def repair_attention_required?(issue, plan, execution)
+      return true if plan&.preconditions&.key?("operator_rung")
+      return false if plan&.preconditions&.key?("operation")
       return false unless issue&.safe_to_auto_repair
       return false unless plan&.auto_executable
 
@@ -140,7 +160,7 @@ module WorkEngine
       )
     end
 
-    def record_plan!(plan)
+    def record_plan!(plan, execution)
       return unless plan
 
       ids = normalized_ids(plan.affected_ids)
@@ -156,7 +176,7 @@ module WorkEngine
         issue_kind: plan.issue_kind,
         repair_action: plan.action,
         message: plan.reason,
-        details: plan.as_json.except(:reason)
+        details: plan.as_json.except(:reason).merge(decision: decision_for(plan, execution))
       )
     end
 

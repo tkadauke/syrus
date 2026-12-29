@@ -41,7 +41,7 @@ module Repairs
       return disabled(:retry_from_source, :active_work_lock) if WorkUnits::Ownership.active_for_job?(job)
       eligibility = RetryWorkflowEligibility.call(job:, workflow:)
       return disabled(:retry_from_source, eligibility.code) unless eligibility.eligible?
-      return disabled(:retry_from_source, :source_unavailable) unless retry_point
+      return disabled(:retry_from_source, :source_unavailable) unless retry_point && required_revision_present?
 
       gates
     end
@@ -294,7 +294,24 @@ module Repairs
     end
 
     def source_retry_needed?
-      workspace_unusable? || WorkflowWorkspaceRecovery.holder_gone?(workflow)
+      workspace_unusable? || WorkflowWorkspaceRecovery.holder_gone?(workflow) ||
+        Problem::REQUIRED_REVISIONS.key?(failure_code) ||
+        (RepairLadder.scenario(failure_code).operations.include?(:retry_from_source) &&
+          workflow.auto_retry_attempts.where(failure_classification: failure_code, skip_disposition: [ nil, "charged" ]).exists?)
+    end
+
+    # A generic durable checkout is insufficient when publication named
+    # the missing commit. Check the exact pin again under the retry lock.
+    def required_revision_present?
+      return true unless Problem::REQUIRED_REVISIONS.key?(failure_code)
+
+      run = RetryFailedStepEnqueuer.failure_evidence_run(failed_step)
+      diagnostic = run&.run_diagnostic
+      verdict = run&.run_failure_classification
+      sha = Problem.resolve(diagnostic&.problem_code, evidence: diagnostic&.problem_evidence)&.required_revision ||
+        Problem.resolve(verdict&.classification, evidence: verdict&.problem_evidence)&.required_revision ||
+        workflow.problem&.required_revision
+      sha.present? && retry_point.sha == sha
     end
 
     def delivery_evidence?

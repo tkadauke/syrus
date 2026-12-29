@@ -71,7 +71,7 @@ class RepositoryConfigIssue < ApplicationRecord
     def open_from_problem!(repository, problem)
       return unless repository && problem&.code.to_s == "base_branch_missing"
 
-      branch = problem.evidence.to_h[:branch].to_s
+      branch = problem.missing_base_branch.to_s
       return unless branch.present? && branch == repository.base_default_branch
 
       open!(repository, kind: Kind::BaseBranchMissing.kind_name, evidence: { branch: branch })
