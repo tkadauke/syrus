@@ -6,6 +6,7 @@ module DataInvariants
 
     belongs_to :rule, optional: false
     belongs_to :target, optional: false
+    has_many :job_links, dependent: :restrict_with_error
     has_many :occurrences, dependent: :restrict_with_error
     encrypts :identity_values
     attr_readonly :fingerprint, :rule_id, :target_id, :identity_generation, :identity_values, :first_detected_at

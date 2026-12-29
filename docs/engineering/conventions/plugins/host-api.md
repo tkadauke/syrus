@@ -5211,8 +5211,10 @@ Supported members:
 - `chat_session`
 - `from_run`
 - `from_server_context`
+- `granted_capabilities`
 - `interactive`
 - `job`
+- `permission_authorized_for?`
 - `repository`
 - `role`
 - `run`
