@@ -847,10 +847,12 @@ RSpec.describe Workflows do
       expect(wf.artifact("rebase_base_sha")).to eq("main-sha")
     end
 
+    # This file's plan stub configures generated files, so the landing grade
+    # regenerates them first.
     it "instantiates AutoMerge with an early mergeability preflight before prepare and final grade gate" do
       wf = Workflows::AutoMerge.instantiate(job: job)
-      expect(wf.steps.pluck(:kind)).to eq(%w[ mergeability_preflight prepare grader_fanout grader_collect push auto_merge ])
-      expect(wf.steps.where.not(loop_id: nil).pluck(:kind)).to eq(%w[ grader_fanout grader_collect ])
+      expect(wf.steps.pluck(:kind)).to eq(%w[ mergeability_preflight prepare generate grader_fanout grader_collect push auto_merge ])
+      expect(wf.steps.where.not(loop_id: nil).pluck(:kind)).to eq(%w[ generate grader_fanout grader_collect ])
       expect(wf.chain_template).to include(
         { "type" => "step", "kind" => "mergeability_preflight" },
         { "type" => "step", "kind" => "prepare" },
@@ -858,7 +860,7 @@ RSpec.describe Workflows do
           "type" => "retry_until",
           "max_iterations" => AppSetting.grade_max_iterations,
           "repair" => %w[ landing_fix ],
-          "check" => %w[ grader_fanout grader_collect ],
+          "check" => %w[ generate grader_fanout grader_collect ],
           "repair_first" => false
         }
       )

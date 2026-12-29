@@ -2,7 +2,7 @@ module Workflows
   # Land a whole Epic's children together as one atomic merge.
   #
   #   merge_train_assemble → merge_train_build → prepare → merge_train_reconcile →
-  #     retry_until(grader_fanout → grader_collect, repair: landing_fix) →
+  #     retry_until([generate →] grader_fanout → grader_collect, repair: landing_fix) →
   #     try(merge_train_land).on_failure("merge_train_base_moved",
   #       merge_train_rebase → merge_train_agent_rebase →
   #       retry_until(grader_fanout → grader_collect, repair: landing_fix) →
@@ -40,18 +40,19 @@ module Workflows
     def self.queue_name = :merges
 
     def self.steps_for(job)
+      generate = landing_generate?(job)
       chain = [
         "merge_train_assemble",
         "merge_train_build",
         "prepare",
         "merge_train_reconcile",
-        landing_grader_retry_loop_with_agent_rung,
-        merge_train_land_with_rebase_recovery
+        landing_grader_retry_loop_with_agent_rung(generate: generate),
+        merge_train_land_with_rebase_recovery(generate: generate)
       ]
       without_skipped_prepare(job, chain)
     end
 
-    def self.merge_train_land_with_rebase_recovery(step_kind = :merge_train_land, remaining_attempts: BASE_MOVE_RECOVERY_ATTEMPTS)
+    def self.merge_train_land_with_rebase_recovery(step_kind = :merge_train_land, remaining_attempts: BASE_MOVE_RECOVERY_ATTEMPTS, generate: false)
       return step_kind if remaining_attempts <= 0
 
       Workflows::Try.new(step_kind).on_failure(
@@ -59,8 +60,8 @@ module Workflows
         [
           :merge_train_rebase,
           :merge_train_agent_rebase,
-          landing_grader_retry_loop,
-          merge_train_land_with_rebase_recovery(:merge_train_land_after_rebase, remaining_attempts: remaining_attempts - 1)
+          landing_grader_retry_loop(generate: generate),
+          merge_train_land_with_rebase_recovery(:merge_train_land_after_rebase, remaining_attempts: remaining_attempts - 1, generate: generate)
         ]
       )
     end
