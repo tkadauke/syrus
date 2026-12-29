@@ -134,6 +134,49 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(job.reload).to be_open
   end
 
+  {
+    "hold_job_relaunches" => { reason: "Investigate repeated launches" },
+    "close_job" => { operation: "abandon", reason: "cancelled" }
+  }.each do |tool, args|
+    it "denies #{tool} to a creator after execution ownership moved" do
+      job = Factories.job_record(repository:, owner_user: Factories.user, state: "failed", runaway_protection: "failed_workflows")
+      response = call_tool(tool, **args, job_id: job.id)
+      expect(response.dig(:result, :isError)).to be(true)
+      expect(ChatPendingAction.where(chat_session:)).to be_empty
+    end
+
+    it "allows the visible execution owner to confirm #{tool} on another creator's Job" do
+      job = Factories.job_record(repository:, user: Factories.user, owner_user: user, state: "failed", runaway_protection: "failed_workflows")
+      response = call_tool(tool, **args, job_id: job.id)
+      pending = ChatPendingAction.find(payload(response).fetch(:pending_action_id))
+      pending.confirm!(user:)
+      expect(job.reload).to (args[:operation] ? be_closed : be_manual_paused)
+    end
+
+    it "refuses #{tool} before capturing a snapshot if repository access was revoked" do
+      job = Factories.job_record(repository:, state: "failed", runaway_protection: "failed_workflows")
+      response = call_tool(tool, **args, job_id: job.id)
+      pending = ChatPendingAction.find(payload(response).fetch(:pending_action_id))
+      RepositoryMembership.where(repository:, user:).delete_all
+      expect(PendingActions::RepairAuditSnapshot).not_to receive(:capture)
+      expect { pending.confirm!(user:) }.to raise_error(PendingActions::PreconditionMoot)
+      expect(job.reload).to be_failed
+      expect(job).not_to be_manual_paused
+    end
+  end
+
+  it "rechecks execution ownership under the Job lock" do
+    job = Factories.job_record(repository:, state: "failed", runaway_protection: "failed_workflows")
+    owner = Factories.user
+    allow(Lineage).to receive(:lock_active_work!).and_wrap_original do |original, record|
+      Job.where(id: record.id).update_all(owner_user_id: owner.id)
+      original.call(record)
+    end
+    expect { Repairs::JobOperation.call(job:, user:, origin: "tool", operation: "hold") }
+      .to raise_error(PendingActions::PreconditionMoot)
+    expect(job.reload).not_to be_manual_paused
+  end
+
   it "checks typed closure evidence before the card and cancels a moot abandon" do
     job = Factories.job_record(repository:, state: "failed")
     response = call_tool("close_job", job_id: job.id, operation: "close_no_change", reason: "not_needed")
@@ -169,6 +212,23 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     response = call_tool("close_job", job_id: job.id, operation: "close_no_change", reason: "not_needed")
     ChatPendingAction.find(payload(response).fetch(:pending_action_id)).confirm!(user:)
     expect(job.reload).to have_attributes(state: "closed", closure_reason: "not_needed")
+  end
+
+  it "rejects a train with a member outside the invocation scope before checking GitHub" do
+    train = MergeTrain.create!(repository:, priority: "medium", base_branch: "main", state: "failed")
+    jobs = 2.times.map do |index|
+      job = Factories.job_record(repository:, issue_number: index + 1, state: "approved")
+      train.members.create!(job:, position: index, head_sha: "a" * 40)
+      job
+    end
+    tool = Mcp::Tools::RebuildMergeTrainTool
+    context = McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER, user:, allowed_job_ids: [ jobs.first.id ])
+    allow(tool).to receive(:mcp_context).and_return(context)
+    expect(tool).to receive(:find_job!).once.and_call_original
+    expect(GithubClient).not_to receive(:for)
+    response = call_tool("rebuild_merge_train", job_id: jobs.first.id, reason: "Retry")
+    expect(payload(response)).to eq(error: "not_authorized")
+    expect(ChatPendingAction.where(chat_session:)).to be_empty
   end
 
   it "preflights before proposing a train repair and rechecks on confirmation" do

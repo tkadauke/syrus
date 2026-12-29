@@ -505,9 +505,13 @@ module Mcp::Tools
       Mcp::Tools::AuthorizationSupport.current_server_context || raise(KeyError, "server_context is required")
     end
 
-    def find_job!(id, includes: nil)
+    def accessible_jobs_scope
       scope = admin? ? Job.visible_to(current_user, scope: Job.all) : Job.visible_to(current_user)
-      scope = scope.where(id: mcp_context.allowed_job_ids) if mcp_context&.allowed_job_ids
+      mcp_context&.allowed_job_ids ? scope.where(id: mcp_context.allowed_job_ids) : scope
+    end
+
+    def find_job!(id, includes: nil)
+      scope = accessible_jobs_scope
       scope = scope.includes(includes) if includes
       scope.find_by!(id: id)
     rescue ActiveRecord::RecordNotFound
