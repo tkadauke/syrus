@@ -713,7 +713,7 @@ module Mcp::Tools
           kind: proposal.kind,
           target_epic: Mcp::Tools.target_epic_payload(proposal),
           depends_on: proposal.epic_dependency_tokens,
-          depends_on_proposal_slugs: proposal.epic_dependency_tokens.reject { |token| token.match?(/\Aepic:\d+\z/) },
+          depends_on_proposal_slugs: proposal.epic_dependency_slugs,
           depends_on_job_ids: proposal.depends_on_job_ids || [],
           dependency_requirements: ProposalJobDependencyRequirements.for_proposal(proposal),
           insertion: proposal.insertion_json,
