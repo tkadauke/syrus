@@ -264,7 +264,7 @@ models:
   - path: app/services/steps/manual_agentic_run.rb
     owner: ManualAgenticRun
     method: call
-    sha: 33fd4f698597b54b
+    sha: 83934a6293839641
   - path: app/services/steps/push.rb
     owner: Push
     method: call

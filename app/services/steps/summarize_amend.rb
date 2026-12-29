@@ -111,6 +111,10 @@ module Steps
     end
 
     def rewrite_amend_commit_message!
+      # A snapshot has no placeholder commit. Amending its explicit repair
+      # would also commit unrelated entries from the failed workspace's index.
+      return if workflow.artifact("repair_initial_head").present?
+
       subject = workflow.artifact("amend_commit_subject")
       return if subject.blank?
 
