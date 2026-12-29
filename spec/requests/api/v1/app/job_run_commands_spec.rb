@@ -327,6 +327,37 @@ RSpec.describe "App API job run commands", type: :request do
       .find_each { |unit| unit.mark_terminal!("succeeded") }
   end
 
+  it "requires fresh confirmation for privileged retries even with a captured session" do
+    user.update!(global_role: "user") if user.admin?
+    run = job.initial_run
+    run.start!
+    run.fail!
+    run.save!
+    run.step.update_columns(kind: "break_glass_repair", state: "failed")
+    workflow = run.step.workflow
+    workflow.update_columns(trigger_kind: "break_glass_repair", state: "failed")
+    workflow.set_artifact!("manual_agentic_run_github_access", true)
+    workflow.set_artifact!("manual_agentic_run_github_destructive", true)
+    ProviderSession.create!(resumable: run, provider: "codex", session_id: "repair-session", transcript_jsonl: "{}")
+    expect(JobPolicy.new(user, job).manage_execution?).to be(true)
+    expect(user).not_to be_admin
+    expect(ManualAgenticRun::GithubAccess).not_to receive(:for)
+
+    expect {
+      post app_job_path("/resume"), params: { source_run_id: run.id, guidance: "Change the target branch" }, as: :json
+    }.not_to change(Run, :count)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "message")).to eq(I18n.t("repairs.availability.fresh_confirmation_required"))
+    expect(Repairs::Availability.new(job).retry_step.reason_code).to eq("fresh_confirmation_required")
+
+    [ "break_glass_repair", "manual_agentic_run" ].each do |kind|
+      workflow.update_columns(trigger_kind: kind)
+      result = RetryFailedStepEnqueuer.call(workflow:, parent_session_id: "repair-session")
+      expect(result.reason_code).to eq("fresh_confirmation_required")
+      expect(workflow.reload).to be_failed
+    end
+  end
+
   it "resumes a failed run using its captured agent session" do
     failed_run = job.initial_run
     failed_run.start!
