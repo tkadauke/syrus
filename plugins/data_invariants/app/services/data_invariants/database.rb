@@ -115,7 +115,7 @@ module DataInvariants
       outcome = :interrupted
       source = nil
       failure = Unavailable
-      budget = pages&.budget || RuntimeBudget.new(@target)
+      budget = pages&.budget || RuntimeBudget.new(@target, &before_dispatch)
       budget.connect!
       timeout_ms = budget.timeout(timeout_ms)
       with_client(timeout_ms) do |client, resolved|

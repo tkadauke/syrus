@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "support/postgresql_commands"
 require "sqlite3"
 require "pg"
 require "mysql2"
@@ -165,9 +166,10 @@ RSpec.describe DataInvariants::Keyset do
     let(:markers) { "$2, $3" }
     let(:limit) { "$4" }
     let(:interruption) { PG::QueryCanceled.new("timeout") }
+    include_context "responsive PostgreSQL connection"
 
     before do
-      allow(client).to receive(:exec)
+      allow(client).to receive(:send_query)
       allow(client).to receive(:type_map_for_results=)
       allow(client).to receive(:set_single_row_mode)
       allow(client).to receive(:send_query_params) do |sql, params|

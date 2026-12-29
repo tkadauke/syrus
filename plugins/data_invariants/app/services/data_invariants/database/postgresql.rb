@@ -72,10 +72,43 @@ module DataInvariants
         map
       end
 
+      # libpq's server timer cannot interrupt a stalled socket. Disable pg's
+      # automatic blocking flush and wait in short, cancellable intervals.
+      def flush(client, budget, deadline)
+        until client.flush
+          budget.wait_for_io(deadline) { |seconds| client.socket_io.wait_writable(seconds) }
+        end
+      end
+
+      def ready(client, budget, deadline)
+        loop do
+          break if budget.wait_for_io(deadline) { |seconds| client.block(seconds) }
+        end
+      end
+
+      # Consume the terminal nil even on a server error so the observation
+      # fallback can reuse the connection. A timeout exits PG.connect instead.
+      def command(client, budget, timeout_ms, sql)
+        deadline = budget.io_deadline(timeout_ms)
+        budget.guard!(poll: false)
+        client.send_query(sql)
+        flush(client, budget, deadline)
+        ready(client, budget, deadline)
+        result = client.sync_get_result || raise(Unavailable)
+        ready(client, budget, deadline)
+        raise Unavailable if client.sync_get_result
+
+        result.check
+        result.first
+      ensure
+        result&.clear
+      end
+
       def observe(client, budget, timeout_ms)
+        client.setnonblocking(true)
         budget.query(timeout_ms) do |ms|
-          client.exec("SET statement_timeout = #{ms}")
-          client.exec(<<~SQL).first
+          command(client, budget, timeout_ms, "SET statement_timeout = #{ms}")
+          command(client, budget, timeout_ms, <<~SQL)
             SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) AS epoch,
                    pg_is_in_recovery() AS replica,
                    EXTRACT(EPOCH FROM pg_last_xact_replay_timestamp()) AS replay_epoch,
@@ -84,24 +117,32 @@ module DataInvariants
         end
       rescue PG::InsufficientPrivilege, PG::UndefinedFunction
         budget.query(timeout_ms) do |ms|
-          client.exec("SET statement_timeout = #{ms}")
-          client.exec(clock_sql).first
+          command(client, budget, timeout_ms, "SET statement_timeout = #{ms}")
+          command(client, budget, timeout_ms, clock_sql)
         end
       end
 
       def stream(client, budget, sql, binds, timeout_ms, on_columns, before_dispatch, pages = nil)
         before_dispatch&.call
-        client.exec(on_columns ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN READ ONLY")
-        client.exec("SET LOCAL statement_timeout = #{timeout_ms}")
-        client.exec("SET LOCAL TIME ZONE 'UTC'") if pages&.definition&.incremental
+        client.setnonblocking(true)
+        command(client, budget, timeout_ms, on_columns ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN READ ONLY")
+        command(client, budget, timeout_ms, "SET LOCAL statement_timeout = #{timeout_ms}")
+        command(client, budget, timeout_ms, "SET LOCAL TIME ZONE 'UTC'") if pages&.definition&.incremental
         client.type_map_for_results = result_types
         each_pass(binds, on_columns, pages, budget, timeout_ms) do |parameters, pass, targeted, duration|
           before_dispatch&.call
-          client.exec("SET LOCAL statement_timeout = #{duration}") if duration < timeout_ms
+          command(client, budget, timeout_ms, "SET LOCAL statement_timeout = #{duration}") if duration < timeout_ms
+          deadline = budget.io_deadline(duration)
+          budget.guard!(poll: false)
           client.send_query_params(targeted || sql, parameters.map(&:pg_param))
           client.set_single_row_mode
+          flush(client, budget, deadline)
           first = true
-          while (result = client.get_result)
+          loop do
+            ready(client, budget, deadline)
+            result = client.get_result
+            break unless result
+
             begin
               result.check
               on_columns&.call(result.fields, pass) if first
@@ -117,7 +158,7 @@ module DataInvariants
         end
         # An interrupted stream leaves unread results. Closing the dedicated
         # connection aborts that transaction without draining the result set.
-        client.exec("ROLLBACK")
+        command(client, budget, timeout_ms, "ROLLBACK")
       end
     end
   end
