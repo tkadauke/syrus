@@ -22,7 +22,8 @@ module PendingActions
       # undone if that transaction rolls back. The target state is only known
       # once the lock is held, so it stays out of the message.
       progress!("Reconciling #{job.slug} with mode #{mode}...")
-      job.with_lock do
+      Job.transaction do
+        job.epic&.lock!
         job.reload(lock: true)
         eligibility = RepairPreflight.reconcile_job_state(job: job, mode: mode)
         unless eligibility.eligible?
