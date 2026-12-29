@@ -6,6 +6,8 @@ import { useState } from "react"
 import { createMemoryRouter, Link, MemoryRouter, Route, RouterProvider, Routes, useLocation } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import i18n from "@app/i18n"
+import { ShortcutsHelpModal } from "@app/components/ShortcutsHelpModal"
+import { ShortcutsProvider, useShortcut } from "@app/contexts/ShortcutsContext"
 import { ApiError } from "@app/api/client"
 import { registerDismissLayer } from "@app/lib/dismissLayers"
 import ReviewWorkspaceRoute from "./ReviewWorkspace"
@@ -87,17 +89,26 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+function ShortcutHelp() {
+  const [open, setOpen] = useState(false)
+  useShortcut("?", () => setOpen(true), { group: "Global", description: "Show shortcuts" })
+  return <ShortcutsHelpModal open={open} onClose={() => setOpen(false)} />
+}
+
 function renderRoute(path = "/review", width = 390) {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path="/review" element={<ReviewWorkspaceRoute />} />
-          <Route path="/review/:job_id" element={<ReviewWorkspaceRoute />} />
-        </Routes>
-      </MemoryRouter>
+      <ShortcutsProvider>
+        <ShortcutHelp />
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/review" element={<ReviewWorkspaceRoute />} />
+            <Route path="/review/:job_id" element={<ReviewWorkspaceRoute />} />
+          </Routes>
+        </MemoryRouter>
+      </ShortcutsProvider>
     </QueryClientProvider>
   )
 }
@@ -141,7 +152,9 @@ function renderSessionRouter(entryPath: string, reviewPath: string, width = 390)
   )
   render(
     <QueryClientProvider client={client}>
-      <RouterProvider router={router} />
+      <ShortcutsProvider>
+        <RouterProvider router={router} />
+      </ShortcutsProvider>
     </QueryClientProvider>
   )
   return router
@@ -333,6 +346,7 @@ describe("ReviewWorkspaceRoute", () => {
     ).toEqual(["Approve for landing (A)", "Give feedback", "Defer for this session"])
     expect(within(actions).getByRole("button", { name: "Approve for landing (A)" })).toBeInTheDocument()
     expect(within(actions).getByRole("button", { name: "Give feedback" })).toHaveTextContent("Give feedback (F)")
+    expect(within(actions).getByRole("button", { name: "Defer for this session" })).toHaveTextContent("Defer for this session (D)")
     const approve = within(actions).getByRole("button", { name: "Approve for landing (A)" })
     const findings = within(actions).getByRole("region", { name: "Risk and review findings" })
     expect(approve.compareDocumentPosition(findings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -372,6 +386,43 @@ describe("ReviewWorkspaceRoute", () => {
 
     expect(screen.queryByText("Approve JOB-42 for landing?")).not.toBeInTheDocument()
     await waitFor(() => expect(jobApi.postJobCommand).toHaveBeenCalledWith("/canonical/jobs/42/approve", { expected_revision: 3 }))
+  })
+
+  it("lists desktop decisions in shortcut help and defers only the current Job with D", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ count: 2, jobs: reviewJobs(2) }))
+    renderRoute("/review/JOB-42", 1280)
+    await screen.findByText("Canonical review evidence for Job 42")
+
+    fireEvent.keyDown(window, { key: "?", shiftKey: true })
+    const help = within(screen.getByRole("dialog"))
+    expect(help.getByText("Approve for landing").closest("li")?.querySelector("kbd")).toHaveTextContent("A")
+    expect(help.getByText("Give feedback").closest("li")?.querySelector("kbd")).toHaveTextContent("F")
+    expect(help.getByText("Defer for this session").closest("li")?.querySelector("kbd")).toHaveTextContent("D")
+    fireEvent.keyDown(window, { key: "d" })
+    fireEvent.keyDown(window, { key: "Escape" })
+
+    fireEvent.keyDown(window, { key: "f" })
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "d" })
+    fireEvent.keyDown(window, { key: "Escape" })
+    fireEvent.keyDown(window, { key: "d", metaKey: true })
+    fireEvent.keyDown(window, { key: "d", repeat: true })
+    expect(screen.getByText("Canonical review evidence for Job 42")).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: "d" })
+    expect(await screen.findByText("Canonical review evidence for Job 43")).toBeInTheDocument()
+    expect(within(screen.getByRole("complementary", { name: "Ready now" })).getAllByRole("link")).toHaveLength(1)
+    expect(jobApi.postJobCommand).not.toHaveBeenCalled()
+    expect(jobApi.submitJobFeedback).not.toHaveBeenCalled()
+  })
+
+  it("keeps D and the decision help entries off mobile", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ count: 1, jobs: [job()] }))
+    renderRoute("/review/JOB-42")
+    await screen.findByTestId("mobile-review-summary")
+    fireEvent.keyDown(window, { key: "d" })
+    expect(screen.getByTestId("mobile-review-summary")).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: "?", shiftKey: true })
+    expect(within(screen.getByRole("dialog")).queryByText(/^(A|F|D)$/)).not.toBeInTheDocument()
   })
 
   it("approves immediately from the desktop keyboard shortcut", async () => {
