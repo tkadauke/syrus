@@ -59,8 +59,11 @@ module ManualAgenticRun
 
     def self.cleanup(run)
       broker, dir = REGISTRY_MUTEX.synchronize { [ REGISTRY.delete(run.id), DIRECTORIES.delete(run.id) ] }
-      broker&.stop
-      FileUtils.remove_entry_secure(dir) if dir && File.directory?(dir)
+      begin
+        broker&.stop
+      ensure
+        FileUtils.remove_entry_secure(dir) if dir && File.directory?(dir)
+      end
     rescue StandardError => e
       Rails.logger.warn("[ManualAgenticRun::GithubAccess] cleanup failed: #{e.class}: #{CommandRedactor.redact(e.message)}")
     end
@@ -266,6 +269,21 @@ module ManualAgenticRun
       def serve
         loop do
           client = @server.accept
+          begin
+            serve_client(client)
+          rescue IOError, SystemCallError
+            # A peer may disconnect before reading even an authorization denial.
+            next
+          ensure
+            client.close
+          end
+        end
+      rescue IOError, Errno::EBADF
+        raise unless @server.closed?
+      end
+
+      def serve_client(client)
+        reply = begin
           pid = client.getsockopt(Socket::SOL_SOCKET, Socket::SO_PEERCRED).data.unpack1("i")
           response = if agent_tree.member?(pid)
             client.puts("ready")
@@ -273,14 +291,13 @@ module ManualAgenticRun
           else
             { stdout: "", stderr: "GitHub broker authorization failed\n", exit_status: 77 }
           end
-          client.puts(JSON.generate(response))
-        rescue IOError, Errno::EBADF
-          break
+          JSON.generate(response)
+        rescue IOError, Errno::EPIPE, Errno::ECONNRESET
+          return
         rescue StandardError => e
-          client&.write(JSON.generate(stdout: "", stderr: "Syrus GitHub broker rejected the request: #{e.message}\n", exit_status: rejection_status(e)))
-        ensure
-          client&.close
+          JSON.generate(stdout: "", stderr: "Syrus GitHub broker rejected the request: #{e.message}\n", exit_status: rejection_status(e))
         end
+        client.puts(reply)
       end
 
       def rejection_status(error)

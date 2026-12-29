@@ -181,6 +181,38 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     sibling&.join
   end
 
+  it "continues serving the authorized agent after a denied peer disconnects before the reply" do
+    env = access.environment
+    broker = described_class::REGISTRY.fetch(run.id)
+    disconnected = Queue.new
+    # Hold the denial until the peer has closed its end of the real socket.
+    allow(broker.agent_tree).to receive(:member?).and_wrap_original do |original, pid|
+      disconnected.pop if pid == Process.pid
+      original.call(pid)
+    end
+    UNIXSocket.new("\0" + broker.socket_name).close
+    disconnected << true
+
+    expect(agent_command(env, "gh", "api", "/repos/acme/widgets").last).to be_success
+    expect(access.collect_audit!.size).to eq(1)
+  end
+
+  it "removes the run directory even when broker shutdown raises" do
+    dir = File.dirname(access.environment.fetch("GH_CONFIG_DIR"))
+    broker = described_class::REGISTRY.fetch(run.id)
+    allow(broker).to receive(:stop).and_wrap_original do |original|
+      original.call
+      raise Errno::EPIPE
+    end
+
+    described_class.cleanup(run)
+    expect(File.exist?(dir)).to be(false)
+    expect(described_class::REGISTRY).not_to have_key(run.id)
+    expect(described_class::DIRECTORIES).not_to have_key(run.id)
+  ensure
+    FileUtils.remove_entry_secure(dir) if dir && File.directory?(dir)
+  end
+
   it "keeps two confirmed brokers independent when one Run finishes" do
     first = access.environment
     repair = Step.create!(workflow: workflow, kind: "break_glass_repair", position: 1)

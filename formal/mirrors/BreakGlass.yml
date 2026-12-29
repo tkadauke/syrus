@@ -169,7 +169,7 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: self.cleanup
-    sha: 347884f0c3bb1e3e
+    sha: 9b69d9c236fba084
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: self.isolated_environment
@@ -257,7 +257,11 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: serve
-    sha: 062622e13b5ce7e9
+    sha: a5baeaf60f9ce47c
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: Broker
+    method: serve_client
+    sha: 71c815b77b24c9b9
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: stop
