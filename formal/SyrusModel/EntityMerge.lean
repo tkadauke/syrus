@@ -18,7 +18,7 @@ to three writes with revisions 0 to 2, each setting a subset of two fields:
 
 What it does not guarantee, and what Syrus relies on instead:
 
-- A *partial* patch at revision N+1 lifts the entity to N+1 while keeping, for
+- For independent fields, a *partial* patch at revision N+1 lifts the entity to N+1 while keeping, for
   fields the patch did not carry, values written at N. They are then labelled
   N+1 although they may have changed at N+1 (`partial_patch_relabels`).
 - Two writes at the same revision resolve by arrival order. `JobEventFields`
@@ -47,13 +47,25 @@ structure Entity where
   b : Option Nat
 deriving DecidableEq, Repr
 
-def upsert : Option Entity → Write → Option Entity
+/-- For the Job pair, a represents closure_reason and b represents work_status.
+    An explicit null reason is a present value, distinct from omission. -/
+def upsert (jobStatus : Bool) : Option Entity → Write → Option Entity
   | none, w => some ⟨w.rev, w.a, w.b⟩
   | some e, w =>
     if w.rev < e.rev then some e
-    else some ⟨max e.rev w.rev, w.a.orElse (fun _ => e.a), w.b.orElse (fun _ => e.b)⟩
+    else
+      let invalidate := jobStatus && w.a.isSome && w.a != e.a && w.b.isNone
+      some ⟨max e.rev w.rev, w.a.orElse (fun _ => e.a),
+        if invalidate then none else w.b.orElse (fun _ => e.b)⟩
 
-def run (ws : List Write) : Option Entity := ws.foldl upsert none
+def run (ws : List Write) : Option Entity := ws.foldl (upsert false) none
+
+def runJobStatus (ws : List Write) : Option Entity := ws.foldl (upsert true) none
+
+theorem corrected_reason_clears_status (e : Entity) (rev reason : Nat)
+    (accepted : e.rev ≤ rev) (changed : some reason ≠ e.a) :
+    upsert true (some e) ⟨rev, some reason, none⟩ = some ⟨rev, some reason, none⟩ := by
+  simp [upsert, Nat.not_lt.mpr accepted, Nat.max_eq_right accepted, changed]
 
 def permutations : List Write → List (List Write)
   | [] => [[]]
