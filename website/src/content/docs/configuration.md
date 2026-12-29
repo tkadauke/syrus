@@ -399,6 +399,32 @@ current Job branch. Binary graders without test-case output still fail
 strictly unless they are explicitly marked optional; a failed full-command
 base retry alone is not inherited evidence.
 
+### `generated`
+
+`generated` lists commands that rebuild checked-in files derived from your
+code, such as API catalogs or generated docs. Syrus runs them before grading
+and commits any output that differs from what is committed, so stale
+generated files are fixed instead of failing a grader.
+
+```yaml
+generated:
+  - command: bin/build-api-catalog
+    sources:
+      - "app/**/*.rb"
+    generates:
+      - "docs/api-catalog.md"
+```
+
+A command runs only when the change touches one of its `sources`; one with no
+`sources` always runs. `generates` names the files it writes and is required.
+Mark an entry `codegen_ignore: true` when its output depends on the
+environment, so a grader checks it rather than Syrus committing it.
+
+These commands also run before a landing's grade, in auto-merge and merge
+trains. Combining branches is when generated files most often go stale: each
+branch kept them current on its own, but the combined result needs them
+rebuilt.
+
 ### `coverage`
 
 `coverage` enables test coverage tracking, threshold enforcement, and PR

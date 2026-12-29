@@ -38,6 +38,34 @@ RSpec.describe Workflows::AutoMerge do
     end
   end
 
+  context "with generated files configured" do
+    before do
+      config = SyrusYml.new("generated:\n  - command: bin/regen\n    sources: [\"app/**\"]\n    generates: [\"docs/x.md\"]\n").parse
+      allow(RepoDefaultBranchSyrusYml).to receive(:for_job).and_return(
+        RepoDefaultBranchSyrusYml::Result.new(config: config, source: ".syrus.yml", note: nil)
+      )
+    end
+
+    # A PR rebased onto a moved base can carry generated files that no longer
+    # match it; regenerating before the grade costs seconds, a failed round
+    # costs an hour.
+    it "regenerates before the landing grade and before each base-move regrade" do
+      workflow = described_class.instantiate(job: job)
+
+      expect(workflow.steps.order(:position).pluck(:kind)).to eq(
+        %w[ mergeability_preflight prepare generate grader_fanout grader_collect push auto_merge ]
+      )
+
+      merge_step = workflow.steps.find_by!(kind: "auto_merge")
+      merge_step.update!(details: merge_step.details.merge("failure_code" => Steps::AutoMergeControl::BaseMovedRegrade::FAILURE_CODE))
+      StepDispatcher.fail_from(merge_step)
+
+      expect(workflow.reload.steps.order(:position).last(5).map(&:kind)).to eq(
+        %w[ generate grader_fanout grader_collect push auto_merge ]
+      )
+    end
+  end
+
   describe "re-grading after a base move" do
     before do
       allow(RepoDefaultBranchSyrusYml).to receive(:for_job).and_return(
