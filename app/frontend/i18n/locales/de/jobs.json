@@ -3,6 +3,7 @@
   "recovery_locks_released": "Sperren gelöst",
   "recovery_scheduled_retry": "Geplanter Wiederholungsversuch",
   "recovery_queued_relaunch": "Neustart in der Warteschlange",
+  "recovery_runaway_explanation": "Der Schutz vor Endlosschleifen hat weitere automatische Versuche blockiert.",
   "recovery_runaway_protection": "Schutz vor Endlosschleifen",
   "recovery_inactive_holder": "Inaktiver Sperreninhaber",
   "repair_unpause": "Job fortsetzen",
