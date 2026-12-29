@@ -48,9 +48,11 @@ RSpec.describe ManualAgenticRun::Enqueuer do
     extra.each { |key| waiting.work_unit_locks.create!(lock_key: key) }
 
     result = described_class.call(user: operator, job: job, base: "current_pr_branch", instructions: "Inspect the branch.",
-      reason: "Check remote state.", github_access: true, expected_outcomes: { remote_branch: { name: job.branch_name, sha: "local_head" } })
+      reason: "Check remote state.", github_access: true, publication_target: ManualAgenticRun.publication_target(job), expected_outcomes: { remote_branch: { name: job.branch_name, sha: "local_head" } })
     workflow = result.workflow
     expect(workflow.trigger_kind).to eq("break_glass_repair")
+    expect(workflow.artifact("break_glass_state_mutations")).to be(false)
+    expect(workflow.artifact("break_glass_publication_target")).to eq(ManualAgenticRun.publication_target(job))
     expect(RecoveryIntervention.find_by!(resulting_run: result.run)).to have_attributes(
       action: "break_glass", actor_type: "operator", actor_id: operator.id, job: job, resulting_workflow: workflow
     )
@@ -76,10 +78,21 @@ RSpec.describe ManualAgenticRun::Enqueuer do
 
     expect {
       described_class.call(user: operator, job:, base: "current_pr_branch", instructions: "Inspect.",
-        reason: "Repair.", github_access: true, expected_outcomes: { pull_request: { state: "open" } })
+        reason: "Repair.", github_access: true, publication_target: ManualAgenticRun.publication_target(job), expected_outcomes: { pull_request: { state: "open" } })
     }.to raise_error(ActiveRecord::RecordInvalid)
     expect(waiting.work_unit_locks.active.pluck(:lock_key)).to eq([ "job:#{job.id}" ])
     expect(BreakGlass::Fence.active_job_ids).not_to include(job.id)
+  end
+
+  it "refuses a target changed between proposal and confirmation before reserving work" do
+    target = ManualAgenticRun.publication_target(job)
+    job.update!(pr_number: job.pr_number + 1)
+    expect(WorkUnits::Launcher).not_to receive(:instantiate)
+    expect {
+      described_class.call(user: operator, job:, base: "current_pr_branch", instructions: "Inspect.",
+        reason: "Repair.", github_access: true, state_mutations: true, publication_target: target,
+        expected_outcomes: { pull_request: { state: "open" } })
+    }.to raise_error(PendingActions::PreconditionMoot) { |error| expect(error.reason_code).to eq("publication_target_changed") }
   end
 
   it "rejects pushing from a fresh checkout" do
