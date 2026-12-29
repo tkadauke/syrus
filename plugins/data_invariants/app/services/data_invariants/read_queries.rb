@@ -2,10 +2,12 @@ module DataInvariants
   class ReadQueries
     PAGE_SIZE = 20
     MAX_PAGE_SIZE = 50
+    # Approved tool calls persist at most 64 KiB of JSON.
+    MAX_RESULT_BYTES = 64.kilobytes
     FAILURE_CODES = %w[administrator_unavailable cancelled cursor_busy database_unavailable disabled enqueue_failed
       execution_failed interrupted invalid_query limit_exceeded missing_credentials plugin_disabled pool_pressure
       rate_limited rejected replica_pressure rule_disabled rule_invalid schema_drift source_unavailable target_busy
-      target_pressure worker_timeout].freeze
+      target_pressure version_activated worker_timeout].freeze
 
     def initialize(policy, arguments)
       @policy = policy
@@ -18,17 +20,17 @@ module DataInvariants
 
     def read_data_invariant_rule
       rule = @policy.rules.find(@args.fetch(:rule_id))
-      history = page(:versions, rule.versions.select(:id, :number, :created_at, :evaluation)) do |version|
+      summary = rule_summary(rule).merge(
+        latest_version_id: rule.versions.order(number: :desc).pick(:id),
+        pending_cursor_operation: cursor_operation(rule.pending_cursor),
+        invalid_reason: failure_code(rule.invalid_reason)
+      )
+      page(:versions, rule.versions.select(:id, :number, :created_at, :evaluation), rule: summary) do |version|
         cursor = version.evaluation["cursor"]
         strategy = cursor["strategy"] if Hash === cursor
         { id: version.id, number: version.number, created_at: version.created_at,
           strategy: strategy.presence_in(%w[append_only updated_at]) || "full" }
       end
-      history.merge(rule: rule_summary(rule).merge(
-        latest_version_id: rule.versions.order(number: :desc).pick(:id),
-        pending_cursor_operation: cursor_operation(rule.pending_cursor),
-        invalid_reason: failure_code(rule.invalid_reason)
-      ))
     end
 
     def list_data_invariant_checks
@@ -46,9 +48,9 @@ module DataInvariants
     def read_data_invariant_violation
       episode = episodes.find(@args.fetch(:violation_id))
       occurrences = episode.occurrences.where(check_id: Check.where(rule_id: episode.rule_id, target_id: episode.target_id))
-      page(:occurrences, occurrences) do |event|
+      page(:occurrences, occurrences, violation: violation_summary(episode)) do |event|
         { id: event.id, check_id: event.check_id, detected_at: event.detected_at, evidence: mask(event.evidence) }
-      end.merge(violation: violation_summary(episode))
+      end
     end
 
     def list_data_invariant_job_links
@@ -65,13 +67,23 @@ module DataInvariants
         :last_detected_at, :detection_count, :disposition, :disposition_at, :resolved_at, :current_evidence)
     end
 
-    def page(key, scope)
+    def page(key, scope, **metadata)
       limit = @args.fetch(:limit, PAGE_SIZE).clamp(1, MAX_PAGE_SIZE)
       scope = scope.where(id: ...@args[:before_id]) if @args[:before_id]
       records = scope.order(id: :desc).limit(limit + 1).to_a
-      more = records.size > limit
-      records.pop if more
-      { key => records.map { |record| yield record }, next_before_id: more ? records.last.id : nil }
+      # Reserve the envelope and a full-width cursor before adding rows.
+      result = metadata.merge(key => [], next_before_id: 2**63 - 1)
+      remaining = MAX_RESULT_BYTES - JSON.generate(result).bytesize
+      rows = result.fetch(key)
+      records.first(limit).each do |record|
+        row = yield record
+        remaining -= JSON.generate(row).bytesize + (rows.empty? ? 0 : 1)
+        break if remaining.negative?
+
+        rows << row
+      end
+      result[:next_before_id] = rows.size < records.size ? rows.last.fetch(:id) : nil
+      result
     end
 
     def rule_summary(rule)
