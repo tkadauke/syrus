@@ -676,7 +676,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
       result = call(subject: "job", section: "rows")
       item = result[:items].find { |row| row[:id] == job.id }
 
-      expect(item[:summary_state]).to eq("running")
+      expect(item[:summary_state]).to eq("repairing")
       expect(item[:active_workflow_trigger_kind]).to eq("chat_feedback")
       expect(WorkUnits::Ownership).to have_received(:snapshot_for_job_ids).with([ job.id ]).once
       expect(WorkUnits::Ownership).not_to have_received(:runnable_unit_job_ids)
@@ -686,7 +686,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
       expect(WorkUnits::Ownership).not_to have_received(:active_repair_work_by_job_id)
     end
 
-    it "keeps closed jobs closed even when diagnostic WorkUnits look blocked" do
+    it "keeps merged jobs merged even when diagnostic WorkUnits look blocked" do
       job = Factories.job_record(user: user, repository: repo)
       workflow = Workflow.create!(job: job, trigger_kind: "ci_failure", state: "running", started_at: Time.current)
       backfill_work_unit(workflow, state: "blocked", blocked_reason: "admission_control")
@@ -694,7 +694,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
 
       payload = described_class.new(user: user, params: ActionController::Parameters.new(subject: "job", section: "rows"))
 
-      expect(payload.send(:summary_state, job)).to eq("closed")
+      expect(payload.send(:summary_state, job)).to eq("merged")
     end
   end
 
@@ -1122,6 +1122,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
 
       expect(blocker_entry).to include(
         id: blocker_job.id,
+        work_status: hash_including(effective_state: "implemented"),
         repository: hash_including(id: blocker_repo.id, slug: blocker_repo.slug),
         latest_workflow_id: workflow.id,
         latest_workflow_state: "failed",
@@ -2241,7 +2242,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
       expect(paused[:items].map { |row| row[:id] }).not_to include(job.id)
     end
 
-    it "shows blocked WorkUnits with running Runs as in progress" do
+    it "shows active CI repair despite a resource block while a Run is running" do
       job = Factories.job_record(user: user, repository: repo, state: "approved")
       workflow = WorkUnits::Launcher.instantiate(kind: "ci_failure", job: job)
       workflow.update!(state: "running")
@@ -2252,7 +2253,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
       rows = call(subject: "job", section: "rows")
       item = rows[:items].find { |i| i[:id] == job.id }
 
-      expect(item[:summary_state]).to eq("running")
+      expect(item[:summary_state]).to eq("repairing")
       expect(item[:start_blocked_reason]).to eq("resource_safety")
 
       paused_folder = SmartFolder.find_builtin_by_attention("paused")
@@ -2317,7 +2318,7 @@ RSpec.describe App::DashboardPayload, :ci_only do
       rows = call(subject: "job", section: "rows")
       item = rows[:items].find { |i| i[:id] == job.id }
 
-      expect(item[:summary_state]).to eq("running")
+      expect(item[:summary_state]).to eq("repairing")
       expect(item[:start_blocked_reason]).to be_nil
     end
 
@@ -2883,8 +2884,40 @@ RSpec.describe App::DashboardPayload, :ci_only do
         all_jobs_closed: false,
         landing: true
       )
-      expect(item[:job_state_counts]).to include("approved" => 1, "preempted" => 1, "landing" => 1)
+      expect(item[:job_state_counts]).to eq("approved" => 1, "closed" => 1, "merged" => 1, "landing" => 1)
       expect(queries.grep(/SELECT ["`]?jobs["`]?\.\* FROM ["`]?jobs["`]?/i)).to be_empty
+    end
+
+    it "matches grouped and fallback Epic counts with Job summaries across outcomes and runtime overrides" do
+      epic = Factories.epic(user: user, repository: repo, state: "in_progress")
+      attrs = %w[external_pr_merged external_pr_closed cancelled investigation_reported too_many_failures].map do |reason|
+        { state: "closed", closure_reason: reason }
+      end
+      attrs.push(
+        { state: "approved" }, { state: "landing", landing_failure_reason: "Merge failed" },
+        { state: "failed" }, { state: "running", manual_paused: true }, { state: "approved" }, { state: "failed" }
+      )
+      jobs = attrs.each_with_index.map do |attributes, i|
+        Factories.job_record(user: user, repository: repo, epic: epic, issue_number: 300 + i, **attributes)
+      end
+      lane = Workflow.create!(job: jobs[-2], trigger_kind: "auto_merge", state: "running")
+      attach_work_unit(lane, state: "running", kind: "auto_merge")
+      repair = Workflow.create!(job: jobs.last, trigger_kind: "ci_failure", state: "running")
+      attach_work_unit(repair, state: "running", kind: "ci_failure")
+      expected = {
+        "merged" => 1, "closed" => 2, "completed" => 1, "gave_up" => 1, "approved" => 1,
+        "landing_failed" => 1, "failed" => 1, "paused" => 1, "landing" => 1, "repairing" => 1
+      }
+      payload = described_class.new(user: user, params: ActionController::Parameters.new(subject: "epic"))
+      fallback = payload.send(:epic_json, epic.reload)
+      payload.send(:preload_epic_dashboard_job_stats, [ epic ])
+      grouped = payload.send(:epic_json, epic)
+      [ fallback, grouped ].each do |item|
+        expect(item).to include(jobs_count: jobs.size, landed_jobs_count: 1, job_state_counts: expected,
+          work_status: hash_including(effective_state: "landing"))
+      end
+      payload.send(:preload_job_runtime_state, jobs)
+      expect(jobs.map { |job| payload.send(:summary_state, job) }.tally).to eq(expected)
     end
 
     it "reports landing false when no child Job is landing" do
