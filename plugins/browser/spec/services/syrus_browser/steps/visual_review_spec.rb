@@ -29,6 +29,8 @@ RSpec.describe SyrusBrowser::VisualReviewStep do
   before do
     fake_ws = instance_double(WorkflowWorkspace, setup: true, path: Pathname.new("/tmp/workspace"), base_ref: "origin/main")
     allow(handler).to receive(:workspace).and_return(fake_ws)
+    # Worker placement may also read the workflow’s own workspace.
+    allow(SyrusYml).to receive(:load_repo).and_call_original
     allow(SyrusYml).to receive(:load_repo).with(Pathname.new("/tmp/workspace")).and_raise(Errno::ENOENT)
     allow(App::VisualReviewProjects).to receive(:call).and_return(
       App::VisualReviewProjects::Result.new(
