@@ -49,6 +49,22 @@ RSpec.describe "e2e:seed" do
     expect(landing.landing_queue_cached_at).to be_present
   end
 
+  it "loads browser fixtures from the configured built-in plugin root after seeding users" do
+    Dir.mktmpdir do |directory|
+      roots = Syrus::PluginRoots.new(application_root: directory, external_path: nil, synced_path: nil)
+      allow(Syrus::PluginRoots).to receive(:default).and_return(roots)
+      fixture = roots.built_in_root.join("example/e2e/seed.rb")
+      fixture.dirname.mkpath
+      fixture.write(<<~RUBY)
+        File.write(File.join(__dir__, "seeded"), User.find_by!(email_address: "demo@syrus.local").id)
+      RUBY
+
+      Rake::Task["e2e:seed"].invoke
+
+      expect(fixture.dirname.join("seeded").read).to eq(User.find_by!(email_address: "demo@syrus.local").id.to_s)
+    end
+  end
+
   it "is idempotent: running it twice keeps the original done_at" do
     Rake::Task["e2e:seed"].invoke
     demo_repo = Repository.find_by!(owner: "demo", name: "syrus-preview")
