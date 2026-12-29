@@ -1114,7 +1114,8 @@ function MobileJobRow({
       aria-label={job.title}
       className={[
         "grid items-center gap-[9px] px-2.5 py-2 has-[.dashboard-progress]:min-h-[97px] [overflow-wrap:anywhere]",
-        hasLatest ? "grid-cols-[auto_minmax(0,1fr)_auto]" : "grid-cols-[auto_minmax(0,1fr)]",
+        hasLatest && "grid-cols-[auto_minmax(0,1fr)_auto]",
+        !hasLatest && "grid-cols-[auto_minmax(0,1fr)]",
         topSeparator && "border-t-4 border-gray-300 dark:border-gray-600",
         job.priority === "urgent" && "bg-red-50 dark:bg-red-950/40"
       ]

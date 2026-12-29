@@ -294,6 +294,7 @@ describe("dashboard DataTable migrations", () => {
     expect(screen.getByText(/^approved$/i)).toBeInTheDocument()
     expect(screen.getAllByText(/^initial$/i)).toHaveLength(1)
     expect(meter.closest(desktop ? "td" : "article")).toBeInTheDocument()
+    if (!desktop) expect(screen.getByRole("article")).toHaveClass("grid-cols-[auto_minmax(0,1fr)_auto]")
 
     rerender(table({ latest_workflow_progress: { ...grade, repair_round: 1 } }))
     expect(screen.getByText("Fixing failures · Round 1")).toBeInTheDocument()
@@ -312,6 +313,12 @@ describe("dashboard DataTable migrations", () => {
     expect(screen.queryByRole("progressbar")).toBeNull()
     rerender(table({ latest_workflow_id: null, latest_workflow_progress: grade }))
     expect(screen.queryByRole("progressbar")).toBeNull()
+    if (!desktop) {
+      const row = screen.getByRole("article")
+      expect(row).toHaveClass("grid-cols-[auto_minmax(0,1fr)]")
+      expect(row).not.toHaveClass("grid-cols-[auto_minmax(0,1fr)_auto]")
+      expect(row.querySelector(".dashboard-latest")).toBeNull()
+    }
   })
 
   it("shows top-level counts including an empty track before the first result", () => {
