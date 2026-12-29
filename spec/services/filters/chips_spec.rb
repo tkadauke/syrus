@@ -623,6 +623,60 @@ RSpec.describe "Filters::Chips" do
       )
     end
 
+    it "matches the dependency chip and Blocked counts to execution, overrides and landing" do
+      parent = Factories.job_record(repository: repo, state: "implemented", branch_name: "base", pr_number: 7)
+      child = Factories.job_record(repository: repo)
+      JobDependency.create!(job: child, depends_on_job: parent, source: "manual")
+      check = lambda do |expected|
+        blocked = run(field: "attention", op: "is", value: "blocked")
+        expect(blocked.count).to eq(expected.size)
+        expect(blocked).to match_array(expected)
+        expect(run(field: "has_blocked_deps", op: "is_true", value: nil)).to match_array(expected)
+        expect(run(field: "has_blocked_deps", op: "is_false", value: nil)).to match_array([ parent, child ] - expected)
+      end
+      check.call([ child ])
+      parent.runs.create!(trigger_kind: "initial", agent_provider: parent.agent_provider, head_sha: "a" * 40)
+      check.call([])
+      parent.update_columns(approval_withdrawn_at: Time.current)
+      check.call([ child ])
+      child.update_columns(dependencies_overridden_at: Time.current)
+      check.call([])
+      parent.update_columns(approval_withdrawn_at: nil)
+      child.update_columns(state: "implemented", dependencies_overridden_at: nil)
+      check.call([ child ])
+      parent.update_columns(state: "closed", closure_reason: "pr_merged")
+      check.call([])
+    end
+
+    it "retains explicit closed, landed and unresolved gates through successful closure" do
+      parent = Factories.job_record(repository: repo, state: "running")
+      closed, landed, pending = 3.times.map { Factories.job_record(repository: repo) }
+      JobDependency.create!(job: closed, depends_on_job: parent, source: "manual", satisfaction_mode: "closed")
+      JobDependency.create!(job: landed, depends_on_job: parent, source: "manual", satisfaction_mode: "landed")
+      JobDependency.create!(job: pending, source: "parsed", unresolved_owner: repo.owner, unresolved_repo: repo.name, unresolved_number: 123)
+      blocked = -> { run(field: "attention", op: "is", value: "blocked") }
+      expect(blocked.call).to contain_exactly(closed, landed, pending)
+      parent.update_columns(state: "closed", closure_reason: "pr_merged")
+      expect(blocked.call).to contain_exactly(landed, pending)
+      parent.update_columns(landed_sha: "abc")
+      expect(blocked.call).to contain_exactly(pending)
+      Factories.epic(repository: repo, github_issue_url: "https://github.com/#{repo.owner}/#{repo.name}/issues/123", state: "done")
+      expect(blocked.call).to be_empty
+    end
+
+    it "blocked: clears stale dependency waits while retaining an independent WorkUnit stall" do
+      parent = Factories.job_record(repository: repo, state: "running")
+      child = Factories.job_record(repository: repo)
+      JobDependency.create!(job: child, depends_on_job: parent, source: "manual")
+      unit = create_blocked_work_unit_for(child, blocked_reason: "stack_dependencies_not_ready")
+      blocked = -> { run(field: "attention", op: "is", value: "blocked") }
+      expect(blocked.call).to contain_exactly(child)
+      child.update_columns(dependencies_overridden_at: Time.current)
+      expect(blocked.call).to be_empty
+      unit.update_columns(blocked_reason: "main_branch_health")
+      expect(blocked.call).to contain_exactly(child)
+    end
+
     it "blocked: excludes jobs with active (running or queued) workflows" do
       # Genuinely blocked: unmergeable PR, no active workflow
       blocked_pr = Factories.job_record(repository: repo, issue_number: 61, state: "approved", pr_mergeable: false)

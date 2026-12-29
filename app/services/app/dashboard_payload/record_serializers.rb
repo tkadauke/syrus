@@ -113,7 +113,7 @@ module App
           payload[:latest_deployment_stage] = nil
         end
 
-        payload[:unsatisfied_dependency_count] = job.unsatisfied_dependencies.size if view == "kanban"
+        payload[:unsatisfied_dependency_count] = @dependency_gates.unmet(job).size if view == "kanban"
 
         payload
       end
@@ -194,7 +194,7 @@ module App
             slug: target&.slug || dependency.unresolved_slug,
             state: target&.state,
             pending: dependency.pending?,
-            succeeded: dependency.dependency_succeeded?
+            succeeded: @dependency_gates ? @dependency_gates.succeeded?(dependency) : dependency.dependency_succeeded?
           }
         end
       end
@@ -391,7 +391,8 @@ module App
       def epic_blocked_child_count(child_jobs, stats = nil)
         return stats.fetch(:blocked_child_count) if stats
 
-        child_jobs.count { |job| job.unsatisfied_dependencies.any? }
+        gates = DashboardDependencyGates.new(child_jobs)
+        child_jobs.count { |job| gates.unmet(job).any? }
       end
 
       def epic_child_progress_percent(child_jobs, stats = nil)

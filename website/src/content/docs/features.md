@@ -216,6 +216,14 @@ The Source tab browses every file at the selected revision. It loads the
 repository root first, then fetches each folder's direct children when the
 operator expands it, so large repositories are not cut off by a fixed file
 limit or loaded as one oversized recursive tree.
+In **Dashboard → Jobs → Blocked**, a queued Job can start once its Epic
+releases it and each ordinary prerequisite has a usable implementation
+with a branch, pull request, and head SHA. The folder shows which prerequisite
+is still implementing or which detail is missing. For landing, approved
+siblings can land together, while an external dependency can still require
+a merge. Explicit closure, landing, and deployment requirements keep their
+own conditions.
+
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.
 On Epic cards and in the table, a blue **Landing** badge means at least one

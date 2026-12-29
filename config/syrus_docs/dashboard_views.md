@@ -21,6 +21,14 @@ Epic sibling execution, provider availability, placement, and workflow
 admission. Manual pause lets the active Step finish and then stops before the
 next Run; only an explicit unpause clears it.
 
+In **Dashboard → Jobs → Blocked**, a queued Job can start once its Epic
+releases it and each ordinary prerequisite has a usable implementation
+with a branch, pull request, and head SHA. The folder shows which prerequisite
+is still implementing or which detail is missing. For landing, approved
+siblings can land together, while an external dependency can still require
+a merge. Explicit closure, landing, and deployment requirements keep their
+own conditions.
+
 A Job can remain `running` while its WorkUnit is blocked and no Run executes.
 These Jobs appear in **Blocked**, not **In progress** or **Paused**, and Job
 detail shows the reason and recheck time. Provider-availability pauses are
