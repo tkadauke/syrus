@@ -99,7 +99,7 @@ export function ViolationList({ data }: { data: ViolationPayload }) {
       <Section.Header>
         <Section.Title>{t("violation_count")}</Section.Title>
       </Section.Header>
-      <div className="grid gap-3">
+      <div className="grid min-w-0 grid-cols-1 gap-3">
         {params.has("rule_id") && (
           <Link to={root + "/rules/" + params.get("rule_id")}>
             {t("rules")} #{params.get("rule_id")}
@@ -116,9 +116,10 @@ export function ViolationList({ data }: { data: ViolationPayload }) {
           legacyFilterKeys={["before_id"]}
           filter={data.filter}
           filterSchema={[
-            { field: "search", label: t("findEpisode"), bucket: "string", operators: ["contains"], free_text_search: true },
+            { field: "search", label: t("findEpisode"), bucket: "string", operators: ["contains"], free_text_search: true, wrap_chip: true },
             {
               field: "status",
+              wrap_chip: true,
               label: t("status"),
               bucket: "enum",
               operators: ["is"],
