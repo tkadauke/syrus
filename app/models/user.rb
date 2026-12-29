@@ -51,6 +51,7 @@ class User < ApplicationRecord
   has_many :sign_in_identities, dependent: :destroy
   has_many :platform_identities, dependent: :destroy
   has_many :provider_accounts, dependent: :destroy
+  has_one :provider_reservation_lock, dependent: :delete
   has_one :handle_record, as: :owner, class_name: "Handle", dependent: :destroy
   belongs_to :color_theme, class_name: "Theme", optional: true
 

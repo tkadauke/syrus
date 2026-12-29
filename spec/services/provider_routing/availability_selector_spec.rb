@@ -463,14 +463,30 @@ RSpec.describe ProviderRouting::AvailabilitySelector do
       workflow = Workflow.create!(job: job, user: user, trigger_kind: "initial", agent_provider: "claude",
                                   provider_account: user.default_provider_account("claude"), priority: "medium")
       allow(App::ProviderAvailability).to receive(:for_user).and_return(state: "available", usage: { remaining_percent: 50 })
+      allow(ProviderReservationLock).to receive(:lock).and_call_original
+
+      described_class.call(job: job, task_key: "initial", workflow: workflow)
+
+      expect(ProviderReservationLock).to have_received(:lock).with("FOR UPDATE NOWAIT")
+    end
+
+    # Regression: the reservation locked the user's own row and, inside a
+    # caller's transaction, held it until that transaction committed -- tens
+    # of seconds for a large proposal confirm. Every live-socket frame for the
+    # user waited on that row, timed out, and disconnected the browser.
+    it "never locks the user's row for the reservation" do
+      workflow = Workflow.create!(job: job, user: user, trigger_kind: "initial", agent_provider: "claude",
+                                  provider_account: user.default_provider_account("claude"), priority: "medium")
+      allow(App::ProviderAvailability).to receive(:for_user).and_return(state: "available", usage: { remaining_percent: 50 })
       allow(User).to receive(:lock).and_call_original
 
       described_class.call(job: job, task_key: "initial", workflow: workflow)
 
-      expect(User).to have_received(:lock).with("FOR UPDATE NOWAIT")
+      expect(User).not_to have_received(:lock)
+      expect(ProviderReservationLock.where(user_id: user.id).count).to eq(1)
     end
 
-    it "still selects and pins an account when another reservation holds the User row" do
+    it "still selects and pins an account when another reservation holds the mutex" do
       first = user.default_provider_account("claude")
       second = ProviderAccount.create!(
         user: user, provider_key: "claude", position: 1, label: "spare",
@@ -482,9 +498,9 @@ RSpec.describe ProviderRouting::AvailabilitySelector do
       Workflow.create!(job: busy_job, user: user, trigger_kind: "initial", agent_provider: "claude", provider_account: first, priority: "medium")
       workflow = Workflow.create!(job: job, user: user, trigger_kind: "initial", agent_provider: "claude", provider_account: first, priority: "medium")
       allow(App::ProviderAvailability).to receive(:for_user).and_return(state: "available", usage: { remaining_percent: 50 })
-      busy = User.none
+      busy = ProviderReservationLock.none
       allow(busy).to receive(:find).and_raise(ActiveRecord::LockWaitTimeout, "NOWAIT is set")
-      allow(User).to receive(:lock).with("FOR UPDATE NOWAIT").and_return(busy)
+      allow(ProviderReservationLock).to receive(:lock).with("FOR UPDATE NOWAIT").and_return(busy)
 
       decision = described_class.call(job: job, task_key: "initial", workflow: workflow)
 

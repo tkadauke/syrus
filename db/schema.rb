@@ -4079,6 +4079,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_033836) do
     t.index ["user_id"], name: "index_provider_probes_on_user_id"
   end
 
+  create_table "provider_reservation_locks", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["user_id"], name: "index_provider_reservation_locks_on_user_id", unique: true
+  end
+
   create_table "provider_routing_holds", force: :cascade do |t|
     t.integer "workflow_id", null: false
     t.integer "step_id"
