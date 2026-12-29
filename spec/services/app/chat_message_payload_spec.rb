@@ -246,7 +246,7 @@ RSpec.describe App::ChatMessagePayload do
 
   it "retires an anchored partial-result group after its failure details are durable" do
     succeeding_job = Factories.job_record(repository: repository, state: "closed")
-    failing_job = Factories.job_record(repository: repository, issue_number: 43, state: "queued")
+    failing_job = Factories.job_record(repository: repository, issue_number: 43, state: "closed")
     group = PendingActionGroup.create_with_members!(
       chat_session: chat,
       member_attributes: [
@@ -257,9 +257,10 @@ RSpec.describe App::ChatMessagePayload do
     member = group.chat_pending_actions.order(:id).first
     message = chat.messages.create!(role: "tool_use", tool_name: "reopen_job", pending_action: member, content: { "text" => "Reopen both?" })
 
+    failing_job.destroy!
     group.confirm_all!(user: user)
 
-    expect(group.reload.outcome_message.content.fetch("text")).to include("1 failed", failing_job.slug, "isn't closed")
+    expect(group.reload.outcome_message.content.fetch("text")).to include("1 failed", failing_job.slug, "Couldn't find Job")
     expect(described_class.messages([ message.reload ], repository: repository).sole.fetch(:pending_action)).to be_nil
   end
 
@@ -304,8 +305,8 @@ RSpec.describe App::ChatMessagePayload do
 
   it "omits bulk retry Workflow outcomes for resolved actions without querying Workflows" do
     jobs = [
-      Factories.job(user: user, repository: repository, issue_number: 41),
-      Factories.job(user: user, repository: repository, issue_number: 42)
+      Factories.job_with_completed_initial(user: user, repository: repository, issue_number: 41),
+      Factories.job_with_completed_initial(user: user, repository: repository, issue_number: 42)
     ]
     workflows = jobs.map(&:latest_workflow)
     group = PendingActionGroup.create_with_members!(

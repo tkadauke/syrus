@@ -90,7 +90,7 @@ RSpec.describe Mcp::Tools::ReadLiveStateTool do
       job_chat.update_columns(last_message_at: now + 124.seconds)
       quiet_chat.update_columns(last_message_at: now + 123.seconds)
       high_count_chat.pending_actions.create!(action: "cancel_job", payload: { "job_id" => run.job.id })
-      job_chat.pending_actions.create!(action: "retry_job", payload: { "job_id" => run.job.id })
+      job_chat.pending_actions.create!(action: "cancel_job", payload: { "job_id" => run.job.id })
       job_chat.pending_actions.create!(action: "cancel_job", payload: { "job_id" => run.job.id }, state: "confirmed")
 
       response = nil

@@ -64,6 +64,12 @@ module Factories
     }.merge(attrs))
   end
 
+  def job_with_completed_initial(**attrs)
+    job_record(**attrs).tap do |job|
+      job.workflows.create!(trigger_kind: "initial", state: "succeeded", finished_at: Time.current)
+    end
+  end
+
   def job(**attrs)
     repo = attrs[:repository] || repository
     owner = attrs.key?(:user) ? attrs[:user] : repo.user
