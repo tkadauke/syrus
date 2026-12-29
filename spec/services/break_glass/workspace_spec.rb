@@ -95,10 +95,43 @@ RSpec.describe BreakGlass::Workspace do
     end
     handler.call
 
+    run.update!(agent_pr_title: "Summarize the repair")
+    run.start!
+    run.succeed!
+    summary_step = workflow.steps.create!(kind: "summarize_amend", position: 1)
+    summary_run = Run.create!(job:, step: summary_step, trigger_kind: workflow.trigger_kind, agent_provider: "claude")
+    Steps::SummarizeAmend.new(summary_run).call
+
+    expect(workflow.reload.artifact("amend_commit_subject")).to eq("Summarize the repair")
+    expect(git.run("rev-parse", "HEAD", chdir: workspace.path.to_s).strip).to eq(run.head_sha)
     expect(git.run("show", "HEAD:tracked", chdir: workspace.path.to_s)).to eq("original")
     expect(git.run("show", ":tracked", chdir: workspace.path.to_s)).to eq("unrelated")
     expect(run.reload.step_agent_diff).to include("intended")
     expect(Workflows::BreakGlassRepair.skip_push?(workflow.reload)).to be_falsey
+  end
+
+  it "preserves the step diff and allows publication when a repair reverts the only PR change" do
+    seed(source)
+    git.run("update-ref", "refs/remotes/origin/#{repository.default_branch}", "HEAD", chdir: source.to_s)
+    source.join("tracked").write("broken")
+    git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-am", "break", chdir: source.to_s)
+    pr_head = git.run("rev-parse", "HEAD", chdir: source.to_s).strip
+    workflow.set_artifact!("manual_agentic_run_push", true)
+    workflow.set_artifact!("manual_agentic_run_github_access", true)
+    step = workflow.steps.create!(kind: "break_glass_repair", position: 0)
+    run = Run.create!(job:, step:, trigger_kind: workflow.trigger_kind, agent_provider: "claude")
+    handler = Steps::ManualAgenticRun.new(run)
+    expect(handler).to receive(:run_agent) do
+      git.run("revert", "--no-edit", "HEAD", chdir: workspace.path.to_s)
+    end
+
+    handler.call
+
+    expect(run.reload.base_sha).to eq(pr_head)
+    expect(run.head_sha).not_to eq(pr_head)
+    expect(run.agent_diff).to be_blank
+    expect(Workflows::BreakGlassRepair.skip_push?(workflow.reload)).to be(false)
+    expect(run.step_agent_diff).to include("-broken", "+original")
   end
 
   it "refuses a busy source even when recovery could be attempted" do
