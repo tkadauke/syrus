@@ -12,7 +12,7 @@ import { DeploymentStagePipeline } from "./DeploymentStagePipeline"
 import { StartBlockedReasonPill } from "./StartBlockedReasonPill"
 import { WorkStatusPill, WorkStatusAttention } from "./WorkStatus"
 
-export function useJobPreview(id: number) {
+export function useJobPreview(id: number, { requireMergeability = false } = {}) {
   const cachedJob = useEntitySelector<JobRecord & { deployment_stages?: JobDetailPayload["deployment_stages"] }, JobPreviewFields | null>(
     "jobs",
     id,
@@ -20,17 +20,22 @@ export function useJobPreview(id: number) {
     shallowPreviewEqual
   )
   const hasPreviewFields = entityHasFields("jobs", id, PREVIEW_JOB_FIELDS)
-  const { data, isPending } = useQuery({
+  const { data, isPending, isFetching } = useQuery({
     queryKey: ["jobs", String(id)],
     queryFn: async ({ signal }) => normalizeJobDetailPayload(await fetchJobDetail(String(id), "", { signal }), "job_preview"),
     initialData: hasPreviewFields && cachedJob ? previewInitialData(id, cachedJob) : undefined,
     initialDataUpdatedAt: hasPreviewFields && cachedJob ? Date.now() : undefined,
-    staleTime: 30_000
+    // A Job hover may already have seeded this query without PR details.
+    staleTime: (query) => (requireMergeability && !hasMergeability(query.state.data?.job) ? 0 : 30_000)
   })
 
   const job = cachedJob ?? (data ? previewFields({ ...data.job, deployment_stages: data.deployment_stages }) : null)
 
-  return { job, isPending }
+  return { job, isPending: isPending || (requireMergeability && isFetching && !hasMergeability(job)) }
+}
+
+function hasMergeability(job: JobPreviewFields | null | undefined) {
+  return job?.pr_mergeable !== undefined && job.pr_mergeable_checked_at !== undefined
 }
 
 export function JobPreviewCard({ id, compact = false }: { id: number; compact?: boolean }) {
@@ -98,11 +103,9 @@ type JobPreviewFields = Pick<
   | "start_blocked_at"
   | "issue_title"
   | "title_pending"
-  | "pr_mergeable"
-  | "pr_mergeable_checked_at"
   | "issue_body"
 > &
-  Partial<Pick<JobRecord, "needs_attention" | "work_status" | "closure_reason" | "summary_state">> & {
+  Partial<Pick<JobRecord, "pr_mergeable" | "pr_mergeable_checked_at" | "needs_attention" | "work_status" | "closure_reason" | "summary_state">> & {
     deployment_stages?: JobDetailPayload["deployment_stages"]
   }
 
@@ -111,8 +114,8 @@ function previewFields(job: Partial<JobRecord> & { deployment_stages?: JobDetail
     state: job.state ?? "unknown",
     work_status: job.work_status,
     needs_attention: job.needs_attention,
-    pr_mergeable: job.pr_mergeable ?? null,
-    pr_mergeable_checked_at: job.pr_mergeable_checked_at ?? null,
+    pr_mergeable: job.pr_mergeable,
+    pr_mergeable_checked_at: job.pr_mergeable_checked_at,
     closure_reason: job.closure_reason,
     summary_state: job.summary_state,
     start_blocked_reason: job.start_blocked_reason ?? null,
