@@ -12,6 +12,19 @@ RSpec.describe GitInfoExclude do
   let(:exclude_path) { @tmpdir.join(".git", "info", "exclude") }
 
   describe ".ensure_entry!" do
+    %w[.git .git/info .git/info/exclude].each do |component|
+      it "does not follow a symlink at #{component}" do
+        exclude_path.write("untouched")
+        link = @tmpdir.join(component)
+        target = @tmpdir.join("outside")
+        link.rename(target)
+        link.make_symlink(target)
+
+        expect { described_class.ensure_entry!(@tmpdir, ".syrus") }.to raise_error(Errno::ELOOP)
+        expect(exclude_path.read).to eq("untouched")
+      end
+    end
+
     it "creates the exclude file with the entry when it does not exist" do
       described_class.ensure_entry!(@tmpdir.to_s, ".syrus")
 

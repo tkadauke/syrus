@@ -104,10 +104,16 @@ RSpec.describe "Break-glass workspace checkout-source model conformance" do
     allow(WorkflowWorkspace).to receive(:data_root).and_return(root)
     allow(SyrusVersion).to receive(:hostname).and_return("owner")
     if input.fetch("local_tree")
-      FileUtils.mkdir_p(WorkflowWorkspace.path_for(failed).join(".git"))
+      FileUtils.mkdir_p(WorkflowWorkspace.path_for(failed).join(".git", "info"))
       allow(FileUtils).to receive(:cp_r).and_raise(Errno::ENOSPC) unless input.fetch("snapshot_complete")
     end
-    root.join("target").mkdir if input.fetch("blocked")
+    if input.fetch("blocked")
+      if input.fetch("local_tree") && input.fetch("snapshot_complete")
+        WorkflowWorkspace.path_for(failed).join(".git/info/exclude").make_symlink(root.join("outside"))
+      else
+        root.join("target").mkdir
+      end
+    end
     point = WorkflowWorkspaceRecovery::Candidate.new(ref: "refs/syrus/repair", sha: "a" * 40,
       published_at: Time.current, id: 1, source: "run_checkpoint")
     candidates = input.fetch("durable_available") ? [ point ] : []
@@ -115,7 +121,7 @@ RSpec.describe "Break-glass workspace checkout-source model conformance" do
       .and_return(instance_double(WorkflowWorkspaceRecovery, durable_candidates: candidates))
     BreakGlass::Workspace.new(workflow, root.join("target")).prepare! do |path, ref|
       expect(ref).to eq(point.ref)
-      FileUtils.mkdir_p(path)
+      FileUtils.mkdir_p(path.join(".git", "info"))
       input.fetch("durable_matches") ? point.sha : "b" * 40
     end
     workflow.artifact("break_glass_workspace").fetch("mode")
