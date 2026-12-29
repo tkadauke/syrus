@@ -1,10 +1,10 @@
 {
   "nav_db_browser": "DB Browser",
   "heading": "DB Browser",
-  "description": "Manage MySQL connections and browse saved PostgreSQL databases.",
+  "description": "Manage MySQL and PostgreSQL connections, browse tables and run queries.",
   "postgresql_browse": "PostgreSQL · Browse schemas in the saved database. Writes and live diagnostics are unavailable.",
   "postgresql_hint": "PostgreSQL · Browse schemas in the saved database. Only SELECT and non-executing EXPLAIN are supported. Writes, locks, EXPLAIN ANALYZE and live diagnostics are unavailable.",
-  "aria_page": "MySQL DB Browser",
+  "aria_page": "DB Browser",
   "loading": "Loading connections…",
   "error_loading": "Unable to load connections.",
   "empty": "No connections yet. Add one to get started.",
@@ -264,5 +264,18 @@
   "tool_table_list": "Table list",
   "tool_system_schema": "System schema",
   "tool_result_database": "Result database",
-  "tool_filter_tables": "Filter tables"
+  "tool_filter_tables": "Filter tables",
+  "engine": "Engine",
+  "schema": "Schema",
+  "search_path": "Search path",
+  "path_hint": "Separate schema names with commas. The default schema comes first.",
+  "tls_hint": "Read-only · TLS verifies the certificate and hostname.",
+  "postgres_url": "Paste a postgres:// or postgresql:// URL. URL options are ignored.",
+  "invalid_url": "Paste a valid URL for the selected engine.",
+  "server_default": "Server default",
+  "schema_tree": "Schemas and tables",
+  "loading_schemas": "Loading schemas…",
+  "error_schemas": "Unable to load schemas.",
+  "no_schemas": "No visible schemas.",
+  "test_changes": "Enter a password to test changed settings. PostgreSQL also requires it to save a new server or port."
 }

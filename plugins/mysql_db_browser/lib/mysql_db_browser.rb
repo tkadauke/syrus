@@ -12,9 +12,9 @@ module MysqlDbBrowser
   syrus_plugin "mysql_db_browser" do
     requires_syrus nil
     experimental true
-    display_name "MySQL DB Browser"
-    description "Manage MySQL connections and browse saved MySQL and PostgreSQL databases through Credential Store."
-    long_description "MySQL DB Browser lets admins register MySQL connections, inspect MySQL and PostgreSQL schemas, browse table contents, and run controlled queries from the Syrus admin UI. Secret material is stored through Credential Store and connections are explicit per database target.\n\nThis plugin is separate from Admin MySQL: Admin MySQL inspects Syrus' own runtime database, while MySQL DB Browser is for operator-managed external databases that Syrus may need to inspect."
+    display_name "DB Browser"
+    description "Manage and browse MySQL and PostgreSQL connections through Credential Store."
+    long_description "DB Browser lets admins register MySQL and PostgreSQL connections, inspect MySQL and PostgreSQL schemas, browse table contents, and run controlled queries from the Syrus admin UI. Secret material is stored through Credential Store and connections are explicit per database target.\n\nThis plugin is separate from Admin MySQL: Admin MySQL inspects Syrus' own runtime database, while DB Browser is for operator-managed external databases that Syrus may need to inspect."
     homepage "https://github.com/tkadauke/syrus"
     icon_url "/plugin-icons/mysql_db_browser.svg"
     author "Thomas Kadauke"

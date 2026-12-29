@@ -8,7 +8,17 @@ import { MysqlQueryResultPanel } from "./MysqlQueryResultPanel"
 // Raw SQL editor running through the same guardrailed execution endpoint as
 // the Content tab. A manual "Run" action (useMutation), not a declarative
 // query - re-running the same statement should always hit the server again.
-export function MysqlQueryTab({ connectionId, postgresql }: { connectionId: number; postgresql: boolean }) {
+export function MysqlQueryTab({
+  connectionId,
+  postgresql,
+  context,
+  writable
+}: {
+  connectionId: number
+  postgresql: boolean
+  context: string
+  writable: boolean
+}) {
   const { t } = useT("mysql_db_browser")
   const [sql, setSql] = useState("")
   const run = useMutation({ mutationFn: (statement: string) => executeMysqlQuery(connectionId, statement) })
@@ -40,7 +50,9 @@ export function MysqlQueryTab({ connectionId, postgresql }: { connectionId: numb
           >
             {run.isPending ? t("query_running") : t("query_run")}
           </button>
-          <p className="text-xs text-gray-500 dark:text-gray-400">{postgresql ? t("postgresql_hint") : t("query_read_only_hint")}</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {postgresql ? t("postgresql_hint") : writable ? t("allow_writes_enabled") : t("query_read_only_hint")}
+          </p>
         </div>
       </form>
 
@@ -49,7 +61,7 @@ export function MysqlQueryTab({ connectionId, postgresql }: { connectionId: numb
           {errorMessage(run.error, t("query_error_fallback"))}
         </p>
       ) : null}
-      {run.data ? <MysqlQueryResultPanel result={run.data} /> : null}
+      {run.data ? <MysqlQueryResultPanel context={context} result={run.data} /> : null}
     </section>
   )
 }

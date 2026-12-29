@@ -1,10 +1,10 @@
 {
   "nav_db_browser": "DB-Browser",
   "heading": "DB-Browser",
-  "description": "Verwalte MySQL-Verbindungen und durchsuche gespeicherte PostgreSQL-Datenbanken.",
+  "description": "Verwalte MySQL- und PostgreSQL-Verbindungen, durchsuche Tabellen und führe Abfragen aus.",
   "postgresql_browse": "PostgreSQL · Durchsuche die Schemas der gespeicherten Datenbank. Schreibzugriffe und Live-Diagnosen sind nicht verfügbar.",
   "postgresql_hint": "PostgreSQL · Durchsuche die Schemas der gespeicherten Datenbank. Nur SELECT und EXPLAIN ohne Ausführung sind möglich. Schreibzugriffe, Sperren, EXPLAIN ANALYZE und Live-Diagnosen sind nicht verfügbar.",
-  "aria_page": "MySQL-DB-Browser",
+  "aria_page": "DB-Browser",
   "loading": "Verbindungen werden geladen…",
   "error_loading": "Verbindungen konnten nicht geladen werden.",
   "empty": "Noch keine Verbindungen. Füge eine hinzu, um zu beginnen.",
@@ -264,5 +264,18 @@
   "tool_table_list": "Tabellenliste",
   "tool_system_schema": "Systemschema",
   "tool_result_database": "Ergebnisdatenbank",
-  "tool_filter_tables": "Tabellen filtern"
+  "tool_filter_tables": "Tabellen filtern",
+  "engine": "Datenbanksystem",
+  "schema": "Schema",
+  "search_path": "Suchpfad",
+  "path_hint": "Trenne Schemanamen durch Kommas. Das Standardschema steht zuerst.",
+  "tls_hint": "Nur Lesen · TLS prüft Zertifikat und Hostnamen.",
+  "postgres_url": "Füge eine postgres://- oder postgresql://-URL ein. URL-Optionen werden ignoriert.",
+  "invalid_url": "Füge eine gültige URL für das gewählte Datenbanksystem ein.",
+  "server_default": "Serverstandard",
+  "schema_tree": "Schemas und Tabellen",
+  "loading_schemas": "Schemas werden geladen…",
+  "error_schemas": "Schemas konnten nicht geladen werden.",
+  "no_schemas": "Keine sichtbaren Schemas.",
+  "test_changes": "Gib zum Testen der Änderungen ein Passwort ein. PostgreSQL benötigt es auch zum Speichern eines neuen Servers oder Ports."
 }

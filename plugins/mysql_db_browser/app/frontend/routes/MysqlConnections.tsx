@@ -53,7 +53,14 @@ const EMPTY_FORM: MysqlConnectionInput = {
   credential_scope_type: "user"
 }
 
-type BrowseTarget = { postgresql: boolean; connectionId: number; label: string }
+const engines = {
+  mysql: { label: "MySQL", port: 3306, protocols: ["mysql:", "mysql2:"] },
+  postgresql: { label: "PostgreSQL", port: 5432, protocols: ["postgres:", "postgresql:"] }
+} as const
+
+function engineName(connection: MysqlConnectionRow) {
+  return engines[connection.engine ?? "mysql"].label
+}
 type BrowseSelection = { database: string; table: string; tab: "content" | "structure" | "builder" }
 type BrowseDeepLink = { connectionId: number; selection: BrowseSelection | null }
 type FormTarget = "create" | MysqlConnectionRow
@@ -67,7 +74,7 @@ function safeDecodeURIComponent(value: string): string | null {
   }
 }
 
-function parseMysqlConnectionUrl(value: string): ParsedConnectionUrl | null {
+function parseConnectionUrl(value: string, engine: keyof typeof engines): ParsedConnectionUrl | null {
   let url: URL
   try {
     url = new URL(value.trim())
@@ -75,10 +82,10 @@ function parseMysqlConnectionUrl(value: string): ParsedConnectionUrl | null {
     return null
   }
 
-  if (url.protocol !== "mysql:" && url.protocol !== "mysql2:") return null
+  if (!engines[engine].protocols.some((protocol) => protocol === url.protocol)) return null
   if (!url.hostname) return null
 
-  const port = url.port ? Number(url.port) : 3306
+  const port = url.port ? Number(url.port) : engines[engine].port
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null
 
   const defaultDatabase = safeDecodeURIComponent(url.pathname.replace(/^\/+/, ""))
@@ -102,7 +109,7 @@ export function MysqlConnections() {
   const navigate = useNavigate()
   usePageTitle(t("heading"))
   const [notice, setNotice] = useState<string | null>(null)
-  const [browsing, setBrowsing] = useState<BrowseTarget | null>(null)
+  const [browseId, setBrowseId] = useState<number | null>(null)
   const [formTarget, setFormTarget] = useState<FormTarget | null>(null)
   const connections = useQuery({
     queryKey,
@@ -115,23 +122,17 @@ export function MysqlConnections() {
   })
   const deepLink = useMemo(() => browseSelectionFromSearch(location.search), [location.search])
 
-  useEffect(() => {
-    if (browsing || !deepLink || !connections.data) return
-
-    const connection = connections.data.mysql_connections.find((candidate) => candidate.id === deepLink.connectionId)
-    if (connection) setBrowsing({ postgresql: connection.engine === "postgresql", connectionId: connection.id, label: connection.label })
-  }, [browsing, connections.data, deepLink])
+  const browsing = connections.data?.mysql_connections.find((candidate) => candidate.id === (browseId ?? deepLink?.connectionId))
 
   if (browsing) {
     return (
       <Page.Root aria-label={t("aria_page")} className="flex h-full flex-col overflow-hidden" gutter="responsive" size="wide">
         <SchemaBrowser
-          connectionId={browsing.connectionId}
-          postgresql={browsing.postgresql}
-          initialSelection={deepLink?.connectionId === browsing.connectionId ? deepLink.selection : null}
-          label={browsing.label}
+          key={browsing.id}
+          connection={browsing}
+          initialSelection={deepLink?.connectionId === browsing.id ? deepLink.selection : null}
           onBack={() => {
-            setBrowsing(null)
+            setBrowseId(null)
             if (deepLink) navigate(location.pathname, { replace: true })
           }}
         />
@@ -158,7 +159,7 @@ export function MysqlConnections() {
       {connections.isSuccess ? (
         <ConnectionsTable
           connections={connections.data.mysql_connections}
-          onBrowse={(connection) => setBrowsing({ postgresql: connection.engine === "postgresql", connectionId: connection.id, label: connection.label })}
+          onBrowse={(connection) => setBrowseId(connection.id)}
           onEdit={(connection) => setFormTarget(connection)}
           onNotice={setNotice}
         />
@@ -179,7 +180,7 @@ export function MysqlConnections() {
 function browseSelectionFromSearch(search: string): BrowseDeepLink | null {
   const params = new URLSearchParams(search)
   const connectionId = Number(params.get("connection_id"))
-  const database = params.get("database")
+  const database = params.get("schema") ?? params.get("database")
   const table = params.get("table")
   const tab = params.get("tab")
 
@@ -208,6 +209,10 @@ function ConnectionFormModal({
   const [values, setValues] = useState<MysqlConnectionInput>(() =>
     connection
       ? {
+          engine: connection.engine,
+          default_schema: connection.default_schema,
+          search_path: connection.search_path,
+          tls_mode: connection.tls_mode,
           label: connection.label,
           host: connection.host,
           port: connection.port,
@@ -221,7 +226,15 @@ function ConnectionFormModal({
         }
       : EMPTY_FORM
   )
+  const [revision, setRevision] = useState(0)
+  const serverChanged = connection && (connection.host !== values.host || connection.port !== values.port)
+  const targetChanged =
+    connection &&
+    (["host", "port", "username", "default_database", "default_schema", "search_path"] as const).some(
+      (key) => JSON.stringify(connection[key] ?? "") !== JSON.stringify(values[key] ?? "")
+    )
   const save = useMutation({
+    gcTime: 0,
     mutationFn: () => (connection ? updateMysqlConnection(connection.id, values) : createMysqlConnection(values)),
     onSuccess: (payload) => {
       void queryClient.invalidateQueries({ queryKey })
@@ -241,7 +254,7 @@ function ConnectionFormModal({
 
   return (
     <Modal
-      className="w-full max-w-2xl rounded border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 p-5 shadow-xl"
+      className="max-h-[90dvh] overflow-y-auto w-full max-w-2xl rounded border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 p-5 shadow-xl"
       labelledBy={titleId}
       onClose={onClose}
       open
@@ -258,9 +271,13 @@ function ConnectionFormModal({
         <div className="mt-3 space-y-3">
           <ConnectionFieldsGrid
             idPrefix={idPrefix}
-            onChange={setValues}
-            passwordHint={isEdit ? t("field_password_hint_edit") : undefined}
-            passwordRequired={!isEdit}
+            onChange={(next) => {
+              setValues(next)
+              setRevision((n) => n + 1)
+            }}
+            passwordHint={targetChanged ? t("test_changes") : isEdit ? t("field_password_hint_edit") : undefined}
+            engineLocked={isEdit}
+            passwordRequired={!isEdit || Boolean(serverChanged && values.engine === "postgresql")}
             values={values}
             scopeOptions={scopeOptions}
           />
@@ -271,7 +288,10 @@ function ConnectionFormModal({
             <Button onClick={onClose} type="button" variant="secondary">
               {t("cancel_button")}
             </Button>
-            <TestButton onTest={() => (connection ? testMysqlConnection(connection.id, values.password || undefined) : testDraftMysqlConnection(values))} />
+            <TestButton
+              key={revision}
+              onTest={() => (connection && !targetChanged ? testMysqlConnection(connection, values.password || undefined) : testDraftMysqlConnection(values))}
+            />
           </Form.Actions>
         </div>
         {save.isError ? (
@@ -432,6 +452,8 @@ function connectionMatchesFilter(connection: MysqlConnectionRow, chip: FilterChi
 function connectionSearchText(connection: MysqlConnectionRow, t: ReturnType<typeof useT>["t"]) {
   return [
     connection.label,
+    engineName(connection),
+    connection.default_schema,
     connection.host,
     String(connection.port),
     connection.username,
@@ -465,7 +487,7 @@ function connectionColumns({
         <div className="min-w-48 max-w-80">
           <p className="font-medium text-gray-900 dark:text-gray-100">
             {connection.label}
-            {connection.engine === "postgresql" ? " · PostgreSQL" : ""}
+            <span className="ml-2 text-xs text-text-muted">{engineName(connection)}</span>
           </p>
           <p className="mt-1 break-all font-mono text-xs text-gray-500 dark:text-gray-400">
             {connection.host}:{connection.port}
@@ -481,6 +503,11 @@ function connectionColumns({
       render: (connection) => (
         <div className="min-w-36 space-y-1 text-xs text-gray-500 dark:text-gray-400">
           <p className="text-sm text-gray-900 dark:text-gray-100">{connection.default_database || "-"}</p>
+          {connection.engine === "postgresql" && (
+            <p>
+              {t("schema")} · {schemaName(connection, t)}
+            </p>
+          )}
           <p>{connection.username}</p>
           <StatusBadge tone={connection.has_password ? "success" : "neutral"}>
             {connection.has_password ? t("has_password_yes") : t("has_password_no")}
@@ -504,7 +531,7 @@ function connectionColumns({
           </div>
           <div className="flex flex-wrap gap-1.5">
             <StatusBadge tone={connection.agentic_access_enabled ? "success" : "neutral"}>
-              {connection.agentic_access_enabled ? t("agentic_enabled") : t("agentic_disabled")}
+              {t("col_agentic_access")} · {connection.agentic_access_enabled ? t("agentic_enabled") : t("agentic_disabled")}
             </StatusBadge>
             <StatusBadge tone={connection.allow_writes ? "warning" : "neutral"}>
               {connection.allow_writes ? t("allow_writes_enabled") : t("allow_writes_disabled")}
@@ -615,7 +642,7 @@ function MobileConnectionCard({
       <div>
         <p className="font-medium text-gray-900 dark:text-gray-100">
           {connection.label}
-          {connection.engine === "postgresql" ? " · PostgreSQL" : ""}
+          <span className="ml-2 text-xs text-text-muted">{engineName(connection)}</span>
         </p>
         <p className="font-mono text-xs text-gray-500 dark:text-gray-400">
           {connection.host}:{connection.port}
@@ -624,6 +651,11 @@ function MobileConnectionCard({
       <DescriptionList.Root className="grid-cols-2 text-xs sm:grid-cols-2" density="compact">
         <MobileField label={t("col_username")} value={connection.username} />
         <MobileField label={t("col_default_database")} value={connection.default_database || "-"} />
+        {connection.engine === "postgresql" && <MobileField label={t("schema")} value={schemaName(connection, t)} />}
+        <MobileField
+          label={t("col_credential_scope")}
+          value={connection.legacy_credentials ? t("credential_scope_legacy") : t(`credential_scope_${connection.credential_scope_type || "user"}`)}
+        />
         <MobileField label={t("col_password")}>
           <StatusBadge tone={connection.has_password ? "success" : "neutral"}>
             {connection.has_password ? t("has_password_yes") : t("has_password_no")}
@@ -670,14 +702,14 @@ function ConnectionActions({
   const { confirm, dialog } = useConfirm()
   const queryClient = useQueryClient()
   const destroy = useMutation({
-    mutationFn: () => deleteMysqlConnection(connection.id),
+    mutationFn: () => deleteMysqlConnection(connection),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey })
       onNotice(t("deleted_notice", { label: connection.label }))
     }
   })
 
-  const test = useMutation({ mutationFn: () => testMysqlConnection(connection.id) })
+  const test = useMutation({ mutationFn: () => testMysqlConnection(connection) })
   const deleteLabel = destroy.isPending ? t("deleting") : t("delete_button")
   const testLabel = test.isPending ? t("testing") : t("test_button")
 
@@ -690,51 +722,40 @@ function ConnectionActions({
             <path d="m13 6 6 6-6 6" />
           </ActionIcon>
         </Button>
-        {connection.engine !== "postgresql" && (
-          <>
-            <Button
-              aria-label={testLabel}
-              disabled={test.isPending}
-              onClick={() => test.mutate()}
-              size="icon"
-              title={testLabel}
-              type="button"
-              variant="secondary"
-            >
-              <ActionIcon>
-                <path d="M9 3h6" />
-                <path d="M10 3v6.5L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5-9.5V3" />
-              </ActionIcon>
-            </Button>
-            <Button aria-label={t("edit_button")} onClick={onEdit} size="icon" title={t("edit_button")} type="button" variant="secondary">
-              <ActionIcon>
-                <path d="M12 20h9" />
-                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-              </ActionIcon>
-            </Button>
-            <Button
-              aria-label={deleteLabel}
-              disabled={destroy.isPending}
-              onClick={async () => {
-                if (await confirm({ message: t("confirm_delete", { label: connection.label }), destructive: true })) {
-                  onNotice(null)
-                  destroy.mutate()
-                }
-              }}
-              size="icon"
-              title={deleteLabel}
-              type="button"
-              variant="danger"
-            >
-              <ActionIcon>
-                <path d="M3 6h18" />
-                <path d="M8 6V4h8v2" />
-                <path d="M19 6l-1 14H6L5 6" />
-                <path d="M10 11v5M14 11v5" />
-              </ActionIcon>
-            </Button>
-          </>
-        )}
+
+        <Button aria-label={testLabel} disabled={test.isPending} onClick={() => test.mutate()} size="icon" title={testLabel} type="button" variant="secondary">
+          <ActionIcon>
+            <path d="M9 3h6" />
+            <path d="M10 3v6.5L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5-9.5V3" />
+          </ActionIcon>
+        </Button>
+        <Button aria-label={t("edit_button")} onClick={onEdit} size="icon" title={t("edit_button")} type="button" variant="secondary">
+          <ActionIcon>
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          </ActionIcon>
+        </Button>
+        <Button
+          aria-label={deleteLabel}
+          disabled={destroy.isPending}
+          onClick={async () => {
+            if (await confirm({ message: t("confirm_delete", { label: connection.label }), destructive: true })) {
+              onNotice(null)
+              destroy.mutate()
+            }
+          }}
+          size="icon"
+          title={deleteLabel}
+          type="button"
+          variant="danger"
+        >
+          <ActionIcon>
+            <path d="M3 6h18" />
+            <path d="M8 6V4h8v2" />
+            <path d="M19 6l-1 14H6L5 6" />
+            <path d="M10 11v5M14 11v5" />
+          </ActionIcon>
+        </Button>
       </div>
       <TestResult align={align} test={test} />
       {destroy.isError ? (
@@ -751,39 +772,60 @@ function ConnectionFieldsGrid({
   idPrefix,
   onChange,
   passwordHint,
+  engineLocked,
   passwordRequired,
   values,
   scopeOptions
 }: {
   idPrefix: string
   onChange: (values: MysqlConnectionInput) => void
+  engineLocked: boolean
   passwordHint?: string
   passwordRequired?: boolean
   values: MysqlConnectionInput
   scopeOptions?: CredentialScopeOptions
 }) {
   const { t } = useT("mysql_db_browser")
-  const [connectionUrl, setConnectionUrl] = useState("")
+  const engine = values.engine ?? "mysql"
+  const postgresql = engine === "postgresql"
+  const [invalidUrl, setInvalidUrl] = useState(false)
 
   function set<K extends keyof MysqlConnectionInput>(key: K, value: MysqlConnectionInput[K]) {
     onChange({ ...values, [key]: value })
   }
 
   function fillFromConnectionUrl(value: string) {
-    setConnectionUrl(value)
-    const parsed = parseMysqlConnectionUrl(value)
+    const parsed = parseConnectionUrl(value, engine)
+    setInvalidUrl(!parsed)
     if (!parsed) return
 
     onChange({ ...values, ...parsed })
-    setConnectionUrl("")
   }
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      <Form.Field className="sm:col-span-2 lg:col-span-3" controlId={`${idPrefix}-connection-url`}>
+      <Form.Field controlId={`${idPrefix}-engine`}>
+        <Form.Label>{t("engine")}</Form.Label>
+        <Form.Select
+          value={engine}
+          disabled={engineLocked}
+          onChange={(event) => {
+            const next = event.target.value as keyof typeof engines
+            setInvalidUrl(false)
+            onChange({ ...EMPTY_FORM, engine: next, port: engines[next].port, tls_mode: next === "postgresql" ? "verify_full" : undefined })
+          }}
+        >
+          {Object.entries(engines).map(([value, config]) => (
+            <option key={value} value={value}>
+              {config.label}
+            </option>
+          ))}
+        </Form.Select>
+      </Form.Field>
+      <Form.Field className="lg:col-span-2" controlId={`${idPrefix}-connection-url`}>
         <Form.Label>{t("field_connection_url")}</Form.Label>
-        <Form.Input autoComplete="off" onChange={(event) => fillFromConnectionUrl(event.target.value)} type="text" value={connectionUrl} />
-        <Form.HelpText>{t("field_connection_url_hint")}</Form.HelpText>
+        <Form.Input autoComplete="new-password" onChange={(event) => fillFromConnectionUrl(event.target.value)} type="password" value="" />
+        <Form.HelpText>{invalidUrl ? t("invalid_url") : postgresql ? t("postgres_url") : t("field_connection_url_hint")}</Form.HelpText>
       </Form.Field>
       <Form.Field controlId={`${idPrefix}-label`}>
         <Form.Label>{t("field_label")}</Form.Label>
@@ -814,10 +856,27 @@ function ConnectionFieldsGrid({
       </Form.Field>
       <Form.Field controlId={`${idPrefix}-default-database`}>
         <Form.Label>
-          {t("field_default_database")} <span className="font-normal text-text-muted">{t("field_default_database_optional")}</span>
+          {t("field_default_database")} {!postgresql && <span className="font-normal text-text-muted">{t("field_default_database_optional")}</span>}
         </Form.Label>
-        <Form.Input onChange={(event) => set("default_database", event.target.value)} type="text" value={values.default_database} />
+        <Form.Input required={postgresql} onChange={(event) => set("default_database", event.target.value)} type="text" value={values.default_database} />
       </Form.Field>
+      {postgresql && (
+        <>
+          <Form.Field controlId={`${idPrefix}-schema`}>
+            <Form.Label>{t("schema")}</Form.Label>
+            <Form.Input value={values.default_schema ?? ""} onChange={(event) => set("default_schema", event.target.value)} />
+          </Form.Field>
+          <Form.Field controlId={`${idPrefix}-path`}>
+            <Form.Label>{t("search_path")}</Form.Label>
+            <Form.Input
+              value={values.search_path?.join(",") ?? ""}
+              onChange={(event) => set("search_path", event.target.value ? event.target.value.split(",") : [])}
+            />
+            <Form.HelpText>{t("path_hint")}</Form.HelpText>
+          </Form.Field>
+          <p className="text-sm text-text-muted">{t("tls_hint")}</p>
+        </>
+      )}
       <Form.Field controlId={`${idPrefix}-credential-scope`}>
         <Form.Label>{t("field_credential_scope")}</Form.Label>
         <Form.Select
@@ -828,7 +887,7 @@ function ConnectionFieldsGrid({
         >
           {scopeOptions?.scopes.map((scope) => (
             <option key={scope.value} value={scope.value}>
-              {scope.label}
+              {t(`credential_scope_${scope.value}`)}
             </option>
           ))}
         </Form.Select>
@@ -863,17 +922,19 @@ function ConnectionFieldsGrid({
           label={t("field_agentic_access")}
           onChange={(event) => set("agentic_access_enabled", event.target.checked)}
         />
-        <Form.HelpText>{t("field_agentic_access_hint")}</Form.HelpText>
+        <Form.HelpText>{postgresql ? t("postgresql_hint") : t("field_agentic_access_hint")}</Form.HelpText>
       </Form.Field>
-      <Form.Field className="sm:col-span-2 lg:col-span-3" controlId={`${idPrefix}-allow-writes`}>
-        <Form.Checkbox
-          checked={values.allow_writes}
-          className="mt-0.5 rounded border-gray-300 dark:border-gray-600"
-          label={t("field_allow_writes")}
-          onChange={(event) => set("allow_writes", event.target.checked)}
-        />
-        <Form.HelpText>{t("field_allow_writes_hint")}</Form.HelpText>
-      </Form.Field>
+      {!postgresql && (
+        <Form.Field className="sm:col-span-2 lg:col-span-3" controlId={`${idPrefix}-allow-writes`}>
+          <Form.Checkbox
+            checked={values.allow_writes}
+            className="mt-0.5 rounded border-gray-300 dark:border-gray-600"
+            label={t("field_allow_writes")}
+            onChange={(event) => set("allow_writes", event.target.checked)}
+          />
+          <Form.HelpText>{t("field_allow_writes_hint")}</Form.HelpText>
+        </Form.Field>
+      )}
     </div>
   )
 }
@@ -920,7 +981,7 @@ function TestResult({
 
 function TestButton({ onTest }: { onTest: () => Promise<MysqlConnectionTestResult> }) {
   const { t } = useT("mysql_db_browser")
-  const test = useMutation({ mutationFn: onTest })
+  const test = useMutation({ gcTime: 0, mutationFn: onTest })
 
   return (
     <div className="flex flex-col items-start gap-1">
@@ -939,20 +1000,30 @@ function TestButton({ onTest }: { onTest: () => Promise<MysqlConnectionTestResul
   )
 }
 
+function schemaName(connection: MysqlConnectionRow, t: ReturnType<typeof useT>["t"]) {
+  return connection.default_schema || connection.search_path?.[0] || t("server_default")
+}
+
 function SchemaBrowser({
-  postgresql,
-  connectionId,
+  connection,
   initialSelection,
-  label,
   onBack
 }: {
-  connectionId: number
+  connection: MysqlConnectionRow
   initialSelection: BrowseSelection | null
-  postgresql: boolean
-  label: string
   onBack: () => void
 }) {
   const { t } = useT("mysql_db_browser")
+  const { id: connectionId, label } = connection
+  const postgresql = connection.engine === "postgresql"
+  const context = [
+    engineName(connection),
+    `${t("col_database")} · ${connection.default_database || t("server_default")}`,
+    postgresql && `${t("schema")} · ${schemaName(connection, t)}`,
+    t(connection.allow_writes ? "allow_writes_enabled" : "allow_writes_disabled")
+  ]
+    .filter(Boolean)
+    .join(" · ")
   const [browserTab, setBrowserTab] = useState<"browse" | "query" | "live">("browse")
   const [expandedDatabases, setExpandedDatabases] = useState<Set<string>>(() => new Set(initialSelection ? [initialSelection.database] : []))
   const [selected, setSelected] = useState<{ database: string; table: string } | null>(initialSelection)
@@ -984,7 +1055,8 @@ function SchemaBrowser({
       <Page.Header className="shrink-0 items-center">
         <Page.HeadingGroup>
           <Page.Title>{t("browse_heading", { label })}</Page.Title>
-          <Page.Description>{postgresql ? t("postgresql_browse") : t("browse_description")}</Page.Description>
+          <Page.Description>{context}</Page.Description>
+          {browserTab === "browse" && <p className="text-xs text-text-muted">{postgresql ? t("postgresql_browse") : t("browse_description")}</p>}
         </Page.HeadingGroup>
         <Page.Actions>
           <button
@@ -1013,16 +1085,17 @@ function SchemaBrowser({
 
       {browserTab === "browse" ? (
         <>
-          {databases.isPending ? <Panel>{t("loading_databases")}</Panel> : null}
-          {databases.isError ? <Panel tone="error">{errorMessage(databases.error, t("error_loading_databases"))}</Panel> : null}
+          {databases.isPending ? <Panel>{t(postgresql ? "loading_schemas" : "loading_databases")}</Panel> : null}
+          {databases.isError ? <Panel tone="error">{errorMessage(databases.error, t(postgresql ? "error_schemas" : "error_loading_databases"))}</Panel> : null}
 
           {databases.isSuccess ? (
             <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[280px_1fr]">
               <nav
-                aria-label={t("aria_schema_tree")}
+                aria-label={t(postgresql ? "schema_tree" : "aria_schema_tree")}
                 className="h-full min-h-0 overflow-y-auto rounded border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950"
               >
                 <ul className="divide-y divide-gray-100 dark:divide-gray-900 text-sm">
+                  {postgresql && <li className="p-2 text-xs text-text-muted">{databases.data.databases.length ? t("schema_tree") : t("no_schemas")}</li>}
                   {databases.data.databases.map((database) => (
                     <DatabaseNode
                       connectionId={connectionId}
@@ -1040,6 +1113,11 @@ function SchemaBrowser({
               <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950">
                 {selected ? (
                   <div className="flex h-full min-h-0 flex-col">
+                    {tableTab !== "structure" && (
+                      <p className="truncate px-3 pt-2 font-mono text-xs">
+                        {selected.database}.{selected.table}
+                      </p>
+                    )}
                     <div className="flex shrink-0 gap-1 border-b border-gray-200 dark:border-gray-800 px-2" role="tablist">
                       <TabButton active={tableTab === "content"} onClick={() => setTableTab("content")}>
                         {t("tab_content")}
@@ -1072,7 +1150,7 @@ function SchemaBrowser({
 
       {browserTab === "query" ? (
         <div className="flex h-full min-h-0 flex-col overflow-y-auto rounded border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 p-4">
-          <MysqlQueryTab postgresql={postgresql} connectionId={connectionId} />
+          <MysqlQueryTab context={context} writable={connection.allow_writes} postgresql={postgresql} connectionId={connectionId} />
         </div>
       ) : null}
 
@@ -1140,7 +1218,7 @@ function DatabaseNode({
           <span className="truncate font-medium text-gray-900 dark:text-gray-100">{database.name}</span>
         </span>
         {database.system_schema ? (
-          <span className="shrink-0 rounded bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-gray-500 dark:text-gray-400">
+          <span className="shrink-0 rounded bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-text-muted">
             {t("system_schema_badge")}
           </span>
         ) : null}

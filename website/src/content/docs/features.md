@@ -2899,13 +2899,15 @@ The Capabilities tab lists every catalog grant with its plain-language
 description, current policy and scope, and the tools it unlocks. Owners can
 change policy or scope there; changes that widen access require a separate
 confirmation.
-When MySQL DB Browser is enabled, its `mysql.read` grant lets an owner select
+When DB Browser is enabled, its `mysql.read` grant lets an owner select
 one agentic-access connection for a coworker, or all of them; approving the
 coworker's request without choosing a connection grants every connection whose
 password is in the Credential Store. The coworker receives only the granted
 connections' discovery, schema, and query tools; queries stay read-only even
 if operators enabled writes on the connection. MySQL audit records retain the
-coworker's identity as well as the owning user.
+coworker's identity as well as the owning user. PostgreSQL profiles use a
+separate `postgresql.read` grant. Use `postgresql_read` with the `connections`
+action to discover authorized profiles and their database and schema settings.
 
 When Kubernetes Cluster Viewer is enabled, its `k8s.read` grant similarly lets
 an owner select one agentic-access cluster. The coworker can browse namespaces,
@@ -3009,7 +3011,7 @@ container, and a daemon that's up but not yet connected.
 
 The bundled `k8s_cluster` plugin lets admins register external
 Kubernetes/k3s clusters and browse them read-only from **Admin → K8s
-Clusters**. Like Tailscale and MySQL DB Browser, it ships installed but
+Clusters**. Like Tailscale and DB Browser, it ships installed but
 disabled by default from **Admin → Plugins**.
 
 Register a cluster by pasting its kubeconfig — Syrus resolves the

@@ -1,3 +1,5 @@
 en:
   mysql_db_browser:
     postgresql_read_only: "PostgreSQL accepts one read-only SELECT or non-executing EXPLAIN with scalar parameters. Writes, locks and EXPLAIN ANALYZE are unavailable."
+    test_failed: "Check the connection details, access and TLS settings."
+    invalid_profile: "Check the profile fields. Enter a new password when changing the server or port."

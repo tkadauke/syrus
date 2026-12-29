@@ -24,8 +24,8 @@ module MysqlDbBrowser
           MCP::Tool::Response.new([ { type: "text", text: JSON.pretty_generate(payload) } ])
         end
       rescue StandardError => e
-        Rails.logger.error("[MysqlDbBrowser::ListConnectionsTool] #{e.class}: #{e.message}")
-        MCP::Tool::Response.new([ { type: "text", text: "Error: #{e.class}: #{e.message}" } ], error: true)
+        Rails.logger.error("[MysqlDbBrowser::ListConnectionsTool] #{e.class}")
+        MCP::Tool::Response.new([ { type: "text", text: "MySQL connection discovery unavailable" } ], error: true)
       end
     end
   end
