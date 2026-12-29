@@ -2018,6 +2018,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.datetime "updated_at", null: false
     t.integer "depends_on_job_id"
     t.bigint "unresolved_chat_proposal_id"
+    t.string "satisfaction_mode", default: "success", null: false
+    t.string "required_deployment_stage_name"
     t.index ["depends_on_epic_id"], name: "index_epic_dependencies_on_depends_on_epic_id"
     t.index ["depends_on_job_id"], name: "index_epic_dependencies_on_depends_on_job_id"
     t.index ["epic_id", "depends_on_epic_id", "derived"], name: "index_epic_deps_on_epic_and_depends_on_and_derived", unique: true

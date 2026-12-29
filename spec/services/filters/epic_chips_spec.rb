@@ -175,6 +175,24 @@ RSpec.describe "Filters::Chips::Epics" do
   end
 
   describe "has_epic_dependency" do
+    it "uses the same Job gates for the blocked preset and dependency filter" do
+      blocked = Factories.epic(user: user, repository: repo)
+      released = Factories.epic(user: user, repository: repo)
+      upstream = Factories.job_record(user: user, repository: repo, state: "closed", closure_reason: "pr_merged")
+      stage = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "prod", tag_pattern: nil)
+      allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repo).and_return(
+        RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
+      )
+      EpicDependency.create!(epic: blocked, depends_on_job: upstream, satisfaction_mode: "deployment_stage",
+                             required_deployment_stage_name: "production")
+      EpicDependency.create!(epic: released, depends_on_job: upstream, satisfaction_mode: "closed")
+
+      expect(run(field: "attention", op: "is", value: "blocked_by_dependency")).to contain_exactly(blocked)
+      expect(run(field: "has_epic_dependency", op: "is_true")).to contain_exactly(blocked)
+      upstream.deployment_stage_statuses.create!(stage_name: "production", reached_at: Time.current)
+      expect(run(field: "has_epic_dependency", op: "is_true")).to be_empty
+    end
+
     it "matches Epics with unfinished Epic dependencies" do
       blocked = Factories.epic(user: user, repository: repo)
       upstream = Factories.epic(user: user, repository: repo, state: "in_progress")
