@@ -3956,7 +3956,7 @@
       ],
       "classification": "semantic",
       "owner": "Syrus",
-      "reason": "syrus_core/v1/run_owner — A run must execute for the job owning its step through the workflow. syrus_core/v1/queue_reachability — A queued run needs a runnable lineage even when failed workflows retain queued steps for retry.",
+      "reason": "syrus_core/v1/run_owner — A run shares its workflow's job and execution user. syrus_core/v1/run_account — An assigned account must match the run's user and provider, even for a run without a step. syrus_core/v1/queue_reachability — A queued run needs a runnable lineage even when failed workflows retain queued steps for retry.",
       "rules": {
         "runs_domain_state": {"family": "domain","key": "state","sources": ["Run.aasm"],"adapters": ["mysql","sqlite"]},
         "runs_orphan_job_id": {"family": "orphan","key": "job_id","sources": ["Run.job"],"adapters": ["mysql","sqlite"]},
@@ -3977,7 +3977,7 @@
       "plugin_migrations": [],
       "classification": "semantic",
       "owner": "Syrus",
-      "reason": "syrus_core/v1/control_slot — Only active input, build and lifecycle leases reserve a serialization slot.",
+      "reason": "syrus_core/v1/control_slot — Active input leases reserve the session's input key. Build and lifecycle share its build_lifecycle key. Other leases must release the key to avoid blocking control.",
       "rules": {
         "runtime_control_leases_domain_mode": {"family": "domain","key": "mode","sources": ["RuntimeControlLease.inclusion"],"adapters": ["mysql","sqlite"]},
         "runtime_control_leases_domain_owner": {"family": "domain","key": "owner","sources": ["RuntimeControlLease.inclusion"],"adapters": ["mysql","sqlite"]},
@@ -5084,7 +5084,7 @@
       "plugin_migrations": [],
       "classification": "semantic",
       "owner": "Syrus",
-      "reason": "syrus_core/v1/snapshot_creator — A published grader source must come from a step of the same workflow.",
+      "reason": "syrus_core/v1/snapshot_creator — A grader snapshot needs a creator in its workflow, a source SHA and either a tree SHA or a fingerprint to identify the graded content.",
       "rules": {
         "workflow_source_snapshots_orphan_creator_step_id": {"family": "orphan","key": "creator_step_id","sources": ["WorkflowSourceSnapshot.creator_step"],"adapters": ["mysql","sqlite"]},
         "workflow_source_snapshots_orphan_workflow_id": {"family": "orphan","key": "workflow_id","sources": ["WorkflowSourceSnapshot.workflow"],"adapters": ["mysql","sqlite"]},
@@ -5166,7 +5166,7 @@
       "plugin_migrations": [],
       "classification": "semantic",
       "owner": "Syrus",
-      "reason": "syrus_core/v1/workflow_completion — Terminal workflow transitions stamp completion while blocked workflows can resume.",
+      "reason": "syrus_core/v1/workflow_completion — Terminal workflow transitions stamp completion while blocked workflows can resume. syrus_core/v1/workflow_account — An assigned account must belong to the workflow user and match the selected provider.",
       "rules": {
         "workflows_domain_planned_execution_source": {"family": "domain","key": "planned_execution_source","sources": ["Workflow.inclusion"],"adapters": ["mysql","sqlite"]},
         "workflows_domain_priority": {"family": "domain","key": "priority","sources": ["Workflow.inclusion"],"adapters": ["mysql","sqlite"]},

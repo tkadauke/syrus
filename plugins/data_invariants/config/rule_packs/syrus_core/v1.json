@@ -333,7 +333,7 @@
     },
     {
       "id": "control_slot",
-      "sql": "SELECT x.id AS row_id, x.runtime_session_id, x.state, x.mode\nFROM runtime_control_leases x\nWHERE (x.state = 'active' AND x.mode IN ('input','build','lifecycle')) <> (x.active_group_key IS NOT NULL)",
+      "sql": "SELECT x.id AS row_id, x.runtime_session_id, x.state, x.mode, x.active_group_key\nFROM runtime_control_leases x\nWHERE CASE\n  WHEN x.state = 'active' AND x.mode IN ('input','build','lifecycle') THEN\n    x.active_group_key IS NULL OR x.runtime_session_id IS NULL\n    OR x.active_group_key <> CONCAT(x.runtime_session_id, CASE WHEN x.mode = 'input' THEN ':input' ELSE ':build_lifecycle' END)\n    OR CAST(x.active_group_key AS BINARY) <> CAST(CONCAT(x.runtime_session_id, CASE WHEN x.mode = 'input' THEN ':input' ELSE ':build_lifecycle' END) AS BINARY)\n  ELSE x.active_group_key IS NOT NULL\nEND",
       "identity_columns": [
         "row_id"
       ],
@@ -348,7 +348,8 @@
         "evidence_columns": [
           "runtime_session_id",
           "state",
-          "mode"
+          "mode",
+          "active_group_key"
         ],
         "timeout_ms": 5000,
         "max_rows": 5000,
@@ -1114,8 +1115,32 @@
       }
     },
     {
+      "id": "run_account",
+      "sql": "SELECT x.id AS row_id, x.user_id, x.agent_provider, x.provider_account_id\nFROM runs x\nLEFT JOIN provider_accounts a ON a.id = x.provider_account_id\nWHERE x.provider_account_id IS NOT NULL\n  AND (a.id IS NULL OR a.user_id <> x.user_id OR a.provider_key <> x.agent_provider\n    OR CAST(a.provider_key AS BINARY) <> CAST(x.agent_provider AS BINARY))",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "user_id",
+          "agent_provider",
+          "provider_account_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
       "id": "run_owner",
-      "sql": "SELECT x.id AS row_id, x.job_id, x.step_id\nFROM runs x\nJOIN steps s ON s.id = x.step_id\nJOIN workflows w ON w.id = s.workflow_id\nWHERE x.job_id <> w.job_id",
+      "sql": "SELECT x.id AS row_id, x.job_id, x.step_id, x.user_id, w.user_id AS workflow_user_id\nFROM runs x\nJOIN steps s ON s.id = x.step_id\nJOIN workflows w ON w.id = s.workflow_id\nWHERE x.job_id <> w.job_id OR x.user_id <> w.user_id",
       "identity_columns": [
         "row_id"
       ],
@@ -1129,7 +1154,9 @@
       "settings": {
         "evidence_columns": [
           "job_id",
-          "step_id"
+          "step_id",
+          "user_id",
+          "workflow_user_id"
         ],
         "timeout_ms": 5000,
         "max_rows": 5000,
@@ -1138,7 +1165,7 @@
     },
     {
       "id": "snapshot_creator",
-      "sql": "SELECT x.id AS row_id, x.workflow_id, x.creator_step_id\nFROM workflow_source_snapshots x\nJOIN steps s ON s.id = x.creator_step_id\nWHERE s.workflow_id <> x.workflow_id OR NULLIF(TRIM(x.source_sha), '') IS NULL",
+      "sql": "SELECT x.id AS row_id, x.workflow_id, x.creator_step_id\nFROM workflow_source_snapshots x\nJOIN steps s ON s.id = x.creator_step_id\nWHERE s.workflow_id <> x.workflow_id OR NULLIF(TRIM(x.source_sha), '') IS NULL\n   OR (NULLIF(TRIM(x.tree_sha), '') IS NULL AND NULLIF(TRIM(x.fingerprint), '') IS NULL)",
       "identity_columns": [
         "row_id"
       ],
@@ -1336,6 +1363,30 @@
         "evidence_columns": [
           "chat_session_id",
           "chat_turn_message_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "workflow_account",
+      "sql": "SELECT x.id AS row_id, x.user_id, x.agent_provider, x.provider_account_id\nFROM workflows x\nLEFT JOIN provider_accounts a ON a.id = x.provider_account_id\nWHERE x.provider_account_id IS NOT NULL\n  AND (a.id IS NULL OR a.user_id <> x.user_id OR a.provider_key <> x.agent_provider\n    OR CAST(a.provider_key AS BINARY) <> CAST(x.agent_provider AS BINARY))",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "user_id",
+          "agent_provider",
+          "provider_account_id"
         ],
         "timeout_ms": 5000,
         "max_rows": 5000,

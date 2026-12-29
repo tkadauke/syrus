@@ -1,5 +1,8 @@
 # Emit the immutable MySQL release on stdout. Full keyset scans also
 # revisit subjects whose related records changed without touching them.
+# Provider and lease keys use both plain and binary comparisons. MySQL
+# may fold case in plain comparisons, while SQLite treats BINARY casts
+# as numeric and needs the plain comparison for the fixture checks.
 require "json"
 
 evidence = {
@@ -17,7 +20,7 @@ evidence = {
   "cluster_endpoint" => %w[agentic_access_enabled],
   "compaction_boundary" => %w[chat_session_id compacted_through_message_id],
   "connection_port" => %w[port],
-  "control_slot" => %w[runtime_session_id state mode],
+  "control_slot" => %w[runtime_session_id state mode active_group_key],
   "credential_generation" => %w[credential_generation recovered_credential_generation],
   "deployment_gate" => %w[job_id depends_on_job_id satisfaction_mode],
   "duration_percentiles" => %w[sample_count p50_duration_seconds p90_duration_seconds p99_duration_seconds],
@@ -50,7 +53,8 @@ evidence = {
   "retry_messages" => %w[chat_session_id root_user_message_id user_message_id retry_message_id],
   "review_binding" => %w[state run_id submitted_at stale_at failed_at],
   "review_lineage" => %w[run_id step_id workflow_id],
-  "run_owner" => %w[job_id step_id],
+  "run_account" => %w[user_id agent_provider provider_account_id],
+  "run_owner" => %w[job_id step_id user_id workflow_user_id],
   "snapshot_creator" => %w[workflow_id creator_step_id],
   "step_key" => %w[step_id],
   "step_successor" => %w[workflow_id next_step_id],
@@ -60,6 +64,7 @@ evidence = {
   "turn_anchor" => %w[current_turn_message_id turn_in_flight],
   "turn_budget" => %w[agent_max_turns],
   "turn_message" => %w[chat_session_id chat_turn_message_id],
+  "workflow_account" => %w[user_id agent_provider provider_account_id],
   "workflow_completion" => %w[state finished_at],
   "workflow_key" => %w[workflow_id],
   "workflow_scope" => %w[workflow_id scope_id],
