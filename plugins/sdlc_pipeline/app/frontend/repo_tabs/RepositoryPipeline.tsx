@@ -33,7 +33,7 @@ const RAIL_LABEL_CLASSES =
   "pointer-events-none absolute left-0 w-11 -translate-y-1/2 whitespace-nowrap pr-1 sm:w-14 sm:pr-1.5 text-right text-[10px] leading-none"
 const RAIL_TICK_CLASSES =
   "absolute left-[3rem] z-20 flex h-3.5 w-6 sm:left-[4rem] sm:w-8 -translate-y-1/2 items-center justify-center rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-const TICK_TONE = { attention: "text-danger-text", deployment: "text-info", movement: "text-text-muted" } as const
+const TICK_TONE = { status: "text-text-muted", attention: "text-danger-text", deployment: "text-info", movement: "text-text-muted" } as const
 const SELECTED_CHIP_CLASSES = "mb-1 shrink-0 break-words rounded bg-surface-raised px-1 py-0.5 text-center text-2xs font-semibold leading-tight text-brand"
 const STAGE_SCROLLER_CLASSES =
   "flex min-h-0 flex-1 snap-x gap-3 overflow-x-auto px-3 pb-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -41,12 +41,19 @@ const PRESENTATION_LINK_CLASSES =
   "shrink-0 rounded border border-border px-3 py-2 text-sm font-medium text-text-primary hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
-type HistoryEventKind = "attention" | "deployment" | "movement"
+type HistoryEventKind = keyof typeof TICK_TONE
 
-function historyEventKind(stages: Array<string | null>): HistoryEventKind {
-  if (stages.some((stage) => stage === "failed" || stage === "blocked")) return "attention"
+function historyEventKind(deltas: PipelineHistory["deltas"]): HistoryEventKind {
+  const movement = deltas.filter((delta) => delta.from_stage !== delta.to_stage)
+  const stages = movement.flatMap((delta) => [delta.from_stage, delta.to_stage])
+  const failedOrBlocked = deltas.some(({ item }) => {
+    if (!item) return false
+    const status = resolveJobStatus(item.item)
+    return status.tone === "danger" || status.key === "blocked_by_epic" || status.key === "paused"
+  })
+  if (failedOrBlocked || stages.some((stage) => stage === "failed" || stage === "blocked")) return "attention"
   if (stages.some((stage) => stage?.startsWith("deployment:") || stage === "released")) return "deployment"
-  return "movement"
+  return movement.length || !deltas.length ? "movement" : "status"
 }
 
 function duration(seconds: number | null, t: Translate) {
@@ -258,6 +265,7 @@ function DrillDown({ onClose, repositoryId, search, stage }: { onClose: () => vo
 type EventMark = { tick: string; index: number; kind: HistoryEventKind; count: number }
 
 function EventGlyph({ kind }: { kind: HistoryEventKind }) {
+  if (kind === "status") return <span className="size-2 rounded-full border border-current" />
   if (kind === "attention") return <span className="text-[10px] font-bold leading-none">!</span>
   if (kind === "deployment") return <span className="h-1.5 w-1.5 rotate-45 bg-current" />
   return <span className="h-px w-3 bg-current" />
@@ -356,7 +364,7 @@ function HistoryTrack({
               const label = t("event_mark", { time: new Date(mark.tick).toLocaleString(), type: t(`event_type_${mark.kind}`), count: mark.count })
               return (
                 <button
-                  aria-label={active ? t("event_marker", { time: new Date(mark.tick).toLocaleString() }) : label}
+                  aria-label={active ? `${t("event_marker", { time: new Date(mark.tick).toLocaleString() })} · ${t(`event_type_${mark.kind}`)}` : label}
                   aria-pressed={active}
                   className={`${RAIL_TICK_CLASSES} ${active ? "bg-brand/15 text-brand ring-1 ring-brand" : TICK_TONE[mark.kind]}`}
                   data-event-kind={mark.kind}
@@ -643,7 +651,7 @@ function PipelineOverview({
     history.deltas.forEach((delta) => deltasByTick.set(delta.at, [...(deltasByTick.get(delta.at) || []), delta]))
     return history.ticks.map((tick, index) => {
       const deltas = deltasByTick.get(tick) || []
-      const kind = historyEventKind(deltas.flatMap((delta) => [delta.from_stage, delta.to_stage]))
+      const kind = historyEventKind(deltas)
       return { tick, index, kind, count: deltas.length }
     })
   }, [history.deltas, history.ticks])

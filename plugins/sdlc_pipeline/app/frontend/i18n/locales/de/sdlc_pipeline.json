@@ -86,6 +86,7 @@
   "history_window": "Zeitraum",
   "history_options": "Optionen",
   "event_mark": "{{time}}: {{type}}, {{count}} Änderungen",
+  "event_type_status": "Änderung des Job-Status",
   "event_type_movement": "Phasenwechsel",
   "event_type_deployment": "Deployment",
   "event_type_attention": "Fehler oder blockierte Arbeit",
