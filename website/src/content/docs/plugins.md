@@ -1050,7 +1050,8 @@ can acknowledge a failure once with a reason. Two consecutive passing runs
 close it. A confirmed failure never automatically files an Incident.
 
 Each new failure and each failed teardown sends one alert through the monitor's
-notification channels. An alarm banner links to unacknowledged failures.
+notification channels. The alarm banner and failure notifications link to
+the Monitor failures page (`/monitors/failures`).
 
 Signed-in operators open **Monitors** from the main navigation. The
 **Monitors** tab lists each monitor's state (passing, failing, flaky or

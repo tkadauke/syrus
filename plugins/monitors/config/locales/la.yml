@@ -6,13 +6,13 @@ la:
       acknowledging: "Defectus monitoris agnoscitur…"
     alert:
       title:
-        one: "Monitor eventum apertum habet."
-        other: "%{count} monitores eventus apertos habent."
+        one: "Monitor defectum apertum habet."
+        other: "%{count} defectus monitorum aperti sunt."
       message:
-        one: "Defectum confirmatum monitoris %{monitors} non agnitum est."
-        other: "%{count} defecta confirmata (%{monitors}) non agnita sunt."
-      action: "Eventus aperi, cursus defectos inspice, et quemque eventum quem tractas agnosce."
-      cta: "Eventus aperi"
+        one: "Defectus confirmatus monitoris %{monitors} non agnitus est."
+        other: "%{count} defectus confirmati (%{monitors}) non agniti sunt."
+      action: "Cursus defectos inspice et quemque defectum quem tractas agnosce."
+      cta: "Defectus ostende"
     alerts:
       incident_opened: "Monitor %{monitor} defectum confirmatum habet in gradu %{step}: %{outcome}."
       teardown_failed: "Purgatio defecit pro monitore %{monitor} (%{step}). Eventus cursus immutatus manet."

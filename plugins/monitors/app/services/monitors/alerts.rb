@@ -11,7 +11,7 @@ module Monitors
   # process cannot send the same alert twice, and an alert that fails to send is
   # not sent again.
   class Alerts
-    INCIDENTS_PATH = "/monitors/incidents".freeze
+    FAILURES_PATH = "/monitors/failures".freeze
 
     def self.incident_opened(incident) = new.incident_opened(incident)
     def self.teardown_failed(run) = new.teardown_failed(run)
@@ -22,7 +22,7 @@ module Monitors
       return unless claim(Incident.where(id: incident.id, opened_alerted_at: nil), :opened_alerted_at)
 
       monitor = incident.monitor
-      notify(monitor, kind: "monitor_incident_opened", path: INCIDENTS_PATH,
+      notify(monitor, kind: "monitor_incident_opened", path: FAILURES_PATH,
         key: "incident_opened", monitor: monitor.name, step: incident.step_id, outcome: incident.outcome_code)
     end
 
@@ -42,7 +42,7 @@ module Monitors
     # only called for the one escalation.
     def investigation_escalated(investigation)
       incident = investigation.incident
-      notify(incident.monitor, kind: "monitor_investigation_escalated", path: INCIDENTS_PATH,
+      notify(incident.monitor, kind: "monitor_investigation_escalated", path: FAILURES_PATH,
         key: "investigation_#{investigation.escalation_reason}", monitor: incident.monitor.name, step: incident.step_id, outcome: incident.outcome_code)
     end
 
@@ -50,7 +50,7 @@ module Monitors
     # decision and this tells the operator to do it.
     def rollback_accepted(investigation)
       incident = investigation.incident
-      notify(incident.monitor, kind: "monitor_investigation_escalated", path: INCIDENTS_PATH,
+      notify(incident.monitor, kind: "monitor_investigation_escalated", path: FAILURES_PATH,
         key: "rollback_accepted", monitor: incident.monitor.name, step: incident.step_id, outcome: incident.outcome_code,
         revision: investigation.proposal["revision"].to_s)
     end
