@@ -39,6 +39,8 @@ module App
           title_pending: job.title_pending?,
           state: job.state,
           summary_state: summary_state(job),
+          work_status: dashboard_status(job),
+          landing_failure_reason: job.landing_failure_reason,
           closure_reason: job.closure_reason,
           triaging_reason: job.triaging_reason,
           validity: job.validity,
@@ -321,6 +323,8 @@ module App
         stats = epic_dashboard_job_stats(epic)
         child_jobs = stats ? nil : Job.visible_to(user, scope: epic.jobs).to_a
         claimable = epic.claimable?
+        counts = epic_job_state_counts(child_jobs, stats)
+        landing = counts.fetch("landing", 0).positive?
 
         {
           type: "epic",
@@ -330,7 +334,8 @@ module App
           title: epic.title,
           description: epic.description.to_s.truncate(200),
           state: epic.state,
-          landing: epic_landing?(child_jobs, stats),
+          landing: landing,
+          work_status: WorkStatus.epic(epic.state, landing:),
           stuck: epic_stuck?(epic, child_jobs, stats),
           all_jobs_closed: all_epic_jobs_closed?(child_jobs, stats),
           owned_by_current_user: epic.owner_user_id == user.id || epic.claimed_by?(user),
@@ -348,7 +353,7 @@ module App
           dependency_count: epic_dependency_count(epic),
           has_epic_dependency: epic_dependency_count(epic).positive?,
           execution_blocked_on: epic.in_progress? ? epic.unfinished_dependency_names : [],
-          job_state_counts: epic_job_state_counts(child_jobs, stats),
+          job_state_counts: counts,
           max_commits_behind_base: epic_max_commits_behind_base(child_jobs, stats),
           created_at: epic.created_at&.iso8601,
           updated_at: epic.updated_at&.iso8601,
@@ -382,7 +387,7 @@ module App
       def epic_landed_jobs_count(child_jobs, stats = nil)
         return stats.fetch(:landed_jobs_count) if stats
 
-        child_jobs.count { |job| job.closed? && Epic::MERGED_JOB_CLOSURE_REASONS.include?(job.closure_reason) }
+        child_jobs.count { |job| WorkStatus.classify(job.state, job.closure_reason)[:outcome] == "merged" }
       end
 
       def epic_open_child_count(child_jobs, stats = nil)
@@ -414,26 +419,13 @@ module App
       def epic_job_state_counts(child_jobs, stats = nil)
         return stats.fetch(:job_state_counts) if stats
 
-        child_jobs.each_with_object(Hash.new(0)) do |job, counts|
-          state = if job.closure_reason == "preempted" || job.closure_reason&.start_with?("external_pr_")
-                    "preempted"
-          else
-                    job.state
-          end
-          counts[state] += 1
-        end.to_h
+        dashboard_statuses_for(child_jobs).values.map { |status| status.fetch(:effective_state) }.tally
       end
 
       def epic_max_commits_behind_base(child_jobs, stats = nil)
         return stats.fetch(:max_commits_behind_base) if stats
 
         child_jobs.select { |job| job.parent_job_id.nil? }.filter_map(&:commits_behind_base).max
-      end
-
-      def epic_landing?(child_jobs, stats = nil)
-        return stats.fetch(:job_state_counts).fetch("landing", 0).positive? if stats
-
-        child_jobs.any?(&:landing?)
       end
 
       def epic_stuck?(epic, child_jobs, stats = nil)
@@ -447,7 +439,7 @@ module App
         epic.in_progress? &&
           child_jobs.any? &&
           child_jobs.none?(&:open?) &&
-          !child_jobs.all? { |job| job.closed? && Epic::SUCCESSFUL_JOB_CLOSURE_REASONS.include?(job.closure_reason) }
+          !child_jobs.all? { |job| WorkStatus.classify(job.state, job.closure_reason)[:outcome].in?(%w[merged success]) }
       end
 
       def all_epic_jobs_closed?(child_jobs, stats = nil)
