@@ -69,21 +69,17 @@ class IngestIssueImagesJob < ApplicationJob
 
       file.write(body)
       file.rewind
-      # `file_required_for_upload` validates that the file is attached
-      # before save — build + attach + save so the validation passes
-      # in one pass instead of trying to create-then-attach.
       attachment = job.job_attachments.build(
         attachment_type: :uploaded_file,
         source_url: url,
         content_type: content_type,
         byte_size: byte_size
       )
-      attachment.file.attach(StoredUpload.blob!(
+      StoredUpload.save_document!(attachment,
         io: file,
         filename: filename_for(url, content_type),
         content_type: content_type
-      ))
-      attachment.save!
+      )
     end
   rescue ActiveRecord::RecordNotUnique
     # Another worker attached the same source between the existence
