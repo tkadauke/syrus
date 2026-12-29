@@ -280,21 +280,21 @@ describe("urgent row highlight", () => {
     renderTable([jobItem(1, "urgent")])
     const pill = screen.getByText("Urgent")
     const row = pill.closest("tr")
-    expect(row?.className).toContain("bg-red-50")
+    expect(row?.className).toContain("bg-danger-surface")
   })
 
   it("does not apply a red background to high-priority rows", () => {
     renderTable([jobItem(2, "high")])
     const pill = screen.getByText("High")
     const row = pill.closest("tr")
-    expect(row?.className ?? "").not.toContain("bg-red-50")
+    expect(row?.className ?? "").not.toContain("bg-danger-surface")
   })
 
   it("does not apply a red background to medium-priority rows", () => {
     const { container } = renderTable([jobItem(3, "medium")])
     const tbody = container.querySelector("tbody")
     const row = tbody?.querySelector("tr")
-    expect(row?.className ?? "").not.toContain("bg-red-50")
+    expect(row?.className ?? "").not.toContain("bg-danger-surface")
   })
 
   it("renders the mobile jobs list edge-to-edge without a boxed card margin", () => {
@@ -311,6 +311,50 @@ describe("urgent row highlight", () => {
   })
 })
 
+describe.each(["desktop", "mobile", "kanban"])("%s effective Job state", (view) => {
+  function renderJob(overrides: Partial<DashboardJobItem>) {
+    mockMediaQuery(view !== "mobile")
+    const item = { ...mobileJobItem(1, "urgent"), ...overrides }
+    const payload = buildPayload([item])
+    payload.controls.columns.required.push({ key: "state", title: "State" })
+    if (view === "kanban") {
+      payload.view = "kanban"
+      payload.lanes = [{ key: item.state, title: "Jobs", count: 1, items: [item] }]
+    }
+    return renderPayload(payload).container
+  }
+
+  it("keeps urgency separate from the single info spinner", () => {
+    const container = renderJob({ state: "queued", summary_state: "running" })
+    expect(screen.getByText("Running").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "info")
+    expect(screen.getByText("Urgent")).toBeInTheDocument()
+    expect(container.querySelectorAll("[data-work-motion=spin]")).toHaveLength(1)
+    expect(container.querySelector("article, tbody tr")).toHaveClass("bg-danger-surface")
+  })
+
+  it.each([
+    ["external_pr_merged", "Merged", "success"],
+    ["external_pr_closed", "Closed", "neutral"]
+  ])("resolves %s before stale summary evidence", (closure_reason, label, tone) => {
+    const container = renderJob({ state: "closed", summary_state: "preempted", closure_reason })
+    expect(screen.getByText(label).closest("[data-work-tone]")).toHaveAttribute("data-work-tone", tone)
+    expect(container.querySelector("[data-work-motion]")).toBeNull()
+  })
+
+  it("uses exactly one landing animation for an approved Job holding the lane", () => {
+    const container = renderJob({ state: "approved", summary_state: "landing" })
+    expect(screen.getByText("Landing")).toBeInTheDocument()
+    expect(container.querySelectorAll("[data-work-motion=dock], [data-work-motion=fade]")).toHaveLength(1)
+  })
+
+  it("shows the landing failure instead of active landing", () => {
+    const container = renderJob({ state: "landing", summary_state: "landing", landing_failure_reason: "Required checks failed" })
+    expect(screen.getByText("Landing failed").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "danger")
+    expect(screen.getByText("Required checks failed")).toBeInTheDocument()
+    expect(container.querySelector("[data-work-motion]")).toBeNull()
+  })
+})
+
 describe("urgent kanban card highlight", () => {
   function kanbanPayload(item: DashboardJobItem): DashboardPayload {
     return { ...buildPayload([item]), view: "kanban", lanes: [{ key: "running", title: "Running", count: 1, items: [item] }] }
@@ -319,13 +363,13 @@ describe("urgent kanban card highlight", () => {
   it("applies a red background to the kanban card for urgent jobs", () => {
     const { container } = renderPayload(kanbanPayload(kanbanJobItem(1, "urgent")))
     const article = container.querySelector("article")
-    expect(article?.className).toContain("bg-red-50")
+    expect(article?.className).toContain("bg-danger-surface")
   })
 
   it("does not apply a red background to the kanban card for high-priority jobs", () => {
     const { container } = renderPayload(kanbanPayload(kanbanJobItem(2, "high")))
     const article = container.querySelector("article")
-    expect(article?.className ?? "").not.toContain("bg-red-50")
+    expect(article?.className ?? "").not.toContain("bg-danger-surface")
   })
 
   it("translates priority and dependency summaries into German", async () => {
@@ -343,6 +387,7 @@ describe("urgent kanban card highlight", () => {
 
       renderPayload(kanbanPayload(item))
       expect(screen.getByText("Hoch")).toBeInTheDocument()
+      expect(screen.getByText("Läuft")).toBeInTheDocument()
       expect(screen.getByText("1/2 Abhängigkeiten blockiert")).toBeInTheDocument()
       expect(screen.getByLabelText("Auslöser des aktiven Workflows: Initial")).toBeInTheDocument()
     } finally {
