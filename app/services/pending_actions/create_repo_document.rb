@@ -10,12 +10,11 @@ module PendingActions
         kind: "file",
         title: payload.fetch("title").to_s
       )
-      document.file.attach(StoredUpload.blob!(
+      StoredUpload.save_document!(document,
         io: StringIO.new(payload.fetch("body").to_s),
         filename: document_filename(document.title),
         content_type: "text/markdown"
-      ))
-      document.save!
+      )
       document
     end
 
