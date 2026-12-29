@@ -47,7 +47,7 @@ class MergeTrainFailureHandler
     delete_integration_branch(train) unless preserve_branch_for_fix_replay?(train)
 
     train.members.each do |member|
-      next if member.state == "merged"
+      next if %w[merged ejected].include?(member.state)
 
       job = member.job
 
@@ -76,7 +76,7 @@ class MergeTrainFailureHandler
       # failing to start says nothing about any member's work either, so they
       # go back to the queue with their approval rather than through
       # fail_landing, which made an operator re-approve every member.
-      if !@allow_preservation
+      if !@allow_preservation || unaffected_by_conflict?(train, member)
         defer_torn_down_member!(job, reason) if job.landing?
         member.update!(state: "failed", reason: reason.truncate(500))
         next
@@ -105,6 +105,15 @@ class MergeTrainFailureHandler
   end
 
   private
+
+  # A member conflict says nothing about the other members' approvals.
+  def unaffected_by_conflict?(train, member)
+    diagnostic = failed_run&.run_diagnostic
+    return false unless diagnostic&.problem_code == "merge_train_rebase_conflict"
+
+    id = diagnostic.problem_evidence.to_h["member_job_id"]
+    id != member.job_id && train.members.any? { |row| row.job_id == id }
+  end
 
   # CancelWorkflowForClosedJob stamps `cancelled_reason: job_closed`.
   def cancelled_for_closed_member?

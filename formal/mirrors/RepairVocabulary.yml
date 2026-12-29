@@ -18,6 +18,123 @@ models:
     owner: Availability
     method: active_retry_run?
     sha: f1391b55cf4bfc71
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: self.latest
+    sha: 56204febe3bcd5d8
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: initialize
+    sha: deaff4298ffed2b5
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: authorized?
+    sha: ae551a9b1b09d6e7
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: refuse!
+    sha: fcaeb0192ccd0da5
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: rebuild_train
+    sha: ce99548ee7a4f657
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: eject_member
+    sha: 9b955cd43d9ae406
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: train_entry
+    sha: 28c36b05b756f3df
+  - path: app/services/mcp/tools/train_repair_support.rb
+    owner: TrainRepairSupport
+    method: propose_repair
+    sha: 4b197d0b5e3c05d6
+  - path: app/services/mcp/tools/eject_train_member_tool.rb
+    owner: EjectTrainMemberTool
+    method: self.call
+    sha: 8131229af83142e7
+  - path: app/services/mcp/tools/rebuild_merge_train_tool.rb
+    owner: RebuildMergeTrainTool
+    method: self.call
+    sha: 2e954bd24c0127aa
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: repair_action?
+    sha: 3e874997f47ed501
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: repair_snapshot_targets
+    sha: 759795312e224830
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: execute
+    sha: d12537fcf99a990a
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: validate_payload
+    sha: caa606e205bce539
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: presentation_label
+    sha: 47dcb0055dfa7997
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: presentation_detail
+    sha: 963350212041ada0
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: train
+    sha: a80e9115a2875b6a
+  - path: app/services/pending_actions/rebuild_merge_train.rb
+    owner: RebuildMergeTrain
+    method: ejected_id
+    sha: a099c9fe7462281a
+  - path: app/services/pending_actions/eject_train_member.rb
+    owner: EjectTrainMember
+    method: ejected_id
+    sha: b28c774a627be80d
+  - path: app/services/app/merge_train_status.rb
+    owner: MergeTrainStatus
+    method: self.for_epic
+    sha: 8cc3679afcde857f
+  - path: app/services/app/merge_train_status.rb
+    owner: MergeTrainStatus
+    method: self.for_job
+    sha: 00a0c51c024ecf29
+  - path: app/services/app/merge_train_status.rb
+    owner: MergeTrainStatus
+    method: initialize
+    sha: 1c6d046354035885
+  - path: app/services/app/merge_train_status.rb
+    owner: MergeTrainStatus
+    method: payload
+    sha: 2283a28a3a7019b1
+  - path: app/services/app/merge_train_status.rb
+    owner: MergeTrainStatus
+    method: repairs
+    sha: d20a97e6bc0b3083
+  - path: app/services/app/merge_train_status.rb
+    owner: MergeTrainStatus
+    method: current_train
+    sha: 0a670130809b44b3
+  - path: app/services/app/job_detail_payload.rb
+    owner: JobDetailPayload
+    method: header_payload
+    sha: 580ffabb3883a137
+  - path: app/controllers/api/v1/app/epics_controller.rb
+    owner: EpicsController
+    method: detail_payload
+    sha: d242744228379f62
+  - path: app/frontend/components/TrainRepairs.tsx
+    function: TrainRepairs
+    sha: abad756554724753
+  - path: app/frontend/routes/JobDetail.tsx
+    function: JobMergeTrainPanel
+    sha: 279b25e352685cf9
+  - path: app/frontend/routes/EpicDetail.tsx
+    function: MergeTrainStatusBanner
+    sha: 24020e6476d51447
   - path: app/frontend/routes/jobDetail/RecoveryCard.tsx
     function: RecoveryCard
     sha: 19df34898ab86057
@@ -344,7 +461,7 @@ models:
   - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
     owner: JobLifecycleController
     method: repair
-    sha: 37aa3818ccffb83d
+    sha: 9b780b46be086a4d
   - path: app/services/mcp/tools/close_job_tool.rb
     owner: CloseJobTool
     method: call

@@ -64,5 +64,31 @@ theorem after_merged_has_evidence :
     allMembers.all (fun m => [true, false].all fun sha => !mergedAfter sha m || (sha && evidence m)) = true := by
   decide
 
+/-- A rebuild verifies the live PR, then checks the fetched commit again
+    before integrating. The ordinary landing evidence is still required. -/
+structure Rebuild where
+  recordedHead : Option Nat
+  liveHead : Nat
+  fetchedHead : Nat
+  approved : Bool
+  openPR : Bool
+  mergeable : Bool
+
+def rebuildMerged (r : Rebuild) (sha : Bool) (m : Member) : Bool :=
+  r.approved && r.openPR && r.mergeable && r.recordedHead == some r.liveHead &&
+    r.recordedHead == some r.fetchedHead && mergedAfter sha m
+
+theorem rebuild_train_preserves_evidence (r : Rebuild) (sha : Bool) (m : Member)
+    (h : rebuildMerged r sha m) :
+    r.recordedHead = some r.fetchedHead ∧ r.liveHead = r.fetchedHead ∧
+    r.approved ∧ r.openPR ∧ r.mergeable ∧ sha ∧ evidence m := by
+  simp [rebuildMerged, mergedAfter] at h
+  obtain ⟨⟨⟨⟨⟨ha, ho⟩, hm⟩, hl⟩, hf⟩, hs, landedM⟩ := h
+  refine ⟨hf, Option.some.inj (hl.symm.trans hf), ha, ho, hm, hs, ?_⟩
+  revert landedM
+  cases m with
+  | mk recorded anc recent patch rebased =>
+    cases anc <;> simp [landed, evidence] <;> grind
+
 end TrainEvidence
 end SyrusModel

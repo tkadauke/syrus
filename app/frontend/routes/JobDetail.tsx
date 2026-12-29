@@ -1,3 +1,4 @@
+import { TrainRepairs } from "../components/TrainRepairs"
 import { keepPreviousDataWithin } from "../lib/placeholderData"
 import { RelativeTimestamp } from "../components/RelativeTimestamp"
 import { AbsoluteTimestamp } from "../components/AbsoluteTimestamp"
@@ -2190,6 +2191,7 @@ function JobMergeTrainPanel({ payload }: { payload: JobDetailPayload }) {
         {payload.epic ? ` · ${payload.epic.display_number}` : ""}
       </span>
       <span className="mt-1 block">{jobMergeTrainDetail(status, t)}</span>
+      {status.repairs?.length ? <TrainRepairs status={status} /> : null}
       {status.branch ? <code className="mt-1 block break-all font-mono text-xs">{status.branch}</code> : null}
     </Notice>
   )

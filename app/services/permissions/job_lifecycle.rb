@@ -27,6 +27,8 @@ module Permissions
       "approve_job" => Operation.new(JOBS, "approve", STATE_CHANGE, :medium),
       "unapprove_job" => Operation.new(JOBS, "unapprove", STATE_CHANGE, :medium),
       "hold_job_relaunches" => Operation.new(JOBS, "hold_relaunches", WORK_CONTROL, :medium),
+      "eject_train_member" => Operation.new(JOBS, "eject_member", WORK_CONTROL, :medium),
+      "rebuild_merge_train" => Operation.new(JOBS, "rebuild_train", WORK_CONTROL, :medium),
       "hold_job" => Operation.new(JOBS, "hold", DESTRUCTIVE_CONTROL, :high),
       "reset_job" => Operation.new(JOBS, "reset", DESTRUCTIVE_CONTROL, :critical),
       "retry_job" => Operation.new(JOBS, "retry", WORK_CONTROL, :medium),
