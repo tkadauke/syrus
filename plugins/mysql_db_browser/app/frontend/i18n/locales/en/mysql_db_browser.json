@@ -121,6 +121,7 @@
   "grid_no_rows": "No rows.",
   "grid_sort_by": "Sort by {{column}}, {{direction}}",
   "content_loading": "Loading rows…",
+  "content_row_too_large": "The first row exceeds the preview limit. Select fewer columns in the query builder.",
   "content_error_fallback": "Unable to load rows.",
   "content_page": "Page {{page}}",
   "content_prev": "Previous",

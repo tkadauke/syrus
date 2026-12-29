@@ -35,7 +35,10 @@ module MysqlDbBrowser
           payload = { connections: profiles.map(&:to_h) }
         else
           profile = access&.find_for_agent!(profile_id)
-          raise AgenticAccess::ConnectionNotFound unless profile
+          unless profile
+            audit_refusal(context, access)
+            raise AgenticAccess::ConnectionNotFound
+          end
 
           options = { context:, tool_name: "postgresql.read" }
           inspector = SchemaInspector.new(profile, **options)
@@ -53,5 +56,20 @@ module MysqlDbBrowser
     rescue StandardError
       MCP::Tool::Response.new([ { type: "text", text: "PostgreSQL read unavailable" } ], error: true)
     end
+
+    def self.audit_refusal(context, access)
+      return unless context.agent_actor
+
+      # Attribute the refusal to the grant, never to an untrusted target ID.
+      scope = Array(context.capability_scopes["postgresql.read"]).map(&:to_s)
+      return if scope.empty?
+
+      granted = access&.list&.find { |candidate| scope.include?(candidate.id.to_s) }
+      return unless granted
+
+      QueryAudit.record_tool_call!(connection: granted, user: context.user, actor: context.agent_actor,
+        tool_name:, success: false, error_message: "Rejected: PostgreSQL profile unavailable or outside the coworker grant scope.")
+    end
+    private_class_method :audit_refusal
   end
 end

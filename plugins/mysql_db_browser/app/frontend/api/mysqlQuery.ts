@@ -27,6 +27,7 @@ export type MysqlContentResult = MysqlQueryResult & {
   page: number
   per_page: number
   has_more: boolean
+  next_offset?: number
 }
 
 export function executeMysqlQuery(connectionId: number, sql: string) {
@@ -37,13 +38,14 @@ export function fetchMysqlTableContent(
   connectionId: number,
   database: string,
   table: string,
-  params: { q?: string; sort_by?: string; sort_dir?: "asc" | "desc"; page?: number; per_page?: number }
+  params: { q?: string; sort_by?: string; sort_dir?: "asc" | "desc"; page?: number; offset?: number; per_page?: number }
 ) {
   const search = new URLSearchParams()
   if (params.q) search.set("q", params.q)
   if (params.sort_by) search.set("sort_by", params.sort_by)
   if (params.sort_dir) search.set("sort_dir", params.sort_dir)
   if (params.page) search.set("page", String(params.page))
+  if (params.offset !== undefined) search.set("offset", String(params.offset))
   if (params.per_page) search.set("per_page", String(params.per_page))
 
   const query = search.toString()

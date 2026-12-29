@@ -19,23 +19,28 @@ export function MysqlContentTab({ connectionId, database, table }: { connectionI
   const { t } = useT("mysql_db_browser")
   const location = useLocation()
   const [sort, setSort] = useState<MysqlGridSort | null>(null)
-  const [page, setPage] = useState(1)
+  const [offsets, setOffsets] = useState([0])
+  const page = offsets.length
+  const offset = offsets[page - 1]
   const filterQ = new URLSearchParams(location.search).get("q") ?? undefined
 
   const content = useQuery({
-    queryKey: ["mysql_db_browser", "content", connectionId, database, table, filterQ, sort?.column, sort?.direction, page],
+    queryKey: ["mysql_db_browser", "content", connectionId, database, table, filterQ, sort?.column, sort?.direction, page, offset],
     queryFn: () => fetchMysqlTableContent(connectionId, database, table, {
       q: filterQ,
       sort_by: sort?.column,
       sort_dir: sort?.direction,
       page,
+      offset,
       per_page: PER_PAGE
     }),
     placeholderData: keepPreviousData
   })
 
+  const nextOffset = content.isPlaceholderData ? undefined : content.data?.next_offset
+
   function onSort(column: string) {
-    setPage(1)
+    setOffsets([0])
     setSort((current) => (current?.column === column ? { column, direction: current.direction === "asc" ? "desc" : "asc" } : { column, direction: "asc" }))
   }
 
@@ -44,7 +49,7 @@ export function MysqlContentTab({ connectionId, database, table }: { connectionI
       <FilterBar
         filter={content.data?.filter ?? null}
         filterSchema={content.data?.filter_schema ?? []}
-        onFilterApplied={() => setPage(1)}
+        onFilterApplied={() => setOffsets([0])}
         pathname={location.pathname}
         search={location.search}
       />
@@ -54,6 +59,7 @@ export function MysqlContentTab({ connectionId, database, table }: { connectionI
       {content.data && !content.data.available ? <MysqlQueryErrorPanel error={content.data.error} /> : null}
       {content.data?.available ? (
         <>
+          {content.data.truncated && !content.data.rows.length ? <p role="alert">{t("content_row_too_large")}</p> : null}
           <MysqlResultsGrid
             columns={content.data.columns}
             onSort={onSort}
@@ -67,15 +73,15 @@ export function MysqlContentTab({ connectionId, database, table }: { connectionI
               <button
                 className={`rounded border px-3 py-1 ${page <= 1 ? "border-gray-200 text-gray-300 dark:border-gray-800 dark:text-gray-700" : "border-gray-300 hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-800"}`}
                 disabled={page <= 1}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                onClick={() => setOffsets((current) => current.slice(0, -1))}
                 type="button"
               >
                 {t("content_prev")}
               </button>
               <button
-                className={`rounded border px-3 py-1 ${!content.data.has_more ? "border-gray-200 text-gray-300 dark:border-gray-800 dark:text-gray-700" : "border-gray-300 hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-800"}`}
-                disabled={!content.data.has_more}
-                onClick={() => setPage((current) => current + 1)}
+                className={`rounded border px-3 py-1 ${nextOffset === undefined ? "border-gray-200 text-gray-300 dark:border-gray-800 dark:text-gray-700" : "border-gray-300 hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-800"}`}
+                disabled={nextOffset === undefined}
+                onClick={() => nextOffset !== undefined && setOffsets([...offsets, nextOffset])}
                 type="button"
               >
                 {t("content_next")}

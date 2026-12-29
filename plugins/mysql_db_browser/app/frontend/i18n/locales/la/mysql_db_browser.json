@@ -121,6 +121,7 @@
   "grid_no_rows": "Nulli versus.",
   "grid_sort_by": "Ordina secundum {{column}}, {{direction}}",
   "content_loading": "Versus onerantur…",
+  "content_row_too_large": "Primus versus modum praemonstrationis excedit. Pauciores columnas in aedificatore interrogationum elige.",
   "content_error_fallback": "Versus onerari non possunt.",
   "content_page": "Pagina {{page}}",
   "content_prev": "Prior",

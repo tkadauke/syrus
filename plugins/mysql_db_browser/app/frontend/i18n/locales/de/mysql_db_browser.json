@@ -121,6 +121,7 @@
   "grid_no_rows": "Keine Zeilen.",
   "grid_sort_by": "Sortieren nach {{column}}, {{direction}}",
   "content_loading": "Zeilen werden geladen…",
+  "content_row_too_large": "Die erste Zeile überschreitet das Vorschau-Limit. Wähle im Abfrageeditor weniger Spalten aus.",
   "content_error_fallback": "Zeilen konnten nicht geladen werden.",
   "content_page": "Seite {{page}}",
   "content_prev": "Zurück",

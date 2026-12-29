@@ -88,6 +88,56 @@ RSpec.describe "PostgreSQL browser", type: :request do
     expect(response.parsed_body.fetch("postgresql_connections")).to be_empty
   end
 
+  it "keeps JSON nulls in their original admin bind positions" do
+    sign_in_as(admin)
+    client = instance_double(PG::Connection, finish: nil, exec: nil, set_single_row_mode: nil)
+    expect(PG).to receive(:connect).and_return(client)
+    sql = "SELECT $1::text, $2::int, $3::boolean, $4::text"
+    expect(client).to receive(:send_query_params).with(sql, [ nil, 42, false, nil ])
+    row = instance_double(PG::Result, check: nil, fields: %w[a b c d], values: [ [ nil, "42", "f", nil ] ], clear: nil)
+    allow(client).to receive(:get_result).and_return(row, nil)
+    post "#{path}/query", params: { mysql_query: { sql:, binds: [ nil, 42, false, nil ] } }, as: :json
+    expect(response.parsed_body.fetch("rows")).to eq([ [ nil, "42", "f", nil ] ])
+  end
+
+  it "audits out-of-scope coworker reads against the granted profile on both MCP surfaces" do
+    expect(PG).not_to receive(:connect)
+    other = profile.dup
+    other.update!(label: "Other")
+    actor = Coworkers::Coworker.create!(owner_user: admin, name: "Sam", handle: "sam-pg",
+      workspace_repo: "https://github.com/example/workspace.git")
+    { chat: AgentRole::COWORKER_CHAT, run: AgentRole::COWORKER }.each do |surface, role|
+      context = McpToolContext.new(surface:, role:, user: admin, agent_actor: actor,
+        granted_capabilities: [ "postgresql.read" ], capability_scopes: { "postgresql.read" => profile.id })
+      allow(McpToolContext).to receive(:from_server_context).and_return(context)
+      expect {
+        expect(tool.call(server_context: {}, action: "query", profile_id: other.id, sql: "SELECT 'private'")).to be_error
+      }.to change(MysqlQueryAudit, :count).by(1)
+      expect(MysqlQueryAudit.last).to have_attributes(database_profile: profile, user: admin, agent_actor: actor,
+        success: false, read_only: true, statement: "/* MCP tool call: postgresql_read */", error_message: /outside/)
+    end
+  end
+
+  it "continues a byte-limited preview from the first row that did not fit" do
+    sign_in_as(admin)
+    inspector = instance_double(MysqlDbBrowser::SchemaInspector, table: { columns: { available: true, rows: [ { name: "id", data_type: "integer" } ] } })
+    allow(MysqlDbBrowser::SchemaInspector).to receive(:new).and_return(inspector)
+    stub_const("MysqlDbBrowser::PostgresqlExecutor::MAX_RESULT_BYTES", 4)
+    client = instance_double(PG::Connection, finish: nil, exec: nil, cancel: nil, set_single_row_mode: nil)
+    allow(PG).to receive(:connect).and_return(client)
+    expect(client).to receive(:send_query_params).with(/LIMIT 51 OFFSET 0/, []).ordered
+    expect(client).to receive(:send_query_params).with(/LIMIT 51 OFFSET 2/, []).ordered
+    rows = %w[1 2 3 3].map { |id| instance_double(PG::Result, check: nil, fields: [ "id" ], values: [ [ id ] ], clear: nil) }
+    allow(client).to receive(:get_result).and_return(*rows, nil)
+    url = "#{path}/schema/public/tables/items/content"
+    get url
+    expect(response.parsed_body).to include("rows" => [ [ "1" ], [ "2" ] ], "row_count" => 2,
+      "truncated" => true, "has_more" => true, "next_offset" => 2)
+    get url, params: { page: 2, offset: response.parsed_body.fetch("next_offset") }
+    expect(response.parsed_body).to include("rows" => [ [ "3" ] ], "has_more" => false)
+    expect(client).to have_received(:cancel).once
+  end
+
   it "fails closed when the server refuses the read-only transaction" do
     client = instance_double(PG::Connection, finish: nil)
     expect(PG).to receive(:connect).and_return(client)
@@ -156,8 +206,8 @@ RSpec.describe "PostgreSQL browser", type: :request do
       expect(db.exec("SELECT count(*) FROM #{target}").values).to eq([ [ "3" ] ])
       expect(MysqlQueryAudit.last.success).to be(false)
 
-      post "#{path}/query", params: { mysql_query: { sql: "SELECT $1::text, $2::int, $3::boolean", binds: [ "O'Brien", 17, false ] } }, as: :json
-      expect(response.parsed_body.fetch("rows")).to eq([ [ "O'Brien", "17", "f" ] ])
+      post "#{path}/query", params: { mysql_query: { sql: "SELECT $1::text, $2::int, $3::boolean, $4::text", binds: [ "O'Brien", 17, false, nil ] } }, as: :json
+      expect(response.parsed_body.fetch("rows")).to eq([ [ "O'Brien", "17", "f", nil ] ])
       expect(MysqlQueryAudit.last.statement).not_to include("O'Brien")
       run = Factories.job(user: admin, repository: Factories.repository(user: admin)).initial_run
       [ { chat_session: chat }, { run_id: run.id } ].each do |server_context|
