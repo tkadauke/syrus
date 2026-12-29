@@ -50,12 +50,16 @@ RSpec.describe DataInvariants::ChatToolSet do
     JSON.parse(text)
   end
 
-  def approved_read(name, **args)
+  def pending_request(name, **args)
     tool = Mcp::Sidecar.chat_tools(chat, tier: :deferred).find { |candidate| candidate.tool_name == name }
     response = tool.call(server_context: { chat_session: chat }, **args)
     pending = JSON.parse(response.content.first.fetch(:text))
     expect(pending.fetch("authorization_status")).to eq("waiting")
-    request = ChatPendingAction.find(pending.fetch("pending_action_id"))
+    ChatPendingAction.find(pending.fetch("pending_action_id"))
+  end
+
+  def approved_read(name, **args)
+    request = pending_request(name, **args)
     item = request.authorization_items.sole
     Permissions::AuthorizationDecision.new(request:, item:, user:).call(decision: "approved")
     request.reload.execute_confirmation!(raise_on_error: true)
@@ -218,6 +222,35 @@ RSpec.describe DataInvariants::ChatToolSet do
       end
     end
 
+    it "distinguishes cursor operations in approval evidence without changing the resource scope" do
+      args = refs.merge(confirm: true)
+      read("enable_data_invariant_rule", **args, operation: "full_reset")
+      %w[resume full_reset rewind].each do |operation|
+        extra = operation == "rewind" ? { from_check_id: 42 } : {}
+        request = pending_request("enable_data_invariant_rule", **args, operation: operation, **extra)
+        item = request.authorization_items.sole
+        expect(item.resource_scope).to eq(refs.merge(extra).stringify_keys)
+        expect(item.normalized_arguments).to eq(item.resource_scope.merge("operation" => operation))
+        presented = Permissions::RequestPresenter.new(request, current_user: user).as_json
+        expect(presented[:items].sole[:arguments]).to eq(item.normalized_arguments)
+      end
+    end
+
+    it "records boolean identity decisions without exposing SQL, bind values or arbitrary text" do
+      query = draft.merge(sql: "SELECT id FROM private_accounts WHERE name = ?",
+        parameters: [ { name: "name", type: "text", value: "private_value" } ])
+      ids = refs.except(:version_id).merge(expected_number: 1)
+      [ true, false ].each do |decision|
+        request = pending_request("update_data_invariant_rule", **ids, draft: query, confirm: true,
+          confirm_same_identity: decision)
+        item = request.authorization_items.sole
+        expect(item.resource_scope).to eq(ids.stringify_keys)
+        expect(item.normalized_arguments).to eq(ids.stringify_keys.merge("confirm_same_identity" => decision))
+      end
+      descriptor = DataInvariants::PermissionProvider.capability_descriptor("data_invariants/enable_data_invariant_rule@v1")
+      expect(descriptor.redact(operation: "private_text", confirm_same_identity: "true")).to eq({})
+    end
+
     it "requires an exact audited approval and stages immutable versions, preserving the active version" do
       result = approved_read("create_data_invariant_rule", **create_args)
       expect(result).to include("state" => "draft", "number" => 1)
@@ -290,6 +323,22 @@ RSpec.describe DataInvariants::ChatToolSet do
 
     context "as a non-administrator" do
       let(:user) { Factories.user(admin: false) }
+
+      it "loads action grants once per discovery and reflects revocations on the next pass" do
+        grant = target.action_grants.create!(user_id: user.id, action: "edit")
+        target.action_grants.create!(user_id: user.id, action: "test")
+        reads = []
+        capture = lambda do |*, payload|
+          reads << payload[:sql] if payload[:sql].match?(/SELECT .*data_invariants_action_grants/i)
+        end
+        discover = -> { described_class.tool_definitions(tier: :deferred, chat_session: chat).pluck(:name) }
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+          expect(discover.call).to contain_exactly("create_data_invariant_rule", "update_data_invariant_rule", "test_data_invariant_rule")
+        end
+        expect(reads.size).to eq(1)
+        grant.destroy!
+        expect(discover.call).to eq([ "test_data_invariant_rule" ])
+      end
 
       it "limits test, edit, activation, cursor and execution grants to their target and rechecks queued authority" do
         target.action_grants.create!(user_id: user.id, action: "test")

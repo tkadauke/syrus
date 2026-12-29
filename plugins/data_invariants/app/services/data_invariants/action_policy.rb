@@ -23,10 +23,15 @@ module DataInvariants
       @context = context
     end
 
+    def discoverable_actions
+      return [] unless eligible?
+      return ActionGrant::ACTIONS if @context.user.admin?
+
+      ActionGrant.where(user_id: @context.user.id, action: ActionGrant::ACTIONS).distinct.pluck(:action)
+    end
+
     def allowed?(action, target: nil)
-      return false unless ActionGrant::ACTIONS.include?(action.to_s) && DataInvariants.enabled?
-      return false unless @context.user&.persisted? && !@context.agent_actor
-      return false unless @context.surface == :admin || (@context.chat? && PermissionProvider::ACTION_ROLES.include?(@context.role))
+      return false unless ActionGrant::ACTIONS.include?(action.to_s) && eligible?
       return true if @context.user.admin?
 
       grants = ActionGrant.where(user_id: @context.user.id, action: action.to_s)
@@ -57,6 +62,14 @@ module DataInvariants
       credential
     rescue CredentialStore::Broker::Error
       raise ActiveRecord::RecordNotFound
+    end
+
+    private
+
+    def eligible?
+      return false unless DataInvariants.enabled? && @context.user&.persisted? && !@context.agent_actor
+
+      @context.surface == :admin || (@context.chat? && PermissionProvider::ACTION_ROLES.include?(@context.role))
     end
   end
 end
