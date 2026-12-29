@@ -317,7 +317,7 @@ RSpec.describe ChatProposal do
   end
 
   describe "unresolved JobDependency placeholders" do
-    it "removes orphaned placeholders and starts queued workflows when a proposal is rejected" do
+    it "keeps queued workflows blocked when a proposal is rejected" do
       blocked_job = Factories.job_record(user: user, repository: repository, kind: "direct", issue_number: nil, state: "queued")
       _workflow, first_step = queued_workflow_for(blocked_job)
       dependency = JobDependency.create!(
@@ -329,11 +329,11 @@ RSpec.describe ChatProposal do
 
       expect {
         dependency.unresolved_chat_proposal.update!(state: "rejected")
-      }.to change { JobDependency.exists?(dependency.id) }.from(true).to(false)
-        .and change { first_step.runs.count }.by(1)
+      }.not_to change { first_step.runs.count }
+      expect(dependency.reload.pending_reference_state).to eq("orphaned")
     end
 
-    it "removes placeholders and starts queued workflows when a proposal is deleted" do
+    it "prevents permanent deletion while a Job depends on the proposal" do
       blocked_job = Factories.job_record(user: user, repository: repository, kind: "direct", issue_number: nil, state: "queued")
       _workflow, first_step = queued_workflow_for(blocked_job)
       upstream = proposal("deleted-upstream")
@@ -345,9 +345,9 @@ RSpec.describe ChatProposal do
       )
 
       expect {
-        upstream.destroy!
-      }.to change { JobDependency.exists?(dependency.id) }.from(true).to(false)
-        .and change { first_step.runs.count }.by(1)
+        expect { upstream.destroy! }.to raise_error(ActiveRecord::RecordNotDestroyed)
+      }.not_to change { first_step.runs.count }
+      expect(dependency.reload.unresolved_chat_proposal).to eq(upstream)
     end
   end
 
