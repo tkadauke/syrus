@@ -130,7 +130,11 @@ module App
         items: result.fetch(:items),
         lanes: lanes,
         kanban_limit: view == "kanban" ? kanban_limit : nil
-      }
+      }.tap do |payload|
+        # The separate controls response is cached per subject. Required
+        # columns follow the same folder as the rows, including saved defaults.
+        payload[:required_columns] = required_columns_json if section == "rows"
+      end
     end
 
     def section

@@ -197,6 +197,69 @@ describe("App dashboard filters and smart folders", () => {
     }
   })
 
+  it("adds and removes the desktop Blocked reason column when switching folders without reloading", async () => {
+    const restoreMedia = mockMediaQuery(true)
+    const script = document.createElement("script")
+    script.id = "syrus-bootstrap-data"
+    script.type = "application/json"
+    script.textContent = JSON.stringify(bootstrapPayload({ feature_flags: { v2_ui: true, v2_sidebar_subject_selector: true } }))
+    document.body.appendChild(script)
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      const url = new URL(String(input), "http://example.test")
+      if (url.pathname === "/api/v1/app/chats") return Response.json({ groups: [], repositories: [] })
+      if (url.pathname === "/api/v1/app/dashboard/preferences") return Response.json({ dashboard_preferences: {} })
+      const blocked = url.searchParams.get("smart_folder_id") === "7"
+      const controls = dashboardPayload().controls
+      if (blocked) controls.columns.required.splice(1, 0, { key: "blocked_reason", title: "Blocked reason" })
+      return dashboardResponse(
+        dashboardPayload({
+          controls,
+          active_smart_folder_id: blocked ? 7 : 5,
+          smart_folders: [5, 7].map((id) => ({
+            id,
+            name: id === 7 ? "Blocked" : "Queued",
+            kind: "builtin",
+            subject_type: "job",
+            visibility: "always",
+            count: 1,
+            active: id === (blocked ? 7 : 5),
+            path: `/dashboard/jobs?smart_folder_id=${id}`
+          })),
+          items: [
+            dashboardJobItem({
+              title: blocked ? "Blocked work" : "Queued work",
+              state: "queued",
+              blocked_reason: blocked ? { key: "waiting_for_implementation", params: { slug: "JOB-17" } } : null
+            })
+          ]
+        }),
+        input
+      )
+    })
+
+    try {
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter initialEntries={["/app-shell/dashboard/jobs?smart_folder_id=5"]}>
+            <App />
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+      await screen.findByText("Queued work")
+      expect(screen.queryByRole("columnheader", { name: /Blocked reason/i })).not.toBeInTheDocument()
+      fireEvent.click(await screen.findByRole("link", { name: "Blocked 1" }))
+      await screen.findByText("Blocked work")
+      expect(screen.getByRole("columnheader", { name: /Blocked reason/i })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Copy JOB-17 to clipboard" }).closest("td")).toHaveTextContent("Waiting for JOB-17 to finish implementation")
+      fireEvent.click(screen.getByRole("link", { name: "Queued 1" }))
+      await screen.findByText("Queued work")
+      expect(screen.queryByRole("columnheader", { name: /Blocked reason/i })).not.toBeInTheDocument()
+    } finally {
+      script.remove()
+      restoreMedia()
+    }
+  })
+
   it("renders dashboard smart folder visibility groups and badges", async () => {
     const script = document.createElement("script")
     script.id = "syrus-bootstrap-data"
