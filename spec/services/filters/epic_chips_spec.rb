@@ -134,6 +134,17 @@ RSpec.describe "Filters::Chips::Epics" do
   end
 
   describe "has_blocked_children" do
+    it "counts an implemented parent only when the child requires landing" do
+      epic = Factories.epic(repository: repo, state: "in_progress")
+      parent = Factories.job_record(repository: repo, state: "implemented", branch_name: "base", pr_number: 7)
+      parent.runs.create!(trigger_kind: "initial", agent_provider: parent.agent_provider, head_sha: "a" * 40)
+      child = Factories.job_record(repository: repo, epic: epic)
+      JobDependency.create!(job: child, depends_on_job: parent, source: "manual")
+      expect(run(field: "has_blocked_children", op: "is_false")).to contain_exactly(epic)
+      child.update_columns(state: "implemented")
+      expect(run(field: "has_blocked_children", op: "is_true")).to contain_exactly(epic)
+    end
+
     it "matches Epics with child Jobs that have unsatisfied dependencies" do
       parent = Factories.epic(user: user, repository: repo)
       blocked = child_job(parent)
