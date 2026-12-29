@@ -21,6 +21,7 @@ const jobStages = {
   completed: ["success", "check"],
   gave_up: ["danger", "error"],
   closed: ["neutral", "stop"],
+  cancelled: ["neutral", "stop"],
   pending: ["neutral", "clock"],
   preempted: ["neutral", "skip"],
   unknown: ["neutral", "question"],
@@ -93,7 +94,11 @@ function closure(reason: string | null | undefined, status?: JobStatusInput["wor
   if (status?.outcome === "merged") return "merged"
   if (status?.outcome === "success") return status.effective_state === "no_change_needed" ? "no_change_needed" : "completed"
   if (status?.outcome === "gave_up") return "gave_up"
-  if (status?.outcome === "neutral") return status.effective_state === "preempted" ? "preempted" : "closed"
+  if (status?.outcome === "neutral") {
+    const key = status.effective_state
+    return key === "cancelled" || key === "preempted" ? key : "closed"
+  }
+  if (reason === "cancelled" || reason === "operator_cancelled") return "cancelled"
   if (!reason) return "closed"
   if (["pr_merged", "external_pr_merged", "promotion_landed"].includes(reason)) return "merged"
   if (["no_changes", "not_needed"].includes(reason)) return "no_change_needed"

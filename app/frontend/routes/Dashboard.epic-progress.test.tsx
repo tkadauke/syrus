@@ -91,8 +91,8 @@ describe("EpicsTable apparent landing status", () => {
 
   it.each([true, false])("shows derived landing and all active counts on desktop=%s", (desktop) => {
     stubDesktopMatchMedia(desktop)
-    renderEpicsTable(epicItem({ landing: true, job_state_counts: { landing: 1, running: 3 } }))
-    expect(screen.getByLabelText("Landing · 1 of 4, Running · 3 of 4")).toBeInTheDocument()
+    renderEpicsTable(epicItem({ landing: true, job_state_counts: { landing: 1, running: 1, closed: 1, cancelled: 1 } }))
+    expect(screen.getByLabelText("Landing · 1 of 4, Running · 1 of 4, Closed · 1 of 4, Cancelled · 1 of 4")).toBeInTheDocument()
     expect(screen.getByText("Landing").closest("[data-work-tone]")).toHaveClass("bg-info-surface")
     expect(screen.queryByText("In progress")).not.toBeInTheDocument()
   })

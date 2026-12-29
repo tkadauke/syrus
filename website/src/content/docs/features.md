@@ -241,7 +241,7 @@ Priority, queue reasons, and the latest Workflow appear separately.
 
 An Epic shows **Landing** while a visible child Job is landing. Focus, hover
 over, or tap the progress bar to see the count for each stage, including
-stages that share a color.
+stages that share a color. **Cancelled** and **Closed** have separate counts.
 
 The Jobs and Epics dashboards also include a desktop-only Dependencies graph
 view for dependency relationships.
