@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "support/external_reader"
 
 RSpec.describe DataInvariants::ChatToolSet do
   let!(:admin) { Factories.user(admin: true) }
@@ -191,18 +192,14 @@ RSpec.describe DataInvariants::ChatToolSet do
 
   describe "rule operations" do
     let(:user) { admin }
-    let(:credential) do
-      CredentialStore::Credential.create!(name: "Reporting", credential_type: "database", scope_type: "instance",
-        created_by: admin, payload: "private connection")
-    end
-    let(:target) { DataInvariants::Target.create!(name: "Reporting", adapter: "mysql", credential_id: credential.id) }
+    include_context "authorized external invariant reader"
+    let(:engine) { "mysql" }
     let(:draft) do
       { sql: "SELECT id FROM private_accounts", identity_columns: [ "id" ],
         cursor: { strategy: "append_only", columns: [ "id" ] }, settings: { max_rows: 10 } }
     end
     let(:create_args) { { target_id: target.id, name: "Customers", draft: draft, confirm: true } }
     let(:database) { target.database(context: McpToolContext.from_chat_session(chat)) }
-    let(:source) { DataInvariants::Database::Source.new("private source", 1) }
     let(:created) { read("create_data_invariant_rule", **create_args) }
     let(:refs) do
       { target_id: target.id, rule_id: created.fetch("rule_id"), version_id: created.fetch("version_id") }

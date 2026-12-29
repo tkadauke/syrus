@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "support/external_reader"
 require_relative "support/postgresql_commands"
 require "sqlite3"
 require "pg"
@@ -7,14 +8,9 @@ require "mysql2"
 RSpec.describe DataInvariants::Keyset do
   let(:admin) { Factories.user(admin: true) }
   let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: admin) }
-  let(:credential) do
-    CredentialStore::Credential.create!(name: "Reports", credential_type: "database",
-      scope_type: "instance", created_by: admin, payload: "private connection")
-  end
-  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: engine, credential_id: credential.id) }
+  include_context "authorized external invariant reader"
   let(:rule) { target.rules.create!(name: "Accounts", max_rows: 5) }
   let(:database) { target.database(context: context) }
-  let(:source) { DataInvariants::Database::Source.new("reports", 1) }
   let(:columns) { %w[tenant id] }
   let(:pagination) { { "columns" => columns, "page_size" => 2 } }
   let(:query) do

@@ -1356,8 +1356,7 @@ plan and warnings after saving. **Rules** shows immutable versions.
 Open the latest to edit it. Changing the schedule requires edit and
 activation access. For external targets, you also need access to the target’s
 credential through the app, even if an administrator published the rule.
-For MySQL, non-admin schedule editors need `mysql_db_browser_execute_query`
-when the credential restricts which tools can use it.
+Schedule editors need the same background read grant as the publisher.
 **Check history** has its own per-rule view permission.
 Each check reports its trigger, version, work, duration, truncation, deferrals
 and any failure code. Cursor values require cursor access.
@@ -1575,9 +1574,17 @@ and map any ambiguous IDs explicitly. Unbound targets cannot run. The dedicated
 Syrus target needs no migration.
 Use a dedicated login with SELECT access only to the required tables and
 no file or administrative privileges. MySQL reuses a MySQL DB Browser
-connection with a default database. A saved PostgreSQL connection needs verified
-TLS, only the public schema and explicit credential grants for its host and
-the `data_invariants` tool. For a legacy login without a saved profile, you can
+connection with a default database. PostgreSQL requires verified TLS and only
+the public schema. For both engines, explicitly allow the host and grant
+`data_invariants` on the original caller’s surface. Activation and all queued
+checks also require `database.scheduled_read` on the `api` surface. Browser
+write and agent permissions do not grant this access. Disabling DB Browser
+leaves external checks running. A missing or revoked connection leaves the
+result unknown and blocks cursor advancement, episode resolution and Job filing.
+Rotating a password preserves progress. For a different database, reset identity
+and activate with a full cursor reset.
+
+For a legacy login without a saved profile, you can
 approve creation with `"create"` in the primary or replica mapping and keep
 the returned ID for rollback. Migrated PostgreSQL profiles use the
 existing `data_invariants.postgresql` credential, the public schema and full

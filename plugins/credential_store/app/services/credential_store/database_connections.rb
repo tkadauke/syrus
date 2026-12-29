@@ -59,8 +59,14 @@ module CredentialStore
       summary(profile) if profile
     end
 
-    # Legacy invariant readers have their own streaming drivers and tool grants.
-    # Only return metadata after checking the original consumer's broker policy.
+    def invariant_access(id, background: false)
+      raise Unavailable unless consumer == "data_invariants" && context&.user && !restricted?
+
+      InvariantAccess.new(context, @profiles, id, background)
+    end
+
+    # Binding and migration can inspect existing browser grants without
+    # granting permission to execute an invariant.
     def invariant_profile(id, lock: false)
       invariant_profiles([ id ], lock:).first
     end
@@ -79,7 +85,8 @@ module CredentialStore
         next unless credential && profile.default_database.present? && ENGINES[profile.engine]&.valid?(profile)
         next if context.chat? && !profile.agentic_access_enabled
 
-        invariant_broker(profile, credential).permits?(credential, visibility:)
+        invariant_broker(profile, credential).permits?(credential, visibility:) ||
+          broker(profile).permits?(credential, visibility:)
       end
     end
 

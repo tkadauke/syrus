@@ -69,8 +69,20 @@ module DataInvariants
     private
 
     def authorized?
+      return false unless source_available?
+
       ActionPolicy.new(@context).allowed?(:file_job, target: @rule.target) &&
         @views.rules.exists?(id: @rule.id) && @views.accessible_rules("violations").exists?(id: @rule.id) && repository
+    end
+
+    def source_available?
+      target = @rule.target
+      return true unless Target::EXTERNAL_ADAPTERS.include?(target.adapter)
+
+      config = @rule.active_version.evaluation
+      publisher = ActionPolicy.execution_context(target, user_id: config["author_id"],
+        chat_id: config["author_chat_id"], app: config["app_author"])
+      publisher && target.database(context: publisher).authorized_source?(config)
     end
 
     def proposal_for(violation_id)

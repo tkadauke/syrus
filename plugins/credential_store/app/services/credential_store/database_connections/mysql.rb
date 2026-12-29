@@ -89,6 +89,17 @@ module CredentialStore
         profile.username.present? && [ nil, "verify_full" ].include?(profile.tls_mode)
     end
 
+    def self.with_invariant_session(profile, password, timeout_ms, check)
+      seconds = timeout_ms.fdiv(1000).ceil
+      client = client_factory.call(**tls(profile.tls_mode), host: profile.host, port: profile.port,
+        database: profile.default_database, username: profile.username, password: password,
+        connect_timeout: [ DatabaseConnections::TIMEOUT, seconds ].min, read_timeout: seconds, write_timeout: seconds,
+        reconnect: false, local_infile: false, encoding: "utf8mb4")
+      yield DatabaseConnections::InvariantSession::Mysql.new(client, check)
+    ensure
+      client&.close
+    end
+
     def self.with_client(profile, password)
       raise DatabaseConnections::Unavailable, "Invalid MySQL target" unless valid?(profile)
 
