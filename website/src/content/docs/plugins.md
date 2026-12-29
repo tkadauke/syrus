@@ -1198,6 +1198,13 @@ observed types or the resolved database connection requires a reset, even if
 the credential reference stays the same. Local Syrus targets do not yet
 support publication.
 
+Chat agents can list and read rules, checks and violation histories, and
+list links to visible Jobs. Administrators have access across rules. Other
+users need separate grants per rule for rules, checks, violations and Job
+links. Each call asks for approval by default. Coworkers also need the matching
+capability. Tools report failure codes and cursor progress with masked evidence.
+They never run SQL or return credentials, raw cursor values or result rows.
+
 In **Admin → Data Invariants**, a new rule starts as a draft. Saving an edit
 leaves the active version running. Select a version, choose a cursor action
 and use **Test and activate**. Every activation requires a successful bounded

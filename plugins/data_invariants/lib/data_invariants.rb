@@ -49,7 +49,7 @@ module DataInvariants
     route :post, "/api/v1/admin/data_invariants/rules/:id/activate", to: "api/v1/admin/data_invariants#activate"
     route :post, "/api/v1/admin/data_invariants/rules/:id/disable", to: "api/v1/admin/data_invariants#disable"
 
-    toolkit permissions: "DataInvariants::PermissionProvider"
+    toolkit chat_tools: "DataInvariants::ChatToolSet", permissions: "DataInvariants::PermissionProvider"
     route :get, "/api/v1/admin/data_invariants/targets", to: "api/v1/admin/data_invariants#targets"
     route :get, "/api/v1/admin/data_invariants/rules", to: "api/v1/admin/data_invariants#rules"
     route :post, "/api/v1/admin/data_invariants/rules/:id/checks", to: "api/v1/admin/data_invariants#create_check"
