@@ -31,6 +31,17 @@ RSpec.describe StoredUpload do
     expect(blob.download).to eq("pdf-bytes")
   end
 
+  it "refuses to replace an existing record's file through the creation helper" do
+    document = Factories.user.documents.build(kind: "file")
+    described_class.save_document!(document, io: StringIO.new("original"), filename: "original.txt", content_type: "text/plain")
+
+    expect(ActiveStorage::Blob.service).not_to receive(:upload)
+    expect {
+      described_class.save_with_file(document, io: StringIO.new("replacement"), filename: "new.txt", content_type: "text/plain")
+    }.to raise_error(ArgumentError, "expected a new record")
+    expect(document.file.download).to eq("original")
+  end
+
   describe ".save_document" do
     let(:document) { Factories.user.documents.build(kind: "file") }
     let(:upload) { Rack::Test::UploadedFile.new(StringIO.new("notes"), "text/plain", original_filename: "notes.txt") }
