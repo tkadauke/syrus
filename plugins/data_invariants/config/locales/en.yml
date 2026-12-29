@@ -8,6 +8,7 @@ en:
               missing_version: "requires a saved rule version"
   api:
     data_invariants:
+      read_unavailable: "The requested data is unavailable."
       invalid_cursor_operation: "Choose a valid cursor operation and a compatible check for this rule version."
       invalid_activation: "Check the version, cursor choice and database connection. Activation requires a successful bounded test."
       recovery:

@@ -15,8 +15,27 @@ Use an administrator bearer token with these GET endpoints.
 - `/api/v1/admin/data_invariants/rules` lists rule settings and target IDs.
 
 The responses omit SQL, evaluation settings and credential handles. Agent
-permissions for observation and management ask for each invocation. Enabling
-the plugin does not add chat tools.
+permissions for observation and management ask for each invocation. Chat agents can
+read saved results when the plugin is enabled. Administrators can view all
+rules. Other users need an explicit grant per rule for each resource below.
+Approving an agent request cannot extend those grants. Coworkers also need
+their own matching capability enabled. Workflow agents have no access.
+
+| Resource | Chat tools |
+| --- | --- |
+| Rules | `list_data_invariant_rules`, `read_data_invariant_rule` |
+| Checks | `list_data_invariant_checks`, `read_data_invariant_check` |
+| Violations | `list_data_invariant_violations`, `read_data_invariant_violation` |
+| Job links | `list_data_invariant_job_links` |
+
+Pass `rule_id`, `check_id` or `violation_id` to the corresponding read tool.
+Lists, version history and occurrence timelines return up to 20 entries by
+default, newest IDs first. Set `limit` up to 50 and pass `next_before_id`
+as `before_id` for another page. Filter checks by `rule_id` or
+`rule_version_id`, violations by `rule_id`, and links by `violation_id`.
+Links include only Jobs visible to the user. Reads show failure codes,
+cursor progress and masked evidence. They omit SQL, connection details,
+raw cursor bounds, row identities and database messages.
 
 ## Rule lifecycle
 

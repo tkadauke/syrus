@@ -8,6 +8,7 @@ de:
               missing_version: "erfordert eine gespeicherte Regelversion"
   api:
     data_invariants:
+      read_unavailable: "Die angeforderten Daten sind nicht verfügbar."
       invalid_cursor_operation: "Wähle eine gültige Cursor-Aktion und eine passende Prüfung für diese Regelversion."
       invalid_activation: "Prüfe Version, Cursor und Datenbankverbindung. Die Aktivierung erfordert einen erfolgreichen begrenzten Test."
       recovery:
