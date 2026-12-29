@@ -1662,6 +1662,9 @@ dependency list. The Job stays blocked until you remove all unavailable
 dependencies and the remaining requirements are satisfied. Remove all references
 to the unavailable proposal before permanently deleting it or its chat.
 
+In **Dependencies**, choose **Cancel** above the search field or press
+**Escape** to close a Job or Epic search without adding a dependency.
+
 In the Job’s **Dependencies** list, you can see a `closed` requirement even
 before the upstream proposal becomes a Job. Use this mode for cleanup or
 teardown that can proceed after any closure, including failure or cancellation.
