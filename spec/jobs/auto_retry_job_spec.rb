@@ -20,6 +20,20 @@ RSpec.describe AutoRetryJob do
     expect(attempt.scheduled_at).to be > Time.current
   end
 
+  it "preserves shared backoff when only a secondary stack member is under repair" do
+    member = Factories.job_record(repository: job.repository, user: job.user, issue_number: 703)
+    workflow.update!(trigger_kind: "stack_rebase")
+    attempt = failed_attempt!(retry_kind: "failed_step")
+    stack = attach_work_unit(workflow, member_jobs: [ job, member ], state: "blocked",
+      blocked_reason: "auto_retry_backoff", blocked_details: { "auto_retry_attempt_id" => attempt.id })
+    attach_work_unit(Workflow.create!(job: member, trigger_kind: "break_glass_repair", agent_provider: "claude"))
+
+    expect_any_instance_of(AutoRetryAttempt).not_to receive(:stale_pending_reason)
+    expect { described_class.perform_now(attempt.id) }.to have_enqueued_job(described_class).with(attempt.id)
+    expect(attempt.reload).to have_attributes(skipped_reason: nil, performed_at: nil)
+    expect(stack.reload).to have_attributes(state: "blocked", blocked_reason: "auto_retry_backoff")
+  end
+
   it "does not dispatch a step or workflow retry when the recovery plan requires an operator" do
     plan = instance_double(
       Recovery::Plan::Result, automatic?: false, operator_review_step?: false,
