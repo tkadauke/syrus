@@ -26,7 +26,7 @@
     },
     {
       "id": "agent_insight_schedule_configs",
-      "sql": "SELECT x.id AS row_id FROM agent_insight_schedule_configs x WHERE x.min_jobs_since_last_run > x.max_jobs_since_last_run",
+      "sql": "SELECT x.id AS row_id FROM agent_insight_schedule_configs x WHERE x.min_jobs_since_last_run >= x.max_jobs_since_last_run",
       "identity_columns": [
         "row_id"
       ],
