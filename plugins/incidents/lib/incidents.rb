@@ -20,6 +20,8 @@ module Incidents
     route :get, "/api/v1/app/incident_decisions/options", to: "api/v1/app/incident_decisions#options"
     route :get, "/api/v1/app/incident_decisions/:id", to: "api/v1/app/incident_decisions#show"
     route :post, "/api/v1/app/incident_decisions/preview", to: "api/v1/app/incident_decisions#preview"
+    route :post, "/api/v1/app/incident_decisions/preview_attachment", to: "api/v1/app/incident_decisions#preview_attachment"
+    route :post, "/api/v1/app/incident_decisions/attach", to: "api/v1/app/incident_decisions#attach"
     route :post, "/api/v1/app/incident_decisions/file", to: "api/v1/app/incident_decisions#file"
     route :post, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#create"
     route :post, "/api/v1/app/incident_decisions/:id/decide", to: "api/v1/app/incident_decisions#decide"

@@ -44,7 +44,16 @@ You can record the outcome of a past event. Filed plans start as Scheduled.
 
 Choose **Preview filing** to check the audience, reader count and possible
 matches in the selected repositories. Edit the draft or open a match to
-check for a duplicate. Only **File incident** creates an INC reference.
+check for a duplicate. Matches open in a new tab so you keep your draft.
+Only **File incident** creates an INC reference.
+
+If an active incident already covers the problem, choose **Select evidence**
+beside the match. Keep only the text you want to share. Choose **Preview
+evidence** and check the target and reader count. Its audience may differ
+from the draft’s. **Attach evidence** adds that text to the incident’s
+decision history and closes the filing request without adding a responder.
+You need read and write access to at least one of the target’s repositories.
+The rest of the draft stays private to the proposal’s audience.
 
 ## Agent proposals
 

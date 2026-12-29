@@ -23,7 +23,7 @@ module Incidents
       DecisionRequest.transaction do
         incident = Incident.lock.find(incident_id) if incident_id
         policy = DecisionPolicy.for(action).new(incident, attrs[:proposal])
-        raise Invalid unless policy.requires_incident? == incident.present?
+        raise Invalid unless policy.proposable? && policy.requires_incident? == incident.present?
         policy.validate_shape! unless incident
         raise Forbidden unless policy.visible?(user)
         agent&.authorize!(policy)

@@ -24,10 +24,16 @@ module Incidents
     end
 
     def self.coworker_grants
+      labels = {}
       [ { name: ProposalAgent::GRANT, label: "Propose incidents", description: "Submit incident drafts for human review.",
         tools: OPERATIONS.keys, default_policy: "confirm", maximum_policy: "auto",
-        scope_options_callback: ->(user:) { Policy.new(user).repositories.ids.map { |id| [ id ] } },
-        scope_label_callback: ->(value) { Syrus::Host::RepositoryRecord.where(id: value).map(&:slug).join(", ") },
+        scope_options_callback: ->(user:) {
+          labels = Policy.new(user).repositories.order(:owner, :name).to_h { |repo| [ [ repo.id ], repo.slug ] }
+          labels.keys
+        },
+        scope_label_callback: ->(value) {
+          labels.fetch(value) { Syrus::Host::RepositoryRecord.where(id: value).map(&:slug).join(", ") }
+        },
         valid_scope_callback: ->(value, user:) {
           ids = Array(value).map { |id| Integer(id, exception: false) }
           ids.present? && ids.all? && Policy.new(user).repositories.where(id: ids).count == ids.size

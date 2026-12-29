@@ -4,11 +4,11 @@ module Incidents
 
     belongs_to :decision_request
     validates :user_id, presence: true
-    validates :outcome, inclusion: { in: %w[accepted denied withdrawn superseded] }, if: :terminal?
+    validates :outcome, inclusion: { in: %w[accepted attached denied withdrawn superseded] }, if: :terminal?
     validates :outcome, inclusion: { in: %w[requested] }, unless: :terminal?
     validates :actor_kind, inclusion: { in: %w[human agent] }
     validate :agent_origin
-    validates :actor_kind, inclusion: { in: %w[human] }, if: -> { %w[accepted denied].include?(outcome) }
+    validates :actor_kind, inclusion: { in: %w[human] }, if: -> { %w[accepted attached denied].include?(outcome) }
     validates :reason, presence: true, if: -> { outcome == "denied" }
 
     def agent_origin
