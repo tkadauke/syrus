@@ -1560,15 +1560,18 @@ describe("AdminPlugins", () => {
   it("offers publication before restart and labels degraded plugins and unchanged access", async () => {
     const path = "/api/v1/app/admin/plugin_installer"
     let published = false
-    let applied = false
+    let applyAttempts = 0
     vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
       const url = String(input)
       if (url === path + "/publish" && init?.method === "POST") published = true
-      if (url === path + "/apply" && init?.method === "POST") applied = true
+      if (url === path + "/apply" && init?.method === "POST") {
+        applyAttempts++
+        if (applyAttempts === 1) return jsonResponse({ error: { code: "plugin_apply_failed", message: "Restart unavailable" } }, 500)
+      }
       if (url === path)
         return jsonResponse({
           publication: published ? "published" : "unpublished",
-          apply_required: published && !applied,
+          apply_required: published && applyAttempts < 2,
           installations: [{ name: "weather", version: "1.0", source: "upload", trust_label: "verified", health: published ? "degraded" : "unpublished" }],
           pending_changes: [{ id: 9, name: "weather", version: "2.0", action: "update", capability_diff: {} }]
         })
@@ -1581,7 +1584,12 @@ describe("AdminPlugins", () => {
     expect(screen.queryByText("Apply changes")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Retry publishing" }))
     fireEvent.click(await screen.findByRole("button", { name: "Apply changes" }))
+    expect(await screen.findByText("Restart unavailable")).toBeVisible()
+    const retry = screen.getByRole("button", { name: "Apply changes" })
+    await waitFor(() => expect(retry).toBeEnabled())
+    fireEvent.click(retry)
     await waitFor(() => expect(screen.queryByText("Apply changes")).toBeNull())
+    expect(screen.queryByText("Restart unavailable")).toBeNull()
     expect(screen.getByText(/Degraded. Check plugin errors/)).toBeVisible()
   })
 
