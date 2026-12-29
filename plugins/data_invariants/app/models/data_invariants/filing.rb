@@ -32,9 +32,12 @@ module DataInvariants
           reopened << record
         end
       end
+      # Each open Job consumes capacity, even when another Job owns its group.
+      open_count = owners.size + reopened.size
       reopened.reverse_each do |record|
         record.update!(active_slot: 1, completed_at: nil) if owners.add?(record.key)
       end
+      open_count
     end
 
     def key = [ group_key, requested_outcome ]
