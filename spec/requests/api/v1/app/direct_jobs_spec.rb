@@ -586,7 +586,9 @@ RSpec.describe "API: /api/v1/app/direct_jobs", :full_chat_access, type: :request
   it "rejects invalid attachments and destroys the draft job" do
     sign_in_as(user)
 
+    expect(ActiveStorage::Blob.service).not_to receive(:upload)
     before_counts = {
+      blobs: ActiveStorage::Blob.count,
       jobs: Job.count,
       proposals: ChatProposal.count,
       chats: ChatSession.where(user: user, system_kind: "direct_job_api").count,
@@ -604,6 +606,7 @@ RSpec.describe "API: /api/v1/app/direct_jobs", :full_chat_access, type: :request
     expect(response).to have_http_status(:unprocessable_content)
     expect(parse_body.dig("error", "code")).to eq("validation_failed")
     expect(parse_body.dig("error", "message")).to include("supported text, PDF, Office, or image file")
+    expect(ActiveStorage::Blob.count).to eq(before_counts.fetch(:blobs))
     expect(Job.count).to eq(before_counts.fetch(:jobs))
     expect(ChatProposal.count).to eq(before_counts.fetch(:proposals))
     expect(ChatSession.where(user: user, system_kind: "direct_job_api").count).to eq(before_counts.fetch(:chats))
