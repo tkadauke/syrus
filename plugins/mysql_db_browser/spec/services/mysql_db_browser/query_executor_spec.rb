@@ -2,7 +2,8 @@ require "rails_helper"
 
 RSpec.describe MysqlDbBrowser::QueryExecutor do
   let(:connection) { Factories.mysql_connection(host: "db.internal", port: 3307, username: "app", password: "s3cret", default_database: "app_prod") }
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(admin: true) }
+  before { Current.api_user = user }
 
   def fake_client(rows: [], columns: nil, affected_rows: 0, escape: ->(value) { value.to_s.gsub("'", "\\\\'") })
     result = instance_double(Mysql2::Result, fields: columns || rows.first&.keys || [])
@@ -29,6 +30,20 @@ RSpec.describe MysqlDbBrowser::QueryExecutor do
   end
 
   describe "#execute" do
+    it "keeps rejected SQL literals out of persisted audit rows without leasing a credential" do
+      expect(Mysql2::Client).not_to receive(:new)
+      [
+        "UPDATE users SET password = 's3cret'",
+        "SELECT 's3cret' INTO OUTFILE '/tmp/report'",
+        "SELECT 's3cret', SLEEP(1)"
+      ].each do |sql|
+        expect { described_class.new(connection).execute(sql, user:) }.to raise_error(described_class::WriteNotAllowed)
+        row = MysqlQueryAudit.last
+        expect(row).to have_attributes(statement: "/* SQL rejected before execution */", success: false, error_message: /Rejected/)
+        expect(row.attributes.to_json).not_to include("s3cret")
+      end
+    end
+
     it "runs a SELECT, truncates to the row limit, and audits the attempt" do
       rows = [ { "id" => 1, "email" => "a@example.com" }, { "id" => 2, "email" => "b@example.com" } ]
       stub_client_factory(fake_client(rows: rows))
@@ -405,7 +420,7 @@ RSpec.describe MysqlDbBrowser::QueryExecutor do
       }.to raise_error(described_class::WriteNotAllowed)
 
       audit = MysqlQueryAudit.last
-      expect(audit.statement).to eq(statement)
+      expect(audit.statement).to eq("/* SQL rejected before execution */")
       expect(audit.read_only).to be(false)
       expect(audit.success).to be(false)
     end
@@ -600,14 +615,13 @@ RSpec.describe MysqlDbBrowser::QueryExecutor do
       rows = [ { "id" => 1 } ]
       client = fake_client(rows: rows)
       stub_client_factory(client)
-      received_client = nil
 
       payload = described_class.new(connection).execute_select(user: user) do |yielded_client|
-        received_client = yielded_client
+        expect(yielded_client.escape("value")).to eq("value")
         "SELECT * FROM users"
       end
 
-      expect(received_client).to eq(client)
+      expect(client).to have_received(:escape).with("value")
       expect(payload[:available]).to be(true)
       expect(payload[:read_only]).to be(true)
     end

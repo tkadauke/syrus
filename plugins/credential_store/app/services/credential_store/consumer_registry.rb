@@ -43,6 +43,9 @@ module CredentialStore
       end
 
       def plugin_managed_type?(credential_type)
+        return true if credential_type.to_s == "credential_store.postgresql_connection"
+        return true if Syrus::Host::DatabaseProfiles.managed_credential_type?(credential_type)
+
         owner = Syrus::Host::PluginRegistry.credential_type_owner(credential_type)
         owner.present? && owner != "credential_store"
       end

@@ -29,8 +29,9 @@ module MysqlDbBrowser
 
     class InvalidSpec < ArgumentError; end
 
-    def initialize(spec:, database:, base_table:, base_columns:, join_table: nil, join_columns: [])
+    def initialize(spec:, database:, base_table:, base_columns:, join_table: nil, join_columns: [], dialect: Dialect::Mysql)
       @spec = spec.is_a?(Hash) ? spec : {}
+      @dialect = dialect
       @database = database.to_s
       @base_table = base_table.to_s
       @base_column_defs = Array(base_columns)
@@ -70,6 +71,22 @@ module MysqlDbBrowser
       parts << "ORDER BY #{order_by_clause}" if order_by_clause
       parts << "LIMIT #{limit}"
       parts.join(" ")
+    end
+
+    def resolve_column!(ref)
+      matches = @tables.filter_map do |name, columns|
+        suffix = ref.to_s.delete_prefix("#{name}.")
+        [ name, suffix ] if ref.to_s.start_with?("#{name}.") && columns.include?(suffix)
+      end
+      return matches.first if matches.one?
+      raise InvalidSpec, "ambiguous column" if matches.many?
+
+      table, column = ref.to_s.split(".", 2)
+      raise InvalidSpec, "column #{ref.inspect} must be qualified as table.column" if column.blank?
+
+      raise InvalidSpec, "unknown table #{table.inspect} in column reference #{ref.inspect}" unless @tables.key?(table)
+
+      raise InvalidSpec, "unknown column #{column.inspect} on #{table}"
     end
 
     private
@@ -123,8 +140,8 @@ module MysqlDbBrowser
       return requested if requested.present?
       return "row_count" if column_ref == "*"
 
-      _table, column = column_ref.to_s.split(".", 2)
-      "#{function}_#{column}"
+      _table, column = resolve_column!(column_ref)
+      "#{function}_#{column.gsub(/[^A-Za-z0-9_]/, "_")}"
     end
 
     def join_clause
@@ -163,29 +180,18 @@ module MysqlDbBrowser
       end
     end
 
-    def resolve_column!(ref)
-      table, column = ref.to_s.split(".", 2)
-      raise InvalidSpec, "column #{ref.inspect} must be qualified as table.column" if column.blank?
-
-      names = @tables[table]
-      raise InvalidSpec, "unknown table #{table.inspect} in column reference #{ref.inspect}" unless names
-      raise InvalidSpec, "unknown column #{column.inspect} on #{table}" unless names.include?(column)
-
-      [ table, column ]
-    end
-
     def quote_column((table, column))
-      "#{quote_table(table)}.#{SqlIdentifier.quote(column)}"
+      "#{quote_table(table)}.#{@dialect.quote(column)}"
     end
 
     def quote_table(name)
-      "#{SqlIdentifier.quote(@database)}.#{SqlIdentifier.quote(name)}"
+      "#{@dialect.quote(@database)}.#{@dialect.quote(name)}"
     end
 
     def quote_alias(name)
       raise InvalidSpec, "alias #{name.inspect} must be a simple identifier" unless name.to_s.match?(ALIAS_PATTERN)
 
-      "`#{name}`"
+      @dialect.quote(name)
     end
 
     def validate!

@@ -86,6 +86,7 @@ Shape: `facet`. Required core: `key`, `display_name`.
 | `affected_tests` | `collect` | `[]` | `nil` | `provisional` | `Syrus::Plugin::Context::WorkspaceContext` | `Array or NilClass` |
 | `analyze_coverage` | `first_claim` | `nil` | `nil` | `stable` | `Syrus::Plugin::Context::WorkspaceContext` | `Object` |
 | `autofix` | `collect` | `[]` | `nil` | `stable` | `Syrus::Plugin::Context::WorkspaceContext` | `String or NilClass` |
+| `database_connections` | `first_claim` | `nil` | `nil` | `provisional` | `Syrus::Plugin::Context::DatabaseContext` | `Database connection service or nil` |
 | `dependency_audit` | `collect` | `[]` | `nil` | `stable` | `Syrus::Plugin::Context::WorkspaceContext` | `Syrus::Plugin::Ecosystem::DependencyAuditPlan or NilClass` |
 | `deploy_credential` | `first_claim` | `nil` | `nil` | `provisional` | `Syrus::Plugin::Context::DeployCredentialContext` | `String or NilClass` |
 | `deploy_types` | `keyed` | `:configuration_error` | `nil` | `provisional` | `Syrus::Plugin::Context::DeployContext` | `Ecosystem::DeployPlan` |
@@ -106,7 +107,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 
 | Plugin | Provider | Key | Stable capabilities | Provisional capabilities |
 |---|---|---|---|---|
-| `credential_store` | `CredentialStore::DeployCredentialEcosystem` | `credential_store` | - | `deploy_credential`, `list_credentials` |
+| `credential_store` | `CredentialStore::DeployCredentialEcosystem` | `credential_store` | - | `deploy_credential`, `list_credentials`, `database_connections` |
 | `go` | `Go::Ecosystem` | - | `detect_prepare`, `review_criteria`, `autofix`, `dependency_audit`, `analyze_coverage` | - |
 | `go` | `Go::TestEcosystem` | `go-test` | `grader_types` | - |
 | `ios` | `Ios::Ecosystem` | - | `detect_prepare` | - |

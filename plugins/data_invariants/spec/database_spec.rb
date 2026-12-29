@@ -545,6 +545,7 @@ RSpec.describe DataInvariants::Database do
     it "uses the database clock" do
       prepare("SELECT UNIX_TIMESTAMP(CURRENT_TIMESTAMP(6)) AS epoch", rows: [ { "epoch" => 123 } ])
       expect(database.server_time).to eq(Time.at(123).utc)
+      expect(credential.access_events.order(:id).pluck(:action)).to eq(%w[lease revoke])
     end
   end
 end
