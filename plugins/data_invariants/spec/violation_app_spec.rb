@@ -67,6 +67,32 @@ RSpec.describe "Violation history", type: :request do
     end
   end
 
+  it "rejects excessive filters before compiling any SQL predicates" do
+    grant
+    chip = { field: "status", op: "is", value: "resolved" }
+    exclusion = { not: chip }
+    expect(Filters::Compiler).not_to receive(:call)
+    [
+      { and: [ exclusion ] * 5 },
+      { and: [ { or: [ exclusion ] * 3 }, { and: [ exclusion ] * 2 } ] },
+      { or: [ chip ] * 32 }
+    ].each do |tree|
+      get api, params: { q: Filters::QueryParam.encode(tree) }
+      expect(response).to have_http_status(:not_found)
+    end
+  end
+
+  it "keeps permitted exclusions within the viewer's rule grants" do
+    grant
+    visible = episode
+    detection(target.rules.create!(name: "Hidden"))
+    exclusions = %w[resolved waived acknowledged accepted_legacy].map do |status|
+      { not: { field: "status", op: "is", value: status } }
+    end
+    get api, params: { q: Filters::QueryParam.encode(and: exclusions) }
+    expect(response.parsed_body.fetch("violations").pluck("id")).to eq([ visible.id ])
+  end
+
   it "records reasoned decisions once, never resolves, and distinguishes later recurrence" do
     grant
     body = { decision: "prevention_claimed", reason: "Writer changed" }
