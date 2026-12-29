@@ -19,9 +19,17 @@ confirmed merge outcome. A Job closed without a known outcome shows **Closed**.
 A pull request preview shows the linked Job’s status separately from whether
 the pull request can merge.
 
+Job status reflects active work and blockers across list rows, Kanban cards,
+and landing queue entries. An approved Job waiting for a landing lane stays
+Approved until it holds the lane. A landing failure shows its reason. Filters,
+sorting, and Kanban lanes still use lifecycle state. Workflow status, priority,
+and attention indicators are separate.
+
 An active Epic shows **Landing** while a visible member Job is landing. In the
 full Epic preview, hover over, focus, or tap the progress bar to see counts by
 status for all visible Jobs, including those omitted from the short list.
+Merged includes external PR merges. Other successful closures, cancellations,
+and failed Jobs do not count as merges.
 
 The Inbox includes work actionable by the current user, including Jobs where
 the user is an eligible approver. Proposed direct Jobs can be reviewed and
