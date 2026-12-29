@@ -71,7 +71,7 @@ describe("AdminToolCards", () => {
     expect(within(region).getByText("provider_builtin")).toBeInTheDocument()
     fireEvent.click(within(region).getByRole("tab", { name: "Running multiline command" }))
     expect(within(region).getByText("Running")).toBeInTheDocument()
-    expect(within(region).getByTestId("tool-group-preview")).toBeEmptyDOMElement()
+    expect(within(region).getByTestId("tool-group-preview").textContent).toMatch(/^\/bin\/bash -lc .*app spec && sed .*ReviewWorkspace\.tsx.$/)
     expandToolGroup(region)
 
     const rawDetails = within(region)
