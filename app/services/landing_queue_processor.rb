@@ -332,7 +332,7 @@ class LandingQueueProcessor
         "landing_queue_dependency_edges" => entry.dependency_edges
       }
       snapshot_changed = landing_queue_snapshot_changed?(before_snapshot, after_snapshot)
-      lock_key = landing_lock_key_for(entry.job)
+      lock_key = landing_lane_keys_for(entry.job).first
 
       if snapshot_changed || entry.job.landing_queue_cached_at.blank? || entry.job.landing_queue_lock_key != lock_key
         entry.job.update_columns(
