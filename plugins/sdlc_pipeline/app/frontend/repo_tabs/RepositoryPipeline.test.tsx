@@ -195,7 +195,12 @@ describe("RepositoryPipelineRoute", () => {
         evidence: { status: "complete", incomplete_count: 0 },
         groups: [],
         stages: ["Landing", "Ready"].map((label, i) => ({
-          key: label.toLowerCase(), label, kind: "lifecycle", total: 1, attention_count: 0, highlighted_items: [items[i]]
+          key: label.toLowerCase(),
+          label,
+          kind: "lifecycle",
+          total: 1,
+          attention_count: 0,
+          highlighted_items: [items[i]]
         }))
       })
     )
