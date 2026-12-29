@@ -67,31 +67,11 @@ describe("EpicProgressBar", () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it("renders a progress bar for an in_progress epic with jobs", () => {
-    render(<EpicProgressBar epic={epicItem({ jobs_count: 4, job_state_counts: { approved: 1, implemented: 1 } })} />)
-    expect(screen.getByRole("progressbar")).toBeInTheDocument()
-  })
-
-  it("shows a title tooltip with counts for non-zero states", () => {
-    render(<EpicProgressBar epic={epicItem({ jobs_count: 4, job_state_counts: { approved: 2, implemented: 1 } })} />)
-    const bar = screen.getByRole("progressbar")
-    expect(bar.title).toContain("2 Approved")
-    expect(bar.title).toContain("1 Implemented")
-    expect(bar.title).not.toContain("Blocked by epic")
-  })
-
-  it("renders one colored segment per non-zero state", () => {
-    const { container } = render(<EpicProgressBar epic={epicItem({ jobs_count: 4, job_state_counts: { approved: 1, implemented: 2 } })} />)
-    const bar = screen.getByRole("progressbar")
-    const segments = bar.querySelectorAll("div")
-    expect(segments).toHaveLength(2)
-  })
-
-  it("sets segment widths proportional to jobs_count", () => {
-    const { container } = render(<EpicProgressBar epic={epicItem({ jobs_count: 4, job_state_counts: { implemented: 2 } })} />)
-    const bar = screen.getByRole("progressbar")
-    const segment = bar.querySelector("div") as HTMLElement
-    expect(segment.style.width).toBe("50%")
+  it("exposes each stage and the unreported remainder with proportional widths", () => {
+    render(<EpicProgressBar epic={epicItem({ jobs_count: 8, job_state_counts: { merged: 2, approved: 1, implemented: 1, closed: 1, failed: 1 } })} />)
+    const summary = screen.getByLabelText("Merged · 2 of 8, Approved · 1 of 8, Awaiting review · 1 of 8, Closed · 1 of 8, Failed · 1 of 8, Pending · 2 of 8")
+    const segments = Array.from(summary.firstElementChild!.children, (el) => (el as HTMLElement).style.width)
+    expect(segments).toEqual(["25%", "12.5%", "12.5%", "12.5%", "12.5%", "25%"])
   })
 })
 
@@ -116,15 +96,16 @@ describe("EpicsTable apparent landing status", () => {
   it("shows the epic's own in_progress state when no child Job is landing", () => {
     stubDesktopMatchMedia()
     renderEpicsTable(epicItem({ landing: false }))
-    expect(screen.getByText("in progress")).toHaveClass("bg-gray-100")
-    expect(screen.queryByText("landing")).not.toBeInTheDocument()
+    expect(screen.getByText("In progress").closest("[data-work-tone]")).toHaveClass("bg-info-surface")
+    expect(screen.queryByText("Landing")).not.toBeInTheDocument()
   })
 
-  it("shows landing as the apparent status when a child Job is landing", () => {
-    stubDesktopMatchMedia()
-    renderEpicsTable(epicItem({ landing: true }))
-    expect(screen.getByText("landing").closest("[data-status-pill]")).toHaveClass("bg-info-surface")
-    expect(screen.queryByText("in progress")).not.toBeInTheDocument()
+  it.each([true, false])("shows derived landing and all active counts on desktop=%s", (desktop) => {
+    stubDesktopMatchMedia(desktop)
+    renderEpicsTable(epicItem({ landing: true, job_state_counts: { landing: 1, running: 3 } }))
+    expect(screen.getByLabelText("Landing · 1 of 4, Running · 3 of 4")).toBeInTheDocument()
+    expect(screen.getByText("Landing").closest("[data-work-tone]")).toHaveClass("bg-info-surface")
+    expect(screen.queryByText("In progress")).not.toBeInTheDocument()
   })
 })
 
@@ -150,9 +131,9 @@ describe("EpicsTable progress placement", () => {
     renderEpicsTable()
 
     const title = screen.getByRole("link", { name: "EPIC-1 Test Epic" })
-    const progress = screen.getByRole("progressbar")
+    const progress = screen.getByLabelText("Awaiting review · 1 of 4, Pending · 3 of 4")
     expect(title.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(progress.parentElement).toHaveClass("col-span-2")
+    expect(progress.closest(".col-span-2")).toBeInTheDocument()
   })
 
   it("places the desktop state-cell progress bar after the badges", () => {
@@ -168,9 +149,9 @@ describe("EpicsTable progress placement", () => {
     renderEpicsTable()
 
     const badge = screen.getByText("9 commits behind")
-    const progress = screen.getByRole("progressbar")
+    const progress = screen.getByLabelText("Awaiting review · 1 of 4, Pending · 3 of 4")
     expect(badge.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(progress).toHaveClass("w-full")
+    expect(progress.closest(".w-full")).toBeInTheDocument()
   })
 })
 
@@ -185,11 +166,11 @@ function renderEpicsTable(item: DashboardEpicItem = epicItem({ max_commits_behin
   )
 }
 
-function stubDesktopMatchMedia() {
+function stubDesktopMatchMedia(matches = true) {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: () => ({
-      matches: true,
+      matches,
       addEventListener: () => undefined,
       removeEventListener: () => undefined
     })

@@ -5,7 +5,7 @@ import {
   ExternalMetadataLink,
   ExternalPrBadge,
   MetadataLine,
-  NeutralStatePill,
+  DashboardJobStatus,
   OwnerBadge,
   PendingJobTitle,
   RepositorySlugLink,
@@ -600,7 +600,7 @@ function JobsTable({
             ))
           : items.map((job, index) => {
               const separatorClass = startsNewEpicGroup(items, index, groupByEpic) ? "border-t-4 border-gray-300 dark:border-gray-600" : ""
-              const urgentClass = job.priority === "urgent" ? "bg-red-50 dark:bg-red-950/40" : ""
+              const urgentClass = job.priority === "urgent" ? "bg-danger-surface" : ""
               return (
                 <DataTable.Row className={[separatorClass, urgentClass].filter(Boolean).join(" ") || undefined} key={job.id}>
                   {orderedColumns.map((column) => (
@@ -699,7 +699,7 @@ function LandingQueueJobGroup({
           )
         }
 
-        const urgentClass = row.job.priority === "urgent" ? "bg-red-50 dark:bg-red-950/40" : ""
+        const urgentClass = row.job.priority === "urgent" ? "bg-danger-surface" : ""
         return (
           <DataTable.Row className={[separatorClass, urgentClass].filter(Boolean).join(" ") || undefined} key={row.job.id}>
             {columns.map((column) => (
@@ -762,7 +762,7 @@ function LandingQueueBlockerCell({
   if (column === "state") {
     return (
       <DataTable.Cell>
-        <NeutralStatePill state={job.state} />
+        <DashboardJobStatus job={job} />
       </DataTable.Cell>
     )
   }
@@ -996,15 +996,16 @@ function MobileLandingQueueJobGroup({
 }
 
 function MobileLandingQueueBlockerRow({ attribution, job, prefix }: { attribution: string | null; job: LandingQueueBlockerJob; prefix: string }) {
+  const { t } = useT("dashboard")
   return (
     <article
       aria-label={job.title}
-      className="grid grid-cols-[auto_minmax(0,1fr)] gap-3 bg-gray-50/70 px-4 py-3 text-gray-500 dark:bg-gray-950/30 dark:text-gray-400"
+      className="relative grid grid-cols-[auto_minmax(0,1fr)] gap-3 bg-neutral-surface px-4 py-3 text-text-secondary"
     >
       <div aria-hidden="true" className="mt-1 h-4 w-4 rounded border border-dashed border-gray-300 dark:border-gray-700" />
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <NeutralStatePill state={job.state} />
+          <DashboardJobStatus job={job} striped />
           <RepositorySlugLink
             className="font-mono text-xs text-gray-600 hover:text-brand hover:underline dark:text-gray-300"
             prefix={prefix}
@@ -1034,7 +1035,7 @@ function MobileLandingQueueBlockerRow({ attribution, job, prefix }: { attributio
           {job.latest_workflow_id == null ? null : (
             <WorkflowBadges
               state={job.latest_workflow_state ?? ""}
-              triggerAriaPrefix="Latest workflow trigger"
+              triggerAriaPrefix={t("latest_workflow_trigger_aria")}
               triggerKind={job.latest_workflow_trigger_kind}
             />
           )}
@@ -1113,9 +1114,9 @@ function MobileJobRow({
     <article
       aria-label={job.title}
       className={[
-        "grid grid-cols-[16px_minmax(0,1fr)] items-start gap-x-[10px] p-[14px] [overflow-wrap:anywhere]",
+        "relative grid grid-cols-[16px_minmax(0,1fr)] items-start gap-x-[10px] p-[14px] [overflow-wrap:anywhere]",
         topSeparator && "border-t-4 border-gray-300 dark:border-gray-600",
-        job.priority === "urgent" && "bg-red-50 dark:bg-red-950/40"
+        job.priority === "urgent" && "bg-danger-surface"
       ]
         .filter(Boolean)
         .join(" ")}
@@ -1123,12 +1124,17 @@ function MobileJobRow({
       <Checkbox className="mt-0.5" aria-label={t("select_item", { title: job.title })} checked={selected} onChange={() => onToggleOne(job.id)} />
       <div className="min-w-0 text-gray-700 dark:text-gray-200">
         <div className="dashboard-mobile-badges flex flex-wrap items-center gap-[6px]">
-          <WorkflowBadges
-            state={hasLatest ? job.latest_workflow_state : job.summary_state}
-            triggerAriaPrefix={hasLatest ? t("latest_workflow_trigger_aria") : t("active_workflow_trigger_aria")}
-            triggerKind={hasLatest ? job.latest_workflow_trigger_kind : job.active_workflow_trigger_kind}
-          />
-          {hasLatest && job.summary_state !== job.latest_workflow_state ? <StatusPill state={job.summary_state} wrap /> : null}
+          {hasLatest ? (
+            <WorkflowBadges
+              state={job.latest_workflow_state}
+              triggerAriaPrefix={t("latest_workflow_trigger_aria")}
+              triggerKind={job.latest_workflow_trigger_kind}
+            />
+          ) : (
+            job.active_workflow_trigger_kind && <WorkflowTriggerPill ariaPrefix={t("active_workflow_trigger_aria")} triggerKind={job.active_workflow_trigger_kind} />
+          )}
+          <DashboardJobStatus job={job} striped />
+          {job.priority === "urgent" && <TonePill tone="red">{t("priority_values.urgent")}</TonePill>}
           <RepositorySlugLink className="ml-auto min-w-0 font-mono text-[11px] text-text-muted hover:text-brand" prefix={prefix} repository={job.repository} />
         </div>
         <div className="mt-[7px] flex min-w-0">
@@ -1258,7 +1264,7 @@ function JobCell({
   if (column === "state") {
     return (
       <DataTable.Cell>
-        <NeutralStatePill state={job.state} />
+        <DashboardJobStatus job={job} />
       </DataTable.Cell>
     )
   }

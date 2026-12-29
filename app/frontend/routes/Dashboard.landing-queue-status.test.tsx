@@ -241,7 +241,7 @@ describe("landing queue status column", () => {
     ])
 
     const article = screen.getByRole("article", { name: "Job 2" })
-    expect(article).toHaveTextContent("landing")
+    expect(article).toHaveTextContent("Landing")
     expect(article).toHaveTextContent("Job bundle waiting for active merge train")
     const status = screen.getByText("Job bundle waiting for active merge train").closest("[data-status-pill]")
     expect(status?.className).toContain("bg-neutral-surface")
