@@ -3,6 +3,8 @@
 class AgenticStepKind < ApplicationRecord
   VERSION = 1
 
+  validates :kind, inclusion: { in: ->(_) { Step::Kind.agentic_values } }
+
   def self.refresh!
     return if ENV["SECRET_KEY_BASE_DUMMY"].present? || !table_exists?
 
@@ -16,7 +18,7 @@ class AgenticStepKind < ApplicationRecord
       current = Step::Kind.agentic_values
       removed = existing - current
       rows.where(kind: removed).delete_all if removed.any?
-      insert_all((current - existing).map { |kind| { version: VERSION, kind: kind } })
+      (current - existing).each { |kind| rows.create_or_find_by!(kind: kind) }
     end
   end
 end
