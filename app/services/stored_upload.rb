@@ -29,14 +29,21 @@ module StoredUpload
 
   private_class_method :store_blob!
 
+  def save_document(document, upload)
+    save_document_io(document, io: upload.tempfile, filename: upload.original_filename, content_type: upload.content_type)
+  end
+
+  def save_document!(document, io:, filename:, content_type:, identify: true)
+    return true if save_document_io(document, io:, filename:, content_type:, identify:)
+
+    raise ActiveRecord::RecordInvalid, document
+  end
+
   # Validate a new document against the identified, unsaved blob. A later
   # rejection (for example another attachment taking the last slot) must
   # roll back only this file, even in a partially successful batch.
-  def save_document(document, upload)
-    io = upload.tempfile
-    blob = ActiveStorage::Blob.build_after_unfurling(
-      io:, filename: upload.original_filename, content_type: upload.content_type
-    )
+  def save_document_io(document, io:, filename:, content_type:, identify: true)
+    blob = ActiveStorage::Blob.build_after_unfurling(io:, filename:, content_type:, identify:)
     document.file = blob
     return false unless document.valid?
 
@@ -48,6 +55,8 @@ module StoredUpload
       true
     end
   end
+
+  private_class_method :save_document_io
 
   # An uploaded request file (ActionDispatch::Http::UploadedFile).
   def from_upload!(upload, filename: nil, content_type: nil, **)
