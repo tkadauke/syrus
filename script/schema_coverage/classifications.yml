@@ -39,3 +39,285 @@ solid_queue_scheduled_executions:
   classification: framework_internal
   owner: Rails
   reason: Framework-managed storage
+approval_provider_delegations:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/approval_provider_delegations_revocation — Revocation of approval provider delegations
+    needs both an actor and a timestamp.
+authorized_invocations:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/invocation_result — Executed authorizations require a matching terminal outcome and
+    execution time.
+chat_agent_questions:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/question_owner — Questions must route to exactly one chat or run even when the response
+    is delivered to another chat.
+chat_bridge_threads:
+  classification: semantic
+  owner: Syrus
+  reason: syrus_core/v1/bridge_owner — Bridged conversations must belong to the same operator.
+chat_context_checkpoints:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/compaction_boundary — A surviving compaction boundary must identify a message in the
+    summarized chat.
+chat_goals:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/goal_slot — Active and paused goals reserve the unique chat slot until termination.
+    syrus_core/v1/goal_owner — Only the chat owner can own its autonomous goal.
+chat_loops:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/loop_owner — A repeating prompt must execute under the owner of its chat. syrus_core/v1/loop_slot
+    — Active and paused loops reserve the unique chat slot until termination.
+chat_messages:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/turn_message — A message cannot attach its output to a different conversation or to
+    itself.
+chat_sessions:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/turn_anchor — A claimed turn needs an in-flight flag and a message in the claiming chat
+    while queued chats may lack a claim.
+chat_turn_auto_retry_attempts:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/retry_messages — Root, triggering and optional retry messages must stay in the retried
+    session.
+epic_dependencies:
+  classification: semantic
+  owner: Syrus
+  reason: syrus_core/v1/epic_target — Each epic edge needs one distinct target, including pending references.
+epics:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/epic_completion — Completion stamps done_at and later archival may preserve that timestamp.
+grader_conclusions:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/grader_origin — When recorded, grader run and step references must agree even after
+    historical links are pruned.
+job_dependencies:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/job_target — Each job edge needs one distinct target, including pending references.
+    syrus_core/v1/deployment_gate — Only deployment-stage dependencies require a named stage on a resolved
+    upstream job.
+jobs:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/job_lifecycle — Closing a job stamps its finish time and a stack parent must be a different
+    job. syrus_core/v1/approval_pair — Approval recording and withdrawal update the timestamp and mechanism
+    together. syrus_core/v1/landing_cache — Only eligible entries receive a one-based position and every
+    ranked job needs its cached queue entry. syrus_core/v1/epic_scope — Epic children share the submitting
+    user and may come from a fork of the epic repository.
+kubernetes_clusters:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/cluster_endpoint — Cluster credentials need an addressable API endpoint and a display
+    label.
+mcp_bridge_tokens:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/bridge_identity — A bridge token may be unused but its confirmation chat must belong
+    to the token owner.
+merge_train_members:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/train_repository — Train members must target the train repository directly or through
+    a fork.
+merge_trains:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/train_backing — A landing train represents either an epic or a priority bundle. syrus_core/v1/train_completion
+    — Terminal landing attempts need a finish time and a train entering landing must identify its integration
+    commit.
+mysql_connections:
+  classification: semantic
+  owner: Syrus
+  reason: syrus_core/v1/connection_port — A stored database connection must have a routable TCP port.
+pending_action_transitions:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/action_history — An item-level transition belongs in the history of the action containing
+    that item.
+performance_log_events:
+  classification: semantic
+  owner: Syrus
+  reason: syrus_core/v1/query_counts — Recorded query counts cannot be negative.
+permission_leases:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/lease_budget — A capped permission may be exhausted but can never authorize more than
+    its positive use budget. syrus_core/v1/permission_leases_revocation — Revocation of permission leases
+    needs both an actor and a timestamp.
+provider_accounts:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/credential_generation — Recovery must refer to an existing credential generation and
+    zero denotes no recovery.
+recovery_interventions:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/recovery_history — Source and replacement steps must agree with the recorded workflows
+    when those links survive.
+repositories:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/landing_capacity — The repository scheduler supports one through five concurrent landing
+    lanes.
+repository_execution_probes:
+  classification: semantic
+  owner: Syrus
+  reason: syrus_core/v1/probe_slot — The unique per-repository probe slot must be cleared on completion.
+retention_archives:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/archive_totals — Retention reports count physical rows and bytes and may include empty
+    archives.
+retention_policy_settings:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/retention_window — An explicit retention window must be positive while inherited settings
+    can omit it.
+review_evidences:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/review_lineage — Review decisions must reference the exact producing step and workflow.
+    syrus_core/v1/review_binding — Review evidence must identify its original revision and diff and record
+    the time of its latest decision.
+run_checkpoints:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/checkpoint_lineage — A recovery checkpoint must identify the run, step, workflow and
+    job it can restore.
+runs:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/run_owner — A run must execute for the job owning its step through the workflow. syrus_core/v1/queue_reachability
+    — A queued run needs a runnable lineage even when failed workflows retain queued steps for retry.
+runtime_control_leases:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/control_slot — Only active input, build and lifecycle leases reserve a serialization
+    slot.
+runtime_image_build_evidences:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/build_request — Build evidence must refer to the request that created its attempt without
+    exposing build logs.
+smart_folders:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/folder_ownership — Built-in filters are shared and user-defined filters need a private
+    owner.
+step_detail_values:
+  classification: semantic
+  owner: Syrus
+  reason: syrus_core/v1/step_key — A stored step value needs a nonblank lookup key to be addressable.
+steps:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/step_successor — Following a successor must stay within the workflow and advance to
+    a different step.
+users:
+  classification: semantic
+  owner: Syrus
+  reason: syrus_core/v1/turn_budget — The per-user agent turn limit allows zero through one thousand.
+work_intents:
+  classification: semantic
+  owner: Syrus
+  reason: syrus_core/v1/intent_completion — Satisfaction and cancellation must record when the request
+    ended.
+work_unit_locks:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/mutex_projection — Only unreleased locks participate in uniqueness under the acquired
+    key.
+work_unit_members:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/primary_member — Relaunch needs an unambiguous primary member even for multi-job units.
+work_units:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/attempt_owner — A runtime attempt inherits its intent kind and cannot be its own parent
+    or preemptor. syrus_core/v1/workflow_scope — A job-scoped attempt must run its own job while workflowless
+    attempts are allowed.
+workflow_activity_events:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/activity_lineage — Historical telemetry may omit links but recorded run, step, workflow
+    and job references must agree.
+workflow_artifact_values:
+  classification: semantic
+  owner: Syrus
+  reason: syrus_core/v1/workflow_key — A stored workflow value needs a nonblank lookup key to be addressable.
+workflow_outcome_overrides:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/override_binding — An override must bind to its job and workflow and retain an evidence
+    digest and version.
+workflow_source_snapshots:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/snapshot_creator — A published grader source must come from a step of the same workflow.
+workflow_step_resource_profiles:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/duration_percentiles — Cached duration percentiles used for admission must increase
+    monotonically.
+workflow_visual_evidences:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/capture_lineage — A captured image must remain attached to the workflow and step that
+    produced it.
+workflows:
+  classification: semantic
+  owner: Syrus
+  reason: >-
+    syrus_core/v1/workflow_completion — Terminal workflow transitions stamp completion while blocked workflows
+    can resume.

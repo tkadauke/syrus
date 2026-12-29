@@ -307,7 +307,9 @@
         "ApprovalProviderDelegation"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/approval_provider_delegations_revocation — Revocation of approval provider delegations needs both an actor and a timestamp.",
       "rules": {
         "approval_provider_delegations_orphan__1d2f2363bc45": {"family": "orphan","key": "revoked_by_user_id","sources": ["ApprovalProviderDelegation.revoked_by_user"],"adapters": ["mysql","sqlite"]},
         "approval_provider_delegations_orphan_owner_user_id": {"family": "orphan","key": "owner_user_id","sources": ["ApprovalProviderDelegation.owner_user"],"adapters": ["mysql","sqlite"]},
@@ -320,7 +322,9 @@
         "AuthorizedInvocation"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/invocation_result — Executed authorizations require a matching terminal outcome and execution time.",
       "rules": {
         "authorized_invocations_domain_result_status": {"family": "domain","key": "result_status","sources": ["AuthorizedInvocation.inclusion"],"adapters": ["mysql","sqlite"]},
         "authorized_invocations_domain_state": {"family": "domain","key": "state","sources": ["AuthorizedInvocation.enum"],"adapters": ["mysql","sqlite"]},
@@ -467,7 +471,9 @@
         "ChatAgentQuestion"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/question_owner — Questions must route to exactly one chat or run even when the response is delivered to another chat.",
       "rules": {
         "chat_agent_questions_orphan_answered_by_id": {"family": "orphan","key": "answered_by_id","sources": ["AgentQuestion.answered_by","ChatAgentQuestion.answered_by"],"adapters": ["mysql","sqlite"]},
         "chat_agent_questions_orphan_chat_scoped_event_id": {"family": "orphan","key": "chat_scoped_event_id","sources": ["AgentQuestion.chat_scoped_event","ChatAgentQuestion.chat_scoped_event"],"adapters": ["mysql","sqlite"]},
@@ -513,7 +519,9 @@
         "ChatBridgeThread"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/bridge_owner — Bridged conversations must belong to the same operator.",
       "rules": {
         "chat_bridge_threads_domain_state": {"family": "domain","key": "state","sources": ["ChatBridgeThread.inclusion"],"adapters": ["mysql","sqlite"]},
         "chat_bridge_threads_orphan_opened_by_user_id": {"family": "orphan","key": "opened_by_user_id","sources": ["ChatBridgeThread.opened_by_user"],"adapters": ["mysql","sqlite"]},
@@ -528,7 +536,9 @@
         "ChatContextCheckpoint"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/compaction_boundary — A surviving compaction boundary must identify a message in the summarized chat.",
       "rules": {
         "chat_context_checkpoints_orphan_chat_session_id": {"family": "orphan","key": "chat_session_id","sources": ["ChatContextCheckpoint.chat_session"],"adapters": ["mysql","sqlite"]},
         "chat_context_checkpoints_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
@@ -560,7 +570,9 @@
         "ChatGoal"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/goal_slot — Active and paused goals reserve the unique chat slot until termination. syrus_core/v1/goal_owner — Only the chat owner can own its autonomous goal.",
       "rules": {
         "chat_goals_domain_approval_policy": {"family": "domain","key": "approval_policy","sources": ["ChatGoal.enum"],"adapters": ["mysql","sqlite"]},
         "chat_goals_domain_status": {"family": "domain","key": "status","sources": ["ChatGoal.enum"],"adapters": ["mysql","sqlite"]},
@@ -593,7 +605,9 @@
         "ChatLoop"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/loop_owner — A repeating prompt must execute under the owner of its chat. syrus_core/v1/loop_slot — Active and paused loops reserve the unique chat slot until termination.",
       "rules": {
         "chat_loops_domain_cadence": {"family": "domain","key": "cadence","sources": ["ChatLoop.enum"],"adapters": ["mysql","sqlite"]},
         "chat_loops_domain_status": {"family": "domain","key": "status","sources": ["ChatLoop.enum"],"adapters": ["mysql","sqlite"]},
@@ -621,7 +635,9 @@
         "ChatMessage"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/turn_message — A message cannot attach its output to a different conversation or to itself.",
       "rules": {
         "chat_messages_domain_role": {"family": "domain","key": "role","sources": ["ChatMessage.inclusion"],"adapters": ["mysql","sqlite"]},
         "chat_messages_orphan_chat_scoped_event_id": {"family": "orphan","key": "chat_scoped_event_id","sources": ["ChatMessage.chat_scoped_event"],"adapters": ["mysql","sqlite"]},
@@ -781,7 +797,9 @@
         "ChatSession"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/turn_anchor — A claimed turn needs an in-flight flag and a message in the claiming chat while queued chats may lack a claim.",
       "rules": {
         "chat_sessions_domain_chat_effort": {"family": "domain","key": "chat_effort","sources": ["ChatSession.inclusion"],"adapters": ["mysql","sqlite"]},
         "chat_sessions_domain_conversation_kind": {"family": "domain","key": "conversation_kind","sources": ["ChatSession.enum"],"adapters": ["mysql","sqlite"]},
@@ -849,7 +867,9 @@
         "ChatTurnAutoRetryAttempt"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/retry_messages — Root, triggering and optional retry messages must stay in the retried session.",
       "rules": {
         "chat_turn_auto_retry_attempts_orphan__6ab6ec09e093": {"family": "orphan","key": "chat_session_id","sources": ["ChatTurnAutoRetryAttempt.chat_session"],"adapters": ["mysql","sqlite"]},
         "chat_turn_auto_retry_attempts_orphan__74f9d62cdd5c": {"family": "orphan","key": "retry_message_id","sources": ["ChatTurnAutoRetryAttempt.retry_message"],"adapters": ["mysql","sqlite"]},
@@ -1757,7 +1777,9 @@
         "EpicDependency"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/epic_target — Each epic edge needs one distinct target, including pending references.",
       "rules": {
         "epic_dependencies_orphan_depends_on_epic_id": {"family": "orphan","key": "depends_on_epic_id","sources": ["EpicDependency.depends_on_epic"],"adapters": ["mysql","sqlite"]},
         "epic_dependencies_orphan_depends_on_job_id": {"family": "orphan","key": "depends_on_job_id","sources": ["EpicDependency.depends_on_job"],"adapters": ["mysql","sqlite"]},
@@ -1787,7 +1809,9 @@
         "Epic"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/epic_completion — Completion stamps done_at and later archival may preserve that timestamp.",
       "rules": {
         "epics_domain_auto_approve_mode": {"family": "domain","key": "auto_approve_mode","sources": ["Epic.enum"],"adapters": ["mysql","sqlite"]},
         "epics_domain_epic_dependency_policy": {"family": "domain","key": "epic_dependency_policy","sources": ["Epic.inclusion"],"adapters": ["mysql","sqlite"]},
@@ -1897,7 +1921,9 @@
         "GraderConclusion"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/grader_origin — When recorded, grader run and step references must agree even after historical links are pruned.",
       "rules": {
         "grader_conclusions_domain_status": {"family": "domain","key": "status","sources": ["GraderConclusion.inclusion"],"adapters": ["mysql","sqlite"]},
         "grader_conclusions_orphan_job_id": {"family": "orphan","key": "job_id","sources": ["GraderConclusion.job"],"adapters": ["mysql","sqlite"]},
@@ -2061,7 +2087,9 @@
         "JobDependency"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/job_target — Each job edge needs one distinct target, including pending references. syrus_core/v1/deployment_gate — Only deployment-stage dependencies require a named stage on a resolved upstream job.",
       "rules": {
         "job_dependencies_domain_satisfaction_mode": {"family": "domain","key": "satisfaction_mode","sources": ["JobDependency.inclusion"],"adapters": ["mysql","sqlite"]},
         "job_dependencies_domain_source": {"family": "domain","key": "source","sources": ["JobDependency.enum"],"adapters": ["mysql","sqlite"]},
@@ -2154,7 +2182,9 @@
       "plugin_migrations": [
         "plugins/scheduled_tasks/db/migrate/20261203134948_add_scheduled_task_occurrence_id_to_jobs.rb"
       ],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/job_lifecycle — Closing a job stamps its finish time and a stack parent must be a different job. syrus_core/v1/approval_pair — Approval recording and withdrawal update the timestamp and mechanism together. syrus_core/v1/landing_cache — Only eligible entries receive a one-based position and every ranked job needs its cached queue entry. syrus_core/v1/epic_scope — Epic children share the submitting user and may come from a fork of the epic repository.",
       "rules": {
         "jobs_check_chk_jobs_investigation_without_epic": {"family": "check","key": "chk_jobs_investigation_without_epic","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
         "jobs_domain_approved_via": {"family": "domain","key": "approved_via","sources": ["Job.enum"],"adapters": ["mysql","sqlite"]},
@@ -2206,7 +2236,9 @@
         "KubernetesCluster"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/cluster_endpoint — Cluster credentials need an addressable API endpoint and a display label.",
       "rules": {
         "kubernetes_clusters_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
       },
@@ -2448,7 +2480,9 @@
         "McpBridgeToken"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/bridge_identity — A bridge token may be unused but its confirmation chat must belong to the token owner.",
       "rules": {
         "mcp_bridge_tokens_orphan_chat_session_id": {"family": "orphan","key": "chat_session_id","sources": ["McpBridgeToken.chat_session"],"adapters": ["mysql","sqlite"]},
         "mcp_bridge_tokens_orphan_user_id": {"family": "orphan","key": "user_id","sources": ["McpBridgeToken.user"],"adapters": ["mysql","sqlite"]},
@@ -2517,7 +2551,9 @@
         "MergeTrainMember"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/train_repository — Train members must target the train repository directly or through a fork.",
       "rules": {
         "merge_train_members_domain_state": {"family": "domain","key": "state","sources": ["MergeTrainMember.inclusion"],"adapters": ["mysql","sqlite"]},
         "merge_train_members_orphan_job_id": {"family": "orphan","key": "job_id","sources": ["MergeTrainMember.job"],"adapters": ["mysql","sqlite"]},
@@ -2533,7 +2569,9 @@
         "MergeTrain"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/train_backing — A landing train represents either an epic or a priority bundle. syrus_core/v1/train_completion — Terminal landing attempts need a finish time and a train entering landing must identify its integration commit.",
       "rules": {
         "merge_trains_domain_priority": {"family": "domain","key": "priority","sources": ["MergeTrain.inclusion"],"adapters": ["mysql","sqlite"]},
         "merge_trains_domain_state": {"family": "domain","key": "state","sources": ["MergeTrain.inclusion"],"adapters": ["mysql","sqlite"]},
@@ -2867,7 +2905,9 @@
         "MysqlConnection"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/connection_port — A stored database connection must have a routable TCP port.",
       "rules": {
         "mysql_connections_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
       },
@@ -3206,7 +3246,9 @@
         "PendingActionTransition"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/action_history — An item-level transition belongs in the history of the action containing that item.",
       "rules": {
         "pending_action_transitions_orphan_cha_a415dca8ff4d": {"family": "orphan","key": "chat_pending_action_id","sources": ["PendingActionTransition.chat_pending_action"],"adapters": ["mysql","sqlite"]},
         "pending_action_transitions_orphan_pen_c35e173949ba": {"family": "orphan","key": "pending_action_item_id","sources": ["PendingActionTransition.pending_action_item"],"adapters": ["mysql","sqlite"]},
@@ -3221,7 +3263,9 @@
         "PerformanceLogEvent"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/query_counts — Recorded query counts cannot be negative.",
       "rules": {
         "performance_log_events_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
       },
@@ -3235,7 +3279,9 @@
         "PermissionLease"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/lease_budget — A capped permission may be exhausted but can never authorize more than its positive use budget. syrus_core/v1/permission_leases_revocation — Revocation of permission leases needs both an actor and a timestamp.",
       "rules": {
         "permission_leases_domain_duration_kind": {"family": "domain","key": "duration_kind","sources": ["PermissionLease.inclusion"],"adapters": ["mysql","sqlite"]},
         "permission_leases_domain_subject_selector_type": {"family": "domain","key": "subject_selector_type","sources": ["PermissionLease.inclusion"],"adapters": ["mysql","sqlite"]},
@@ -3502,7 +3548,9 @@
         "ProviderAccount"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/credential_generation — Recovery must refer to an existing credential generation and zero denotes no recovery.",
       "rules": {
         "provider_accounts_natural_label_user__62115d07dd83": {"family": "natural","key": "label_user_id_provider_key","sources": ["ProviderAccount.uniqueness"],"adapters": ["mysql","sqlite"]},
         "provider_accounts_orphan_user_id": {"family": "orphan","key": "user_id","sources": ["ProviderAccount.user"],"adapters": ["mysql","sqlite"]},
@@ -3629,7 +3677,9 @@
         "RecoveryIntervention"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/recovery_history — Source and replacement steps must agree with the recorded workflows when those links survive.",
       "rules": {
         "recovery_interventions_orphan_job_id": {"family": "orphan","key": "job_id","sources": ["RecoveryIntervention.job"],"adapters": ["mysql","sqlite"]},
         "recovery_interventions_orphan_resulti_1ec850db7271": {"family": "orphan","key": "resulting_workflow_id","sources": ["RecoveryIntervention.resulting_workflow"],"adapters": ["mysql","sqlite"]},
@@ -3668,7 +3718,9 @@
         "Repository"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/landing_capacity — The repository scheduler supports one through five concurrent landing lanes.",
       "rules": {
         "repositories_domain_auto_approve_mode": {"family": "domain","key": "auto_approve_mode","sources": ["Repository.enum"],"adapters": ["mysql","sqlite"]},
         "repositories_domain_epic_dependency_policy": {"family": "domain","key": "epic_dependency_policy","sources": ["Repository.inclusion"],"adapters": ["mysql","sqlite"]},
@@ -3694,7 +3746,9 @@
         "RepositoryExecutionProbe"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/probe_slot — The unique per-repository probe slot must be cleared on completion.",
       "rules": {
         "repository_execution_probes_domain_status": {"family": "domain","key": "status","sources": ["RepositoryExecutionProbe.inclusion"],"adapters": ["mysql","sqlite"]},
         "repository_execution_probes_orphan_repository_id": {"family": "orphan","key": "repository_id","sources": ["RepositoryExecutionProbe.repository"],"adapters": ["mysql","sqlite"]},
@@ -3754,7 +3808,9 @@
         "RetentionArchive"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/archive_totals — Retention reports count physical rows and bytes and may include empty archives.",
       "rules": {
         "retention_archives_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]}
       },
@@ -3765,7 +3821,9 @@
         "RetentionPolicySetting"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/retention_window — An explicit retention window must be positive while inherited settings can omit it.",
       "rules": {
         "retention_policy_settings_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
         "retention_policy_settings_unique_inde_5f43cc93df45": {"family": "unique","key": "index_retention_policy_settings_on_retention_key","sources": ["RetentionPolicySetting.uniqueness","db/schema.rb"],"adapters": ["mysql","sqlite"]}
@@ -3777,7 +3835,9 @@
         "ReviewEvidence"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/review_lineage — Review decisions must reference the exact producing step and workflow. syrus_core/v1/review_binding — Review evidence must identify its original revision and diff and record the time of its latest decision.",
       "rules": {
         "review_evidences_domain_state": {"family": "domain","key": "state","sources": ["ReviewEvidence.inclusion"],"adapters": ["mysql","sqlite"]},
         "review_evidences_orphan_run_id": {"family": "orphan","key": "run_id","sources": ["ReviewEvidence.run"],"adapters": ["mysql","sqlite"]},
@@ -3794,7 +3854,9 @@
         "RunCheckpoint"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/checkpoint_lineage — A recovery checkpoint must identify the run, step, workflow and job it can restore.",
       "rules": {
         "run_checkpoints_domain_status": {"family": "domain","key": "status","sources": ["RunCheckpoint.inclusion"],"adapters": ["mysql","sqlite"]},
         "run_checkpoints_orphan_job_id": {"family": "orphan","key": "job_id","sources": ["RunCheckpoint.job"],"adapters": ["mysql","sqlite"]},
@@ -3892,7 +3954,9 @@
       "plugin_migrations": [
         "plugins/coworkers/db/migrate/20261031162746_add_coworker_wake_fields.rb"
       ],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/run_owner — A run must execute for the job owning its step through the workflow. syrus_core/v1/queue_reachability — A queued run needs a runnable lineage even when failed workflows retain queued steps for retry.",
       "rules": {
         "runs_domain_state": {"family": "domain","key": "state","sources": ["Run.aasm"],"adapters": ["mysql","sqlite"]},
         "runs_orphan_job_id": {"family": "orphan","key": "job_id","sources": ["Run.job"],"adapters": ["mysql","sqlite"]},
@@ -3911,7 +3975,9 @@
         "RuntimeControlLease"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/control_slot — Only active input, build and lifecycle leases reserve a serialization slot.",
       "rules": {
         "runtime_control_leases_domain_mode": {"family": "domain","key": "mode","sources": ["RuntimeControlLease.inclusion"],"adapters": ["mysql","sqlite"]},
         "runtime_control_leases_domain_owner": {"family": "domain","key": "owner","sources": ["RuntimeControlLease.inclusion"],"adapters": ["mysql","sqlite"]},
@@ -3955,7 +4021,9 @@
         "RuntimeImageBuildEvidence"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/build_request — Build evidence must refer to the request that created its attempt without exposing build logs.",
       "rules": {
         "runtime_image_build_evidences_domain_outcome": {"family": "domain","key": "outcome","sources": ["RuntimeImageBuildEvidence.inclusion"],"adapters": ["mysql","sqlite"]},
         "runtime_image_build_evidences_orphan__5280095d3410": {"family": "orphan","key": "runtime_image_build_request_id","sources": ["RuntimeImageBuildEvidence.request"],"adapters": ["mysql","sqlite"]},
@@ -4329,7 +4397,9 @@
         "SmartFolder"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/folder_ownership — Built-in filters are shared and user-defined filters need a private owner.",
       "rules": {
         "smart_folders_domain_kind": {"family": "domain","key": "kind","sources": ["SmartFolder.enum"],"adapters": ["mysql","sqlite"]},
         "smart_folders_orphan_user_id": {"family": "orphan","key": "user_id","sources": ["SmartFolder.user"],"adapters": ["mysql","sqlite"]},
@@ -4426,7 +4496,9 @@
         "StepDetailValue"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/step_key — A stored step value needs a nonblank lookup key to be addressable.",
       "rules": {
         "step_detail_values_orphan_step_id": {"family": "orphan","key": "step_id","sources": ["StepDetailValue.step"],"adapters": ["mysql","sqlite"]},
         "step_detail_values_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
@@ -4439,7 +4511,9 @@
         "Step"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/step_successor — Following a successor must stay within the workflow and advance to a different step.",
       "rules": {
         "steps_domain_kind": {"family": "domain","key": "kind","sources": ["Step::Kind"],"adapters": ["mysql","sqlite"]},
         "steps_domain_placement_policy": {"family": "domain","key": "placement_policy","sources": ["Step.inclusion"],"adapters": ["mysql","sqlite"]},
@@ -4747,7 +4821,9 @@
         "User"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/turn_budget — The per-user agent turn limit allows zero through one thousand.",
       "rules": {
         "users_domain_auto_approve_mode": {"family": "domain","key": "auto_approve_mode","sources": ["User.enum"],"adapters": ["mysql","sqlite"]},
         "users_domain_codex_auth_mode": {"family": "domain","key": "codex_auth_mode","sources": ["User.inclusion"],"adapters": ["mysql","sqlite"]},
@@ -4840,7 +4916,9 @@
         "WorkIntent"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/intent_completion — Satisfaction and cancellation must record when the request ended.",
       "rules": {
         "work_intents_domain_state": {"family": "domain","key": "state","sources": ["WorkIntent.inclusion"],"adapters": ["mysql","sqlite"]},
         "work_intents_domain_wait_reason": {"family": "domain","key": "wait_reason","sources": ["WorkIntent.inclusion"],"adapters": ["mysql","sqlite"]},
@@ -4862,7 +4940,9 @@
         "WorkUnitLock"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/mutex_projection — Only unreleased locks participate in uniqueness under the acquired key.",
       "rules": {
         "work_unit_locks_orphan_work_unit_id": {"family": "orphan","key": "work_unit_id","sources": ["WorkUnitLock.work_unit"],"adapters": ["mysql","sqlite"]},
         "work_unit_locks_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
@@ -4875,7 +4955,9 @@
         "WorkUnitMember"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/primary_member — Relaunch needs an unambiguous primary member even for multi-job units.",
       "rules": {
         "work_unit_members_domain_role": {"family": "domain","key": "role","sources": ["WorkUnitMember.inclusion"],"adapters": ["mysql","sqlite"]},
         "work_unit_members_orphan_job_id": {"family": "orphan","key": "job_id","sources": ["WorkUnitMember.job"],"adapters": ["mysql","sqlite"]},
@@ -4890,7 +4972,9 @@
         "WorkUnit"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/attempt_owner — A runtime attempt inherits its intent kind and cannot be its own parent or preemptor. syrus_core/v1/workflow_scope — A job-scoped attempt must run its own job while workflowless attempts are allowed.",
       "rules": {
         "work_units_domain_blocked_reason": {"family": "domain","key": "blocked_reason","sources": ["WorkUnit.inclusion"],"adapters": ["mysql","sqlite"]},
         "work_units_domain_state": {"family": "domain","key": "state","sources": ["WorkUnit.inclusion"],"adapters": ["mysql","sqlite"]},
@@ -4941,7 +5025,9 @@
         "WorkflowActivityEvent"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/activity_lineage — Historical telemetry may omit links but recorded run, step, workflow and job references must agree.",
       "rules": {
         "workflow_activity_events_domain_event_type": {"family": "domain","key": "event_type","sources": ["WorkflowActivityEvent.inclusion"],"adapters": ["mysql","sqlite"]},
         "workflow_activity_events_domain_severity": {"family": "domain","key": "severity","sources": ["WorkflowActivityEvent.inclusion"],"adapters": ["mysql","sqlite"]},
@@ -4960,7 +5046,9 @@
         "WorkflowArtifactValue"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/workflow_key — A stored workflow value needs a nonblank lookup key to be addressable.",
       "rules": {
         "workflow_artifact_values_orphan_workflow_id": {"family": "orphan","key": "workflow_id","sources": ["WorkflowArtifactValue.workflow"],"adapters": ["mysql","sqlite"]},
         "workflow_artifact_values_required_columns": {"family": "required","key": "columns","sources": ["db/schema.rb"],"adapters": ["mysql","sqlite"]},
@@ -4973,7 +5061,9 @@
         "WorkflowOutcomeOverride"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/override_binding — An override must bind to its job and workflow and retain an evidence digest and version.",
       "rules": {
         "workflow_outcome_overrides_domain_channel": {"family": "domain","key": "channel","sources": ["WorkflowOutcomeOverride.inclusion"],"adapters": ["mysql","sqlite"]},
         "workflow_outcome_overrides_domain_original_outcome": {"family": "domain","key": "original_outcome","sources": ["WorkflowOutcomeOverride.inclusion"],"adapters": ["mysql","sqlite"]},
@@ -4992,7 +5082,9 @@
         "WorkflowSourceSnapshot"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/snapshot_creator — A published grader source must come from a step of the same workflow.",
       "rules": {
         "workflow_source_snapshots_orphan_creator_step_id": {"family": "orphan","key": "creator_step_id","sources": ["WorkflowSourceSnapshot.creator_step"],"adapters": ["mysql","sqlite"]},
         "workflow_source_snapshots_orphan_workflow_id": {"family": "orphan","key": "workflow_id","sources": ["WorkflowSourceSnapshot.workflow"],"adapters": ["mysql","sqlite"]},
@@ -5005,7 +5097,9 @@
         "WorkflowStepResourceProfile"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/duration_percentiles — Cached duration percentiles used for admission must increase monotonically.",
       "rules": {
         "workflow_step_resource_profiles_domai_20a720387c40": {"family": "domain","key": "attribution_quality","sources": ["WorkflowStepResourceProfile.inclusion"],"adapters": ["mysql","sqlite"]},
         "workflow_step_resource_profiles_orpha_ba38fe4190c3": {"family": "orphan","key": "repository_id","sources": ["WorkflowStepResourceProfile.repository"],"adapters": ["mysql","sqlite"]},
@@ -5019,7 +5113,9 @@
         "WorkflowVisualEvidence"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/capture_lineage — A captured image must remain attached to the workflow and step that produced it.",
       "rules": {
         "workflow_visual_evidences_domain_status": {"family": "domain","key": "status","sources": ["WorkflowVisualEvidence.inclusion"],"adapters": ["mysql","sqlite"]},
         "workflow_visual_evidences_orphan_run_id": {"family": "orphan","key": "run_id","sources": ["WorkflowVisualEvidence.run"],"adapters": ["mysql","sqlite"]},
@@ -5068,7 +5164,9 @@
         "Workflow"
       ],
       "plugin_migrations": [],
-      "classification": "structural",
+      "classification": "semantic",
+      "owner": "Syrus",
+      "reason": "syrus_core/v1/workflow_completion — Terminal workflow transitions stamp completion while blocked workflows can resume.",
       "rules": {
         "workflows_domain_planned_execution_source": {"family": "domain","key": "planned_execution_source","sources": ["Workflow.inclusion"],"adapters": ["mysql","sqlite"]},
         "workflows_domain_priority": {"family": "domain","key": "priority","sources": ["Workflow.inclusion"],"adapters": ["mysql","sqlite"]},
