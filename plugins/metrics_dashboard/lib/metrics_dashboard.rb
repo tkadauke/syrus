@@ -10,7 +10,10 @@ module MetricsDashboard
   # least twice this, so jitter never leaves one empty.
   SAMPLE_INTERVAL = 60.seconds
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "metrics_dashboard" do
+    provides "data_invariants:rule_pack" => "MetricsDashboard"
     requires_syrus nil
     experimental true
     display_name "Metrics Dashboard"

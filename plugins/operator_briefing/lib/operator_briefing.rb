@@ -5,7 +5,10 @@ module OperatorBriefing
 
   SEVERITIES = %w[informational fyi decision_required attention_debt].freeze
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "operator_briefing" do
+    provides "data_invariants:rule_pack" => "OperatorBriefing"
     requires_syrus nil
     experimental true
     display_name "Operator Briefing"

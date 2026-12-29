@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "owner": "mysql_db_browser",
+  "tables": {
+    "mysql_query_audits": "plugin_mysql_db_browser/v1/mysql_query_audits"
+  }
+}

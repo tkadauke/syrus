@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "owner": "runtime_terminal",
+  "tables": {
+    "runtime_terminal_session_links": "plugin_runtime_terminal/v1/runtime_terminal_session_links"
+  }
+}

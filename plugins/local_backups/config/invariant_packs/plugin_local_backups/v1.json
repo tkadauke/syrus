@@ -1,0 +1,68 @@
+{
+  "format": 1,
+  "id": "plugin_local_backups",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "local_backups_backups",
+      "sql": "SELECT x.id AS row_id FROM local_backups_backups x WHERE x.stored_bytes < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "local_backups_object_holds",
+      "sql": "SELECT x.id AS row_id FROM local_backups_object_holds x LEFT JOIN local_backups_backups p ON p.id = x.backup_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "local_backups_replications",
+      "sql": "SELECT x.id AS row_id FROM local_backups_replications x LEFT JOIN local_backups_backups p ON p.id = x.backup_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "owner": "data_invariants",
+  "tables": {
+    "data_invariants_action_grants": "plugin_data_invariants/v1/data_invariants_action_grants",
+    "data_invariants_checks": "plugin_data_invariants/v1/data_invariants_checks",
+    "data_invariants_filings": "plugin_data_invariants/v1/data_invariants_filings",
+    "data_invariants_job_links": "plugin_data_invariants/v1/data_invariants_job_links",
+    "data_invariants_occurrences": "plugin_data_invariants/v1/data_invariants_occurrences",
+    "data_invariants_rule_versions": "plugin_data_invariants/v1/data_invariants_rule_versions",
+    "data_invariants_rules": "plugin_data_invariants/v1/data_invariants_rules",
+    "data_invariants_targets": "plugin_data_invariants/v1/data_invariants_targets",
+    "data_invariants_view_grants": "plugin_data_invariants/v1/data_invariants_view_grants",
+    "data_invariants_violations": "plugin_data_invariants/v1/data_invariants_violations"
+  }
+}

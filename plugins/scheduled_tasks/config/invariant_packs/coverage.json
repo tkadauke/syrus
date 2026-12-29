@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "owner": "scheduled_tasks",
+  "tables": {
+    "scheduled_task_cron_templates": "plugin_scheduled_tasks/v1/scheduled_task_cron_templates",
+    "scheduled_task_occurrences": "plugin_scheduled_tasks/v1/scheduled_task_occurrences",
+    "scheduled_tasks": "plugin_scheduled_tasks/v1/scheduled_tasks"
+  }
+}

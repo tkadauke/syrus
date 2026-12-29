@@ -1,0 +1,10 @@
+{
+  "mysql_query_audits": {
+    "valid": {
+      "duration_ms": 0
+    },
+    "invalid": {
+      "duration_ms": -1
+    }
+  }
+}

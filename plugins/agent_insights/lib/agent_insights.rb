@@ -3,7 +3,10 @@ require "agent_insights/data_cleanup"
 module AgentInsights
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "agent_insights" do
+    provides "data_invariants:rule_pack" => "AgentInsights"
     requires_syrus nil
     experimental true
     display_name "Agent Insights"

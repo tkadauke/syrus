@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "owner": "build_cache",
+  "tables": {
+    "build_cache_clear_requests": "plugin_build_cache/v1/build_cache_clear_requests",
+    "build_cache_repository_settings": "plugin_build_cache/v1/build_cache_repository_settings"
+  }
+}

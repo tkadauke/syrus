@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "owner": "alertmanager_investigations",
+  "tables": {
+    "alertmanager_investigations": "plugin_alertmanager_investigations/v1/alertmanager_investigations"
+  }
+}
