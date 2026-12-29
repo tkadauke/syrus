@@ -41,9 +41,17 @@ describe("monitor tool cards", () => {
       const body = JSON.stringify({ failure_id: 9, pending_action_id: 507, state: "pending" })
       const result = toolResultPresentation(name, body)
       const call = {
-        message_id: 1, tool_name: name, raw_name: name, detail: "", display_label: name,
-        progress_label: "Running", raw_payload: {}, result_body: body, result_error: false,
-        result_kind: result.kind, result_summary: result.summary
+        message_id: 1,
+        tool_name: name,
+        raw_name: name,
+        detail: "",
+        display_label: name,
+        progress_label: "Running",
+        raw_payload: {},
+        result_body: body,
+        result_error: false,
+        result_kind: result.kind,
+        result_summary: result.summary
       }
       render(<ToolGroup item={{ type: "tool_group", tool: name, calls: [call] }} />)
       expect(await screen.findByTestId("tool-group-preview")).toHaveTextContent(expected)
