@@ -1233,10 +1233,12 @@ Non-admin operators need credentials scoped to them for the `api` surface.
 The session API lives under `/api/v1/app/data_invariants`.
 
 Open a target to test a SELECT, configure identity columns, pagination and
-incremental bounds, and inspect full scans and index warnings. Put large
-integer parameter values in double quotes, such as `"9007199254740993"`,
-to keep every digit. Saving a version requires edit and test access.
-The rule page shows the test plan and warnings after saving. **Rules** shows immutable versions.
+incremental bounds, and inspect full scans and index warnings. To preserve
+every digit, use double quotes around large integers in parameters, cursor
+overlap and reconciliation intervals. For example, enter
+`"overlap":"9007199254740993"` in the cursor configuration.
+Saving a version requires edit and test access. The rule page shows the test
+plan and warnings after saving. **Rules** shows immutable versions.
 Open the latest to edit it. Changing the schedule requires edit and
 activation access. **Check history** has its own per-rule view permission.
 Each check reports its trigger, version, work, duration, truncation, deferrals
