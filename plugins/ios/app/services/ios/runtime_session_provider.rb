@@ -143,7 +143,7 @@ module Ios
       # Run evidence is committed by runtime_capture_artifact after the
       # result fence. A plain runtime_snapshot only lets the reviewer see it.
       if runtime_session.run_id && !runtime_session.chat_session_id
-        unless content_type == "image/png" && Ios::Simulator::Screen.png_dimensions(bytes)
+        unless content_type == "image/png" && decodable_png?(bytes)
           return { error: "invalid_screenshot", message: "Simulator returned an invalid PNG screenshot" }
         end
 
@@ -273,6 +273,19 @@ module Ios
     end
 
     private
+
+    def decodable_png?(bytes)
+      require "vips"
+
+      # libvips loads lazily. Reading the average visits every scanline
+      # without keeping a second, uncompressed screenshot in memory.
+      Vips::Image.pngload_buffer(bytes, access: :sequential, fail_on: :error).avg
+      true
+    rescue LoadError => e
+      raise Syrus::Host::RuntimeSessionRegistry::ConfigurationError, "Simulator screenshot validation requires libvips: #{e.message}"
+    rescue Vips::Error
+      false
+    end
 
     def record_video_state!(runtime_session, status)
       video = status.slice(*VIDEO_METADATA_KEYS)

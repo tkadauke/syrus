@@ -154,13 +154,33 @@ RSpec.describe Ios::RuntimeSessionProvider do
       lifecycle.stop!
     end
 
-    it "rejects corrupt screenshots without filing evidence" do
+    {
+      "a broken signature" => ->(_png) { "broken" },
+      "only the signature and dimensions" => ->(png) { png.byteslice(0, 24) },
+      "corrupt compressed pixels" => ->(png) { png.dup.tap { |data| data.setbyte(data.index("IDAT") + 4, 0) } }
+    }.each do |damage, corrupt|
+      it "rejects a screenshot with #{damage} without filing evidence" do
+        daemon
+        lifecycle.start!
+        driver.screenshot_bytes = corrupt.call(driver.screenshot_bytes)
+        response = capture
+        expect(response).to be_error
+        expect(response.content.first[:text]).to include("invalid PNG")
+        expect(workflow.reload.artifact("typed_artifacts")).to be_blank
+        expect(workflow.visual_artifacts).to be_empty
+        lifecycle.stop!
+      end
+    end
+
+    it "reports missing image support without filing evidence" do
       daemon
       lifecycle.start!
-      driver.screenshot_bytes = "broken"
+      allow(described_class).to receive(:new).and_return(provider)
+      allow(provider).to receive(:require).with("vips").and_raise(LoadError, "cannot load vips")
+
       response = capture
       expect(response).to be_error
-      expect(response.content.first[:text]).to include("invalid PNG")
+      expect(response.content.first[:text]).to include("requires libvips")
       expect(workflow.reload.artifact("typed_artifacts")).to be_blank
       expect(workflow.visual_artifacts).to be_empty
       lifecycle.stop!
