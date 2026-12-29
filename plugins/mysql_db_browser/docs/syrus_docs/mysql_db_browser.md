@@ -30,8 +30,10 @@ ambiguous types. Bind values are omitted from the SQL audit.
 Each read requires a verified read-only transaction. Use a least-privileged
 role and restrict access to functions with external side effects. SELECT and
 plain EXPLAIN SELECT stream up to 100 rows by default, at most 500 rows and
-1,000,000 bytes of values. Long values are shortened after 2,000 bytes. Check
+1,000,000 bytes of values. Each value is limited to 2,000 bytes plus an ellipsis.
+For exceptionally wide rows, the browser shortens values further to fit one row. Check
 `truncated` before drawing conclusions. The grid pages up to 200 rows at a time.
+Wide tables use smaller pages so Next continues from the last displayed row.
 Queries time out after five seconds or sooner if the lease expires. Use Cancel
 in the Query tab to stop a pending query. Cancellation across web processes
 uses the shared cache.

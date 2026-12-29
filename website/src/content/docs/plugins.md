@@ -544,7 +544,8 @@ when two schemas contain the same table. PostgreSQL supports SELECT and plain
 EXPLAIN SELECT in verified read-only transactions. Writes, locking reads,
 EXPLAIN ANALYZE and MySQL Live diagnostics are unavailable. Use Cancel in the
 Query tab to stop a running query. Results are limited to 500 rows, 1 MB of
-values and five seconds per query.
+values and five seconds per query. For wide tables, the grid reduces the page
+size and may shorten individual values to fit a row within the byte limit.
 
 The admin surface needs a `postgresql.admin` credential grant. For chat or
 workflow access, enable agentic access on the profile and grant

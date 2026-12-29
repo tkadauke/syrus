@@ -58,7 +58,7 @@ module MysqlDbBrowser
       result = service.with_postgresql_browser(connection.id) do |session|
         audit.update!(statement: session.redact(statement).safe_byteslice(0, QueryAudit::MAX_STATEMENT_BYTES))
         key = self.class.cancellation_key(user, connection, query_id)
-        cancelled = -> { Rails.cache.read(key) } if key
+        cancelled = -> { cancellation_requested?(key) } if key
         read_page(session, statement, binds, clamp_limit(limit), cancelled)
       end
       duration_ms = elapsed_ms(started)
@@ -73,6 +73,15 @@ module MysqlDbBrowser
     end
 
     private
+
+    # Solid Cache remembers misses for the duration of the web request.
+    # Give each poll its own local cache so a later cancel becomes visible.
+    def cancellation_requested?(key)
+      cache = Rails.cache
+      return cache.read(key) unless cache.respond_to?(:with_local_cache)
+
+      cache.with_local_cache { cache.read(key) }
+    end
 
     def valid_binds?(values)
       values.is_a?(Array) && values.all? do |value|
@@ -90,7 +99,9 @@ module MysqlDbBrowser
         columns ||= names
         next unless row
 
-        values = truncate_row(row)
+        # Even one very wide row must fit, including truncation markers.
+        cell_limit = [ MAX_VALUE_BYTES, MAX_RESULT_BYTES / [ row.size, 1 ].max - "…".bytesize ].min
+        values = row.map { |value| truncate_value(value, cell_limit) }
         bytes += retained_bytes(values)
         if rows.size >= limit || bytes > MAX_RESULT_BYTES
           truncated = true

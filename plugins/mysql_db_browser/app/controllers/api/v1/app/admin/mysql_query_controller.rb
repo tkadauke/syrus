@@ -44,7 +44,7 @@ module Api
             filter_tree = Syrus::Host::Filters::QueryParam.decode(params[:q])
             sort_column = sortable_column(columns, params[:sort_by])
             sort_direction = params[:sort_dir].to_s.downcase == "desc" ? "DESC" : "ASC"
-            per_page = clamp_per_page(params[:per_page])
+            per_page = dialect.preview_size(clamp_per_page(params[:per_page]), columns)
             page = [ params[:page].to_i, 1 ].max
             offset = (page - 1) * per_page
 
@@ -52,7 +52,7 @@ module Api
               build_select(client: client, filter_tree: filter_tree, filter_schema: filter_schema, sort_column: sort_column, sort_direction: sort_direction, per_page: per_page, offset: offset)
             end
 
-            has_more = result[:available] && result[:rows].length > per_page
+            has_more = result[:available] && dialect.more_rows?(result, per_page)
             result = result.merge(rows: result[:rows].first(per_page)) if has_more
 
             render json: result.merge(filter_schema: filter_schema, filter: filter_tree, page: page, per_page: per_page, has_more: has_more)

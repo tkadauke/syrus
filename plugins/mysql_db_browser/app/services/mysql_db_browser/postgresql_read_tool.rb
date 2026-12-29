@@ -18,6 +18,23 @@ module MysqlDbBrowser
       }
     )
 
+    def self.authorized_profile!(service, context, profile_id)
+      profile = service.find_for_agent!(profile_id)
+      return profile if profile
+
+      if context.role.in?([ Syrus::Host::AgentRole::COWORKER_CHAT, Syrus::Host::AgentRole::COWORKER ])
+        # Attribute a refusal only to an authorized grant, never the requested target.
+        scope = Array(context.capability_scopes["postgresql.read"]).map(&:to_s)
+        granted = service.list.find { |profile| scope.include?(profile.id.to_s) } if scope.any?
+        if granted
+          QueryAudit.record_tool_call!(connection: granted, user: context.user, actor: context.agent_actor,
+            tool_name:, success: false, error_message: "Rejected: PostgreSQL profile unavailable or outside the coworker grant scope.")
+        end
+      end
+      raise AgenticAccess::ConnectionNotFound
+    end
+    private_class_method :authorized_profile!
+
     def self.call(server_context:, operation:, profile_id: nil, schema: nil, table: nil, sql: nil, binds: [], limit: QueryExecutor::DEFAULT_LIMIT)
       Syrus::Host::McpTools.with_database_connection do
         context = Syrus::Host::ToolContext.from_server_context(server_context)
@@ -31,8 +48,7 @@ module MysqlDbBrowser
           end
           payload = { profiles: profiles.map { |profile| profile.to_h.slice(:id, :label, :default_database, :default_schema, :search_path) } }
         else
-          profile = service.find_for_agent!(profile_id)
-          raise AgenticAccess::ConnectionNotFound unless profile
+          profile = authorized_profile!(service, context, profile_id)
 
           dialect = Dialect.for(profile)
           inspector = dialect.inspector.new(profile, context:, tool_name: "postgresql.read")

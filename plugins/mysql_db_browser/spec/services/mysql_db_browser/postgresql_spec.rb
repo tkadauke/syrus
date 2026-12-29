@@ -114,6 +114,73 @@ RSpec.describe "PostgreSQL browser", type: :request do
     expect(MysqlDbBrowser::ChatToolSet.coworker_grants.last.fetch(:scope_options_callback).call(user:)).to eq([ profile.id ])
   end
 
+  it "audits out-of-scope coworker requests against the granted profile on both surfaces" do
+    coworker = Coworkers::Coworker.create!(owner_user: user, name: "Maya", handle: "maya-pg",
+      workspace_repo: Factories.repository(user:).remote_url)
+    denied = profile.dup
+    denied.update!(label: "Outside grant")
+    expect(PG).not_to receive(:connect)
+    [ [ MysqlDbBrowser::ChatToolSet, chat, :chat, AgentRole::COWORKER_CHAT ],
+      [ MysqlDbBrowser::WorkflowToolSet, run, :run, AgentRole::COWORKER ] ].each do |set, server, surface, role|
+      caller_context = McpToolContext.new(surface:, role:, user:, agent_actor: coworker,
+        permission_authorization: { tool_name: tool }, granted_capabilities: [ "postgresql.read" ],
+        capability_scopes: { "postgresql.read" => profile.id })
+      allow(McpToolContext).to receive(:from_server_context).and_return(caller_context)
+      expect do
+        result = set.new.handle(tool, { operation: "query", profile_id: denied.id, sql: "SELECT 1" }, server)
+        expect(result.error?).to be(true)
+      end.to change(MysqlQueryAudit, :count).by(1)
+      expect(MysqlQueryAudit.last).to have_attributes(database_profile: profile, user:, agent_actor: coworker,
+        statement: "/* MCP tool call: #{tool} */", read_only: true, success: false)
+      expect(CredentialStore::CredentialAccessEvent.last.result).to eq("denied")
+    end
+  end
+
+  it "observes a separate cancellation request after a cached miss" do
+    query_id = SecureRandom.uuid
+    client = instance_double(PG::Connection, finish: nil, set_single_row_mode: nil, send_query_params: nil)
+    allow(PG).to receive(:connect).and_return(client)
+    allow(client).to receive(:exec).and_return(double(getvalue: "on"))
+    expect(client).to receive(:cancel)
+    # Exercise Solid Cache's request-local strategy over a shared backend
+    # without requiring the production cache database in the test suite.
+    Dir.mktmpdir do |dir|
+      reader = ActiveSupport::Cache::FileStore.new(dir)
+      reader.extend(ActiveSupport::Cache::Strategy::LocalCache)
+      writer = ActiveSupport::Cache::FileStore.new(dir)
+      allow(Rails).to receive(:cache).and_return(reader)
+      polls = 0
+      expect(client).to receive(:block).with(0.2).twice do
+        polls += 1
+        if polls == 2
+          allow(Rails).to receive(:cache).and_return(writer)
+          post "#{base}/query/cancel", params: { query_id: }, as: :json
+          expect(response.parsed_body).to include("requested" => true)
+          allow(Rails).to receive(:cache).and_return(reader)
+        end
+        false
+      end
+      reader.with_local_cache do
+        expect { executor.execute("SELECT 1", user:, query_id:) }
+          .to raise_error(MysqlDbBrowser::QueryExecutor::Unavailable, /cancelled/)
+      end
+      expect(MysqlQueryAudit.last.success).to be(false)
+    end
+  end
+
+  it "keeps a single very wide row within the result budget and preserves the next page" do
+    stub_const("MysqlDbBrowser::QueryExecutor::MAX_RESULT_BYTES", 100)
+    client = instance_double(PG::Connection, finish: nil, set_single_row_mode: nil, send_query_params: nil, cancel: nil)
+    allow(PG).to receive(:connect).and_return(client)
+    allow(client).to receive(:exec).and_return(double(getvalue: "on"))
+    row = instance_double(PG::Result, check: nil, fields: %w[id note], ntuples: 1, values: [ [ "1", "x" * 120 ] ], clear: nil)
+    allow(client).to receive(:get_result).and_return(row, row, nil)
+    allow_any_instance_of(MysqlDbBrowser::PostgresqlInspector).to receive(:table).and_return(
+      columns: { available: true, rows: [ { name: "id" }, { name: "note" } ] })
+    get "#{base}/schema/public/tables/items/content"
+    expect(response.parsed_body).to include("per_page" => 1, "has_more" => true, "rows" => [ [ "1", "x" * 47 + "…" ] ])
+  end
+
   it "does not send SQL if the server refuses the read-only transaction" do
     client = instance_double(PG::Connection, finish: nil)
     expect(PG).to receive(:connect).and_return(client)
@@ -152,6 +219,16 @@ RSpec.describe "PostgreSQL browser", type: :request do
       expect(response.parsed_body).to include("has_more" => true, "rows" => [ [ "1", "t", "a%b" ] ])
       get path, params: { per_page: 1, page: 2 }
       expect(response.parsed_body["rows"].first.first).to eq("9")
+      fields = (1..20).map { |n| "repeat('x', 2100) AS c#{n}" }
+      db.exec(%(CREATE VIEW "#{schema}".wide AS SELECT id, #{fields.join(", ")} FROM generate_series(1, 40) id))
+      wide_path = "#{base}/schema/#{schema}/tables/wide/content"
+      get wide_path
+      first = response.parsed_body
+      expect(first.fetch("has_more")).to be(true)
+      expect(first.fetch("per_page")).to eq(first.fetch("rows").size)
+      get wide_path, params: { page: 2 }
+      expect(response.parsed_body.fetch("has_more")).to be(false)
+      expect((first.fetch("rows") + response.parsed_body.fetch("rows")).map(&:first)).to eq((1..40).map(&:to_s))
       q = Filters::QueryParam.encode({ "and" => [ { "field" => "is.ok", "op" => "is_true" },
         { "field" => "note", "op" => "contains", "value" => "%" } ] })
       get path, params: { q: }

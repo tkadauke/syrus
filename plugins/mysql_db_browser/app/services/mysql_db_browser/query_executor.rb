@@ -451,11 +451,11 @@ module MysqlDbBrowser
       row.map { |value| truncate_value(value) }
     end
 
-    def truncate_value(value)
+    def truncate_value(value, max_bytes = MAX_VALUE_BYTES)
       return value unless value.is_a?(String)
-      return value if value.bytesize <= MAX_VALUE_BYTES
+      return value if value.bytesize <= max_bytes
 
-      "#{value.safe_byteslice(0, MAX_VALUE_BYTES)}…"
+      "#{value.safe_byteslice(0, max_bytes)}…"
     end
 
     def retained_bytes(row)
