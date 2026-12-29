@@ -220,10 +220,10 @@ class LandingQueueProcessor
     reset_blockage_caches!
     position = 0
     units = landing_units(scope.preload(:job_approvals))
-    groups = units.flat_map(&:jobs).group_by { |job| landing_definition(job) }
-    exhausted = groups.each_with_object(Set.new) do |(definition, jobs), ids|
-      ids.merge(WorkEngine::RelaunchCircuit.open_job_ids(jobs.map(&:id), definition:))
-    end
+    jobs = units.flat_map(&:jobs)
+    exhausted = exhausted_job_ids(jobs.group_by { |job| landing_definition(job) })
+    rebases = RebaseWorkflowSelector.group_by_definition(jobs.select { |job| RebaseAttemptGuard.rebase_needed?(job) })
+    rebase_exhausted = exhausted_job_ids(rebases)
     units.flat_map do |unit|
       unit.jobs.map do |job|
         position += 1
@@ -233,7 +233,8 @@ class LandingQueueProcessor
           landing_unit_key: unit.key,
           blocker_jobs: unit.blocker_jobs,
           dependency_edges: unit.dependency_edges,
-          **blockage_for(job, approvals: job.job_approvals.to_a, exhausted: exhausted.include?(job.id))
+          **blockage_for(job, approvals: job.job_approvals.to_a,
+            exhausted: exhausted.include?(job.id), rebase_exhausted: rebase_exhausted.include?(job.id))
         )
       end
     end
@@ -603,6 +604,12 @@ class LandingQueueProcessor
        .find_each(&:start_pending_workflows_if_dependencies_satisfied!)
   end
 
+  def exhausted_job_ids(groups)
+    groups.each_with_object(Set.new) do |(definition, jobs), ids|
+      ids.merge(WorkEngine::RelaunchCircuit.open_job_ids(jobs.map(&:id), definition:))
+    end
+  end
+
   # Bundle eligibility is checked before the solo circuit, and the bundle
   # dispatcher checks its assembled members against the bundle definition.
   def landing_definition(job)
@@ -880,7 +887,7 @@ class LandingQueueProcessor
     LandingBundleAssembler.ready_for_job?(job)
   end
 
-  def blockage_for(job, consume_override: false, approvals: nil, exhausted: nil)
+  def blockage_for(job, consume_override: false, approvals: nil, exhausted: nil, rebase_exhausted: nil)
     if job.landing?
       return blocked({ key: "landing_paused" }) if job.user.landing_paused? || job.owner_user&.landing_paused?
 
@@ -1030,7 +1037,7 @@ class LandingQueueProcessor
     end
     check_blocker.call(MERGEABILITY_WAIT_REASON) if waiting_for_github_mergeability?(job)
     check_blocker.call({ key: "waiting_github_mergeability_noop" }) if RebaseLoopGuard.waiting_after_noop?(job)
-    check_blocker.call({ key: "rebase_cap_reached" }) if RebaseAttemptGuard.blocking_landing?(job)
+    check_blocker.call({ key: "rebase_cap_reached" }) if RebaseAttemptGuard.blocking_landing?(job, exhausted: rebase_exhausted)
     if job.epic
       if (blocker = ci_failure_workflow_epic_sibling(job))
         check_blocker.call({ key: "ci_failure_in_progress", params: { slug: blocker.slug } }, waiting_for_jobs: [blocker])
