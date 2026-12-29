@@ -1040,18 +1040,25 @@ an expiry are immediate; an approved disable with an expiry turns itself back
 on once it has passed. Refusals carry a typed reason code and a translated message.
 
 Each execution of a monitor is a **run**: `queued`, then `running`, then
-exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
-counts as a failure; a run interrupted by a lost worker or runner never does.
+exactly one of `passed`, `failed`, `cancelled` or `interrupted`. A **failed run** is
+one execution. An interrupted run never counts toward confirmation.
 
 Monitors repeats a failed run up to twice. A passing repeat records a **flake**
-without sending an alert. Two failed repeats open a **monitor failure** for
+without sending an alert. Two failed repeats open a **Monitor Failure** for
 the failing step and outcome or update the matching open failure. Operators
 can acknowledge a failure once with a reason. Two consecutive passing runs
 close it. A confirmed failure never automatically files an Incident.
 
-Each new failure and each failed teardown sends one alert through the monitor's
-notification channels. The alarm banner and failure notifications link to
-the Monitor failures page (`/monitors/failures`).
+An **alert** is a notification. Each new Failure sends one opening alert.
+Further confirmations update its count without repeating the alert. The banner
+and opening alert link to **Monitor failures** (`/monitors/failures`). A failed
+teardown sends a separate alert linking to the run, even if the run passed.
+
+Older monitoring guides call an automatically opened Failure a “monitor
+incident”. An **Incident** is a separate record filed by an operator. Monitors
+works independently when Incidents is disabled. Saved links, confirmation
+cards and notification preferences still work. In notification settings,
+**Monitor failure alert** controls the opening alert separately from teardown.
 
 Signed-in operators open **Monitors** from the main navigation. The
 **Monitors** tab lists each monitor's state (passing, failing, flaky or

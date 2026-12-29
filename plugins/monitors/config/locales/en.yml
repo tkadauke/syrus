@@ -11,7 +11,7 @@ en:
       message:
         one: "A confirmed failure of %{monitors} has not been acknowledged."
         other: "%{count} confirmed failures (%{monitors}) have not been acknowledged."
-      action: "Review the failing runs and acknowledge each failure you are handling."
+      action: "Review the failed runs and acknowledge each failure you are handling."
       cta: "View failures"
     alerts:
       incident_opened: "Monitor %{monitor} has a confirmed failure at step %{step}: %{outcome}."
