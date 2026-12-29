@@ -1067,6 +1067,18 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(chat_session.pending_actions.where(action: "retry_job")).to be_empty
   end
 
+  it "requires an operator decision instead of treating closure as an automatic retry mode" do
+    job = make_retryable_job(state: "failed")
+    job.latest_workflow.steps.find_by!(kind: "implement").update!(state: "failed", details: { "failure_code" => "no_changes_produced" })
+    expect(RecoveryDecision.for(job:).mode).to eq("closure")
+
+    response = call_tool("retry_job", job_id: job.id)
+
+    expect(response.dig(:result, :isError)).to be true
+    expect(response.dig(:result, :content, 0, :text)).to include("Recovery requires an operator decision")
+    expect(chat_session.pending_actions.where(action: "retry_job")).to be_empty
+  end
+
   it "requires an operator decision for a failure without a stored classification" do
     job = make_retryable_job(state: "failed")
     job.workflows.find_by!(trigger_kind: "initial").steps.find_by!(kind: "implement").update!(state: "failed")
