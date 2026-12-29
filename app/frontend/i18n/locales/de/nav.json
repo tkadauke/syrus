@@ -410,6 +410,12 @@
     "empty": "Derzeit sind keine Tastaturkürzel aktiv."
   },
   "question_inbox": {
+    "show_description": "Job-Beschreibung anzeigen",
+    "hide_description": "Job-Beschreibung ausblenden",
+    "loading_description": "Job-Beschreibung wird geladen…",
+    "empty_description": "Keine Job-Beschreibung vorhanden.",
+    "failed_description": "Die Job-Beschreibung konnte nicht geladen werden.",
+    "preview": "Vorschau für {{slug}}",
     "open": "Offene Fragen: {{count}}",
     "title": "Fragen",
     "close": "Schließen",

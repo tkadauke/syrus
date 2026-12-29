@@ -410,6 +410,12 @@
     "empty": "Nullae claves compendiariae nunc actae sunt."
   },
   "question_inbox": {
+    "show_description": "Descriptionem operis ostende",
+    "hide_description": "Descriptionem operis cela",
+    "loading_description": "Descriptio operis oneratur…",
+    "empty_description": "Descriptio operis deest.",
+    "failed_description": "Descriptio operis onerari non potuit.",
+    "preview": "Praemonstra {{slug}}",
     "open": "Quaestiones apertae: {{count}}",
     "title": "Quaestiones",
     "close": "Claudere",

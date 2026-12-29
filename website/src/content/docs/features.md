@@ -16,6 +16,11 @@ an answer is kept under secondary recovery options and requires confirmation:
 it cancels the attempt, withdraws the question, and starts a fresh implementation
 attempt without added context, so the agent may ask the same question again.
 
+In Questions and mobile Activity, each question links to its repository and
+Job. Select the Job or Epic slug to preview it, or use the adjacent copy button
+to copy the slug. **Show job description** opens the description above the
+question without clearing your draft or selections.
+
 Question eagerness has five levels from Autonomous through Inquisitive. It can
 be set for a user or repository, overridden while filing a Job, and paired with
 an optional answer timeout in user and repository settings.

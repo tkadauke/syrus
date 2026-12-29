@@ -494,6 +494,11 @@ dependencies. After the operator accepts the proposal it waits while its
 dependencies are unsatisfied and starts once they are. It is still created now
 and operator-gated, not a delayed continuation of the current Job.
 
+In Questions and mobile Activity, each question links to its repository and
+Job. Select the Job or Epic slug to preview it, or use the adjacent copy button
+to copy the slug. **Show job description** opens the description above the
+question without clearing your draft or selections.
+
 Workflow questions (`ask_user_question`) resume the same Run as soon as they are
 answered. Workers are told to offer only options the Run can carry out
 immediately, and never "wait until prerequisites land, then re-run": nothing

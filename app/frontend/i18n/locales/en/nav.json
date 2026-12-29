@@ -410,6 +410,12 @@
     "empty": "No shortcuts are active right now."
   },
   "question_inbox": {
+    "show_description": "Show job description",
+    "hide_description": "Hide job description",
+    "loading_description": "Loading job description…",
+    "empty_description": "No job description provided.",
+    "failed_description": "Could not load the job description.",
+    "preview": "Preview {{slug}}",
     "open": "Open questions: {{count}}",
     "title": "Questions",
     "close": "Close",
