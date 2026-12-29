@@ -33,7 +33,9 @@ Epics store the concrete `linear` policy selected when they are created. Later r
 
 ## Execution readiness
 
-Linear Epics can implement down the stack before every parent is approved or landed. The generic Job-to-Job execution rule releases a dependent once its parent reaches `implemented` with a branch, PR number, and captured `head_sha`; it is not limited to same-Epic edges. Same-Epic parents also remain execution-ready after moving on to `approved` or `landing`. This is execution-only readiness: `dependencies_satisfied?` remains strict for landing and requires the parent to close successfully, except for the existing same-Epic approval/landing allowance.
+An ordinary `success` dependency between Jobs lets the child start once the parent reaches `implemented` with a PR number, branch and captured `head_sha`. In the same repository, the child can still start on that branch while the parent is `approved` or `landing`, even for standalone Jobs or Jobs in different Epics. Withdrawing approval blocks execution until approval returns or the parent succeeds. If the child belongs to an Epic, that Epic must also release it for execution.
+
+Landing still requires the parent to close successfully, except that an approved or landing parent in the same Epic satisfies the ordinary dependency. An explicit `landed` gate still waits for durable landing evidence or a `not_needed` closure.
 
 The default-disabled experimental `early_epic_dependency_execution` feature
 extends that execution-only rule across an Epic boundary. An unfinished

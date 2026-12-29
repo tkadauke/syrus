@@ -48,7 +48,7 @@ models:
   - path: app/models/job_dependency/satisfaction_modes/success.rb
     owner: Success
     method: dependency_ready_for_execution?
-    sha: 9697ea4d3750598f
+    sha: d5456f422f425198
   - path: app/models/job_dependency/satisfaction_modes/landed.rb
     owner: Landed
     constant: LANDED_CLOSURE_REASONS
