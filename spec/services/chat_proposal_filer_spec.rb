@@ -367,6 +367,79 @@ RSpec.describe ChatProposalFiler do
       expect(job_proposal.job.reload).to be_queued
     end
 
+    it "retains the production gate across repositories, invalidation, retry and repeated confirmation" do
+      stub_deployment_stage("production")
+      other = Factories.repository(user: user, owner: "acme", name: "consumer")
+      upstream = proposal(slug: "release", title: "Release")
+      downstream = proposal(slug: "consume", title: "Consume", repository: other, dependency_requirements: [
+        { proposal_slug: upstream.slug, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" }
+      ])
+      depends_on(downstream, upstream)
+      described_class.new(user: user, repository: other).file!([ downstream ])
+      gate = downstream.reload.job.dependencies.sole
+      expect(gate).to have_attributes(unresolved_chat_proposal: upstream, required_deployment_stage_name: "production")
+      expect(gate).not_to be_execution_dependency_satisfied
+      expect(downstream.job.runs).to be_empty
+
+      filer = described_class.new(user: user, repository: repository)
+      stub_deployment_stage("staging")
+      expect { filer.file!([ upstream ]) }.to raise_error(ArgumentError, /production.*widgets.*not configured/)
+      expect(upstream.reload).to be_proposed
+      expect(gate.reload).to be_pending
+      expect(downstream.job.reload.runs).to be_empty
+
+      stub_deployment_stage("production")
+      filer.file!([ upstream ])
+      expect { filer.file!([ upstream ]) }.not_to change(JobDependency, :count)
+      expect(gate.reload).to have_attributes(depends_on_job: upstream.reload.job, satisfaction_mode: "deployment_stage")
+      upstream.job.update_columns(state: "closed", closure_reason: "pr_merged", finished_at: Time.current)
+      JobDeploymentStageStatus.create!(job: upstream.job, stage_name: "staging", reached_at: Time.current)
+      expect(gate.reload).not_to be_execution_dependency_satisfied
+      JobDeploymentStageStatus.create!(job: upstream.job, stage_name: "production", reached_at: Time.current)
+      expect(gate.reload).to be_execution_dependency_satisfied
+      expect(downstream.job.reload.runs.count).to eq(1)
+    end
+
+    it "cascades mixed gates and accepts a landed upstream still waiting for production" do
+      stub_deployment_stage("production")
+      filer = described_class.new(user: user, repository: repository)
+      upstream = proposal(slug: "release", title: "Release")
+      filer.file!([ upstream ])
+      upstream.reload.job.update_columns(state: "closed", closure_reason: "pr_merged", landed_sha: "a" * 40)
+      middle = proposal(slug: "consumer", title: "Consumer", dependency_requirements: [
+        { proposal_slug: upstream.slug, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" }
+      ])
+      leaf = proposal(slug: "leaf", title: "Leaf", dependency_requirements: [
+        { proposal_slug: middle.slug, satisfaction_mode: "landed" }
+      ])
+      depends_on(middle, upstream)
+      depends_on(leaf, middle)
+      filer.file!([ leaf ])
+      expect(middle.reload.job.dependencies.sole).to have_attributes(depends_on_job: upstream.job, satisfaction_mode: "deployment_stage")
+      expect(leaf.reload.job.dependencies.sole).to have_attributes(depends_on_job: middle.job, satisfaction_mode: "landed")
+      expect(leaf.job.runs).to be_empty
+      expect(middle.job.runs).to be_empty
+    end
+
+    it "waits for a separate Epic confirmation without filing its child outside the bundle" do
+      bundle = proposal(slug: "api", title: "API", kind: "epic")
+      child = proposal(slug: "release-api", title: "Release API", parent_proposal: bundle)
+      downstream = proposal(slug: "client", title: "Client", dependency_requirements: [
+        { proposal_slug: child.slug, satisfaction_mode: "landed" }
+      ])
+      depends_on(downstream, child)
+      described_class.new(user: user, repository: repository).file!([ downstream ])
+      gate = downstream.reload.job.dependencies.sole
+      expect(child.reload).to be_proposed
+      expect(gate).to be_pending
+      expect(downstream.job.reload).not_to be_stack_ready_for_execution
+
+      ChatEpicProposalMaterializer.new(user: user).file!(bundle)
+      expect(gate.reload).to have_attributes(depends_on_job: child.reload.job, satisfaction_mode: "landed")
+      expect(child.job.epic).to eq(bundle.reload.epic)
+      expect(downstream.job.reload.runs).to be_empty
+    end
+
     it "materializes deployment-stage requirements for direct Job proposals" do
       stub_deployment_stage("staging")
       prerequisite = Factories.job_record(user: user, repository: repository, issue_number: 8)

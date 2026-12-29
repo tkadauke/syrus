@@ -231,18 +231,5 @@ module Mcp::Tools
 
       nil
     end
-
-    def proposal_dependency_target_error(proposals)
-      Array(proposals).each do |proposal|
-        target = proposal.job || proposal.epic
-        next unless target
-
-        ProposalDependencyValidator.validate!(target)
-      rescue ArgumentError => e
-        return e.message
-      end
-
-      nil
-    end
   end
 end
