@@ -107,7 +107,10 @@ module Syrus
           held = state[connection.object_id]
           held = nil unless held && held[:transaction].equal?(root)
           rows = ids.map { |id| [ model_class.base_class.name, id ] }
-          return if rows.any? && rows.all? { |row| created_in?(connection, root, row) }
+          # A dependency query can lock an already held Job and a newly
+          # inserted Job together. Only pre-existing rows can add a wait.
+          rows.reject! { |row| created_in?(connection, root, row) }
+          return if ids.any? && rows.empty?
           relock = held && rows.any? && rows.all? { |row| held[:rows].include?(row) }
           held[:rows].merge(rows) if held
           if held && held[:rank] > rank && !relock
