@@ -2,6 +2,7 @@
 
 require_relative "schema_coverage/migrations"
 require_relative "schema_coverage/rules"
+require_relative "schema_coverage/review"
 
 class SchemaCoverage
   # Structural coverage must have evidence. Other dispositions require a
@@ -25,7 +26,11 @@ class SchemaCoverage
     end
     migrations = Migrations.new.scan(Dir["plugins/*/db/migrate/*.rb"])
     schema = Migrations.new.scan([ "db/schema.rb" ])
-    new(db, migrations, schema, models.sort_by(&:name)).generate
+    files = new(db, migrations, schema, models.sort_by(&:name)).generate
+    review = Review.new(models, JSON.parse(files.fetch("coverage.json")), db:, queries: JSON.parse(files.fetch("sqlite.json")).fetch("rules"))
+    review.check!(YAML.safe_load_file("script/schema_coverage/exclusions.yml"))
+    files["inventory.json"] = JSON.pretty_generate(review.signatures) + "\n"
+    files
   end
 
   def initialize(db, migrations, schema, models)
