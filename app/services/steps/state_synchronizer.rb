@@ -24,7 +24,8 @@ module Steps
       transition = transition_from(run)
       return transition unless transition.synchronized?
 
-      step.save!
+      # The event saves the Step. Saving again would clear the change
+      # that drives workflow advancement after the transaction commits.
       result(true, "reconciled #{step.slug} to #{step.state} from #{run.slug}", run: run, state: step.state)
     end
 
