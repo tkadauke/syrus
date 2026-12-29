@@ -93,13 +93,16 @@ type JobPreviewFields = Pick<
   | "issue_title"
   | "title_pending"
   | "issue_body"
-> & {
+> & Partial<Pick<JobRecord, "work_status" | "closure_reason" | "summary_state">> & {
   deployment_stages?: JobDetailPayload["deployment_stages"]
 }
 
 function previewFields(job: Partial<JobRecord> & { deployment_stages?: JobDetailPayload["deployment_stages"] }): JobPreviewFields {
   return {
     state: job.state ?? "unknown",
+    work_status: job.work_status,
+    closure_reason: job.closure_reason,
+    summary_state: job.summary_state,
     start_blocked_reason: job.start_blocked_reason ?? null,
     start_blocked_count: job.start_blocked_count ?? null,
     start_blocked_details: job.start_blocked_details ?? null,
@@ -123,7 +126,8 @@ function shallowPreviewEqual(left: JobPreviewFields | null, right: JobPreviewFie
   if (left === right) return true
   if (!left || !right) return false
 
-  return PREVIEW_JOB_FIELDS.every((field) => left[field] === right[field]) && left.deployment_stages === right.deployment_stages
+  return left.work_status === right.work_status && left.closure_reason === right.closure_reason &&
+    left.summary_state === right.summary_state && PREVIEW_JOB_FIELDS.every((field) => left[field] === right[field]) && left.deployment_stages === right.deployment_stages
 }
 
 // Compact variant for use in graph/dependency views. Fixed width, 1-line

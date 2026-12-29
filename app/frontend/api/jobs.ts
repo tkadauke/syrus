@@ -1,3 +1,4 @@
+import type { WorkStatusPayload } from "../lib/workStatus"
 import { ApiError, deleteJson, getJson, getJsonWithEtag, patchJson, postForm, postJson } from "./client"
 import type { BlockedReason } from "../lib/translateBlockedReason"
 import type { MergeTrainStatus } from "./epics"
@@ -102,6 +103,7 @@ export type JobRecord = {
   investigation: boolean
   state: string
   summary_state: string
+  work_status?: WorkStatusPayload
   priority: string
   validity: string
   triaging_reason?: string | null
@@ -503,6 +505,7 @@ export type JobDependencyTarget = {
   kind: string
   state: string
   summary_state: string
+  work_status?: WorkStatusPayload
   epic_id?: number | null
   repository_slug: string
   issue_number: number | null
