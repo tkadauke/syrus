@@ -2293,6 +2293,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_152747) do
     t.text "reason"
     t.bigint "result_incident_id"
     t.datetime "created_at", null: false
+    t.bigint "chat_session_id"
+    t.bigint "coworker_id"
     t.index ["decision_request_id", "terminal"], name: "idx_on_decision_request_id_terminal_248aad8a7f", unique: true
     t.index ["result_incident_id"], name: "index_incident_decision_events_on_result_incident_id"
   end
@@ -2307,8 +2309,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_152747) do
     t.text "rationale", null: false
     t.text "evidence", null: false
     t.datetime "created_at", null: false
+    t.bigint "replaces_id"
     t.index ["idempotency_key"], name: "index_incident_decision_requests_on_idempotency_key", unique: true
     t.index ["incident_id"], name: "index_incident_decision_requests_on_incident_id"
+    t.index ["replaces_id"], name: "index_incident_decision_requests_on_replaces_id", unique: true
   end
 
   create_table "incident_repositories", force: :cascade do |t|
@@ -2341,6 +2345,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_152747) do
     t.text "objective"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "lead_user_id"
+    t.json "intake"
   end
 
   create_table "input_sources", force: :cascade do |t|

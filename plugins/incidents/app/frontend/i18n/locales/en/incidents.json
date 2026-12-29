@@ -51,7 +51,40 @@
     "evidence": "Evidence",
     "repository": "New repository",
     "before": "Readers before",
-    "after": "Readers after"
+    "after": "Readers after",
+    "lead_user_id": "Lead (user ID)",
+    "readers": "Readers",
+    "started_at": "Impact started",
+    "detected_at": "Detected at",
+    "symptoms": "Observed symptoms",
+    "cause": "Cause",
+    "environment": "Environment",
+    "source_links": "Source links",
+    "template": "Event type",
+    "window_start": "Window opens",
+    "window_end": "Window closes",
+    "abort_conditions": "Abort conditions",
+    "rollback_plan": "Rollback plan",
+    "success_criteria": "Success criteria",
+    "outcome": "Outcome"
   },
-  "expand_audience": "Share incident history with another repository"
+  "expand_audience": "Share incident history with another repository",
+  "preview": "Preview filing",
+  "review": "Review and edit",
+  "dismiss": "Dismiss",
+  "edit": "Edit",
+  "cancel": "Cancel",
+  "matches": "Similar active incidents",
+  "scheduled": "Scheduled",
+  "migration": "Migration",
+  "exercise": "Test or drill",
+  "noAccess": "You need write access to an affected repository.",
+  "invalid": "Select a repository and check the lead, required fields and times.",
+  "unknown": "Leave unknown times and cause blank. Enter times in your local time zone.",
+  "unknownCause": "Cause unknown",
+  "chatAgent": "Chat agent · User #{{user}}",
+  "guidance": {
+    "migration": "Describe what will move, how to verify the cutover and when to restore the previous system.",
+    "exercise": "Describe the failure to simulate, how to contain it and how to verify recovery."
+  }
 }

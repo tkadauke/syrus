@@ -1,0 +1,103 @@
+module Incidents
+  class ChatToolSet
+    include Syrus::Host::ChatMcpToolSet
+
+    FIELDS = (DecisionPolicy::Filing::DETAILS + %w[title impact objective level]).index_with { { type: "string" } }.merge(
+      "repository_ids" => { type: "array", items: { type: "integer" }, minItems: 1 },
+      "lead_user_id" => { type: "integer" }
+    ).freeze
+    INPUT = {
+      proposal: { type: "object", properties: FIELDS, required: %w[title level repository_ids], additionalProperties: false },
+      evidence: { type: "string" }, rationale: { type: "string" }, idempotency_key: { type: "string" }
+    }.freeze
+    PREVIEW = { preview_only: { type: "boolean", description: "Check for similar active incidents without creating a request." } }.freeze
+    ID = { proposal_id: { type: "integer" } }.freeze
+    OPERATIONS = {
+      "propose_incident" => [ :propose, INPUT.merge(PREVIEW), "First check matches with preview_only=true. Omit it to request human filing for attached repositories. Reuse the key on retries. Supply L1–L3 impact or L4 objective, migration/exercise template, RFC3339 window_start/window_end, abort_conditions, rollback_plan and success_criteria. Review similar active matches." ],
+      "revise_incident_proposal" => [ :revise, INPUT.merge(ID), "Replace your pending proposal with a complete new draft and a new retry key." ],
+      "withdraw_incident_proposal" => [ :withdraw, ID, "Withdraw your pending incident proposal without filing." ],
+      "incident_proposal_status" => [ :status, ID, "Read the shared decision for your incident proposal." ]
+    }.freeze
+
+    def self.available_for?(chat_session, tier:)
+      Incidents.enabled? && chat_session.present? && tier.to_sym == :deferred
+    end
+
+    def self.coworker_grants
+      [ { name: ProposalAgent::GRANT, label: "Propose incidents", description: "Submit incident drafts for human review.",
+        tools: OPERATIONS.keys, default_policy: "confirm", maximum_policy: "auto",
+        scope_options_callback: ->(user:) { Policy.new(user).repositories.ids.map { |id| [ id ] } },
+        scope_label_callback: ->(value) { Syrus::Host::RepositoryRecord.where(id: value).map(&:slug).join(", ") },
+        valid_scope_callback: ->(value, user:) {
+          ids = Array(value).map { |id| Integer(id, exception: false) }
+          ids.present? && ids.all? && Policy.new(user).repositories.where(id: ids).count == ids.size
+        } } ]
+    end
+
+    def self.tool_definitions(tier:)
+      OPERATIONS.map do |name, (_, fields, description)|
+        { name: name, description: description, capability: ProposalAgent::GRANT, coworker_safe: true,
+          input_schema: { type: "object", properties: fields, required: (fields.keys - PREVIEW.keys).map(&:to_s), additionalProperties: false },
+          capability_descriptor: PermissionProvider.capability_descriptor("incidents.records/#{name}@v1") }
+      end
+    end
+
+    def handle(name, params, server_context)
+      context = Syrus::Host::ToolContext.from_server_context(server_context)
+      agent = ProposalAgent.new(context)
+      operation, fields = OPERATIONS.fetch(name.to_s)
+      args = params.to_h.deep_symbolize_keys
+      raise Decisions::Invalid unless (args.keys - fields.keys).empty? && (fields.keys - PREVIEW.keys - args.keys).empty?
+      if args.key?(:preview_only)
+        preview = args.delete(:preview_only)
+        raise Decisions::Invalid unless [ true, false ].include?(preview)
+        return preview_matches(agent, args.fetch(:proposal)) if preview
+      end
+
+      DecisionRequest.transaction do
+        row = send(operation, agent, **args)
+        current = row.filed_revision(agent.user, scope: agent.ids)
+        payload = { proposal_id: row.id, status: current.decision&.outcome || "pending",
+                    incident_id: current.decision&.result_incident_id }
+        payload[:matches] = Filing.matches(agent.user, row.policy.repository_ids, row.proposal["title"]) unless row.decision
+        Syrus::Host::McpTools.success(payload)
+      end
+    rescue Decisions::Forbidden, Decisions::Invalid, ActiveRecord::RecordNotFound, ActiveRecord::RecordInvalid, KeyError
+      Syrus::Host::McpTools.invalid(I18n.t("incidents.invalid"))
+    rescue Decisions::Conflict
+      Syrus::Host::McpTools.invalid(I18n.t("incidents.conflict"))
+    end
+
+    private
+
+    def preview_matches(agent, attributes)
+      raise Decisions::Invalid unless attributes.is_a?(Hash)
+
+      policy = DecisionPolicy::Filing.new(nil, attributes.stringify_keys)
+      policy.validate_shape!
+      agent.authorize!(policy)
+      policy.validate!
+      Syrus::Host::McpTools.success(matches: Filing.matches(agent.user, policy.repository_ids, policy.proposal.fetch("title")))
+    end
+
+    def propose(agent, idempotency_key:, proposal:, rationale:, evidence:, replaces: nil)
+      raise Decisions::Invalid unless idempotency_key.is_a?(String) && idempotency_key.present?
+
+      key = Digest::SHA256.hexdigest([ agent.actor, idempotency_key ].to_json)
+      Decisions.propose!(agent: agent, action: "file", proposal: proposal, rationale: rationale,
+        evidence: evidence, idempotency_key: key, replaces: replaces)
+    end
+
+    def revise(agent, proposal_id:, **args)
+      propose(agent, **args, replaces: agent.find!(proposal_id))
+    end
+
+    def withdraw(agent, proposal_id:)
+      agent.withdraw!(agent.find!(proposal_id))
+    end
+
+    def status(agent, proposal_id:)
+      agent.find!(proposal_id)
+    end
+  end
+end

@@ -24,13 +24,52 @@ Archiving a repository retains its links and existing access rules.
 Deleting a repository removes its links. If it is the only repository on an
 incident, deletion is blocked until the incident has another repository.
 
+## File an incident
+
+Choose **File incident** in the sidebar’s Incidents page or on a repository’s
+Incidents tab. The repository tab preselects that repository. Give the
+incident a title, select affected repositories and choose a level. You are
+the default lead. Selecting another reader as lead does not grant them
+approval rights. Filing registers you as a human responder.
+
+For L1–L3, describe the impact. Leave unknown times and causes blank.
+You can enter historical start, detection and end times in local time.
+Include symptoms, environment, source links and supporting evidence when
+available. Share only details suitable for readers of **any** selected
+repository. Links do not grant access to private sources.
+
+For L4, choose **Migration** or **Test or drill**. Describe the objective,
+scheduled window, success criteria, abort conditions and rollback plan.
+You can record the outcome of a past event. Filed plans start as Scheduled.
+
+Choose **Preview filing** to check the audience, reader count and possible
+matches in the selected repositories. Edit the draft or open a match to
+check for a duplicate. Only **File incident** creates an INC reference.
+
+## Agent proposals
+
+In chat, attach the affected repositories and ask the agent to propose
+an incident. Expand the proposal card to review it. An authorized operator
+can also decide from **Filing requests** after the chat or workflow ends.
+Use **Review and edit** to preview changes, or **Dismiss** with a reason.
+Each viewer sees the same decision after refresh. A prior version cannot
+be filed again.
+
+Chat, coworker and workflow agents use `propose_incident` with a proposal,
+rationale, evidence and an idempotency key. Set `preview_only` to true
+to check for similar active incidents first. Reuse the key on retries.
+A workflow is limited to its repository. Coworkers need the corresponding
+repository grant. The originating agent can use `incident_proposal_status`,
+`revise_incident_proposal` with a complete replacement and fresh key, or
+`withdraw_incident_proposal`. None of these tools can file an incident.
+
 ## Human decisions
 
 Open **Incidents → Filing requests** to review a proposed incident before
 it has an INC reference. Check the proposed contents, audience, requester,
 rationale and evidence. Filing requires read and write access to every
 listed repository. Accepting creates one incident and makes the filing
-operator a responder. Denying requires a reason and creates no incident.
+operator a responder. Dismissing requires a reason and creates no incident.
 
 Use **Older requests** to page through requests. **Filing history** shows
 completed filings, including denials and withdrawals, separately from pending requests.

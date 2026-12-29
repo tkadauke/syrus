@@ -6,19 +6,22 @@ import { Button } from "@app/components/Button"
 import { Card } from "@app/components/Card"
 import { Input } from "@app/components/Input"
 import { useT } from "@app/hooks/useT"
+import { Filing } from "./Filing"
 
 const path = "/api/v1/app/incident_decisions"
 type Outcome = "accepted" | "denied" | "withdrawn" | "superseded"
 type Attribution = {
   user_id: number
+  actor_kind?: string
   run_id: number | null
   created_at: string
 }
-type Request = {
+export type Request = {
   id: number
   action: string
   revision: string
   proposal: Record<string, string | number>
+  repository_ids?: number[]
   repositories?: string[]
   rationale: string
   evidence: string
@@ -31,6 +34,7 @@ type Request = {
 function DecisionCard({ row }: { row: Request }) {
   const { t } = useT("incidents")
   const client = useQueryClient()
+  const [editing, setEditing] = useState(false)
   const [reason, setReason] = useState("")
   const decide = useMutation({
     mutationFn: (outcome: Outcome) => postJson(`${path}/${row.id}/decide`, { outcome, revision: row.revision, reason: reason.trim() || null }),
@@ -39,8 +43,11 @@ function DecisionCard({ row }: { row: Request }) {
     onSettled: () => client.invalidateQueries({ queryKey: ["incidentDecisions"] })
   })
   const actor = (event: Attribution) =>
-    t(event.run_id ? "agent" : "human", { user: event.user_id, run: event.run_id }) + " · " + new Date(event.created_at).toLocaleString()
+    t(event.run_id ? "agent" : event.actor_kind === "agent" ? "chatAgent" : "human", { user: event.user_id, run: event.run_id }) +
+    " · " +
+    new Date(event.created_at).toLocaleString()
   const result = row.decision
+  if (editing && !result && row.can_decide) return <Filing row={row} close={() => setEditing(false)} />
   return (
     <Card>
       <h3 className="font-semibold">{t(row.action)}</h3>
@@ -49,7 +56,7 @@ function DecisionCard({ row }: { row: Request }) {
         {Object.entries({ ...row.proposal, rationale: row.rationale, evidence: row.evidence }).map(([field, value]) => (
           <div key={field}>
             <dt className="text-sm text-text-secondary">{t(`fields.${field}`)}</dt>
-            <dd className="whitespace-pre-wrap">{value}</dd>
+            <dd className="whitespace-pre-wrap">{field === "template" ? t(String(value)) : value}</dd>
           </div>
         ))}
         {row.repositories && (
@@ -81,9 +88,13 @@ function DecisionCard({ row }: { row: Request }) {
               <div className="flex flex-wrap gap-2">
                 {row.can_decide && (
                   <>
-                    <Button onClick={() => decide.mutate("accepted")}>{t("accept")}</Button>
+                    {row.action === "file" ? (
+                      <Button onClick={() => setEditing(true)}>{t("review")}</Button>
+                    ) : (
+                      <Button onClick={() => decide.mutate("accepted")}>{t("accept")}</Button>
+                    )}
                     <Button variant="danger" disabled={!reason.trim()} onClick={() => decide.mutate("denied")}>
-                      {t("deny")}
+                      {t(row.action === "file" ? "dismiss" : "deny")}
                     </Button>
                   </>
                 )}
@@ -114,6 +125,7 @@ export function Decisions({ reference }: { reference?: string }) {
   const { data, isError } = useQuery({
     queryKey: ["incidentDecisions", url],
     queryFn: ({ signal }) => getJson<{ decisions: Request[]; state: string | null; next_before: number | null }>(url, { signal }),
+    refetchInterval: 30000,
     gcTime: 0,
     retry: false
   })
@@ -154,4 +166,17 @@ export function Decisions({ reference }: { reference?: string }) {
       </div>
     </section>
   )
+}
+
+export function ProposalCard({ id }: { id: number }) {
+  const { t } = useT("incidents")
+  const { data, isError } = useQuery({
+    queryKey: ["incidentDecisions", "card", id],
+    queryFn: ({ signal }) => getJson<{ decision: Request }>(path + "/" + id, { signal }),
+    retry: false,
+    gcTime: 0,
+    refetchInterval: (query) => (query.state.data?.decision?.decision ? false : 15000)
+  })
+  if (isError) return <p>{t("unavailable")}</p>
+  return data?.decision ? <DecisionCard row={data.decision} /> : null
 }
