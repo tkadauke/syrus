@@ -876,10 +876,6 @@ module App
       @job_runtime_active_job_ids = PerformanceLogging.phase("dashboard_jobs.preload.active_jobs", count: job_ids.size) do
         (direct_running_job_ids | work_unit_snapshot.runnable_job_ids.to_a).index_with(true)
       end
-      @job_runtime_running_job_ids = PerformanceLogging.phase("dashboard_jobs.preload.running_jobs", count: job_ids.size) do
-        (direct_running_job_ids | work_unit_snapshot.running_job_ids.to_a).index_with(true)
-      end
-      @job_runtime_paused_job_ids = PerformanceLogging.phase("dashboard_jobs.preload.paused_jobs", count: job_ids.size) { paused_job_ids(job_ids, work_unit_snapshot: work_unit_snapshot).index_with(true) }
       @job_runtime_active_workflow_trigger_kinds_by_job_id = PerformanceLogging.phase("dashboard_jobs.preload.active_workflow_triggers", count: job_ids.size) do
         work_unit_snapshot.active_trigger_kinds_by_job_id
       end
@@ -889,9 +885,10 @@ module App
       @job_runtime_active_landing_work_by_job_id = PerformanceLogging.phase("dashboard_jobs.preload.active_landing_work", count: job_ids.size) do
         work_unit_snapshot.active_landing_work_by_job_id
       end
-      @job_runtime_active_landing_lane_job_ids = PerformanceLogging.phase("dashboard_jobs.preload.active_landing_lanes", count: job_ids.size) do
-        work_unit_snapshot.active_landing_lane_job_ids.index_with(true)
-      end
+      @dashboard_statuses = dashboard_statuses_for(
+        jobs, snapshot: work_unit_snapshot, direct_running: direct_running_job_ids,
+        latest: @job_runtime_latest_workflows_by_job_id, repairs: @job_runtime_active_repair_work_by_job_id
+      )
       repo_memberships = PerformanceLogging.phase("dashboard_jobs.preload.repository_memberships", count: job_ids.size) do
         repository_memberships_for_repos(jobs)
       end
@@ -909,21 +906,42 @@ module App
       RepositoryMembership.where(repository_id: repo_ids).to_a
     end
 
-    def paused_job_ids(job_ids, work_unit_snapshot: nil)
-      return [] if job_ids.empty?
+    # The dashboard requires actual lane ownership. A queued merge Workflow
+    # alone is not evidence that an approved Job is landing.
+    def dashboard_statuses_for(jobs, snapshot: nil, direct_running: nil, latest: nil, repairs: nil)
+      ids = jobs.reject(&:closed?).map(&:id)
+      return jobs.to_h { |job| [ job.id, WorkStatus.classify(job.state, job.closure_reason) ] } if ids.empty?
 
-      # Scope to WorkUnit::PAUSE_BLOCKED_REASONS (manual_pause,
-      # provider_availability) so the per-row "paused" summary_state matches
-      # the "Paused" smart folder — a job blocked for admission_control or
-      # other ordinary scheduling contention is not "paused" here either.
-      blocked_work_unit_ids = work_unit_snapshot&.blocked_job_ids(reasons: WorkUnit::PAUSE_BLOCKED_REASONS) ||
-        WorkUnits::Ownership.blocked_job_ids(job_ids, reasons: WorkUnit::PAUSE_BLOCKED_REASONS)
-      latest_by_job = @job_runtime_latest_workflows_by_job_id || latest_workflows_by_job_id(job_ids)
-      artifact_paused_ids = latest_by_job.values.select do |workflow|
-        workflow.running? && !workflow.landing_workflow? && workflow_pause_artifact?(workflow)
-      end.map(&:job_id) - @job_runtime_active_job_ids.keys
+      snapshot ||= WorkUnits::Ownership.snapshot_for_job_ids(ids)
+      direct_running ||= Run.where(job_id: ids, state: "running").distinct.pluck(:job_id)
+      repairs ||= snapshot.active_repair_work_by_job_id
+      running = snapshot.running_job_ids | direct_running
+      active = snapshot.runnable_job_ids | direct_running
+      lanes = snapshot.active_landing_lane_job_ids
+      failed = snapshot.blocked_job_ids(reasons: [ "dependency_failed" ], include_landing: true)
+      paused = snapshot.blocked_job_ids(reasons: WorkUnit::PAUSE_BLOCKED_REASONS, include_landing: true)
+      latest ||= latest_workflows_by_job_id(ids - active.to_a)
+      latest.each_value do |workflow|
+        next if active.include?(workflow.job_id) || !workflow.running? || workflow.landing_workflow?
 
-      (blocked_work_unit_ids.to_a | artifact_paused_ids) - @job_runtime_active_job_ids.keys
+        paused << workflow.job_id if workflow_pause_artifact?(workflow)
+      end
+
+      jobs.to_h do |job|
+        id = job.id
+        blocker = if failed.include?(id)
+          "dependency_failed"
+        elsif job.landing_failure_reason.present?
+          "landing_failed"
+        elsif job.manual_paused? || (paused.include?(id) && !active.include?(id))
+          "paused"
+        end
+        status = WorkStatus.classify(
+          job.state, job.closure_reason, blocker:, repairing: repairs.key?(id),
+          landing: lanes.include?(id), running: running.include?(id)
+        )
+        [ id, status ]
+      end
     end
 
     def latest_runs_for_jobs(jobs)
@@ -974,7 +992,7 @@ module App
       selected_ids.empty? ? {} : Workflow
         .where(id: selected_ids)
         .select(:id, :job_id, :state, :trigger_kind, :agent_provider, :created_at, :started_at, :finished_at, :failure_count, :failure_reason, :cleaned_up_at)
-        .preload(:workflow_artifact_values)
+        .preload(:workflow_artifact_values, :work_unit)
         .index_by(&:job_id)
     end
 
@@ -1064,16 +1082,12 @@ module App
       }
     end
 
-    def summary_state(job)
-      return "preempted" if job.closure_reason == "preempted"
-      return "preempted" if job.closure_reason&.start_with?("external_pr_")
-      return job.state if job.closed?
-      return "repairing" if job.failed? && active_repair_work_for(job)
-      return "landing" if job.landing? || active_landing_lane_for?(job)
-      return "running" if job_running_runtime_work?(job)
-      return "paused" if job_apparently_paused?(job)
+    def dashboard_status(job)
+      @dashboard_statuses&.[](job.id) || dashboard_statuses_for([ job ]).fetch(job.id)
+    end
 
-      job.state
+    def summary_state(job)
+      dashboard_status(job).fetch(:effective_state)
     end
 
     def active_workflow_trigger_kind(job)
@@ -1110,16 +1124,6 @@ module App
       WorkUnits::Ownership.active_landing_work_for_job(job)
     end
 
-    def active_landing_lane_for?(job)
-      return @job_runtime_active_landing_lane_job_ids.key?(job.id) if defined?(@job_runtime_active_landing_lane_job_ids)
-
-      active_work = active_landing_work_for(job)
-      active_work && WorkUnitLock.active
-        .where(work_unit_id: active_work.work_unit.id)
-        .where("lock_key LIKE ?", "landing:repository:%")
-        .exists?
-    end
-
     def latest_workflow_for(job)
       active_landing_work = active_landing_work_for(job)
       return active_landing_work.workflow if active_landing_work&.workflow
@@ -1143,29 +1147,6 @@ module App
 
     def latest_workflow_started_at_for(job)
       latest_workflow_for(job)&.started_at
-    end
-
-    def job_apparently_paused?(job)
-      if defined?(@job_runtime_active_job_ids)
-        return false if job_running_runtime_work?(job)
-        return @job_runtime_paused_job_ids.key?(job.id)
-      end
-
-      return false if job_running_runtime_work?(job)
-      return true if WorkUnits::Ownership.blocked_for_job?(job, reasons: WorkUnit::PAUSE_BLOCKED_REASONS)
-      return false if job.active_runtime_work?
-
-      workflow = job.latest_workflow
-      workflow&.running? && !workflow.landing_workflow? && workflow_pause_artifact?(workflow)
-    end
-
-    def job_running_runtime_work?(job)
-      if defined?(@job_runtime_running_job_ids)
-        return @job_runtime_running_job_ids.key?(job.id)
-      end
-
-      job.runs.where(state: "running").exists? ||
-        WorkUnits::Ownership.active_units_for_job(job).any?(&:running?)
     end
 
     # Presence alone isn't enough here: WorkUnits::StartBlock#reason returns
@@ -1219,9 +1200,13 @@ module App
       return if epic_ids.empty?
 
       visible_jobs = Job.visible_to(user).where(epic_id: epic_ids)
-      total_counts = visible_jobs.group(:epic_id).count
       max_commits_behind = visible_jobs.where(parent_job_id: nil).group(:epic_id).maximum(:commits_behind_base)
-      grouped_counts = visible_jobs.group(:epic_id, :state, :closure_reason).count
+      # Closed children need only grouped outcomes. Open children need IDs for
+      # batched runtime evidence, but never full Job records.
+      grouped_counts = visible_jobs.where(state: "closed").group(:epic_id, :closure_reason).count
+      open_jobs = visible_jobs.where.not(state: "closed")
+        .select(:id, :epic_id, :state, :closure_reason, :manual_paused, :landing_failure_reason).to_a
+      statuses = dashboard_statuses_for(open_jobs)
       blocked_counts = blocked_epic_child_counts(epic_ids)
       dependency_records = EpicDependency
                              .where(epic_id: epic_ids)
@@ -1233,10 +1218,8 @@ module App
 
       epic_ids.each do |epic_id|
         @epic_dashboard_job_stats_by_epic_id[epic_id] = {
-          jobs_count: total_counts.fetch(epic_id, 0),
           landed_jobs_count: 0,
           successful_closed_jobs_count: 0,
-          bad_closed_jobs_count: 0,
           open_jobs_count: 0,
           blocked_child_count: blocked_counts.fetch(epic_id, 0),
           job_state_counts: Hash.new(0),
@@ -1244,22 +1227,21 @@ module App
         }
       end
 
-      grouped_counts.each do |(epic_id, state, closure_reason), count|
+      grouped_counts.each do |(epic_id, reason), count|
         stats = @epic_dashboard_job_stats_by_epic_id.fetch(epic_id)
-        normalized_state = if closure_reason == "preempted" || closure_reason&.start_with?("external_pr_")
-                             "preempted"
-        else
-                             state
-        end
-        stats[:job_state_counts][normalized_state] += count
-        stats[:open_jobs_count] += count unless state == "closed"
-        stats[:landed_jobs_count] += count if state == "closed" && Epic::MERGED_JOB_CLOSURE_REASONS.include?(closure_reason)
-        stats[:successful_closed_jobs_count] += count if state == "closed" && Epic::SUCCESSFUL_JOB_CLOSURE_REASONS.include?(closure_reason)
-        stats[:bad_closed_jobs_count] += count if state == "closed" && !Epic::MERGED_JOB_CLOSURE_REASONS.include?(closure_reason)
+        status = WorkStatus.classify("closed", reason)
+        stats[:job_state_counts][status.fetch(:effective_state)] += count
+        stats[:landed_jobs_count] += count if status[:outcome] == "merged"
+        stats[:successful_closed_jobs_count] += count if status[:outcome].in?(%w[merged success])
+      end
+      open_jobs.each do |job|
+        stats = @epic_dashboard_job_stats_by_epic_id.fetch(job.epic_id)
+        stats[:open_jobs_count] += 1
+        stats[:job_state_counts][statuses.fetch(job.id).fetch(:effective_state)] += 1
       end
 
       @epic_dashboard_job_stats_by_epic_id.each_value do |stats|
-        stats[:job_state_counts] = stats[:job_state_counts].to_h
+        stats[:jobs_count] = stats[:job_state_counts].values.sum
       end
     end
 

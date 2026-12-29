@@ -717,6 +717,8 @@ export type JobVisualReviewIteration = {
 }
 
 export type LandingQueueBlockerJob = {
+  work_status?: WorkStatusPayload
+  landing_failure_reason?: string | null
   id: number
   title: string
   job_path: string

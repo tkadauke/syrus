@@ -5,6 +5,17 @@ views. List is the compact operational view, kanban groups by lifecycle state,
 and dependencies shows a topological graph of blocking relationships. The
 dependencies view is desktop-only.
 
+Job status reflects active work and blockers across list rows, Kanban cards,
+and landing queue entries. An approved Job waiting for a landing lane stays
+Approved until it holds the lane. A landing failure shows its reason. Filters,
+sorting, and Kanban lanes still use lifecycle state. Workflow status, priority,
+and attention indicators are separate.
+
+An in-progress Epic shows Landing while any visible child is landing. Focus,
+hover over, or tap its progress bar for counts by stage. Merged includes
+external PR merges. Other successful closures, cancellations, and failed Jobs
+do not count as merges.
+
 The Inbox includes work actionable by the current user, including Jobs where
 the user is an eligible approver. Proposed direct Jobs can be reviewed and
 routed before confirmation. Backlogged Jobs may be released, reprioritized,
