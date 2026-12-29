@@ -316,6 +316,10 @@ module DesignDocs
       end
     end
 
+    # Walks marker to marker rather than character by character: each search
+    # for the next marker scans ahead to it, so searching again at every
+    # character made this quadratic in the gap between markers, and a large
+    # doc with few markers took most of a minute to review one suggestion.
     def raw_offset_for_visible_offset(markdown, visible_offset)
       raw_index = 0
       visible_index = 0
@@ -327,8 +331,10 @@ module DesignDocs
           raw_index = marker.end(0)
           raw_index += 1 if (marker.begin(0).zero? || raw[marker.begin(0) - 1] == "\n") && raw[raw_index] == "\n"
         else
-          raw_index += 1
-          visible_index += 1
+          plain_end = marker ? marker.begin(0) : raw.length
+          step = [ plain_end - raw_index, visible_offset - visible_index ].min
+          raw_index += step
+          visible_index += step
         end
       end
 
