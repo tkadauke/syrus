@@ -1,6 +1,7 @@
 module RetryJobs
   class Mode
     MODES = {
+      "rerun_graders" => "RetryJobs::Modes::RerunGraders",
       "auto" => "RetryJobs::Modes::Auto",
       "retry_from_source" => "RetryJobs::Modes::RetryFromSource",
       "failed_step" => "RetryJobs::Modes::FailedStep",

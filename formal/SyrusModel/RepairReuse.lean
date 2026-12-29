@@ -220,5 +220,25 @@ theorem substitute_carries_what_old_rule_reran :
     carried g c = true ∧ keepBefore c = false := by
   decide
 
+inductive Shard where
+  | passed | testFailed | infrastructureFailed | inconclusive | cancelled
+  deriving DecidableEq
+
+def selected : Shard → Bool
+  | .testFailed | .infrastructureFailed | .inconclusive => true
+  | _ => false
+
+def retainedPass (sameSnapshot : Bool) (s : Shard) : Bool :=
+  sameSnapshot && !selected s && s == .passed
+
+theorem rerun_graders_never_carries_red_forward (s : Shard) (sameSnapshot : Bool)
+    (red : selected s) : retainedPass sameSnapshot s = false := by
+  simp [retainedPass, red]
+
+theorem rerun_kept_nothing_read_changed (s : Shard) (sameSnapshot : Bool)
+    (h : retainedPass sameSnapshot s) : sameSnapshot ∧ s = .passed := by
+  simp [retainedPass] at h
+  exact ⟨h.1.1, h.2⟩
+
 end RepairReuse
 end SyrusModel

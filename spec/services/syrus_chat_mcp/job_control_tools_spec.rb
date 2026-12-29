@@ -897,6 +897,25 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(workflow.reload.artifact("replay_context")).to include("Fix the race")
   end
 
+  it "confirms a snapshot grader rerun after cleanup" do
+    job = make_retryable_job(state: "failed")
+    workflow = job.latest_workflow
+    workflow.update!(cleaned_up_at: Time.current)
+    allow(Feature).to receive(:distributed_workflow_dag_enabled?).and_return(true)
+    allow(WorkflowSourceSnapshots::RerunPublisher).to receive(:ensure!)
+    step = workflow.steps.first
+    snapshot = WorkflowSourceSnapshots.record!(workflow:, creator_step: step, source_ref: "refs/syrus/snapshot",
+      source_sha: "a" * 40, tree_sha: "b" * 40)
+    step.update!(kind: "grader", state: "failed", placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+      details: { "source_snapshot_id" => snapshot.id, "timed_out" => true })
+    workflow.steps.create!(kind: "grader_collect", position: 2, state: "failed")
+    response = call_tool("retry_job", job_id: job.id, mode: "rerun_graders")
+    expect(response.dig(:result, :isError)).not_to be(true), response.dig(:result, :content, 0, :text)
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    expect(PendingActions::RetryJob.new(pending).execute).to eq(workflow)
+    expect(job.recovery_interventions.last.recovery_mode).to eq("rerun_graders")
+  end
+
   it "offers retry_from_source only while the failed attempt has a verified source" do
     job = make_retryable_job(state: "failed")
     classify_retryable_timeout(job)

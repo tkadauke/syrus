@@ -25,11 +25,13 @@ module Mcp::Tools
       Modes are: auto (selects the canonical recovery operation), failed_step
       (resume/rerun/repair on the same source snapshot), retry_from_source
       (rebuild a lost or corrupt checkout at a verified revision and retry the
-      failed step without local edits or session state), implementation (an
+      failed step without local edits or session state), rerun_graders (rerun failed,
+      timed-out and infrastructure-failed shards on the same snapshot even after
+      cleanup or loop exhaustion, without an agent repair), implementation (an
       explicit fresh implementation attempt from the
       effective base), and refresh_base (checkpoint-aware base refresh).
-      Measured failures and no-progress stops require context with specific
-      repair guidance; without it the tool returns guidance_required and does
+      For agent repairs, measured failures and no-progress stops require specific
+      guidance in context. Without it the tool returns guidance_required and does
       not create a pending action. Infrastructure-only no-verdict outcomes may
       rerun unchanged, interrupted work resumes, and a fresh implementation
       restart must be explicitly requested. An explicitly requested implementation mode is an operator-confirmed
@@ -46,7 +48,7 @@ module Mcp::Tools
           description: "Multiple Syrus Job ids to retry as one grouped pending action."
         },
         mode: { type: "string", enum: RetryJobs::Mode::MODES.keys, description: "Retry mode (defaults to auto)." },
-        source_workflow_id: { type: "integer", description: "Optional failed Workflow to use for failed_step or retry_from_source, or failed/strictly eligible blocked Workflow for refresh_base." },
+        source_workflow_id: { type: "integer", description: "Optional failed Workflow to use for failed_step, rerun_graders or retry_from_source, or failed/strictly eligible blocked Workflow for refresh_base." },
         reason: { type: "string", description: "Required operator-facing audit reason for refresh_base." },
         context: {
           type: "string",
@@ -189,7 +191,7 @@ module Mcp::Tools
           "job_id" => job.id,
           "mode" => mode,
           "recovery_kind" => decision.kind,
-          "recovery_action" => decision.recommended_action,
+          "recovery_action" => mode == "rerun_graders" ? mode : decision.recommended_action,
           "source_failure_classification" => decision.evidence[:failure_classification]
         }.compact
         payload["context"] = context if context.present?

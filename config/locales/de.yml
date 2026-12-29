@@ -1311,6 +1311,7 @@ de:
     unauthorized: "Ein gültiges MCP-Brücken-Token ist erforderlich."
     name_required: "Gib dem Token einen Namen."
   repairs:
+    rerun_graders: "Fehlgeschlagene Grader erneut ausführen"
     retry_from_source: "Aus Quelle erneut versuchen"
     source_warning: "Neuer Versuch aus %{source} bei %{sha}. Der neue Checkout enthält keine unveröffentlichten Commits, lokalen Änderungen oder lokalen Sitzungsdaten."
     close_no_change:
