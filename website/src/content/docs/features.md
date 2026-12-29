@@ -947,6 +947,13 @@ and scrubs the values from the Job log and failure output.
 Epics group related Jobs inside one repository. They are useful when a
 goal is larger than one PR but still needs visible sequencing.
 
+The Epic progress bar and status pills group Jobs by their current activity
+or outcome. Focus, hover over, or tap the bar for a count of each group.
+The same labels appear in Job details, the Job jump list, and recent Jobs
+on repository pages. A merged pull request shows **Merged** even when merged
+outside Syrus. A cancelled Job shows **Closed**, and exhausted retries show
+**Gave up**.
+
 An Epic has a board state: `backlog`, `ready`, `in_progress`, `done`, or
 `archived`. Child Jobs can be blocked until the Epic starts, and Epics can
 depend on other Epics or Jobs. Jobs can also wait on an Epic to complete.

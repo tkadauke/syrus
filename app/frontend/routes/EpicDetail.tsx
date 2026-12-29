@@ -1,3 +1,5 @@
+import { WorkStatusPill, WorkStatusProgress, WorkStatusStripe } from "../components/WorkStatus"
+import { resolveEpicStatus, resolveJobStatus, type JobStage } from "../lib/workStatus"
 import { RelativeTimestamp } from "../components/RelativeTimestamp"
 import { PageHeading, SectionHeading } from "../components/Heading"
 import { formatRelativeDate } from "../lib/relativeTime"
@@ -53,7 +55,7 @@ import { ChatBubbleIcon } from "./jobDetail/JobHeader"
 import { TopoDepGraph } from "../components/TopoDepGraph"
 import { EpicDeploymentStagePipeline } from "../components/DeploymentStagePipeline"
 import { createEpicJobNavigationContext, jobNavigationHref, storeJobNavigationContext } from "../lib/jobNavigationContext"
-import { Page } from "../components/ui"
+import { Page, Pill } from "../components/ui"
 import { UnderlineTabs } from "../components/Tabs"
 import { UnlandPlanConfirmation } from "../components/UnlandPlanConfirmation"
 
@@ -102,6 +104,7 @@ export function EpicDetail({ payload, prefix }: { payload: EpicDetailPayload; pr
   const queryKey = ["epics", String(payload.epic.id)] as const
   const [notice, setNotice] = useState<string | null>(payload.message || null)
   const [activeTab, setActiveTab] = useState<EpicDetailTab>("overview")
+  const counts = childStatusCounts(payload.jobs, payload.summary.total_jobs_count)
   const description = stripEpicMarker(payload.epic.description)
   const history = useQuery({
     queryKey: ["epics", String(payload.epic.id), "history"],
@@ -208,7 +211,7 @@ export function EpicDetail({ payload, prefix }: { payload: EpicDetailPayload; pr
             <span className="px-2 text-gray-400 dark:text-gray-500">·</span>
             {payload.epic.title}
           </PageHeading>
-          <StatePill state={payload.epic.landing ? "landing" : payload.epic.state} />
+          <WorkStatusPill status={resolveEpicStatus(payload.epic)} />
           <EpicStuckBadge stuck={payload.epic.stuck} />
         </div>
         <p className="min-w-0 break-words text-sm text-gray-500 dark:text-gray-400">
@@ -275,19 +278,19 @@ export function EpicDetail({ payload, prefix }: { payload: EpicDetailPayload; pr
         ) : null}
 
         <div className="min-w-0 space-y-2">
-          <ProgressBar jobs={payload.jobs} totalCount={payload.summary.total_jobs_count} />
+          <WorkStatusProgress counts={counts} total={payload.summary.total_jobs_count} />
           {payload.merge_train_status ? <MergeTrainStatusBanner status={payload.merge_train_status} /> : null}
           <div className="flex flex-wrap items-center gap-2">
-            <StateChips jobs={payload.jobs} />
+            {Object.entries(counts).map(([state, count]) => (
+              <WorkStatusPill key={state} status={resolveJobStatus({ state })} count={count} />
+            ))}
             {payload.summary.dependency_edge_count > 0 ? (
-              <span className="rounded bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700 dark:bg-violet-950/50 dark:text-violet-200">
-                {t("dep", { count: payload.summary.dependency_edge_count })}
-              </span>
+              <Pill tone="neutral">{t("dep", { count: payload.summary.dependency_edge_count })}</Pill>
             ) : null}
             {payload.summary.blocked ? (
-              <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+              <Pill tone="warning" wrap>
                 {payload.summary.blocked_reason ? translateBlockedReason(payload.summary.blocked_reason, t) : t("blocked")}
-              </span>
+              </Pill>
             ) : null}
             {payload.epic.max_commits_behind_base && payload.epic.max_commits_behind_base > 0 ? (
               <FurthestBehindBadge commits={payload.epic.max_commits_behind_base} jobPath={payload.epic.furthest_behind_job_path} prefix={prefix} t={t} />
@@ -455,7 +458,7 @@ function DependenciesSection({
                   <Link className="min-w-0 break-words text-brand hover:underline" to={withRoutePrefix(dependency.url, prefix)}>
                     {dependency.title}
                   </Link>
-                  <StatePill state={dependency.state} />
+                  <WorkStatusPill status={resolveEpicStatus(dependency)} />
                 </span>
                 <button
                   aria-label={t("remove_dependency", { title: dependency.title })}
@@ -499,7 +502,7 @@ function DependenciesSection({
                 <Link className="break-words text-brand hover:underline" to={withRoutePrefix(dependent.url, prefix)}>
                   {dependent.title}
                 </Link>
-                <StatePill state={dependent.state} />
+                <WorkStatusPill status={resolveEpicStatus(dependent)} />
               </li>
             ))}
           </ul>
@@ -720,12 +723,16 @@ export function JobsSection({
       </div>
       {jobs.length > 0 ? (
         <ul className="divide-y divide-gray-100 text-sm dark:divide-gray-700">
-          {jobs.map((job) => (
-            <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" key={job.id}>
-              <JobIdentity epicRepositorySlug={epicRepositorySlug} job={job} jobs={jobs} prefix={prefix} providerAvailability={providerAvailability} />
-              <StatePill state={job.state} />
-            </li>
-          ))}
+          {jobs.map((job) => {
+            const status = resolveJobStatus(job)
+            return (
+              <li className="relative flex items-center justify-between gap-3 px-4 py-3" key={job.id}>
+                <WorkStatusStripe status={status} />
+                <JobIdentity epicRepositorySlug={epicRepositorySlug} job={job} jobs={jobs} prefix={prefix} providerAvailability={providerAvailability} />
+                <WorkStatusPill striped status={status} />
+              </li>
+            )
+          })}
         </ul>
       ) : (
         <p className="px-4 py-6 text-sm text-gray-400 dark:text-gray-500">{t("no_jobs")}</p>
@@ -819,87 +826,14 @@ function EpicJobNavigationLink({
   )
 }
 
-const PROGRESS_SEGMENTS = [
-  { state: "merged", color: "bg-emerald-700" },
-  { state: "approved", color: "bg-green-500" },
-  { state: "implemented", color: "bg-cyan-500" },
-  { state: "blocked_by_epic", color: "bg-amber-400" }
-]
-
-export function ProgressBar({ jobs, totalCount }: { jobs: EpicDetailJob[]; totalCount: number }) {
-  const { t } = useT("epics")
-  const segments = PROGRESS_SEGMENTS.map(({ state, color }) => ({
-    state,
-    color,
-    percent: totalCount > 0 ? (jobs.filter((j) => j.state === state).length / totalCount) * 100 : 0
-  }))
-
-  return (
-    <div aria-label={t("job_progress_label")} className="flex h-2 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700" role="progressbar">
-      {segments.map(({ state, color, percent }) =>
-        percent > 0 ? <div className={`h-2 transition-[width] ${color}`} key={state} style={{ width: `${percent}%` }} /> : null
-      )}
-    </div>
-  )
-}
-
-const STATE_CHIP_ORDER = [
-  "merged",
-  "approved",
-  "implemented",
-  "blocked_by_epic",
-  "open",
-  "triaging",
-  "landing",
-  "landing_failed",
-  "closed",
-  "preempted",
-  "pending"
-]
-
-const STATE_CHIP_STYLES: Record<string, string> = {
-  open: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200",
-  triaging: "bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-200",
-  implemented: "bg-cyan-100 text-cyan-700 dark:bg-cyan-950/50 dark:text-cyan-200",
-  approved: "bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-200",
-  landing: "bg-teal-100 text-teal-700 dark:bg-teal-950/50 dark:text-teal-200",
-  merged: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200",
-  blocked_by_epic: "bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-200",
-  landing_failed: "bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-200",
-  closed: "bg-gray-200 text-gray-800 dark:bg-gray-700 dark:text-gray-100",
-  preempted: "bg-violet-100 text-violet-700 dark:bg-violet-950/50 dark:text-violet-200",
-  pending: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200"
-}
-
-export function StateChips({ jobs }: { jobs: EpicDetailJob[] }) {
-  const { t } = useT("epics")
-  const counts = new Map<string, number>()
+function childStatusCounts(jobs: EpicDetailJob[], total: number) {
+  const counts: Partial<Record<JobStage, number>> = {}
   for (const job of jobs) {
-    counts.set(job.state, (counts.get(job.state) || 0) + 1)
+    const key = resolveJobStatus(job).key as JobStage
+    counts[key] = (counts[key] ?? 0) + 1
   }
-  if (counts.size === 0) return null
-
-  const sortedStates = [...counts.keys()].sort((a, b) => {
-    const ai = STATE_CHIP_ORDER.indexOf(a)
-    const bi = STATE_CHIP_ORDER.indexOf(b)
-    if (ai === -1 && bi === -1) return a.localeCompare(b)
-    if (ai === -1) return 1
-    if (bi === -1) return -1
-    return ai - bi
-  })
-
-  return (
-    <>
-      {sortedStates.map((state) => (
-        <span
-          className={`rounded px-2 py-0.5 text-xs font-medium ${STATE_CHIP_STYLES[state] || "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200"}`}
-          key={state}
-        >
-          {counts.get(state)} {t(`state_chip.${state}`, { defaultValue: humanize(state) })}
-        </span>
-      ))}
-    </>
-  )
+  if (total > jobs.length) counts.pending = (counts.pending ?? 0) + total - jobs.length
+  return counts
 }
 
 function DetailsPanel({
@@ -967,41 +901,6 @@ function uniqueActiveMembers(jobs: EpicDetailJob[]) {
   return members
 }
 
-function StatePill({ state }: { state: string }) {
-  const styles: Record<string, string> = {
-    backlog: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200",
-    ready: "bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-200",
-    in_progress: "bg-info/10 text-info",
-    done: "bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-200",
-    archived: "bg-gray-200 text-gray-800 dark:bg-gray-700 dark:text-gray-100",
-    queued: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200",
-    running: "bg-info/10 text-info",
-    succeeded: "bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-200",
-    failed: "bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-200",
-    cancelled: "bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-200",
-    skipped: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200",
-    open: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200",
-    triaging: "bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-200",
-    blocked_by_epic: "bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-200",
-    implemented: "bg-cyan-100 text-cyan-700 dark:bg-cyan-950/50 dark:text-cyan-200",
-    approved: "bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-200",
-    landing: "bg-teal-100 text-teal-700 dark:bg-teal-950/50 dark:text-teal-200",
-    merged: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200",
-    landing_failed: "bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-200",
-    closed: "bg-gray-200 text-gray-800 dark:bg-gray-700 dark:text-gray-100",
-    preempted: "bg-violet-100 text-violet-700 dark:bg-violet-950/50 dark:text-violet-200",
-    pending: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200"
-  }
-
-  return (
-    <span
-      className={`inline-flex items-center rounded px-2 py-0.5 text-xs font-medium ${styles[state] || "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200"}`}
-    >
-      {humanize(state)}
-    </span>
-  )
-}
-
 function FurthestBehindBadge({
   commits,
   jobPath,
@@ -1014,7 +913,7 @@ function FurthestBehindBadge({
   t: (key: string, opts?: Record<string, unknown>) => string
 }) {
   const isHigh = commits >= 20
-  const className = `rounded px-2 py-0.5 text-xs font-medium ${isHigh ? "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-200" : "bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200"}`
+  const className = `rounded px-2 py-0.5 text-xs font-medium ${isHigh ? "bg-danger-surface text-danger-text" : "bg-warning-surface text-warning-text"}`
   const label = t("furthest_behind", { count: commits })
 
   if (jobPath) {
@@ -1035,13 +934,9 @@ function EpicStuckBadge({ stuck }: { stuck: boolean }) {
   if (!stuck) return null
 
   return (
-    <span
-      aria-label={t("needs_attention")}
-      className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-200 dark:ring-amber-800"
-      title={t("needs_attention_title")}
-    >
+    <Pill aria-label={t("needs_attention")} title={t("needs_attention_title")} tone="warning">
       {t("needs_attention")}
-    </span>
+    </Pill>
   )
 }
 
@@ -1103,13 +998,6 @@ function EpicActionsMenu({
       ) : null}
     </div>
   )
-}
-
-function humanize(value: string) {
-  return value
-    .split("_")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ")
 }
 
 function epicOwnerLabel(epic: EpicDetailPayload["epic"], t: (key: string, opts?: Record<string, unknown>) => string) {

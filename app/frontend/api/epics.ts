@@ -167,6 +167,7 @@ export type EpicGraph = {
 }
 
 export type EpicDependencyRecord = {
+  work_status?: WorkStatusPayload<EpicStage>
   epic_id: number
   title: string
   state: string

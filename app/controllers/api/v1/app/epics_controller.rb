@@ -93,14 +93,18 @@ module Api
         def dependency_detail
           epic = find_epic
           graph = EpicDependencyGraphRenderer.new(epic).render
+          dependencies = EpicDependency.effective(
+            epic.dependencies.where.not(depends_on_epic_id: nil).includes(depends_on_epic: :repository).to_a
+          ).sort_by(&:depends_on_epic_id).map(&:depends_on_epic)
+          dependents = EpicDependency.effective(
+            epic.dependent_links.includes(epic: :repository).to_a
+          ).sort_by(&:epic_id).map(&:epic)
+          ids = (dependencies + dependents).map(&:id)
+          landing_ids = Job.visible_to(Current.user).landing.where(epic_id: ids).distinct.pluck(:epic_id).to_set
           render json: {
             graph: graph_json(graph),
-            dependencies: EpicDependency.effective(
-              epic.dependencies.where.not(depends_on_epic_id: nil).includes(depends_on_epic: :repository).to_a
-            ).sort_by(&:depends_on_epic_id).map { |dependency| dependency_epic_json(dependency.depends_on_epic) },
-            dependents: EpicDependency.effective(
-              epic.dependent_links.includes(epic: :repository).to_a
-            ).sort_by(&:epic_id).map { |dependency| dependency_epic_json(dependency.epic) }
+            dependencies: dependencies.map { |target| dependency_epic_json(target, landing: landing_ids.include?(target.id)) },
+            dependents: dependents.map { |target| dependency_epic_json(target, landing: landing_ids.include?(target.id)) }
           }
         end
 
@@ -681,11 +685,12 @@ module Api
           }
         end
 
-        def dependency_epic_json(epic)
+        def dependency_epic_json(epic, landing:)
           {
             epic_id: epic.id,
             title: epic.title.to_s,
             state: epic.state,
+            work_status: ::App::WorkStatus.epic(epic.state, landing: landing),
             url: epic_path(epic)
           }
         end
