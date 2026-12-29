@@ -664,6 +664,28 @@ RSpec.describe "Filters::Chips" do
       expect(blocked.call).to be_empty
     end
 
+    it "matches both blocked filters to open sibling branches despite a stale dedicated fan-in reason" do
+      epic = Factories.epic(repository: repo, state: "in_progress")
+      child = Factories.job_record(repository: repo, epic: epic)
+      parents = %w[approved landing].map.with_index do |state, index|
+        parent = Factories.job_record(repository: repo, epic: epic, state: state, branch_name: "base-#{index}", pr_number: index + 10)
+        parent.runs.create!(trigger_kind: "initial", agent_provider: parent.agent_provider, head_sha: "a" * 40)
+        Factories.legacy_job_dependency(job: child, depends_on_job: parent)
+        parent
+      end
+      create_blocked_work_unit_for(child, blocked_reason: StepDispatcher::FAN_IN_BLOCK_REASON)
+      check = lambda do |expected|
+        expect(run(field: "attention", op: "is", value: "blocked")).to match_array(expected)
+        expect(run(field: "has_blocked_deps", op: "is_true", value: nil)).to match_array(expected)
+      end
+      check.call([ child ])
+      child.update_columns(dependencies_overridden_at: Time.current)
+      check.call([])
+      child.update_columns(dependencies_overridden_at: nil)
+      parents.last.update_columns(state: "closed", closure_reason: "pr_merged")
+      check.call([])
+    end
+
     it "keeps a recorded fan-in wait until a prerequisite lands or dependencies are overridden" do
       child = Factories.job_record(repository: repo)
       parents = 2.times.map do |index|

@@ -1617,6 +1617,34 @@ RSpec.describe App::DashboardPayload, :ci_only do
       job.runs.create!(trigger_kind: "initial", agent_provider: job.agent_provider, head_sha: "a" * 40)
     end
 
+    it "clears a dedicated fan-in wait as soon as one approved sibling lands" do
+      epic = Factories.epic(repository: repo, state: "in_progress")
+      child = Factories.job_record(repository: repo, epic: epic, state: "queued")
+      parents = 2.times.map do |index|
+        parent = Factories.job_record(repository: repo, epic: epic, state: "approved", branch_name: "base-#{index}", pr_number: index + 10)
+        record_head(parent)
+        Factories.legacy_job_dependency(job: child, depends_on_job: parent)
+        parent
+      end
+      workflow = child.workflows.create!(user: child.user, trigger_kind: "initial", state: "queued")
+      failure = JobStackPreparedBaseBuilder::Result.new(false, "conflict", nil, nil, [], "conflict")
+      builder = instance_double(JobStackPreparedBaseBuilder)
+      expect(builder).to receive(:call).once.and_return(failure)
+      resolver = JobStackResolver.new(child.reload, workflow: workflow, prepared_base_builder: builder)
+      resolution = resolver.resolve!(apply: false)
+      expect(resolution.reason).to eq(StepDispatcher::FAN_IN_BLOCK_REASON)
+      unit = backfill_work_unit(workflow, state: "blocked", blocked_reason: resolution.reason, blocked_details: resolution.blocker)
+      blocked_children = -> { call(subject: "epic", view: "list", section: "rows")[:items].sole[:blocked_child_count] }
+
+      expect_blocked(child.id => { key: "waiting_for_combined_branch" })
+      expect(blocked_children.call).to eq(1)
+      parents.first.update_columns(state: "closed", closure_reason: "pr_merged")
+      expect(resolver.resolve!(apply: false)).to be_ready
+      expect_blocked({})
+      expect(blocked_children.call).to eq(0)
+      expect(unit.reload.blocked_reason).to eq(StepDispatcher::FAN_IN_BLOCK_REASON)
+    end
+
     it "keeps a fan-in stall until one branch contains all prerequisite changes" do
       child = Factories.job_record(repository: repo, state: "queued")
       first, second = 2.times.map do |index|
