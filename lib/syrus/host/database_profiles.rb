@@ -24,10 +24,13 @@ module Syrus
         Syrus::Plugin::Dispatch.call(:ecosystem, :database_connections, request)
       end
 
-      def self.list(context:)
+      def self.list(context:, engine: nil, credential_ids: nil)
         return [] unless admin?(context)
 
-        ::DatabaseProfile.order(:label, :id).map { |record| metadata(record) }
+        records = ::DatabaseProfile.order(:label, :id)
+        records = records.where(engine:) if engine
+        records = records.where(credential_store_credential_id: credential_ids) if credential_ids
+        records.map { |record| metadata(record) }
       end
 
       def self.find(id, context:)

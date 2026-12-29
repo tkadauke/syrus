@@ -29,6 +29,10 @@ events but change no targets or profiles.
   the migration will save only connection metadata and the original credential
   reference. It uses verified TLS and the public schema, with writes and agent
   access off. The browser's own tool permissions remain separate.
+  To approve creation explicitly, use `{ TARGET_ID => ["create"] }` or mix
+  a selected ID with creation, as in `{ TARGET_ID => [PRIMARY_ID, "create"] }`.
+  Creation fails if a matching profile already exists. Use the returned numeric
+  IDs for subsequent checks and rollback.
 - For `reset_required`, review the changed source before explicitly selecting
   its connection. Publish a new version with identity reset and activate with
   a full cursor reset. No historical version or violation is rewritten.
