@@ -1,0 +1,127 @@
+import { useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "react-router-dom"
+import { getJson, postJson } from "@app/api/client"
+import { Button } from "@app/components/Button"
+import { Card } from "@app/components/Card"
+import { Input } from "@app/components/Input"
+import { useT } from "@app/hooks/useT"
+
+const path = "/api/v1/app/incident_decisions"
+type Outcome = "accepted" | "denied" | "withdrawn" | "superseded"
+type Attribution = {
+  user_id: number
+  run_id: number | null
+  created_at: string
+}
+type Request = {
+  id: number
+  action: string
+  revision: string
+  proposal: Record<string, string | number>
+  repositories?: string[]
+  rationale: string
+  evidence: string
+  requester: Attribution
+  decision: (Attribution & { outcome: Outcome; reason: string | null; result_incident_id: number | null }) | null
+  can_decide: boolean
+  can_withdraw: boolean
+}
+
+function DecisionCard({ row }: { row: Request }) {
+  const { t } = useT("incidents")
+  const client = useQueryClient()
+  const [reason, setReason] = useState("")
+  const decide = useMutation({
+    mutationFn: (outcome: Outcome) => postJson(`${path}/${row.id}/decide`, { outcome, revision: row.revision, reason: reason.trim() || null }),
+    retry: false,
+    onSuccess: () => client.invalidateQueries({ queryKey: ["incidents"] }),
+    onSettled: () => client.invalidateQueries({ queryKey: ["incidentDecisions"] })
+  })
+  const actor = (event: Attribution) =>
+    t(event.run_id ? "agent" : "human", { user: event.user_id, run: event.run_id }) + " · " + new Date(event.created_at).toLocaleString()
+  const result = row.decision
+  return (
+    <Card>
+      <h3 className="font-semibold">{t(row.action)}</h3>
+      <p className="text-sm text-text-secondary">{actor(row.requester)}</p>
+      <dl className="my-3 space-y-2">
+        {Object.entries({ ...row.proposal, rationale: row.rationale, evidence: row.evidence }).map(([field, value]) => (
+          <div key={field}>
+            <dt className="text-sm text-text-secondary">{t(`fields.${field}`)}</dt>
+            <dd className="whitespace-pre-wrap">{value}</dd>
+          </div>
+        ))}
+        {row.repositories && (
+          <div>
+            <dt>{t("audience")}</dt>
+            <dd>{row.repositories.join(", ")}</dd>
+          </div>
+        )}
+      </dl>
+      {result ? (
+        <div>
+          <strong>{t(result.outcome)}</strong> · {actor(result)}
+          {result.reason && <p>{result.reason}</p>}
+          {result.result_incident_id && (
+            <Link className="block text-brand hover:underline" to={`/incidents/INC-${result.result_incident_id}`}>
+              INC-{result.result_incident_id}
+            </Link>
+          )}
+        </div>
+      ) : (
+        <>
+          <p>{t("pending")}</p>
+          {(row.can_decide || row.can_withdraw) && (
+            <fieldset disabled={decide.isPending} className="mt-2 min-w-0 space-y-2">
+              <label className="block">
+                {t("reason")}
+                <Input value={reason} onChange={(e) => setReason(e.target.value)} />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {row.can_decide && (
+                  <>
+                    <Button onClick={() => decide.mutate("accepted")}>{t("accept")}</Button>
+                    <Button variant="danger" disabled={!reason.trim()} onClick={() => decide.mutate("denied")}>
+                      {t("deny")}
+                    </Button>
+                  </>
+                )}
+                {row.can_withdraw && (
+                  <Button variant="secondary" onClick={() => decide.mutate("withdrawn")}>
+                    {t("withdraw")}
+                  </Button>
+                )}
+              </div>
+              {decide.isError && <p role="alert">{t("failed")}</p>}
+            </fieldset>
+          )}
+        </>
+      )}
+    </Card>
+  )
+}
+
+export function Decisions({ reference }: { reference?: string }) {
+  const { t } = useT("incidents")
+  const url = reference ? `${path}?incident_id=${encodeURIComponent(reference)}` : path
+  const { data, isError } = useQuery({
+    queryKey: ["incidentDecisions", url],
+    queryFn: ({ signal }) => getJson<{ decisions: Request[]; state: string | null }>(url, { signal }),
+    gcTime: 0,
+    retry: false
+  })
+  if (isError) return <p role="alert">{t("unavailable")}</p>
+  if (!data?.decisions?.length) return null
+  return (
+    <section className="space-y-3 break-words">
+      <h2 className="font-semibold">
+        {t(reference ? "decisions" : "inbox")}
+        {data.state && ` · ${t(data.state)}`}
+      </h2>
+      {data.decisions.map((row) => (
+        <DecisionCard key={row.id} row={row} />
+      ))}
+    </section>
+  )
+}

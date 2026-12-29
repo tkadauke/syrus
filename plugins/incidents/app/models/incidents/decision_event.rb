@@ -1,0 +1,18 @@
+module Incidents
+  class DecisionEvent < ImmutableRecord
+    self.table_name = "incident_decision_events"
+
+    belongs_to :decision_request
+    validates :user_id, presence: true
+    validates :outcome, inclusion: { in: %w[accepted denied withdrawn superseded] }, if: :terminal?
+    validates :outcome, inclusion: { in: %w[requested] }, unless: :terminal?
+    validates :actor_kind, inclusion: { in: %w[human agent] }
+    validates :run_id, presence: true, if: -> { actor_kind == "agent" }
+    validates :actor_kind, inclusion: { in: %w[human] }, if: -> { %w[accepted denied withdrawn].include?(outcome) }
+    validates :reason, presence: true, if: -> { outcome == "denied" }
+
+    def attribution
+      slice(:actor_kind, :user_id, :run_id, :created_at, :outcome, :reason, :result_incident_id)
+    end
+  end
+end

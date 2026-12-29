@@ -1470,12 +1470,13 @@ Supported members:
 
 Since: `0.1.16`
 
-Exposes the authenticated user and repository delegation (nil for an ordinary session, empty for no delegated repositories). Only the listed members are supported.
+Exposes the authenticated user and repository delegation (nil for an ordinary session, empty for no delegated repositories). interactive_user returns a user only for a live browser session without an API identity. Only the listed members are supported.
 
 Supported members:
 
 - `api_user`
 - `delegated_repository_ids`
+- `interactive_user`
 - `user`
 
 ### `Syrus::Host::DataCleanup`
