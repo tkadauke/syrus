@@ -143,3 +143,24 @@ RSpec.describe "Break-glass reservation conformance" do
     end
   end
 end
+
+RSpec.describe "Break-glass state effect conformance" do
+  it "matches the model's tool inventory, Job events, AASM samples and closed column set" do
+    tools = BreakGlass::StateTools::TOOLS.index_by(&:tool_name)
+    rows = FormalConformance.cases("break_glass_effects")
+    expect(rows.pluck("tool").uniq).to match_array(tools.keys)
+    rows.group_by { |row| row.fetch("tool") }.each do |name, cases|
+      tool = tools.fetch(name)
+      allowed = cases.select { |row| row.fetch("entries") == 1 }.pluck("field")
+      if tool == BreakGlass::StateTools::SetColumn
+        expect(tool::COLUMNS.keys).to match_array(allowed)
+      elsif tool == BreakGlass::StateTools::JobTransition
+        expect(tool.events).to match_array(allowed)
+      elsif tool.respond_to?(:events)
+        expect(tool.events & cases.pluck("field")).to match_array(allowed)
+      else
+        expect(allowed).to eq([ "" ])
+      end
+    end
+  end
+end
