@@ -1,5 +1,5 @@
 class MergeTrainMember < ApplicationRecord
-  STATES = %w[ included merged failed ].freeze
+  STATES = %w[ included merged failed ejected ].freeze
 
   belongs_to :merge_train
   belongs_to :job
