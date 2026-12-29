@@ -33,6 +33,8 @@ class SchemaCoverage
     @rules = Rules.new
     @tables = schema.sources.keys.sort.to_h { |table| [ table, db.columns(table).index_by(&:name) ] }
     @policies = self.class.classifications(YAML.safe_load_file(File.join(__dir__, "schema_coverage/classifications.yml")), @tables.keys)
+    # Semantic checks supplement the structural candidates for the same table.
+    @semantic, @policies = @policies.partition { |_, policy| policy[:classification] == "semantic" }.map(&:to_h)
     @manifest = {}
   end
 
@@ -195,8 +197,9 @@ class SchemaCoverage
     @manifest.each do |table, entry|
       next if entry[:classification]
       candidates = by_table[table].to_h
-      raise "Unclassified table #{table}" if candidates.empty?
-      entry[:classification] = "structural"
+      entry.merge!(@semantic.fetch(table)) if @semantic.key?(table)
+      raise "Unclassified table #{table}" if candidates.empty? && !entry[:classification]
+      entry[:classification] ||= "structural"
       entry[:rules] = candidates.transform_values do |rule|
         compact_json(family: rule[:family], key: rule[:key], sources: rule[:sources].sort, adapters: rule[:sql].keys.sort)
       end
