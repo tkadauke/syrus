@@ -102,6 +102,16 @@ def firstFailure : List Gate → State → Option Gate
 def offered (operation : Operation) (state : State) : Bool :=
   (firstFailure (gates operation) state).isNone
 
+/-- The Summary card receives a rerun action only for a writable Job with
+    an eligible batch. The original recovery decision remains the fallback. -/
+def summaryRecommendation (s : State) (writable : Bool) (fallback : Operation) : Operation :=
+  if writable && offered .rerunGraders s then .rerunGraders else fallback
+
+theorem summary_prefers_rerun_to_restart (s : State) (writable : Bool) :
+    summaryRecommendation s writable .newAttempt = .rerunGraders ↔
+      writable = true ∧ offered .rerunGraders s = true := by
+  simp [summaryRecommendation]
+
 /-- The executor independently requires every declared preflight observation. -/
 def executorAccepts (operation : Operation) (state : State) : Bool :=
   (gates operation).all state.passes
