@@ -45,7 +45,11 @@ Use numeric IDs. Every action requires `target_id`. For an existing rule,
 include its `rule_id` on that target. Supply `version_id` for a saved test,
 activation, disable, manual run or cursor reset. Names cannot select records.
 All actions except tests require `confirm: true`. Approval applies to one
-exact invocation. View grants for saved results do not authorize actions.
+exact invocation.
+Approval details show the cursor operation and `confirm_same_identity` when
+supplied. They omit SQL and bind values.
+
+View grants for saved results do not authorize actions.
 
 Administrators have all actions. Other operators need separate target grants
 for editing, testing, activation, running checks and changing cursors.
