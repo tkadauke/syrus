@@ -37,6 +37,7 @@ module App
             .to_a
         end
 
+        @dependency_gates = DashboardDependencyGates.new(records, details: true)
         records.each do |job|
           lane = job_kanban_lane_for(job, visible_lanes)
           records_by_lane[lane] << job if lane && records_by_lane.key?(lane)
@@ -157,7 +158,7 @@ module App
       def job_kanban_candidate_states(lanes)
         states = []
         states << "backlog" if lanes.include?("backlog")
-        states.concat(%w[triaging queued]) if lanes.include?("queued")
+        states.concat(%w[triaging blocked_by_epic queued]) if lanes.include?("queued")
         states << "running" if lanes.include?("running")
         states.concat(%w[implemented closed]) if lanes.include?("succeeded")
         states.concat(%w[approved landing]) if lanes.include?("landing")
@@ -197,15 +198,14 @@ module App
         candidates << "running" if job.running?
         candidates << "blocked" if job_blocked_for_kanban?(job)
         candidates << "succeeded" if job.implemented? || job.dependency_succeeded?
-        candidates << "queued" if job.triaging? || job.queued?
+        candidates << "queued" if job.triaging? || job.queued? || job.blocked_by_epic?
         candidates.find { |lane| visible_lanes.include?(lane) }
       end
 
       def job_blocked_for_kanban?(job)
-        return true if job.blocked_by_epic?
         return false unless job.open?
 
-        job.pr_mergeable == false || job.unsatisfied_dependencies.any?
+        job.pr_mergeable == false || @dependency_gates.unmet(job).any?
       end
 
       def workflow_kanban_candidate_states(lanes)
