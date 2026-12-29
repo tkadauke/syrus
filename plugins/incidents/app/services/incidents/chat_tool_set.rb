@@ -31,8 +31,9 @@ module Incidents
           labels = Policy.new(user).repositories.order(:owner, :name).to_h { |repo| [ [ repo.id ], repo.slug ] }
           labels.keys
         },
+        # Stored scopes survive revocation. Only owner-scoped options can supply names.
         scope_label_callback: ->(value) {
-          labels.fetch(value) { Syrus::Host::RepositoryRecord.where(id: value).map(&:slug).join(", ") }
+          Array(value).map { |id| labels.fetch([ id ], "—") }.join(", ")
         },
         valid_scope_callback: ->(value, user:) {
           ids = Array(value).map { |id| Integer(id, exception: false) }

@@ -50,6 +50,32 @@ RSpec.describe "owner-scoped coworker read tools" do
     )
   end
 
+  it "loads owner scope options once per listing as the coworker count grows" do
+    repository = Factories.repository(user: owner)
+    descriptor = Coworkers::GrantCatalog::Descriptor.new(
+      name: "example.read", label: "Read", description: "Read", maximum_policy: "auto", tools: [],
+      scope_options_callback: ->(user:) { Repository.accessible_to(user).ids },
+      scope_label_callback: ->(value) { value.to_s }, valid_scope_callback: nil
+    )
+    allow(Coworkers::GrantCatalog).to receive(:all).and_return([ descriptor ])
+
+    2.times do |index|
+      create_coworker(name: "Agent #{index}", handle: "scope-agent-#{index}")
+      queries = []
+      capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].match?(/SELECT.*FROM .repositories./i) }
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        rows = payload(Coworkers::McpTools::ListCoworkerGrantsTool.call(server_context: context)).fetch("coworkers")
+        expect(rows.size).to eq(index + 1)
+        rows.each do |row|
+          expect(row.fetch("grants").sole.fetch("scope_options")).to include(
+            "value" => repository.id, "label" => repository.id.to_s
+          )
+        end
+      end
+      expect(queries.size).to eq(1)
+    end
+  end
+
   it "loads canonical rules once for the complete coworker list" do
     3.times do |index|
       coworker = create_coworker(name: "Agent #{index}", handle: "agent-#{index}")
