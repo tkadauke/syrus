@@ -382,6 +382,9 @@ module App
         }
       end
 
+      latest_workflow = @job.latest_workflow
+      display_state = summary_state(@job)
+      landing_work = active_work_units_for_job.any? { |unit| WorkDefinitions.landing_lock_kinds.include?(unit.kind) }
       {
         id: @job.id,
         entity_revision: @job.entity_revision,
@@ -389,7 +392,10 @@ module App
         kind: @job.kind,
         investigation: @job.investigation?,
         state: @job.state,
-        summary_state: summary_state(@job),
+        summary_state: display_state,
+        work_status: App::WorkStatus.job(@job, workflow: latest_workflow, blocked_reason: start_blocked[:reason],
+                                         repairing: active_repair_work.present?, landing: landing_work,
+                                         running: display_state == "running", paused: display_state == "paused"),
         priority: @job.priority,
         validity: @job.validity,
         triaging_reason: @job.triaging_reason,
@@ -404,7 +410,7 @@ module App
         planned_execution_override: planned_execution_override_json,
         placement_recommendation: placement_recommendation_json,
         provider_availability: provider_availability,
-        provider_failover: App::ProviderFailoverPayload.for_workflow(@job.latest_workflow, configured_provider: workflow_agent_provider),
+        provider_failover: App::ProviderFailoverPayload.for_workflow(latest_workflow, configured_provider: workflow_agent_provider),
         stack_base: @job.stack_base,
         parent_job_id: @job.parent_job_id,
         effective_base_branch: @job.effective_base_branch,
@@ -700,7 +706,10 @@ module App
     end
 
     def active_repair_work_for_job
-      @active_repair_work_for_job ||= WorkUnits::Ownership.active_repair_work_for_job(@job)
+      return @active_repair_work_for_job if defined?(@active_repair_work_for_job)
+
+      unit = active_work_units_for_job.find { |candidate| WorkDefinitions.active_repair_work_kinds.include?(candidate.kind) }
+      @active_repair_work_for_job = unit && WorkUnits::Ownership::ActiveWork.new(kind: unit.kind, workflow: unit.workflow, work_unit: unit)
     end
 
     def active_repair_work_json(active_work)
@@ -1803,9 +1812,7 @@ module App
     end
 
     def summary_state(job)
-      return "preempted" if job.closure_reason == "preempted"
-      return "preempted" if job.closure_reason&.start_with?("external_pr_")
-      return job.state if job.closed?
+      return App::Presentation.job_summary_state(job) if job.closed?
       return "repairing" if job.failed? && active_repair_work_for_job
       return job.state if job.landing?
       return "running" if job_running_runtime_work?

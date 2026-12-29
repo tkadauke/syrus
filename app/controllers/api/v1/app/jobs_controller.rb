@@ -664,6 +664,7 @@ module Api
             epic_title: job.epic&.title,
             state: job.state,
             summary_state: ::App::Presentation.job_summary_state(job),
+            work_status: ::App::WorkStatus.job(job, workflow: workflow),
             title: job.issue_title.to_s,
             issue_title: job.issue_title.to_s,
             agent_provider: job.workflow_agent_provider,
