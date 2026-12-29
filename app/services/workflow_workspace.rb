@@ -490,7 +490,13 @@ class WorkflowWorkspace
 
   def prepare_checkout!(expected_sha: nil)
     refuse_exhausted_clone_checkout_recovery!
-    if path.exist?
+    if @workflow.trigger_kind == Workflows::BreakGlassRepair.trigger_kind &&
+        @workflow.artifact("manual_agentic_run_base") == "failed_workflow_workspace"
+      BreakGlass::Workspace.new(@workflow, path).prepare! do |staged, ref|
+        checkout_repair_source(staged, ref)
+      end
+      ensure_exclude_entry
+    elsif path.exist?
       recover_invalid_checkout_if_safe!
       ensure_exclude_entry
       ensure_clean_working_tree
@@ -658,6 +664,17 @@ class WorkflowWorkspace
     end
   rescue GitRunner::GitError => e
     notify("could not fetch #{ref} for a missing commit: #{e.message.lines.first&.strip}")
+  end
+
+  def checkout_repair_source(staged, ref)
+    destination = @path
+    @path = staged
+    @recovery_checkpoint_ref = ref
+    clone_and_checkout
+    head_sha
+  ensure
+    @path = destination
+    @recovery_checkpoint_ref = nil
   end
 
   # Delete every other terminal workflow's workspace on this Job before

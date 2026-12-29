@@ -155,6 +155,31 @@ def chatProviderPin : Model :=
       ⟨none, true, true, false, false, .claude, true, true, false, .codex⟩,
       ⟨none, true, true, false, false, .codex, true, true, false, .claude⟩ ]
 
+structure RepairWorkspaceInput where
+  local_tree : Bool
+  snapshot_complete : Bool
+  durable_available : Bool
+  durable_matches : Bool
+  deriving ToJson, FromJson
+
+structure RepairWorkspaceOutput where
+  mode : String
+  deriving ToJson, FromJson
+
+def repairWorkspace : Model :=
+  Model.ofFn "repair_workspace" .fixture
+    (fun (i : RepairWorkspaceInput) =>
+      let mode := match WorkspaceCheckoutSource.repair i.local_tree i.snapshot_complete
+          i.durable_available i.durable_matches with
+        | .snapshot => "snapshot"
+        | .retryFromSource => "retry_from_source"
+        | .unavailable => "unavailable"
+      (⟨mode⟩ : RepairWorkspaceOutput))
+    ([false, true].flatMap fun localTree =>
+      [false, true].flatMap fun complete =>
+        [false, true].flatMap fun available =>
+          [false, true].map fun matchesSha => ⟨localTree, complete, available, matchesSha⟩)
+
 def workspaceRequirementTable : List (WorkspaceCheckoutSource.Requirement × String) :=
   [(.fresh, "fresh"), (.followUp, "follow_up"), (.checkpoint, "checkpoint"),
    (.recovery, "recovery"),
@@ -2110,13 +2135,13 @@ def operatorRepairs : Model :=
 
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, turnFlag, recoveryEffectSafety, recoveryRetryability, breakGlassFence, breakGlassEffects, breakGlass, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, trainRepair, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, repairWorkspace, chatTurns, chatProviderPin, wakeupDelivery, turnFlag, recoveryEffectSafety, recoveryRetryability, breakGlassFence, breakGlassEffects, breakGlass, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, trainRepair, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
    sourceTransfer, sourceFingerprint, deploySecretRedaction, runtimeResultFence, graderRerun, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety, operatorRepairs]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 10, 2304, 20, 16, 56, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 16, 20, 12, 96, 10, 2304, 20, 16, 56, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
 
 end Oracle
 end SyrusModel

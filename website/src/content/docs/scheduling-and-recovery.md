@@ -269,6 +269,13 @@ Confirmation starts a `break_glass_repair` Workflow. Its repair agent stops
 after 15 minutes or 100 provider-reported tool calls per Run, whichever comes
 first. Exhausting either budget requires operator review.
 
+With `base: failed_workflow_workspace`, Syrus prefers a capable worker with
+access to the failed workspace. The repair gets a writable copy including
+staged, unstaged and untracked files. The original stays untouched.
+If the workspace is gone, Syrus restores a published snapshot, checkpoint
+or recorded PR head and warns the agent that local edits are missing.
+The repair stops if copying fails or no verified source is available.
+
 The repair reserves the Job and the locks held by its waiting work. A running
 unit must finish before the repair can start. While the repair is queued,
 blocked, or running, automatic reconciliation skips the Job and retries wait.
