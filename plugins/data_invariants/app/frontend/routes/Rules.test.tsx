@@ -208,3 +208,99 @@ it("blocks unsafe cursor numbers before preview and sends quoted values exactly"
   const request = fetch.mock.calls.find(([url]) => String(url).endsWith("/targets/3/test"))
   expect(JSON.parse(String(request?.[1]?.body)).draft.cursor).toEqual(cursor)
 })
+
+const episode = {
+  id: 8,
+  identity: 3,
+  rule_id: 6,
+  generation: 2,
+  prior_claim: 3,
+  first_detected_at: "2026-01-01T00:00:00Z",
+  last_detected_at: "2026-01-03T00:00:00Z",
+  detection_count: 2,
+  evidence: { note: "[redacted]" }
+}
+
+function violationsPage(payload: object, path = "/8") {
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(async (url, init) =>
+      jsonResponse(String(url).endsWith("invariants") ? { violations: true } : init?.method === "POST" ? { state: "queued", check_id: 17 } : payload)
+    )
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/data_invariants/violations" + path]}>
+        <Rules />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  return fetch
+}
+
+it("opens violation-only links with masked history and no unauthorized actions", async () => {
+  violationsPage({
+    violation: {
+      ...episode,
+      suspended: true,
+      disposition: "accepted_legacy",
+      disposition_at: episode.last_detected_at,
+      disposition_reason: "Imported records"
+    },
+    occurrences: [{ id: 2, detected_at: episode.last_detected_at, changed: true, evidence: episode.evidence }]
+  })
+  expect(await screen.findByText("Accepted legacy inconsistency")).toBeInTheDocument()
+  expect(screen.getByText(/Imported records/)).toBeInTheDocument()
+  expect(screen.getByText(/Observation suspended/)).toBeInTheDocument()
+  expect(screen.getByText(/Recurred after/)).toHaveAttribute("href", "/data_invariants/violations/3")
+  expect(screen.getByText("Masked evidence changed")).toBeInTheDocument()
+  expect(screen.queryByRole("button")).not.toBeInTheDocument()
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
+})
+
+it("requires a decision and reason without offering manual resolution or execution", async () => {
+  const fetch = violationsPage({ violation: { ...episode, decide: true } })
+  const save = await screen.findByRole("button", { name: "Record decision" })
+  expect(screen.queryByRole("option", { name: "Resolved" })).not.toBeInTheDocument()
+  expect(screen.queryByText("Recheck rule")).not.toBeInTheDocument()
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "waived" } })
+  expect(save).toBeDisabled()
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Reviewed import" } })
+  fireEvent.click(save)
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/app/data_invariants/violations/8/disposition",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ decision: "waived", reason: "Reviewed import" }) })
+    )
+  )
+})
+
+it("links authorized resources and requests only the active version for recheck", async () => {
+  const fetch = violationsPage({
+    violation: {
+      ...episode,
+      can_view_rule: true,
+      checks: true,
+      recheck_version: 4,
+      resolved_at: episode.last_detected_at,
+      basis: "complete",
+      resolution_check: 12
+    },
+    jobs: [{ job_id: 9, job_ref: "JOB-9" }]
+  })
+  fireEvent.click(await screen.findByRole("button", { name: "Recheck rule" }))
+  expect(await screen.findByText("#17")).toHaveAttribute("href", "/data_invariants/checks/17")
+  expect(screen.getByText("#12")).toHaveAttribute("href", "/data_invariants/checks/12")
+  expect(screen.getByText("JOB-9")).toHaveAttribute("href", "/jobs/9")
+  expect(screen.getByText("Rules #6")).toHaveAttribute("href", "/data_invariants/rules/6")
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/app/data_invariants/violations/8/recheck",
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ version_id: 4 }) })
+  )
+})
+
+it("renders the violations list with a shared status filter and episode links", async () => {
+  violationsPage({ violations: [episode], filter: { and: [{ field: "status", op: "is", value: "open" }] } }, "")
+  expect(await screen.findByRole("link", { name: "Episode #8" })).toHaveAttribute("href", "/data_invariants/violations/8")
+  expect(screen.getByText("Status")).toBeInTheDocument()
+})
