@@ -174,7 +174,10 @@ module Api
               job_policy_user_id: user.id, pending_filing_check_id: nil)
             raise ActiveRecord::RecordInvalid.new(rule_record) unless rule_record.valid?
             repository_id = rule_record.job_settings["repository_id"]
-            writable_repositories.active.find(repository_id) if repository_id
+            if repository_id
+              writable_repositories.active.find(repository_id)
+              deny! if DI::Filing.destination_conflict?(rule_record, repository_id)
+            end
             rule_record.save!
           end
           render json: { job_policy: rule_record.job_mode }

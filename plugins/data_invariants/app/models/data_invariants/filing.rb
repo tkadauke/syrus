@@ -4,14 +4,39 @@ module DataInvariants
 
     scope :active, -> { where(active_slot: 1) }
 
-    # A terminal Job releases its slot, never the episode's open slot.
-    def self.refresh!(scope)
-      jobs = Syrus::Host::Jobs.where(id: scope.active.select(:job_id))
-      jobs.order(:id).lock.pluck(:id, :state, :finished_at).each do |id, state, finished|
-        next unless Syrus::Host::Jobs.terminal_states.include?(state)
+    def self.destination_conflict?(rule, repository_id)
+      Syrus::Host::Jobs.open_threads.where(id: where(rule_id: rule.id).select(:job_id))
+        .where.not(repository_id: repository_id).lock.exists?
+    end
 
-        scope.active.where(job_id: id).update_all(active_slot: nil, completed_at: finished || Time.current)
+    # Under the rule lock, release terminal Jobs before reclaiming slots for
+    # reopened Jobs. If an older Job reopens alongside its successor, keep
+    # the current owner until it closes, then prefer the newest open Job.
+    def self.refresh!(scope)
+      jobs = Syrus::Host::Jobs.where(id: scope.select(:job_id))
+      terminal = Syrus::Host::Jobs.terminal_states
+      changed = jobs.where(id: scope.active.select(:job_id)).or(jobs.where.not(state: terminal))
+        .or(jobs.where.not(reopened_at: nil))
+      states = changed.order(:id).lock.pluck(:id, :state, :finished_at)
+      records = scope.where(job_id: states.map(&:first)).index_by(&:job_id)
+      owners = Set.new
+      reopened = []
+      states.each do |id, state, finished|
+        record = records.fetch(id)
+        if terminal.include?(state)
+          completion = finished || record.completed_at || Time.current
+          record.update!(active_slot: nil, completed_at: completion) if record.completed_at != completion
+        elsif record.active_slot
+          owners << record.key
+        else
+          reopened << record
+        end
+      end
+      reopened.reverse_each do |record|
+        record.update!(active_slot: 1, completed_at: nil) if owners.add?(record.key)
       end
     end
+
+    def key = [ group_key, requested_outcome ]
   end
 end
