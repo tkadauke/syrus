@@ -692,7 +692,9 @@ the default branch. Each pass starts with a clean checkout. Landing stops if
 Syrus cannot verify the configuration, a generator changes HEAD, or Git
 reports changes outside the outputs declared by the generators that ran.
 Include every checked-in output in `generates`, including files the command
-deletes.
+deletes. If generation stops after changing HEAD, restore the clean
+pre-generation revision before retrying in place. Grading and publication
+stay blocked until generation succeeds.
 
 `initial` shapes the same loop `repair_first: false` instead: `repair: [
 implement ], check: [ format, generate, grader_fanout, grader_collect ]`.
