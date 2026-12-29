@@ -83,6 +83,41 @@ RSpec.describe DataInvariants::RulePack do
       expect { install }.to raise_error(described_class::Conflict)
     end
 
+    it "reads the latest versions of a multi-rule release in one query on reinstall" do
+      install
+      versions = install(upgrade)
+      reads = []
+      capture = lambda do |*, payload|
+        reads << payload[:sql] if payload[:sql].match?(/SELECT .*FROM .*data_invariants_rule_versions/i)
+      end
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        expect(install(upgrade)).to match_array(versions)
+      end
+      expect(reads.size).to eq(1)
+    end
+
+    it "locks existing rules before the target and detects a publisher that won the rule lock" do
+      first = install.sole
+      # SQLite omits FOR UPDATE. Observe the locking scope and simulate a
+      # competing publication completing just before the upgrade gets its rows.
+      locking = DataInvariants::Rule.lock
+      ordered = locking.order(:id)
+      allow(DataInvariants::Rule).to receive(:lock).and_return(locking)
+      allow(locking).to receive(:order).with(:id).and_return(ordered)
+      acquired = false
+      allow(ordered).to receive(:find).with([ first.rule_id ]).and_wrap_original do |find, ids|
+        DataInvariants::RuleVersions.publish!(rule: first.rule, context: context, expected_number: 1,
+          adapter: "syrus", sql: first.sql, identity_columns: [ "id" ])
+        find.call(ids).tap { acquired = true }
+      end
+      allow_any_instance_of(DataInvariants::Target).to receive(:lock!).and_wrap_original do |lock|
+        expect(acquired).to be(true)
+        lock.call
+      end
+
+      expect { install(upgrade) }.to raise_error(described_class::Conflict)
+    end
+
     it "retests through the local reader on activation and leaves active versions pinned during upgrades" do
       first = install.sole
       rule = first.rule
