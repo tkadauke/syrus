@@ -10,6 +10,10 @@ models:
       SHA match. Worker eligibility, Git transport and file contents are
       observations supplied by routing, recovery and the filesystem.
   mirrors:
+  - path: app/services/steps/summarize_amend.rb
+    owner: SummarizeAmend
+    method: rewrite_amend_commit_message!
+    sha: 3aea0fd5384ec004
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: setup_locked
@@ -97,7 +101,7 @@ models:
   - path: app/services/steps/manual_agentic_run.rb
     owner: ManualAgenticRun
     method: call
-    sha: 33fd4f698597b54b
+    sha: 83934a6293839641
   - path: app/services/steps/push.rb
     owner: Push
     method: call
