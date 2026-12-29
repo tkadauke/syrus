@@ -95,8 +95,27 @@ class RunQueueResolver
     resolver.send(:environment_failures_for, hostname, payload && resolver.send(:smoke_report_for, payload)).any?
   end
 
-  def self.resolve_candidate(workflow:, step:)
-    new(workflow: workflow, step: step).resolve
+  WorkerInventory = Data.define(:payloads, :gaps)
+
+  def self.resolve_candidate(workflow:, step:, inventory: nil)
+    new(workflow:, step:, inventory:).resolve
+  end
+
+  # Scope the observations to this check. Execution and the locked recheck
+  # each build a new inventory, even when they use the same Workflow object.
+  def all_candidates_placeable?(steps)
+    drains = nil
+    payloads = live_worker_payloads.map do |payload|
+      next payload unless payload[:macos_worker]
+
+      drains ||= MacosWorkerDrain.blocking_admission.pluck(:hostname, :worker_storage_key)
+      blocked = drains.any? do |host, key|
+        (host.present? && host == payload[:hostname]) || (key.present? && key == payload[:worker_storage_key])
+      end
+      payload.merge(draining: blocked, version_skew: version_skewed?(payload))
+    end
+    inventory = WorkerInventory.new(payloads, worker_gaps)
+    steps.none? { |step| self.class.resolve_candidate(workflow:, step:, inventory:).blocked? }
   end
 
   # Is a live worker serving `queue` able to satisfy `requirements`? Used to
@@ -111,7 +130,9 @@ class RunQueueResolver
     new(workflow: workflow, step: step).send(:blocked_reason_for, queue, normalized).nil?
   end
 
-  def initialize(run: nil, workflow: nil, step: nil, ignore_workflow_affinity: false)
+  def initialize(run: nil, workflow: nil, step: nil, ignore_workflow_affinity: false, inventory: nil)
+    @inventory = inventory
+    @live_worker_payloads = inventory&.payloads
     @run = run || Candidate.new(workflow: workflow, step: step, trigger_kind: workflow&.trigger_kind)
     @workflow = workflow || run&.workflow
     @step = step || run&.step
@@ -207,11 +228,20 @@ class RunQueueResolver
       observed_environment_gaps(hostname, report).keys)
   end
 
+  def worker_gaps
+    WorkerEnvironmentGap.for_hosts(hostnames: live_worker_payloads.pluck(:hostname).compact_blank.uniq, repository_id:)
+  rescue ActiveRecord::ActiveRecordError => e
+    Rails.logger.warn("[RunQueueResolver] could not read worker environment gaps: #{e.class}: #{e.message}")
+    WorkerEnvironmentGap::Inventory.new({}, {})
+  end
+
   # check name => reason for the gaps a failed install recorded on `hostname`
   # for this repository. A gap stops counting once the worker's own smoke
   # report passes that same check after the gap was found.
   def observed_environment_gaps(hostname, report)
     return {} if hostname.blank?
+
+    return @inventory.gaps.failed_checks(hostname:, smoke_report: report, prepare_targets: step_prepare_targets) if @inventory
 
     @observed_environment_gaps ||= {}
     @observed_environment_gaps[[ hostname, report.is_a?(Hash) ? report["observed_at"] : nil ]] ||=
@@ -449,11 +479,8 @@ class RunQueueResolver
         "queues" => payload.fetch(:queues),
         "selected_queue" => WorkerQueueTopology.queues_include?(payload.fetch(:queues), queue),
         "eligible" => worker_eligible?(payload, queue, requirements, allow_unknown_default: defaulted_requirements?(requirements)),
-        "draining" => payload.fetch(:macos_worker, false) && MacosWorkerDrain.admission_blocked?(
-          worker_storage_key: payload[:worker_storage_key],
-          hostname: payload[:hostname]
-        ),
-        "version_skew" => payload.fetch(:macos_worker, false) && macos_version_skewed?(payload[:hostname]),
+        "draining" => draining?(payload),
+        "version_skew" => version_skewed?(payload),
         "environment_check_failures" => environment_check_failure_details(payload),
         "capabilities" => payload.fetch(:capabilities),
         "capability_diagnostics" => payload.fetch(:capability_diagnostics)
@@ -474,16 +501,24 @@ class RunQueueResolver
   def worker_eligible?(payload, queue, requirements, allow_unknown_default: false, ignore_environment_checks: false)
     return false unless WorkerQueueTopology.queues_include?(payload.fetch(:queues), queue)
     return false if !ignore_environment_checks && environment_check_failures(payload).any?
-    return false if payload.fetch(:macos_worker, false) && MacosWorkerDrain.admission_blocked?(
-      worker_storage_key: payload[:worker_storage_key],
-      hostname: payload[:hostname]
-    )
-    return false if payload.fetch(:macos_worker, false) && macos_version_skewed?(payload[:hostname])
+    return false if draining?(payload) || version_skewed?(payload)
 
     capabilities = payload.fetch(:capabilities)
     return true if allow_unknown_default && requirements == DEFAULT_RUN_CAPABILITIES && capabilities.blank?
 
     satisfies?(capabilities, requirements)
+  end
+
+  def draining?(payload)
+    payload.fetch(:draining) do
+      payload.fetch(:macos_worker, false) && MacosWorkerDrain.admission_blocked?(
+        worker_storage_key: payload[:worker_storage_key], hostname: payload[:hostname]
+      )
+    end
+  end
+
+  def version_skewed?(payload)
+    payload.fetch(:version_skew) { payload.fetch(:macos_worker, false) && macos_version_skewed?(payload[:hostname]) }
   end
 
   # A Mac worker that has not yet installed the active macOS worker release
