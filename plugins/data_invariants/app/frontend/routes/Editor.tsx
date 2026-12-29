@@ -8,7 +8,7 @@ import { useT } from "@app/hooks/useT"
 export const root = "/data_invariants"
 export const api = "/api/v1/app" + root
 
-type Report = {
+export type Report = {
   status?: string
   warnings?: string[]
   rows?: number
@@ -16,7 +16,7 @@ type Report = {
   duration_ms?: number
   explain?: { full_scans: number; index_scans: number }
 }
-type Result = Report & { test?: Report; rule_id?: number; check_id?: number; target?: { id: number } }
+type Result = Report & { test?: Report; version_id?: number; rule_id?: number; check_id?: number; target?: { id: number } }
 
 export function useAction() {
   const client = useQueryClient()
@@ -33,8 +33,11 @@ export function Feedback({ action }: { action: ReturnType<typeof useAction> }) {
   const { t } = useT("data_invariants")
   if (action.isError) return <Notice tone="danger">{t("error")}</Notice>
   if (!action.data) return null
-  const report = action.data.test ?? action.data
-  const status = action.data.status ?? report.status
+  return <TestReport report={action.data.test ?? action.data} status={action.data.status} />
+}
+
+export function TestReport({ report, status = report.status }: { report: Report; status?: string }) {
+  const { t } = useT("data_invariants")
   return (
     <div className="space-y-2" role="status">
       <Notice tone={status && status !== "ok" ? "danger" : "info"}>
@@ -62,6 +65,13 @@ export type Draft = {
   consistency?: string
 }
 
+function parseOptions(text: string): unknown {
+  return JSON.parse(text, (_key, value: unknown) => {
+    if (typeof value === "number" && !Number.isSafeInteger(value)) throw new RangeError()
+    return value
+  })
+}
+
 const json = (value: unknown) => JSON.stringify(value, null, 2)
 export function Editor({ path, initial, number, save }: { path: string; initial?: Draft; number?: number; save: boolean }) {
   const { t } = useT("data_invariants")
@@ -75,14 +85,14 @@ export function Editor({ path, initial, number, save }: { path: string; initial?
   const [page, setPage] = useState(json(pagination ?? null))
   const [bounds, setBounds] = useState(json(cursor ?? null))
   const [extra, setExtra] = useState(json(options))
-  const [invalid, setInvalid] = useState(false)
+  const [invalid, setInvalid] = useState<"badJson" | "unsafeInteger" | null>(null)
 
   function submit(test: boolean) {
     try {
-      const settings = JSON.parse(extra)
+      const settings = parseOptions(extra)
       if (!settings || Array.isArray(settings) || typeof settings !== "object") throw new SyntaxError()
       const draft = { ...settings, sql, identity_columns: keys.split(",").map((key) => key.trim()), pagination: JSON.parse(page), cursor: JSON.parse(bounds) }
-      setInvalid(false)
+      setInvalid(null)
       action.mutate(
         {
           path: path + (test ? "/test" : number ? "/versions" : "/rules"),
@@ -90,13 +100,18 @@ export function Editor({ path, initial, number, save }: { path: string; initial?
         },
         {
           onSuccess: (result) => {
-            if (result.rule_id) navigate(root + "/rules/" + result.rule_id)
+            if (!result.rule_id) return
+            const { status, warnings, rows, bytes, duration_ms, explain } = result.test ?? {}
+            navigate(root + "/rules/" + result.rule_id, {
+              state: { publishedVersion: result.version_id, report: { status, warnings, rows, bytes, duration_ms, explain } }
+            })
           }
         }
       )
     } catch (error) {
-      if (!(error instanceof SyntaxError)) throw error
-      setInvalid(true)
+      if (error instanceof RangeError) setInvalid("unsafeInteger")
+      else if (error instanceof SyntaxError) setInvalid("badJson")
+      else throw error
     }
   }
 
@@ -147,7 +162,7 @@ export function Editor({ path, initial, number, save }: { path: string; initial?
             </Button>
           )}
         </div>
-        {invalid && <Notice tone="danger">{t("badJson")}</Notice>}
+        {invalid && <Notice tone="danger">{t(invalid)}</Notice>}
         <Feedback action={action} />
       </div>
     </Section.Root>

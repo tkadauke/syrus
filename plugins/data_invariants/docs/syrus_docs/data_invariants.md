@@ -92,8 +92,12 @@ retain their existing authentication.
   `null` to omit either. For example, use `{"columns":["id"],"page_size":50}`
   and `{"strategy":"append_only","columns":["id"]}` with a direct integer
   projection. Put optional typed parameters, consistency and settings in
-  the remaining JSON object. Inspect EXPLAIN counts and scan warnings before
-  saving. Review indexes on filtering and ordering columns.
+  the remaining JSON object. Quote large integer parameter values, for example
+  `{"name":"minimum","type":"integer","value":"9007199254740993"}`, to keep
+  every digit. The editor rejects unquoted integers outside the safe range.
+  Inspect EXPLAIN counts and scan warnings before saving. The rule page also
+  shows the plan and warnings after saving. Review indexes on filtering and
+  ordering columns.
 - **Rules** links to immutable versions. Open the latest version to edit.
   Rule view grants show settings. SQL and parameter values require edit
   access too. Saving requires edit and test access and gives the creator
