@@ -1223,14 +1223,17 @@ runs use the publishing administrator’s permissions. Each target defaults to
 one running check, 20 pending checks and 60 starts per rolling minute.
 A full queue skips new work. Busy targets, rate limits, connection pool
 pressure and excessive replica lag delay checks by 30–60 seconds up to
-three times. You can cancel during this delay. Checks do not file Jobs.
+three times. The 15-minute timeout for abandoned queued work starts no
+earlier than scheduled delivery. You can cancel during this delay. Checks do not file Jobs.
 
 Set target `runtime_limits` to bound work. For example,
 `{"query_ms":2000,"check_ms":90000,"pages":50,"starts_per_minute":10}`
 limits each read to two seconds and each check to 90 seconds and 50 page
 attempts. Row and JSON byte limits apply per read and across the check.
-Statement and connection counts carry across automatic retries. A budget
-failure leaves the outcome unknown.
+Statement and connection counts carry across automatic retries. The default
+of four connection attempts allows three lag deferrals and a final attempt.
+Lower limits can stop a check sooner. A budget failure leaves the outcome
+unknown.
 
 Configure `replica_credential_id` before publishing to use a read replica.
 Checks never fall back to the primary. When available, check details show

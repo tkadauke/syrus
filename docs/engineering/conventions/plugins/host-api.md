@@ -3173,6 +3173,7 @@ Supported members:
 
 - `phase`
 - `recent_slow_sql`
+- `suppress`
 
 ### `Syrus::Host::PermissionAuthorizationDecision`
 

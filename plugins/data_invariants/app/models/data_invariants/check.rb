@@ -2,7 +2,8 @@ module DataInvariants
   class Check < Syrus::Host::Record
     self.table_name = "data_invariants_checks"
 
-    self.filter_attributes += %i[cursor_lower cursor_upper page_checkpoint]
+    SENSITIVE_COLUMNS = %w[cursor_lower cursor_upper page_checkpoint].freeze
+    include SensitiveWrites
 
     belongs_to :target, optional: false
     belongs_to :rule, optional: false
