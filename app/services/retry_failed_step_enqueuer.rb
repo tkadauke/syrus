@@ -293,7 +293,7 @@ class RetryFailedStepEnqueuer
   end
 
   def initialize(workflow:, parent_session_id: nil, prompt: nil, agent_provider: nil, disable_session_resume: false,
-                 restart_grade_loop: true, failed_step: nil, rebuild_unit: false, availability_operation: nil)
+                 restart_grade_loop: true, failed_step: nil, rebuild_unit: false, availability_operation: nil, verified_batch: nil)
     @workflow = workflow
     @parent_session_id = parent_session_id
     @prompt = prompt
@@ -306,6 +306,7 @@ class RetryFailedStepEnqueuer
     # failed Step, and the failed-step lookup may find none (only superseded
     # loop iterations failed).
     @rebuild_unit = rebuild_unit
+    @verified_batch = verified_batch
     @availability_operation = availability_operation
   end
 
@@ -339,6 +340,7 @@ class RetryFailedStepEnqueuer
       checks = Repairs::Availability.new(workflow.job, workflow:)
       availability = checks.public_send(@availability_operation)
       return failure(availability.message, reason_code: availability.reason_code) unless availability.available?
+      return rerun_graders!(checks.grader_rerun) if @availability_operation == :rerun_graders
     end
 
     return failure("Workflow is not in a failed state.") unless workflow.failed?
@@ -424,6 +426,29 @@ class RetryFailedStepEnqueuer
     sibling_graders.each { |sibling| create_run_for!(sibling) }
 
     Result.new(run: run, workflow: workflow, step: failed_step, error: nil, reason_code: nil)
+  end
+
+  def rerun_graders!(batch)
+    unless batch.identity == @verified_batch
+      return failure(I18n.t("repairs.availability.source_unavailable"), reason_code: "source_unavailable")
+    end
+
+    reopen_workflow_for_retry!
+    batch.shards.each do |step|
+      # A setup failure on the new Run must not inherit the old exit status.
+      step.details = step.details.to_h.except(*%w[
+        outcome outcome_reason exit_code output log_bytes log_path timed_out silent_timed_out
+        stopped operator_killed process_outcome duration_s failure_code cancelled repeated_timeout accepted_failure
+      ])
+      reopen_step!(step)
+    end
+    batch.collector.details = batch.collector.details.to_h.except(
+      Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY, "failure_code"
+    )
+    revive_terminal_step!(batch.collector)
+    revive_cancelled_downstream_steps_after(batch.collector)
+    runs = batch.shards.map { |step| create_run_for!(step) }
+    Result.new(run: runs.first, workflow:, step: batch.shards.first, error: nil)
   end
 
   def targeted_failed_step

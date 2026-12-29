@@ -13,6 +13,10 @@ models:
       timeout escalation, CI check-name normalization and manifest payload
       fields are outside the decision model.
   mirrors:
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: rerun_graders!
+    sha: a4711387330e3ac3
   - path: app/services/steps/grader_collect.rb
     owner: GraderCollect
     method: call
