@@ -38,6 +38,7 @@ module DataInvariants
         query_ms: usage["query_ms"], deferrals: usage.fetch("deferrals", 0),
         truncated: usage.fetch("truncated", false), failure: code && { code: code },
         lower: bound(record, record.cursor_lower), upper: bound(record, record.cursor_upper),
+        can_view_violations: @access.views.accessible_rules("violations").exists?(id: record.rule_id),
         can_view_rule: @access.views.rules.exists?(id: record.rule_id)
       )
     end
