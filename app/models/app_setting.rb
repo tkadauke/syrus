@@ -361,6 +361,7 @@ class AppSetting < ApplicationRecord
 
     Syrus::PluginRegistry.clear_plugin_record_cache!
     Syrus::Installer.sync! if defined?(Syrus::Installer)
+    AgenticStepKind.refresh! if Rails.application.initialized?
   end
 
   # The registry memoizes beta mode per request (see

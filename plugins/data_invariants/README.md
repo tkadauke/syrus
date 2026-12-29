@@ -104,6 +104,11 @@ subject. A successful complete check reconciles all open identities.
 | Paused rebase holds | WorkUnit | A manual pause holding an approved or landing stack member for at least one hour |
 | Proved unreachable | Coverage item and issue kind | At least one matching event in the last 24 hours |
 
+Include `agentic_step_kinds` in replicated data. Syrus refreshes version 1
+from the resolved step registry at application boot and after plugin or
+beta mode changes. Both failures and successes use the current set across
+the whole window, including runs recorded before a change.
+
 All time bounds are inclusive. The landing snapshot records the branch's
 first lane key. Later scans count live locks across all lanes, even after
 a concurrency reduction. Refresh snapshots after upgrading. An uncached
@@ -119,4 +124,4 @@ to reproduce both manifests and their checksums. Run
 `bundle exec rspec plugins/data_invariants/spec/syrus_operational_spec.rb`
 to check identities, resolution and policy lookups. The fixtures adapt
 clock and JSON functions to SQLite. Publish a new version when the
-registry, coverage expectations or fingerprint algorithm changes.
+static landing or outage lists, coverage expectations or fingerprint algorithm changes.

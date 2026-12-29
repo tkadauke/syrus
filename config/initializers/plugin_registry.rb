@@ -8,7 +8,12 @@ Rails.application.config.after_initialize do
 
   # Plugins self-register via their own engine initializers, which run before
   # this hook - no explicit list is needed here.
-  #
+  begin
+    AgenticStepKind.refresh!
+  rescue ActiveRecord::NoDatabaseError
+    # db:create boots the application before the primary database exists.
+  end
+
   # In test: capture the fully-populated registry so the spec harness can
   # restore it before each example (see spec/support/bundled_plugins.rb).
   # Snapshotting rather than resetting means a newly added bundled plugin is
