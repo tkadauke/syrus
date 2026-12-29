@@ -25,6 +25,34 @@ Default shared-queue decisions remain resolver observations.
 namespace SyrusModel
 namespace RepairVocabulary
 
+/-- Visibility includes repository and origin restrictions. The invocation
+scope additionally constrains chat proposals, including admin proposals.
+Each observation belongs to a single Job at one point in time. -/
+structure Authority where
+  admin : Bool
+  visible : Bool
+  effectiveOwner : Bool
+
+def manages (a : Authority) : Bool :=
+  a.admin || (a.visible && a.effectiveOwner)
+
+def confirmedRepair (proposal locked : Authority) : Bool :=
+  manages proposal && manages locked
+
+theorem locked_repair_requires_authority (proposal locked : Authority)
+    (accepted : confirmedRepair proposal locked = true) (ordinary : locked.admin = false) :
+    locked.visible = true ∧ locked.effectiveOwner = true := by
+  simp only [confirmedRepair, Bool.and_eq_true] at accepted
+  simpa [manages, ordinary] using accepted.2
+
+def trainProposal (members : List (Authority × Bool)) : Bool :=
+  members.all (fun member => member.2 && manages member.1)
+
+theorem train_proposal_covers_every_member (members : List (Authority × Bool))
+    (accepted : trainProposal members = true) :
+    ∀ member ∈ members, member.2 = true ∧ manages member.1 = true := by
+  simpa [trainProposal, List.all_eq_true] using accepted
+
 inductive Operation where
   | retryStep | retryFromSource | resumeSession | answerQuestion | rerunGraders
   | repairCi | newAttempt | rebase | resolveDivergence | rebuildTrain | ejectMember
