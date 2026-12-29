@@ -92,11 +92,11 @@ class PreviewPanel < ApplicationRecord
     )
     files_by_path.each do |relative_path, content|
       io = content.respond_to?(:read) ? content : StringIO.new(content.to_s)
-      version.files.attach(
+      version.files.attach(StoredUpload.blob!(
         io: io,
         filename: relative_path.to_s,
         metadata: { "relative_path" => relative_path.to_s }
-      )
+      ))
     end
     version.save!
     association(:latest_version).reset

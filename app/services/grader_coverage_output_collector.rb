@@ -50,7 +50,7 @@ class GraderCoverageOutputCollector
     return rejected(artifact: relative_path, format:, reason: validation.reason) unless validation.valid?
 
     File.open(path, "rb") do |io|
-      @run.coverage_outputs.attach(
+      @run.coverage_outputs.attach(StoredUpload.blob!(
         io:,
         filename: "grader-#{@run.id}-#{File.basename(relative_path)}",
         content_type: "text/plain",
@@ -63,7 +63,7 @@ class GraderCoverageOutputCollector
           "source_snapshot_id" => @source_snapshot_id,
           "workspace_path" => @workspace_path.to_s
         }.compact
-      )
+      ))
     end
     @log.call("[grader:#{@grader_name}] retained coverage output #{relative_path} (#{format})")
     Result.new(artifact: relative_path, format:, status: "retained", reason: nil)

@@ -115,12 +115,12 @@ class MainHealthChangedService
         content_type: "text/markdown",
         byte_size: text.bytesize
       )
-      document.file.attach(
+      document.file.attach(Syrus::Host::StoredUpload.blob!(
         io: StringIO.new(text),
         filename: filename,
         content_type: "text/markdown",
         identify: false
-      )
+      ))
       document.save!
     end
 

@@ -29,8 +29,8 @@ module RuntimeImages
           sbom_digest: digest(sbom_json), report_digest: digest(report_json), finding_summary: decision.summary,
           exemptions: decision.exemptions, decision_evidence: decision.evidence, scanned_at: scan.scanned_at
         )
-        evidence.sbom.attach(io: StringIO.new(sbom_json), filename: "sbom-#{attempt.image_digest.delete_prefix('sha256:')}.cdx.json", content_type: "application/vnd.cyclonedx+json")
-        evidence.scan_report.attach(io: StringIO.new(report_json), filename: "scan-#{attempt.image_digest.delete_prefix('sha256:')}.json", content_type: "application/json")
+        evidence.sbom.attach(StoredUpload.blob!(io: StringIO.new(sbom_json), filename: "sbom-#{attempt.image_digest.delete_prefix('sha256:')}.cdx.json", content_type: "application/vnd.cyclonedx+json"))
+        evidence.scan_report.attach(StoredUpload.blob!(io: StringIO.new(report_json), filename: "scan-#{attempt.image_digest.delete_prefix('sha256:')}.json", content_type: "application/json"))
         evidence
       end
 

@@ -99,12 +99,12 @@ class JobImageAttachmentIngestor
       content_type: download.content_type,
       byte_size: download.body.bytesize
     )
-    attachment.file.attach(
+    attachment.file.attach(StoredUpload.blob!(
       io: StringIO.new(download.body),
       filename: download.filename,
       content_type: download.content_type,
       identify: false
-    )
+    ))
     attachment.save!
     true
   rescue StandardError => e

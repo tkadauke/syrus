@@ -28,7 +28,7 @@ module SyrusCoverage
         end.string
 
         record = find_or_create_by!(workflow_id: workflow.id)
-        record.blob.attach(io: StringIO.new(compressed), filename: "coverage_hit_map.json.gz", content_type: "application/gzip")
+        record.blob.attach(Syrus::Host::StoredUpload.blob!(io: StringIO.new(compressed), filename: "coverage_hit_map.json.gz", content_type: "application/gzip"))
         record
       end
 

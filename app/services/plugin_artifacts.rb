@@ -27,7 +27,7 @@ module PluginArtifacts
     verify_trust!(release, tempfile, trust_store)
 
     tempfile.rewind
-    blob = ActiveStorage::Blob.create_and_upload!(
+    blob = StoredUpload.blob!(
       io: tempfile,
       key: key(actual_digest),
       filename: "#{release.name}-#{release.version}.archive",
