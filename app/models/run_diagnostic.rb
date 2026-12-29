@@ -1,6 +1,12 @@
 class RunDiagnostic < ApplicationRecord
   include HasConfigurableRetention
 
+  before_save do
+    self.failure_fingerprint_v1 = Runs::FailureFingerprint.digest(
+      classification: nil, error_class: error_class, error_message: error_message, problem_code: problem_code
+    )
+  end
+
   belongs_to :run
 
   # JSON-on-text columns. Letting Rails serialize keeps the model

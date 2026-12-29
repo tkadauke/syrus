@@ -1,6 +1,12 @@
 class RunFailureClassification < ApplicationRecord
   CIRCUIT_REPAIR_STATUSES = %w[false_positive inconclusive transient].freeze
 
+  before_save do
+    self.failure_fingerprint_v1 = Runs::FailureFingerprint.digest(
+      classification: classification, error_class: nil, error_message: nil, problem_code: nil
+    )
+  end
+
   belongs_to :run
   belongs_to :repaired_by_user, class_name: "User", optional: true
 
