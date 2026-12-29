@@ -7,12 +7,14 @@ module WorkflowOutcomeOverrides
       @step = step
     end
 
-    def candidate
+    def candidate(current_head:)
       return unless step.failed? || step.kind == "review_panel_collect"
-      return if details["panel_member"] || details["panel_fanout"] || details["review_evidence_superseded"]
+      # Only the original inline reviewer retains the admission decision.
+      # Fanout children delegate their outcome to a separate collector.
+      return if details["panel_member"] && !Array(details.dig("panel_execution", "members")).one?
+      return if details["panel_fanout"] || details["review_evidence_superseded"]
       return if step.details.to_h["technically_overridable"] == false
-      return unless head.present? && workflow.latest_for_job? && !workflow.job.closed?
-      return unless head == Workflows::ImmutableReviewHeadBarrier.reviewed_head_sha(workflow)
+      return unless head.present? && head == current_head
       return unless Step::Kind.review_gate_for(kind)
 
       if workflow.failed? && step.failed?
@@ -23,13 +25,29 @@ module WorkflowOutcomeOverrides
     end
 
     def consume!(override)
-      current = candidate
+      current = if workflow.latest_for_job? && !workflow.job.closed?
+        candidate(current_head: Workflows::ImmutableReviewHeadBarrier.reviewed_head_sha(workflow))
+      end
       unless current && current.fingerprint.digest == override.fingerprint_digest && override.consume!(current.fingerprint)
         raise Resumer::ResumeFailed, I18n.t("repairs.choice_stale")
       end
+      record_skip!(override) if current.gate_failure[:gate_kind] == "optional_review"
     end
 
     private
+
+    # The loop dispatcher reads the last verdict even on a skipped Step.
+    # Preserve earlier votes and bind this exit to the exact failed attempt.
+    def record_skip!(override)
+      artifact_key = Step::Kind.fetch(kind).review_gate.fetch(:artifact_key)
+      ReviewEvidence::ArtifactUpdate.call!(workflow:, artifact_key:) do |entries|
+        entries << details.slice("panel_id", "provider", "model").merge(
+          "iteration" => step.iteration, "step_id" => step.id, "run_id" => step.latest_run.id,
+          "reviewed_head_sha" => head, "verdict" => "skipped", "skipped" => true,
+          "skip_reason" => "operator_review_skip", "outcome_override_id" => override.id
+        )
+      end
+    end
 
     attr_reader :workflow, :step
 
