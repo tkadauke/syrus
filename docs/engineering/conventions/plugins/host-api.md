@@ -1470,11 +1470,12 @@ Supported members:
 
 Since: `0.1.16`
 
-Exposes the request-local authenticated user; assignment and other current attributes are not promised. Only the listed members are supported.
+Exposes the authenticated user and repository delegation (nil for an ordinary session, empty for no delegated repositories). Only the listed members are supported.
 
 Supported members:
 
 - `api_user`
+- `delegated_repository_ids`
 - `user`
 
 ### `Syrus::Host::DataCleanup`
