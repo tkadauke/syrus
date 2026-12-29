@@ -127,8 +127,8 @@ describe("Job and Epic maintenance tool cards", () => {
 
     expect(screen.getByText("Approve Job")).toBeInTheDocument()
     expect(screen.getByText("JOB-42")).toBeInTheDocument()
-    expect(screen.getByText("implemented")).toBeInTheDocument()
-    expect(screen.getAllByText("approved").length).toBeGreaterThan(0)
+    expect(screen.getByText("Awaiting review")).toBeInTheDocument()
+    expect(screen.getAllByText("Approved").length).toBeGreaterThan(0)
   })
 
   it("renders validation failure details without requiring JSON success fields", () => {
@@ -190,7 +190,7 @@ describe("Job and Epic maintenance tool cards", () => {
     expect(screen.getByRole("alert")).toHaveClass("border-warning-border", "bg-warning-surface")
     expect(screen.getAllByRole("link", { name: "JOB-73" }).every((link) => link.getAttribute("href") === "/jobs/73")).toBe(true)
     expect(screen.getByText("Before")).toBeInTheDocument()
-    expect(screen.getByText("running")).toBeInTheDocument()
+    expect(screen.getByText("Running")).toBeInTheDocument()
     expect(screen.queryByText("After")).not.toBeInTheDocument()
     expect(screen.getByText("irrecoverably").tagName).toBe("STRONG")
   })
@@ -202,7 +202,7 @@ describe("Job and Epic maintenance tool cards", () => {
     render(<>{forceFailJobCard.renderExpanded(confirmed)}</>)
 
     expect(screen.getByText("After")).toBeInTheDocument()
-    expect(screen.getAllByText("failed").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Failed").length).toBeGreaterThan(0)
     expect(screen.getByText("Job state")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
@@ -313,7 +313,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["confirmed", "Reopened · JOB-71", "triaging"],
+    ["confirmed", "Reopened · JOB-71", "Triaging"],
     ["rejected", "Reopen Job rejected · JOB-71", null]
   ] as const)("renders the live %s reopen outcome", (state, summary, subjectState) => {
     const pending = toolCardContextForExample("reopen_job", reopenJobExamples[0])
@@ -738,9 +738,9 @@ describe("Job and Epic maintenance tool cards", () => {
 
     expect(screen.getByRole("link", { name: "JOB-52" })).toHaveAttribute("href", "/jobs/52")
     expect(screen.getByText("Before")).toBeInTheDocument()
-    expect(screen.getByText("approved")).toBeInTheDocument()
+    expect(screen.getByText("Approved")).toBeInTheDocument()
     expect(screen.getByText("After")).toBeInTheDocument()
-    expect(screen.getAllByText("implemented").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Awaiting review").length).toBeGreaterThan(0)
   })
 
   it("links every Job and renders the live outcome for a bulk unapproval", () => {
@@ -884,9 +884,9 @@ describe("Job and Epic maintenance tool cards", () => {
     )
 
     expect(screen.getByText("EPIC-60")).toBeInTheDocument()
-    expect(screen.getAllByText("in progress").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("In progress").length).toBeGreaterThan(0)
     expect(screen.getByText("EPIC-61")).toBeInTheDocument()
-    expect(screen.getAllByText("backlog").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Backlog").length).toBeGreaterThan(0)
     expect(screen.getAllByRole("link", { name: "EPIC-62" })).toHaveLength(2)
     expect(screen.getAllByRole("link", { name: "EPIC-62" }).every((link) => link.getAttribute("href") === "/epics/62")).toBe(true)
     expect(screen.getByText("pending #17")).toBeInTheDocument()
@@ -907,8 +907,8 @@ describe("Job and Epic maintenance tool cards", () => {
     render(<>{startEpicCard.renderExpanded(ctx)}</>)
 
     expect(screen.getByRole("link", { name: "EPIC-60" })).toHaveAttribute("href", "/epics/60")
-    expect(screen.getByText("ready").parentElement).toHaveClass("uppercase")
-    expect(screen.getAllByText("in progress").every((node) => node.parentElement?.classList.contains("uppercase"))).toBe(true)
+    expect(screen.getByText("Ready").parentElement).toHaveClass("uppercase")
+    expect(screen.getAllByText("In progress").every((node) => node.parentElement?.classList.contains("uppercase"))).toBe(true)
   })
 
   it.each([
@@ -942,8 +942,8 @@ describe("Job and Epic maintenance tool cards", () => {
 
     expect(screen.getByRole("link", { name: "EPIC-61" })).toHaveAttribute("href", "/epics/61")
     expect(screen.getByText("Improve maintenance cards")).toBeInTheDocument()
-    expect(screen.getByText("ready").parentElement).toHaveClass("uppercase")
-    expect(screen.getAllByText("backlog").some((node) => node.parentElement?.classList.contains("uppercase"))).toBe(true)
+    expect(screen.getByText("Ready").parentElement).toHaveClass("uppercase")
+    expect(screen.getAllByText("Backlog").some((node) => node.parentElement?.classList.contains("uppercase"))).toBe(true)
   })
 
   it("renders a clear plain-text error for an Epic that cannot move", () => {
@@ -987,7 +987,7 @@ describe("Job and Epic maintenance tool cards", () => {
 
     expect(screen.getByText("confirmed")).toBeInTheDocument()
     expect(screen.getByText("Epic state")).toBeInTheDocument()
-    expect(screen.getByText("archived")).toBeInTheDocument()
+    expect(screen.getByText("Archived").closest("[data-work-tone]")).toHaveAttribute("data-work-tone", "neutral")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
@@ -1204,7 +1204,7 @@ describe("Job and Epic maintenance tool cards", () => {
   })
 
   it.each([
-    ["confirmed", "Closed successfully · JOB-80", "closed"],
+    ["confirmed", "Closed successfully · JOB-80", "No change needed"],
     ["rejected", "Close Job Successfully rejected · JOB-80", null]
   ] as const)("renders the live %s close outcome", (state, summary, subjectState) => {
     const pending = toolCardContextForExample("close_job_successfully", closeJobSuccessfullyExamples[0])

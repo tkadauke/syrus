@@ -88,6 +88,19 @@ RSpec.describe "Mcp::Tools epic kanban tools", :full_chat_access do
       expect(result[:epics].pluck(:id)).not_to include(archived.id)
     end
 
+    it "uses only visible children for landing and progress" do
+      epic = Factories.epic(user: user, repository: repository, state: "in_progress")
+      Factories.job_record(repository: repository, epic: epic, state: "queued")
+      Factories.job_record(repository: repository, epic: epic, issue_number: 43, state: "landing", origin: "private_tasks", origin_id: "7")
+
+      with_job_visibility_restriction(origin: "private_tasks", visible_origin_ids: []) do
+        row = payload(call_tool("list_epics")).fetch(:epics).sole
+        expect(row).to include(child_job_count: 1, open_job_count: 1, work_status: include(effective_state: "in_progress"))
+      end
+
+      expect(payload(call_tool("list_epics")).fetch(:epics).sole.dig(:work_status, :effective_state)).to eq("landing")
+    end
+
     it "filters by state" do
       ready = Factories.epic(user: user, repository: repository, title: "Ready", state: "ready")
       Factories.epic(user: user, repository: repository, title: "Backlog")

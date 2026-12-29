@@ -35,9 +35,11 @@ module Mcp::Tools
         child_jobs = visible_child_jobs(epic, current_user).to_a.sort_by { |job| [ job.created_at, job.id ] }
         deployment_stages_plan = RepoDeploymentStagesReader.for_repository(epic.repository) if child_jobs.any? { |job| job.landed_sha.present? }
 
+        children = child_jobs.map { |job| job_payload(job, deployment_stages_plan: deployment_stages_plan) }
+        McpToolPayloads::JobReferenceStatus.add!(children.flat_map { |child| child[:depends_on_jobs] }, context: mcp_context)
         Mcp::Tools.success(
           epic: epic_payload(epic, child_jobs: child_jobs),
-          child_jobs: child_jobs.map { |job| job_payload(job, deployment_stages_plan: deployment_stages_plan) }
+          child_jobs: children
         )
       end
 
@@ -53,6 +55,7 @@ module Mcp::Tools
           title: epic.title,
           description: Mcp::Tools.truncate_text(epic.description, 32.kilobytes),
           state: epic.state,
+          work_status: App::WorkStatus.epic(epic.state, landing: epic.landing?(jobs: child_jobs)),
           repository: epic.repository.slug,
           github_issue_url: epic.github_issue_url,
           auto_approve_mode: epic.auto_approve_mode,
@@ -92,6 +95,7 @@ module Mcp::Tools
           branch_name: job.branch_name,
           state: job.state,
           closure_reason: job.closure_reason,
+          work_status: App::WorkStatus.job(job),
           agent_provider: job.workflow_agent_provider,
           job_provider_setting: job.job_provider_setting,
           priority: job.priority,
