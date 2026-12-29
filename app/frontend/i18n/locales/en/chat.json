@@ -1548,6 +1548,7 @@
     "destructive": "Destructive operations",
     "confirmed": "separately confirmed",
     "unavailable": "unavailable",
+    "state_authority": "Allow the agent to approve this Job, change execution states, cancel or requeue work, release locks, retire work units and change the branch or PR number.",
     "break_glass_hint": "Break-glass credential use and external writes are limited to this repository, audited, and verified against declared outcomes.",
     "expected_outcomes": "Expected remote outcomes",
     "full_expected_outcomes": "Full expected remote outcomes",

@@ -1371,6 +1371,10 @@ en:
     unauthorized: "A valid MCP bridge token is required."
     name_required: "Give the token a name."
   repairs:
+    state_authority: "Allow the agent to approve this Job, change execution states, cancel or requeue work, release locks, retire work units and change the branch or PR number."
+    state_requires_access: "State mutations require break-glass GitHub access."
+    publish_to: "Publish branch %{branch} for %{repo}#%{number}."
+    target_changed: "The confirmed publication target is missing or has changed. Request a new confirmation."
     close_no_change:
       label: "Close as not needed"
       detail: "Close successfully without changes? This satisfies success dependencies."

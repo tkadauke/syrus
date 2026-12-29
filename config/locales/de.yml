@@ -1311,6 +1311,10 @@ de:
     unauthorized: "Ein gültiges MCP-Brücken-Token ist erforderlich."
     name_required: "Gib dem Token einen Namen."
   repairs:
+    state_authority: "Erlaube dem Agenten, diesen Job zu genehmigen, Ausführungszustände zu ändern, Arbeit abzubrechen oder erneut einzureihen, Sperren freizugeben, Arbeitseinheiten zu beenden und Branch oder PR-Nummer zu ändern."
+    state_requires_access: "Zustandsänderungen erfordern GitHub-Notfallzugriff."
+    publish_to: "Branch %{branch} für %{repo}#%{number} veröffentlichen."
+    target_changed: "Das bestätigte Veröffentlichungsziel fehlt oder hat sich geändert. Fordere eine neue Bestätigung an."
     close_no_change:
       label: "Als nicht benötigt schließen"
       detail: "Ohne Änderungen erfolgreich schließen? Damit sind Erfolgsabhängigkeiten erfüllt."

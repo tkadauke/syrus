@@ -35,6 +35,7 @@ RSpec.shared_context "break-glass state tools" do
       hostname: "broker", capability_diagnostics: {}, queues: %w[runs runs_gh_broker],
       capabilities: { "os" => [ "linux" ], "toolchain" => [ "gh_broker" ] }
     } ])
+    repair.set_artifact!("break_glass_state_mutations", true)
     attach_work_unit(repair, state: "running")
     RecoveryIntervention.create!(job:, resulting_workflow: repair, actor_id: operator.id, actor_type: "operator",
       action: "break_glass", origin: "chat", recovery_mode: "current_pr_branch", recovery_kind: repair.trigger_kind,

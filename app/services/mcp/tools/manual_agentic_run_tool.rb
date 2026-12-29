@@ -20,6 +20,7 @@ module Mcp::Tools
         push: { type: "boolean", description: "Whether successful changes should be pushed to the existing PR branch. Defaults to true." },
         failed_workflow_id: { type: "integer", description: "Optional failed Workflow id when base is failed_workflow_workspace." },
         github_access: { type: "boolean", description: "Request separately confirmed, Run-scoped authenticated repository access through gh api and Git transport. High-level GraphQL-backed gh commands are unavailable. Defaults to false." },
+        state_mutations: { type: "boolean", description: "Request authority to change Job and execution states, locks, queued work, branch and PR. Requires github_access and explicit operator confirmation. Defaults to false." },
         destructive_github_operations: { type: "boolean", description: "Separately declare destructive GitHub operations. Rejected unless github_access is true." },
         expected_outcomes: {
           type: "object",
@@ -35,7 +36,7 @@ module Mcp::Tools
 
     class << self
       def call(job_id:, base:, instructions:, reason:, server_context:, push: true, failed_workflow_id: nil,
-               github_access: false, destructive_github_operations: false, expected_outcomes: nil)
+               github_access: false, state_mutations: false, destructive_github_operations: false, expected_outcomes: nil)
         chat_session = require_admin(server_context)
         return chat_session if chat_session.is_a?(MCP::Tool::Response)
 
@@ -48,6 +49,9 @@ module Mcp::Tools
         instructions = instructions.to_s.strip
         return structured_error("missing_reason", "reason is required") if reason.blank?
         return structured_error("missing_instructions", "instructions are required") if instructions.blank?
+        if state_mutations && !github_access
+          return structured_error("state_mutations_require_github_access", I18n.t("repairs.state_requires_access"))
+        end
         if destructive_github_operations && !github_access
           return structured_error("destructive_access_requires_github_access", "destructive GitHub operations require break-glass GitHub access.")
         end
@@ -88,20 +92,27 @@ module Mcp::Tools
             "push" => push != false,
             "failed_workflow_id" => failed_workflow_id,
             "github_access" => github_access == true,
+            "state_mutations" => state_mutations == true,
+            "publication_target" => (ManualAgenticRun.publication_target(job) if github_access && push != false),
             "destructive_github_operations" => destructive_github_operations == true,
             "expected_outcomes" => expected_outcomes.to_h.deep_stringify_keys
           }.compact,
           reason: reason,
-          message: confirmation_message(job, base_result, push, github_access, destructive_github_operations)
+          message: confirmation_message(job, base_result, push, github_access, destructive_github_operations, state_mutations)
         )
       end
 
       private
 
-      def confirmation_message(job, base_result, push, github_access, destructive)
+      def confirmation_message(job, base_result, push, github_access, destructive, state_mutations)
         base = "Start a manual agentic run for #{job.slug} from #{base_result.message}; push=#{push != false}?"
         return base unless github_access
 
+        if push != false
+          base += " " + I18n.t("repairs.publish_to", branch: job.branch_name, repo: job.effective_pr_repository.slug,
+            number: job.pr_number || job.external_pr_number)
+        end
+        base += " " + I18n.t("repairs.state_authority") if state_mutations
         app_slug = AppSetting.current.github_app_slug.to_s.delete_suffix("[bot]").presence
         identity = [ ("#{app_slug}[bot]" if app_slug), "installation on #{job.repository.installation.account_login}" ].compact.join("; ")
         "#{base} BREAK-GLASS: grant credential use plus external write to #{job.repository.slug} as #{identity}, " \

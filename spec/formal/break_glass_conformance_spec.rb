@@ -173,6 +173,7 @@ RSpec.describe "Break-glass state effect conformance" do
         target.update_columns(state:, validity: "valid", **metadata)
       end
       target.work_unit_members.create!(job: other, role: "member") if owners.size > 1
+      repair.delete_artifacts!("break_glass_state_mutations") unless row.fetch("confirmed")
       repair.work_unit.work_unit_locks.active.each(&:release!) unless row.fetch("authorized")
 
       args = defaults.dup

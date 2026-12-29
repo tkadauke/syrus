@@ -107,6 +107,13 @@ RSpec.describe Mcp::Tools::ManualAgenticRunTool do
     expect(description).to include("gh api", "Git transport", "GraphQL-backed gh commands are unavailable")
   end
 
+  it "refuses state authority outside a break-glass repair" do
+    response = described_class.call(job_id: job.id, base: "current_pr_branch", instructions: "Inspect.",
+      reason: "Repair.", state_mutations: true, server_context: { chat_session: })
+    expect(JSON.parse(response_text(response))).to include("error" => "state_mutations_require_github_access")
+    expect(chat_session.pending_actions).to be_empty
+  end
+
   it "rejects destructive authority without credential authority" do
     response = described_class.call(
       job_id: job.id, base: "current_pr_branch", instructions: "Close the PR.",
@@ -122,7 +129,7 @@ RSpec.describe Mcp::Tools::ManualAgenticRunTool do
     repository.update!(installation: installation, github_repository_id: 12_345)
 
     response = described_class.call(
-      job_id: job.id, base: "current_pr_branch", instructions: "Repair the provider state.",
+      job_id: job.id, base: "current_pr_branch", instructions: "Repair the provider state.", state_mutations: true,
       reason: "Deterministic tools cannot express this repair.", github_access: true,
       expected_outcomes: { remote_branch: { name: job.branch_name, sha: "a" * 40 } },
       server_context: { chat_session: chat_session }
@@ -131,10 +138,21 @@ RSpec.describe Mcp::Tools::ManualAgenticRunTool do
     action = ChatPendingAction.find(parsed.fetch("pending_action_id"))
 
     expect(parsed.fetch("message")).to include("BREAK-GLASS", repository.slug, installation.account_login, "external write", "gh api", "Git transport")
+    expect(parsed.fetch("message")).to include("approve this Job", "release locks", job.branch_name, "#2561")
+    expect(PendingActions::ManualAgenticRun.new(action).presentation_detail).to include("approve this Job", "#2561")
     expect(action.payload).to include(
+      "state_mutations" => true,
+      "publication_target" => ManualAgenticRun.publication_target(job),
       "github_access" => true,
       "destructive_github_operations" => false,
       "expected_outcomes" => { "remote_branch" => { "name" => job.branch_name, "sha" => "a" * 40 } }
     )
+
+    allow(StepDispatcher).to receive(:start_workflow) do |workflow|
+      workflow.first_step.runs.create!(job:, trigger_kind: workflow.trigger_kind, agent_provider: workflow.agent_provider)
+    end
+    expect(action.confirm!).to be(true)
+    expect(action.reload.result.artifact("break_glass_state_mutations")).to be(true)
+    expect(action.result.artifact("break_glass_publication_target")).to eq(action.payload.fetch("publication_target"))
   end
 end
