@@ -1,0 +1,464 @@
+import { useState, type ReactNode } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
+import { UnderlineTabs } from "@app/components/Tabs"
+import { getJson } from "@app/api/client"
+import { Button, Input, Notice, Page, Section, Select, Text } from "@app/components/ui"
+import { usePageTitle } from "@app/hooks/usePageTitle"
+import { useT } from "@app/hooks/useT"
+import { api, root, Editor, Feedback, useAction, type Draft } from "./Editor"
+
+type Named = { id: number; name: string }
+type Target = Named & { adapter: string; actions: string[]; in_use: boolean; max_concurrent_checks: number; max_pending_checks: number }
+type Version = { id: number; number: number; incremental: boolean; strategy: string; created_at: string; definition: object; editable: boolean; draft?: Draft }
+type Rule = Named & {
+  state: string
+  target_id: number
+  interval_seconds: number
+  active_version_id: number | null
+  pending_cursor_operation: string | null
+  recovery: string | null
+  versions: Version[]
+  actions: string[]
+  checks: boolean
+}
+type Check = {
+  id: number
+  rule_id: number
+  rule_version_id: number
+  version: number
+  state: string
+  outcome: string
+  trigger_kind: string
+  scheduled_at: string
+  cursor: { lower_set: boolean; upper_set: boolean; operation: string; checkpoint_set: boolean }
+  lower?: string[]
+  upper?: string[]
+  failure?: { code: string }
+  can_view_rule: boolean
+  truncated: boolean
+  pages_completed: number
+  rows_processed: number
+  bytes_processed: number
+  duration_ms: number
+  query_ms: number
+  deferrals: number
+  violation_count: number
+  started_at: string
+  finished_at: string
+}
+type Access = { rules: boolean; checks: boolean; targets: boolean; create_target: boolean }
+type Payload = {
+  rules?: Rule[]
+  rule?: Rule
+  targets?: Target[]
+  target?: Target
+  versions?: Version[]
+  version?: Version
+  checks?: Check[]
+  check?: Check
+  cursor_check?: Check
+  next_before_id?: number
+}
+
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Section.Root>
+      <Section.Header>
+        <Section.Title>{title}</Section.Title>
+      </Section.Header>
+      <div className="grid min-w-0 gap-3 break-words">{children}</div>
+    </Section.Root>
+  )
+}
+
+function TargetForm({ target }: { target?: Target }) {
+  const { t } = useT("data_invariants")
+  const action = useAction()
+  const navigate = useNavigate()
+  const [name, setName] = useState(target?.name ?? "")
+  const [adapter, setAdapter] = useState(target?.adapter ?? "postgresql")
+  const [ref, setRef] = useState("")
+  return (
+    <Panel title={t(target ? "connection" : "newTarget")}>
+      <label>
+        {t("name")}
+        <Input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+      </label>
+      {!target && (
+        <label>
+          {t("adapter")}
+          <Select value={adapter} onChange={(e) => setAdapter(e.target.value)}>
+            {["postgresql", "mysql"].map((a) => (
+              <option key={a}>{a}</option>
+            ))}
+          </Select>
+        </label>
+      )}
+      {!target?.in_use && adapter !== "syrus" && (
+        <label>
+          {t("reference")}
+          <Input type="number" min="1" value={ref} onChange={(e) => setRef(e.target.value)} />
+        </label>
+      )}
+      <Button
+        variant="primary"
+        disabled={!name || (!target && !ref) || action.isPending}
+        onClick={() =>
+          action.mutate(
+            { path: target ? "/targets/" + target.id : "/targets", body: { name, adapter, credential_id: ref || undefined } },
+            {
+              onSuccess: (result) => {
+                setRef("")
+                if (result.target) navigate(root + "/targets/" + result.target.id)
+              }
+            }
+          )
+        }
+      >
+        {t("save")}
+      </Button>
+      <Feedback action={action} />
+    </Panel>
+  )
+}
+
+function RuleControls({ rule }: { rule: Rule }) {
+  const { t } = useT("data_invariants")
+  const navigate = useNavigate()
+  const action = useAction()
+  const [operation, setOperation] = useState("")
+  const [from, setFrom] = useState("")
+  const [interval, setIntervalValue] = useState(String(rule.interval_seconds))
+  const [versionId, setVersionId] = useState(rule.versions.at(-1)?.id)
+  const version = rule.versions.find((v) => v.id === versionId)
+  const can = (permission: string) => rule.actions.includes(permission)
+  const path = "/rules/" + rule.id
+  const invoke = (name: string, body: object) =>
+    action.mutate(
+      { path: path + "/" + name, body },
+      {
+        onSuccess: (result) => {
+          if (name === "activate" && !result.status) {
+            setOperation("")
+            setFrom("")
+          }
+          if (rule.checks && result.check_id) navigate(root + "/checks/" + result.check_id)
+        }
+      }
+    )
+  return (
+    <Panel title={rule.name}>
+      <div className="flex flex-wrap gap-3">
+        <Text>{t(rule.state)}</Text>
+        <Link to={root + "/targets/" + rule.target_id}>
+          {t("target")} #{rule.target_id}
+        </Link>
+        {rule.checks && <Link to={root + "/checks?rule_id=" + rule.id}>{t("checks")}</Link>}
+        <Text>{t("every", { seconds: rule.interval_seconds })}</Text>
+      </div>
+      {rule.state !== "enabled" && <Text muted>{t("suspended")}</Text>}
+      {rule.recovery && <Notice tone="warning">{rule.recovery}</Notice>}
+      {rule.pending_cursor_operation && (
+        <Notice>
+          {t("pending")} {t(rule.pending_cursor_operation)}
+        </Notice>
+      )}
+      <div className="flex flex-wrap items-end gap-3">
+        {rule.state === "enabled" && can("activate") && (
+          <Button variant="secondary" disabled={action.isPending} onClick={() => invoke("disable", { version_id: rule.active_version_id })}>
+            {t("disable")}
+          </Button>
+        )}
+        {rule.state === "enabled" && can("run") && (
+          <Button variant="secondary" disabled={action.isPending} onClick={() => invoke("checks", { version_id: rule.active_version_id })}>
+            {t("run")}
+          </Button>
+        )}
+        {can("edit") && can("activate") && (
+          <>
+            <label>
+              {t("interval")}
+              <Input type="number" min="1" value={interval} onChange={(e) => setIntervalValue(e.target.value)} />
+            </label>
+            <Button
+              variant="secondary"
+              disabled={action.isPending || !/^[1-9]\d*$/.test(interval)}
+              onClick={() => invoke("schedule", { interval_seconds: interval })}
+            >
+              {t("schedule")}
+            </Button>
+          </>
+        )}
+      </div>
+      {version && can("test") && (
+        <div className="flex flex-wrap items-end gap-3">
+          <label>
+            {t("version")}
+            <Select
+              value={versionId}
+              onChange={(e) => {
+                setVersionId(Number(e.target.value))
+                setOperation("")
+              }}
+            >
+              {rule.versions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.number} {v.id === rule.active_version_id ? t("current") : ""}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <Button variant="secondary" disabled={action.isPending} onClick={() => invoke("test", { version_id: versionId })}>
+            {t("test")}
+          </Button>
+          {can("activate") && (
+            <>
+              <label>
+                {t("cursor")}
+                <Select value={operation} onChange={(e) => setOperation(e.target.value)}>
+                  <option value="">{t("choose")}</option>
+                  {rule.active_version_id && (version.incremental || rule.active_version_id === versionId) && <option value="resume">{t("resume")}</option>}
+                  {rule.active_version_id && version.incremental && can("cursor") && <option value="rewind">{t("rewind")}</option>}
+                  {can("cursor") && <option value="full_reset">{t("reset")}</option>}
+                </Select>
+              </label>
+              {operation === "rewind" && (
+                <label>
+                  {t("check")}
+                  <Input type="number" min="1" value={from} onChange={(e) => setFrom(e.target.value)} />
+                </label>
+              )}
+              <Button
+                variant="primary"
+                disabled={action.isPending || !operation || (operation === "rewind" && !/^[1-9]\d*$/.test(from))}
+                onClick={() => invoke("activate", { version_id: versionId, operation, from_check_id: operation === "rewind" ? from : undefined })}
+              >
+                {t("activate")}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      <Feedback action={action} />
+    </Panel>
+  )
+}
+
+function Bounds({ check }: { check: Check }) {
+  const { t } = useT("data_invariants")
+  return (
+    <div className="flex flex-wrap gap-4">
+      {(["lower", "upper"] as const).map((side) => (
+        <Text key={side}>
+          {t(side)} {check[side]?.join(", ") ?? (check.cursor[(side + "_set") as "lower_set" | "upper_set"] ? t("masked") : "—")}
+        </Text>
+      ))}
+      <Text>
+        {t("checkpoint")} {t(check.cursor.checkpoint_set ? "yes" : "no")}
+      </Text>
+      {check.cursor.operation && <Text>{t(check.cursor.operation)}</Text>}
+    </div>
+  )
+}
+
+function CheckDetail({ check }: { check: Check }) {
+  const { t } = useT("data_invariants")
+  return (
+    <Panel title={t("history") + " #" + check.id}>
+      <div className="flex flex-wrap gap-3">
+        <Text>{t(check.outcome)}</Text>
+        <Text>{t(check.state)}</Text>
+        {check.can_view_rule ? (
+          <Link to={root + "/rules/" + check.rule_id + "/versions/" + check.rule_version_id}>
+            {t("version")} {check.version}
+          </Link>
+        ) : (
+          <Text>
+            {t("version")} {check.version}
+          </Text>
+        )}
+      </div>
+      <Bounds check={check} />
+      <dl className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        {(
+          [
+            "trigger_kind",
+            "scheduled_at",
+            "started_at",
+            "finished_at",
+            "pages_completed",
+            "rows_processed",
+            "bytes_processed",
+            "violation_count",
+            "duration_ms",
+            "query_ms",
+            "deferrals",
+            "truncated"
+          ] as const
+        ).map((key) => (
+          <div key={key}>
+            <dt>
+              <Text muted>{t(key)}</Text>
+            </dt>
+            <dd>{key === "truncated" ? t(check.truncated ? "yes" : "no") : key === "trigger_kind" ? t(check.trigger_kind) : (check[key] ?? "—")}</dd>
+          </div>
+        ))}
+      </dl>
+      {check.failure && (
+        <Notice tone="warning">
+          {t("failure")} <code>{check.failure.code}</code>
+        </Notice>
+      )}
+    </Panel>
+  )
+}
+
+function useResource<T>(path: string, refresh?: (data: T) => boolean) {
+  return useQuery({
+    queryKey: [root, path],
+    queryFn: () => getJson<T>(api + path),
+    retry: false,
+    gcTime: 0,
+    refetchInterval: (query) => (query.state.data && refresh?.(query.state.data) ? 5000 : false)
+  })
+}
+
+function Content({ path, access }: { path: string; access: Access }) {
+  const { t } = useT("data_invariants")
+  const { rule_id } = useParams()
+  const { search, pathname } = useLocation()
+  const query = new URLSearchParams(search)
+  const resource = useResource<Payload>(path + search, (data) => !!data.check && !data.check.finished_at)
+  if (resource.isPending) return <Notice>{t("loading")}</Notice>
+  if (resource.isError) return <Notice tone="danger">{t("error")}</Notice>
+  const { rules, rule, targets, target, versions, version, checks, check, cursor_check, next_before_id } = resource.data
+  query.set("before_id", String(next_before_id))
+  return (
+    <>
+      {targets && (
+        <Panel title={t("targets")}>
+          {targets.map((item) => (
+            <Link key={item.id} to={root + "/targets/" + item.id}>
+              {item.name} · {item.adapter}
+            </Link>
+          ))}
+          {!targets.length && <Text muted>{t("none")}</Text>}
+        </Panel>
+      )}
+      {targets && access.create_target && <TargetForm />}
+      {target && (
+        <>
+          <Panel title={target.name}>
+            <Text>
+              {target.adapter} · {t("capacity", target)}
+            </Text>
+          </Panel>
+          {target.actions.includes("connections") && <TargetForm target={target} />}
+          {target.actions.includes("test") && target.adapter !== "syrus" && <Editor path={path} save={target.actions.includes("edit")} />}
+        </>
+      )}
+      {rules && (
+        <Panel title={t("rules")}>
+          {rules.length === 0 && <Text muted>{t("empty")}</Text>}
+          {rules.map((item) => (
+            <Link key={item.id} className="flex flex-wrap justify-between gap-2" to={root + "/rules/" + item.id}>
+              <strong>{item.name}</strong>
+              {item.state && (
+                <Text>
+                  {t(item.state)} · {t("every", { seconds: item.interval_seconds })}
+                </Text>
+              )}
+            </Link>
+          ))}
+        </Panel>
+      )}
+      {rule && (
+        <>
+          <RuleControls key={rule.id + "-" + rule.versions.at(-1)?.id} rule={rule} />
+          {cursor_check && (
+            <Panel title={t("cursor")}>
+              <Bounds check={cursor_check} />
+              <Link to={root + "/checks/" + cursor_check.id}>
+                {t("history")} #{cursor_check.id}
+              </Link>
+            </Panel>
+          )}
+          <Panel title={t("versions")}>
+            {versions?.map((v) => (
+              <Link key={v.id} to={root + path + "/versions/" + v.id}>
+                {t("version")} {v.number} {v.id === rule.active_version_id ? t("current") : ""} · {t(v.strategy)} · {v.created_at}
+              </Link>
+            ))}
+          </Panel>
+        </>
+      )}
+      {version && (
+        <>
+          <Panel title={t("version") + " " + version.number}>
+            <Link to={root + "/rules/" + rule_id}>
+              {t("rules")} #{rule_id}
+            </Link>
+            <Text>{version.created_at}</Text>
+            <pre className="whitespace-pre-wrap break-all">{JSON.stringify(version.draft ?? version.definition, null, 2)}</pre>
+          </Panel>
+          {version.draft && version.editable && <Editor initial={version.draft} number={version.number} path={"/rules/" + rule_id} save />}
+        </>
+      )}
+      {checks && (
+        <Panel title={t("checks")}>
+          {!checks.length && <Text muted>{t("none")}</Text>}
+          {checks.map((item) => (
+            <Link key={item.id} className="flex flex-wrap justify-between gap-2" to={root + "/checks/" + item.id}>
+              <strong>
+                #{item.id} · {t(item.trigger_kind)}
+              </strong>
+              <Text>{item.scheduled_at}</Text>
+              <Text>
+                {t(item.state)} · {t(item.outcome)}
+              </Text>
+            </Link>
+          ))}
+        </Panel>
+      )}
+      {check && <CheckDetail check={check} />}
+      {next_before_id && <Link to={pathname + "?" + query.toString()}>{t("older")}</Link>}
+    </>
+  )
+}
+
+export default function Rules() {
+  const { t } = useT("data_invariants")
+  usePageTitle(t("title"))
+  const access = useResource<Access>("")
+  const { pathname } = useLocation()
+  const sections = (["rules", "targets", "checks"] as const).filter((key) => access.data?.[key])
+  const path =
+    pathname
+      .replace(/^\/app-shell/, "")
+      .slice(root.length)
+      .replace(/\/$/, "") || "/" + sections[0]
+  return (
+    <Page.Root aria-label={t("title")} gutter="responsive" size="wide">
+      <Page.Header>
+        <Page.Title>{t("title")}</Page.Title>
+        <Page.Description>{t("description")}</Page.Description>
+      </Page.Header>
+      <Page.Nav>
+        <UnderlineTabs
+          ariaLabel={t("title")}
+          activeKey={path.split("/")[1]}
+          className="flex flex-wrap border-b border-border"
+          items={sections.map((key) => ({ key, label: t(key), to: root + "/" + key }))}
+        />
+      </Page.Nav>
+      {access.isPending ? (
+        <Notice>{t("loading")}</Notice>
+      ) : access.isError || !sections.length ? (
+        <Notice tone="danger">{t("error")}</Notice>
+      ) : (
+        <Content key={path} path={path} access={access.data} />
+      )}
+    </Page.Root>
+  )
+}

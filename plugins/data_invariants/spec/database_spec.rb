@@ -354,6 +354,21 @@ RSpec.describe DataInvariants::Database do
       allow(result).to receive(:each).and_yield({ "id" => 1 })
     end
 
+    it "uses only caller-scoped API credentials and the query tool for app tests" do
+      operator = Factories.user(admin: false)
+      app = DataInvariants::AppAccess.new(operator)
+      target.action_grants.create!(user_id: operator.id, action: "test")
+      args = options.except(:expected_number).merge(context: app.context)
+      credential.update!(allowed_surfaces: [ "api" ])
+      expect(DataInvariants::RuleTest.call(**args)[:status]).not_to eq(:ok)
+      credential.update!(scope_id: operator.id, allowed_tools: [ "mysql_db_browser_admin" ])
+      expect(DataInvariants::RuleTest.call(**args)[:status]).not_to eq(:ok)
+      expect(Mysql2::Client).not_to have_received(:new)
+      credential.update!(allowed_tools: [ "mysql_db_browser_execute_query" ])
+      expect(DataInvariants::RuleTest.call(**args)[:status]).to eq(:ok)
+      expect(Mysql2::Client).to have_received(:new).once
+    end
+
     it "honors the MySQL agent access switch and the chat credential allowlist for bounded tests" do
       chat = ChatSession.create!(user: user)
       args = options.except(:expected_number).merge(context: McpToolContext.from_chat_session(chat))

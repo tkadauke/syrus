@@ -401,6 +401,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     rows << { "id" => 11 }
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(outcome: "unknown", pages_completed: 2, failure: { "code" => "limit_exceeded" })
+    expect(check.runtime_usage).to include("truncated" => true)
   end
 
   it "honors cancellation during the read even if no violations are returned" do
