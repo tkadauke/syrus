@@ -212,12 +212,18 @@ usual workspace placement rules. Distributed graders keep their own target
 requirements. A failed `gh` check blocks the repair, and Syrus verifies the
 CLI again before requesting credentials. Ordinary agents run without the
 worker’s GitHub tokens, saved CLI logins or access to another Run’s broker.
+Keep worker accounts signed out of the GitHub CLI. A saved `hosts.yml` in
+a default or configured CLI directory blocks agent, prepare and grader
+commands until you remove it from the worker.
 
 Syrus mints a short-lived credential for that Run and repository only. The
 worker verifies that broker requests come from the confirmed agent or its
 child processes. Authenticated `gh api` and Git transport require the standard
 Linux worker’s protected wrappers and process verification. The broker uses
 root-owned `/usr/bin/gh` and `/usr/bin/git` and ignores worker PATH overrides.
+Each local broker request allows up to 32 KiB for the request line and
+headers and 128 MiB for the body. The broker allows five seconds each for
+the TLS handshake and headers, then one minute to read the body.
 High-level GraphQL-backed `gh` commands are unavailable.
 Direct Git pushes require destructive authority. Ordinary committed output
 continues through Syrus's normal publication step. Syrus audits remote

@@ -16,7 +16,9 @@ means no reported gh failure. Credential issuance is outside this model.
 Broker authorization is a decision at the two request gates. Confirmation
 means the repair kind and explicit artifact permit startup. We assume a
 successful installation, trusted system binaries and clients, successful
-smoke check, live grant, valid proxy credential and permitted request.
+smoke check, no stored CLI login, live grant, valid proxy credential and
+a permitted request within the proxy's time and size bounds. The model
+does not establish transport availability or filesystem isolation.
 These additional checks can only deny access. Agent and provider membership
 are observed separately at socket acceptance and proxy handling. We assume
 accurate kernel peer, ancestry, start time and socket ownership observations

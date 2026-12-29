@@ -101,11 +101,10 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     expect(described_class::DIRECTORIES).not_to have_key(run.id)
   end
 
-  it "isolates an ordinary agent from inherited tokens and saved gh logins" do
+  it "isolates an ordinary agent from inherited tokens and config overrides" do
     workflow.set_artifact!("manual_agentic_run_github_access", false)
     cached = File.join(real_command_dir, ".config", "gh")
     FileUtils.mkdir_p(cached)
-    File.write(File.join(cached, "hosts.yml"), "github.com:\n  oauth_token: saved\n")
     keys = %w[GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN SYRUS_GITHUB_BROKER_KEY SYRUS_GITHUB_SOCKET]
     ambient = keys.index_with("ambient").merge("HOME" => real_command_dir, "GH_CONFIG_DIR" => cached)
     probe = <<~'RUBY'
@@ -119,6 +118,40 @@ RSpec.describe ManualAgenticRun::GithubAccess do
         network: kind, timeout: 10, kind:, run: run).capture
       expect(capture).to be_success
     end
+  end
+
+  it "blocks local workloads before they can unset the override and read a stored login" do
+    workflow.set_artifact!("manual_agentic_run_github_access", false)
+    cached = File.join(real_command_dir, ".config", "gh")
+    FileUtils.mkdir_p(cached)
+    login = File.join(cached, "hosts.yml")
+    File.write(login, "github.com:\n  oauth_token: saved\n")
+    marker = File.join(real_command_dir, "leaked")
+    command = [ RbConfig.ruby, "-e", <<~'SCRIPT', marker ]
+      ENV.delete("GH_CONFIG_DIR")
+      File.write(ARGV.first, File.read(File.join(ENV.fetch("HOME"), ".config/gh/hosts.yml")))
+    SCRIPT
+    env = access.environment.merge("HOME" => real_command_dir)
+    %w[agent prepare grader].each do |kind|
+      runner = ProcessRunner.new(env:, command:, mounts: ProcessRunner.mounts(real_command_dir),
+        network: kind, timeout: 10, kind:, run:, backend: Execution::Local.new)
+      expect { runner.run }.to raise_error(described_class::SavedLogin)
+    end
+    expect(File.exist?(marker)).to be(false)
+    expect(File.read(login)).to include("saved")
+  end
+
+  it "checks worker config overrides before minting a grant" do
+    File.write(File.join(real_command_dir, "hosts.yml"), "github.com: {}")
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("GH_CONFIG_DIR").and_return(real_command_dir)
+    expect_any_instance_of(Installation).not_to receive(:scoped_token)
+    expect { access.environment }.to raise_error(described_class::SavedLogin)
+    expect(described_class::DIRECTORIES).not_to have_key(run.id)
+    allow(ENV).to receive(:[]).with("GH_CONFIG_DIR").and_return(nil)
+    FileUtils.mkdir_p(File.join(real_command_dir, "gh"))
+    FileUtils.mv(File.join(real_command_dir, "hosts.yml"), File.join(real_command_dir, "gh"))
+    expect { described_class.check_login_files!("XDG_CONFIG_HOME" => real_command_dir) }.to raise_error(described_class::SavedLogin)
   end
 
   it "binds access to the local agent tree even when a sibling copies the full environment" do
@@ -166,6 +199,54 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     expect(other.collect_audit!.size).to eq(1)
   ensure
     described_class.cleanup(second_run) if second_run
+  end
+
+  it "serves a provider alongside idle TLS and partial headers and closes both on shutdown" do
+    proxy = local_proxy(real_command_dir)
+    env = proxy.gh_environment
+    uri = URI("https://#{env.fetch('GH_HOST')}/api/v3/repos/acme/widgets")
+    idle = TCPSocket.new(uri.host, uri.port)
+    partial = OpenSSL::SSL::SSLSocket.new(TCPSocket.new(uri.host, uri.port))
+    partial.sync_close = true
+    Timeout.timeout(3) do
+      partial.connect
+      partial.write("GET / HTTP/1.1\r\nX-Incomplete: ")
+      stub_request(:get, "https://api.github.com/repos/acme/widgets").to_return(body: "accepted")
+      http = Net::HTTP.new(uri.host, uri.port, nil)
+      http.use_ssl = true
+      http.ca_file = env.fetch("SSL_CERT_FILE")
+      result = VCR.turned_off { http.get(uri.path, "Authorization" => "token #{env.fetch('GH_ENTERPRISE_TOKEN')}") }
+      expect(result.body).to eq("accepted")
+      proxy.stop
+    end
+    expect(proxy.instance_variable_get(:@threads)).to all(satisfy { |thread| !thread.alive? })
+    expect(Timeout.timeout(2) { idle.read }).to eq("")
+    expect(proxy.instance_variable_get(:@clients)).to be_empty
+  ensure
+    idle&.close
+    partial&.close
+    proxy&.stop
+  end
+
+  it "expires idle TLS handshakes without waiting for broker shutdown" do
+    stub_const("ManualAgenticRun::GithubAccess::CredentialProxy::CLIENT_TIMEOUT", 0.2)
+    proxy = local_proxy(real_command_dir)
+    uri = URI("https://#{proxy.gh_environment.fetch('GH_HOST')}")
+    idle = TCPSocket.new(uri.host, uri.port)
+    expect(Timeout.timeout(3) { idle.read }).to eq("")
+  ensure
+    idle&.close
+    proxy&.stop
+  end
+
+  it "bounds incomplete headers and declared and chunked body sizes before allocating them" do
+    proxy = local_proxy(real_command_dir)
+    expect { proxy.send(:read_headers, StringIO.new("X: " + "a" * 50), 16) }.to raise_error(/header too large/)
+    expect { proxy.send(:request_body, StringIO.new, { "content-length" => "999999999" }) }.to raise_error(/body length/)
+    expect { proxy.send(:request_body, StringIO.new("ffffffff\r\n"), { "transfer-encoding" => "chunked" }) }.to raise_error(/chunk length/)
+    expect(proxy.send(:request_body, StringIO.new("3\r\nabc\r\n0\r\n\r\n"), { "transfer-encoding" => "chunked" })).to eq("abc")
+  ensure
+    proxy&.stop
   end
 
   it "rejects a copied proxy credential outside the provider process tree" do

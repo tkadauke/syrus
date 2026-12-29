@@ -1,9 +1,11 @@
 require "base64"
+require "etc"
 require "faraday"
 require "fileutils"
 require "openssl"
 require "socket"
 require "securerandom"
+require "timeout"
 require "tmpdir"
 require "uri"
 
@@ -22,7 +24,27 @@ module ManualAgenticRun
 
     def self.for(run) = new(run)
 
+    # Local children share the worker uid and can undo GH_CONFIG_DIR. Never
+    # start them alongside a stored login, even under an overridden HOME.
+    class SavedLogin < StandardError; end
+
+    def self.check_login_files!(env = {})
+      dirs = [ File.join(Etc.getpwuid.dir, ".config", "gh") ]
+      [ ENV, env ].each do |source|
+        dirs << source["GH_CONFIG_DIR"] if source["GH_CONFIG_DIR"].present?
+        dirs << File.join(source["XDG_CONFIG_HOME"], "gh") if source["XDG_CONFIG_HOME"].present?
+        dirs << File.join(source["HOME"], ".config", "gh") if source["HOME"].present?
+      end
+      dirs.uniq.each do |dir|
+        File.stat(File.join(dir, "hosts.yml"))
+        raise SavedLogin, "Remove saved GitHub CLI logins from the worker before running workflows"
+      rescue Errno::ENOENT, Errno::ENOTDIR
+        next
+      end
+    end
+
     def self.isolated_environment(dir)
+      check_login_files!
       ISOLATED_ENV.merge("GH_CONFIG_DIR" => File.join(dir, "config"))
     end
 
@@ -349,6 +371,9 @@ module ManualAgenticRun
     # worker-owned outbound requests. Provider subprocesses receive a harmless
     # placeholder credential and a public CA certificate, never the grant.
     class CredentialProxy
+      MAX_HEADERS = 32 * 1024
+      MAX_BODY = 128 * 1024 * 1024
+      CLIENT_TIMEOUT = 5
       PROXY_METHODS = %w[GET HEAD OPTIONS POST PATCH PUT DELETE].freeze
 
       def initialize(dir:, token:, repository:, destructive:, on_request: nil, provider_tree: ProcessTree.new)
@@ -362,20 +387,22 @@ module ManualAgenticRun
         key, certificate = certificate_pair
         @certificate_path = File.join(@dir, "broker-ca.pem")
         File.write(@certificate_path, certificate.to_pem, mode: "w", perm: 0o644)
-        tcp = TCPServer.new("127.0.0.1", 0)
-        @port = tcp.addr[1]
-        context = OpenSSL::SSL::SSLContext.new
-        context.cert, context.key = certificate, key
-        @server = OpenSSL::SSL::SSLServer.new(tcp, context)
-        @thread = Thread.new { serve }
+        @context = OpenSSL::SSL::SSLContext.new
+        @context.cert, @context.key = certificate, key
+        @server = TCPServer.new("127.0.0.1", 0)
+        @port = @server.addr[1]
+        @clients = {}
+        @lock = Mutex.new
+        @threads = Array.new(4) { Thread.new { serve } }
         self
       end
 
       def stop
         @server&.close
-        @thread&.join(1)
-      rescue IOError, Errno::EBADF
-        nil
+        @lock&.synchronize { @clients.each_key(&:close) }
+        @threads&.each do |thread|
+          thread.kill.join unless thread.join(1)
+        end
       ensure
         @token = nil
       end
@@ -398,28 +425,45 @@ module ManualAgenticRun
 
       def host = "127.0.0.1:#{@port}"
 
+      # Track the raw socket before TLS so shutdown can interrupt even a
+      # half-open handshake. A fixed pool bounds concurrent unauthenticated work.
       def serve
         loop do
-          client = @server.accept
-          handle(client)
-        rescue IOError, Errno::EBADF
-          break
-        rescue StandardError
-          client&.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") rescue nil
-        ensure
-          client&.close
+          socket = @server.accept
+          client = nil
+          begin
+            @lock.synchronize do
+              return if @server.closed?
+              @clients[socket] = true
+            end
+            client = OpenSSL::SSL::SSLSocket.new(socket, @context)
+            Timeout.timeout(CLIENT_TIMEOUT) { client.accept }
+            handle(client)
+          rescue Timeout::Error, IOError, SystemCallError, OpenSSL::SSL::SSLError
+            next
+          rescue StandardError
+            client&.write_nonblock("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", exception: false) rescue nil
+          ensure
+            client&.close rescue nil
+            socket.close
+            @lock.synchronize { @clients.delete(socket) }
+          end
         end
+      rescue IOError, Errno::EBADF
+        raise unless @server.closed?
       end
 
       def handle(client)
         started_at = Time.now.utc.iso8601
-        request_line = client.gets("\r\n")&.strip.to_s
-        method, target, = request_line.split(" ", 3)
-        headers = read_headers(client)
+        method, target, headers = Timeout.timeout(CLIENT_TIMEOUT) do
+          line = read_line(client, MAX_HEADERS)
+          verb, path, = line.split(" ", 3)
+          [ verb, path, read_headers(client, MAX_HEADERS - line.bytesize) ]
+        end
         supplied_capability = headers["authorization"].to_s.sub(/\A(?:Bearer|token)\s+/i, "")
         raise "proxy authorization is invalid" unless ActiveSupport::SecurityUtils.secure_compare(supplied_capability, @proxy_capability)
         raise "proxy process is invalid" unless @provider_tree.owns_connection?(client)
-        body = request_body(client, headers)
+        body = Timeout.timeout(60) { request_body(client, headers) }
         upstream, path, authorization = upstream_for(target)
         # Faraday sends the verb upcased, so the checks see it that way too.
         method = method.to_s.upcase
@@ -442,28 +486,49 @@ module ManualAgenticRun
       end
 
       def request_body(client, headers)
-        return client.read(Integer(headers["content-length"])) if headers["content-length"]
+        if headers["content-length"]
+          size = Integer(headers["content-length"], 10)
+          raise "invalid body length" unless size.between?(0, MAX_BODY)
+          return read_exact(client, size)
+        end
         return "" unless headers["transfer-encoding"].to_s.downcase.include?("chunked")
 
         body = +"".b
         loop do
-          size = Integer(client.gets("\r\n").to_s.strip, 16)
+          size = Integer(read_line(client, 128).strip, 16)
           break if size.zero?
-          body << client.read(size)
-          client.read(2)
+          raise "invalid chunk length" unless size.between?(1, MAX_BODY - body.bytesize)
+          body << read_exact(client, size)
+          raise "invalid chunk" unless read_exact(client, 2) == "\r\n"
         end
-        while (line = client.gets("\r\n")) && line != "\r\n"
-          nil
-        end
+        read_headers(client, MAX_HEADERS)
         body
       end
 
-      def read_headers(client)
-        {}.tap do |headers|
-          while (line = client.gets("\r\n")) && line != "\r\n"
-            key, value = line.split(":", 2)
-            headers[key.downcase] = value.to_s.strip
-          end
+      def read_exact(client, size)
+        data = client.read(size)
+        raise EOFError unless data&.bytesize == size
+        data
+      end
+
+      # SSLSocket#gets buffers until the delimiter even with a length limit.
+      def read_line(client, limit)
+        line = +"".b
+        limit.times do
+          line << client.readbyte
+          return line if line.end_with?("\r\n")
+        end
+        raise "proxy header too large"
+      end
+
+      def read_headers(client, remaining)
+        headers = {}
+        loop do
+          line = read_line(client, remaining)
+          return headers if line == "\r\n"
+          remaining -= line.bytesize
+          key, value = line.split(":", 2)
+          headers[key.downcase] = value.to_s.strip
         end
       end
 

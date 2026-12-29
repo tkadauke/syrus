@@ -918,7 +918,8 @@ risk, and whether destructive operations were separately requested.
 Confirmation starts a `break_glass_repair` Workflow using standard worker
 placement. The standard Linux image includes `gh`. A failed `gh` check blocks
 the repair before authentication. Ordinary agents do not inherit GitHub
-tokens, saved CLI logins or another Run's broker access. Only the confirmed
+tokens, saved CLI logins or another Run's broker access. A saved GitHub CLI
+hosts file on the worker blocks agent, prepare and grader commands. Only the confirmed
 agent process and its descendants can use the broker. Workers without
 process verification, protected CLI wrappers or trusted system copies of
 `/usr/bin/gh` and `/usr/bin/git` refuse authenticated access.

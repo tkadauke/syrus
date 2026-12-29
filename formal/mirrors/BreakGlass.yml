@@ -165,7 +165,7 @@ models:
   - path: app/services/process_runner.rb
     owner: ProcessRunner
     method: run
-    sha: a0ffb9926a22e756
+    sha: dd5aaf6eec00691e
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: self.cleanup
@@ -173,7 +173,7 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: self.isolated_environment
-    sha: 9d56be400046e7ff
+    sha: 5f1f0d40306c1798
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: environment
@@ -269,7 +269,7 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: CredentialProxy
     method: handle
-    sha: d86e64861edcd83b
+    sha: 738121b9afd3cb4d
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: real_command
@@ -278,3 +278,35 @@ models:
     owner: GithubAccess
     method: protected_executable?
     sha: 8ae6425da8bfe36e
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: GithubAccess
+    method: self.check_login_files!
+    sha: 446db2d6257556be
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: start
+    sha: b356a0af81a0eb27
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: stop
+    sha: 6fff7ecdcfdddbfb
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: serve
+    sha: 2a60cf91c6870f97
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: request_body
+    sha: 45f3d986e1c64cc7
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: read_exact
+    sha: 368faad8c71d86ee
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: read_line
+    sha: c33d91c960d46b57
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: CredentialProxy
+    method: read_headers
+    sha: c3d9a042fa79489b

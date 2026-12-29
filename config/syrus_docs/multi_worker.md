@@ -197,6 +197,13 @@ health, but a failure blocks steps requiring GitHub access. The
 admin version endpoint reports each worker's `environment_smoke` status and
 failed checks.
 
+Keep worker accounts free of saved GitHub CLI logins. Before running agent,
+prepare or grader commands, Syrus checks for `hosts.yml` in the GitHub CLI
+config directories of both the worker and the command. These include
+`GH_CONFIG_DIR`, `$XDG_CONFIG_HOME/gh` and `~/.config/gh`. If Syrus finds
+the file, it blocks the command and leaves the file untouched. Remove the
+file from the worker before retrying.
+
 To run the checks on demand on a worker host:
 
 - `bin/rails syrus:worker_environment_smoke` runs every check, including the

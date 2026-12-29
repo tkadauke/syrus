@@ -747,6 +747,9 @@ class ProcessRunner
   end
 
   def run
+    if @run && %w[agent prepare grader].include?(@kind)
+      ManualAgenticRun::GithubAccess.check_login_files!(@env)
+    end
     # Repository scripts inherit HOME for their toolchains. Give gh a clean
     # config even during a confirmed repair's prepare and grader steps.
     return @backend.run(execution_request) unless @run && %w[prepare grader].include?(@kind)
