@@ -74,4 +74,43 @@ theorem exhaustion_persists (t n dt dn : Nat) (h : remaining t n = false) :
   simp [remaining] at *
   omega
 
+/- The caller and owner facts come from the locked lineage. The primitive
+   guard abstracts may_event?, stale-holder eligibility, queue eligibility
+   or the typed old/new value check. Effects are direct tool targets. -/
+def stateTools : List String :=
+  ["job_transition", "workflow_transition", "step_transition", "run_transition",
+   "release_lock", "retire_work_unit", "cancel_stale_work", "reenqueue_work", "set_column"]
+
+def jobEvents : List String :=
+  ["retry_after_failure", "queue_reopened_retry", "mark_implemented", "mark_failed",
+   "mark_no_change_needed", "force_fail", "approve", "unapprove", "start_landing",
+   "defer_landing", "fail_landing", "close", "reopen"]
+
+def columns : List String := ["branch_name", "pr_number"]
+
+def permits (tool field : String) (events : List String) : Bool :=
+  if tool == "set_column" then columns.contains field
+  else if tool == "job_transition" then jobEvents.contains field
+  else if ["workflow_transition", "step_transition", "run_transition"].contains tool then
+    events.contains field
+  else ["release_lock", "retire_work_unit", "cancel_stale_work", "reenqueue_work"].contains tool
+
+def journal (job : Nat) (owners : List Nat) (authorized ready : Bool)
+    (tool field : String) (events : List String) : List (String × String) :=
+  if authorized && owners == [job] && ready && stateTools.contains tool && permits tool field events then
+    [(tool, field)]
+  else []
+
+theorem effects_within_allowed (job : Nat) (owners : List Nat) (authorized ready : Bool)
+    (tool field : String) (events : List String)
+    (h : journal job owners authorized ready tool field events ≠ []) :
+    authorized = true ∧ owners = [job] ∧ ready = true ∧ tool ∈ stateTools ∧
+    (tool = "set_column" → field ∈ columns) ∧
+    (tool = "job_transition" → field ∈ jobEvents) ∧
+    (tool ∈ ["workflow_transition", "step_transition", "run_transition"] → field ∈ events) ∧
+    journal job owners authorized ready tool field events = [(tool, field)] := by
+  unfold journal at *
+  split <;> simp_all [permits]
+  all_goals grind
+
 end SyrusModel.BreakGlass
