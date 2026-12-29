@@ -15,7 +15,7 @@ class ChatEpicProposalMaterializer
     epic = nil
     job_proposals = []
 
-    ApplicationRecord.transaction do
+    filing_transaction do
       epic_proposal = ChatProposal.lock.find(epic_proposal.id)
       raise ArgumentError, "proposal must be an epic bundle" unless epic_proposal.epic?
       raise ArgumentError, "proposal is no longer proposed" unless epic_proposal.proposed?
