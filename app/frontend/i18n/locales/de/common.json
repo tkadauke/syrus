@@ -517,6 +517,7 @@
     "ci_repair_no_effective_change": "CI-Reparatur hat keine wirksame Änderung vorgenommen und Prüfungen schlagen weiterhin fehl auf {{slug}}",
     "pr_checks_failing": "PR-Prüfungen schlagen fehl auf {{slug}}",
     "pr_checks_pending": "PR-Prüfungen ausstehend auf {{slug}}",
+    "waiting_for_combined_branch": "Warte auf einen Branch mit allen erforderlichen Änderungen",
     "waiting_for_implementation": "Warte auf Abschluss der Implementierung von {{slug}}",
     "prerequisite_failed": "Voraussetzung {{slug}} fehlgeschlagen",
     "dependency_missing_branch": "Der Branch von {{slug}} fehlt",

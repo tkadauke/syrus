@@ -27,7 +27,9 @@ with a branch, pull request, and head SHA. The folder shows which prerequisite
 is still implementing or which detail is missing. For landing, approved
 siblings can land together, while an external dependency can still require
 a merge. Explicit closure, landing, and deployment requirements keep their
-own conditions.
+own conditions. If several prerequisite branches are ready but Syrus
+cannot find a branch containing all their changes, the Job stays in
+**Blocked** until a combined base is available.
 
 A Job can remain `running` while its WorkUnit is blocked and no Run executes.
 These Jobs appear in **Blocked**, not **In progress** or **Paused**, and Job
