@@ -22,9 +22,75 @@ models:
       unmirrorable macro premise that status `active` selects exactly the live
       rows; the mirrored `active?` predicate pins the same status definition for
       the locked recheck. The retry protocol also serializes probe registration
-      and claim using a current locking read of the latest Run. The agent retry
+      and claim using a current locking read of the latest Run. Matching live
+      probes share a registration. Dispatch checks the source pointer under
+      lock. Expiry represents the queued or running timeout with grace. The agent retry
       service spec injects stale pre-lock evidence and an intervening retry.
   mirrors:
+  - path: app/services/app/provider_availability.rb
+    owner: ProviderAvailability
+    method: self.for_user
+    sha: 468828f68623b65d
+  - path: app/services/app/provider_availability.rb
+    owner: ProviderAvailability
+    method: compute_status
+    sha: 6797a248a873918c
+  - path: app/services/app/provider_availability.rb
+    owner: ProviderAvailability
+    method: self.latest_terminal_run_ids
+    sha: 36843a73fad114d9
+  - path: app/services/app/provider_availability.rb
+    owner: Batch
+    method: initialize
+    sha: 14d34c10546508ed
+  - path: app/services/app/provider_availability.rb
+    owner: Batch
+    method: account_scoped?
+    sha: 7873996c8af2155f
+  - path: app/services/app/provider_availability.rb
+    owner: Batch
+    method: recent_failures_for
+    sha: 2d2d76b689959b32
+  - path: app/services/app/provider_availability.rb
+    owner: Batch
+    method: evidence_by_provider
+    sha: cf416163a9dfa467
+  - path: app/services/app/provider_availability.rb
+    owner: Batch
+    method: usage_limit_runs_by_provider
+    sha: 8ac251bddcdb1845
+  - path: app/services/app/provider_availability.rb
+    owner: Batch
+    method: terminal_runs_by_provider
+    sha: 3ba3653d8efdbcdd
+  - path: app/services/provider_circuit_breaker.rb
+    owner: ProviderCircuitBreaker
+    method: self.call
+    sha: 8972f2e587631daa
+  - path: app/services/provider_circuit_breaker.rb
+    owner: ProviderCircuitBreaker
+    method: initialize
+    sha: 8d0e1ac33f533508
+  - path: app/services/provider_circuit_breaker.rb
+    owner: ProviderCircuitBreaker
+    method: recent_failed_runs
+    sha: ef1666bd4edeb770
+  - path: app/services/provider_circuit_breaker.rb
+    owner: ProviderCircuitBreaker
+    method: current_usage_limit_evidence
+    sha: 3ec5b81718c6cd19
+  - path: app/services/provider_circuit_breaker.rb
+    owner: ProviderCircuitBreaker
+    method: usage_limit_failed_runs
+    sha: 18a33daf267de725
+  - path: app/services/provider_circuit_breaker.rb
+    owner: ProviderCircuitBreaker
+    method: positive_provider_evidence_after?
+    sha: e74a359ee75459ed
+  - path: app/services/provider_circuit_breaker.rb
+    owner: ProviderCircuitBreaker
+    method: latest_provider_evidence_payload
+    sha: cedcfa9136c1b7f6
   - path: app/services/repairs/agent_retry.rb
     owner: Choice
     method: locked_probe_source
@@ -44,7 +110,7 @@ models:
   - path: app/services/repairs/agent_retry.rb
     owner: AgentRetry
     method: choices
-    sha: 48a11dd1983e1950
+    sha: ea1cb1e5eb00979d
   - path: app/services/repairs/agent_retry.rb
     owner: AgentRetry
     method: run
@@ -68,15 +134,15 @@ models:
   - path: app/services/repairs/agent_retry.rb
     owner: AgentRetry
     method: account_for
-    sha: 8b173132909cd356
+    sha: f4007c98e4f931f1
   - path: app/services/repairs/agent_retry.rb
     owner: AgentRetry
     method: usable?
-    sha: 8c01dfc65b261800
+    sha: c5bf139469716546
   - path: app/services/repairs/agent_retry.rb
     owner: AgentRetry
     method: current_choice
-    sha: cb4c3721fa2a7ab2
+    sha: 269ef9384e0ab02d
   - path: app/services/repairs/agent_retry.rb
     owner: Choice
     method: identity
@@ -104,7 +170,7 @@ models:
   - path: app/services/retry_jobs/modes/agent_retry.rb
     owner: AgentRetry
     method: enqueue_probe
-    sha: cd10da23817a557d
+    sha: fb932f7c3eb511f5
   - path: app/services/retry_jobs/modes/agent_retry.rb
     owner: AgentRetry
     method: execute
@@ -120,7 +186,7 @@ models:
   - path: app/jobs/recheck_agent_job.rb
     owner: RecheckAgentJob
     method: perform
-    sha: 413820ac7564f3fd
+    sha: 4dfc80ca912306cb
   - path: app/jobs/recheck_agent_job.rb
     owner: RecheckAgentJob
     method: finish

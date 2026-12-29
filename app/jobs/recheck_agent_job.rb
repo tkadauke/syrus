@@ -3,12 +3,20 @@ class RecheckAgentJob < ApplicationJob
 
   def perform(probe_id, actor_id, origin)
     probe = ProviderProbe.find(probe_id)
-    probe.with_lock do
+    return unless probe.state == "queued"
+    source = Run.find(probe.details.fetch("source_run_id"))
+    Job.transaction do
+      Lineage.lock!(source)
+      probe.lock!
       return unless probe.state == "queued"
+
+      unless source.artifacts.to_h["retry_probe_id"] == probe.id && source.user_id == probe.user_id
+        return finish(probe, "provider_error", "stale_choice")
+      end
 
       probe.update!(state: "running", started_at: Time.current)
     end
-    source = Run.find(probe.details.fetch("source_run_id"))
+    claimed = true
     workflow = source.step.workflow
     job = workflow.job
     actor = User.find(actor_id)
@@ -33,7 +41,7 @@ class RecheckAgentJob < ApplicationJob
       end
     end
   rescue StandardError
-    finish(probe, "provider_error", "probe_exception") if probe&.state == "running"
+    finish(probe, "provider_error", "probe_exception") if claimed && probe.state == "running"
     raise
   end
 
