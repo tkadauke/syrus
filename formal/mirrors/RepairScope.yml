@@ -34,7 +34,7 @@ models:
   - path: app/services/rebase_workflow_selector.rb
     owner: RebaseWorkflowSelector
     method: self.definition_for
-    sha: df988c52fad75b0f
+    sha: a69ce41009f8b48c
   - path: app/services/rebase_workflow_selector.rb
     owner: RebaseWorkflowSelector
     method: self.instantiate
@@ -43,3 +43,39 @@ models:
     owner: JobRebasePlan
     method: workflow_trigger_kind
     sha: e7947c0c9ff55f66
+  - path: app/services/rebase_workflow_selector.rb
+    owner: RebaseWorkflowSelector
+    method: self.group_by_definition
+    sha: 4a8e37980a1e7f2e
+  - path: app/services/rebase_workflow_selector.rb
+    owner: RebaseWorkflowSelector
+    method: self.stack_rebase?
+    sha: b0f1364871357859
+  - path: app/services/rebase_workflow_selector.rb
+    owner: RebaseWorkflowSelector
+    method: self.stack_member_with_parent?
+    sha: 7edd75e29732d8a3
+  - path: app/services/stack_rebase_plan.rb
+    owner: StackRebasePlan
+    method: self.rebaseable_child?
+    sha: dbd260ba9f7ef2fd
+  - path: app/services/stack_rebase_plan.rb
+    owner: StackRebasePlan
+    method: self.traversable_parent_boundary?
+    sha: 364788be245ea4e1
+  - path: app/services/stack_rebase_plan.rb
+    owner: StackRebasePlan
+    method: walk_children
+    sha: f9b41be9b30604b3
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: exhausted_job_ids
+    sha: bc983c51f571eb3f
+  - path: app/services/rebase_attempt_guard.rb
+    owner: RebaseAttemptGuard
+    method: self.blocking_landing?
+    sha: 989731797d9d27d4
+  - path: app/services/rebase_attempt_guard.rb
+    owner: RebaseAttemptGuard
+    method: self.rebase_needed?
+    sha: 876681d38a303eaa

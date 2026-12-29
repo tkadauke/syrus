@@ -9,12 +9,29 @@ class RebaseWorkflowSelector
     )
   end
 
-  def self.definition_for(job)
-    stack_rebase?(job) ? "stack_rebase" : "rebase"
+  def self.definition_for(job, epic_edges: nil)
+    stack_rebase?(job, epic_edges:) ? "stack_rebase" : "rebase"
   end
 
-  def self.stack_rebase?(job)
-    StackRebasePlan.descendants_for(job).any? || stack_member_with_parent?(job)
+  # A descendant can only be reached through a rebaseable direct child.
+  # Load those edges once for the listing, including cross-Epic evidence.
+  def self.group_by_definition(jobs)
+    return {} if jobs.empty?
+
+    ActiveRecord::Associations::Preloader.new(records: jobs, associations: [ :parent_job, :stack_children ]).call
+    epic_edges = Set.new
+    if Feature.early_epic_dependency_execution_enabled?
+      records = jobs + jobs.flat_map(&:stack_children)
+      ActiveRecord::Associations::Preloader.new(records:, associations: { epic: :repository }).call
+      epic_edges = EpicDependency.where(epic_id: records.filter_map(&:epic_id), depends_on_epic_id: jobs.filter_map(&:epic_id))
+        .pluck(:epic_id, :depends_on_epic_id).to_set
+    end
+    jobs.group_by { |job| definition_for(job, epic_edges:) }
+  end
+
+  def self.stack_rebase?(job, epic_edges: nil)
+    children = epic_edges ? job.stack_children : job.stack_children.reorder(:id)
+    children.any? { |child| StackRebasePlan.rebaseable_child?(child, job, epic_edges:) } || stack_member_with_parent?(job)
   end
 
   def self.stack_member_with_parent?(job)
