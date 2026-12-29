@@ -2192,6 +2192,31 @@ describe("JobDetailView", () => {
     expect(screen.getByText("Not yet satisfied")).toBeInTheDocument()
   })
 
+  it.each([
+    ["+ Add dependency", "JOB-12 — Replacement"],
+    ["+ Add epic dependency", "EPIC-10 — Replacement"]
+  ])("lets operators cancel %s without selecting an open result", (action, result) => {
+    const options = {
+      dependency_target_options: [{ label: "JOB-12 — Replacement", value: "job:12" }],
+      epic_dependency_target_options: [{ label: "EPIC-10 — Replacement", value: 10 }]
+    }
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse(options))
+    renderJobDetail(jobPayload(options))
+    const panel = within(screen.getByTestId("job-dependencies"))
+    fireEvent.click(panel.getByRole("button", { name: action }))
+    const cancel = panel.getByRole("button", { name: "Cancel" })
+    const option = panel.getByRole("button", { name: result })
+    expect(cancel.compareDocumentPosition(option) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(cancel)
+    expect(panel.queryByRole("searchbox")).not.toBeInTheDocument()
+
+    fireEvent.click(panel.getByRole("button", { name: action }))
+    fireEvent.keyDown(panel.getByRole("searchbox"), { key: "Escape" })
+    expect(panel.queryByText(result)).not.toBeInTheDocument()
+    expect(panel.getByRole("button", { name: action })).toBeInTheDocument()
+    expect(fetchSpy.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false)
+  })
+
   it("shows the add epic dependency picker when epics are available", () => {
     renderJobDetail(
       jobPayload({
