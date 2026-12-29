@@ -115,6 +115,11 @@ module CredentialStore
       @attempt_metadata = (attempt_metadata || {}).to_h
     end
 
+    # Non-materializing discovery uses the same policy as an actual lease.
+    def permits?(credential)
+      credential.scope_policy.usable_by?(credential, context) && denial_reason_for(credential).nil?
+    end
+
     def with_file
       credential = authorized_credential!
       lease = lease_for(credential)

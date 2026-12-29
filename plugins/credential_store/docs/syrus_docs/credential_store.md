@@ -466,3 +466,17 @@ including denials for revoked credentials,
 wrong credential types,
 surface/tool policy mismatches, SSH metadata mismatches, unconstrained
 credentials, and target constraint failures.
+
+## Saved database connections
+
+Integrations can test and read saved MySQL and PostgreSQL profiles while DB
+Browser is disabled. Each use requires an active credential matching the
+caller’s scope, surface, consumer and allowed host. Revoke a credential to
+stop further use. Rotating a password takes effect on the next session.
+
+PostgreSQL verifies the server certificate and hostname. Supply one TCP host,
+a database and, optionally, a default schema followed by a search path. The
+first selected schema must exist and be accessible. A scheduled reader needs
+an explicit `database.scheduled_read` grant on the API surface. It cannot use
+a legacy embedded password or inherit browser writes or agent access. Use a
+database account with only the privileges required for the intended reads.

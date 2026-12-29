@@ -1,11 +1,25 @@
 module Syrus
   module Host
     module DatabaseProfiles
+      class Unavailable < StandardError; end
+
       # Metadata is for admin management only. Consumers must separately
       # authorize use through Credential Store for their actual tool and target.
       Profile = Data.define(:id, :label, :engine, :host, :port, :username, :default_database,
         :default_schema, :search_path, :tls_mode, :credential_store_credential_id,
-        :agentic_access_enabled, :allow_writes)
+        :agentic_access_enabled, :allow_writes, :created_at, :updated_at)
+
+      # The provider receives a fresh metadata reader, never a password or a
+      # cached authorization decision. Disabled providers cannot open sessions.
+      def self.connections(context:, consumer:)
+        reader = lambda do |id|
+          records = ::DatabaseProfile.order(:label, :id)
+          records = records.where(id: id) unless id.nil?
+          records.map { |record| metadata(record) }
+        end
+        request = Syrus::Plugin::Context::DatabaseContext.new(context, consumer, reader)
+        Syrus::Plugin::Dispatch.call(:ecosystem, :database_connections, request)
+      end
 
       def self.list(context:)
         return [] unless admin?(context)
@@ -32,7 +46,8 @@ module Syrus
       end
 
       def self.admin?(context)
-        context&.surface == :admin && context.role.nil? && context.user&.admin?
+        context&.surface == :admin && context.role.nil? && context.user&.admin? && !context.agent_actor &&
+          context.granted_capabilities.empty? && context.capability_scopes.empty?
       end
 
       def self.metadata(record)

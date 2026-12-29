@@ -166,9 +166,8 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
       expect(credential.safe_metadata).to include("host" => "db2.example.com", "port" => 3307, "username" => "reporter")
       expect(credential.target_constraints).to include("allowed_hosts" => [ "db2.example.com" ])
 
-      allow(MysqlDbBrowser::ConnectionTester).to receive(:test_params)
-        .with(hash_including(host: "db2.example.com", port: 3307, username: "reporter", password: "keep-me"))
-        .and_return({ success: true })
+      expect(Mysql2::Client).to receive(:new).with(hash_including(host: "db2.example.com", port: 3307, username: "reporter", password: "keep-me"))
+        .and_return(instance_double(Mysql2::Client, query: [], close: nil))
       post "/api/v1/app/admin/mysql_connections/#{connection.id}/test"
 
       expect(response).to have_http_status(:ok)
@@ -214,9 +213,8 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
 
       it "tests an existing connection using its stored credentials" do
         connection = Factories.mysql_connection(password: "stored-pass")
-        allow(MysqlDbBrowser::ConnectionTester).to receive(:test_params)
-          .with(hash_including(password: "stored-pass"))
-          .and_return({ success: true })
+        expect(Mysql2::Client).to receive(:new).with(hash_including(password: "stored-pass"))
+          .and_return(instance_double(Mysql2::Client, query: [], close: nil))
 
         post "/api/v1/app/admin/mysql_connections/#{connection.id}/test"
 
@@ -229,15 +227,14 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
           mysql_connection: { label: "Prod", host: "db.example.com", port: 3306, username: "app", password: "stored-pass" }
         }
         connection = MysqlConnection.find(parse_body.dig("mysql_connection", "id"))
-        allow(MysqlDbBrowser::ConnectionTester).to receive(:test_params)
-          .with(hash_including(password: "stored-pass"))
-          .and_return({ success: true })
+        expect(Mysql2::Client).to receive(:new).with(hash_including(password: "stored-pass"))
+          .and_return(instance_double(Mysql2::Client, query: [], close: nil))
 
         post "/api/v1/app/admin/mysql_connections/#{connection.id}/test"
 
         expect(response).to have_http_status(:ok)
         expect(parse_body["success"]).to be(true)
-        expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
+        expect(CredentialStore::CredentialAccessEvent.where(action: "lease").last).to have_attributes(
           credential: MysqlDbBrowser::CredentialMaterial.credential_for(connection),
           user: admin,
           surface: "admin",

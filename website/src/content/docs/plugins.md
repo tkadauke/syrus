@@ -531,6 +531,17 @@ profiles and their access history. Reinstalling the browser restores access
 to the same MySQL connection IDs once you enable it. The browser's existing
 routes and agent tools only accept MySQL profiles.
 
+With Credential Store enabled, integrations can list, test and read saved
+MySQL and PostgreSQL connections even when DB Browser is disabled.
+PostgreSQL requires a named database, a single allowed host and a trusted
+TLS certificate matching that host. The default schema comes first in the
+search path. A missing or inaccessible first schema fails the connection test.
+
+Agent access and browser writes remain separate opt-ins. Scheduled reads
+require their own explicit credential grant and run in a read-only transaction.
+Rotating a password takes effect on the next connection. Revoking it hides the
+profile from consumers and blocks further queries.
+
 MySQL DB Browser connections inherit access from their Credential Store scope:
 user, repository, team, or instance. New connections default to the creating
 user, while existing instance-scoped connections remain shared until an admin

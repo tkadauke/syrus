@@ -1,0 +1,233 @@
+module CredentialStore
+  # Construct through Syrus::Host::DatabaseProfiles.connections. Never retain
+  # resolved profiles, credentials or sockets between operations.
+  class DatabaseConnections
+    class Unavailable < Syrus::Host::DatabaseProfiles::Unavailable; end
+    class Disabled < Unavailable; end
+
+    # No driver or secret is accessible through the session API. Drop both
+    # references on block exit, even if a caller keeps the session object.
+    class Session
+      def initialize(client, check)
+        @client = client
+        @check = check
+      end
+
+      def release
+        @client = @check = nil
+      end
+
+      def inspect = "#<#{self.class.name}>"
+      def as_json(*) = {}
+
+      private
+
+      def authorize!
+        raise Unavailable, "Database connection unavailable" unless @check&.call
+      end
+    end
+
+    Summary = Data.define(:id, :label, :engine, :default_database, :default_schema, :search_path,
+      :agentic_access_enabled, :allow_writes, :created_at, :updated_at)
+    SCHEDULED = "database.scheduled_read".freeze
+    ENGINES = { "mysql" => Mysql, "postgresql" => Postgresql }.freeze
+    TIMEOUT = 5
+
+    def initialize(request)
+      @context = request.caller_context
+      @consumer = request.consumer
+      @profiles = request.profiles
+    end
+
+    def list
+      authorized(nil).map { |profile| summary(profile) }
+    end
+
+    def find(id)
+      profile = resolve(id)
+      summary(profile) if profile
+    end
+
+    # Preserve the browser's setup hint only after all scope checks pass.
+    def find_for_agent!(id)
+      return unless id.to_s.match?(/\A[1-9]\d*\z/) && context && (context.chat? || context.run?)
+
+      profile = authorized(id.to_s.to_i, check_enabled: false).first
+      return unless profile
+      raise Disabled unless profile.agentic_access_enabled
+
+      summary(profile)
+    end
+
+    def test(id, override_password: nil)
+      if override_password
+        profile = resolve(id)
+        raise Unavailable, "Database connection unavailable" unless profile && context.surface == :admin
+
+        engine = ENGINES.fetch(profile.engine)
+        engine.with_client(profile, override_password) { |client| engine.probe(client) }
+      else
+        open_session(id) { |client, engine| engine.probe(client) }
+      end
+      { success: true }
+    rescue Unavailable => e
+      { success: false, error: e.message }
+    end
+
+    def with_session(id)
+      if Mysql::TOOLS.include?(consumer) && consumer != Mysql::QUERY
+        raise Unavailable, "Database connection unavailable"
+      end
+
+      open_session(id) do |client, engine, _, _, check|
+        engine.read_only(client)
+        reader = Reader.new(client, check, engine)
+        yield reader
+      ensure
+        reader&.release
+      end
+    end
+
+    # Browser SQL classification and streaming live in its executor. Recheck
+    # the current write flag before allowing a non-transactional query.
+    def with_mysql_client(id)
+      open_session(id, mysql_only: true) do |client, _, profile, password, check|
+        session = Mysql::BrowserSession.new(client, password, check, writable?(profile))
+        yield session
+      ensure
+        session&.release
+      end
+    end
+
+    class Reader < Session
+      def initialize(client, check, engine)
+        super(client, check)
+        @engine = engine
+      end
+
+      def query(sql)
+        raise Unavailable unless sql.is_a?(String) && sql.match?(/\ASELECT\b/i) && !sql.match?(/;|\x00|\bINTO\b|\/\*!/i)
+
+        authorize!
+        @engine.select(@client, sql)
+      end
+    end
+
+    private
+
+    attr_reader :context, :consumer
+
+    def summary(profile)
+      # Discovery reports the profile setting, capped by the caller's read-only grant.
+      writes = profile.allow_writes && profile.engine == "mysql" && !restricted? && consumer != SCHEDULED
+      Summary.new(**profile.to_h.slice(*Summary.members).merge(allow_writes: writes))
+    end
+
+    def resolve(id)
+      return unless id.to_s.match?(/\A[1-9]\d*\z/)
+
+      authorized(id.to_s.to_i).first
+    end
+
+    def authorized(id, check_enabled: true)
+      Credential.uncached { eligible_profiles(id, check_enabled) }
+    end
+
+    def eligible_profiles(id, check_enabled)
+      return [] unless CredentialStore.enabled? && context&.user
+
+      authorized_tool = context.permission_authorization["tool_name"]
+      # Historical MySQL credentials grant schema discovery but do not name
+      # the metadata-only list tool. That mapping never authorizes a session.
+      if authorized_tool && authorized_tool != consumer
+        return [] unless id.nil? && authorized_tool == "mysql_db_browser_list_connections" && consumer == "mysql_db_browser_list_databases"
+      end
+
+      profiles = @profiles.call(id).select { |p| permitted_target?(p, check_enabled) }
+      credentials = Credential.where(id: profiles.filter_map(&:credential_store_credential_id)).index_by(&:id)
+      profiles.select do |profile|
+        ref = profile.credential_store_credential_id
+        if ref
+          credential = credentials[ref]
+          credential && broker(profile).permits?(credential)
+        else
+          profile.engine == "mysql" && context.user.admin? && !restricted? && consumer != SCHEDULED
+        end
+      end
+    end
+
+    def restricted?
+      context.role.in?([ Syrus::Host::AgentRole::COWORKER_CHAT, Syrus::Host::AgentRole::COWORKER ]) ||
+        context.agent_actor.present? || context.granted_capabilities.any? || context.capability_scopes.any?
+    end
+
+    def permitted_target?(profile, check_enabled)
+      engine = ENGINES[profile.engine]
+      return false unless engine && engine.valid?(profile)
+      if restricted?
+        key = "#{profile.engine}.read"
+        return false unless context.granted_capabilities.include?(key) && context.capability_scopes.key?(key)
+        scope = context.capability_scopes[key]
+        return false unless scope.nil? || Array(scope).map(&:to_s).include?(profile.id.to_s)
+      end
+
+      return context.surface == :api && context.role.nil? && !context.agent_actor if consumer == SCHEDULED
+      return context.surface == :admin && context.role.nil? && context.user.admin? && !restricted? if consumer == engine::ADMIN
+
+      (context.chat? || context.run?) && engine::TOOLS.include?(consumer) && (!check_enabled || profile.agentic_access_enabled)
+    end
+
+    def writable?(profile)
+      profile.allow_writes && !restricted? && consumer.in?([ Mysql::ADMIN, Mysql::QUERY ])
+    end
+
+    def broker(profile)
+      Broker.new(context:, credential_ref: profile.credential_store_credential_id,
+        type: ENGINES.fetch(profile.engine)::TYPE, purpose: "database session", tool_name: consumer,
+        target: { host: profile.host }, expires_in: Broker::DEFAULT_LEASE_TTL,
+        attempt_metadata: { profile_id: profile.id, engine: profile.engine },
+        credential_validator: lambda do |credential|
+          next "database consumer not granted" unless credential.allowed_tools.include?(consumer)
+          next "database host not granted" unless Array(credential.target_constraints["allowed_hosts"]).include?(profile.host)
+        end)
+    end
+
+    def record_denial(id)
+      return unless CredentialStore.enabled? && context&.user && id.to_s.match?(/\A[1-9]\d*\z/)
+
+      surface = context.run? ? "workflow" : context.surface.to_s
+      return unless CredentialAccessEvent::SURFACES.include?(surface)
+
+      CredentialAccessEvent.record!(credential: nil, user: context.user, surface:, action: "use", result: "denied",
+        purpose: "database session", denial_reason: "database connection unavailable", metadata: { profile_id: id.to_i })
+    end
+
+    def open_session(id, mysql_only: false, &block)
+      profile = resolve(id)
+      unless profile
+        record_denial(id)
+        raise Unavailable, "Database connection unavailable"
+      end
+      if mysql_only && (profile.engine != "mysql" || consumer == SCHEDULED)
+        raise Unavailable, "Database connection unavailable"
+      end
+
+      engine = ENGINES.fetch(profile.engine)
+      deadline = Time.current + Broker::DEFAULT_LEASE_TTL
+      check = -> { Time.current < deadline && resolve(profile.id) == profile }
+      connect = lambda do |password|
+        engine.with_client(profile, password) { |client| block.call(client, engine, profile, password, check) }
+      end
+      if profile.credential_store_credential_id
+        broker(profile).with_payload { |password, _| connect.call(password) }
+      else
+        legacy = Syrus::Host::MysqlConnection.find_by(id: profile.id, credential_store_credential_id: nil)
+        raise Unavailable, "Database connection unavailable" unless legacy && legacy.updated_at == profile.updated_at
+
+        connect.call(legacy.password)
+      end
+    rescue Broker::Error => e
+      raise Unavailable, e.message, cause: nil
+    end
+  end
+end

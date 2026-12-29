@@ -88,29 +88,7 @@ module Api
           def test_existing_connection
             connection = find_connection
             override_password = params.dig(:mysql_connection, :password).presence
-            return test_connection_params(connection, override_password) if override_password
-
-            ::MysqlDbBrowser::CredentialMaterial.with_password(
-              connection,
-              context: admin_credential_context,
-              purpose: "test MySQL connection",
-              tool_name: ::MysqlDbBrowser::CredentialMaterial::ADMIN_TOOL_NAME
-            ) do |password, _metadata|
-              test_connection_params(connection, password)
-            end
-          rescue ::MysqlDbBrowser::CredentialMaterial::CredentialStoreUnavailable, CredentialStore::Broker::Error => e
-            { success: false, error: e.message }
-          end
-
-          def test_connection_params(connection, password)
-            ::MysqlDbBrowser::ConnectionTester.test_params(
-              host: connection.host,
-              port: connection.port,
-              username: connection.username,
-              password: password,
-              database: connection.default_database,
-              tls_mode: connection.tls_mode
-            )
+            ::MysqlDbBrowser::ConnectionTester.test(connection, context: admin_credential_context, override_password:)
           end
 
           def test_draft_connection

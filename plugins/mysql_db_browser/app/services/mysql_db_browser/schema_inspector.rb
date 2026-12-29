@@ -8,7 +8,6 @@ module MysqlDbBrowser
   # is built around a standalone Mysql2::Client so it can point at any
   # registered MysqlConnection.
   class SchemaInspector
-    CONNECT_TIMEOUT_SECONDS = 5
     QUERY_TIMEOUT_MS = 3_000
     MAX_TABLES = 500
     MAX_COLUMNS = 1_000
@@ -24,7 +23,7 @@ module MysqlDbBrowser
     class Unavailable < StandardError; end
     class NotFound < StandardError; end
 
-    class_attribute :client_factory, default: ClientOptions.method(:connect)
+    extend ClientFactory
 
     def initialize(connection, context: nil, tool_name: nil)
       @connection = connection
@@ -93,30 +92,14 @@ module MysqlDbBrowser
 
     attr_reader :connection, :context, :tool_name
 
-    def with_client
-      CredentialMaterial.with_password(connection, context: credential_context, purpose: "inspect MySQL schema", tool_name: tool_name) do |password, _metadata|
-        client = build_client(password)
-        yield client
-      ensure
-        client&.close
-      end
-    rescue Mysql2::Error => e
-      raise Unavailable, e.message
-    rescue CredentialMaterial::CredentialStoreUnavailable, CredentialStore::Broker::Error => e
-      raise Unavailable, e.message
-    end
+    def with_client(&block)
+      service = Syrus::Host::DatabaseProfiles.connections(context: credential_context,
+        consumer: tool_name || CredentialMaterial::ADMIN_TOOL_NAME)
+      raise Unavailable, "Database connection unavailable" unless service
 
-    def build_client(password)
-      self.class.client_factory.call(
-        **ClientOptions.tls(connection.tls_mode),
-        host: connection.host,
-        port: connection.port,
-        username: connection.username,
-        password: password,
-        database: connection.default_database.presence,
-        connect_timeout: CONNECT_TIMEOUT_SECONDS,
-        read_timeout: CONNECT_TIMEOUT_SECONDS
-      )
+      service.with_mysql_client(connection.id, &block)
+    rescue CredentialStore::DatabaseConnections::Unavailable => e
+      raise Unavailable, e.message
     end
 
     def credential_context
@@ -124,14 +107,14 @@ module MysqlDbBrowser
     end
 
     def query(client, sql)
-      audit = QueryAudit.start!(connection: connection, user: audit_user, actor: context&.agent_actor, statement: sql, read_only: true)
+      audit = QueryAudit.start!(connection: connection, user: audit_user, actor: context&.agent_actor, statement: client.redact(sql), read_only: true)
       started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       begin
         rows = client.query(mysql_timeout_hint(sql)).to_a
         QueryAudit.succeed!(audit, row_count: rows.length, duration_ms: elapsed_ms(started_at))
         rows
       rescue StandardError => e
-        QueryAudit.fail!(audit, error_message: e.message, duration_ms: elapsed_ms(started_at))
+        QueryAudit.fail!(audit, error_message: client.redact(e.message), duration_ms: elapsed_ms(started_at))
         raise
       end
     end

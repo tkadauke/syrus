@@ -79,7 +79,8 @@ RSpec.describe "ReadOnly model conformance" do
     def abandon_results! = nil
   end
 
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(admin: true) }
+  before { Current.api_user = user }
   let(:fake_server) { -> { fake_mysql.new(writes) } }
 
   around do |example|
@@ -91,19 +92,23 @@ RSpec.describe "ReadOnly model conformance" do
 
   def contexts(coworker)
     if coworker
-      [ AgentRole::COWORKER, AgentRole::COWORKER_CHAT ].map { |role| McpToolContext.new(surface: :run, role:, user:) }
+      [ AgentRole::COWORKER, AgentRole::COWORKER_CHAT ].map do |role|
+        McpToolContext.new(surface: :run, role:, user:, granted_capabilities: [ "mysql.read" ],
+          capability_scopes: { "mysql.read" => nil })
+      end
     else
       [ nil, McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER, user:) ]
     end
   end
 
   def outcome(statement, context:, write_enabled:)
-    connection = Factories.mysql_connection(allow_writes: write_enabled)
+    connection = Factories.mysql_connection(allow_writes: write_enabled, agentic_access_enabled: true)
+    MysqlDbBrowser::CredentialMaterial.store!(connection, "pass-key", user:) if context
     server = nil
     MysqlDbBrowser::QueryExecutor.client_factory = ->(**) { server = fake_server.call }
 
     begin
-      payload = MysqlDbBrowser::QueryExecutor.new(connection, context:).execute(statement, user:)
+      payload = MysqlDbBrowser::QueryExecutor.new(connection, context:, tool_name: context && "mysql_db_browser_execute_query").execute(statement, user:)
     rescue MysqlDbBrowser::QueryExecutor::WriteNotAllowed
       expect(server).to be_nil
       return [ "rejected", false ]
