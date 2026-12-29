@@ -220,7 +220,10 @@ class LandingQueueProcessor
     reset_blockage_caches!
     position = 0
     units = landing_units(scope.preload(:job_approvals))
-    exhausted = WorkEngine::RelaunchCircuit.open_job_ids(units.flat_map(&:jobs).map(&:id), kinds: WorkDefinitions.landing_workflow_kinds)
+    groups = units.flat_map(&:jobs).group_by { |job| landing_definition(job) }
+    exhausted = groups.each_with_object(Set.new) do |(definition, jobs), ids|
+      ids.merge(WorkEngine::RelaunchCircuit.open_job_ids(jobs.map(&:id), definition:))
+    end
     units.flat_map do |unit|
       unit.jobs.map do |job|
         position += 1
@@ -597,6 +600,16 @@ class LandingQueueProcessor
        .find_each(&:start_pending_workflows_if_dependencies_satisfied!)
   end
 
+  # Bundle eligibility is checked before the solo circuit, and the bundle
+  # dispatcher checks its assembled members against the bundle definition.
+  def landing_definition(job)
+    merge_train_for_epic_child?(job) ? MergeTrainDispatcher::TRAIN_KIND : solo_definition(job)
+  end
+
+  def solo_definition(job)
+    job.external_pr? ? "external_pr_merge" : "auto_merge"
+  end
+
   def land(job)
     workflow = nil
     landed = false
@@ -631,7 +644,7 @@ class LandingQueueProcessor
       job.landing_failure_code = nil
       job.start_landing!
       job.save!
-      work_kind = job.external_pr? ? "external_pr_merge" : "auto_merge"
+      work_kind = solo_definition(job)
       workflow = WorkUnits::Launcher.instantiate(
         kind: work_kind,
         job: job,
@@ -898,7 +911,7 @@ class LandingQueueProcessor
     # Job in :approved with a clear reason instead of letting it try to
     # land solo — JobBundleDispatcher picks the group up atomically.
     check_blocker.call(epicless_bundle_wait_reason(job)) if bundle_eligible_epicless_job?(job)
-    exhausted = WorkEngine::RelaunchCircuit.open?(job, kinds: WorkDefinitions.landing_workflow_kinds) if exhausted.nil?
+    exhausted = WorkEngine::RelaunchCircuit.open?(job, definition: landing_definition(job)) if exhausted.nil?
     if exhausted
       return blocked({ key: "landing_repair_exhausted" })
     end
