@@ -8,8 +8,18 @@ import { TrainRepairs } from "./TrainRepairs"
 vi.mock("../api/client", () => ({ postJson: vi.fn() }))
 
 function renderActions() {
-  const status = { id: 18, repairs: [{ operation: "rebuild_train", job_id: 4 }, { operation: "eject_member", job_id: 7 }] } as MergeTrainStatus
-  render(<QueryClientProvider client={new QueryClient()}><TrainRepairs status={status} /></QueryClientProvider>)
+  const status = {
+    id: 18,
+    repairs: [
+      { operation: "rebuild_train", job_id: 4 },
+      { operation: "eject_member", job_id: 7 }
+    ]
+  } as MergeTrainStatus
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TrainRepairs status={status} />
+    </QueryClientProvider>
+  )
 }
 
 describe("TrainRepairs", () => {
