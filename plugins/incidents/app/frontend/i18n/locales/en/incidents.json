@@ -92,5 +92,6 @@
   "selectEvidence": "Select evidence for {{id}}",
   "excerpt": "Keep only the evidence you want to share",
   "previewEvidence": "Preview evidence",
-  "shareEvidence": "The following text will be visible to all {{readers}} readers of this incident."
+  "shareEvidence_one": "The following text will be visible to the only reader of this incident.",
+  "shareEvidence_other": "The following text will be visible to all {{count}} readers of this incident."
 }
