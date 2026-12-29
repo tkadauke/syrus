@@ -17,51 +17,18 @@ import { Button } from "../components/Button"
 import { Checkbox } from "../components/Checkbox"
 import { RelativeTimestamp } from "../components/RelativeTimestamp"
 import { SlugHoverCard } from "../components/SlugHoverCard"
-import { StatusPill } from "../components/StatusPill"
+import { WorkStatusIcon, WorkStatusPill, WorkStatusStripe } from "../components/WorkStatus"
+import { resolveEpicStatus, resolveJobStatus, type WorkStatus } from "../lib/workStatus"
+import { TONE_CHIP_CLASSES } from "../components/ui/Pill"
 import { routePrefix, withRoutePrefix } from "../lib/routing"
 import { errorMessage } from "../lib/errorMessage"
 
-function jobBorderClass(job: ChatJobStatusJobItem): string {
-  if (job.blocker) return job.blocker.reason === "awaiting_review" ? "border-l-amber-400" : "border-l-red-500"
-
-  const s = job.active_workflow?.state || job.state
-  if (s === "pr_merged" || s === "external_pr_merged" || s === "not_needed") return "border-l-emerald-500"
-  if (s === "implemented" || s === "approved" || s === "landing") return "border-l-amber-400"
-  if (s === "open" || s === "coding" || s === "queued" || s === "running") return "border-l-info"
-  return "border-l-gray-300"
-}
-
-function BlockerBanner({ blocker }: { blocker: ChatJobStatusBlocker }) {
+function BlockerBanner({ blocker, status }: { blocker: ChatJobStatusBlocker; status: WorkStatus }) {
   const { t } = useT("chat")
-  const isAwaitingReview = blocker.reason === "awaiting_review"
-  const label = isAwaitingReview
-    ? t("job_status_blocker_awaiting_review")
-    : blocker.reason === "landing_failed"
-      ? t("job_status_blocker_landing_failed")
-      : t("job_status_blocker_dependency_failed")
-
-  // Awaiting review is an expected, natural step, not a failure. This
-  // intentionally uses the literal Tailwind amber palette rather than the
-  // semantic "warning" token: in the built-in Terracotta theme,
-  // --color-warning is set to the brand accent color, a muted red-orange
-  // that reads as red right next to the "danger" tone used below. A fixed
-  // amber avoids that per-theme collision and matches the amber left-border
-  // accent already used for other in-progress-but-not-failed job states.
-  const toneClasses = isAwaitingReview
-    ? "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-    : "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300"
-  const iconClasses = isAwaitingReview ? "text-amber-500" : "text-red-500"
-
   return (
-    <div className={`mt-1.5 flex items-center gap-1.5 rounded px-2 py-1 text-xs ${toneClasses}`}>
-      <svg aria-hidden="true" className={`h-3 w-3 shrink-0 ${iconClasses}`} fill="currentColor" viewBox="0 0 20 20">
-        <path
-          clipRule="evenodd"
-          d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM9 9a1 1 0 0 0 0 2v3a1 1 0 0 0 1 1h1a1 1 0 1 0 0-2V9a1 1 0 0 0-1-1H9z"
-          fillRule="evenodd"
-        />
-      </svg>
-      {label}
+    <div className={`mt-1.5 flex items-center gap-1.5 rounded px-2 py-1 text-xs ${TONE_CHIP_CLASSES[status.tone]}`}>
+      <WorkStatusIcon status={status} striped />
+      {t(`job_status_blocker_${blocker.reason}`)}
     </div>
   )
 }
@@ -77,27 +44,33 @@ function activateOnEnterOrSpace(event: KeyboardEvent<HTMLDivElement>, callback: 
 
 function JobStatusCard({ job, onClick }: { job: ChatJobStatusJobItem; onClick: () => void }) {
   const { t } = useT("chat")
-  const workflowStep = job.active_workflow?.step || job.workflow_step
+  const status = resolveJobStatus({
+    ...job,
+    summary_state: job.blocker?.reason,
+    workflow: job.work_status ? undefined : job.active_workflow
+  })
+  const workflowStep = job.state === "closed" ? null : job.active_workflow?.step || job.workflow_step
 
   return (
     <div
-      className={`w-full cursor-pointer border-l-4 bg-white px-3 py-2.5 text-left transition hover:bg-gray-50 dark:bg-gray-900 dark:hover:bg-gray-800 ${jobBorderClass(job)}`}
+      className="relative w-full cursor-pointer bg-surface py-2.5 pe-3 ps-4 text-left transition hover:bg-surface-subtle"
       onClick={onClick}
       onKeyDown={(event) => activateOnEnterOrSpace(event, onClick)}
       role="button"
       tabIndex={0}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{job.title || job.slug}</p>
-          <div className="mt-0.5 flex items-center gap-2">
+      <WorkStatusStripe status={status} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-[1_1_7rem]">
+          <p className="truncate text-sm font-medium text-text-primary">{job.title || job.slug}</p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2">
             <span onClick={(e) => e.stopPropagation()}>
               <SlugHoverCard kind="job" id={job.job_id}>
                 <CopyableSlug slug={job.slug} className="text-xs" />
               </SlugHoverCard>
             </span>
             {workflowStep ? (
-              <span className="truncate text-xs text-gray-500 dark:text-gray-400">{t("job_status_step", { step: workflowStep.replaceAll("_", " ") })}</span>
+              <span className="truncate text-xs text-text-secondary">{t("job_status_step", { step: workflowStep.replaceAll("_", " ") })}</span>
             ) : null}
             {job.pr_number && job.pr_url ? (
               <a
@@ -111,9 +84,9 @@ function JobStatusCard({ job, onClick }: { job: ChatJobStatusJobItem; onClick: (
               </a>
             ) : null}
           </div>
-          {job.blocker ? <BlockerBanner blocker={job.blocker} /> : null}
+          {job.blocker && job.state !== "closed" ? <BlockerBanner blocker={job.blocker} status={status} /> : null}
         </div>
-        <StatusPill state={job.active_workflow?.state || job.state} />
+        <WorkStatusPill status={status} striped />
       </div>
     </div>
   )
@@ -123,8 +96,8 @@ function RestrictedJobStatusCard({ job: _job }: { job: ChatJobStatusRestrictedJo
   const { t } = useT("chat")
 
   return (
-    <div className="w-full border-l-4 border-l-gray-300 bg-white px-3 py-2.5 dark:bg-gray-900">
-      <p className="text-sm font-medium text-gray-500 dark:text-gray-400">{t("job_status_restricted_job")}</p>
+    <div className="w-full border-l-4 border-l-neutral bg-surface px-3 py-2.5">
+      <p className="text-sm font-medium text-text-secondary">{t("job_status_restricted_job")}</p>
     </div>
   )
 }
@@ -133,6 +106,8 @@ function EpicSection({ epic, hideClosedJobs, onJobClick }: { epic: ChatJobStatus
   const [expanded, setExpanded] = useState(true)
   const { t } = useT("chat")
 
+  const status = resolveEpicStatus(epic)
+  const { t: common } = useT("common")
   const visibleChildren = hideClosedJobs ? epic.children.filter((j) => j.kind === "restricted_job" || j.state !== "closed") : epic.children
 
   const ariaLabel = expanded
@@ -140,10 +115,11 @@ function EpicSection({ epic, hideClosedJobs, onJobClick }: { epic: ChatJobStatus
     : t("job_status_expand_epic", { title: epic.title || epic.slug })
 
   return (
-    <div className="rounded border border-gray-200 dark:border-gray-700">
+    <div className="rounded border border-border">
       <div
+        aria-expanded={expanded}
         aria-label={ariaLabel}
-        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-800"
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-surface-subtle"
         onClick={() => setExpanded(!expanded)}
         onKeyDown={(event) => activateOnEnterOrSpace(event, () => setExpanded((value) => !value))}
         role="button"
@@ -155,15 +131,18 @@ function EpicSection({ epic, hideClosedJobs, onJobClick }: { epic: ChatJobStatus
               <CopyableSlug slug={epic.slug} className="text-xs font-medium" />
             </SlugHoverCard>
           </span>
-          <span className="min-w-0 truncate text-sm font-medium text-gray-900 dark:text-gray-100">{epic.title}</span>
+          <span className="min-w-0 truncate text-sm font-medium text-text-primary">{epic.title}</span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+          <span role="img" aria-label={common(status.labelKey)} title={common(status.labelKey)}>
+            <WorkStatusIcon status={status} />
+          </span>
+          <span className="rounded-full bg-surface-subtle px-2 py-0.5 text-xs font-medium text-text-secondary">
             {t("job_status_epic_progress", { done: epic.progress.done, total: epic.progress.total })}
           </span>
           <svg
             aria-hidden="true"
-            className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${expanded ? "rotate-180" : ""}`}
+            className={`h-4 w-4 shrink-0 text-text-secondary transition-transform ${expanded ? "rotate-180" : ""}`}
             fill="none"
             stroke="currentColor"
             strokeLinecap="round"
@@ -176,7 +155,7 @@ function EpicSection({ epic, hideClosedJobs, onJobClick }: { epic: ChatJobStatus
         </div>
       </div>
       {expanded && visibleChildren.length > 0 ? (
-        <div className="divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
+        <div className="divide-y divide-border border-t border-border">
           {visibleChildren.map((job, index) =>
             job.kind === "restricted_job" ? (
               <RestrictedJobStatusCard job={job} key={`restricted-${job.updated_at}-${index}`} />
@@ -406,11 +385,11 @@ export function ChatJobStatusPanel({ chatId, onSelectMessage }: { chatId: string
   })
 
   if (isLoading) {
-    return <p className="text-sm text-gray-500 dark:text-gray-400">{t("job_status_loading")}</p>
+    return <p className="text-sm text-text-secondary">{t("job_status_loading")}</p>
   }
 
   if (isError) {
-    return <p className="text-sm text-red-600 dark:text-red-400">{t("job_status_error")}</p>
+    return <p className="text-sm text-danger-text">{t("job_status_error")}</p>
   }
 
   const pendingProposals = data?.pending_proposals ?? []
@@ -418,7 +397,7 @@ export function ChatJobStatusPanel({ chatId, onSelectMessage }: { chatId: string
   const pipelineActions = data?.extensions?.actions ?? []
 
   if (items.length === 0 && pendingProposals.length === 0 && pipelineActions.length === 0) {
-    return <p className="text-sm text-gray-500 dark:text-gray-400">{t("job_status_empty")}</p>
+    return <p className="text-sm text-text-secondary">{t("job_status_empty")}</p>
   }
 
   const epics = items.filter((item): item is ChatJobStatusEpicItem => item.kind === "epic")
@@ -448,7 +427,7 @@ export function ChatJobStatusPanel({ chatId, onSelectMessage }: { chatId: string
       {hasClosedItems ? (
         <div className="flex justify-end">
           <button
-            className="text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+            className="text-xs text-text-secondary hover:text-text-primary"
             onClick={() =>
               setHideClosedJobs((h) => {
                 const next = !h
@@ -466,7 +445,7 @@ export function ChatJobStatusPanel({ chatId, onSelectMessage }: { chatId: string
         <EpicSection epic={epic} hideClosedJobs={hideClosedJobs} key={epic.epic_id} onJobClick={navigateToJob} />
       ))}
       {visibleJobs.length > 0 ? (
-        <div className="divide-y divide-gray-100 rounded border border-gray-200 dark:divide-gray-800 dark:border-gray-700">
+        <div className="divide-y divide-border rounded border border-border">
           {visibleJobs.map((job, index) =>
             job.kind === "restricted_job" ? (
               <RestrictedJobStatusCard job={job} key={`restricted-${job.updated_at}-${index}`} />

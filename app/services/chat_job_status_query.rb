@@ -73,7 +73,7 @@ class ChatJobStatusQuery
     jobs = job_proposals.filter_map(&:job) + direct_jobs
     @visible_job_ids = Job.visible_to(@user).where(id: jobs.map(&:id)).pluck(:id).to_set
     @visible_jobs = jobs.select { |job| @visible_job_ids.include?(job.id) }
-    preload_runtime_state!(jobs)
+    preload_runtime_state!(@visible_jobs)
 
     result = []
 
@@ -84,7 +84,8 @@ class ChatJobStatusQuery
       children_proposals = epic_children[epic_proposal.id]
       child_items        = children_proposals.filter_map { |p| build_job_item(p) }
                              .sort_by { |c| c[:updated_at] }.reverse
-      done_count         = children_proposals.count { |p| p.job && job_visible?(p.job) && job_done?(p.job) }
+      done_count         = child_items.count { |child| child.dig(:work_status, :outcome).in?(%w[merged success]) }
+      landing            = child_items.any? { |child| child.dig(:work_status, :effective_state) == "landing" }
       latest_updated_at  = child_items.map { |c| c[:updated_at] }.max || epic.updated_at.iso8601
 
       result << {
@@ -93,6 +94,7 @@ class ChatJobStatusQuery
         slug:              epic.slug,
         title:             epic.title,
         state:             epic.state,
+        work_status:       App::WorkStatus.epic(epic.state, landing:),
         progress:          { done: done_count, total: child_items.size },
         children:          child_items,
         latest_updated_at: latest_updated_at
@@ -113,18 +115,14 @@ class ChatJobStatusQuery
 
   def preload_runtime_state!(jobs)
     jobs = jobs.compact.uniq(&:id)
-    job_ids = jobs.map(&:id)
+    job_ids = jobs.reject(&:closed?).map(&:id)
 
     @active_workflows_by_job_id = WorkUnits::Ownership.active_workflows_by_job_id(job_ids)
 
     workflow_ids = @active_workflows_by_job_id.values.map(&:id)
     @current_steps_by_workflow_id = current_steps_by_workflow_id(workflow_ids)
 
-    landing_job_ids = jobs.select { |job| job.approved? || job.landing? }.map(&:id)
-    @latest_auto_merge_workflows_by_job_id = latest_workflows_by_job_id(landing_job_ids, trigger_kind: "auto_merge")
-
-    queued_job_ids = jobs.select(&:queued?).map(&:id)
-    @failed_dependency_by_job_id = failed_dependency_by_job_id(queued_job_ids)
+    @statuses = ChatJobWorkStatus.new(jobs)
   end
 
   def build_job_item(proposal)
@@ -143,17 +141,19 @@ class ChatJobStatusQuery
   end
 
   def build_job_hash(job)
+    status = @statuses.for(job, workflow: active_workflow_for(job))
     {
       kind:          "job",
       job_id:        job.id,
       slug:          job.slug,
       title:         job.title,
       state:         job.state,
+      work_status:   status,
       workflow_step: current_workflow_step(job),
       active_workflow: active_workflow_hash(job),
       pr_number:     job.pr_number,
       pr_url:        job_pr_url(job),
-      blocker:       blocker_for(job),
+      blocker:       blocker_for(job, status),
       updated_at:    job.updated_at.iso8601
     }
   end
@@ -189,37 +189,13 @@ class ChatJobStatusQuery
     "https://github.com/#{job.repository.slug}/pull/#{job.pr_number}"
   end
 
-  def blocker_for(job)
-    if job.implemented? && job.approved_at.nil? && active_workflow_for(job).nil?
+  def blocker_for(job, status)
+    if status[:effective_state] == "implemented" && job.approved_at.nil? && active_workflow_for(job).nil?
       { reason: "awaiting_review", description: "Waiting for PR review and approval" }
-    elsif (job.approved? || job.landing?) && latest_auto_merge_failed?(job)
+    elsif status[:blocker] == "landing_failed"
       { reason: "landing_failed", description: "Auto-merge failed; check the landing queue" }
-    elsif job.queued? && dependency_failed?(job)
+    elsif status[:blocker] == "dependency_failed"
       { reason: "dependency_failed", description: "A dependency job failed to complete successfully" }
-    end
-  end
-
-  def latest_auto_merge_failed?(job)
-    @latest_auto_merge_workflows_by_job_id&.fetch(job.id, nil)&.failed?
-  end
-
-  def dependency_failed?(job)
-    @failed_dependency_by_job_id&.fetch(job.id, false)
-  end
-
-  def job_done?(job)
-    job.closed? && Job::SUCCESSFUL_CLOSURE_REASONS.include?(job.closure_reason)
-  end
-
-  def latest_workflows_by_job_id(job_ids, state: nil, trigger_kind: nil)
-    return {} if job_ids.empty?
-
-    scope = Workflow.where(job_id: job_ids)
-    scope = scope.where(state: state) if state
-    scope = scope.where(trigger_kind: trigger_kind) if trigger_kind
-
-    scope.order(:job_id, :created_at, :id).to_a.each_with_object({}) do |workflow, result|
-      result[workflow.job_id] = workflow
     end
   end
 
@@ -240,18 +216,5 @@ class ChatJobStatusQuery
 
   def steps_in_order(scope)
     scope.reorder(nil).to_a.sort_by { |step| [ step.workflow_id, step.position, step.id ] }
-  end
-
-  def failed_dependency_by_job_id(job_ids)
-    return {} if job_ids.empty?
-
-    JobDependency
-      .where(job_id: job_ids)
-      .includes(:depends_on_job)
-      .each_with_object(Hash.new(false)) do |dependency, result|
-        next unless dependency.dependency_terminal_unsuccessful_for_execution?
-
-        result[dependency.job_id] = true
-      end
   end
 end

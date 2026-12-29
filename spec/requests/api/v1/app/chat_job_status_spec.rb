@@ -283,6 +283,7 @@ RSpec.describe "GET /api/v1/app/chats/:chat_id/job_status", type: :request do
         get "/api/v1/app/chats/#{chat_session.id}/job_status"
 
         expect(parse_body.first.dig("blocker", "reason")).to eq("landing_failed")
+        expect(parse_body.first.dig("work_status", "effective_state")).to eq("landing_failed")
       end
 
       it "returns landing_failed when landing state and the latest auto_merge workflow failed" do
@@ -300,6 +301,7 @@ RSpec.describe "GET /api/v1/app/chats/:chat_id/job_status", type: :request do
         get "/api/v1/app/chats/#{chat_session.id}/job_status"
 
         expect(parse_body.first.dig("blocker", "reason")).to eq("landing_failed")
+        expect(parse_body.first.dig("work_status", "effective_state")).to eq("landing_failed")
       end
 
       it "returns no blocker when the latest auto_merge workflow succeeded" do
@@ -338,6 +340,7 @@ RSpec.describe "GET /api/v1/app/chats/:chat_id/job_status", type: :request do
         get "/api/v1/app/chats/#{chat_session.id}/job_status"
 
         expect(parse_body.first.dig("blocker", "reason")).to eq("dependency_failed")
+        expect(parse_body.first.dig("work_status", "effective_state")).to eq("dependency_failed")
       end
 
       it "returns no blocker when a dependency closed successfully" do
@@ -371,7 +374,7 @@ RSpec.describe "GET /api/v1/app/chats/:chat_id/job_status", type: :request do
           closure_reason: "pr_merged", issue_title: "Part A"
         )
         open_job = Factories.job_record(
-          user: user, repository: repository, state: "running", issue_title: "Part B"
+          user: user, repository: repository, state: "landing", issue_title: "Part B"
         )
 
         epic_proposal = ChatProposal.create!(
@@ -402,6 +405,7 @@ RSpec.describe "GET /api/v1/app/chats/:chat_id/job_status", type: :request do
         expect(epic_item["slug"]).to eq(epic.slug)
         expect(epic_item["title"]).to eq("Big refactor")
         expect(epic_item["state"]).to eq("backlog")
+        expect(epic_item.dig("work_status", "effective_state")).to eq("landing")
         expect(epic_item.dig("progress", "done")).to eq(1)
         expect(epic_item.dig("progress", "total")).to eq(2)
         expect(epic_item["latest_updated_at"]).to be_present

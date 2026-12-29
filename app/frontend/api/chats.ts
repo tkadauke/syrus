@@ -1,3 +1,4 @@
+import type { EpicStage, WorkStatusPayload } from "../lib/workStatus"
 import { ApiError, deleteJson, getJson, patchJson, postForm, postJson } from "./client"
 import type { ProviderAvailability } from "./providerAvailability"
 import type { TypedArtifact } from "./artifacts"
@@ -208,6 +209,7 @@ export type ChatJobSummaryRow = {
   epic_id?: number
   slug: string
   state: string
+  work_status?: WorkStatusPayload
   step?: string
   group?: "running" | "failed" | "ready"
   started_at?: string
@@ -2043,6 +2045,7 @@ export type ChatJobStatusJobItem = {
   slug: string
   title: string | null
   state: string
+  work_status?: WorkStatusPayload
   workflow_step: string | null
   active_workflow: ChatJobStatusActiveWorkflow | null
   pr_number: number | null
@@ -2062,6 +2065,7 @@ export type ChatJobStatusEpicItem = {
   slug: string
   title: string | null
   state: string
+  work_status?: WorkStatusPayload<EpicStage>
   progress: { done: number; total: number }
   children: (ChatJobStatusJobItem | ChatJobStatusRestrictedJobItem)[]
   latest_updated_at: string

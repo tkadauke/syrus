@@ -647,7 +647,7 @@ RSpec.describe ChatSession do
       session = described_class.create!(repository: repo, user: repo.user, conversation_kind: "group")
       session.chat_participants.create!(user: participant, role: "member")
       job = Factories.job_record(
-        user: repo.user, repository: repo, issue_title: "Private Job",
+        user: repo.user, repository: repo, issue_title: "Private Job", state: "closed", closure_reason: "external_pr_merged",
         origin: "private_tasks", origin_id: "private"
       )
       ChatProposal.create!(
@@ -662,6 +662,8 @@ RSpec.describe ChatSession do
       owner_event = events.find { |event| event[:user] == repo.user }
       participant_event = events.find { |event| event[:user] == participant }
       expect(owner_event.dig(:payload, :item)).to include(kind: "job", job_id: job.id, title: "Private Job")
+      expect(owner_event.dig(:payload, :item)).to eq(ChatJobStatusQuery.call(session, user: repo.user).fetch(:items).first)
+      expect(owner_event.dig(:payload, :item, :work_status, :outcome)).to eq("merged")
       expect(participant_event[:payload]).not_to have_key(:item)
       expect(participant_event[:payload]).not_to have_key(:job_id)
     end
