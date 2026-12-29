@@ -30,11 +30,9 @@ module MysqlDbBrowser
       end
 
       def lookup_connection(identifier, context:)
-        connection = Syrus::Host::MysqlConnection.find_by(id: identifier)
-        return unless connection&.agentic_access_enabled?
-
-        credential = CredentialMaterial.credential_for(connection)
-        connection if AgenticAccess.usable_by?(connection, context[:mcp_context], credential: credential)
+        AgenticAccess.connection!(identifier, context: context[:mcp_context])
+      rescue AgenticAccess::ConnectionNotFound, AgenticAccess::AccessDisabled
+        nil
       end
 
       def normalize_scope(scope, kind:)

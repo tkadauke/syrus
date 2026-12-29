@@ -1,16 +1,8 @@
 module MysqlDbBrowser
   class CredentialMaterial
-    CREDENTIAL_TYPE = "mysql_db_browser.connection".freeze
-    CREDENTIAL_ENV_KEY = "MYSQL_DB_BROWSER_PASSWORD".freeze
-    LEGACY_CREDENTIAL_TYPE = "legacy_mysql_connection_credentials".freeze
-    ADMIN_TOOL_NAME = "mysql_db_browser_admin".freeze
-    ALLOWED_TOOLS = %w[
-      mysql_db_browser_admin
-      mysql_db_browser_list_databases
-      mysql_db_browser_list_tables
-      mysql_db_browser_describe_table
-      mysql_db_browser_execute_query
-    ].freeze
+    CREDENTIAL_TYPE = ClientOptions::TYPE
+    ADMIN_TOOL_NAME = ClientOptions::ADMIN
+    ALLOWED_TOOLS = [ ADMIN_TOOL_NAME, *ClientOptions::TOOLS ].freeze
 
     class CredentialStoreUnavailable < StandardError; end
 
@@ -45,28 +37,6 @@ module MysqlDbBrowser
           connection, user: user, credential: credential, scope_type: scope_type, scope_id: scope_id
         ))
         credential
-      end
-
-      def with_password(connection, context:, purpose:, tool_name: nil)
-        raise ArgumentError, "Expected a MySQL connection" unless connection.engine == "mysql"
-
-        if connection.credential_store_credential_id.present?
-          raise CredentialStoreUnavailable, "credential_store plugin must be enabled to read MySQL connection passwords" unless credential_store_enabled?
-
-          CredentialStore::Broker.with_credential_env(
-            context: context,
-            credential: connection.credential_store_credential_id,
-            type: CREDENTIAL_TYPE,
-            env_key: CREDENTIAL_ENV_KEY,
-            purpose: purpose,
-            tool_name: tool_name,
-            target: { host: connection.host }
-          ) do |env, metadata|
-            yield env.fetch(CREDENTIAL_ENV_KEY), metadata
-          end
-        else
-          yield connection.password, { credential_id: nil, credential_type: LEGACY_CREDENTIAL_TYPE }
-        end
       end
 
       def credential_for(connection)
@@ -104,8 +74,8 @@ module MysqlDbBrowser
           target_constraints: {
             "allowed_hosts" => [ connection.host ]
           },
-          allowed_surfaces: %w[admin workflow chat],
-          allowed_tools: ALLOWED_TOOLS
+          allowed_surfaces: credential.persisted? ? credential.allowed_surfaces : %w[admin workflow chat],
+          allowed_tools: credential.persisted? ? credential.allowed_tools : ALLOWED_TOOLS
         }
       end
 
