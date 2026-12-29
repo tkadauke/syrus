@@ -28,6 +28,19 @@ RSpec.describe SyrusBrowser::ArtifactSinks do
       expect(first.image.download).to eq(png_bytes)
     end
 
+    # Regression: the evidence row was committed before its image upload, so
+    # a storage outage left evidence whose image file never arrived.
+    it "records no evidence when the image upload fails" do
+      allow(ActiveStorage::Blob.service).to receive(:upload).and_raise(Errno::ETIMEDOUT, "minio:9000")
+
+      expect {
+        described_class.new(run).capture(bytes: png_bytes, content_type: "image/png", title: "browser_screenshot capture")
+      }.to raise_error(Errno::ETIMEDOUT)
+
+      expect(workflow.visual_evidences.reload).to be_empty
+      expect(ActiveStorage::Attachment.where(record_type: "WorkflowVisualEvidence")).to be_empty
+    end
+
     it "serializes sequence allocation on the source run" do
       sink = described_class.new(run)
 

@@ -150,6 +150,27 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  # Regression: evidence whose file is missing from storage (an upload lost in
+  # a storage outage) answered with a 500.
+  it "answers not found when the evidence image is missing from storage" do
+    workflow = job.workflows.first
+    run = workflow.runs.first
+    evidence = workflow.visual_evidences.create!(
+      run: run, step: run.step, sequence: 1, status: "draft", captured_at: Time.current,
+      page_identity: {}, viewport: {}, content_digest: "digest"
+    )
+    evidence.image.attach(io: StringIO.new("png-data"), filename: "evidence.png", content_type: "image/png")
+    ActiveStorage::Blob.service.delete(evidence.image.blob.key)
+
+    get "/api/v1/app/jobs/#{job.id}/visual_evidence/#{evidence.stable_id}"
+    expect(response).to have_http_status(:not_found)
+    expect(parse_body.dig("error", "code")).to eq("file_missing")
+
+    get "/api/v1/app/jobs/#{job.id}/visual_evidence/#{evidence.stable_id}/thumbnail"
+    expect(response).to have_http_status(:not_found)
+    expect(parse_body.dig("error", "code")).to eq("file_missing")
+  end
+
   it "returns retryable unavailable JSON when visual evidence storage is temporarily unreachable" do
     workflow = job.workflows.first
     run = workflow.runs.first
