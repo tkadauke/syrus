@@ -272,7 +272,10 @@ first. Exhausting either budget requires operator review.
 With `base: failed_workflow_workspace`, Syrus prefers a capable worker with
 access to the failed workspace. The repair gets a writable copy including
 staged, unstaged and untracked files. The original stays untouched.
-The agent must explicitly commit the intended repairs in this copy.
+Before each step, Syrus replaces local Git settings with a clean configuration
+and disables hooks. The repair stops if Git metadata redirects exclude-file
+writes outside the checkout. The agent must explicitly commit the intended
+repairs in this copy.
 Syrus skips the push if the snapshot HEAD is unchanged. With push enabled,
 a committed revert can still be published even if it removes the entire PR diff.
 If the workspace is gone, Syrus restores a published snapshot, checkpoint
