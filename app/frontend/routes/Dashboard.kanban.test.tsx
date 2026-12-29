@@ -265,7 +265,12 @@ describe("App dashboard Kanban", () => {
   })
 
   it("highlights landing Epic cards and only the landing share of their progress bar", async () => {
-    const item = dashboardEpicItem({ state: "in_progress", landing: true, jobs_count: 4, job_state_counts: { landing: 1, running: 1, closed: 1, cancelled: 1 } })
+    const item = dashboardEpicItem({
+      state: "in_progress",
+      landing: true,
+      jobs_count: 4,
+      job_state_counts: { landing: 1, running: 1, closed: 1, cancelled: 1 }
+    })
     mockDashboardFetch(
       dashboardPayload({
         subject: "epic",
