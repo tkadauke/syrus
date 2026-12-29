@@ -245,7 +245,9 @@ export function ViolationDetail({ data, record }: { data: ViolationPayload; reco
               <div key={job.job_id}>
                 <Link to={"/jobs/" + job.job_id}>{job.job_ref}</Link>
                 {job.operator_instructions && (
-                  <Text muted>{t("instructionLabel", { outcome: t(job.operator_instructions.requested_outcome), version: job.operator_instructions.version_number })}</Text>
+                  <Text muted>
+                    {t("instructionLabel", { outcome: t(job.operator_instructions.requested_outcome), version: job.operator_instructions.version_number })}
+                  </Text>
                 )}
               </div>
             ))}
