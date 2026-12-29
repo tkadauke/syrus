@@ -92,6 +92,8 @@ RSpec.describe DataInvariants::ChatToolSet do
 
   it "registers seven confidential, invocation-only tools and discovers only granted resources" do
     definitions = Syrus::PluginRegistry.all_tool_definitions(described_class)
+    expect(definitions.size).to eq(14)
+    definitions = definitions.select { |entry| DataInvariants::PermissionProvider::VIEW_OPERATIONS.key?(entry[:name]) }
     expect(definitions.size).to eq(7)
     definitions.each do |definition|
       descriptor = definition.fetch(:capability_descriptor)
@@ -180,5 +182,149 @@ RSpec.describe DataInvariants::ChatToolSet do
     allow(actor.permission_rules).to receive(:entries).and_return([ { capability: "data_invariants.view_rules", approval_policy: "confirm" } ])
     expect(described_class.new.handle("list_data_invariant_rules", {}, context).error?).to be_falsey
     expect(described_class.new.handle("list_data_invariant_checks", {}, context).error?).to be(true)
+  end
+
+  describe "rule operations" do
+    let(:user) { admin }
+    let(:credential) do
+      CredentialStore::Credential.create!(name: "Reporting", credential_type: "database", scope_type: "instance",
+        created_by: admin, payload: "private connection")
+    end
+    let(:target) { DataInvariants::Target.create!(name: "Reporting", adapter: "mysql", credential_id: credential.id) }
+    let(:draft) do
+      { sql: "SELECT id FROM private_accounts", identity_columns: [ "id" ],
+        cursor: { strategy: "append_only", columns: [ "id" ] }, settings: { max_rows: 10 } }
+    end
+    let(:create_args) { { target_id: target.id, name: "Customers", draft: draft, confirm: true } }
+    let(:database) { target.database(context: McpToolContext.from_chat_session(chat)) }
+    let(:source) { DataInvariants::Database::Source.new("private source", 1) }
+    let(:created) { read("create_data_invariant_rule", **create_args) }
+    let(:refs) do
+      { target_id: target.id, rule_id: created.fetch("rule_id"), version_id: created.fetch("version_id") }
+    end
+
+    before do
+      adapter = database
+      allow(DataInvariants::Database).to receive(:for).with(target, context: satisfy(&:chat?)).and_return(adapter)
+      allow(adapter).to receive(:source_current?).with(source).and_return(true)
+      allow(adapter).to receive(:preview) do |_, on_plan:, on_columns:, **|
+        on_plan.call("type" => "ALL", "key" => nil, "Extra" => "private plan")
+        2.times { |pass| on_columns.call([ "id" ], pass) }
+        source
+      end
+      allow(adapter).to receive(:verify) do |_, on_columns:, **|
+        2.times { |pass| on_columns.call([ "id" ], pass) }
+        source
+      end
+    end
+
+    it "requires an exact audited approval and stages immutable versions, preserving the active version" do
+      result = approved_read("create_data_invariant_rule", **create_args)
+      expect(result).to include("state" => "draft", "number" => 1)
+      expect(result.to_json).not_to include("private")
+      item = ChatPendingAction.last.authorization_items.sole
+      expect(item.normalized_arguments).to eq("target_id" => target.id)
+      expect(item.capability).to eq("data_invariants.edit_rules")
+      owner = target.rules.find(result.fetch("rule_id"))
+      expect(owner.current_version.evaluation).to include("author_id" => user.id, "max_rows" => 10)
+      args = { target_id: target.id, rule_id: owner.id, confirm: true }
+      activation = read("enable_data_invariant_rule", **args, version_id: owner.current_version.id, operation: "full_reset")
+      expect(activation.dig("test", "explain", "full_scans")).to eq(1)
+      edit = args.merge(expected_number: 1, draft: draft.merge(settings: { max_rows: 12 }))
+      expect(read("update_data_invariant_rule", **edit)).to include("number" => 2, "state" => "enabled")
+      expect(read("update_data_invariant_rule", **edit)).to include("status" => "stale_version")
+      expect(owner.reload.active_version.number).to eq(1)
+      expect(owner.current_version.number).to eq(2)
+    end
+
+    it "stages a reset, queues the exact version with chat scope and stops it on disable" do
+      args = refs.merge(confirm: true)
+      read("enable_data_invariant_rule", **args, operation: "full_reset")
+      owner = target.rules.find(refs[:rule_id])
+      read("reset_data_invariant_cursor", **args, operation: "full_reset")
+      expect(owner.reload.pending_cursor).to eq("operation" => "full_reset")
+      expect(owner.checks).to be_empty
+      expect(call_tool("run_data_invariant_rule", **args.merge(version_id: refs[:version_id] + 1)).error?).to be(true)
+      expect(read("run_data_invariant_rule", **args)).to include("state" => "queued")
+      record = owner.checks.sole
+      expect(record.runtime_usage).to include("chat_session_id" => chat.id)
+      expect(record.observations.dig("cursor", "operation")).to eq("full_reset")
+      expect(read("disable_data_invariant_rule", **args)).to include("state" => "disabled")
+      expect(record.reload.state).to eq("disabled")
+    end
+
+    it "returns the bounded report and exact warnings without writing evaluation state" do
+      args = refs
+      owner = target.rules.find(args[:rule_id])
+      original = owner.attributes
+      counts = -> { [ DataInvariants::Rule, DataInvariants::RuleVersion, DataInvariants::Check, DataInvariants::Violation, Job ].map(&:count) }
+      expect do
+        report = read("test_data_invariant_rule", **args)
+        expect(report).to include("status" => "ok", "classification" => "read_only_select")
+        expect(report.fetch("warnings")).to include("order_by_unique_key", "review_full_scan_filters", "check_indexes_on_filter_and_order_columns")
+        expect(read("test_data_invariant_rule", target_id: target.id, draft: draft.merge(cursor: {})))
+          .to include("status" => "invalid_definition", "cursor" => "invalid")
+        bad = create_args.merge(name: "Unsafe", draft: draft.merge(sql: "DELETE FROM accounts"))
+        expect(read("create_data_invariant_rule", **bad).dig("test", "classification")).to eq("rejected")
+      end.not_to change(&counts)
+      expect(owner.reload.attributes).to eq(original)
+    end
+
+    it "rejects unconfirmed, substituted, ambiguous and out-of-scope calls before a query" do
+      name = "create_data_invariant_rule"
+      expect(database).not_to receive(:preview)
+      expect(described_class.new.handle(name, create_args, chat_session: chat).error?).to be(true)
+      expect(described_class.new.handle(name, create_args, chat_session: chat,
+        permission_authorization: authorization(name, create_args.merge(name: "Different"))).error?).to be(true)
+      [ { confirm: "true" }, { target_id: [ target.id ] }, { target: target.name }, { rule_id: rule.id },
+        { draft: draft.merge(credential_id: credential.id) } ].each do |change|
+        expect(call_tool(name, **create_args.merge(change)).error?).to be(true)
+      end
+      expect(call_tool("test_data_invariant_rule", target_id: target.id, draft: draft, version_id: 1).error?).to be(true)
+      credential.update!(allowed_surfaces: [ "admin" ])
+      expect(call_tool(name, **create_args).error?).to be(true)
+      credential.update!(allowed_surfaces: [], scope_type: "user", scope_id: Factories.user.id)
+      expect(call_tool(name, **create_args).error?).to be(true)
+    end
+
+    context "as a non-administrator" do
+      let(:user) { Factories.user(admin: false) }
+
+      it "limits test, edit, activation, cursor and execution grants to their target and rechecks queued authority" do
+        target.action_grants.create!(user_id: user.id, action: "test")
+        expect(described_class.available_for?(chat, tier: :deferred)).to be(true)
+        expect(read("test_data_invariant_rule", target_id: target.id, draft: draft)).to include("status" => "ok")
+        other_target = target.dup
+        other_target.update!(name: "Other")
+        expect(call_tool("test_data_invariant_rule", target_id: other_target.id, draft: draft).error?).to be(true)
+        expect(call_tool("create_data_invariant_rule", **create_args).error?).to be(true)
+        target.action_grants.create!(user_id: user.id, action: "edit")
+        args = refs.merge(confirm: true)
+        expect(call_tool("enable_data_invariant_rule", **args, operation: "full_reset").error?).to be(true)
+        target.action_grants.create!(user_id: user.id, action: "activate")
+        expect(call_tool("enable_data_invariant_rule", **args, operation: "full_reset").error?).to be(true)
+        target.action_grants.create!(user_id: user.id, action: "cursor")
+        expect(read("enable_data_invariant_rule", **args, operation: "full_reset")).to include("state" => "enabled")
+        expect(call_tool("run_data_invariant_rule", **args).error?).to be(true)
+        access = target.action_grants.create!(user_id: user.id, action: "run")
+        record = DataInvariants::Check.find(read("run_data_invariant_rule", **args).fetch("check_id"))
+        access.destroy!
+        expect(database).not_to receive(:scan)
+        DataInvariants::CheckJob.perform_now(record.id)
+        expect(record.reload.state).to eq("unavailable")
+      end
+
+      it "denies every action even with a matching invocation fingerprint" do
+        DataInvariants::ViewGrant::RESOURCES.each { |resource| grant(resource) }
+        expect(database).not_to receive(:preview)
+        DataInvariants::RuleTools::INPUTS.each do |name, (_, required, _)|
+          args = create_args.merge(rule_id: rule.id, version_id: 1, expected_number: 1, operation: "full_reset").slice(*required)
+          args[:draft] = draft if name == "test_data_invariant_rule"
+          expect(call_tool(name, **args).error?).to be(true), name
+        end
+        expect(rule.checks).to be_empty
+        expect(rule.versions).to be_empty
+      end
+    end
   end
 end
