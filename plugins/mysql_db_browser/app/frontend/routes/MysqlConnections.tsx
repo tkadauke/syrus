@@ -463,7 +463,10 @@ function connectionColumns({
       header: t("col_connection"),
       render: (connection) => (
         <div className="min-w-48 max-w-80">
-          <p className="font-medium text-gray-900 dark:text-gray-100">{connection.label}{connection.engine === "postgresql" ? " · PostgreSQL" : ""}</p>
+          <p className="font-medium text-gray-900 dark:text-gray-100">
+            {connection.label}
+            {connection.engine === "postgresql" ? " · PostgreSQL" : ""}
+          </p>
           <p className="mt-1 break-all font-mono text-xs text-gray-500 dark:text-gray-400">
             {connection.host}:{connection.port}
           </p>
@@ -610,7 +613,10 @@ function MobileConnectionCard({
   return (
     <article className="space-y-3 px-4 py-4">
       <div>
-        <p className="font-medium text-gray-900 dark:text-gray-100">{connection.label}{connection.engine === "postgresql" ? " · PostgreSQL" : ""}</p>
+        <p className="font-medium text-gray-900 dark:text-gray-100">
+          {connection.label}
+          {connection.engine === "postgresql" ? " · PostgreSQL" : ""}
+        </p>
         <p className="font-mono text-xs text-gray-500 dark:text-gray-400">
           {connection.host}:{connection.port}
         </p>
@@ -686,7 +692,15 @@ function ConnectionActions({
         </Button>
         {connection.engine !== "postgresql" && (
           <>
-            <Button aria-label={testLabel} disabled={test.isPending} onClick={() => test.mutate()} size="icon" title={testLabel} type="button" variant="secondary">
+            <Button
+              aria-label={testLabel}
+              disabled={test.isPending}
+              onClick={() => test.mutate()}
+              size="icon"
+              title={testLabel}
+              type="button"
+              variant="secondary"
+            >
               <ActionIcon>
                 <path d="M9 3h6" />
                 <path d="M10 3v6.5L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5-9.5V3" />
@@ -990,9 +1004,11 @@ function SchemaBrowser({
         <TabButton active={browserTab === "query"} onClick={() => setBrowserTab("query")}>
           {t("tab_query")}
         </TabButton>
-        {!postgresql && <TabButton active={browserTab === "live"} onClick={() => setBrowserTab("live")}>
-          {t("tab_live")}
-        </TabButton>}
+        {!postgresql && (
+          <TabButton active={browserTab === "live"} onClick={() => setBrowserTab("live")}>
+            {t("tab_live")}
+          </TabButton>
+        )}
       </Page.Nav>
 
       {browserTab === "browse" ? (
