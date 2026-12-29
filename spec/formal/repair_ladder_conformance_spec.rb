@@ -65,4 +65,18 @@ RSpec.describe "RepairLadder cursor conformance" do
 
     expect(disagreements).to be_empty
   end
+
+  it "agrees with the selection oracle on skipped rungs, waits, charges and operator decisions" do
+    ladder = RepairLadder.scenario("provider_transient")
+    cases = FormalConformance.cases("repair_selection")
+    expect(cases.size).to eq(567)
+    cases.each do |example|
+      used = WorkEngine::RelaunchCircuit.history_used(example.fetch("positions"))
+      rung, selected, candidate = ladder.select_rung([ used, ladder.automatic_limit ].min) do |option|
+        [ nil, :wait, :run ].fetch(example.fetch("states").fetch(ladder.operations.index(option.operation)))
+      end
+      expect({ "used" => used, "selected" => selected, "waiting" => candidate == :wait,
+        "surfaced" => rung.actor == :operator }).to eq(example.slice("used", "selected", "waiting", "surfaced"))
+    end
+  end
 end
