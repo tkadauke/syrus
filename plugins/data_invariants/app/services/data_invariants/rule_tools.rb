@@ -66,7 +66,8 @@ module DataInvariants
       action = PermissionProvider::ACTION_OPERATIONS.fetch(name).first
       deny! unless @policy.allowed?(action)
       @target = Target.find(@args.fetch(:target_id))
-      @policy.authorize!(@target, action)
+      @policy.authorize_target!(@target, action)
+      @policy.authorize_credential!(@target) unless name == "disable_data_invariant_rule"
       @rule = @target.rules.find(@args[:rule_id]) if @args.key?(:rule_id)
       public_send(name)
     rescue RuleActivation::Invalid

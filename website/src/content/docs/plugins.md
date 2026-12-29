@@ -1233,7 +1233,10 @@ Each durable action requires `confirm: true` and approval for the exact request.
 Use numeric target, rule and version IDs. Administrators have all actions.
 Other operators need separate target grants for editing, testing, activation,
 execution and cursor changes. Viewing and connection management confer no
-rule actions. Credential scope and chat access restrictions still apply.
+rule actions. Activation checks that the publisher can run scheduled checks
+with the original chat or admin credential access. Workers recheck access
+before execution. Disabling a rule requires activation permission and works
+even when its credential is unavailable.
 
 In **Admin → Data Invariants**, a new rule starts as a draft. Saving an edit
 leaves the active version running. Select a version, choose a cursor action
