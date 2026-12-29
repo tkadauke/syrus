@@ -11,6 +11,8 @@ module CredentialStore
 
     class << self
       def database_connections(context)
+        return if context.consumer.blank?
+
         DatabaseConnections.new(context) if CredentialStore.enabled?
       end
 

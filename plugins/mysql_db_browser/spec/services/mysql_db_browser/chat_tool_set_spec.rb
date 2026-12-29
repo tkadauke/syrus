@@ -7,7 +7,9 @@ RSpec.describe MysqlDbBrowser::ChatToolSet do
     allow(MysqlDbBrowser).to receive(:enabled?).and_return(false)
     Factories.mysql_connection(agentic_access_enabled: true)
 
+    expect(Syrus::Host::DatabaseProfiles).not_to receive(:configured?)
     expect(described_class.available_for?(chat_session, tier: :essential)).to be(false)
+    expect(described_class.tool_definitions.pluck(:name)).not_to include("postgresql_read")
   end
 
   it "is available when connections exist so agents can inspect safe access metadata" do
