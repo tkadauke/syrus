@@ -49,27 +49,32 @@ module Api
           def update
             return save_postgresql if postgresql?
 
-            connection = find_connection
-            connection.assign_attributes(connection_params)
             password = params.dig(:mysql_connection, :password).presence
+            connection = Syrus::Host::MysqlConnection.transaction do
+              record = Syrus::Host::MysqlConnection.lock.find(params[:id])
+              record.assign_attributes(connection_params)
+              server_changed = record.will_save_change_to_host? || record.will_save_change_to_port?
+              raise ArgumentError if server_changed && password.nil? && record.has_password?
 
-            if connection.valid?
-              credential = ::MysqlDbBrowser::CredentialMaterial.credential_for(connection)
+              next record unless record.valid?
+
+              credential = ::MysqlDbBrowser::CredentialMaterial.credential_for(record)
               scope = requested_scope(
                 default_type: credential&.scope_type || "user",
                 default_id: credential&.scope_id || Syrus::Host::Current.user.id
               )
-              Syrus::Host::MysqlConnection.transaction do
-                connection.save!
-                if password
-                  ::MysqlDbBrowser::CredentialMaterial.store!(connection, password, user: Syrus::Host::Current.user, **scope)
-                else
-                  ::MysqlDbBrowser::CredentialMaterial.sync_metadata!(connection, user: Syrus::Host::Current.user, **scope)
-                end
+              record.save!
+              if password
+                ::MysqlDbBrowser::CredentialMaterial.store!(record, password, user: Syrus::Host::Current.user, **scope)
+              else
+                ::MysqlDbBrowser::CredentialMaterial.sync_metadata!(record, user: Syrus::Host::Current.user, **scope)
               end
-              render json: { mysql_connection: connection_json(connection) }
-            else
+              record
+            end
+            if connection.errors.any?
               render_error("validation_failed", connection.errors.full_messages.to_sentence, status: :unprocessable_content)
+            else
+              render json: { mysql_connection: connection_json(connection) }
             end
           rescue ::MysqlDbBrowser::CredentialMaterial::CredentialStoreUnavailable => e
             render_error("plugin_disabled", e.message, status: :not_found)
