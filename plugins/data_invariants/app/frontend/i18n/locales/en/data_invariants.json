@@ -42,7 +42,7 @@
   "incremental": "Incremental cursor (JSON or null)",
   "options": "Parameters, consistency and limits (JSON)",
   "confirm": "I confirm that the same keys still identify the same violations.",
-  "unsafeInteger": "Put large integer parameter values in double quotes to preserve every digit.",
+  "unsafeInteger": "Put large integers in parameters and cursor settings in double quotes to preserve every digit.",
   "badJson": "Check the JSON configuration.",
   "test": "Test query",
   "publish": "Test and save version",
