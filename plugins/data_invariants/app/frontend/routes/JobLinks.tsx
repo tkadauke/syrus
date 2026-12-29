@@ -4,7 +4,7 @@ import { Button, Notice, Section, Text } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
 import { root, useAction } from "./Editor"
 
-type Proposal = { rule_id: number; violation_id: number; requested_outcome: string; repository: string; confirmation: string }
+type Proposal = { rule_id: number; violation_id: number; requested_outcome: string; repository: string; rendered_prompt: string; confirmation: string }
 type Observations = { completed_at: string | null; resolved_by_check_at: string | null; recurrence_observed_at: string | null }
 type JobLink = {
   id: number
@@ -31,6 +31,8 @@ function FileJob({ proposal }: { proposal: Proposal }) {
   return (
     <div className="grid min-w-0 gap-3 break-words">
       <Text>{t("reviewJob", { repository, outcome: t(requested_outcome), id: violation_id })}</Text>
+      <Text muted>{t("newJobPrompt")}</Text>
+      <pre className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{proposal.rendered_prompt}</pre>
       <div className="flex flex-wrap gap-2">
         <Button
           variant="primary"
