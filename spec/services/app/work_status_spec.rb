@@ -21,7 +21,8 @@ RSpec.describe App::WorkStatus do
   end
 
   it "distinguishes preemption, external closure, successful completion and merging" do
-    { "preempted" => "preempted", "external_pr_closed" => "closed", "external_pr_merged" => "merged",
+    { "cancelled" => "cancelled", "operator_cancelled" => "cancelled",
+      "preempted" => "preempted", "external_pr_closed" => "closed", "external_pr_merged" => "merged",
       "promotion_landed" => "merged", "no_changes" => "no_change_needed", "investigation_reported" => "completed",
       "repair_exhausted" => "gave_up", nil => "closed" }.each do |reason, key|
       expect(described_class.classify("closed", reason)[:effective_state]).to eq(key)
