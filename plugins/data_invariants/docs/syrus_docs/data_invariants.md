@@ -326,6 +326,16 @@ rule, conflicting manual edit or failed sample prevents installation. Review
 the staged versions before activating each one. Existing active versions
 continue running until explicitly replaced.
 
+The optional MySQL pack `syrus_relational` version 1 checks approval records,
+unreleased locks, active work under terminal parents, idle Workflows,
+running Jobs without active Workflows, failed or abandoned dependencies
+and stranded landing ownership. Lock leaks and stalled landing lanes have
+a 15-minute grace period. Blockers get one hour and idle work gets two
+hours, extended to three days for a running Job whose last Workflow is
+blocked. Terminal WorkUnit lock ownership is also reported immediately,
+once per owner. Each rule requests a full scan every hour to catch changes
+to related records.
+
 ## Definitions
 
 Choose the adapter explicitly. Use `syrus` for the local MySQL primary with the
