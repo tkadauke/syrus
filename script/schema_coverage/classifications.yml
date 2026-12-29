@@ -1,0 +1,41 @@
+---
+active_storage_attachments:
+  classification: framework_internal
+  owner: Rails
+  reason: Framework-managed storage
+active_storage_blobs:
+  classification: framework_internal
+  owner: Rails
+  reason: Framework-managed storage
+active_storage_variant_records:
+  classification: framework_internal
+  owner: Rails
+  reason: Framework-managed storage
+solid_queue_claimed_executions:
+  classification: framework_internal
+  owner: Rails
+  reason: Framework-managed storage
+solid_queue_failed_executions:
+  classification: framework_internal
+  owner: Rails
+  reason: Framework-managed storage
+solid_queue_jobs:
+  classification: framework_internal
+  owner: Rails
+  reason: Framework-managed storage
+solid_queue_pauses:
+  classification: framework_internal
+  owner: Rails
+  reason: Framework-managed storage
+solid_queue_processes:
+  classification: framework_internal
+  owner: Rails
+  reason: Framework-managed storage
+solid_queue_ready_executions:
+  classification: framework_internal
+  owner: Rails
+  reason: Framework-managed storage
+solid_queue_scheduled_executions:
+  classification: framework_internal
+  owner: Rails
+  reason: Framework-managed storage
