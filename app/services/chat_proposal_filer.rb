@@ -26,7 +26,6 @@ class ChatProposalFiler
       ordered = lock_ordered_proposals(ordered)
       ensure_repository_scope!(ordered)
       warnings = self.class.warnings_for(ordered)
-      job_by_proposal_id = existing_jobs_for(ordered)
 
       ordered.each do |proposal|
         unless proposal.proposed?
@@ -47,7 +46,6 @@ class ChatProposalFiler
           proposal_attrs[:job] = materialized
           attach_to_chat_session!(proposal, materialized)
           jobs << materialized
-          job_by_proposal_id[proposal.id] = materialized
         when Epic
           proposal_attrs[:epic] = materialized
           attach_to_chat_session!(proposal, materialized)
@@ -57,7 +55,7 @@ class ChatProposalFiler
         end
 
         proposal.update!(proposal_attrs)
-        wire_dependencies_for(proposal, materialized, job_by_proposal_id)
+        wire_dependencies_for(proposal, materialized)
         ChatEpicProposalDependencyWirer.new(user: user).resolve_confirmed_proposal!(proposal) if materialized.is_a?(Epic)
         resolve_pending_proposal_dependencies_for(proposal, materialized) if materialized.is_a?(Job)
         # Advance the Job out of :triaging AFTER deps are wired so
@@ -78,7 +76,12 @@ class ChatProposalFiler
   end
 
   def self.ordered_closure(selected_proposals)
-    closure = ChatProposal.transitive_upstream_closure(selected_proposals)
+    # A separate repository or an atomic bundle requires its own confirmation.
+    # Stop traversal at the boundary, including any ancestors behind it.
+    scopes = selected_proposals.map { |proposal| [ proposal.chat_session_id, proposal.effective_repository&.id ] }.to_set
+    closure = ChatProposal.transitive_upstream_closure(selected_proposals) do |upstream|
+      upstream.parent_proposal_id.nil? && scopes.include?([ upstream.chat_session_id, upstream.effective_repository&.id ])
+    end
     ChatProposal.topological_sort(closure.to_a)
   end
 
@@ -115,12 +118,6 @@ class ChatProposalFiler
 
     foreign = proposals.find { |proposal| proposal.effective_repository&.id != repository.id }
     raise ActiveRecord::RecordNotFound, "proposal #{foreign.id} is outside this repository" if foreign
-  end
-
-  def existing_jobs_for(proposals)
-    proposals.select { |proposal| proposal.filed? && proposal.job_id.present? }
-      .index_by(&:id)
-      .transform_values(&:job)
   end
 
   KIND_DISPATCH = {
@@ -300,35 +297,13 @@ class ChatProposalFiler
     value.to_s.split(",")
   end
 
-  def wire_dependencies_for(proposal, materialized, job_by_proposal_id)
-    wire_job_dependencies_for(proposal, materialized, job_by_proposal_id) if materialized.is_a?(Job)
+  def wire_dependencies_for(proposal, materialized)
+    wire_job_dependencies_for(proposal, materialized) if materialized.is_a?(Job)
     wire_epic_dependencies_for(proposal, materialized) if materialized.is_a?(Epic)
   end
 
-  def wire_job_dependencies_for(proposal, job, job_by_proposal_id)
-    proposal.dependencies.each do |dependency|
-      depends_on_job = job_by_proposal_id[dependency.id] || dependency.job
-      requirement = ProposalJobDependencyRequirements.for_proposal_slug(proposal, dependency.slug)
-      unless depends_on_job
-        create_pending_proposal_dependency!(job, dependency, requirement: requirement)
-        next
-      end
-
-      validate_dependency_target!(
-        depends_on_job,
-        satisfaction_mode: requirement&.fetch("satisfaction_mode", "success") || "success",
-        required_deployment_stage_name: requirement&.fetch("required_deployment_stage_name", nil),
-        dependent_job: job
-      )
-      JobDependency.find_or_create_by!(
-        job: job,
-        depends_on_job: depends_on_job
-      ) do |job_dependency|
-        job_dependency.source = "manual"
-        job_dependency.created_by_user = user
-        apply_dependency_requirement!(job_dependency, requirement)
-      end
-    end
+  def wire_job_dependencies_for(proposal, job)
+    wire_job_prerequisites!(proposal, job)
 
     Array(proposal.depends_on_epic_ids).each do |epic_id|
       epic = Epic.accessible_to(user).find_by(id: epic_id)
@@ -340,27 +315,6 @@ class ChatProposalFiler
         depends_on_epic: epic,
         source: "manual",
         created_by_user: user
-      )
-    end
-
-    Array(proposal.depends_on_job_ids).each do |job_id|
-      depends_on_job = Job.visible_to(user).find_by(id: job_id)
-      next unless depends_on_job
-
-      requirement = ProposalJobDependencyRequirements.for_job_id(proposal, job_id)
-      validate_dependency_target!(
-        depends_on_job,
-        satisfaction_mode: requirement&.fetch("satisfaction_mode", "success") || "success",
-        required_deployment_stage_name: requirement&.fetch("required_deployment_stage_name", nil),
-        dependent_job: job
-      )
-      JobDependency.create!(
-        job: job,
-        depends_on_job: depends_on_job,
-        source: "manual",
-        created_by_user: user,
-        satisfaction_mode: requirement&.fetch("satisfaction_mode", "success") || "success",
-        required_deployment_stage_name: requirement&.fetch("required_deployment_stage_name", nil)
       )
     end
 

@@ -179,6 +179,10 @@ la:
         terminal_states_mutually_exclusive: "exceptio simul consumpta et infirmata esse non potest"
 
   services:
+    proposal_dependencies:
+      same_train: "%{target} cum hoc Epic simul integratur. Exspectatio %{mode} integrationem impediret. Utere success aut opus in plura Epics divide."
+      unavailable: "Dependentia %{target} deest aut adiri nequit. Aditum verifica et dependentiam ante submissionem corrige."
+      invalid: "%{mode} (%{stage}) pro %{target} adhiberi nequit. %{reason}"
     force_push:
       remote_holds_unrebased_work: "force_push: ramus remotus opus continet quod haec rebasis non fert"
     recovery_decision:
