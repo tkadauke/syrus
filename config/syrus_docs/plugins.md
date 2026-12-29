@@ -170,39 +170,24 @@ database, filesystem, network, and credential access. Install only reviewed
 plugin directories from trusted sources. Dropped-in plugins cannot add
 third-party Ruby gems; they may depend on Rails and use Syrus's plugin APIs.
 
-For packaged plugins, an administrator uploads the archive on **Admin →
-Plugins** or runs `syrus plugin install PATH`. Syrus validates the package and
-signature, rejects revoked releases, and stages a capability manifest for
-review. Staging leaves installed plugins unchanged. Confirmation is explicit; CLI
-scripts use `--yes`. The capability manifest is disclosure, not enforcement,
-and plugin tools still use normal permissions. Updates and removals follow the
-same confirmation gate. After confirmation, **Apply changes** synchronizes the
-active set and restarts the fleet. `syrus plugin list` reports versions, trust,
-sources, and health; `syrus plugin remove NAME` stages removal. Import/export
-lockfiles record name, version, digest, source, and registry provenance while
-the database remains canonical.
+In **Admin → Plugins → External**, upload a package or choose **Install** under **Uploaded releases**.
+**Delete** permanently removes an unused copy. **Unsigned local** means the upload lacks a publisher signature.
+Syrus validates packages and signatures and rejects revoked releases. **Uninstall** starts a removal review.
+Review added and removed access, then confirm or **Discard**. Staging leaves installed plugins unchanged.
+Declared access does not restrict plugin code. Normal tool permissions still apply.
 
-In **Admin → Plugins → External**, review added and removed access before
-confirming. **Discard** cancels a review. **Uninstall** starts a removal
-review. Under **Uploaded releases**, choose **Install** to reuse a saved
-package or **Delete** to permanently remove an unused copy. An **Unsigned
-local** upload has no publisher signature. Only install code you trust.
+If publication fails or the signature is missing or invalid, choose **Retry publishing** before restarting.
+**Apply changes** loads published changes by restarting all processes, including workers with active runs.
+If the request fails, fix the reported problem and retry. Check **Convergence** for restart progress.
+For degraded plugins, check load errors, dependencies and quarantine settings.
 
-If publication fails or the published list has a missing or invalid signature,
-choose **Retry publishing**. Restarting alone cannot load unpublished changes.
-Once published, **Apply changes** restarts all Syrus processes, including
-workers with active runs. If the restart request fails, correct the reported
-problem and choose **Apply changes** again. Check **Convergence** while waiting
-for restart. For degraded plugins, check load errors, dependencies and
-quarantine settings.
+The CLI stages changes with `syrus plugin install PATH` or `syrus plugin remove NAME`. Scripts confirm with `--yes`.
+`syrus plugin list` shows versions, trust, sources and health. Lockfiles record names, versions, digests,
+sources and registry provenance. Importing a lockfile requires confirmation before changes take effect.
 
-`syrus plugin install NAME[@VERSION]` first reuses a stored release, which
-supports rollback, then consults the synchronized git registry index at
-`$SYRUS_DATA_ROOT/plugin-registry/index/NAME/VERSION.json`. Each entry contains
-`name`, `version`, `artifact_url`, and `signature_url`; artifact URLs must use
-HTTPS. Omitting the version selects the highest indexed semantic version. The
-downloaded archive and detached signature pass through the same validation,
-trust, storage, and confirmation path as an upload.
+`syrus plugin install NAME[@VERSION]` first reuses stored releases for rollback, then checks the registry.
+Omit the version for the highest indexed semantic version. Downloads require HTTPS and a detached signature
+and follow the same validation, trust, storage and confirmation steps as uploads.
 
 The built-in canonical registry is enabled by default and administrators can
 disable it or add additional HTTPS or git+https registries. The legacy
