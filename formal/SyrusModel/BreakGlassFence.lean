@@ -53,7 +53,10 @@ theorem reserved_world {nI nU nK : Nat} {w : World nI nU nK}
    stutter. While transferring, the transaction holds the lineage and the
    unique index serializes other contenders. Discovery may happen at any
    point. A retry and an executor share the same locked decision. Executors
-   lock through the Job before acquiring policy-specific descendants. The
+   lock the Epic, when present, before the Job, including when an operator
+   invokes reconciliation. Workspace and completion repairs take the
+   Workflow lineage before writing artifacts or descendants. These locks
+   refine the single mutation interval without changing its guard. The
    mutation includes the persisted event, but subsequent commit callbacks
    are outside this transaction and are not modelled here. A worker death
    followed by retry scheduling is two inspect/check/release sequences.
