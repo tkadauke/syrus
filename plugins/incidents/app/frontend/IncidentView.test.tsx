@@ -145,3 +145,43 @@ it("switches to the scheduled migration and exercise fields", async () => {
     expect(screen.getByLabelText(label)).toBeRequired()
   }
 })
+
+it("shows prior history exposure and creates a shared request without approving it", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (String(url).includes("participants"))
+      return jsonResponse(
+        init?.method === "POST"
+          ? { revision: "audience", before: 4, after: 6, new_readers: 2, repository: "example/web" }
+          : {
+              lead: "user-1",
+              responders: [{ key: "user-1", name: "Alex" }],
+              readers: 4,
+              responding: true,
+              subscribed: false,
+              handovers: [],
+              available: [{ id: 8, slug: "example/web" }]
+            }
+      )
+    if (String(url).includes("incident_decisions")) return jsonResponse({ decisions: [] })
+    return jsonResponse({ incident: { ...incident, repositories: [] } })
+  })
+  visit("/incidents/INC-7")
+  fireEvent.change(await screen.findByRole("combobox"), { target: { value: "expand_audience:8" } })
+  fireEvent.change(screen.getByLabelText("Rationale"), { target: { value: "Shared API" } })
+  fireEvent.change(screen.getByLabelText("Evidence"), { target: { value: "Trace" } })
+  expect(screen.queryByText("Request confirmation")).not.toBeInTheDocument()
+  fireEvent.click(screen.getByText("Preview audience"))
+  expect(await screen.findByText(/4 → 6 readers · 2 new/)).toBeInTheDocument()
+  expect(screen.getByText(/earlier comments, reviews and uploads/)).toBeInTheDocument()
+  fireEvent.click(screen.getByText("Request confirmation"))
+  await waitFor(() => {
+    const request = fetch.mock.calls.find(([url, init]) => String(url).endsWith("incident_decisions") && init?.method === "POST")
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
+      incident_id: "INC-7",
+      preview_revision: "audience",
+      operation: "expand_audience",
+      proposal: { repository_id: 8 }
+    })
+  })
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/decide"))).toBe(false)
+})

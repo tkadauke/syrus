@@ -66,7 +66,8 @@
     "abort_conditions": "Abbruchbedingungen",
     "rollback_plan": "Rollback-Plan",
     "success_criteria": "Erfolgskriterien",
-    "outcome": "Ergebnis"
+    "outcome": "Ergebnis",
+    "new_readers": "Neue Leseberechtigte"
   },
   "expand_audience": "Vorfallsverlauf mit einem weiteren Repository teilen",
   "preview": "Meldung prüfen",
@@ -93,5 +94,27 @@
   "excerpt": "Lass nur die Belege stehen, die du teilen möchtest",
   "previewEvidence": "Belege prüfen",
   "shareEvidence_one": "Nur die eine Person mit Zugriff auf diesen Vorfall kann den folgenden Text lesen.",
-  "shareEvidence_other": "Alle {{count}} Personen mit Zugriff auf diesen Vorfall können den folgenden Text lesen."
+  "shareEvidence_other": "Alle {{count}} Personen mit Zugriff auf diesen Vorfall können den folgenden Text lesen.",
+  "team": "Einsatzteam",
+  "lead": "Leitung",
+  "responders": "Einsatzkräfte",
+  "coworker": "Coworker Nr. {{user}}",
+  "subscribe": "Abonnieren",
+  "unsubscribe": "Abo beenden",
+  "join": "Als Einsatzkraft mitmachen",
+  "leave": "Einsatzteam verlassen",
+  "access": "Aktuell leseberechtigt · {{readers}}. Ein Abo oder die Teilnahme gewährt keinen Repository-Zugriff.",
+  "manage": "Leitung und Repositorys verwalten",
+  "choose": "Änderung auswählen",
+  "handover": "Leitung übergeben",
+  "handovers": "Letzte Übergaben",
+  "add": "Repository hinzufügen",
+  "remove": "Repository entfernen",
+  "revocation": "Wer nur über dieses Repository Zugriff hat, verliert ihn sofort. Das gilt auch für dich.",
+  "previewAccess": "Leserkreis prüfen",
+  "delta": "{{before}} → {{after}} Leseberechtigte · {{new_readers}} neu",
+  "exposure": "Neue Leser sehen auch frühere Kommentare, Reviews und Uploads. Eine menschliche Einsatzkraft mit Schreibzugriff auf das neue Repository muss unter Entscheidungen bestätigen.",
+  "request": "Bestätigung anfordern",
+  "teamError": "Änderung nicht möglich. Prüfe deinen Zugriff, übergib vor dem Austritt die Leitung und behalte mindestens eine menschliche Einsatzkraft im Team.",
+  "teamChanged": "Teilnahme am Vorfall aktualisiert."
 }

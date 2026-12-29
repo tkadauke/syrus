@@ -51,6 +51,7 @@ export function DecisionCard({ row }: { row: Request }) {
   return (
     <Card>
       <h3 className="font-semibold">{t(row.action)}</h3>
+      {row.action === "expand_audience" && <p className="mt-2">{t("exposure")}</p>}
       <p className="text-sm text-text-secondary">{actor(row.requester)}</p>
       <dl className="my-3 space-y-2">
         {Object.entries({ ...row.proposal, rationale: row.rationale, evidence: row.evidence }).map(([field, value]) => (
