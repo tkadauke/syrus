@@ -52,6 +52,8 @@ RSpec.describe Syrus::Host::PublicApis do
     contracts.flat_map(&:keys).each do |name|
       expect(names).to include("Syrus::Host::#{name}")
     end
+    expect(Syrus::Host::StoredUpload).to respond_to(:save_with_file)
+    expect(Syrus::Host::RepositoryConfigIssue).to respond_to(:hold_schedule?)
     expect(Syrus::Host::Record).to equal(ApplicationRecord)
     expect(Syrus::Host::BackgroundJob).to equal(ApplicationJob)
     expect(Syrus::Host::PluginInvocation).to equal(Syrus::PluginInvocation)
