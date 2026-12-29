@@ -540,7 +540,10 @@ search path. A missing or inaccessible first schema fails the connection test.
 Agent access and browser writes remain separate opt-ins. Scheduled reads
 require their own explicit credential grant and run in a read-only transaction.
 Rotating a password takes effect on the next connection. Revoking it hides the
-profile from consumers and blocks further queries.
+profile from consumers and blocks further queries. MySQL schema grants permit
+only the requested catalog operations. Reading application rows requires a
+separate query grant. For queries rejected before execution, the audit log
+records the reason and omits the submitted SQL.
 
 MySQL DB Browser connections inherit access from their Credential Store scope:
 user, repository, team, or instance. New connections default to the creating

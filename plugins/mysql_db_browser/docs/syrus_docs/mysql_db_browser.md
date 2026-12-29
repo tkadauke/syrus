@@ -193,7 +193,8 @@ through five MCP tools exposed via `mcp_tool_set`/`chat_mcp_tool_set`
 - `mysql_db_browser_list_databases` / `mysql_db_browser_list_tables` /
   `mysql_db_browser_describe_table` - thin MCP wrappers around
   `SchemaInspector#databases`/`#tables`/`#table`, the same schema-browse path
-  the UI uses.
+  the UI uses. Each grant permits only its own catalog operations. Reading
+  application rows requires separate query permission.
 - `mysql_db_browser_execute_query` - runs a statement through
   `QueryExecutor#execute`, the same guardrailed path as the Query/Content
   tabs (see Read-only guardrails and audit log below) - read-only unless the
@@ -326,7 +327,9 @@ escaper before running it). Guardrails, mirroring `AdminMysql::Inspector`:
 - **Audit log** - every query and schema-inspection statement, successful,
   rejected, or failed, is recorded
   to `MysqlQueryAudit` (`mysql_connection`, `user`, `statement`, `read_only`,
-  `success`, `row_count`, `error_message`, `duration_ms`). A pending row is
+  `success`, `row_count`, `error_message`, `duration_ms`). For SQL rejected
+  before execution, the log stores a placeholder and the rejection reason
+  so submitted literals stay out of the log. A pending row is
   persisted before MySQL executes and then updated with the outcome. Audit
   creation failures stop execution, and stored statements and error messages
   are safely bounded to their audit columns' 65,535-byte capacity.

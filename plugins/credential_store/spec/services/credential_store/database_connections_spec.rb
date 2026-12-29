@@ -178,6 +178,38 @@ RSpec.describe CredentialStore::DatabaseConnections do
     expect(service.test(profile.id)).to include(success: false)
   end
 
+  it "limits each schema consumer to its fixed catalog operations even on a writable profile" do
+    mysql = Factories.mysql_connection(host: profile.host, credential_store_credential_id: credential.id,
+      agentic_access_enabled: true, allow_writes: true)
+    caller_context = McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER, user:)
+    {
+      "mysql_db_browser_list_databases" => [ :databases, :tables, "SCHEMATA" ],
+      "mysql_db_browser_list_tables" => [ :tables, :columns, "TABLES" ],
+      "mysql_db_browser_describe_table" => [ :columns, :databases, "COLUMNS" ]
+    }.each do |consumer, (operation, forbidden, catalog)|
+      credential.update!(credential_type: "mysql_db_browser.connection", allowed_tools: [ consumer ])
+      access = connections(consumer, caller_context)
+      driver = instance_double(Mysql2::Client)
+      expect(Mysql2::Client).to receive(:new).once.and_return(driver)
+      expect { access.with_session(mysql.id) { raise "unexpected" } }.to raise_error(described_class::Unavailable)
+      expect { access.with_mysql_client(mysql.id) { raise "unexpected" } }.to raise_error(described_class::Unavailable)
+      expect(driver).to receive(:query).with("START TRANSACTION READ ONLY")
+      expect(driver).to receive(:query).with(a_string_including("FROM information_schema.#{catalog}")) do |sql|
+        expect(sql).not_to include("UNION")
+        []
+      end
+      expect(driver).to receive(:close)
+      access.with_mysql_metadata(mysql.id) do |session|
+        expect { session.query("SELECT * FROM users") }.to raise_error(described_class::Unavailable)
+        expect { session.query(forbidden) }.to raise_error(described_class::Unavailable)
+        expect(session.query(operation, database: "data' UNION SELECT 1", table: "reports")).to eq([])
+        credential.update!(revoked_at: Time.current)
+        expect { session.query(operation) }.to raise_error(described_class::Unavailable)
+      end
+      credential.update!(revoked_at: nil)
+    end
+  end
+
   it "opens a read-only MySQL transaction and closes the client on consumer failure" do
     credential.update!(credential_type: "mysql_db_browser.connection", allowed_tools: [ "database.scheduled_read" ])
     mysql = Factories.mysql_connection(host: profile.host, credential_store_credential_id: credential.id, allow_writes: true)

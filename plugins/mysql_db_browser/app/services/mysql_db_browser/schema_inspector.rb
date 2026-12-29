@@ -8,7 +8,6 @@ module MysqlDbBrowser
   # is built around a standalone Mysql2::Client so it can point at any
   # registered MysqlConnection.
   class SchemaInspector
-    QUERY_TIMEOUT_MS = 3_000
     MAX_TABLES = 500
     MAX_COLUMNS = 1_000
     MAX_INDEXES = 500
@@ -33,11 +32,7 @@ module MysqlDbBrowser
 
     def databases
       with_client do |client|
-        rows = query(client, <<~SQL.squish)
-          SELECT SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
-          FROM information_schema.SCHEMATA
-          ORDER BY SCHEMA_NAME
-        SQL
+        rows = query(client, :databases)
 
         {
           available: true,
@@ -50,13 +45,7 @@ module MysqlDbBrowser
     def tables(database, compact: false)
       with_client do |client|
         safe_section do
-          rows = query(client, <<~SQL.squish)
-            SELECT TABLE_NAME, TABLE_TYPE, ENGINE, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH,
-                   CREATE_TIME, UPDATE_TIME, TABLE_COMMENT
-            FROM information_schema.TABLES
-            WHERE TABLE_SCHEMA = #{quote(client, database)}
-            ORDER BY TABLE_NAME
-          SQL
+          rows = query(client, :tables, database)
 
           {
             available: true,
@@ -97,7 +86,7 @@ module MysqlDbBrowser
         consumer: tool_name || CredentialMaterial::ADMIN_TOOL_NAME)
       raise Unavailable, "Database connection unavailable" unless service
 
-      service.with_mysql_client(connection.id, &block)
+      service.with_mysql_metadata(connection.id, &block)
     rescue CredentialStore::DatabaseConnections::Unavailable => e
       raise Unavailable, e.message
     end
@@ -106,17 +95,17 @@ module MysqlDbBrowser
       context || Syrus::Host::ToolContext.new(surface: Syrus::Host::MysqlConnection::ADMIN_SURFACE, role: nil, user: Syrus::Host::Current.user)
     end
 
-    def query(client, sql)
-      audit = QueryAudit.start!(connection: connection, user: audit_user, actor: context&.agent_actor, statement: client.redact(sql), read_only: true)
+    def query(client, operation, database = nil, table = nil)
       started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      begin
-        rows = client.query(mysql_timeout_hint(sql)).to_a
-        QueryAudit.succeed!(audit, row_count: rows.length, duration_ms: elapsed_ms(started_at))
-        rows
-      rescue StandardError => e
-        QueryAudit.fail!(audit, error_message: client.redact(e.message), duration_ms: elapsed_ms(started_at))
-        raise
+      audit = nil
+      rows = client.query(operation, database:, table:) do |statement|
+        audit = QueryAudit.start!(connection: connection, user: audit_user, actor: context&.agent_actor, statement:, read_only: true)
       end
+      QueryAudit.succeed!(audit, row_count: rows.length, duration_ms: elapsed_ms(started_at))
+      rows
+    rescue StandardError => e
+      QueryAudit.fail!(audit, error_message: client.redact(e.message), duration_ms: elapsed_ms(started_at)) if audit
+      raise
     end
 
     def audit_user
@@ -125,16 +114,6 @@ module MysqlDbBrowser
 
     def elapsed_ms(started_at)
       ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
-    end
-
-    # Guards against a slow/unreachable external host hanging a request, same
-    # posture as AdminMysql::Inspector#mysql_timeout_hint.
-    def mysql_timeout_hint(sql)
-      sql.to_s.sub(/\ASELECT\b/i, "SELECT /*+ MAX_EXECUTION_TIME(#{QUERY_TIMEOUT_MS}) */")
-    end
-
-    def quote(client, value)
-      "'#{client.escape(value.to_s)}'"
     end
 
     def system_schema?(database)
@@ -172,12 +151,7 @@ module MysqlDbBrowser
     end
 
     def table_info(client, database, table_name)
-      rows = query(client, <<~SQL.squish)
-        SELECT TABLE_TYPE, ENGINE, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH, AUTO_INCREMENT,
-               CREATE_TIME, UPDATE_TIME, TABLE_COLLATION, TABLE_COMMENT
-        FROM information_schema.TABLES
-        WHERE TABLE_SCHEMA = #{quote(client, database)} AND TABLE_NAME = #{quote(client, table_name)}
-      SQL
+      rows = query(client, :info, database, table_name)
 
       row = rows.first
       raise NotFound, "Table #{database}.#{table_name} was not found" unless row
@@ -198,19 +172,9 @@ module MysqlDbBrowser
     end
 
     def columns(client, database, table_name)
-      rows = query(client, <<~SQL.squish)
-        SELECT COLUMN_NAME, COLUMN_TYPE, DATA_TYPE, IS_NULLABLE, COLUMN_KEY, COLUMN_DEFAULT,
-               EXTRA, CHARACTER_MAXIMUM_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, COLUMN_COMMENT
-        FROM information_schema.COLUMNS
-        WHERE TABLE_SCHEMA = #{quote(client, database)} AND TABLE_NAME = #{quote(client, table_name)}
-        ORDER BY ORDINAL_POSITION
-      SQL
+      rows = query(client, :columns, database, table_name)
       if rows.empty?
-        exists = query(client, <<~SQL.squish)
-          SELECT TABLE_NAME
-          FROM information_schema.TABLES
-          WHERE TABLE_SCHEMA = #{quote(client, database)} AND TABLE_NAME = #{quote(client, table_name)}
-        SQL
+        exists = query(client, :exists, database, table_name)
         raise NotFound, "Table #{database}.#{table_name} was not found" if exists.empty?
       end
 
@@ -238,12 +202,7 @@ module MysqlDbBrowser
     end
 
     def indexes(client, database, table_name)
-      rows = query(client, <<~SQL.squish)
-        SELECT INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME, INDEX_TYPE
-        FROM information_schema.STATISTICS
-        WHERE TABLE_SCHEMA = #{quote(client, database)} AND TABLE_NAME = #{quote(client, table_name)}
-        ORDER BY INDEX_NAME, SEQ_IN_INDEX
-      SQL
+      rows = query(client, :indexes, database, table_name)
 
       list = rows.group_by { |row| row["INDEX_NAME"] }.map do |name, index_rows|
         {
@@ -264,20 +223,9 @@ module MysqlDbBrowser
     # query builder's join step can pick either direction and derive the
     # join condition without caring which side is "this" table.
     def foreign_keys(client, database, table_name)
-      outgoing = query(client, <<~SQL.squish)
-        SELECT CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
-        FROM information_schema.KEY_COLUMN_USAGE
-        WHERE TABLE_SCHEMA = #{quote(client, database)} AND TABLE_NAME = #{quote(client, table_name)}
-          AND REFERENCED_TABLE_NAME IS NOT NULL
-        ORDER BY CONSTRAINT_NAME, ORDINAL_POSITION
-      SQL
+      outgoing = query(client, :outgoing, database, table_name)
 
-      incoming = query(client, <<~SQL.squish)
-        SELECT CONSTRAINT_NAME, TABLE_NAME, COLUMN_NAME, REFERENCED_COLUMN_NAME
-        FROM information_schema.KEY_COLUMN_USAGE
-        WHERE REFERENCED_TABLE_SCHEMA = #{quote(client, database)} AND REFERENCED_TABLE_NAME = #{quote(client, table_name)}
-        ORDER BY CONSTRAINT_NAME, ORDINAL_POSITION
-      SQL
+      incoming = query(client, :incoming, database, table_name)
 
       rows = outgoing.map { |row| outgoing_fk_payload(row, table_name) } + incoming.map { |row| incoming_fk_payload(row, table_name) }
 
