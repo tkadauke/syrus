@@ -289,6 +289,7 @@ export type ChatProposal = {
 }
 
 export type ChatProposalDependency = {
+  epic_id?: number
   slug: string
   title: string
   display_label?: string

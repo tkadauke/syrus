@@ -112,6 +112,9 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
       upstream.update!(slug: "epic:#{platform.id}")
       response = call_tool(epic: bundle.merge(depends_on: [ upstream.slug ]), jobs: children)
       expect(response[:result][:isError]).to be_falsey
+      expect(Mcp::Tools.proposal_payload(chat_session.proposals.find_by!(slug: "client"))).to include(
+        depends_on_epic_ids: [ platform.id ], depends_on_proposal_slugs: [], dependency_requirements: [ rollout.stringify_keys ]
+      )
 
       job = file_upstream
       expect(file_bundle.epic.dependencies.reload).to contain_exactly(
