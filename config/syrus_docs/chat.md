@@ -953,6 +953,9 @@ successful closure. Reserve `epic.depends_on` and
 first. A withdrawn Job card keeps the filed Epic blocked. A
 `deployment_stage` gate requires delivery to the named upstream stage,
 even after merge.
+Epic details show a generic blocker if you cannot view the upstream Job.
+For pending proposals, you need access to both the original chat and the
+target repository to see the proposal details.
 
 To wait for production before the upstream Job exists, use
 `{"proposal_slug":"release-api","satisfaction_mode":"deployment_stage","required_deployment_stage_name":"production"}`.
