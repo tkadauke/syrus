@@ -249,6 +249,7 @@ RSpec.describe DataInvariants::ChatToolSet do
       record = owner.checks.sole
       expect(record.runtime_usage).to include("chat_session_id" => chat.id)
       expect(record.observations.dig("cursor", "operation")).to eq("full_reset")
+      credential.update!(allowed_surfaces: [ "admin" ])
       expect(read("disable_data_invariant_rule", **args)).to include("state" => "disabled")
       expect(record.reload.state).to eq("disabled")
     end
@@ -304,11 +305,12 @@ RSpec.describe DataInvariants::ChatToolSet do
         target.action_grants.create!(user_id: user.id, action: "activate")
         expect(call_tool("enable_data_invariant_rule", **args, operation: "full_reset").error?).to be(true)
         target.action_grants.create!(user_id: user.id, action: "cursor")
-        expect(read("enable_data_invariant_rule", **args, operation: "full_reset")).to include("state" => "enabled")
-        expect(call_tool("run_data_invariant_rule", **args).error?).to be(true)
+        expect(read("enable_data_invariant_rule", **args, operation: "full_reset")).to include("status" => "invalid_activation")
         access = target.action_grants.create!(user_id: user.id, action: "run")
+        expect(read("enable_data_invariant_rule", **args, operation: "full_reset")).to include("state" => "enabled")
         record = DataInvariants::Check.find(read("run_data_invariant_rule", **args).fetch("check_id"))
         access.destroy!
+        expect(call_tool("run_data_invariant_rule", **args).error?).to be(true)
         expect(database).not_to receive(:scan)
         DataInvariants::CheckJob.perform_now(record.id)
         expect(record.reload.state).to eq("unavailable")

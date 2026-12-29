@@ -93,6 +93,49 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     expect(rule.reload).to have_attributes(state: "enabled", invalid_reason: nil)
   end
 
+  it "lets an administrator stop queued checks through the UI with a chat-only credential" do
+    sign_in_as(admin)
+    queued = check
+    credential.update!(allowed_surfaces: [ "chat" ])
+    post "/api/v1/app/admin/data_invariants/rules/#{rule.id}/disable"
+    expect(response).to have_http_status(:ok)
+    expect(rule.reload.state).to eq("disabled")
+    expect(queued.reload.state).to eq("disabled")
+  end
+
+  it "keeps the live version until the publishing chat can run the replacement" do
+    publisher = Factories.user(admin: false)
+    chat = ChatSession.create!(user: publisher)
+    publishing = McpToolContext.from_chat_session(chat)
+    %w[edit test].each { |action| target.action_grants.create!(user_id: publisher.id, action: action) }
+    original = rule.active_version
+    candidate = DataInvariants::RuleVersions.publish!(rule: rule, context: publishing, expected_number: 1,
+      **DataInvariants::RuleDefinition.published_options(original))
+    activate = -> { DataInvariants::RuleActivation.new(rule, context).activate!(version_id: candidate.id, operation: "full_reset") }
+    queued = check
+    expect(&activate).to raise_error(DataInvariants::RuleActivation::Invalid)
+    expect(rule.reload.active_version).to eq(original)
+    expect(queued.reload.state).to eq("queued")
+
+    target.action_grants.create!(user_id: publisher.id, action: "run")
+    # Keep the simulated PostgreSQL source revision fixed while isolating surface permissions.
+    credential.update_columns(allowed_surfaces: [ "admin" ])
+    expect(&activate).to raise_error(DataInvariants::RuleActivation::Invalid)
+    expect(rule.reload.active_version).to eq(original)
+    credential.update_columns(allowed_surfaces: [])
+    activate.call
+    DataInvariants::Scheduler.schedule_due!
+    scheduled = rule.checks.find_by!(trigger_kind: "scheduled")
+    expect(scheduled).to have_attributes(user_id: publisher.id, rule_version: candidate)
+    expect(scheduled.runtime_usage.fetch("chat_session_id")).to eq(chat.id)
+    expect(DataInvariants::Database).to receive(:for).with(target, context: having_attributes(chat_session: chat, user: publisher))
+      .and_wrap_original do |factory, *args, **options|
+        factory.call(*args, **options).tap { |adapter| allow(adapter).to receive(:with_client).and_yield(client, source) }
+      end
+    described_class.perform_now(scheduled.id)
+    expect(scheduled.reload.state).to eq("completed")
+  end
+
   it "serves the same lifecycle controls to signed-in administrators" do
     sign_in_as(admin)
     base = "/api/v1/app/admin/data_invariants/rules"
