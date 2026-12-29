@@ -1,6 +1,14 @@
 models:
 - model: WorkUnits.lean
   mirrors:
+  - path: app/services/work_definitions/base.rb
+    owner: Base
+    method: reserves_landing_locks?
+    sha: 7c2d2fc2a2bb9de6
+  - path: app/services/work_definitions/built_ins.rb
+    owner: BreakGlassRepair
+    method: reserves_landing_locks?
+    sha: 93ec8b2fbaa98a81
   - path: app/models/work_unit.rb
     owner: WorkUnit
     method: terminal?
@@ -48,7 +56,7 @@ models:
   - path: app/models/work_unit.rb
     owner: WorkUnit
     method: release_landing_locks!
-    sha: dbfc31fc25f42156
+    sha: 7797cc9e91f84a1c
   - path: app/models/work_unit.rb
     owner: WorkUnit
     constant: EXTERNALLY_CLEARED_BLOCKED_REASONS
