@@ -9,7 +9,7 @@ import { useT } from "@app/hooks/useT"
 import { Filing } from "./Filing"
 
 const path = "/api/v1/app/incident_decisions"
-type Outcome = "accepted" | "denied" | "withdrawn" | "superseded"
+type Outcome = "attached" | "accepted" | "denied" | "withdrawn" | "superseded"
 type Attribution = {
   user_id: number
   actor_kind?: string

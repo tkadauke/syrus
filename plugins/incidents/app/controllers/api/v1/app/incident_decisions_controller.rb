@@ -38,6 +38,15 @@ module Api
           render json: filing.preview
         end
 
+        def preview_attachment
+          render json: attachment.preview
+        end
+
+        def attach
+          event = attachment.attach!(revision: params.require(:revision), key: params.require(:idempotency_key))
+          render json: { event: event.attribution }
+        end
+
         def file
           event = filing.file!(revision: params.require(:revision), key: params.require(:idempotency_key),
             replaces_id: params[:replaces_id], replaces_revision: params[:replaces_revision])
@@ -60,6 +69,11 @@ module Api
         end
 
         private
+
+        def attachment
+          ::Incidents::EvidenceAttachment.new(reference: params.require(:incident_id), evidence: params.require(:evidence),
+            replaces_id: params[:replaces_id], replaces_revision: params[:replaces_revision])
+        end
 
         def filing
           ::Incidents::Filing.new(proposal: params.expect(proposal: {}).to_h,

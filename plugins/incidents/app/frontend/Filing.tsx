@@ -20,6 +20,9 @@ type Preview = {
   matches: { display_id: string; title: string; web_path: string }[]
 }
 
+type Attachment = { incident_id: string; evidence: string }
+type Confirmation = { revision: string; display_id: string; title: string; readers: number }
+
 const times = ["detected_at", "started_at", "impact_ended_at", "window_start", "window_end"]
 function localTime(value: string) {
   if (!value) return ""
@@ -46,15 +49,23 @@ export function Filing({ row, repositoryId, close }: { row?: Request; repository
     mutationFn: (draft: Draft) => postJson<Preview>(path + "/preview", draft),
     retry: false
   })
+  const [target, setTarget] = useState("")
+  const [excerpt, setExcerpt] = useState("")
+  const source = { replaces_id: row?.id, replaces_revision: row?.revision }
+  const attachment = useMutation({
+    mutationFn: (selection: Attachment) => postJson<Confirmation>(path + "/preview_attachment", { ...source, ...selection }),
+    retry: false
+  })
   const file = useMutation({
-    mutationFn: () =>
-      postJson<{ event: { result_incident_id: number } }>(path + "/file", {
-        ...preview.variables,
-        revision: preview.data?.revision,
+    mutationFn: () => {
+      const confirmation = attachment.data ? attachment : preview
+      return postJson<{ event: { result_incident_id: number } }>(path + (attachment.data ? "/attach" : "/file"), {
+        ...confirmation.variables,
+        revision: confirmation.data?.revision,
         idempotency_key: key,
-        replaces_id: row?.id,
-        replaces_revision: row?.revision
-      }),
+        ...source
+      })
+    },
     retry: false,
     onSuccess: ({ event }) => {
       void client.invalidateQueries({ queryKey: ["incidentDecisions"] })
@@ -198,7 +209,7 @@ export function Filing({ row, repositoryId, close }: { row?: Request; repository
           </div>
         </fieldset>
         {preview.isError && <p role="alert">{t("invalid")}</p>}
-        {preview.data && preview.variables && (
+        {preview.data && preview.variables && !target && (
           <>
             <h3 className="font-semibold">{t("preview")}</h3>
             <p>
@@ -217,9 +228,22 @@ export function Filing({ row, repositoryId, close }: { row?: Request; repository
             <h4 className="font-semibold">{t("matches")}</h4>
             {preview.data.matches.length === 0 && <p>{t("empty")}</p>}
             {preview.data.matches.map((match) => (
-              <Link key={match.display_id} className="block text-brand" to={match.web_path}>
-                {match.display_id} · {match.title}
-              </Link>
+              <div key={match.display_id} className="flex flex-wrap items-center justify-between gap-2">
+                <Link className="min-w-0 text-brand" target="_blank" rel="noopener noreferrer" to={match.web_path}>
+                  {match.display_id} · {match.title}
+                </Link>
+                <Button
+                  variant="secondary"
+                  disabled={file.isPending}
+                  onClick={() => {
+                    setTarget(match.display_id)
+                    setExcerpt(preview.variables?.evidence ?? "")
+                    file.reset()
+                  }}
+                >
+                  {t("selectEvidence", { id: match.display_id })}
+                </Button>
+              </div>
             ))}
             <div className="flex flex-wrap gap-2">
               <Button disabled={file.isPending} onClick={() => file.mutate()}>
@@ -238,6 +262,45 @@ export function Filing({ row, repositoryId, close }: { row?: Request; repository
             </div>
             {file.isError && <p role="alert">{t("failed")}</p>}
           </>
+        )}
+        {target && (
+          <section className="space-y-3">
+            <h3 className="font-semibold">{t("selectEvidence", { id: target })}</h3>
+            {attachment.data ? (
+              <>
+                <p>
+                  {attachment.data.display_id} · {attachment.data.title}
+                </p>
+                <p>{t("shareEvidence", { readers: attachment.data.readers })}</p>
+                <p className="whitespace-pre-wrap">{attachment.variables.evidence}</p>
+                <Button disabled={file.isPending} onClick={() => file.mutate()}>
+                  {t("attach_evidence")}
+                </Button>
+              </>
+            ) : (
+              <>
+                <label className="block">
+                  {t("excerpt")}
+                  <Textarea value={excerpt} disabled={attachment.isPending} onChange={(event) => setExcerpt(event.target.value)} />
+                </label>
+                <Button disabled={attachment.isPending || !excerpt.trim()} onClick={() => attachment.mutate({ incident_id: target, evidence: excerpt.trim() })}>
+                  {t("previewEvidence")}
+                </Button>
+              </>
+            )}
+            <Button
+              variant="secondary"
+              disabled={file.isPending || attachment.isPending}
+              onClick={() => {
+                if (!attachment.data) setTarget("")
+                attachment.reset()
+                file.reset()
+              }}
+            >
+              {t(attachment.data ? "edit" : "cancel")}
+            </Button>
+            {(attachment.isError || file.isError) && <p role="alert">{t("failed")}</p>}
+          </section>
         )}
       </form>
     </Card>

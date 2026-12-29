@@ -537,6 +537,9 @@ Record impact and any known historical times, or choose an L4 migration
 or exercise and specify its window, success criteria, abort conditions and
 rollback plan. The filing operator becomes a responder and defaults to lead.
 Preview the evidence, audience and similar active incidents before filing.
+For a duplicate, select the evidence to share with an active match, check
+its reader count and choose **Attach evidence**. This closes the request
+without creating another incident or adding a responder.
 
 Chat agents, coworkers and workflows can propose, revise, withdraw and
 check drafts within their repository scope. Review the editable chat card
