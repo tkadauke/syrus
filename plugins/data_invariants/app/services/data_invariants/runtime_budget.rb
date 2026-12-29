@@ -5,10 +5,11 @@ module DataInvariants
     class Exhausted < Database::Rejected; end
     class Pressure < Database::Rejected; end
 
+    MAX_DEFERRALS = 3
     DEFAULTS = {
       "query_ms" => 60_000, "query_rows" => 10_001, "query_bytes" => 20.megabytes,
       "check_ms" => 600_000, "statements" => 10_010, "pages" => 10_000,
-      "rows" => 21_000, "bytes" => 64.megabytes, "connections" => 2,
+      "rows" => 21_000, "bytes" => 64.megabytes, "connections" => MAX_DEFERRALS + 1,
       "starts_per_minute" => 60, "jitter_seconds" => 30, "max_lag_seconds" => nil
     }.freeze
 

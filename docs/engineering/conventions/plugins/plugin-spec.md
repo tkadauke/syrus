@@ -437,7 +437,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::PendingActionToolSupport` (since 0.1.16) — Mixin for MCP tools that create pending actions; the action lifecycle is not promised. Only the listed members are supported.
 - `Syrus::Host::PendingWorkWakeup` (since 0.1.16) — Wakes the scheduler after an input source finds pending work for a repository. Supported members: `call`.
 - `Syrus::Host::PerformanceLogEvent` (since 0.1.16) — Reads performance-log event retention bounds (retention_floor, retention_window); event storage is not promised. Only the listed members are supported. Supported members: `retention_floor`, `retention_window`.
-- `Syrus::Host::PerformanceLogging` (since 0.1.16) — Times named plugin phases and exposes recent slow-SQL observations without exposing event storage internals. Only the listed members are supported. Supported members: `phase`, `recent_slow_sql`.
+- `Syrus::Host::PerformanceLogging` (since 0.1.16) — Times named plugin phases and exposes recent slow-SQL observations without exposing event storage internals. Only the listed members are supported. Supported members: `phase`, `recent_slow_sql`, `suppress`.
 - `Syrus::Host::PermissionAuthorizationDecision` (since 0.1.16) — Bases plugin authorization decisions returned by the permission engine; persistence is not promised. Only the listed members are supported. Supported members: `new`.
 - `Syrus::Host::PermissionAuthorizationRequest` (since 0.1.16) — Bases plugin authorization requests evaluated by the permission engine; evaluation is not promised. Only the listed members are supported. Supported members: `new`.
 - `Syrus::Host::PermissionCapabilityAdapter` (since 0.1.16) — Builds capability descriptors from plugin tool definitions, registry entries, and coworker-parity entries; the descriptor schema beyond essential? is not promised. Only the listed members are supported. Supported members: `for_coworker_parity`, `for_plugin_definition`, `for_registry_entry`, `normalize_arguments`, `redact_arguments`.
@@ -688,4 +688,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 161558 bytes (UTF-8, including this line).
+Size: 161570 bytes (UTF-8, including this line).
