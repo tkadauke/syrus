@@ -49,7 +49,11 @@ module MysqlDbBrowser
     end
 
     def self.gated? = super || (MysqlDbBrowser.enabled? && postgresql?)
-    def self.tool_classes = postgresql? ? [ *super, PostgresqlReadTool ] : super
+    def self.tool_classes
+      return super unless MysqlDbBrowser.enabled? && postgresql?
+
+      [ *super, PostgresqlReadTool ]
+    end
 
     def self.postgresql_profiles(user)
       context = Syrus::Host::ToolContext.new(surface: :chat, role: Syrus::Host::AgentRole::CHAT_PLANNER, user:)

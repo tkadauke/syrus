@@ -317,7 +317,7 @@ admin-only:
   - plugins/main_branch_health/app/controllers/api/v1/app/main_branch_health_controller.rb
   - plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_connections_controller.rb
   - plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_query_controller.rb
-  - plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_schema_controller.rb
+  - plugins/mysql_db_browser/app/controllers/api/v1/app/admin/browser_connection.rb
   - plugins/syrus_dev/app/controllers/api/v1/app/admin/tool_card_jobs_controller.rb
   - plugins/achievements/app/controllers/api/v1/app/achievements_controller.rb
   - plugins/worker_timeline/app/controllers/api/v1/app/admin/worker_timeline_controller.rb
@@ -578,7 +578,7 @@ behind `require_admin` unless a replacement admin authorization layer is added.
 | `plugins/k8s_cluster/app/controllers/api/v1/app/admin/kubernetes_resources_controller.rb` | admin-only | Resource browsing is admin-only; `Current.user` is recorded as the credential-store actor for Kubernetes resource credential leases. |
 | `plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_connections_controller.rb` | admin-only | Connection management and password testing are gated on `Current.user.admin?`; `Current.user` is recorded as the credential-store actor for stored MySQL passwords. |
 | `plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_query_controller.rb` | admin-only | Query execution is gated on `Current.user.admin?` in addition to per-connection agentic-access opt-in. |
-| `plugins/mysql_db_browser/app/controllers/api/v1/app/admin/mysql_schema_controller.rb` | admin-only | Schema browsing is gated on `Current.user.admin?`; `Current.user` is passed to credential-store lease auditing for admin schema reads. |
+| `plugins/mysql_db_browser/app/controllers/api/v1/app/admin/browser_connection.rb` | admin-only | The admin query and schema controllers use `Current.user` to authorize profile access and audit credential leases for both engines. |
 | `plugins/agent_activity/app/controllers/api/v1/app/agent_activity_controller.rb` | per-user/private | Sessions are scoped to repositories the current user belongs to plus Jobs they effectively own (`AgentActivity::SessionsQuery`, scope: `:mine`). |
 | `plugins/agent_activity/app/controllers/api/v1/app/admin/agent_activity_controller.rb` | admin-only | Inherits `Api::V1::App::Admin::BaseController`'s `require_admin`; lists sessions and transcripts across every repository, not just ones the admin belongs to. |
 | `plugins/agent_insights/app/controllers/api/v1/app/admin/insights_controller.rb` | admin-only | Requires admin access before listing insight suggestions across repositories; `Current.user` scopes admin smart-folder/filter state and navigation. |

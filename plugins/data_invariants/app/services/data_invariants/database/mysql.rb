@@ -42,8 +42,9 @@ module DataInvariants
         raise Unavailable if connection.default_database.blank?
 
         material = "MysqlDbBrowser::CredentialMaterial".safe_constantize || raise(Unavailable)
-        material.with_password(connection, context: context,
-          purpose: "Read Data Invariants target", tool_name: material::ADMIN_TOOL_NAME) do |password, _|
+        CredentialStore::Broker.with_credential_payload(context: context, credential: credential_id,
+          type: material::CREDENTIAL_TYPE, purpose: "Read Data Invariants target",
+          tool_name: material::ADMIN_TOOL_NAME, target: { host: connection.host }) do |password, _|
           # EXPLAIN may fall outside the server SELECT timer. Bound socket waits too.
           read_timeout = timeout_ms.fdiv(1000).ceil
           client = Mysql2::Client.new(host: connection.host, port: connection.port, database: connection.default_database,
