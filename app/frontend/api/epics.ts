@@ -1,3 +1,4 @@
+import type { EpicStage, JobStage, WorkStatusPayload } from "../lib/workStatus"
 import { deleteJson, getJson, patchJson, postJson } from "./client"
 import type { DashboardGraphEdge, DashboardGraphNode } from "./dashboard"
 import type { BlockedReason } from "../lib/translateBlockedReason"
@@ -90,6 +91,7 @@ export type EpicDetailRecord = {
   description: string
   state: string
   landing: boolean
+  work_status?: WorkStatusPayload<EpicStage>
   stuck: boolean
   startable: boolean
   can_unland: boolean
@@ -175,6 +177,7 @@ export type EpicDependencyRecord = {
 }
 
 export type EpicDetailJob = {
+  work_status?: WorkStatusPayload
   id: number
   slug: string
   label: string
@@ -245,8 +248,9 @@ export type EpicMutationPayload = {
 }
 
 export type EpicPreviewPayload = {
-  epic: Pick<EpicDetailRecord, "id" | "display_number" | "title" | "description" | "state" | "landing" | "jobs_count" | "epic_path">
-  jobs: Array<Pick<EpicDetailJob, "id" | "title" | "state">>
+  epic: Pick<EpicDetailRecord, "id" | "display_number" | "title" | "description" | "state" | "landing" | "work_status" | "jobs_count" | "epic_path">
+  jobs: Array<Pick<EpicDetailJob, "id" | "title" | "state" | "work_status">>
+  work_status_counts?: Partial<Record<JobStage, number>>
   state_counts: Record<string, number>
   deployment_stages?: EpicDeploymentStage[]
 }
