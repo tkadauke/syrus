@@ -7,8 +7,23 @@ module App
       # dependent edges, the per-dependency target job JSON, and the operator
       # dependency-picker option list. Mixed back in via ActiveSupport::Concern.
 
+      def job_detail_dependents
+        @job_detail_dependents ||= @job.dependent_links.includes(job: :repository).to_a
+      end
+
+      # Scope both directions together, leaving the full association intact for
+      # execution eligibility and unsatisfied dependency calculations.
+      def visible_linked_job_ids
+        @visible_linked_job_ids ||= begin
+          ids = job_detail_dependencies.filter_map(&:depends_on_job_id) | job_detail_dependents.map(&:job_id)
+          Job.visible_to(@user).where(id: ids).pluck(:id).to_set
+        end
+      end
+
       def dependency_json(dependency)
         job_target = dependency.depends_on_job
+        return if job_target && !visible_linked_job_ids.include?(job_target.id)
+
         epic_target = dependency.depends_on_epic
         {
           id: dependency.id,
@@ -26,6 +41,8 @@ module App
       end
 
       def dependent_json(dependency)
+        return unless visible_linked_job_ids.include?(dependency.job_id)
+
         {
           id: dependency.id,
           source: dependency.source,
