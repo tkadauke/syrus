@@ -44,8 +44,12 @@ RSpec.describe "Failed train repair conformance" do
     git = instance_double(GitRunner)
     handler.instance_variable_set(:@git, git)
     client = instance_double(GithubClient)
-    allow(GithubClient).to receive(:for).and_return(client)
-    cases.uniq { |i| i.values_at("approved", "recorded", "live", "fetched", "openPR", "mergeable", "eject") }.each do |input|
+    cases.uniq { |i| i.values_at("approved", "recorded", "live", "fetched", "openPR", "mergeable", "eject", "authenticated") }.each do |input|
+      allow(GithubClient).to receive(:for) do
+        raise GithubCredentialsUnavailable unless input.fetch("authenticated")
+
+        client
+      end
       repair = candidate(input)
       member = repair.members.last
       member.head_sha = input["recorded"]&.to_s

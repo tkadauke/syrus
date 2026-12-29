@@ -94,7 +94,7 @@ class Installation < ApplicationRecord
 
   def refresh_token!
     settings = AppSetting.current
-    raise ArgumentError, "GitHub App is not configured" if settings.github_app_id.blank? || settings.github_app_private_key_pem.blank?
+    raise GithubCredentialsUnavailable, "GitHub App is not configured" if settings.github_app_id.blank? || settings.github_app_private_key_pem.blank?
 
     response = Faraday.post(
       "#{GithubAppClient::API_ROOT}#{format(ACCESS_TOKENS_PATH, id: github_installation_id)}"
