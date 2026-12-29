@@ -923,8 +923,7 @@ class ProcessRunner
     return yield unless @workflow
 
     lock_path = WorkflowWorkspace.lock_path_for(@workflow)
-    FileUtils.mkdir_p(lock_path.dirname)
-    File.open(lock_path, File::CREAT | File::RDWR) do |lock_file|
+    WorkflowWorkspace.with_lock_file(lock_path) do |lock_file|
       lock_file.flock(File::LOCK_SH)
       begin
         yield

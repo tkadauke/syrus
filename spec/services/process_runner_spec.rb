@@ -1484,6 +1484,32 @@ RSpec.describe ProcessRunner, :ci_only do
     expect(process.command).not_to include("x-access-token:ghp_")
   end
 
+  describe "workspace lock release" do
+    let(:workflow) { Workflow.create!(job: Factories.job_record, trigger_kind: "initial", state: "running") }
+    let(:runner) do
+      described_class.new(env: {}, command: [ ruby, "-e", "exit 0" ], mounts: described_class.mounts(@dir),
+        network: "grader", timeout: 5, workflow: workflow)
+    end
+
+    before do
+      path = Pathname.new(@dir).join("workspace.lock")
+      allow(WorkflowWorkspace).to receive(:lock_path_for).with(workflow).and_return(path)
+      allow_any_instance_of(File).to receive(:close).and_wrap_original do |close|
+        sentinel = close.receiver.path == path.to_s
+        close.call
+        raise Errno::EBADF if sentinel
+      end
+    end
+
+    it "preserves the result when closing the unlocked sentinel reports a bad descriptor" do
+      expect(runner.send(:with_workspace_lock) { :completed }).to eq(:completed)
+    end
+
+    it "preserves a subprocess error when close also fails" do
+      expect { runner.send(:with_workspace_lock) { raise "command failed" } }.to raise_error("command failed")
+    end
+  end
+
   it "holds a shared workspace flock for the subprocess's lifetime, blocking a concurrent exclusive lock" do
     # Mirrors WorkflowWorkspace.cleanup_for's non-blocking exclusive flock
     # check: while this subprocess is alive, cleanup must not be able to
