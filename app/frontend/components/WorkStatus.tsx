@@ -27,15 +27,29 @@ const paths = {
 export function WorkStatusIcon({ status: { icon, motion, tone }, striped = false }: Props) {
   const animation = striped && motion === "dock" ? "still" : motion
   return (
-    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor"
-      style={{ color: `var(--color-${tone}-text)` }} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+    <svg
+      aria-hidden="true"
+      width="14"
+      height="14"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      style={{ color: `var(--color-${tone}-text)` }}
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="shrink-0"
+    >
       {["clock", "pause", "approval", "error", "stop"].includes(icon) && <circle cx="10" cy="10" r="7.5" />}
       {icon === "ring" && <circle cx="10" cy="10" r="7.5" opacity=".26" />}
-      {icon === "ring" || icon === "wrench" ? (
-        <path data-work-motion={animation} d="M10 2.5a7.5 7.5 0 0 1 7.5 7.5" />
-      ) : null}
-      {icon !== "ring" && <path d={paths[icon]} transform={icon === "wrench" ? "translate(4 4) scale(.62)" : undefined}
-        data-work-motion={icon === "search" ? animation : undefined} />}
+      {icon === "ring" || icon === "wrench" ? <path data-work-motion={animation} d="M10 2.5a7.5 7.5 0 0 1 7.5 7.5" /> : null}
+      {icon !== "ring" && (
+        <path
+          d={paths[icon]}
+          transform={icon === "wrench" ? "translate(4 4) scale(.62)" : undefined}
+          data-work-motion={icon === "search" ? animation : undefined}
+        />
+      )}
       {icon === "tray" && <path data-work-motion={animation} d="M10 4v9m-4-4 4 4 4-4" />}
       {icon === "terminal" && <path data-work-motion={animation} d="M11 15h6" />}
     </svg>
@@ -70,8 +84,14 @@ export function WorkStatusDot({ status }: Props) {
 }
 
 export function WorkStatusStripe({ status }: Props) {
-  return <span aria-hidden="true" className="absolute inset-y-0 start-0 w-[4px]" style={{ backgroundColor: solid(status) }}
-    data-work-motion={status.key === "landing" ? "fade" : undefined} />
+  return (
+    <span
+      aria-hidden="true"
+      className="absolute inset-y-0 start-0 w-[4px]"
+      style={{ backgroundColor: solid(status) }}
+      data-work-motion={status.key === "landing" ? "fade" : undefined}
+    />
+  )
 }
 
 type ProgressProps = { counts: Partial<Record<JobStage, number>>; total: number; restricted?: boolean }
@@ -80,18 +100,19 @@ export function WorkStatusProgress({ counts, total, restricted }: ProgressProps)
   const { t } = useT("common")
   if (restricted) return <span>{t("work_status.restricted")}</span>
   const segments = Object.entries(counts).flatMap(([state, count]) =>
-    Number.isSafeInteger(count) && count > 0 ? [{ status: resolveJobStatus({ state }), count }] : [])
+    Number.isSafeInteger(count) && count > 0 ? [{ status: resolveJobStatus({ state }), count }] : []
+  )
   const sum = segments.reduce((n, segment) => n + segment.count, 0)
   const denominator = Math.max(sum, Number.isSafeInteger(total) ? total : 0)
   if (!denominator) return <span>{t("work_status.empty")}</span>
   if (denominator > sum) {
-    const pending = segments.find(segment => segment.status.key === "pending")
+    const pending = segments.find((segment) => segment.status.key === "pending")
     if (pending) pending.count += denominator - sum
     else segments.push({ status: resolveJobStatus({ state: "pending" }), count: denominator - sum })
   }
   const intensities = segments.map(({ status }, i) => {
-    const ordinal = segments.slice(0, i).filter(other => other.status.tone === status.tone).length
-    return 1 - ordinal * .09
+    const ordinal = segments.slice(0, i).filter((other) => other.status.tone === status.tone).length
+    return 1 - ordinal * 0.09
   })
   const labels = segments.map(({ status, count }) => t("work_status.count", { stage: t(status.labelKey), count, total: denominator }))
   return (
@@ -99,14 +120,23 @@ export function WorkStatusProgress({ counts, total, restricted }: ProgressProps)
       <summary className="cursor-pointer list-none rounded py-2" aria-label={labels.join(", ")}>
         <span className="flex h-2 overflow-hidden rounded-full bg-surface" aria-hidden="true">
           {segments.map(({ status, count }, i) => (
-            <span key={i} className="border-s border-surface first:border-0" style={{
-              width: `${100 * count / denominator}%`, backgroundColor: solid(status),
-              opacity: intensities[i]
-            }} />
+            <span
+              key={i}
+              className="border-s border-surface first:border-0"
+              style={{
+                width: `${(100 * count) / denominator}%`,
+                backgroundColor: solid(status),
+                opacity: intensities[i]
+              }}
+            />
           ))}
         </span>
         <span aria-hidden="true" className="work-progress-labels flex-wrap gap-x-3 gap-y-1 pt-2 text-xs text-text-primary">
-          {labels.map((label, i) => <span key={i}><WorkStatusDot status={segments[i].status} /> {label}</span>)}
+          {labels.map((label, i) => (
+            <span key={i}>
+              <WorkStatusDot status={segments[i].status} /> {label}
+            </span>
+          ))}
         </span>
       </summary>
     </details>
