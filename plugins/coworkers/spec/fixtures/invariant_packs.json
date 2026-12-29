@@ -1,0 +1,132 @@
+{
+  "coworker_base_releases": {
+    "valid": {
+      "compat_min": 1,
+      "compat_max": 2
+    },
+    "invalid": {
+      "compat_min": 2,
+      "compat_max": 1
+    }
+  },
+  "coworker_chats": {
+    "valid": {
+      "unsaved_workspace_attempt_count": 0
+    },
+    "invalid": {
+      "unsaved_workspace_attempt_count": -1
+    }
+  },
+  "coworker_environment_activations": {
+    "valid": {
+      "launch_failure_count": 0
+    },
+    "invalid": {
+      "launch_failure_count": -1
+    }
+  },
+  "coworker_environment_revisions": {
+    "valid": {
+      "number": 1
+    },
+    "invalid": {
+      "number": 0
+    }
+  },
+  "coworker_environments": {
+    "valid": {
+      "active_revision_id": 2
+    },
+    "invalid": {
+      "active_revision_id": 2
+    },
+    "related": {
+      "coworker_environment_revisions": {
+        "id": 2,
+        "coworker_environment_id": 101
+      }
+    }
+  },
+  "coworker_grants": {
+    "valid": {
+      "coworker_id": 2
+    },
+    "invalid": {
+      "coworker_id": 3
+    },
+    "related": {
+      "coworkers": {
+        "id": 2
+      }
+    }
+  },
+  "coworker_job_autonomy_shadow_decisions": {
+    "valid": {
+      "coworker_id": 2
+    },
+    "invalid": {
+      "coworker_id": 3
+    },
+    "related": {
+      "coworkers": {
+        "id": 2
+      }
+    }
+  },
+  "coworker_provisioning_attempts": {
+    "valid": {
+      "retry_count": 0
+    },
+    "invalid": {
+      "retry_count": -1
+    }
+  },
+  "coworker_review_contexts": {
+    "valid": {
+      "run_id": 2
+    },
+    "invalid": {
+      "run_id": 0
+    }
+  },
+  "coworker_turn_environment_bindings": {
+    "valid": {
+      "chat_session_id": 2
+    },
+    "invalid": {
+      "chat_session_id": 0
+    }
+  },
+  "coworker_workspace_conflicts": {
+    "valid": {
+      "attempt_count": 0
+    },
+    "invalid": {
+      "attempt_count": -1
+    }
+  },
+  "coworker_workspace_repositories": {
+    "valid": {
+      "repository_id": 2
+    },
+    "invalid": {
+      "repository_id": 0
+    }
+  },
+  "coworkers": {
+    "valid": {
+      "owner_user_id": 2
+    },
+    "invalid": {
+      "owner_user_id": 0
+    }
+  },
+  "coworkers_chat_agents": {
+    "valid": {
+      "chat_session_id": 2
+    },
+    "invalid": {
+      "chat_session_id": 0
+    }
+  }
+}

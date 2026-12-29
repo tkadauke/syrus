@@ -12,6 +12,12 @@ module DataInvariants
     validates :sql, presence: true
     validate :evaluation_shape
 
+    # Reading a snapshot never depends on its original contributor.
+    def pack_available?
+      id = evaluation.dig("pack", "id")
+      !id || RulePack.available?(id)
+    end
+
     def readonly? = persisted? || super
 
     # Both increment! and decrement! write counters without checking readonly?.

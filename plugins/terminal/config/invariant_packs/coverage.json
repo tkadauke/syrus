@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "owner": "terminal",
+  "tables": {
+    "terminal_sessions": "plugin_terminal/v1/terminal_sessions"
+  }
+}

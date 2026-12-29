@@ -1,0 +1,10 @@
+{
+  "alertmanager_investigations": {
+    "valid": {
+      "fingerprint": "value"
+    },
+    "invalid": {
+      "fingerprint": " "
+    }
+  }
+}

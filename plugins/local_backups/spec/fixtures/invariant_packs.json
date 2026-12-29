@@ -1,0 +1,36 @@
+{
+  "local_backups_backups": {
+    "valid": {
+      "stored_bytes": 0
+    },
+    "invalid": {
+      "stored_bytes": -1
+    }
+  },
+  "local_backups_object_holds": {
+    "valid": {
+      "backup_id": 2
+    },
+    "invalid": {
+      "backup_id": 3
+    },
+    "related": {
+      "local_backups_backups": {
+        "id": 2
+      }
+    }
+  },
+  "local_backups_replications": {
+    "valid": {
+      "backup_id": 2
+    },
+    "invalid": {
+      "backup_id": 3
+    },
+    "related": {
+      "local_backups_backups": {
+        "id": 2
+      }
+    }
+  }
+}

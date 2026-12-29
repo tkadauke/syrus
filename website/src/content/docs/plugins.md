@@ -1252,6 +1252,14 @@ saving any versions. Reinstalling the same release is a no-op. Upgrades
 stage new versions for review and keep active versions running until you
 activate their replacements.
 
+Each enabled plugin that owns database tables can contribute a versioned
+MySQL pack named `plugin_<plugin name>`. For example, `plugin_monitors`
+version 1 checks monitor runs and deployment events. Disabling or removing
+the contributor blocks installation, activation and execution of its rules.
+You can still inspect saved versions, checks and violations in Data Invariants.
+Previously enabled rules can run again when the contributor returns.
+The separate SQLite search indexes have offline checks only.
+
 The optional MySQL pack `syrus_relational` version 1 checks approval records,
 unreleased locks, active work under terminal parents, idle Workflows,
 running Jobs without active Workflows, failed or abandoned dependencies

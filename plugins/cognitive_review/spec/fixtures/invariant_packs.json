@@ -1,0 +1,25 @@
+{
+  "cognitive_review_discussion_entries": {
+    "valid": {
+      "note_id": 2
+    },
+    "invalid": {
+      "note_id": 3
+    },
+    "related": {
+      "cognitive_review_notes": {
+        "id": 2
+      }
+    }
+  },
+  "cognitive_review_notes": {
+    "valid": {
+      "start_line": 1,
+      "end_line": 2
+    },
+    "invalid": {
+      "start_line": 2,
+      "end_line": 1
+    }
+  }
+}
