@@ -1811,6 +1811,37 @@ describe("JobDetailView", () => {
     expect(screen.getByText(/This Job stays blocked until you remove all unavailable dependencies and the remaining requirements are satisfied/)).toBeInTheDocument()
   })
 
+  it.each([true, false])("explains pending cleanup gates with an orphan first: %s", (withOrphan) => {
+    const cleanup = {
+      id: 14, source: "manual", manual: true, pending: true, succeeded: false,
+      unresolved_ref_kind: "proposal" as const, unresolved_slug: "cleanup",
+      unresolved_ref_state: "actionable" as const, satisfaction_mode: "closed" as const,
+      depends_on_epic: null, depends_on_job: null
+    }
+    const orphan = {
+      ...cleanup, id: 13, unresolved_slug: "release-api",
+      unresolved_ref_state: "orphaned" as const, satisfaction_mode: "landed" as const
+    }
+    const blockers = withOrphan ? [orphan, cleanup] : [cleanup]
+    renderJobDetail(jobPayload({
+      job: { ...baseJob(), state: "queued", summary_state: "queued" },
+      dependencies: blockers, unsatisfied_dependencies: blockers
+    }))
+
+    const banner = screen.getByText(withOrphan ? "Blocked on 2 dependencies:" : "Blocked on:").parentElement!
+    expect(banner).not.toHaveTextContent(/will start automatically/)
+    if (withOrphan) {
+      const items = within(banner).getAllByRole("listitem")
+      expect(items).toHaveLength(2)
+      expect(items[0]).toHaveTextContent(/Proposal release-api is unavailable/)
+      expect(items[1]).toHaveTextContent(/^cleanup$/)
+    }
+    const controls = within(screen.getByTestId("job-dependencies"))
+    const row = controls.getByText("cleanup").closest("li")!
+    expect(row).toHaveTextContent("Waits until the upstream Job closes, even if it fails or is cancelled")
+    expect(row).not.toHaveTextContent("Waits until the upstream change is landed")
+  })
+
   it("renders dependency blockers as copyable Job slugs with status pills", () => {
     const parsedDependency = {
       id: 12,
