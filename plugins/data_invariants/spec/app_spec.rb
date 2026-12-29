@@ -118,7 +118,8 @@ RSpec.describe "Data Invariants application", type: :request do
       scope_type: "instance", created_by: admin, payload: "private", allowed_surfaces: [ "admin" ])
     remote = DataInvariants::Target.create!(name: "External", adapter: "postgresql", credential_id: credential.id)
     %w[edit activate cursor test run].each { |action| remote.action_grants.create!(user_id: user.id, action: action) }
-    draft = { sql: "SELECT id FROM users", identity_columns: [ "id" ], cursor: { strategy: "append_only", columns: [ "id" ] },
+    draft = { sql: "SELECT id FROM users WHERE id > ?", parameters: [ { name: "minimum", type: "integer", value: "9007199254740993" } ],
+      identity_columns: [ "id" ], cursor: { strategy: "append_only", columns: [ "id" ] },
       pagination: { columns: [ "id" ], page_size: 2 } }
     post "#{api}/targets/#{remote.id}/test", params: { draft: draft }, as: :json
     expect(response).to have_http_status(:not_found)
@@ -128,7 +129,8 @@ RSpec.describe "Data Invariants application", type: :request do
     database = instance_double(DataInvariants::Database::Postgresql, source_current?: true)
     allow(DataInvariants::Database).to receive(:for).with(remote, context: have_attributes(user: user, surface: :api)).and_return(database)
     allow(database).to receive(:authorize_execution!).with(have_attributes(user: user, surface: :api))
-    allow(database).to receive(:preview) do |_, on_plan:, on_columns:, **|
+    allow(database).to receive(:preview) do |_, binds:, on_plan:, on_columns:, **|
+      expect(binds.first.value).to eq(9_007_199_254_740_993)
       on_plan.call("type" => "ALL", "key" => nil, "Extra" => "private")
       2.times { |pass| on_columns.call([ "id" ], pass) }
       source
@@ -137,12 +139,21 @@ RSpec.describe "Data Invariants application", type: :request do
       2.times { |pass| on_columns.call([ "id" ], pass) }
       source
     end
+    malformed = draft.merge(parameters: [ { name: "minimum", type: "integer", value: "9007199254740993x" } ])
+    post "#{api}/targets/#{remote.id}/test", params: { draft: malformed }, as: :json
+    expect(response.parsed_body.fetch("status")).to eq("invalid_definition")
+    expect(database).not_to have_received(:preview)
+
     post "#{api}/targets/#{remote.id}/rules", params: { name: "Users", draft: draft }, as: :json
     expect(response.parsed_body.dig("test", "warnings")).to include("review_full_scan_filters", "check_indexes_on_filter_and_order_columns")
     expect(response.body).not_to include("private")
     saved = remote.rules.sole
     url = "#{api}/rules/#{saved.id}"
-    post "#{url}/versions", params: { draft: draft, expected_number: 1 }, as: :json
+    expect(saved.current_version.evaluation.dig("parameters", 0, "value")).to eq(9_007_199_254_740_993)
+    get "#{url}/versions/#{saved.current_version.id}"
+    reopened = response.parsed_body.dig("version", "draft")
+    expect(reopened.dig("parameters", 0, "value")).to eq("9007199254740993")
+    post "#{url}/versions", params: { draft: reopened, expected_number: 1 }, as: :json
     expect(saved.versions.count).to eq(2)
     activation = { version_id: saved.current_version.id, operation: "full_reset" }
     allow(database).to receive(:preview).and_raise(DataInvariants::Database::Unavailable)
