@@ -1,0 +1,14 @@
+{
+  "input_sources": {
+    "valid": {
+      "type": "InputSources::Linear",
+      "repository_id": 2,
+      "user_id": 3
+    },
+    "invalid": {
+      "type": "InputSources::Linear",
+      "repository_id": 2,
+      "user_id": 0
+    }
+  }
+}

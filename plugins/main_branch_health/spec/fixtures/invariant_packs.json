@@ -1,0 +1,34 @@
+{
+  "main_branch_health_concern_reports": {
+    "valid": {
+      "repository_id": 2
+    },
+    "invalid": {
+      "repository_id": 0
+    }
+  },
+  "main_branch_health_health_checks": {
+    "valid": {
+      "repository_id": 2
+    },
+    "invalid": {
+      "repository_id": 0
+    }
+  },
+  "main_branch_health_repository_states": {
+    "valid": {
+      "main_health_poll_error_streak": 0
+    },
+    "invalid": {
+      "main_health_poll_error_streak": -1
+    }
+  },
+  "main_branch_health_settings": {
+    "valid": {
+      "main_concern_report_threshold": 0
+    },
+    "invalid": {
+      "main_concern_report_threshold": -1
+    }
+  }
+}

@@ -73,13 +73,14 @@ module DataInvariants
 
     def each
       @resolution.probe do |sql, binds|
+        raise Database::Rejected unless @check.rule_version.pack_available?
         @probing = true
         yield binds, :targeted, sql
         @probing = false
       end
       page = @check.pages_completed
       loop do
-        raise Database::Rejected unless DataInvariants.enabled? && @check.reload.running_attempt? && @check.rule.enabled?
+        raise Database::Rejected unless DataInvariants.enabled? && @check.rule_version.pack_available? && @check.reload.running_attempt? && @check.rule.enabled?
 
         # The seek key covers the complete identity and increases strictly,
         # including across retries. Only retain fingerprints for this page.
@@ -140,7 +141,7 @@ module DataInvariants
       Check.transaction(requires_new: true) do
         rule = Rule.lock.find(@check.rule_id)
         @check.lock!
-        raise Database::Rejected unless @check.running_attempt? && DataInvariants.enabled? && rule.enabled?
+        raise Database::Rejected unless @check.running_attempt? && DataInvariants.enabled? && @check.rule_version.pack_available? && rule.enabled?
 
         @violations&.persist!
         budget.guard!(poll: false)

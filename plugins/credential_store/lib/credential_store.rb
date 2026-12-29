@@ -1,7 +1,10 @@
 module CredentialStore
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "credential_store" do
+    provides "data_invariants:rule_pack" => "CredentialStore"
     requires_syrus nil
     experimental true
     display_name "Credential Store"

@@ -1,7 +1,10 @@
 module LocalBackups
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "local_backups" do
+    provides "data_invariants:rule_pack" => "LocalBackups"
     experimental false
     requires_syrus nil
     display_name "Local Backups"

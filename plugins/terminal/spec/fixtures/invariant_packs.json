@@ -1,0 +1,12 @@
+{
+  "terminal_sessions": {
+    "valid": {
+      "started_at": 1,
+      "finished_at": 2
+    },
+    "invalid": {
+      "started_at": 2,
+      "finished_at": 1
+    }
+  }
+}

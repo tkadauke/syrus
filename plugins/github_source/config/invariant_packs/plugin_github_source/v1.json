@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "id": "plugin_github_source",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "github_source_issues",
+      "sql": "SELECT x.id AS row_id FROM github_source_issues x WHERE x.number < 1",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "input_sources",
+      "sql": "SELECT x.id AS row_id FROM input_sources x WHERE x.type = 'InputSources::Github' AND (x.repository_id <= 0 OR x.user_id <= 0)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

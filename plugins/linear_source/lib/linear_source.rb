@@ -1,7 +1,10 @@
 module SyrusLinearSource
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "linear_source" do
+    provides "data_invariants:rule_pack" => "SyrusLinearSource"
     requires_syrus nil
     experimental true
     display_name "Linear Source"

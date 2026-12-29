@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "owner": "syrus_coverage",
+  "tables": {
+    "syrus_coverage_hit_maps": "plugin_syrus_coverage/v1/syrus_coverage_hit_maps",
+    "syrus_coverage_snapshots": "plugin_syrus_coverage/v1/syrus_coverage_snapshots"
+  }
+}

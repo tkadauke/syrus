@@ -5,7 +5,10 @@ require "coworkers/schedule_extension"
 module Coworkers
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "coworkers" do
+    provides "data_invariants:rule_pack" => "Coworkers"
     requires_syrus nil
     experimental true
     display_name "Coworkers"

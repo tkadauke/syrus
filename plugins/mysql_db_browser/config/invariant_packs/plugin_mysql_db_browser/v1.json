@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "id": "plugin_mysql_db_browser",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "mysql_query_audits",
+      "sql": "SELECT x.id AS row_id FROM mysql_query_audits x WHERE x.duration_ms < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

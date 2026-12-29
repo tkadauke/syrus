@@ -1,0 +1,99 @@
+{
+  "operator_briefing_briefings": {
+    "valid": {
+      "window_start": 1,
+      "window_end": 2
+    },
+    "invalid": {
+      "window_start": 2,
+      "window_end": 1
+    }
+  },
+  "operator_briefing_feedbacks": {
+    "valid": {
+      "user_id": 2
+    },
+    "invalid": {
+      "user_id": 0
+    }
+  },
+  "operator_briefing_items": {
+    "valid": {
+      "severity": "value"
+    },
+    "invalid": {
+      "severity": " "
+    }
+  },
+  "operator_briefing_revisions": {
+    "valid": {
+      "briefing_id": 2
+    },
+    "invalid": {
+      "briefing_id": 3
+    },
+    "related": {
+      "operator_briefing_briefings": {
+        "id": 2
+      }
+    }
+  },
+  "operator_briefing_settings": {
+    "valid": {
+      "user_id": 2
+    },
+    "invalid": {
+      "user_id": 0
+    }
+  },
+  "operator_briefing_source_preferences": {
+    "valid": {
+      "user_id": 2
+    },
+    "invalid": {
+      "user_id": 0
+    }
+  },
+  "operator_briefing_subscriptions": {
+    "valid": {
+      "user_id": 2
+    },
+    "invalid": {
+      "user_id": 0
+    }
+  },
+  "operator_briefing_topic_links": {
+    "valid": {
+      "topic_id": 2
+    },
+    "invalid": {
+      "topic_id": 3
+    },
+    "related": {
+      "operator_briefing_topics": {
+        "id": 2
+      }
+    }
+  },
+  "operator_briefing_topic_revisions": {
+    "valid": {
+      "topic_id": 2
+    },
+    "invalid": {
+      "topic_id": 3
+    },
+    "related": {
+      "operator_briefing_topics": {
+        "id": 2
+      }
+    }
+  },
+  "operator_briefing_topics": {
+    "valid": {
+      "repository_id": 2
+    },
+    "invalid": {
+      "repository_id": 0
+    }
+  }
+}

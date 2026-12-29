@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "id": "search_test_insights",
+  "version": 1,
+  "adapter": "sqlite",
+  "rules": [
+    {
+      "id": "test_identity_fts",
+      "sql": "SELECT x.rowid AS row_id FROM test_identity_fts x WHERE x.test_identity_id IS NULL OR CAST(x.test_identity_id AS INTEGER) <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

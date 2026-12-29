@@ -11,7 +11,10 @@ module SyrusCoverage
 
   def self.root_project_id = ROOT_PROJECT_ID
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "syrus_coverage" do
+    provides "data_invariants:rule_pack" => "SyrusCoverage"
     experimental false
     requires_syrus nil
     display_name "Coverage"

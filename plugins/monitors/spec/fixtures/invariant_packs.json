@@ -1,0 +1,120 @@
+{
+  "monitors_artifacts": {
+    "valid": {
+      "byte_size": 0
+    },
+    "invalid": {
+      "byte_size": -1
+    }
+  },
+  "monitors_deploy_events": {
+    "valid": {
+      "target_id": 2,
+      "new_revision": "revision"
+    },
+    "invalid": {
+      "target_id": 3,
+      "new_revision": "revision"
+    },
+    "related": {
+      "monitors_targets": {
+        "id": 2
+      }
+    }
+  },
+  "monitors_incidents": {
+    "valid": {
+      "consecutive_passes": 0
+    },
+    "invalid": {
+      "consecutive_passes": -1
+    }
+  },
+  "monitors_investigations": {
+    "valid": {
+      "incident_id": 2
+    },
+    "invalid": {
+      "incident_id": 3
+    },
+    "related": {
+      "monitors_incidents": {
+        "id": 2
+      }
+    }
+  },
+  "monitors_monitor_versions": {
+    "valid": {
+      "number": 1
+    },
+    "invalid": {
+      "number": 0
+    }
+  },
+  "monitors_monitors": {
+    "valid": {
+      "interval_minutes": 1
+    },
+    "invalid": {
+      "interval_minutes": 0
+    }
+  },
+  "monitors_runs": {
+    "valid": {
+      "monitor_id": 2,
+      "in_flight_monitor_id": 2
+    },
+    "invalid": {
+      "monitor_id": 2,
+      "in_flight_monitor_id": 3
+    }
+  },
+  "monitors_shared_module_versions": {
+    "valid": {
+      "number": 1
+    },
+    "invalid": {
+      "number": 0
+    }
+  },
+  "monitors_shared_modules": {
+    "valid": {
+      "name": "value"
+    },
+    "invalid": {
+      "name": " "
+    }
+  },
+  "monitors_step_results": {
+    "valid": {
+      "duration_ms": 0
+    },
+    "invalid": {
+      "duration_ms": -1
+    }
+  },
+  "monitors_targets": {
+    "valid": {
+      "name": "value"
+    },
+    "invalid": {
+      "name": " "
+    }
+  },
+  "monitors_template_versions": {
+    "valid": {
+      "number": 1
+    },
+    "invalid": {
+      "number": 0
+    }
+  },
+  "monitors_templates": {
+    "valid": {
+      "name": "value"
+    },
+    "invalid": {
+      "name": " "
+    }
+  }
+}

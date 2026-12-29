@@ -1,0 +1,10 @@
+{
+  "mockups": {
+    "valid": {
+      "preview_panel_id": 2
+    },
+    "invalid": {
+      "preview_panel_id": 0
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "scheduled_task_cron_templates": {
+    "valid": {
+      "user_id": 2
+    },
+    "invalid": {
+      "user_id": 0
+    }
+  },
+  "scheduled_task_occurrences": {
+    "valid": {
+      "completed_at": 1,
+      "failed_at": null
+    },
+    "invalid": {
+      "completed_at": 1,
+      "failed_at": 2
+    }
+  },
+  "scheduled_tasks": {
+    "valid": {
+      "consecutive_failure_count": 0
+    },
+    "invalid": {
+      "consecutive_failure_count": -1
+    }
+  }
+}

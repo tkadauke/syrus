@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "owner": "global_search",
+  "tables": {
+    "job_fts": "search_global_search/v1/job_fts",
+    "epic_fts": "search_global_search/v1/epic_fts"
+  }
+}

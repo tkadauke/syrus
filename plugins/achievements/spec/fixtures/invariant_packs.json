@@ -1,0 +1,60 @@
+{
+  "achievements_acknowledgments": {
+    "valid": {
+      "unlock_id": 2
+    },
+    "invalid": {
+      "unlock_id": 3
+    },
+    "related": {
+      "achievements_unlocks": {
+        "id": 2
+      }
+    }
+  },
+  "achievements_observations": {
+    "valid": {
+      "key": "value"
+    },
+    "invalid": {
+      "key": " "
+    }
+  },
+  "achievements_progresses": {
+    "valid": {
+      "key": "value"
+    },
+    "invalid": {
+      "key": " "
+    }
+  },
+  "achievements_reconciliations": {
+    "valid": {
+      "catalog_version": "value"
+    },
+    "invalid": {
+      "catalog_version": " "
+    }
+  },
+  "achievements_replays": {
+    "valid": {
+      "unlock_id": 2
+    },
+    "invalid": {
+      "unlock_id": 3
+    },
+    "related": {
+      "achievements_unlocks": {
+        "id": 2
+      }
+    }
+  },
+  "achievements_unlocks": {
+    "valid": {
+      "definition_version": 1
+    },
+    "invalid": {
+      "definition_version": 0
+    }
+  }
+}

@@ -3,7 +3,10 @@ require "mockups/data_cleanup"
 module Mockups
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "mockups" do
+    provides "data_invariants:rule_pack" => "Mockups"
     experimental false
     requires_syrus nil
     display_name "Mockups"

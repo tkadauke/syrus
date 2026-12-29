@@ -3,7 +3,10 @@ require "github_source/data_cleanup"
 module SyrusGithubSource
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "github_source" do
+    provides "data_invariants:rule_pack" => "SyrusGithubSource"
     experimental false
     requires_syrus nil
     display_name "GitHub Source"

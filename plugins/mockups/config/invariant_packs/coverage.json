@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "owner": "mockups",
+  "tables": {
+    "mockups": "plugin_mockups/v1/mockups"
+  }
+}

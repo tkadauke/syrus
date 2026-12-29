@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "owner": "linear_source",
+  "tables": {
+    "input_sources": "plugin_linear_source/v1/input_sources"
+  }
+}

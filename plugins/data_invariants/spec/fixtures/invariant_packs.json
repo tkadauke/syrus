@@ -1,0 +1,117 @@
+{
+  "data_invariants_action_grants": {
+    "valid": {
+      "target_id": 2
+    },
+    "invalid": {
+      "target_id": 3
+    },
+    "related": {
+      "data_invariants_targets": {
+        "id": 2
+      }
+    }
+  },
+  "data_invariants_checks": {
+    "valid": {
+      "rule_version_id": 2,
+      "rule_id": 3
+    },
+    "invalid": {
+      "rule_version_id": 2,
+      "rule_id": 4
+    },
+    "related": {
+      "data_invariants_rule_versions": {
+        "id": 2,
+        "rule_id": 3
+      }
+    }
+  },
+  "data_invariants_filings": {
+    "valid": {
+      "target_id": 2
+    },
+    "invalid": {
+      "target_id": 3
+    },
+    "related": {
+      "data_invariants_targets": {
+        "id": 2
+      }
+    }
+  },
+  "data_invariants_job_links": {
+    "valid": {
+      "violation_id": 2
+    },
+    "invalid": {
+      "violation_id": 3
+    },
+    "related": {
+      "data_invariants_violations": {
+        "id": 2
+      }
+    }
+  },
+  "data_invariants_occurrences": {
+    "valid": {
+      "violation_id": 2
+    },
+    "invalid": {
+      "violation_id": 3
+    },
+    "related": {
+      "data_invariants_violations": {
+        "id": 2
+      }
+    }
+  },
+  "data_invariants_rule_versions": {
+    "valid": {
+      "number": 1
+    },
+    "invalid": {
+      "number": 0
+    }
+  },
+  "data_invariants_rules": {
+    "valid": {
+      "enabled": 0
+    },
+    "invalid": {
+      "enabled": 1
+    }
+  },
+  "data_invariants_targets": {
+    "valid": {
+      "max_concurrent_checks": 1
+    },
+    "invalid": {
+      "max_concurrent_checks": 0
+    }
+  },
+  "data_invariants_view_grants": {
+    "valid": {
+      "rule_id": 2
+    },
+    "invalid": {
+      "rule_id": 3
+    },
+    "related": {
+      "data_invariants_rules": {
+        "id": 2
+      }
+    }
+  },
+  "data_invariants_violations": {
+    "valid": {
+      "first_detected_at": 1,
+      "last_detected_at": 2
+    },
+    "invalid": {
+      "first_detected_at": 2,
+      "last_detected_at": 1
+    }
+  }
+}

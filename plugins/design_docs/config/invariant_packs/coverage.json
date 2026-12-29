@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "owner": "design_docs",
+  "tables": {
+    "design_doc_agent_runs": "plugin_design_docs/v1/design_doc_agent_runs",
+    "design_doc_anchors": "plugin_design_docs/v1/design_doc_anchors",
+    "design_doc_collaborators": "plugin_design_docs/v1/design_doc_collaborators",
+    "design_doc_comments": "plugin_design_docs/v1/design_doc_comments",
+    "design_doc_repositories": "plugin_design_docs/v1/design_doc_repositories",
+    "design_doc_suggestions": "plugin_design_docs/v1/design_doc_suggestions",
+    "design_doc_threads": "plugin_design_docs/v1/design_doc_threads",
+    "design_doc_versions": "plugin_design_docs/v1/design_doc_versions",
+    "design_docs": "plugin_design_docs/v1/design_docs",
+    "design_doc_fts": "search_design_docs/v1/design_doc_fts"
+  }
+}

@@ -1,7 +1,10 @@
 module AlertmanagerInvestigations
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "alertmanager_investigations" do
+    provides "data_invariants:rule_pack" => "AlertmanagerInvestigations"
     requires_syrus nil
     display_name "Alertmanager Investigations"
     description "Polls Alertmanager firing alerts and files read-only investigation Jobs for alerts with git-backed runbooks."

@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "owner": "coworkers",
+  "tables": {
+    "coworker_base_releases": "plugin_coworkers/v1/coworker_base_releases",
+    "coworker_chats": "plugin_coworkers/v1/coworker_chats",
+    "coworker_environment_activations": "plugin_coworkers/v1/coworker_environment_activations",
+    "coworker_environment_revisions": "plugin_coworkers/v1/coworker_environment_revisions",
+    "coworker_environments": "plugin_coworkers/v1/coworker_environments",
+    "coworker_grants": "plugin_coworkers/v1/coworker_grants",
+    "coworker_job_autonomy_shadow_decisions": "plugin_coworkers/v1/coworker_job_autonomy_shadow_decisions",
+    "coworker_provisioning_attempts": "plugin_coworkers/v1/coworker_provisioning_attempts",
+    "coworker_review_contexts": "plugin_coworkers/v1/coworker_review_contexts",
+    "coworker_turn_environment_bindings": "plugin_coworkers/v1/coworker_turn_environment_bindings",
+    "coworker_workspace_conflicts": "plugin_coworkers/v1/coworker_workspace_conflicts",
+    "coworker_workspace_repositories": "plugin_coworkers/v1/coworker_workspace_repositories",
+    "coworkers": "plugin_coworkers/v1/coworkers",
+    "coworkers_chat_agents": "plugin_coworkers/v1/coworkers_chat_agents"
+  }
+}

@@ -1,0 +1,128 @@
+{
+  "format": 1,
+  "id": "plugin_achievements",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "achievements_acknowledgments",
+      "sql": "SELECT x.id AS row_id FROM achievements_acknowledgments x LEFT JOIN achievements_unlocks p ON p.id = x.unlock_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "achievements_observations",
+      "sql": "SELECT x.id AS row_id FROM achievements_observations x WHERE x.key IS NULL OR TRIM(x.key) = ''",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "achievements_progresses",
+      "sql": "SELECT x.id AS row_id FROM achievements_progresses x WHERE x.key IS NULL OR TRIM(x.key) = ''",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "achievements_reconciliations",
+      "sql": "SELECT x.id AS row_id FROM achievements_reconciliations x WHERE x.catalog_version IS NULL OR TRIM(x.catalog_version) = ''",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "achievements_replays",
+      "sql": "SELECT x.id AS row_id FROM achievements_replays x LEFT JOIN achievements_unlocks p ON p.id = x.unlock_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "achievements_unlocks",
+      "sql": "SELECT x.id AS row_id FROM achievements_unlocks x WHERE x.definition_version < 1",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

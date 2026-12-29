@@ -3,7 +3,10 @@ require "achievements/data_cleanup"
 module Achievements
   extend Syrus::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "achievements" do
+    provides "data_invariants:rule_pack" => "Achievements"
     experimental true
     requires_syrus nil
     display_name "Achievements"

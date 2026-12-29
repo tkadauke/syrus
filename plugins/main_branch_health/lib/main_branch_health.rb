@@ -9,7 +9,10 @@ end
 module MainBranchHealth
   extend Syrus::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "main_branch_health" do
+    provides "data_invariants:rule_pack" => "MainBranchHealth"
     version "0.1.0"
     display_name "Main branch health"
     category "tooling"

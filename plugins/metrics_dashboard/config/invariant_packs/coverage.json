@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "owner": "metrics_dashboard",
+  "tables": {
+    "metrics_dashboard_samples": "plugin_metrics_dashboard/v1/metrics_dashboard_samples"
+  }
+}

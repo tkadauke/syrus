@@ -1,0 +1,10 @@
+{
+  "metrics_dashboard_samples": {
+    "valid": {
+      "metric": "value"
+    },
+    "invalid": {
+      "metric": " "
+    }
+  }
+}

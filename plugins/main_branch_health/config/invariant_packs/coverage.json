@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "owner": "main_branch_health",
+  "tables": {
+    "main_branch_health_concern_reports": "plugin_main_branch_health/v1/main_branch_health_concern_reports",
+    "main_branch_health_health_checks": "plugin_main_branch_health/v1/main_branch_health_health_checks",
+    "main_branch_health_repository_states": "plugin_main_branch_health/v1/main_branch_health_repository_states",
+    "main_branch_health_settings": "plugin_main_branch_health/v1/main_branch_health_settings"
+  }
+}

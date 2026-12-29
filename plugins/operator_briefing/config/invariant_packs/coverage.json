@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "owner": "operator_briefing",
+  "tables": {
+    "operator_briefing_briefings": "plugin_operator_briefing/v1/operator_briefing_briefings",
+    "operator_briefing_feedbacks": "plugin_operator_briefing/v1/operator_briefing_feedbacks",
+    "operator_briefing_items": "plugin_operator_briefing/v1/operator_briefing_items",
+    "operator_briefing_revisions": "plugin_operator_briefing/v1/operator_briefing_revisions",
+    "operator_briefing_settings": "plugin_operator_briefing/v1/operator_briefing_settings",
+    "operator_briefing_source_preferences": "plugin_operator_briefing/v1/operator_briefing_source_preferences",
+    "operator_briefing_subscriptions": "plugin_operator_briefing/v1/operator_briefing_subscriptions",
+    "operator_briefing_topic_links": "plugin_operator_briefing/v1/operator_briefing_topic_links",
+    "operator_briefing_topic_revisions": "plugin_operator_briefing/v1/operator_briefing_topic_revisions",
+    "operator_briefing_topics": "plugin_operator_briefing/v1/operator_briefing_topics"
+  }
+}

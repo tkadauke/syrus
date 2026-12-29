@@ -4,7 +4,10 @@ require "test_insights/data_cleanup"
 module TestInsights
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "test_insights" do
+    provides "data_invariants:rule_pack" => "TestInsights"
     experimental false
     requires_syrus nil
     display_name "Test Insights"

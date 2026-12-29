@@ -36,7 +36,7 @@ module DataInvariants
         next unless rule.enabled? && DataInvariants.enabled?
 
         version = rule.active_version
-        next unless version
+        next unless version&.pack_available?
 
         now = Time.current
         last = rule.checks.where(trigger_kind: "scheduled").last
@@ -84,7 +84,7 @@ module DataInvariants
       attrs[:runtime_usage] = { "chat_session_id" => chat_session_id } if chat_session_id
       check = rule.checks.create!(target: target, rule_version: version, user_id: user_id,
         trigger_kind: trigger, scheduled_at: at, **attrs)
-      return check.stop!("disabled", "disabled") unless plugin&.enabled? && rule.enabled? && DataInvariants.enabled?
+      return check.stop!("disabled", "disabled") unless plugin&.enabled? && rule.enabled? && DataInvariants.enabled? && version.pack_available?
 
       return check.stop!("skipped", "cursor_busy") if busy
 
@@ -130,7 +130,7 @@ module DataInvariants
 
         checkpoint = check.page_checkpoint
         unless plugin&.enabled? && check.running_attempt? && checkpoint&.dig("key") && !checkpoint["retried"] &&
-            check.rule_version.evaluation["consistency"] == "statement" && DataInvariants.enabled? && check.rule.enabled?
+            check.rule_version.evaluation["consistency"] == "statement" && DataInvariants.enabled? && check.rule.enabled? && check.rule_version.pack_available?
           next check.stop!(status, code)
         end
 

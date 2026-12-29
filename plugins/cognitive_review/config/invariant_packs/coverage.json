@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "owner": "cognitive_review",
+  "tables": {
+    "cognitive_review_discussion_entries": "plugin_cognitive_review/v1/cognitive_review_discussion_entries",
+    "cognitive_review_notes": "plugin_cognitive_review/v1/cognitive_review_notes"
+  }
+}

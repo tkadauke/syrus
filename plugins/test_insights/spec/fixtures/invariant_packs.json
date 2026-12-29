@@ -1,0 +1,62 @@
+{
+  "test_insight_cases": {
+    "valid": {
+      "duration_ms": 0
+    },
+    "invalid": {
+      "duration_ms": -1
+    }
+  },
+  "test_insight_identities": {
+    "valid": {
+      "recent_failed_count": 1,
+      "recent_sample_count": 2
+    },
+    "invalid": {
+      "recent_failed_count": 2,
+      "recent_sample_count": 1
+    }
+  },
+  "test_insight_isolated_repro_attempts": {
+    "valid": {
+      "repository_id": 2
+    },
+    "invalid": {
+      "repository_id": 0
+    }
+  },
+  "test_insight_runs": {
+    "valid": {
+      "total_count": 0
+    },
+    "invalid": {
+      "total_count": -1
+    }
+  },
+  "test_insight_runtime_summaries": {
+    "valid": {
+      "min_duration_ms": 1,
+      "max_duration_ms": 2
+    },
+    "invalid": {
+      "min_duration_ms": 2,
+      "max_duration_ms": 1
+    }
+  },
+  "test_insight_shard_runtime_snapshots": {
+    "valid": {
+      "repository_id": 2
+    },
+    "invalid": {
+      "repository_id": 0
+    }
+  },
+  "test_identity_fts": {
+    "valid": {
+      "test_identity_id": 2
+    },
+    "invalid": {
+      "test_identity_id": null
+    }
+  }
+}

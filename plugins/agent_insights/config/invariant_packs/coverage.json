@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "owner": "agent_insights",
+  "tables": {
+    "agent_insight_audit_events": "plugin_agent_insights/v1/agent_insight_audit_events",
+    "agent_insight_schedule_configs": "plugin_agent_insights/v1/agent_insight_schedule_configs",
+    "agent_insight_suggestions": "plugin_agent_insights/v1/agent_insight_suggestions"
+  }
+}

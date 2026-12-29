@@ -11,10 +11,31 @@ module DataInvariants
 
     attr_reader :id, :version, :checksum, :adapter
 
+    # The registry filters both sides of the hosted point. Derive the
+    # namespace from the registered owner so a contribution cannot shadow
+    # another plugin's release or a built-in pack.
+    def self.root_for(id)
+      owner = id[/\A(?:plugin|search)_(.+)\z/, 1]
+      return ROOT unless owner
+
+      entries = Syrus::Host::PluginRegistry.providers_with_owner_for("data_invariants:rule_pack")
+      providers = entries.select { |name, _| name == owner }
+      return unless providers.one?
+
+      provider = providers.first.last
+      provider.const_get(:INVARIANT_PACK_ROOT, false) if Module === provider && provider.const_defined?(:INVARIANT_PACK_ROOT, false)
+    end
+
+    private_class_method :root_for
+
+    def self.available?(id)
+      !root_for(id).nil?
+    end
+
     def self.load(id, version:)
       raise Invalid unless String === id && KEY.match?(id) && Integer === version && version.positive?
 
-      path = File.join(ROOT, id, "v#{version}.json")
+      path = File.join(root_for(id) || raise(Invalid), id, "v#{version}.json")
       bytes = File.binread(path)
       checksum = Digest::SHA256.hexdigest(bytes)
       raise Invalid unless File.read("#{path}.sha256").strip == checksum
@@ -32,7 +53,11 @@ module DataInvariants
       @version = version
       @checksum = checksum.freeze
       @adapter = manifest.fetch("adapter").freeze
-      raise Invalid unless Target::EXTERNAL_ADAPTERS.include?(adapter)
+      # Search lives in a separate SQLite database. Its releases are
+      # available for offline conformance only, never as a live target.
+      offline = id.start_with?("search_")
+      adapters = offline ? [ "sqlite" ] : Target::EXTERNAL_ADAPTERS
+      raise Invalid unless adapters.include?(adapter)
 
       rules = manifest.fetch("rules")
       raise Invalid unless Array === rules && rules.any?
@@ -43,6 +68,17 @@ module DataInvariants
         key = entry["id"]
         raise Invalid unless String === key && KEY.match?(key) && !@definitions.key?(key)
         raise Invalid unless [ true, false ].include?(entry.fetch("confirm_same_identity", false))
+
+        if offline
+          raise Invalid unless entry["identity_columns"] == [ "row_id" ] && entry["consistency"] == "snapshot"
+          raise Invalid unless entry["settings"].is_a?(Hash) && entry["settings"]["evidence_columns"] == []
+          raise Invalid unless entry["pagination"].is_a?(Hash)
+          tokens = []
+          Database::Statement.compile(entry["sql"], [], tokens: tokens) { "?" }
+          Keyset.new(entry.merge("adapter" => adapter, "max_rows" => 5000), tokens)
+          @definitions[key] = entry
+          next
+        end
 
         draft = entry.except("id", "confirm_same_identity").symbolize_keys
         # Resolve omitted limits against a fresh rule so the same release
@@ -57,7 +93,17 @@ module DataInvariants
     end
     private_class_method :new
 
+    def search_rules
+      raise Incompatible unless adapter == "sqlite"
+      raise Invalid unless self.class.available?(id)
+
+      @definitions.values.deep_dup
+    end
+
     def install!(target:, context:)
+      raise Invalid unless self.class.available?(id)
+      raise Incompatible if adapter == "sqlite"
+
       target = Target.find(target.id)
       raise Incompatible unless Database.adapter_for(target).dialect(target) == adapter
 
@@ -86,6 +132,8 @@ module DataInvariants
         Rule.lock.order(:id).find(existing.values.map(&:rule_id)) if existing.any?
         target.lock!
         raise Conflict unless inventory(target) == existing
+
+        raise Invalid unless self.class.available?(id)
 
         writes.map(&:call)
       end

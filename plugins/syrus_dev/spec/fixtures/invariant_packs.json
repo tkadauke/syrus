@@ -1,0 +1,10 @@
+{
+  "syrus_dev_permission_factory_resets": {
+    "valid": {
+      "initiated_by_user_id": 2
+    },
+    "invalid": {
+      "initiated_by_user_id": 0
+    }
+  }
+}

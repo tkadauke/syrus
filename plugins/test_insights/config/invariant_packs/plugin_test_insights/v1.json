@@ -1,0 +1,128 @@
+{
+  "format": 1,
+  "id": "plugin_test_insights",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "test_insight_cases",
+      "sql": "SELECT x.id AS row_id FROM test_insight_cases x WHERE x.duration_ms < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "test_insight_identities",
+      "sql": "SELECT x.id AS row_id FROM test_insight_identities x WHERE x.recent_failed_count > x.recent_sample_count",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "test_insight_isolated_repro_attempts",
+      "sql": "SELECT x.id AS row_id FROM test_insight_isolated_repro_attempts x WHERE x.repository_id IS NULL OR x.repository_id <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "test_insight_runs",
+      "sql": "SELECT x.id AS row_id FROM test_insight_runs x WHERE x.total_count < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "test_insight_runtime_summaries",
+      "sql": "SELECT x.id AS row_id FROM test_insight_runtime_summaries x WHERE x.min_duration_ms > x.max_duration_ms",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "test_insight_shard_runtime_snapshots",
+      "sql": "SELECT x.id AS row_id FROM test_insight_shard_runtime_snapshots x WHERE x.repository_id IS NULL OR x.repository_id <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

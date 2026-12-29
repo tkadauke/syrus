@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "owner": "syrus_dev",
+  "tables": {
+    "syrus_dev_permission_factory_resets": "plugin_syrus_dev/v1/syrus_dev_permission_factory_resets"
+  }
+}

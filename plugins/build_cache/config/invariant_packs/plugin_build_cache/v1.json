@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "id": "plugin_build_cache",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "build_cache_clear_requests",
+      "sql": "SELECT x.id AS row_id FROM build_cache_clear_requests x WHERE x.confirmed_at IS NOT NULL AND x.cancelled_at IS NOT NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "build_cache_repository_settings",
+      "sql": "SELECT x.id AS row_id FROM build_cache_repository_settings x WHERE x.repository_id IS NULL OR x.repository_id <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

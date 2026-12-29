@@ -1,0 +1,288 @@
+{
+  "format": 1,
+  "id": "plugin_coworkers",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "coworker_base_releases",
+      "sql": "SELECT x.id AS row_id FROM coworker_base_releases x WHERE x.compat_min > x.compat_max",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworker_chats",
+      "sql": "SELECT x.id AS row_id FROM coworker_chats x WHERE x.unsaved_workspace_attempt_count < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworker_environment_activations",
+      "sql": "SELECT x.id AS row_id FROM coworker_environment_activations x WHERE x.launch_failure_count < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworker_environment_revisions",
+      "sql": "SELECT x.id AS row_id FROM coworker_environment_revisions x WHERE x.number < 1",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworker_environments",
+      "sql": "SELECT x.id AS row_id FROM coworker_environments x LEFT JOIN coworker_environment_revisions p ON p.id = x.active_revision_id WHERE x.active_revision_id IS NOT NULL AND (p.id IS NULL OR p.coworker_environment_id <> x.id)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworker_grants",
+      "sql": "SELECT x.id AS row_id FROM coworker_grants x LEFT JOIN coworkers p ON p.id = x.coworker_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworker_job_autonomy_shadow_decisions",
+      "sql": "SELECT x.id AS row_id FROM coworker_job_autonomy_shadow_decisions x LEFT JOIN coworkers p ON p.id = x.coworker_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworker_provisioning_attempts",
+      "sql": "SELECT x.id AS row_id FROM coworker_provisioning_attempts x WHERE x.retry_count < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworker_review_contexts",
+      "sql": "SELECT x.id AS row_id FROM coworker_review_contexts x WHERE x.run_id IS NULL OR x.run_id <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworker_turn_environment_bindings",
+      "sql": "SELECT x.id AS row_id FROM coworker_turn_environment_bindings x WHERE x.chat_session_id IS NULL OR x.chat_session_id <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworker_workspace_conflicts",
+      "sql": "SELECT x.id AS row_id FROM coworker_workspace_conflicts x WHERE x.attempt_count < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworker_workspace_repositories",
+      "sql": "SELECT x.id AS row_id FROM coworker_workspace_repositories x WHERE x.repository_id IS NULL OR x.repository_id <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworkers",
+      "sql": "SELECT x.id AS row_id FROM coworkers x WHERE x.owner_user_id IS NULL OR x.owner_user_id <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "coworkers_chat_agents",
+      "sql": "SELECT x.id AS row_id FROM coworkers_chat_agents x WHERE x.chat_session_id IS NULL OR x.chat_session_id <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

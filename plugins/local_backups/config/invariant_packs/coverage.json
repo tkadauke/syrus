@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "owner": "local_backups",
+  "tables": {
+    "local_backups_backups": "plugin_local_backups/v1/local_backups_backups",
+    "local_backups_object_holds": "plugin_local_backups/v1/local_backups_object_holds",
+    "local_backups_replications": "plugin_local_backups/v1/local_backups_replications"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "owner": "test_insights",
+  "tables": {
+    "test_insight_cases": "plugin_test_insights/v1/test_insight_cases",
+    "test_insight_identities": "plugin_test_insights/v1/test_insight_identities",
+    "test_insight_isolated_repro_attempts": "plugin_test_insights/v1/test_insight_isolated_repro_attempts",
+    "test_insight_runs": "plugin_test_insights/v1/test_insight_runs",
+    "test_insight_runtime_summaries": "plugin_test_insights/v1/test_insight_runtime_summaries",
+    "test_insight_shard_runtime_snapshots": "plugin_test_insights/v1/test_insight_shard_runtime_snapshots",
+    "test_identity_fts": "search_test_insights/v1/test_identity_fts"
+  }
+}

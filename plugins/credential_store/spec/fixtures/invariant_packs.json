@@ -1,0 +1,20 @@
+{
+  "credential_store_credential_access_events": {
+    "valid": {
+      "completion_of_event_id": null
+    },
+    "invalid": {
+      "completion_of_event_id": 1
+    }
+  },
+  "credential_store_credentials": {
+    "valid": {
+      "scope_type": "instance",
+      "scope_id": null
+    },
+    "invalid": {
+      "scope_type": "instance",
+      "scope_id": 1
+    }
+  }
+}
