@@ -1037,7 +1037,7 @@ function SchemaBrowser({
                     </div>
                     <div className="min-h-0 flex-1 overflow-y-auto">
                       {tableTab === "content" ? (
-                        <MysqlContentTab key={selected.database} connectionId={connectionId} database={selected.database} table={selected.table} />
+                        <MysqlContentTab key={JSON.stringify(selected)} connectionId={connectionId} database={selected.database} table={selected.table} />
                       ) : tableTab === "structure" ? (
                         <TableDetail connectionId={connectionId} database={selected.database} table={selected.table} />
                       ) : (

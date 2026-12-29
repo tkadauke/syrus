@@ -15,10 +15,11 @@ each identifier separately, for example `SELECT * FROM "Sales"."Order Items"`.
 
 For chat or workflow access, enable agent access and grant the credential
 `postgresql.read` on the relevant surface. Call `postgresql_read` with
-`action: "connections"`, then use the returned `profile_id` with `schemas`,
+`action: "connections"`, then pass the returned `id` as `profile_id` with `schemas`,
 `tables` (add `schema`), `describe` (add `schema` and `table`) or `query`.
 A query takes `sql`, an optional `limit` and an optional `binds` array of
-JSON scalars for positional parameters such as `$1::integer`. The admin SQL
+JSON scalars for positional parameters such as `$1::integer`. A JSON `null`
+binds SQL NULL without shifting subsequent parameters. The admin SQL
 endpoint accepts the same fields under `mysql_query`. Use binds for sensitive
 values because the audit records statement text.
 
@@ -27,6 +28,9 @@ Send a single SELECT, a read-only CTE or a non-executing EXPLAIN. Writes,
 locking reads, EXPLAIN ANALYZE, switching databases and Live diagnostics
 are unavailable. Use a least-privileged role with trusted functions only.
 Reads default to 100 rows and stop at 500 rows or 1,000,000 retained bytes.
+A preview page may be shorter than requested. For the next page, pass the
+returned `next_offset` as `offset` with the same filters and sort. If a single
+row exceeds the limit, select fewer columns in the builder.
 The browser cancels unfinished streams and closes their connections after
 truncation or a timeout of at most five seconds.
 

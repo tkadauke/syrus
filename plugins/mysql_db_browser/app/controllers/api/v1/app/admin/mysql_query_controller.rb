@@ -15,7 +15,7 @@ module Api
           # system-table SELECTs.
           def execute
             query = params[:mysql_query] || {}
-            render json: executor.execute(query[:sql], user: Syrus::Host::Current.user, **@dialect.query_options(query))
+            render json: executor.execute(query[:sql], user: Syrus::Host::Current.user, **@dialect.query_options(query, request))
           rescue ::MysqlDbBrowser::QueryExecutor::BlankStatement => e
             render_error("blank_statement", e.message, status: :unprocessable_content)
           rescue ::MysqlDbBrowser::QueryExecutor::WriteNotAllowed => e
@@ -37,14 +37,18 @@ module Api
             sort_direction = params[:sort_dir].to_s.downcase == "desc" ? "DESC" : "ASC"
             per_page = clamp_per_page(params[:per_page])
             page = [ params[:page].to_i, 1 ].max
-            offset = (page - 1) * per_page
+            offset = [ Integer(params[:offset].to_s, exception: false) || (page - 1) * per_page, 0 ].max
 
             result = executor.execute_select(user: Syrus::Host::Current.user, limit: per_page + 1) do |client|
               build_select(client: client, filter_tree: filter_tree, filter_schema: filter_schema, sort_column: sort_column, sort_direction: sort_direction, per_page: per_page, offset: offset)
             end
 
-            has_more = result[:available] && result[:rows].length > per_page
-            result = result.merge(rows: result[:rows].first(per_page), row_count: per_page) if has_more
+            # A byte limit can end a page before the extra lookahead row.
+            has_more = result[:available] && result[:rows].any? && (result[:truncated] || result[:rows].length > per_page)
+            if has_more
+              rows = result[:rows].first(per_page)
+              result = result.merge(rows:, row_count: rows.length, next_offset: offset + rows.length)
+            end
 
             render json: result.merge(filter_schema: filter_schema, filter: filter_tree, page: page, per_page: per_page, has_more: has_more)
           rescue ::MysqlDbBrowser::SchemaInspector::Unavailable => e
