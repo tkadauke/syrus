@@ -83,7 +83,8 @@ module BreakGlass
           # Executor policies may need an intent outside the active Workflow
           # lineage. Stop at the shared reservation lock until the policy
           # knows which descendants it needs, in hierarchy order.
-          Epic.where(id: jobs.filter_map(&:epic_id).uniq).order(:id).lock.to_a
+          epic_ids = jobs.filter_map(&:epic_id).uniq
+          Epic.where(id: epic_ids).order(:id).lock.to_a if epic_ids.any?
           Job.where(id: job_ids).order(:id).lock.to_a
         end
         active = repairs.where(scope_type: "job", scope_id: job_ids).lock.exists? ||
