@@ -26,6 +26,11 @@ module Incidents
     before_validation :generate_slug, on: :create
     after_save :reserve_slug, if: :saved_change_to_slug?
 
+    def decision_state
+      last = DecisionEvent.where(result_incident_id: id, outcome: "accepted").order(:id).last
+      last ? last.decision_request.policy.resulting_state : "active"
+    end
+
     def display_id = "INC-#{id}"
     def planned? = level == "L4"
     def web_path = "/incidents/#{display_id}"

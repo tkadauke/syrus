@@ -1,0 +1,109 @@
+module Incidents
+  class Decisions
+    class Invalid < StandardError; end
+    class Forbidden < StandardError; end
+    class Conflict < StandardError; end
+
+    def self.human!
+      raise Forbidden unless Incidents.enabled?
+
+      Syrus::Host::Current.interactive_user&.reload || raise(Forbidden)
+    end
+
+    # Trusted workflow callers supply a Run, never an acting user or an approval.
+    def self.propose!(action:, proposal:, rationale:, evidence:, idempotency_key:, incident_id: nil, run: nil)
+      raise Forbidden unless Incidents.enabled?
+      raise Invalid unless proposal.is_a?(Hash) && [ rationale, evidence, idempotency_key ].all? { |s| s.is_a?(String) && s.present? }
+
+      run = Syrus::Host::RunRecord.find(run.id) if run
+      user = run ? run.user : human!
+      actor = { user_id: user.id, actor_kind: run ? "agent" : "human", run_id: run&.id }
+      attrs = { action: action, proposal: proposal.stringify_keys, rationale: rationale, evidence: evidence,
+                idempotency_key: idempotency_key, incident_id: incident_id }
+      DecisionRequest.transaction do
+        incident = Incident.lock.find(incident_id) if incident_id
+        policy = DecisionPolicy.for(action).new(incident, attrs[:proposal])
+        raise Invalid unless policy.requires_incident? == incident.present?
+        policy.validate! unless incident
+        raise Forbidden unless policy.visible?(user)
+        raise Forbidden if run && !policy.workflow_scope?(run.job.repository_id)
+
+        request = DecisionRequest.create_or_find_by!(idempotency_key: idempotency_key) do |row|
+          row.assign_attributes(attrs)
+          row.audience_preview = policy.audience_preview
+          row.revision = revision(row, policy)
+        end
+        if request.previously_new_record?
+          policy.validate!
+          DecisionEvent.create!(**actor, decision_request: request, outcome: "requested", terminal: false)
+          if incident && policy.eligible?(user)
+            supersede!(request, actor, action: action)
+          end
+        elsif request.slice(*attrs.keys) != attrs.stringify_keys || request.requester.slice(*actor.keys) != actor.stringify_keys
+          raise Conflict
+        end
+        request
+      end
+    end
+
+    # Every writer holds the incident lock. A replacement never edits the
+    # evidence or attribution of the request it displaces.
+    def self.supersede!(request, actor, **scope)
+      DecisionRequest.pending.where(incident_id: request.incident_id, **scope).where.not(id: request.id).each do |old|
+        next if scope.any? && request.policy.replacement_key != old.policy.replacement_key
+
+        DecisionEvent.create!(**actor, decision_request: old, terminal: true, outcome: "superseded")
+      end
+    end
+    private_class_method :supersede!
+
+    def self.revision(request, policy)
+      Digest::SHA256.hexdigest(JSON.generate([
+        request.action, request.proposal.sort, request.rationale, request.evidence, policy.snapshot
+      ]))
+    end
+
+    def self.decide!(id:, revision:, outcome:, reason: nil)
+      raise Invalid unless %w[accepted denied withdrawn superseded].include?(outcome)
+      raise Invalid unless reason.nil? || reason.is_a?(String)
+
+      result = DecisionRequest.uncached do
+        target = DecisionRequest.where(id: id).pick(:incident_id)
+        DecisionRequest.transaction do
+          # Lock the shared target first so competing requests see the winning event.
+          Incident.lock.find(target) if target
+          request = DecisionRequest.lock.find(id)
+          user = human!
+          policy = request.policy
+          raise Forbidden unless policy.visible?(user)
+          raise Conflict unless request.revision == revision
+
+          if outcome == "withdrawn"
+            raise Forbidden unless request.requester.actor_kind == "human" && request.requester.user_id == user.id
+          else
+            policy.authorize!(user)
+          end
+
+          if (prior = request.decision)
+            raise Conflict unless prior.user_id == user.id && prior.outcome == outcome && prior.reason == reason
+            next prior
+          end
+
+          stale = request.revision != self.revision(request, policy)
+          if stale
+            outcome = "superseded"
+            reason = nil
+          elsif outcome == "accepted"
+            policy.validate!
+            record = policy.apply!(user)
+            supersede!(request, { user_id: user.id, actor_kind: "human" }) if target
+          end
+          event = DecisionEvent.create!(decision_request: request, terminal: true, outcome: outcome,
+            user_id: user.id, actor_kind: "human", reason: reason, result_incident_id: record&.id)
+          stale ? nil : event
+        end
+      end
+      result || raise(Conflict)
+    end
+  end
+end
