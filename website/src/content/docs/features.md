@@ -158,9 +158,11 @@ not remove direct links or the sidebar destination.
 Review opens as a full-screen, distraction-free workspace with the eligible
 Job rail, canonical Job review evidence and source diff, and approval and
 feedback controls. Visual evidence, diff versions, annotations, and
-plugin-contributed findings stay identical to Job detail. Keyboard controls
-mirror the visible actions for selecting Jobs, browsing evidence, approving,
-giving feedback, and exiting. A Job labeled Ready always has an actionable
+plugin-contributed findings stay identical to Job detail. On desktop, press **A**
+to approve for landing immediately, **F** to open feedback, or **D** to defer
+the current Job for this session. Press **?** to see the available shortcuts.
+Use **J** and **K** to move between Jobs, the left and right arrows to browse
+evidence, and **Esc** to exit. A Job labeled Ready always has an actionable
 approval control; evidence that finishes loading later cannot replace it with
 a stale disabled state. Authorization and the current pull-request revision
 are checked again when approval is submitted.
