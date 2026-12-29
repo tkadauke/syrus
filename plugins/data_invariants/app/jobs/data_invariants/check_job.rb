@@ -53,6 +53,7 @@ module DataInvariants
       ensure
         pages.budget.save! if check.running_attempt?
       end
+      pending = nil
       Check.transaction do
         rule = Rule.lock.find(check.rule_id)
         check.lock!
@@ -70,8 +71,13 @@ module DataInvariants
           pages.budget.guard!(poll: false)
           rule.update!(pending_cursor: nil) if rule.pending_cursor && !check.reconciliation?
           check.update!(state: "completed", finished_at: Time.current)
+          if rule.job_settings&.key?("repository_id")
+            rule.update_column(:pending_filing_check_id, check.id)
+            pending = rule
+          end
         end
       end
+      JobFiling.process(pending) if pending
     rescue RuntimeBudget::Pressure
       Scheduler.defer!(check, "replica_pressure")
     rescue RuleSample::Truncated

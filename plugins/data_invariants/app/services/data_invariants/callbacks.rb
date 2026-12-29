@@ -12,6 +12,7 @@ module DataInvariants
         Scheduler.retry_or_stop!(check, "failed", "worker_timeout", stale_before: cutoff)
       end
       Scheduler.schedule_due!
+      Rule.where.not(pending_filing_check_id: nil).find_each { |rule| JobFiling.process(rule) }
     end
 
     def self.on_disable_in_transaction

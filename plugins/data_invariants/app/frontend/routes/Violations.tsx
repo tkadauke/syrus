@@ -1,3 +1,4 @@
+import { JobLinks, type JobPayload } from "./JobLinks"
 import { useState } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { FilterBar } from "@app/components/FilterBar"
@@ -34,15 +35,13 @@ type Detail = Episode & {
   basis?: string
   resolution_check?: number
 }
-export type ViolationPayload = {
+export type ViolationPayload = JobPayload & {
   violations?: Episode[]
   filter?: Record<string, unknown>
   violation?: Detail
   occurrences?: { id: number; check_id: number | null; detected_at: string; evidence: Evidence; changed: boolean | null }[]
   episodes?: Episode[]
-  jobs?: { job_id: number; job_ref: string; operator_instructions?: { requested_outcome: string; version_number: number } }[]
   related_before?: number
-  jobs_before?: number
 }
 
 function time(value: string) {
@@ -235,26 +234,7 @@ export function ViolationDetail({ data, record }: { data: ViolationPayload; reco
           <Controls record={record} />
         </div>
       </Section.Root>
-      {!!data.jobs?.length && (
-        <Section.Root>
-          <Section.Header>
-            <Section.Title>{t("linkedJobs")}</Section.Title>
-          </Section.Header>
-          <div className="flex flex-wrap gap-4">
-            {data.jobs.map((job) => (
-              <div key={job.job_id}>
-                <Link to={"/jobs/" + job.job_id}>{job.job_ref}</Link>
-                {job.operator_instructions && (
-                  <Text muted>
-                    {t("instructionLabel", { outcome: t(job.operator_instructions.requested_outcome), version: job.operator_instructions.version_number })}
-                  </Text>
-                )}
-              </div>
-            ))}
-            {older("jobs_before", data.jobs_before)}
-          </div>
-        </Section.Root>
-      )}
+      <JobLinks data={data} />
       {!!data.episodes?.length && (
         <Section.Root>
           <Section.Header>

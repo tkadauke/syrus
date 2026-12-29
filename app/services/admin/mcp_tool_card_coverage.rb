@@ -19,6 +19,7 @@ module Admin
     TOOL_CARD_SPREAD_FACTORY_PATTERN = /(?:const|let|var)\s+(\w+)(?:\s*:\s*[^=]+)?\s*=\s*\w+\(["']([^"']+)["'](?:\s*,[^)]*)?\)[\s\S]*?export\s+default\s*\{[\s\S]*?\.\.\.\1\b/
     EXPLICIT_CARD_STATUSES = {
       "hold_job_relaunches" => "generic",
+      "file_data_invariant_job" => "generic",
       "create_data_invariant_rule" => "generic",
       "update_data_invariant_rule" => "generic",
       "enable_data_invariant_rule" => "generic",

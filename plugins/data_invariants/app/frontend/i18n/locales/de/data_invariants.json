@@ -133,7 +133,7 @@
   "policyTitle": "Job-Richtlinie",
   "jobMode": "Erstellungsmodus",
   "automatic": "Automatisch",
-  "policyHelp": "Die Richtlinie hält deinen Auftrag fest. Prüfungen erstellen keine Jobs. Beim Deaktivieren werden die Einstellungen gelöscht.",
+  "policyHelp": "Automatische Jobs verwenden die folgenden Grenzen. Beim Deaktivieren werden die Einstellungen gelöscht.",
   "policyRepo": "Ziel-Repository",
   "choosePolicyValue": "Auswählen…",
   "requested_outcome": "Gewünschtes Ergebnis",
@@ -153,5 +153,16 @@
   "promptTemplate": "Prompt-Vorlage für den Auftrag",
   "templateHelp": "Verfügbare Platzhalter",
   "savePolicy": "Job-Richtlinie speichern",
-  "instructionLabel": "Auftrag für Version {{version}} · {{outcome}}"
+  "instructionLabel": "Auftrag für Version {{version}} · {{outcome}}",
+  "fileJob": "Job anlegen",
+  "reviewJob": "Job in {{repository}} für Verstoß #{{id}} anlegen oder wiederverwenden? Gewünschtes Ergebnis — {{outcome}}.",
+  "confirmJob": "Anlegen bestätigen",
+  "cancelJob": "Abbrechen",
+  "filed": "Job verknüpft.",
+  "filingFailed": "Anlegen fehlgeschlagen. Prüfe die Richtlinie und versuche es erneut.",
+  "verifiedResolution": "Prüfung bestätigte die Behebung am {{time}}",
+  "unverifiedResolution": "Keine Prüfung hat die Behebung bestätigt.",
+  "jobCompleted": "Job abgeschlossen am {{time}}",
+  "newEpisode": "Neue Episode beobachtet am {{time}}",
+  "noNewEpisode": "Noch keine neue Episode beobachtet. Vorbeugung bleibt unbestätigt."
 }
