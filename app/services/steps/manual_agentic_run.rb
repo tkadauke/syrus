@@ -29,7 +29,9 @@ module Steps
       assert_branch_history_intact!
 
       diff = diff_against_default
-      if diff.blank?
+      # Snapshot publication was decided against the inherited HEAD above.
+      # A committed revert can leave the PR diff empty and still need a push.
+      if !snapshot && diff.blank?
         workflow.set_artifact!("manual_agentic_run_no_changes", true)
         run.update!(head_sha: head_sha, base_sha: base_sha, step_agent_diff: "")
         return if workflow.artifact("manual_agentic_run_github_access") == true
