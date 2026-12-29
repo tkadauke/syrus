@@ -280,6 +280,29 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
       expect(response.parsed_body["jobs"].sole["job_id"]).to eq(episode.job_links.sole.job_id)
     end
 
+    it "rejects switching manual or automatic destinations until the linked Job closes" do
+      grant("file_job")
+      get url
+      args = response.parsed_body.fetch("filing").slice("violation_id", "confirmation").merge(confirm: true)
+      post endpoint, params: args, as: :json
+      job = repo.jobs.sole
+      other = Factories.repository(user: user)
+      save(manual.merge(repository_id: other.id), "manual")
+      expect(response).to have_http_status(:not_found)
+      save(automatic.merge(repository_id: other.id))
+      expect(response).to have_http_status(:not_found)
+      expect(rule.reload.job_settings).to eq(manual.stringify_keys)
+      post endpoint, params: args, as: :json
+      expect(response.parsed_body["status"]).to eq("filed")
+      save({}, "disabled")
+      expect(response).to have_http_status(:ok)
+      save(automatic.merge(repository_id: other.id))
+      expect(response).to have_http_status(:not_found)
+      job.close!
+      save(automatic.merge(repository_id: other.id))
+      expect(response).to have_http_status(:ok)
+    end
+
     it "allows a manual retry after the creator declines without reserving a slot" do
       grant("file_job")
       get url
