@@ -318,7 +318,12 @@ it("wraps the reason search within the results column and keeps the remove butto
 
 it("saves explicit automatic Job instructions and limits from the rule editor", async () => {
   const rule = {
-    id: 4, name: "Owners", state: "enabled", versions: [], actions: ["manage_job_policy"], job_policy: "disabled",
+    id: 4,
+    name: "Owners",
+    state: "enabled",
+    versions: [],
+    actions: ["manage_job_policy"],
+    job_policy: "disabled",
     policy_editor: { repositories: [{ id: 6, slug: "acme/orders" }], settings: {} }
   }
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => jsonResponse(String(url).endsWith("invariants") ? { rules: true } : { rule }))
@@ -335,8 +340,16 @@ it("saves explicit automatic Job instructions and limits from the rule editor", 
   expect(screen.queryByLabelText("Required detections")).toBeNull()
   fireEvent.change(mode, { target: { value: "automatic" } })
   const settings = {
-    repository_id: 6, requested_outcome: "investigate", grouping_key: "rule", max_violations: 3, max_evidence_bytes: 512,
-    confirmations: 2, minimum_age_seconds: 300, cooldown_seconds: 600, max_active_jobs: 1, prompt_template: "Check {{rule}}"
+    repository_id: 6,
+    requested_outcome: "investigate",
+    grouping_key: "rule",
+    max_violations: 3,
+    max_evidence_bytes: 512,
+    confirmations: 2,
+    minimum_age_seconds: 300,
+    cooldown_seconds: 600,
+    max_active_jobs: 1,
+    prompt_template: "Check {{rule}}"
   }
   const form = mode.closest("form")!
   expect(form.checkValidity()).toBe(false)
