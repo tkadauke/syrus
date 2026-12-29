@@ -38,6 +38,11 @@ RSpec.describe "agentic, review, and merge-train recovery families" do
     expect(declaration.copy).to include("headline" => "Review budget exhausted")
   end
 
+  it "requires operator review when a confirmed train member's head changes during build" do
+    expect(Steps::MergeTrainBuild.recovery_for(:branch_diverged))
+      .to have_attributes(with: :escalate, automatic: false, session: :fresh, target: :self, guidance: :none)
+  end
+
   it "rebuilds the whole named train from every merge-train step family member" do
     handlers = %w[
       landing_fix merge_train_assemble merge_train_build merge_train_reconcile merge_train_agent
