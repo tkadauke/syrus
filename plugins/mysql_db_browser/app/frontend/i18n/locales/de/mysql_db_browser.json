@@ -1,7 +1,9 @@
 {
   "nav_db_browser": "DB-Browser",
   "heading": "DB-Browser",
-  "description": "Verbindungen zu externen MySQL-Datenbanken registrieren und verwalten.",
+  "description": "Verwalte MySQL-Verbindungen und durchsuche gespeicherte PostgreSQL-Datenbanken.",
+  "postgresql_browse": "PostgreSQL · Durchsuche die Schemas der gespeicherten Datenbank. Schreibzugriffe und Live-Diagnosen sind nicht verfügbar.",
+  "postgresql_hint": "PostgreSQL · Durchsuche die Schemas der gespeicherten Datenbank. Nur SELECT und EXPLAIN ohne Ausführung sind möglich. Schreibzugriffe, Sperren, EXPLAIN ANALYZE und Live-Diagnosen sind nicht verfügbar.",
   "aria_page": "MySQL-DB-Browser",
   "loading": "Verbindungen werden geladen…",
   "error_loading": "Verbindungen konnten nicht geladen werden.",
