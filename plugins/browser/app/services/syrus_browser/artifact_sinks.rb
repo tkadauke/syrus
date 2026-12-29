@@ -23,6 +23,11 @@ module SyrusBrowser
           return existing if existing
           return nil if scope.count >= MAX_CAPTURES_PER_RUN
 
+          # Upload before recording anything: attach(io:) commits the
+          # evidence first and uploads after commit, so a storage outage left
+          # evidence rows whose image file never arrived.
+          blob = ActiveStorage::Blob.build_after_unfurling(io: StringIO.new(bytes), filename: "visual-evidence.png", content_type:, identify: false)
+          blob.upload_without_unfurling(StringIO.new(bytes))
           evidence = scope.create!(
             step: @run.step, sequence: scope.maximum(:sequence).to_i + 1,
             status: "draft", captured_at: Time.current, content_digest: digest,
@@ -31,7 +36,9 @@ module SyrusBrowser
             device: redact(metadata.to_h["device"] || metadata.to_h[:device]),
             subject: redact(metadata.to_h["subject"] || metadata.to_h[:subject])
           )
-          evidence.image.attach(io: StringIO.new(bytes), filename: "visual-evidence-#{evidence.stable_id}.png", content_type:, identify: false)
+          blob.filename = "visual-evidence-#{evidence.stable_id}.png"
+          blob.save!
+          evidence.image.attach(blob)
           evidence
         end
       end

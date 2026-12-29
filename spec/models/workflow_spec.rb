@@ -2078,6 +2078,20 @@ RSpec.describe Workflow, :ci_only do
         expect(ActiveStorage::Blob.exists?(first_blob_id)).to be(false)
       end
 
+      # Regression: attach(io:) committed the attachment and uploaded after
+      # commit, so a storage outage left attachments whose files were missing.
+      it "records nothing and keeps the previous artifact when the upload fails" do
+        wf.attach_visual_artifact!(type: "visual_review_screenshot", data: png_bytes, content_type: "image/png", filename: "first.png")
+        allow(ActiveStorage::Blob.service).to receive(:upload).and_raise(Errno::ETIMEDOUT, "minio:9000")
+
+        expect {
+          wf.attach_visual_artifact!(type: "visual_review_screenshot", data: png_bytes, content_type: "image/png", filename: "second.png")
+        }.to raise_error(Errno::ETIMEDOUT)
+
+        expect(ActiveStorage::Blob.where(filename: "second.png")).to be_empty
+        expect(wf.reload.visual_artifact_for("visual_review_screenshot").filename.to_s).to eq("first.png")
+      end
+
       it "keeps blobs for different types independent" do
         wf.attach_visual_artifact!(type: "home_screenshot", data: png_bytes, content_type: "image/png", filename: "home.png")
         wf.attach_visual_artifact!(type: "login_screenshot", data: png_bytes, content_type: "image/png", filename: "login.png")
