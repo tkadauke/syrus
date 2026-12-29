@@ -86,7 +86,7 @@ module PendingActions
     def repair_availability_entry
       operation = case payload.fetch("mode", "auto")
       when "failed_step" then "retry_step"
-      when "retry_from_source" then "retry_from_source"
+      when "retry_from_source", "rerun_graders" then payload.fetch("mode")
       else return # Fresh attempts and base refresh have their own mode preflights.
       end
       job = repair_action_job_or_nil
