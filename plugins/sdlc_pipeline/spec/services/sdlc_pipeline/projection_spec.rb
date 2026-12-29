@@ -15,13 +15,31 @@ RSpec.describe SdlcPipeline::Projection do
       .with(repository).and_return(double(stages: deployment_stages))
   end
 
+  it "resolves live work once across highlights and expanded cards without moving Jobs between stages" do
+    approved = Factories.job_record(repository:, user:, state: "approved")
+    queued = Factories.job_record(repository:, user:, issue_number: 422, state: "queued")
+    merge = Workflow.create!(job: approved, user: approved.user, trigger_kind: "auto_merge", state: "running")
+    pending = Workflow.create!(job: queued, user: queued.user, trigger_kind: "initial", state: "queued")
+    attach_work_unit(pending, state: "blocked", blocked_reason: "dependency_failed")
+    expect(Syrus::Host::Jobs).to receive(:work_statuses_by_id).once.and_call_original
+
+    payload = described_class.new(repository:, user:, stage: "ready").call
+    lanes = payload[:stages].index_by { |stage| stage[:key] }
+    landing = lanes.fetch("landing")[:highlighted_items].sole
+    expect(landing).to include(state: "approved", work_status: include(effective_state: "landing"))
+    expect(landing.dig(:paths, :workflow)).to end_with("#workflow-#{merge.id}")
+    blocked = lanes.fetch("ready")[:highlighted_items].sole
+    expect(blocked).to include(state: "queued", work_status: include(blocker: "dependency_failed"))
+    expect(payload.dig(:drill_down, :items)).to eq([ blocked ])
+  end
+
   it "exposes a landing failure as a blocker without forwarding its details" do
     job = Factories.job_record(repository:, user:, state: "approved")
     job.update_columns(landing_failure_reason: "private diagnostic")
 
     payload = described_class.new(repository:, user:, stage: "landing").call
     item = payload.dig(:drill_down, :items, 0)
-    expect(item).to include(state: "approved", work_status: { state: "approved", blocker: "landing_failed" })
+    expect(item).to include(state: "approved", work_status: include(state: "approved", blocker: "landing_failed", effective_state: "landing_failed"))
     expect(item.to_json).not_to include("private diagnostic")
   end
 
