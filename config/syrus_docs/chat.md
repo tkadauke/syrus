@@ -1012,6 +1012,14 @@ operator review if either limit is reached.
 Distributed graders use their own target requirements and can run on workers
 without the broker capability.
 
+The repair reserves the Job and the locks held by its waiting work. A running
+unit must finish before the repair can start. While the repair is queued,
+blocked, or running, automatic reconciliation skips the Job and retries wait.
+Syrus records who confirmed manual and break-glass runs. For break-glass
+writes, it also records how to undo each change. The GitHub broker supports
+issue and PR edits, labels, new comments, branch updates, and Git pushes.
+It refuses writes for which it cannot record an inverse.
+
 The credential exists only for that manual Run, is scoped to the Job's
 repository, and is removed when the agent invocation ends. Authenticated
 repository-scoped `gh api` and Git transport reject other repositories.

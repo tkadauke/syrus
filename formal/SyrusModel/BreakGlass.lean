@@ -1,3 +1,5 @@
+import SyrusModel.LockSafety
+
 /-!
 # Break-glass placement and budget checkpoints
 
@@ -71,5 +73,34 @@ theorem exhaustion_persists (t n dt dn : Nat) (h : remaining t n = false) :
     remaining (t + dt) (n + dn) = false := by
   simp [remaining] at *
   omega
+
+/-- A block during a repair preserves the reservation for every key. -/
+theorem blocked_reservation {nI nU nK : Nat} (w : World nI nU nK)
+    (repair : Fin nU) (key : Fin nK) :
+    (w.block repair .ordinary).holder key = w.holder key := by
+  simp [World.block, World.setState, World.reactivate, World.setIntent]
+  split <;> rfl
+
+/-- Membership is sampled at planning and again at execution or retry. -/
+def mayAct (active : List Nat) (subjects : List Nat) : Bool :=
+  !subjects.any (fun job => active.contains job)
+
+/-- Acquisition reserves the Job and maintenance keys and every key surrendered by waiting
+    units. A running owner prevents the transaction from committing. -/
+def keys {n : Nat} (job maintenance : Fin n) (held : List (Fin n)) := job :: maintenance :: held
+
+theorem exclusive {nI nU nK : Nat} {w : World nI nU nK}
+    (safe : w.HoldsOwnLocks) {repair other : Fin nU} {jobKey maintenance key : Fin nK}
+    {held : List (Fin nK)} {active subjects : List Nat} {job : Nat}
+    (live : job ∈ active) (affected : job ∈ subjects)
+    (reserved : ∀ k ∈ keys jobKey maintenance held, w.holder k = some repair)
+    (shared : key = jobKey ∨ key = maintenance ∨ key ∈ held)
+    (distinct : other ≠ repair) (enforced : (w.unit other).enforced = true)
+    (needs : w.needsKey other key = true) :
+    mayAct active subjects = false ∧ (w.unit other).state ≠ .running := by
+  constructor
+  · simp [mayAct]
+    exact ⟨job, affected, live⟩
+  · exact World.reserved_exclusion safe (reserved key (by simpa [keys] using shared)) distinct enforced needs
 
 end SyrusModel.BreakGlass
