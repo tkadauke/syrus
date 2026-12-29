@@ -92,6 +92,7 @@ class Coworkers::EnvironmentLifecycle
     transition_revision!(revision, :rejected)
     clear_candidate!(revision, state: :failed, code: code, event: audit("rejected", revision, actor: actor, code: code))
     publish_event("rejected", revision)
+    revision
   end
 
   def revoke!(revision, reason:, actor: "system", severity: :normal)
