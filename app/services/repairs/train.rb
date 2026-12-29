@@ -55,7 +55,7 @@ module Repairs
     end
 
     def authorized?(user)
-      members.all? { |member| JobPolicy.new(user, member.job).manage_execution? }
+      JobPolicy.manage_all_executions?(user, members.map(&:job))
     end
 
     def blocker

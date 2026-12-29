@@ -214,6 +214,21 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     response = call_tool("hold_job_relaunches", job_id: job.id, reason: "Inspect repeated launches")
     ChatPendingAction.find(payload(response).fetch(:pending_action_id)).confirm!(user:)
     expect(job.reload).to be_manual_paused
+  it "rejects a train with a member outside the invocation scope before checking GitHub" do
+    train = MergeTrain.create!(repository:, priority: "medium", base_branch: "main", state: "failed")
+    jobs = 2.times.map do |index|
+      job = Factories.job_record(repository:, issue_number: index + 1, state: "approved")
+      train.members.create!(job:, position: index, head_sha: "a" * 40)
+      job
+    end
+    tool = Mcp::Tools::RebuildMergeTrainTool
+    context = McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER, user:, allowed_job_ids: [ jobs.first.id ])
+    allow(tool).to receive(:mcp_context).and_return(context)
+    expect(tool).to receive(:find_job!).once.and_call_original
+    expect(GithubClient).not_to receive(:for)
+    response = call_tool("rebuild_merge_train", job_id: jobs.first.id, reason: "Retry")
+    expect(payload(response)).to eq(error: "not_authorized")
+    expect(ChatPendingAction.where(chat_session:)).to be_empty
   end
 
   it "preflights before proposing a train repair and rechecks on confirmation" do

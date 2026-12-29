@@ -19,6 +19,16 @@ class JobPolicy < ApplicationPolicy
     admin? || (visible? && record.effective_owner_id == user&.id)
   end
 
+  # Check ownership on the loaded records so a locked repair uses the same
+  # owner as its mutation. Resolve visibility for the whole train in one read.
+  def self.manage_all_executions?(user, jobs)
+    return true if user&.admin?
+    return false unless user && jobs.all? { |job| job.effective_owner_id == user.id }
+
+    ids = jobs.map(&:id).uniq
+    Job.visible_to(user).where(id: ids).count == ids.size
+  end
+
   def review?
     admin? || (visible? && (repository_writer? || review_policy.eligible_approver?(user)))
   end
