@@ -42,7 +42,7 @@
   "incremental": "Cursor incrementalis (JSON aut null)",
   "options": "Parametra, constantia et fines (JSON)",
   "confirm": "Confirmo easdem claves easdem violationes indicare.",
-  "unsafeInteger": "Valores integros magnos parametrorum geminis virgulis include ut omnes digiti serventur.",
+  "unsafeInteger": "Numeros integros magnos in parametrorum et cursoris optionibus geminis virgulis include ut omnes digiti serventur.",
   "badJson": "Configurationem JSON inspice.",
   "test": "Interrogationem proba",
   "publish": "Proba et versionem serva",
