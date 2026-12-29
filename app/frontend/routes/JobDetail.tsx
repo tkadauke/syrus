@@ -2531,12 +2531,6 @@ function JobOwnerLabel({ payload, command, prefix }: { payload: JobDetailPayload
 function UnsatisfiedDependencies({ payload, command }: { payload: JobDetailPayload; command: ReturnType<typeof useJobCommand> }) {
   const { t } = useT("jobs")
   const count = payload.unsatisfied_dependencies.length
-  const deploymentStageNames = deploymentStageDependencyNames(payload.unsatisfied_dependencies)
-  const deploymentStageTargets = deploymentStageDependencyTargets(t, payload.unsatisfied_dependencies)
-  const hasSameEpicDependency =
-    deploymentStageNames.length === 0 &&
-    payload.job.epic_id != null &&
-    payload.unsatisfied_dependencies.some((dependency) => dependency.depends_on_job?.epic_id === payload.job.epic_id)
   return (
     <Notice tone="warning">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2550,7 +2544,7 @@ function UnsatisfiedDependencies({ payload, command }: { payload: JobDetailPaylo
               </span>
             ))}
           </span>
-          <span className="ml-1">{dependencyBlockerMessage(t, { count, deploymentStageNames, deploymentStageTargets, hasSameEpicDependency })}</span>
+          <span className="ml-1">{dependencyBlockerMessage(t, payload.unsatisfied_dependencies, payload.job.epic_id)}</span>
         </div>
         {payload.actions.can_override_dependencies ? (
           <CommandButton
@@ -2566,21 +2560,14 @@ function UnsatisfiedDependencies({ payload, command }: { payload: JobDetailPaylo
   )
 }
 
-function dependencyBlockerMessage(
-  t: ReturnType<typeof useT>["t"],
-  {
-    count,
-    deploymentStageNames,
-    deploymentStageTargets,
-    hasSameEpicDependency
-  }: {
-    count: number
-    deploymentStageNames: string[]
-    deploymentStageTargets: string[]
-    hasSameEpicDependency: boolean
+function dependencyBlockerMessage(t: ReturnType<typeof useT>["t"], dependencies: JobDependency[], epicId?: number | null) {
+  if (dependencies.some((dependency) => dependency.unresolved_ref_state === "orphaned")) {
+    return t("blocked_orphaned_dependency")
   }
-) {
+
+  const deploymentStageNames = deploymentStageDependencyNames(dependencies)
   if (deploymentStageNames.length > 0) {
+    const deploymentStageTargets = deploymentStageDependencyTargets(t, dependencies)
     if (deploymentStageTargets.length > 0) {
       return t(deploymentStageTargets.length === 1 ? "blocked_auto_start_deployment_stage_target_one" : "blocked_auto_start_deployment_stage_target_other", {
         targets: deploymentStageTargets.join(", ")
@@ -2591,9 +2578,11 @@ function dependencyBlockerMessage(
     })
   }
 
-  if (hasSameEpicDependency) return t("blocked_auto_start_same_epic")
+  if (epicId != null && dependencies.some((dependency) => dependency.depends_on_job?.epic_id === epicId)) {
+    return t("blocked_auto_start_same_epic")
+  }
 
-  return count === 1 ? t("blocked_auto_start_one") : t("blocked_auto_start_other")
+  return dependencies.length === 1 ? t("blocked_auto_start_one") : t("blocked_auto_start_other")
 }
 
 function deploymentStageDependencyTargets(t: ReturnType<typeof useT>["t"], dependencies: JobDependency[]) {
