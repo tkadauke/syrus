@@ -1,3 +1,6 @@
+import { useState } from "react"
+import { Filing } from "./Filing"
+import { Button } from "@app/components/Button"
 import { Decisions } from "./Decisions"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router-dom"
@@ -14,6 +17,8 @@ type Summary = {
 }
 
 type Detail = Summary & {
+  intake?: Record<string, string>
+  lead_user_id?: number
   planned: boolean
   objective: string | null
   impact: string | null
@@ -57,15 +62,20 @@ function Entry({ record }: { record: Summary }) {
 
 export function IncidentList({ repositoryId }: { repositoryId?: string }) {
   const { t } = useT("incidents")
+  const [filing, setFiling] = useState(false)
   const [params] = useSearchParams()
   const before = params.get("before")
   const path = repositoryId ? `repositories/${encodeURIComponent(repositoryId)}/incidents` : "incidents"
   const { data, isFetching, isError } = useIncidentData<Page>(before ? `${path}?before=${encodeURIComponent(before)}` : path)
-  if (isFetching) return <Skeleton className="h-16" />
+  if (isFetching && !data) return <Skeleton className="h-16" />
   if (isError || !data) return <p>{t("unavailable")}</p>
   return (
     <section className="mx-auto max-w-3xl space-y-4 p-4">
-      <h1 className="text-xl font-semibold">{t("title")}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">{t("title")}</h1>
+        {!filing && <Button onClick={() => setFiling(true)}>{t("file")}</Button>}
+      </div>
+      {filing && <Filing repositoryId={repositoryId} close={() => setFiling(false)} />}
       {!repositoryId && !before && <Decisions />}
       {data.incidents.length === 0 ? (
         <p>{t("empty")}</p>
@@ -91,7 +101,7 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
 export function IncidentDetail({ reference }: { reference: string }) {
   const { t } = useT("incidents")
   const { data, isFetching, isError } = useIncidentData<{ incident: Detail }>(`incidents/${encodeURIComponent(reference)}`)
-  if (isFetching) return <Skeleton className="h-16" />
+  if (isFetching && !data) return <Skeleton className="h-16" />
   if (isError || !data) return <p>{t("unavailable")}</p>
   const record = data.incident
   return (
@@ -105,6 +115,20 @@ export function IncidentDetail({ reference }: { reference: string }) {
         <h2 className="font-semibold">{record.planned ? t("objective") : t("impact")}</h2>
         <p className="mt-2 whitespace-pre-wrap">{record.planned ? record.objective : record.impact}</p>
       </Card>
+      {record.lead_user_id && (
+        <p>
+          {t("fields.lead_user_id")} · {t("human", { user: record.lead_user_id })}
+        </p>
+      )}
+      <dl className="grid gap-3 sm:grid-cols-2">
+        {Object.entries(record.intake ?? {}).map(([key, value]) => (
+          <div key={key} className="min-w-0">
+            <dt className="text-sm text-text-secondary">{t("fields." + key)}</dt>
+            <dd className="whitespace-pre-wrap">{key === "template" ? t(value) : value}</dd>
+          </div>
+        ))}
+      </dl>
+      {!record.planned && !record.intake?.cause && <p>{t("unknownCause")}</p>}
       <h2 className="font-semibold">{t("repositories")}</h2>
       <ul>
         {record.repositories.map((repo) => (

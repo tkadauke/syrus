@@ -157,16 +157,20 @@ module Incidents
     end
 
     class Filing < DecisionPolicy
+      DETAILS = %w[symptoms environment detected_at started_at impact_ended_at cause source_links
+                   template window_start window_end abort_conditions rollback_plan success_criteria outcome].freeze
+      PLAN = %w[template window_start window_end abort_conditions rollback_plan success_criteria].freeze
+
       def repository_ids = proposal.fetch("repository_ids")
       def requires_incident? = false
       def workflow_scope?(repository_id) = repository_ids == [ repository_id ]
 
       def audience_preview(snapshot)
-        { "repositories" => snapshot.last.map { |owner, name| "#{owner}/#{name}" } }
+        { "readers" => snapshot.first.last.size, "repositories" => snapshot.last.map { |owner, name| "#{owner}/#{name}" } }
       end
 
       def snapshot = [ audience, repositories.order(:id).pluck(:owner, :name) ]
-      def resulting_state = "active"
+      def resulting_state = proposal["level"] == "L4" ? "scheduled" : "active"
 
       def visible?(user)
         Policy.new(user).repositories.where(id: repository_ids).count == repository_ids.size &&
@@ -183,17 +187,34 @@ module Incidents
         ids = proposal["repository_ids"]
         raise Decisions::Invalid if incident || !ids.is_a?(Array) || ids.empty? || ids.uniq != ids ||
           !ids.all? { |id| id.is_a?(Integer) && id.positive? }
-        raise Decisions::Invalid unless (proposal.keys - %w[title impact objective level repository_ids]).empty? &&
-          proposal.except("repository_ids").values.all? { |value| value.is_a?(String) }
+        raise Decisions::Invalid unless (proposal.keys - DETAILS - %w[title impact objective level repository_ids lead_user_id]).empty? &&
+          proposal.except("repository_ids", "lead_user_id").values.all? { |value| value.is_a?(String) && value.bytesize <= 16_000 }
+        raise Decisions::Invalid if proposal.key?("lead_user_id") && !proposal["lead_user_id"].is_a?(Integer)
       end
 
       def validate!
         validate_shape!
-        raise Decisions::Invalid unless build.valid?
+        record = build
+        raise Decisions::Invalid unless record.valid?
+        lead = proposal["lead_user_id"]
+        raise Decisions::Invalid if lead && !audience.last.include?(lead)
+
+        if record.planned?
+          raise Decisions::Invalid unless %w[migration exercise].include?(proposal["template"]) &&
+            PLAN.all? { |field| proposal[field].present? } && timestamp("window_start") < timestamp("window_end")
+          raise Decisions::Invalid if proposal.slice("impact", "started_at", "impact_ended_at", "cause", "detected_at").values.any?(&:present?)
+        else
+          raise Decisions::Invalid if proposal.slice(*PLAN, "outcome", "objective").values.any?(&:present?)
+          start, finish, detected = %w[started_at impact_ended_at detected_at].map do |key|
+            timestamp(key) if proposal[key].present?
+          end
+          raise Decisions::Invalid if [ start, finish, detected ].compact.any?(&:future?) || (start && finish && start > finish)
+        end
       end
 
       def apply!(user)
         record = build
+        record.lead_user_id ||= user.id
         record.save!
         Responder.create!(incident: record, user_id: user.id)
         record
@@ -205,9 +226,15 @@ module Incidents
 
       private
 
+      def timestamp(key)
+        Time.zone.rfc3339(proposal.fetch(key))
+      rescue ArgumentError
+        raise Decisions::Invalid
+      end
+
       def build
         links = repositories.map { |repo| IncidentRepository.new(repository: repo) }
-        Incident.new(proposal.except("repository_ids").merge(incident_repositories: links))
+        Incident.new(proposal.except("repository_ids", *DETAILS).merge(intake: proposal.slice(*DETAILS), incident_repositories: links))
       end
     end
   end

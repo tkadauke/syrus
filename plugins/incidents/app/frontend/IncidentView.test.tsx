@@ -102,3 +102,46 @@ it("pages through filing requests and resets the cursor for history", async () =
   expect(await screen.findByRole("heading", { name: "Filing history" })).toBeInTheDocument()
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("incident_decisions?history=1"))).toBe(true)
 })
+
+it("preselects the repository, previews matches, edits and files only the reviewed draft", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith("/options")) return jsonResponse({ user_id: 4, repositories: [{ id: 3, slug: "team/app" }] })
+    if (String(url).endsWith("/preview"))
+      return jsonResponse({ revision: "checked", audience: { repositories: ["team/app"], readers: 8 }, matches: [incident] })
+    if (String(url).endsWith("/file")) return jsonResponse({ event: { result_incident_id: 7 } })
+    return jsonResponse({ incidents: [], incident: { ...incident, repositories: [] } })
+  })
+  visit("/repositories/3/plugin/incidents")
+  fireEvent.click(await screen.findByRole("button", { name: "File incident" }))
+  expect(await screen.findByLabelText("team/app")).toBeChecked()
+  fireEvent.change(screen.getByLabelText(/Title/), { target: { value: "Build delays" } })
+  fireEvent.change(screen.getByLabelText(/Impact \*/), { target: { value: "Blocked" } })
+  fireEvent.click(await screen.findByRole("button", { name: "Preview filing" }))
+  expect(await screen.findByRole("link", { name: /INC-7/ })).toHaveAttribute("href", incident.web_path)
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/file"))).toBe(false)
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+  fireEvent.change(screen.getByLabelText(/Title/), { target: { value: "Build queue stalled" } })
+  fireEvent.click(await screen.findByRole("button", { name: "Preview filing" }))
+  fireEvent.click(await screen.findByRole("button", { name: "File incident" }))
+  await waitFor(() => {
+    const call = fetch.mock.calls.find(([url]) => String(url).endsWith("/file"))
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
+      revision: "checked",
+      proposal: { title: "Build queue stalled", lead_user_id: 4, repository_ids: [3] }
+    })
+  })
+})
+
+it("switches to the scheduled migration and exercise fields", async () => {
+  vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse({ incidents: [], user_id: 4, repositories: [{ id: 3, slug: "team/app" }] }))
+  visit("/incidents")
+  fireEvent.click(await screen.findByRole("button", { name: "File incident" }))
+  fireEvent.change(await screen.findByLabelText("Level"), { target: { value: "L4" } })
+  expect(screen.getByText(/verify the cutover/)).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText("Event type"), { target: { value: "exercise" } })
+  expect(screen.getByText(/failure to simulate/)).toBeInTheDocument()
+  expect(screen.queryByLabelText(/Impact \*/)).toBeNull()
+  for (const label of [/Window opens/, /Window closes/, /Objective/, /Rollback plan/, /Success criteria/, /Abort conditions/]) {
+    expect(screen.getByLabelText(label)).toBeRequired()
+  }
+})
