@@ -150,6 +150,10 @@ class ChatProposal < ApplicationRecord
     repository || chat_session.repository
   end
 
+  def effective_repository_id
+    repository_id || chat_session.repository_id
+  end
+
   def self.goal_prompt_snapshot_for(goal)
     return nil unless goal
 
@@ -242,7 +246,9 @@ class ChatProposal < ApplicationRecord
   def self.transitive_upstream_closure(proposals)
     transitive_closure(proposals) do |frontier_ids|
       ids = ChatProposalDependency.where(proposal_id: frontier_ids).pluck(:depends_on_id)
-      block_given? ? where(id: ids).select { |proposal| yield proposal }.map(&:id) : ids
+      next ids unless block_given?
+
+      where(id: ids).preload(:chat_session).filter_map { |proposal| proposal.id if yield proposal }
     end
   end
 
