@@ -78,6 +78,13 @@ RSpec.describe Steps::Push do
     expect(DiffReviewVersion.find_by!(run: run, source_key: "all_changes")).to have_attributes(base_sha: "base", head_sha: "pushed")
   end
 
+  %w[push push_after_rebase].each do |kind|
+    it "escalates a changed publication target without automatically retrying #{kind}" do
+      recovery = Step::Kind.handler_for(kind).recovery_for(described_class::PublicationTargetChanged::FAILURE_CODE)
+      expect(recovery).to have_attributes(with: :escalate, automatic: false)
+    end
+  end
+
   [ :branch_name, :pr_number, :repository_id, :pr_repository_id, :missing ].each do |field|
     it "refuses publication before external writes on #{field} drift" do
       workflow.update!(trigger_kind: "break_glass_repair")
