@@ -312,11 +312,12 @@ RSpec.describe JobStateRepair do
   end
 
   describe ".force_transition!" do
+    let(:operator) { Factories.user }
     it "raises for events not in the allowlist" do
       job = build_job("queued")
 
       before = job.attributes
-      expect { described_class.force_transition!(job: job, event: "create_initial_run", reason: "hack") }.to raise_error(ArgumentError)
+      expect { described_class.force_transition!(user: operator, job: job, event: "create_initial_run", reason: "hack") }.to raise_error(ArgumentError)
       expect(job.reload.attributes).to eq(before)
     end
 
@@ -325,7 +326,7 @@ RSpec.describe JobStateRepair do
 
       # approve transitions from implemented only
       before = job.attributes
-      expect { described_class.force_transition!(job: job, event: "approve", reason: "force") }.to raise_error(ArgumentError)
+      expect { described_class.force_transition!(user: operator, job: job, event: "approve", reason: "force") }.to raise_error(ArgumentError)
       expect(job.reload.attributes).to eq(before)
     end
 
@@ -333,7 +334,7 @@ RSpec.describe JobStateRepair do
       job = build_job("failed")
       terminal_workflow_for(job, state: "failed")
 
-      result = described_class.force_transition!(job: job, event: "retry_after_failure", reason: "operator fix")
+      result = described_class.force_transition!(user: operator, job: job, event: "retry_after_failure", reason: "operator fix")
 
       expect(result.job.reload.state).to eq("queued")
       expect(result.message).to include("retry_after_failure")
@@ -345,7 +346,7 @@ RSpec.describe JobStateRepair do
     it "applies force_fail from implemented to failed" do
       job = build_job("implemented")
 
-      result = described_class.force_transition!(job: job, event: "force_fail", reason: "operator")
+      result = described_class.force_transition!(user: operator, job: job, event: "force_fail", reason: "operator")
 
       expect(result.job.reload.state).to eq("failed")
     end
@@ -353,7 +354,7 @@ RSpec.describe JobStateRepair do
     it "applies close from failed to closed" do
       job = build_job("failed")
 
-      result = described_class.force_transition!(job: job, event: "close", reason: "obsolete")
+      result = described_class.force_transition!(user: operator, job: job, event: "close", reason: "obsolete")
 
       expect(result.job.reload.state).to eq("closed")
     end
@@ -361,7 +362,7 @@ RSpec.describe JobStateRepair do
     it "applies mark_no_change_needed from running" do
       job = build_job("running")
 
-      result = described_class.force_transition!(job: job, event: "mark_no_change_needed", reason: "survey complete")
+      result = described_class.force_transition!(user: operator, job: job, event: "mark_no_change_needed", reason: "survey complete")
 
       expect(result.job.reload.state).to eq("no_change_needed")
     end
@@ -374,18 +375,18 @@ RSpec.describe JobStateRepair do
       end
 
       expect {
-        described_class.force_transition!(job: job, event: "mark_implemented", reason: "operator")
+        described_class.force_transition!(user: operator, job: job, event: "mark_implemented", reason: "operator")
       }.to raise_error(ArgumentError)
 
       expect(job).to have_received(:cancel_active_execution!)
       expect(job.reload).to be_running
     end
 
-    it "records a StateTransition with reconciler source" do
+    it "records a StateTransition with the confirming operator" do
       job = build_job("failed")
 
-      expect { described_class.force_transition!(job: job, event: "retry_after_failure", reason: "fix") }
-        .to change { StateTransition.where(subject: job, source: "reconciler").count }.by_at_least(1)
+      expect { described_class.force_transition!(user: operator, job: job, event: "retry_after_failure", reason: "fix") }
+        .to change { StateTransition.where(subject: job, source: "operator", user: operator).count }.by_at_least(1)
     end
   end
 end

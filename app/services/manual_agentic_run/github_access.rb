@@ -73,8 +73,13 @@ module ManualAgenticRun
       # Repair iterations each collect their own broker's entries; earlier
       # iterations' audit evidence is kept rather than replaced.
       recorded = Array(@workflow.reload.artifact("manual_agentic_run_github_audit"))
+      actor_id = if @workflow.trigger_kind == Workflows::BreakGlassRepair.trigger_kind
+        BreakGlassEffect.operator_for(@run).id
+      else
+        @job.user_id
+      end
       @workflow.set_artifact!("manual_agentic_run_github_audit",
-        recorded + entries.map { |entry| entry.merge("actor_user_id" => @job.user_id, "repository" => @repository.slug) })
+        recorded + entries.map { |entry| entry.merge("actor_user_id" => actor_id, "repository" => @repository.slug) })
       entries
     end
 
@@ -108,7 +113,16 @@ module ManualAgenticRun
       end
 
       def start
+        if @run&.workflow&.trigger_kind == Workflows::BreakGlassRepair.trigger_kind
+          @journal = BreakGlass::GithubWrite.new(@run) do |path|
+            Faraday.get("https://api.github.com#{path}") do |request|
+              request.headers["Authorization"] = "Bearer #{@token}"
+              request.headers["User-Agent"] = GithubClient::USER_AGENT
+            end
+          end
+        end
         @proxy = CredentialProxy.new(
+          journal: @journal,
           dir: @proxy_dir, token: @token, repository: @repository, destructive: @destructive,
           on_request: method(:record_proxy_request)
         ).start
@@ -236,7 +250,8 @@ module ManualAgenticRun
     class CredentialProxy
       PROXY_METHODS = %w[GET HEAD OPTIONS POST PATCH PUT DELETE].freeze
 
-      def initialize(dir:, token:, repository:, destructive:, on_request: nil)
+      def initialize(dir:, token:, repository:, destructive:, on_request: nil, journal: nil)
+        @journal = journal
         @dir, @token, @repository, @destructive = dir, token, repository, destructive
         @on_request = on_request
         @proxy_capability = SecureRandom.hex(32)
@@ -308,10 +323,19 @@ module ManualAgenticRun
         method = method.to_s.upcase
         raise "proxy request method is unsupported" unless PROXY_METHODS.include?(method)
         raise "destructive proxy request requires authority" if destructive_request?(method, path, body) && !@destructive
-        response = Faraday.public_send(method.downcase, "#{upstream}#{path}", body) do |request|
-          headers.each { |key, value| request.headers[key] = value unless %w[host authorization connection content-length].include?(key) }
-          request.headers["Authorization"] = authorization
-          request.headers["User-Agent"] = GithubClient::USER_AGENT
+        send_request = lambda do
+          Faraday.public_send(method.downcase, "#{upstream}#{path}", body) do |request|
+            headers.each { |key, value| request.headers[key] = value unless %w[host authorization connection content-length].include?(key) }
+            request.headers["Authorization"] = authorization
+            request.headers["User-Agent"] = GithubClient::USER_AGENT
+          end
+        end
+        response = if @journal
+          ActiveRecord::Base.connection_pool.with_connection do
+            @journal.call(method:, path:, body:, &send_request)
+          end
+        else
+          send_request.call
         end
         response_body = response.body.to_s.b
         @on_request&.call(method:, path:, status: response.status, body: response_body, started_at:)
