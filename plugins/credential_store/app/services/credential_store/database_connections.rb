@@ -90,7 +90,19 @@ module CredentialStore
 
     # Browser SQL classification and streaming live in its executor. Recheck
     # the current write flag before allowing a non-transactional query.
-    def with_mysql_client(id)
+    def with_mysql_client(id, &block)
+      raise Unavailable unless [ Mysql::ADMIN, Mysql::QUERY ].include?(consumer)
+
+      browser_session(id, &block)
+    end
+
+    def with_mysql_metadata(id)
+      raise Unavailable unless consumer == Mysql::ADMIN || Mysql::MetadataSession::OPERATIONS.key?(consumer)
+
+      browser_session(id) { |session| yield Mysql::MetadataSession.new(session, consumer) }
+    end
+
+    def browser_session(id)
       open_session(id, mysql_only: true) do |client, _, profile, password, check|
         session = Mysql::BrowserSession.new(client, password, check, writable?(profile))
         yield session
@@ -98,6 +110,8 @@ module CredentialStore
         session&.release
       end
     end
+
+    private :browser_session
 
     class Reader < Session
       def initialize(client, check, engine)

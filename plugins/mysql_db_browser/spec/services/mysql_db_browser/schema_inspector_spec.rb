@@ -188,9 +188,12 @@ RSpec.describe MysqlDbBrowser::SchemaInspector do
   end
 
   it "adds a per-query timeout hint to guard against a slow/unreachable host" do
-    hinted = described_class.new(connection).send(:mysql_timeout_hint, "SELECT * FROM information_schema.TABLES")
-
-    expect(hinted).to eq("SELECT /*+ MAX_EXECUTION_TIME(3000) */ * FROM information_schema.TABLES")
+    client = fake_client(rows_by_sql: { /information_schema\.TABLES/ => [] })
+    original = stub_client_factory(client)
+    described_class.new(connection).tables("app_prod")
+    expect(client).to have_received(:query).with(a_string_starting_with("SELECT /*+ MAX_EXECUTION_TIME(3000) */"))
+  ensure
+    described_class.client_factory = original
   end
 
   it "audits schema statements before execution and records their outcome" do
