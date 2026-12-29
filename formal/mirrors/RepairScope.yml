@@ -1,0 +1,45 @@
+models:
+- model: RepairScope.lean
+  conformance:
+    mode: fixture
+    oracle: repair_scope
+    spec: spec/formal/repair_scope_conformance_spec.rb
+    domain: >-
+      All triples of successful or failed terminal workflows sharing a
+      merge_train trigger across two definitions. Compare the batched query
+      for one automatic rung, a fixed Problem and no recorded attempts.
+      Launch selection and legacy rebase safeguards are inputs, covered by
+      the landing and rebase regression examples.
+  mirrors:
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: self.open_job_ids
+    sha: 74edd7777004c309
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: self.histories_for
+    sha: 0de4e28a95ffe061
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: self.open?
+    sha: 55391e9053c028c9
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: landing_definition
+    sha: 27d825d50fb31923
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: solo_definition
+    sha: d270166dea3db083
+  - path: app/services/rebase_workflow_selector.rb
+    owner: RebaseWorkflowSelector
+    method: self.definition_for
+    sha: df988c52fad75b0f
+  - path: app/services/rebase_workflow_selector.rb
+    owner: RebaseWorkflowSelector
+    method: self.instantiate
+    sha: 8bf983e1d8d5774e
+  - path: app/services/job_rebase_plan.rb
+    owner: JobRebasePlan
+    method: workflow_trigger_kind
+    sha: e7947c0c9ff55f66
