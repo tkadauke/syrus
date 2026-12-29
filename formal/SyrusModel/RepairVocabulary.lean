@@ -35,6 +35,7 @@ inductive Operation where
 
 inductive Gate where
   | reusableAuthority | managesExecution | immutableBatch
+  | latestFailedTrain | repositoryFree | orderedMembers | approvedHeads | namedConflict
   | sourceNeeded | sourceResolves | eligibilityAllows | pinnedTarget
   | workflowFailed | latestWorkflow | workspacePresent | changeNeeded
   | ordinaryWorkflow | divergenceUnresolved | failedStep | remediationAllows
@@ -62,6 +63,8 @@ inductive RetryMode where
   | auto | failedStep | retryFromSource | rerunGraders | implementation | refreshBase
 
 def gates : Operation → List Gate
+  | .rebuildTrain => [.latestFailedTrain, .repositoryFree, .orderedMembers, .approvedHeads, .trainDispatchable]
+  | .ejectMember => [.latestFailedTrain, .repositoryFree, .namedConflict, .orderedMembers, .approvedHeads, .trainDispatchable]
   | .retryStep => [.openJob, .workflowFailed, .reusableAuthority, .latestWorkflow, .workspacePresent, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows,
       .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
@@ -94,6 +97,10 @@ def retryGates : RetryMode → List Gate
 theorem only_failed_step_reuses_workspace (mode : RetryMode) :
     Gate.workspacePresent ∈ retryGates mode ↔ mode = .failedStep := by
   cases mode <;> simp [retryGates, gates]
+
+theorem train_repairs_independent_of_workspace :
+    Gate.workspacePresent ∉ gates .rebuildTrain ∧ Gate.workspacePresent ∉ gates .ejectMember ∧
+    Gate.namedConflict ∈ gates .ejectMember := by decide
 
 theorem rerun_independent_of_workspace : Gate.workspacePresent ∉ gates .rerunGraders := by decide
 

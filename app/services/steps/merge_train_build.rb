@@ -49,6 +49,7 @@ module Steps
         raise StepFailed, "merge_train: member #{member.slug} has no branch" if branch.blank?
 
         fetch_branch!(branch)
+        record_head!(train, member)
         integrate!(member, branch)
       end
 
@@ -139,6 +140,18 @@ module Steps
       end
     end
 
+    # The fetched commit is authoritative even if polling lagged dispatch.
+    # A repair must never silently substitute a new commit for the one confirmed.
+    def record_head!(train, job)
+      member = train.members.find_by!(job_id: job.id)
+      sha = @git.run("rev-parse", "FETCH_HEAD", chdir: @chdir).strip
+      if workflow.artifact("rebuilt_from_train_id") && member.head_sha != sha
+        fail_with!(:branch_diverged, "Merge train member head changed",
+          evidence: { member_job_id: job.id, expected_sha: member.head_sha, fetched_sha: sha })
+      end
+      member.update!(head_sha: sha) unless member.head_sha == sha
+    end
+
     # Replay the member's commits onto the integration tip on a scratch
     # branch, then fast-forward the integration branch to the result.
     def integrate!(member, branch)
@@ -153,7 +166,7 @@ module Steps
         resolve_with_agent!(member, branch)
       end
 
-      verify_rebased!(branch, temp)
+      verify_rebased!(branch, temp, member)
       @git.run("checkout", @integration, chdir: @chdir)
       @git.run("merge", "--ff-only", temp, chdir: @chdir)
       new_tip = @git.run("rev-parse", @integration, chdir: @chdir).strip
@@ -194,26 +207,26 @@ module Steps
     #   2. Clean worktree (no leftover conflict markers / edits).
     #   3. The integration branch is an ancestor of the result, i.e. the
     #      member was rebased onto the integration tip (not master, etc.).
-    def verify_rebased!(branch, temp)
+    def verify_rebased!(branch, temp, member)
       begin
         @git.run("checkout", temp, chdir: @chdir)
       rescue GitRunner::GitError
         abort_rebase!
         fail_with!(:merge_train_rebase_conflict, "merge_train: rebase for #{branch} was not completed",
-                   evidence: { branch: branch })
+                   evidence: { branch: branch, member_job_id: member.id })
       end
 
       status = @git.run("status", "--porcelain", chdir: @chdir).to_s.strip
       unless status.empty?
         fail_with!(:merge_train_rebase_conflict, "merge_train: integrating #{branch} left a dirty worktree",
-                   evidence: { branch: branch })
+                   evidence: { branch: branch, member_job_id: member.id })
       end
 
       begin
         @git.run("merge-base", "--is-ancestor", @integration, temp, chdir: @chdir)
       rescue GitRunner::GitError
         fail_with!(:merge_train_rebase_conflict, "merge_train: #{branch} was not rebased onto the integration branch",
-                   evidence: { branch: branch })
+                   evidence: { branch: branch, member_job_id: member.id })
       end
     end
 

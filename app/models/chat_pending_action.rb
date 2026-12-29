@@ -68,6 +68,8 @@ class ChatPendingAction < ApplicationRecord
     cancel_stale_work
     hold_job
     hold_job_relaunches
+    eject_train_member
+    rebuild_merge_train
     reset_job
     reenqueue_work
     repair_queue_affinity
@@ -150,6 +152,8 @@ class ChatPendingAction < ApplicationRecord
     cancel_stale_work
     hold_job
     hold_job_relaunches
+    eject_train_member
+    rebuild_merge_train
     reset_job
     reenqueue_work
     repair_queue_affinity

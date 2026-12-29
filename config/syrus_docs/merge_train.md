@@ -1,6 +1,6 @@
 # Epic Merge Trains
 
-Merge trains always land all approved child Jobs of an Epic atomically through
+Merge trains normally land all approved child Jobs of an Epic atomically through
 a single integration branch, rather than one-by-one. This core behavior
 prevents ordering problems and partial-stack merges when PRs in an Epic have
 dependencies on each other. Operators can tune the train's maximum size and
@@ -116,3 +116,18 @@ rejected when it is created, with an error naming the Epic and the outside Job.
 ## Same-Epic dependency satisfaction
 
 Within an Epic, a child Job's dependency on a sibling is considered satisfied once the sibling is `approved` or `landing` (not just after it merges). This allows the full stack to flow into the landing queue together rather than waiting for sequential merges.
+
+## Repair a failed train
+
+Choose **Rebuild train** on the Epic or any member Job, or ask chat to use
+`rebuild_merge_train(job_id, reason)`. The failed workspace can already be
+gone. Syrus checks the latest attempt, queue pause, repository landing locks,
+active trains, approvals and open, mergeable pull requests at their recorded
+commits before confirmation and again before dispatch. A missing recorded
+head prevents this repair. A rebuild grants no new approvals.
+
+If the build identifies a conflicting Job, **Eject and rebuild** or
+`eject_train_member(job_id, reason)` defers that Job and withdraws its approval.
+The remaining Jobs must be able to land without it in their original order.
+The excluded Job stays open for correction and later approval. This explicit
+decision is an exception to the normal whole-Epic rule.

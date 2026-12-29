@@ -39,6 +39,8 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
         Mcp::Tools::CancelJobTool,
         Mcp::Tools::CloseJobTool,
         Mcp::Tools::HoldJobRelaunchesTool,
+        Mcp::Tools::RebuildMergeTrainTool,
+        Mcp::Tools::EjectTrainMemberTool,
         Mcp::Tools::CloseJobSuccessfullyTool,
         Mcp::Tools::RetryJobTool,
         Mcp::Tools::BaseRefreshRetryJobTool,
@@ -212,6 +214,27 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     response = call_tool("hold_job_relaunches", job_id: job.id, reason: "Inspect repeated launches")
     ChatPendingAction.find(payload(response).fetch(:pending_action_id)).confirm!(user:)
     expect(job.reload).to be_manual_paused
+  end
+
+  it "preflights before proposing a train repair and rechecks on confirmation" do
+    epic = Factories.epic(user:, repository:, state: "in_progress")
+    job = Factories.job_record(user:, repository:, epic:, state: "approved", pr_number: 21, branch_name: "feature")
+    train = MergeTrain.create!(epic:, repository:, base_branch: repository.default_branch, state: "failed")
+    train.members.create!(job:, position: 0, head_sha: "a" * 40)
+    client = instance_double(GithubClient)
+    allow(GithubClient).to receive(:for).and_return(client)
+    pr = OpenStruct.new(state: "open", mergeable: false, head: OpenStruct.new(sha: "a" * 40))
+    allow(client).to receive(:pull_request).and_return(pr)
+    args = { job_id: job.id, reason: "Retry verified work" }
+    expect { call_tool("rebuild_merge_train", args) }.not_to change(ChatPendingAction, :count)
+    expect { call_tool("eject_train_member", args) }.not_to change(ChatPendingAction, :count)
+    pr.mergeable = true
+    response = call_tool("rebuild_merge_train", args)
+    expect(response.dig(:result, :isError)).to be_falsey, response.inspect
+    pending = ChatPendingAction.find(payload(response).fetch(:pending_action_id))
+    expect(pending.payload["train_id"]).to eq(train.id)
+    allow(StepDispatcher).to receive(:start_workflow)
+    expect { pending.confirm!(user:) }.to change(MergeTrain, :count).by(1)
   end
 
   it "holds relaunches without requiring a dependency edit" do
@@ -1498,6 +1521,8 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
           Mcp::Tools::SetJobPriorityTool,
           Mcp::Tools::CloseJobTool,
         Mcp::Tools::HoldJobRelaunchesTool,
+        Mcp::Tools::RebuildMergeTrainTool,
+        Mcp::Tools::EjectTrainMemberTool,
           Mcp::Tools::RetryJobTool,
           Mcp::Tools::ForceFailJobTool,
           Mcp::Tools::RebaseJobTool
