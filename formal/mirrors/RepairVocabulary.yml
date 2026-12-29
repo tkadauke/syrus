@@ -15,7 +15,7 @@ models:
     sha: 66e8765d8ebe1946
   - path: app/frontend/routes/jobDetail/JobHeader.tsx
     function: RetryFeedbackDialog
-    sha: c8547056cad1d697
+    sha: 4e0483a50d0c9b38
   - path: app/services/retry_jobs/modes/failed_step.rb
     owner: FailedStep
     method: self.guidance_required?
