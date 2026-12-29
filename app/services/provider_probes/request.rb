@@ -7,7 +7,8 @@ module ProviderProbes
     TIMEOUT = 2.minutes
     PROMPT = "Call the complete_provider_probe MCP tool once with exactly the arguments supplied below. Do not call any other tool.".freeze
 
-    def initialize(probe:, runner: RunJob.agent_runner)
+    def initialize(probe:, runner: RunJob.agent_runner, account: probe.user.default_provider_account(probe.provider))
+      @account = account
       @probe = probe
       @runner = runner
     end
@@ -19,7 +20,7 @@ module ProviderProbes
         result = provider_class.invoke_one_shot(
           workspace_path: workspace,
           user: probe.user,
-          provider_account: probe.user.default_provider_account(probe.provider),
+          provider_account: @account,
           runner: runner,
           scope: "provider-probes",
           prompt: "#{PROMPT}\n#{JSON.generate(arguments)}",

@@ -176,6 +176,16 @@ class ChatWorkspace
     new(chat_session).ensure_coding_checkout!(repository)
   end
 
+  # Git reads authentication at push time. Refresh the same owner's credential
+  # without installing a token in the agent-readable checkout or its remote.
+  def self.refresh_push_credentials!(repository)
+    user = repository.user.reload
+    installation = GithubClient.active_installation_for(repository:, user:)
+    installation&.renew_push_token!
+    GithubClient.for(repository:, user:).repository_info(repository.slug)
+    true
+  end
+
   def self.refresh_relay_credentials!(chat_session, repository)
     new(chat_session).refresh_relay_credentials!(repository)
   end

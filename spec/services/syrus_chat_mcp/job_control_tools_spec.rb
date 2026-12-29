@@ -980,6 +980,27 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(workflow.reload.artifact("replay_context")).to include("Fix the race")
   end
 
+  it "lists agent choices before confirmation and binds the selected turn limit" do
+    job = make_retryable_job(state: "failed")
+    step = job.latest_workflow.steps.first
+    step.update!(state: "failed", details: { "failure_code" => "agent_max_turns" })
+    step.latest_run.update!(agent_turns: 30)
+    provider = AgentProviders.for(step.latest_run.agent_provider)
+    allow(provider).to receive(:configured_for_user?).and_return(true)
+    allow(provider).to receive(:configured_for_account?).and_return(true)
+    allow(App::ProviderAvailability).to receive(:for_user).and_return({ open: false })
+    args = { job_id: job.id, mode: "agent_retry" }
+    choices = payload(call_tool("retry_job", **args))[:choices]
+    expect(chat_session.pending_actions).to be_empty
+    choice = choices.find { |option| option[:operation] == "increase_budget" }
+    expect(choice[:max_turns]).to eq(60)
+    response = call_tool("retry_job", **args, choice: choice[:choice])
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    expect(pending).to be_pending
+    PendingActions::RetryJob.new(pending).execute
+    expect(step.reload.latest_run.artifacts.dig("operator_retry", "max_turns")).to eq(60)
+  end
+
   it "confirms a snapshot grader rerun after cleanup" do
     job = make_retryable_job(state: "failed")
     workflow = job.latest_workflow

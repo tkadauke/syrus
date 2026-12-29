@@ -595,6 +595,11 @@ export function headerActions(payload: JobDetailPayload, t: ReturnType<typeof us
       input: { method: "post", path: failedStepAction.path, body: failedStepAction.body },
       tone: "primary"
     })
+  if (actions.can_write) {
+    for (const option of actions.agent_retries ?? []) {
+      available.push({ key: option.choice, label: option.label, input: { method: "post", path: option.path }, tone: "secondary" })
+    }
+  }
   if (actions.rerun_graders_action)
     available.push({
       key: "rerun_graders",

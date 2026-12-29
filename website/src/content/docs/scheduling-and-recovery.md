@@ -162,6 +162,34 @@ and launched in dependency order. A selected dependent waits for its upstream
 refresh workflow to succeed and is not launched if that upstream refresh
 fails. Each Job keeps its own success or failure outcome.
 
+### Retry an agent or resolve a review
+
+After an agent reaches its turn limit, the Job recovery card can offer
+twice the previous limit, up to 1,000 turns. The change applies to one Run.
+You can also select a healthy alternate provider allowed by the routing
+rule for that step. Both options start a fresh session.
+
+After fixing provider credentials, choose **Check credentials and retry**
+for the affected provider. Syrus checks that account on a worker. Only a
+successful check can start one retry of the same failed Run. If the check
+fails, refresh the Job to see the result and verify your credentials.
+In chat, call `retry_job` with one `job_id` and `mode: "agent_retry"`
+to list choices. Repeat with the returned `choice` to request confirmation.
+
+In the Workflow graph, an authorized operator can skip an optional review
+that could not run, or override an entire panel that requested changes
+before its repair starts. Inspect the evidence and try to fix the cause
+first. Give a reason for the override. It applies once to that Job and
+commit. Member votes remain visible and required reviews cannot be skipped.
+In chat, use `inspect_workflow_outcome_overrides` and
+`request_workflow_outcome_override` with the exact fingerprint.
+
+In Coding Mode, `refresh_push_credentials` renews the GitHub App token or
+reads the current personal access token for the attached checkout. It
+checks repository access without pushing changes or exposing the token.
+
+### Rerun failed graders
+
 Choose **Rerun failed graders** on the Job or use `retry_job` with
 `mode: "rerun_graders"` to retry failed, timed-out and infrastructure-failed
 distributed shards at the same commit. Passing shards keep their results.
