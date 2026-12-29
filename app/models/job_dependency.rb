@@ -20,6 +20,8 @@ class JobDependency < ApplicationRecord
   validate :satisfaction_mode_fields_consistent
   validate :linear_chain_within_epic
 
+  before_save :lock_dependency_jobs
+  before_destroy :lock_dependency_jobs
   before_create :restore_dependency_branch
 
   after_commit :reconcile_derived_epic_dependencies, on: %i[create update destroy]
@@ -122,6 +124,15 @@ class JobDependency < ApplicationRecord
   end
 
   private
+
+  # Train repairs read the graph under the dependent Jobs' locks. Take
+  # both owners on reassignment and include the branch restoration lock
+  # on creation so a new edge takes Job locks in the same ascending order.
+  def lock_dependency_jobs
+    ids = [ job_id_in_database, job_id ]
+    ids << depends_on_job_id if new_record?
+    Job.where(id: ids.compact.uniq).order(:id).lock.select(:id).load
+  end
 
   def satisfaction_policy
     JobDependency::SatisfactionModes.for(self)
