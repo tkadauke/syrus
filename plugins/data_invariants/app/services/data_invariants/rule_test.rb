@@ -46,6 +46,8 @@ module DataInvariants
       @report.merge!(status: :invalid_definition, cursor: :invalid)
     rescue RuleDefinition::Invalid, ArgumentError
       @report.merge!(status: :invalid_definition)
+    rescue RuntimeBudget::Exhausted
+      @report.merge!(status: :truncated, truncated: true)
     rescue Database::Rejected
       if @definition
         @report.merge!(status: :rejected)

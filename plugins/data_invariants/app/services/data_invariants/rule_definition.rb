@@ -66,7 +66,7 @@ module DataInvariants
         rule.max_bytes.between?(1, 10.megabytes)
 
       @evaluation = {
-        "target_id" => rule.target_id, "credential_id" => rule.target.credential_id, "adapter" => adapter,
+        "target_id" => rule.target_id, "credential_id" => rule.target.read_credential_id, "adapter" => adapter,
         "identity_columns" => identity_columns, "discriminator_column" => discriminator_column,
         "policy" => rule.attributes.slice("severity", "interval_seconds", "job_policy"),
         "parameters" => parameters, "pagination" => pagination, "cursor" => cursor, "consistency" => consistency

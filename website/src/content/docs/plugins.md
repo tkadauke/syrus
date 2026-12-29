@@ -1218,9 +1218,31 @@ Earlier inserts wait for a new check. Checks requiring a single snapshot
 stop if it is lost. Cancelled checks do not resume.
 
 Enabled rules run at their configured intervals with up to 30 seconds of
-jitter. The scheduler checks for due rules about once a minute. Scheduled
+jitter by default. The scheduler checks for due rules about once a minute. Scheduled
 runs use the publishing administrator’s permissions. Each target defaults to
-one running and 20 pending checks. Excess work is skipped. Checks do not file Jobs.
+one running check, 20 pending checks and 60 starts per rolling minute.
+A full queue skips new work. Busy targets, rate limits, connection pool
+pressure and excessive replica lag delay checks by 30–60 seconds up to
+three times. You can cancel during this delay. Checks do not file Jobs.
+
+Set target `runtime_limits` to bound work. For example,
+`{"query_ms":2000,"check_ms":90000,"pages":50,"starts_per_minute":10}`
+limits each read to two seconds and each check to 90 seconds and 50 page
+attempts. Row and JSON byte limits apply per read and across the check.
+Statement and connection counts carry across automatic retries. A budget
+failure leaves the outcome unknown.
+
+Configure `replica_credential_id` before publishing to use a read replica.
+Checks never fall back to the primary. When available, check details show
+replication position and lag. Set `max_lag_seconds` in `runtime_limits` to
+defer checks on excessive or unknown lag. PostgreSQL measures time since
+the last replayed transaction, which can increase on an idle database.
+
+The `syrus_data_invariants_` gauges on `/metrics` report ready, running and
+failed checks, scheduling delay, cursor age, page attempts, streamed rows
+and bytes, query time, throttling and open or recurring violations. They
+carry no row values, query text or credential labels.
+
 When you disable the plugin, queued checks stop immediately. Running checks
 keep their target slots until they stop or expire, even if you re-enable the plugin.
 An immediate re-enable cannot turn an interrupted check into a pass.
