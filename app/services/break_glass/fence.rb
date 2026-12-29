@@ -77,7 +77,15 @@ module BreakGlass
           jobs |= LandingRetrier.lock_targets_for(train)
         end
         job_ids = jobs.map(&:id) | Lineage.train_member_jobs(Array(workflow)).map(&:first)
-        Lineage.lock_all!([ *jobs, workflow ].compact)
+        if workflow
+          Lineage.lock_all!([ *jobs, workflow ])
+        else
+          # Executor policies may need an intent outside the active Workflow
+          # lineage. Stop at the shared reservation lock until the policy
+          # knows which descendants it needs, in hierarchy order.
+          Epic.where(id: jobs.filter_map(&:epic_id).uniq).order(:id).lock.to_a
+          Job.where(id: job_ids).order(:id).lock.to_a
+        end
         active = repairs.where(scope_type: "job", scope_id: job_ids).lock.exists? ||
           WorkUnitMember.joins(:work_unit).merge(repairs).where(job_id: job_ids).lock.exists?
         yield active
