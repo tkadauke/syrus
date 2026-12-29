@@ -14,7 +14,31 @@ module DataInvariants
       end
     }.freeze
 
-    attr_reader :evaluation, :binds, :sql
+    attr_reader :evaluation, :binds, :sql, :keyset, :query_sql, :incremental
+
+    def self.identity_keys(config)
+      keys = config.fetch("identity_columns").dup
+      keys << config["discriminator_column"] if config["discriminator_column"]
+      keys
+    end
+
+    def self.cursor_uses_evidence?(config)
+      config.dig("cursor", "columns")&.intersect?(config.fetch("evidence_columns"))
+    end
+
+    def self.published(version)
+      draft(version.rule, **published_options(version))
+    rescue Invalid
+      raise
+    rescue Database::Rejected, ArgumentError
+      raise Invalid
+    end
+
+    def self.published_options(version)
+      config = version.evaluation
+      query = config.slice("adapter", "identity_columns", "discriminator_column", "parameters", "pagination", "cursor", "consistency")
+      { sql: version.sql, settings: config.slice(*Rule::VERSION_SETTINGS), **query.symbolize_keys }
+    end
 
     def self.draft(rule, settings: {}, **query)
       raise Invalid unless Hash === settings && settings.keys.map(&:to_s).uniq.size == settings.size
@@ -27,32 +51,55 @@ module DataInvariants
       new(rule, **query)
     end
 
-    def initialize(rule, adapter:, sql:, identity_columns:, parameters: [], pagination: nil,
+    def initialize(rule, adapter:, sql:, identity_columns:, discriminator_column: nil, parameters: [], pagination: nil,
       cursor: nil, consistency: "statement")
       raise Invalid unless String === sql && sql.bytesize <= 65_535
       @sql = sql.dup.freeze
       raise Invalid unless adapter == rule.target.adapter && %w[statement snapshot].include?(consistency)
       raise Invalid unless ColumnNames.valid?(identity_columns) && identity_columns.any?
       raise Invalid unless ColumnNames.valid?(rule.evidence_columns) && rule.evidence_columns.size <= 32
-      raise Invalid unless (identity_columns & rule.evidence_columns).empty?
+      columns = identity_columns.dup
+      columns << discriminator_column unless discriminator_column.nil?
+      raise Invalid unless ColumnNames.valid?(columns) && (columns & rule.evidence_columns).empty?
       raise Invalid unless [ rule.timeout_ms, rule.max_rows, rule.max_bytes ].all?(Integer)
       raise Invalid unless rule.timeout_ms.between?(1, 60_000) && rule.max_rows.between?(1, 10_000) &&
         rule.max_bytes.between?(1, 10.megabytes)
 
       @evaluation = {
-        "target_id" => rule.target_id, "credential_id" => rule.target.credential_id, "adapter" => adapter,
-        "identity_columns" => identity_columns, "policy" => rule.attributes.slice("severity", "interval_seconds", "job_policy"),
+        "target_id" => rule.target_id, "credential_id" => rule.target.read_credential_id, "adapter" => adapter,
+        "identity_columns" => identity_columns, "discriminator_column" => discriminator_column,
+        "policy" => rule.attributes.slice("severity", "interval_seconds", "job_policy"),
         "parameters" => parameters, "pagination" => pagination, "cursor" => cursor, "consistency" => consistency
       }.merge(rule.attributes.slice(*Rule::VERSION_SETTINGS)).deep_dup
       @binds = build_binds(@evaluation.fetch("parameters"))
-      validate_pagination(pagination, rule.max_rows) unless pagination.nil?
-      validate_cursor(cursor, pagination) unless cursor.nil?
-      Database::Statement.compile(@sql, binds) { "?" }
+      tokens = []
+      Database::Statement.compile(@sql, binds, tokens: tokens) { "?" }
+      raise Invalid if tokens.include?("offset") || tokens.each_cons(3).any? { |a, _, c| a == "limit" && c == "," }
+
+      @unlimited = (tokens & %w[limit fetch]).empty?
+      if Hash === cursor && cursor.key?("strategy")
+        @incremental = Incremental.build(cursor, @sql)
+        Keyset.validate_projection!(tokens, cursor.fetch("columns"))
+      elsif !cursor.nil?
+        validate_cursor(cursor)
+      end
+      raise InvalidCursor if self.class.cursor_uses_evidence?(@evaluation)
+
+      @keyset = Keyset.new(@evaluation, tokens) unless pagination.nil?
+      @query_sql = keyset ? keyset.sql(@sql) : @sql
     end
 
-    def page_size
-      name = evaluation.dig("pagination", "limit")
-      name ? @named.fetch(name).value : evaluation.fetch("max_rows")
+    def bound!(lower, upper)
+      bounded, @interval_binds = incremental.bounded(lower, upper)
+      @query_sql = keyset ? keyset.sql(bounded) : bounded
+    end
+
+    def unlimited? = @unlimited
+
+    def page_size = keyset&.size || evaluation.fetch("max_rows")
+
+    def query_binds(after: nil)
+      binds + Array(@interval_binds) + (keyset ? keyset.binds(after) : [])
     end
 
     def cursor_binds
@@ -84,18 +131,11 @@ module DataInvariants
       raise Invalid, cause: nil
     end
 
-    def validate_pagination(page, max_rows)
-      raise Invalid unless Hash === page && page.keys.to_set == %w[limit offset].to_set
-      limit, offset = @named.values_at(page["limit"], page["offset"])
-      raise Invalid unless limit&.type == :integer && limit.value&.between?(1, max_rows) &&
-        offset&.type == :integer && offset.value == 0
-    end
-
-    def validate_cursor(cursor, page)
+    def validate_cursor(cursor)
       raise InvalidCursor unless Hash === cursor && cursor.keys.to_set == %w[columns parameters].to_set
       columns, names = cursor.values_at("columns", "parameters")
       raise InvalidCursor unless ColumnNames.valid?(columns) && columns.any? &&
-        ColumnNames.valid?(names) && names.size == columns.size && (names & Array(page&.values)).empty?
+        ColumnNames.valid?(names) && names.size == columns.size
       raise InvalidCursor unless names.all? { |name| %i[integer decimal date timestamp].include?(@named[name]&.type) }
       values = cursor_binds.map(&:value)
       raise InvalidCursor if values.any?(&:nil?) && !values.all?(&:nil?)

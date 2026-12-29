@@ -11,6 +11,9 @@ module DataInvariants
       new(cancelled).call(rule, context, draft)
     end
 
+    # Keep source identity internal. The operator report remains redacted.
+    attr_reader :source, :types
+
     def initialize(cancelled)
       @cancelled = cancelled
       @stop = Object.new
@@ -43,6 +46,8 @@ module DataInvariants
       @report.merge!(status: :invalid_definition, cursor: :invalid)
     rescue RuleDefinition::Invalid, ArgumentError
       @report.merge!(status: :invalid_definition)
+    rescue RuntimeBudget::Exhausted
+      @report.merge!(status: :truncated, truncated: true)
     rescue Database::Rejected
       if @definition
         @report.merge!(status: :rejected)
@@ -87,7 +92,7 @@ module DataInvariants
       end
       @sequences = [ [], [] ]
       @plan = ExplainSummary.new
-      source = database.preview(@definition.sql, binds: @definition.binds,
+      source = database.preview(@definition.query_sql, binds: @definition.query_binds,
         timeout_ms: [ @config.fetch("timeout_ms"), TIMEOUT_MS ].min,
         before_dispatch: method(:check_cancelled!), on_plan: method(:plan!), on_columns: method(:columns!)) do |row, pass|
         check_cancelled!
@@ -103,6 +108,8 @@ module DataInvariants
         warn_once(:order_by_unique_key)
         return :unstable_order
       end
+      @source = source
+      @types = @passes.first.types
       @report[:stable_order] = :observed if first.any? && @ordered
       :ok
     end
@@ -128,7 +135,8 @@ module DataInvariants
 
     def observe!(row, pass)
       bytes = @passes.fetch(pass).add!(row)
-      key = row.values_at(*@config.fetch("identity_columns"))
+      return unless bytes
+      key = row.values_at(*RuleDefinition.identity_keys(@config))
       @sequences.fetch(pass) << key
       return unless pass.zero?
 
@@ -155,10 +163,12 @@ module DataInvariants
     # Only simple outer ORDER BY columns establish a deterministic key.
     # Inner sorts, window functions and quoted literals cannot satisfy it.
     def check_order_clause
+      return @ordered = true if @definition.keyset
+
       tokens = []
       Database::Statement.compile(@definition.sql, @definition.binds, top_level: tokens) { "?" }
       index = tokens.rindex("order")
-      keys = @config.dig("cursor", "columns") || @config.fetch("identity_columns")
+      keys = @config.dig("cursor", "columns") || RuleDefinition.identity_keys(@config)
       order = index && tokens[index + 1] == "by" ? tokens.drop(index + 2) : []
       terms = order.take_while { |token| !%w[limit offset].include?(token) }.join(" ").split(/ *, */)
       columns = terms.map { |term| term[/\A(?:\w+ \. )?(\w+)(?: asc)?\z/, 1] }

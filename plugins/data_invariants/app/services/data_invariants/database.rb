@@ -16,8 +16,9 @@ module DataInvariants
     end
 
     def initialize(target, context)
+      @target = target
       @target_id = target.id
-      @credential_id = target.credential_id
+      @credential_id = target.read_credential_id
       @context = context
     end
 
@@ -39,7 +40,7 @@ module DataInvariants
 
     def scan(pages)
       definition = pages.definition
-      run(:scan, definition.sql, definition.binds, definition.evaluation.fetch("timeout_ms"),
+      run(:scan, definition.query_sql, definition.query_binds, definition.evaluation.fetch("timeout_ms"),
         pages: pages, on_columns: pages.method(:columns!)) { |row, _| pages.add!(row) }
     end
 
@@ -78,10 +79,19 @@ module DataInvariants
 
     attr_reader :credential_id, :context
 
-    def each_pass(binds, on_columns, pages, &block)
-      return pages.each(&block) if pages
+    def each_pass(binds, on_columns, pages, budget, timeout_ms, &block)
+      if pages
+        return pages.each do |parameters, pass, targeted|
+          query = Statement.compile(targeted, parameters) { |index| placeholder(index) } if targeted
+          budget.query(timeout_ms, page: pass != :targeted) do |duration|
+            block.call(parameters, pass, query, duration)
+          end
+        end
+      end
 
-      (on_columns ? 2 : 1).times { |pass| block.call(binds, pass) }
+      (on_columns ? 2 : 1).times do |pass|
+        budget.query(timeout_ms) { |duration| block.call(binds, pass, nil, duration) }
+      end
     end
 
     def cursor_value?(value)
@@ -105,19 +115,31 @@ module DataInvariants
       outcome = :interrupted
       source = nil
       failure = Unavailable
-      with_client((on_plan || pages) ? timeout_ms : nil) do |client, resolved|
+      budget = pages&.budget || RuntimeBudget.new(@target, &before_dispatch)
+      budget.connect!
+      timeout_ms = budget.timeout(timeout_ms)
+      with_client(timeout_ms) do |client, resolved|
         source = resolved
         if pages
           raise Rejected unless resolved.fingerprint == pages.fingerprint
 
-          pages.observe!(observe(client, timeout_ms))
+          observation = observe(client, budget, timeout_ms)
+          pages.observe!(observation) do |bound_sql|
+            bound = Statement.compile(bound_sql, pages.definition.binds) { |index| placeholder(index) }
+            result = nil
+            stream(client, budget, bound, pages.definition.binds, timeout_ms, nil, nil) { |row, _| result = row }
+            result || raise(Unavailable)
+          end
+          if pages.definition.incremental
+            statement = Statement.compile(pages.definition.query_sql, pages.definition.query_binds) { |index| placeholder(index) }
+          end
         end
         if on_plan
-          stream(client, "EXPLAIN #{statement}", binds, timeout_ms, nil, before_dispatch) do |row, _|
+          stream(client, budget, "EXPLAIN #{statement}", binds, timeout_ms, nil, before_dispatch) do |row, _|
             on_plan.call(row)
           end
         end
-        stream(client, statement, binds, timeout_ms, on_columns, before_dispatch, pages) do |row, pass|
+        stream(client, budget, statement, binds, timeout_ms, on_columns, before_dispatch, pages) do |row, pass|
           rows += 1
           on_columns ? yield(row, pass) : yield(row)
         end
@@ -127,6 +149,7 @@ module DataInvariants
         failure = Rejected === error ? error.class : driver_failure(error)
         raise
       end
+      budget.guard!
       outcome = :success
       on_columns ? source : rows
     rescue Rejected
