@@ -48,7 +48,17 @@ type EpicNavigationSource = JobStatusInput & {
   repository_slug?: string | null
 }
 
-export function createDashboardJobNavigationContext({ currentJobId, items, label, sourcePath }: { currentJobId: number; items: DashboardNavigationSource[]; label: string; sourcePath?: string }): JobNavigationContext | null {
+export function createDashboardJobNavigationContext({
+  currentJobId,
+  items,
+  label,
+  sourcePath
+}: {
+  currentJobId: number
+  items: DashboardNavigationSource[]
+  label: string
+  sourcePath?: string
+}): JobNavigationContext | null {
   const windowed = boundedWindow(items.map(dashboardNavigationItem), currentJobId)
   if (windowed.length <= 1) return null
 
@@ -63,7 +73,19 @@ export function createDashboardJobNavigationContext({ currentJobId, items, label
   }
 }
 
-export function createEpicJobNavigationContext({ currentJobId, epicId, items, label, sourcePath }: { currentJobId: number; epicId?: number; items: EpicNavigationSource[]; label: string; sourcePath?: string }): JobNavigationContext | null {
+export function createEpicJobNavigationContext({
+  currentJobId,
+  epicId,
+  items,
+  label,
+  sourcePath
+}: {
+  currentJobId: number
+  epicId?: number
+  items: EpicNavigationSource[]
+  label: string
+  sourcePath?: string
+}): JobNavigationContext | null {
   const windowed = boundedWindow(items.map(epicNavigationItem), currentJobId)
   if (windowed.length <= 1) return null
 
@@ -105,9 +127,7 @@ export function readJobNavigationContext(token: string | null | undefined): JobN
 export function jobNavigationHref(path: string, prefix: string, token: string | null, currentSearch = "", currentPathname = "") {
   const href = withRoutePrefix(path, prefix)
   const [pathname, existingSearch = ""] = href.split("?")
-  const targetPathname = currentJobDetailSubroute(currentPathname, prefix) === "source" && !pathname.endsWith("/source")
-    ? `${pathname}/source`
-    : pathname
+  const targetPathname = currentJobDetailSubroute(currentPathname, prefix) === "source" && !pathname.endsWith("/source") ? `${pathname}/source` : pathname
   const search = jobNavigationSearch(token, existingSearch || currentSearch)
   return `${targetPathname}${search}`
 }
@@ -155,7 +175,7 @@ function dashboardNavigationItem(job: DashboardNavigationSource): JobNavigationI
     title: job.title,
     repository: job.repository?.slug ?? null,
     state: navigationStage(job),
-    ownerBadge: job.repository?.multiple_members ? job.owner_badge ?? null : null,
+    ownerBadge: job.repository?.multiple_members ? (job.owner_badge ?? null) : null,
     updatedAt: job.updated_at ?? null
   }
 }
@@ -196,13 +216,10 @@ function parseJobNavigationContext(value: unknown, token: string): JobNavigation
   if (typeof context.label !== "string" || !Array.isArray(context.items)) return null
   if (typeof context.currentJobId !== "number" || typeof context.capturedAt !== "string") return null
 
-  const items = context.items.filter((item): item is JobNavigationItem => (
-    Boolean(item) &&
-    typeof item.id === "number" &&
-    typeof item.slug === "string" &&
-    typeof item.path === "string" &&
-    typeof item.title === "string"
-  ))
+  const items = context.items.filter(
+    (item): item is JobNavigationItem =>
+      Boolean(item) && typeof item.id === "number" && typeof item.slug === "string" && typeof item.path === "string" && typeof item.title === "string"
+  )
   if (items.length <= 1) return null
 
   return { ...context, token, items } as JobNavigationContext
