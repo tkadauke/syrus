@@ -105,7 +105,7 @@ export default defineConfig({
     {
       name: "core-webkit-screenshot",
       testDir: "./e2e",
-      testMatch: "screenshot-capture-parity.spec.ts",
+      testMatch: ["screenshot-capture-parity.spec.ts", "chat-header-layout.spec.ts"],
       // The app registers a service worker on every page load. Once it
       // controls the page, WebKit routes the page's requests through it and
       // page.route never sees them, so this project's stubbed review diff was
