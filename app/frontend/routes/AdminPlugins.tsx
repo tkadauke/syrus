@@ -145,17 +145,20 @@ function PluginInstallerPanel() {
   const [notice, setNotice] = useState("")
   const [deleting, setDeleting] = useState<number | null>(null)
   const mutation = useMutation({
-    mutationFn: ({ run }: { run: () => Promise<unknown>; change?: PluginInstallerChange }) => run(),
+    mutationFn: async (action: { run: () => Promise<unknown>; change?: never } | { change: PluginInstallerChange }) => {
+      if (action.change) return confirmPluginChange(action.change.id)
+      await action.run()
+    },
     onMutate: () => {
       setNotice("")
       setDeleting(null)
     },
-    onSettled: async (_, error, { change }) => {
+    onSettled: async (confirmation, error, { change }) => {
       const result = await installer.refetch()
       void queryClient.invalidateQueries({ queryKey: ["admin", "plugins"] })
-      if (!error) return
+      if (!error && !confirmation?.error) return
 
-      const message = errorMessage(error, t("plugins.installer.error"))
+      const message = confirmation?.error?.message ?? errorMessage(error, t("plugins.installer.error"))
       const data = result.isSuccess ? result.data : undefined
       const installed = data?.installations.find((item) => item.name === change?.name)
       const saved =
@@ -165,7 +168,7 @@ function PluginInstallerPanel() {
         (change.action === "remove"
           ? !installed
           : installed && installed.version === change.version && (!change.release_id || installed.release_id === change.release_id))
-      if (change && (saved || (error instanceof ApiError && error.code === "plugin_change_saved"))) {
+      if (change && (confirmation?.error || saved || (error instanceof ApiError && error.code === "plugin_change_saved"))) {
         const outcome = t(`plugins.installer.saved.${change.action}`, { name: change.name, version: change.version })
         setNotice(t(data?.publication === "unpublished" ? "plugins.installer.publish_failed" : "plugins.installer.saved_error", { outcome, message }))
       } else {
@@ -301,7 +304,7 @@ function PluginInstallerPanel() {
             <Button
               disabled={busy}
               variant={change.action === "remove" ? "danger" : "primary"}
-              onClick={() => mutation.mutate({ run: () => confirmPluginChange(change.id), change })}
+              onClick={() => mutation.mutate({ change })}
             >
               {t(`plugins.installer.actions.${change.action}`, { name: change.name, version: change.version })}
             </Button>

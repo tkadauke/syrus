@@ -239,6 +239,7 @@ RSpec.describe "API: plugin installer", type: :request do
         post "/api/v1/app/admin/plugin_installer/changes/#{change.id}/confirm"
       }.to have_enqueued_job(PublishPluginDesiredStateJob)
       expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("restart_required" => false, "error" => include("code" => "plugin_change_saved"))
       expect(change.reload.status).to eq("confirmed")
       expect(PluginDesiredState.current.revision).to eq(0)
 

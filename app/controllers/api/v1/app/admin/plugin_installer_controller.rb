@@ -81,8 +81,12 @@ module Api
 
           def confirm
             change = PluginChange.pending.find(params[:id])
-            installer.confirm!(change)
-            render json: { change: serialize_change(change), restart_required: true, apply_path: "/api/v1/app/admin/plugin_installer/apply" }
+            payload = { restart_required: true, apply_path: "/api/v1/app/admin/plugin_installer/apply" }
+            installer.confirm!(change) do |error|
+              payload[:restart_required] = false
+              payload[:error] = { code: "plugin_change_saved", message: error.message }
+            end
+            render json: payload.merge(change: serialize_change(change))
           rescue StandardError => error
             raise unless change && PluginChange.exists?(id: change.id, status: "confirmed", confirmed_by: Current.user)
 
