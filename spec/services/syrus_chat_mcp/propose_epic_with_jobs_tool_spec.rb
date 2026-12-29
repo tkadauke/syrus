@@ -614,6 +614,31 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
     expect(collaborator_chat.proposals.find_by(slug: "read-only-bundle")).to be_nil
   end
 
+  it "shows automatic sibling success on the Epic card and in both proposal tools" do
+    response = call_tool(
+      epic: { slug: "release", title: "Release", description: "Ship both changes." },
+      jobs: [
+        { slug: "api", title: "API", description: "Build API." },
+        { slug: "ui", title: "UI", description: "Build client." }
+      ]
+    )
+    gate = { proposal_slug: "api", satisfaction_mode: "success" }
+    expect(response_payload(response).fetch(:child_jobs)).to include(
+      include(slug: "ui", dependency_requirements: [ gate ])
+    )
+    child = chat_session.proposals.find_by!(slug: "ui")
+    expect(child.dependency_requirements).to eq([ gate.stringify_keys ])
+
+    # Existing bundles may have just the relation, without a stored mode.
+    child.update!(dependency_requirements: [])
+    card = App::ChatMessagePayload.proposal(child.parent_proposal, chat_session: chat_session, repository: repository)
+    expect(card.fetch(:children)).to include(include(slug: "ui", dependency_requirements: [ gate.stringify_keys ]))
+    list = Mcp::Tools::ListProposalsTool.call(server_context: { chat_session: chat_session })
+    expect(JSON.parse(list.content.first.fetch(:text)).fetch("proposals")).to include(
+      include("slug" => "ui", "dependency_requirements" => [ gate.stringify_keys ])
+    )
+  end
+
   it "defaults omitted sibling dependencies to a straight chain in jobs array order" do
     response = call_tool(
       epic: {

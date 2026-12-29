@@ -6,8 +6,11 @@ class ProposalJobDependencyRequirements
     new(raw_requirements, depends_on_job_ids: depends_on_job_ids, depends_on_slugs: depends_on_slugs).normalize
   end
 
-  def self.for_proposal(proposal)
-    normalize(proposal.dependency_requirements, depends_on_job_ids: proposal.depends_on_job_ids)
+  def self.for_proposal(proposal, dependencies: [])
+    # Older automatic sibling edges carry only the relation. Use the cards
+    # already loaded for display to show the same default as filing.
+    slugs = dependencies.select(&:direct_job_proposal?).map(&:slug) if proposal.direct_job_proposal?
+    normalize(proposal.dependency_requirements, depends_on_job_ids: proposal.depends_on_job_ids, depends_on_slugs: slugs)
   end
 
   def self.validate_train!(mode, label)

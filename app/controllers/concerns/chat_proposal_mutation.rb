@@ -17,7 +17,8 @@ module ChatProposalMutation
   # patches change individual gates, leaving all other selections intact.
   def edited_dependencies(chat_session, proposal, attrs)
     ids = Array(attrs.fetch(:depends_on_job_ids, proposal.depends_on_job_ids)).filter_map { |id| Integer(id, exception: false) }
-    slugs = attrs.fetch(:dependency_slugs) { proposal.dependencies.pluck(:slug) | proposal.epic_dependency_tokens }
+    existing_slugs = proposal.dependencies.pluck(:slug)
+    slugs = attrs.fetch(:dependency_slugs) { existing_slugs | proposal.epic_dependency_tokens }
       .map(&:to_s).map(&:strip).reject(&:blank?).uniq
     changes = ProposalJobDependencyRequirements.normalize(attrs[:dependency_requirements])
     by_target = ->(entry) { entry.values_at("job_id", "proposal_slug") }
@@ -25,25 +26,31 @@ module ChatProposalMutation
     # Explicit requirements can introduce a new target on their own. For
     # existing edges, deleting the selection wins over stale form data.
     changes.reject! do |entry|
-      previous.key?(by_target.call(entry)) && !ids.include?(entry["job_id"]) && !slugs.include?(entry["proposal_slug"])
+      id, slug = by_target.call(entry)
+      existing = previous.key?([ id, slug ]) || existing_slugs.include?(slug)
+      existing && !ids.include?(id) && !slugs.include?(slug)
     end
     ids |= changes.filter_map { |entry| entry["job_id"] }
     slugs |= changes.filter_map { |entry| entry["proposal_slug"] }
 
     tokens = []
     if proposal.epic?
-      # Resolved Epic tokens have no proposal row. A Job slug may itself
-      # look like an Epic token, so only split out known resolved tokens.
+      # A resolved Epic token can also name an independent Job prerequisite.
+      # Keep that Job's proposal edge when editing another gate.
       resolved = proposal.epic_dependency_tokens.grep(/\Aepic:\d+\z/) & slugs
-      slugs -= resolved
+      required_slugs = (previous.values + changes).filter_map { |entry| entry["proposal_slug"] }
+      slugs -= resolved - required_slugs
       cards = chat_session.proposals.where(slug: slugs)
       if cards.where(parent_proposal_id: proposal.id).exists?
         raise ArgumentError, I18n.t("services.proposal_dependencies.own_child")
       end
-      tokens = resolved | cards.epic.pluck(:slug)
+      epic_slugs = cards.epic.pluck(:slug)
+      tokens = resolved | epic_slugs
+      job_slugs = slugs - epic_slugs
+    else
+      job_slugs = slugs
     end
 
-    job_slugs = slugs - tokens
     retained = previous.select { |(id, slug), _| ids.include?(id) || job_slugs.include?(slug) }
     merged = retained.merge(changes.index_by(&by_target))
     requirements = ProposalJobDependencyRequirements.normalize(
