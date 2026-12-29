@@ -2107,7 +2107,7 @@ def operatorRepairs : Model :=
   Model.ofFn "operator_repairs" .fixture
     (fun (i : OperatorInput) =>
       let route := variantAllows (.alternate true true i.closed_circuit)
-      let snapshot : RepairVocabulary.State := ⟨fun g => g != .operatorChoice || route, false⟩
+      let snapshot : RepairVocabulary.State := { observed := fun g => g != .operatorChoice || route, holderGone := false }
       ({ budget := budgetOffer i.previous, alternate := offered .switchProvider snapshot,
          skip := reviewAllows (.skip i.optional i.unavailable) } : OperatorOutput))
     ([40, 600, 1000].flatMap fun n => flags.flatMap fun c => flags.flatMap fun o =>

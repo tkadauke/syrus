@@ -298,15 +298,6 @@ module WorkEngine
     end
 
     def call
-      WorkEngine::ReconcilerActivity.record_run_started!(
-        source: source,
-        job_id: job_id,
-        workflow_id: workflow_id,
-        run_id: run_id,
-        work_intent_id: work_intent_id,
-        now: now,
-        execute_repairs: execute_repairs?
-      )
       @jobs = scoped_jobs.includes(:repository, :dependencies, :epic).to_a
       @workflows = attach_steps!(scoped_workflows.includes(:job).to_a)
       @work_intents = scoped_work_intents.includes(:work_units).to_a
@@ -387,7 +378,14 @@ module WorkEngine
 
       result = Result.new(source: source, captured_at: now, snapshot: snapshot, issues: issues, repair_plans: [], repair_executions: [])
       repair_plans = WorkEngine::RepairPlanner.call(result: result, now: now)
-      result = result.with(repair_plans: repair_plans)
+      issues = issues.zip(repair_plans).map do |issue, plan|
+        next issue unless plan.preconditions.key?("rung_index") || plan.preconditions["operation"] == "wait"
+        next issue if issue.safe_to_auto_repair && plan.auto_executable
+
+        issue.with(safe_to_auto_repair: plan.auto_executable, recommended_repair_action: plan.action,
+          explanation: plan.reason)
+      end
+      result = result.with(issues: issues, repair_plans: repair_plans)
       unless execute_repairs?
         WorkEngine::ReconcilerActivity.record_result!(
           source: source,
@@ -403,6 +401,7 @@ module WorkEngine
       end
 
       executable_result = result.with(
+        issues: issues.reject { |issue| skipped_repair_issue_kinds.include?(issue.kind.to_s) },
         repair_plans: repair_plans.reject { |plan| skipped_repair_issue_kinds.include?(plan.issue_kind) }
       )
       result = result.with(repair_executions: WorkEngine::RepairExecutor.call(result: executable_result, now: now))
@@ -414,7 +413,7 @@ module WorkEngine
         work_intent_id: work_intent_id,
         now: now,
         execute_repairs: true,
-        result: result
+        result: executable_result.with(repair_executions: result.repair_executions)
       )
       result
     rescue StandardError => e

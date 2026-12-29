@@ -581,6 +581,20 @@ theorem diagnose_reconcile (w : World) : w.reconcile.diagnose = [] := by
   rw [hr, hs, hu, hl]
   rfl
 
+/-- A detection is recorded only if the preceding pass did not report
+the same decision. The full implementation compares target, rung and outcome. -/
+def changedIssues (previous current : List Issue) : List Issue :=
+  current.filter fun issue => !previous.contains issue
+
+theorem unchanged_silent (issues : List Issue) : changedIssues issues issues = [] := by
+  apply List.filter_eq_nil_iff.mpr
+  intro issue h
+  simp [h]
+
+theorem diagnose_reconcile_silent (w : World) (previous : List Issue) :
+    changedIssues previous w.reconcile.diagnose = [] := by
+  simp [changedIssues, diagnose_reconcile]
+
 end World
 end Kernel
 end SyrusModel

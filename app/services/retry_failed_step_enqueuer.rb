@@ -578,8 +578,11 @@ class RetryFailedStepEnqueuer
     )
     # Replacing the workspace resolves the reason these declarations normally
     # require a restart. Explicit overrides and WorkDefinition vetoes still win.
-    if from_source? && remediation.source == :step_declaration && remediation.restart_workflow? &&
-        problem&.code.in?(WORKSPACE_FAILURES)
+    replace_workspace = remediation.source == :step_declaration && remediation.restart_workflow? &&
+      problem&.code.in?(WORKSPACE_FAILURES)
+    restore_revision = remediation.source.in?(%i[step_declaration problem_default]) &&
+      Problem::REQUIRED_REVISIONS.key?(problem&.code)
+    if from_source? && (replace_workspace || restore_revision)
       policy = WorkDefinitions.for(workflow.work_unit&.kind || workflow.trigger_kind).retry_policy
       return Remediation[:resume_step, source: :step_declaration] if policy.allows_recovery?(:resume_step, failed_step)
     end

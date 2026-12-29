@@ -89,6 +89,14 @@ class AutoRetryJob < ApplicationJob
 
   private :perform_unfenced, :with_pending_attempt
 
+  LADDER_MODES = {
+    "retry_from_source" => :execute_recovery_mode,
+    "rerun_graders" => :execute_recovery_mode,
+    "switch_provider" => :retry_on_alternate,
+    "rebuild_train" => :rebuild_train,
+    "fresh_session" => :retry_fresh_session
+  }.freeze
+
   RETRY_DISPATCH = {
     "failed_step"           => :retry_failed_step,
     "resume_failed_step"    => :resume_failed_step,
@@ -98,6 +106,7 @@ class AutoRetryJob < ApplicationJob
 
   def self.dispatch_action(plan:, retry_kind:, fresh_workflow_required:)
     return nil if plan.operator_review_step?
+    return LADDER_MODES.fetch(retry_kind) if LADDER_MODES.key?(retry_kind)
     return RETRY_DISPATCH.fetch(retry_kind, :retry_workflow) if retry_kind == AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND
     return nil if plan.declaration && !plan.automatic?
     return :retry_workflow if fresh_workflow_required
@@ -227,6 +236,7 @@ class AutoRetryJob < ApplicationJob
   # retry? Pure, so the failure-corpus replay (lib/failure_corpus) can ask it
   # for every recorded production attempt without running the job.
   def self.retryability_recheck_skips?(retry_kind:, failure_classification:, fresh:)
+    return fresh.classification != failure_classification if LADDER_MODES.include?(retry_kind)
     return false if retry_kind == AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND
     return false if fresh.retryable
     return false if PROVIDER_DELAYED_CLASSIFICATIONS.include?(fresh.classification)
@@ -315,6 +325,7 @@ class AutoRetryJob < ApplicationJob
   end
 
   def skip_if_default_provider_changed(attempt)
+    return false if attempt.retry_kind == "switch_provider"
     return false unless attempt.failure_classification == ProviderUsageLimit::CLASSIFICATION
     return false unless attempt.job&.job_provider_setting_default?
 
@@ -432,6 +443,43 @@ class AutoRetryJob < ApplicationJob
         "active WorkUnit ##{owner.id} owns job:#{attempt.job_id}"
     )
     true
+  end
+
+  def execute_recovery_mode(attempt)
+    mode = RetryJobs::Mode.for(attempt.retry_kind).new(job: attempt.job, source_workflow_id: attempt.workflow_id)
+    record_automatic_intervention(attempt, mode.recovery_action) { |plan| mode.execute(plan:) }
+  end
+
+  def retry_on_alternate(attempt)
+    return unavailable_repair if attempt.workflow.provider_routing_holds.active.exists?
+    return unavailable_repair unless attempt.agent_provider == WorkEngine::RelaunchCircuit.alternate_provider(attempt.run)
+
+    retry_workflow(attempt)
+  end
+
+  def rebuild_train(attempt)
+    workflow = attempt.workflow
+    return unavailable_repair unless workflow.failed? && workflow.latest_for_job? && workflow.trigger_kind == "merge_train"
+    return unavailable_repair unless Remediation::Resolver.call(step: attempt.run.step, workflow:).rebuild_unit?
+
+    record_automatic_intervention(attempt, "rebuild_train") do
+      RetryFailedStepEnqueuer.call(workflow:, restart_grade_loop: false, rebuild_unit: true)
+    end
+  end
+
+  def retry_fresh_session(attempt)
+    return unavailable_repair unless @gated_plan.automatic? && attempt.workflow.retry_available?
+
+    clear_retry_worker_affinity!(attempt)
+    record_automatic_intervention(attempt, "retry_fresh_session") do |plan|
+      RetryFailedStepEnqueuer.call(workflow: attempt.workflow, failed_step: plan.step,
+        agent_provider: attempt.agent_provider, disable_session_resume: true, restart_grade_loop: false)
+    end
+  end
+
+  def unavailable_repair
+    RetryFailedStepEnqueuer::Result.new(run: nil, workflow: nil, step: nil,
+      error: "Repair is no longer available", reason_code: "repair_unavailable")
   end
 
   def perform_retry(attempt)
@@ -781,7 +829,7 @@ class AutoRetryJob < ApplicationJob
   # provider is the broken part, so leave it blank and let routing resolve it
   # again against the auth-error evidence this failure just wrote.
   def retry_agent_provider(attempt)
-    return nil if provider_auth_failure?(attempt)
+    return nil if provider_auth_failure?(attempt) && attempt.retry_kind != "switch_provider"
 
     attempt.agent_provider
   end

@@ -4,7 +4,7 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: schedule_auto_retry!
-    sha: cdf65828e31660fa
+    sha: 63a34f05401a4bbc
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: retry_budget_limit

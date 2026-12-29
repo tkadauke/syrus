@@ -415,7 +415,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: remediation_for
-    sha: d54c955af07b0888
+    sha: 5edef0d386b8fe27
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_gates
@@ -427,7 +427,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: source_retry_needed?
-    sha: 6169306518983efd
+    sha: b86fe0e505e25cce
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: failure_code
@@ -435,7 +435,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_from_source
-    sha: f8e4971b9f7407ae
+    sha: fa088856d4cd924c
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_point
