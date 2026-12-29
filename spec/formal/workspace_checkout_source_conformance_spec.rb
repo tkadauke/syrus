@@ -87,3 +87,38 @@ RSpec.describe "Workflow workspace checkout-source model conformance" do
     end
   end
 end
+
+RSpec.describe "Break-glass workspace checkout-source model conformance" do
+  let(:user) { Factories.user }
+  let(:job) { Factories.job_record(user:, repository: Factories.repository(user:)) }
+  let(:failed) { Workflow.create!(job:, trigger_kind: "initial", state: "failed", last_workspace_hostname: "owner") }
+  let(:workflow) { Workflow.create!(job:, trigger_kind: "break_glass_repair", artifacts: { "failed_workflow_id" => failed.id }) }
+
+  def repair_mode(input, root)
+    allow(WorkflowWorkspace).to receive(:data_root).and_return(root)
+    allow(SyrusVersion).to receive(:hostname).and_return("owner")
+    if input.fetch("local_tree")
+      FileUtils.mkdir_p(WorkflowWorkspace.path_for(failed).join(".git"))
+      allow(FileUtils).to receive(:cp_r).and_raise(Errno::ENOSPC) unless input.fetch("snapshot_complete")
+    end
+    point = WorkflowWorkspaceRecovery::Candidate.new(ref: "refs/syrus/repair", sha: "a" * 40,
+      published_at: Time.current, id: 1, source: "run_checkpoint")
+    candidates = input.fetch("durable_available") ? [ point ] : []
+    allow(WorkflowWorkspaceRecovery).to receive(:new).with(workflow: failed)
+      .and_return(instance_double(WorkflowWorkspaceRecovery, durable_candidates: candidates))
+    BreakGlass::Workspace.new(workflow, root.join("target")).prepare! do |path, ref|
+      expect(ref).to eq(point.ref)
+      FileUtils.mkdir_p(path)
+      input.fetch("durable_matches") ? point.sha : "b" * 40
+    end
+    workflow.artifact("break_glass_workspace").fetch("mode")
+  rescue BreakGlass::Workspace::Unavailable
+    "unavailable"
+  end
+
+  FormalConformance.cases("repair_workspace").each_with_index do |input, index|
+    it "matches repair case #{index} (#{input.fetch('mode')})" do
+      Dir.mktmpdir { |dir| expect(repair_mode(input, Pathname(dir))).to eq(input.fetch("mode")) }
+    end
+  end
+end

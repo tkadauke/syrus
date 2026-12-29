@@ -36,7 +36,7 @@ models:
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: reserve!
-    sha: 5261e33974b0a900
+    sha: 9d894e51667890c2
   - path: app/services/break_glass/fence.rb
     owner: Fence
     method: self.active_job_ids
