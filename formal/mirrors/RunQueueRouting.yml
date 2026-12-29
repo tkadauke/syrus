@@ -14,7 +14,54 @@ models:
       exclusions, and state changes between database queries are outside the
       model. Those exclusions can only remove an otherwise eligible worker; the
       proof assumes the resolver receives the post-exclusion snapshot.
+      Immutable batches are checked against the non-affinity fixture cases.
+      Real inventory and target-specific gap checks run in
+      spec/services/retry_jobs/rerun_graders_spec.rb.
   mirrors:
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: self.resolve_candidate
+    sha: 6b0418b8f46cec77
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: all_candidates_placeable?
+    sha: b83a6efda051dc9b
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: initialize
+    sha: d8968aa5f871542f
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: worker_gaps
+    sha: 0fec8726727f72b2
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: observed_environment_gaps
+    sha: 5ff775644c4143c1
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: live_worker_diagnostics
+    sha: e5765363d4244846
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: draining?
+    sha: 623ea69410c30976
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: version_skewed?
+    sha: cd49d91a123cafa3
+  - path: app/models/worker_environment_gap.rb
+    owner: WorkerEnvironmentGap
+    method: failed_checks
+    sha: 3805b52cb3b6d4d3
+  - path: app/models/worker_environment_gap.rb
+    owner: WorkerEnvironmentGap
+    method: for_hosts
+    sha: 276585aa8c13a4d7
+  - path: app/models/worker_environment_gap.rb
+    owner: Inventory
+    method: failed_checks
+    sha: 56d601219e9e806d
   - path: app/services/run_queue_resolver.rb
     owner: RunQueueResolver
     method: resolve
@@ -30,7 +77,7 @@ models:
   - path: app/services/run_queue_resolver.rb
     owner: RunQueueResolver
     method: worker_eligible?
-    sha: 0a8d41fd0e19dab5
+    sha: c978493d980ca5e3
   - path: app/services/run_queue_resolver.rb
     owner: RunQueueResolver
     method: legacy_instance_worker_payloads
