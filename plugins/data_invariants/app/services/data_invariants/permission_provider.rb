@@ -6,6 +6,8 @@ module DataInvariants
 
     ACTION_ROLES = (ROLES - [ Syrus::Host::AgentRole::CHAT_EVALUATOR ]).freeze
     ACTION_OPERATIONS = {
+      "list_data_invariant_connections" => [ :connections, %i[confidential_read] ],
+      "bind_data_invariant_connection" => [ :connections, %i[operational internal_write] ],
       "file_data_invariant_job" => [ :file_job, %i[operational internal_write persistent_autonomy] ],
       "create_data_invariant_rule" => [ :edit, %i[credential_use internal_write] ],
       "update_data_invariant_rule" => [ :edit, %i[credential_use internal_write] ],
@@ -33,13 +35,14 @@ module DataInvariants
     end
 
     def self.action_scope(arguments)
-      arguments.to_h.stringify_keys.slice("target_id", "rule_id", "violation_id", "version_id", "from_check_id", "expected_number")
+      arguments.to_h.stringify_keys.slice("connection_id", "replica_connection_id", "target_id", "rule_id", "violation_id", "version_id", "from_check_id", "expected_number")
         .select { |_, value| Integer === value && value.positive? }
     end
 
     def self.action_evidence(arguments)
       args = arguments.to_h.stringify_keys
       evidence = action_scope(args)
+      evidence["confirm_reset"] = true if args["confirm_reset"] == true
       evidence["confirm"] = true if args["violation_id"] && args["confirm"] == true
       operation = args["operation"]
       evidence["operation"] = operation if %w[resume rewind full_reset].include?(operation)
@@ -58,6 +61,9 @@ module DataInvariants
         reuse_completed_result: false, resource_scope_resolver: method(:action_scope) }
     end
 
+    actions.fetch("list_data_invariant_connections").merge!(capability: "data_invariants.list_connections@v1",
+      deniable_reason: :instance_wide_observability)
+    actions.fetch("bind_data_invariant_connection")[:capability] = "data_invariants.bind_connection@v1"
     actions.fetch("file_data_invariant_job")[:capability] = "data_invariants.file_job@v1"
 
     views.merge(actions).merge(

@@ -37,21 +37,24 @@ module CredentialStore
 
         Credential.uncached do
           profile = @profiles.call(@id, lock:).first
-          next unless profile && profile.default_database.present? && ENGINES[profile.engine]&.valid?(profile)
-          next unless allowed_surface?(profile)
+          next unless eligible?(profile)
 
           credential = Credential.lock(lock).find_by(id: profile.credential_store_credential_id)
-          next unless credential
-          type = credential.credential_type
-          next unless type == ENGINES.fetch(profile.engine)::TYPE || (profile.engine == "postgresql" && type == LEGACY)
-          next if profile.engine == "postgresql" && (profile.allow_writes || Postgresql.schemas(profile) != [ "public" ])
-
-          snapshot = Snapshot.new(profile, type, credential.updated_at)
-          next unless broker(snapshot, false).permits?(credential)
+          snapshot = authorized_snapshot(profile, credential, {})
+          next unless snapshot
           next if @background && !broker(snapshot, true).permits?(credential)
 
           snapshot
         end
+      end
+
+      def choices
+        return [] unless CredentialStore.enabled?
+
+        profiles = @profiles.call(nil).select { |profile| eligible?(profile) }
+        credentials = Credential.where(id: profiles.filter_map(&:credential_store_credential_id)).index_by(&:id)
+        visibility = {}
+        profiles.select { |profile| authorized_snapshot(profile, credentials[profile.credential_store_credential_id], visibility) }
       end
 
       def resolve_for_use!(target_id:, operation:)
@@ -90,6 +93,20 @@ module CredentialStore
       end
 
       private
+
+      def eligible?(profile)
+        profile && profile.default_database.present? && ENGINES[profile.engine]&.valid?(profile) && allowed_surface?(profile) &&
+          (profile.engine != "postgresql" || (!profile.allow_writes && Postgresql.schemas(profile) == [ "public" ]))
+      end
+
+      def authorized_snapshot(profile, credential, visibility)
+        return unless credential
+        type = credential.credential_type
+        return unless type == ENGINES.fetch(profile.engine)::TYPE || (profile.engine == "postgresql" && type == LEGACY)
+
+        snapshot = Snapshot.new(profile, type, credential.updated_at)
+        snapshot if broker(snapshot, false).permits?(credential, visibility:)
+      end
 
       def allowed_surface?(profile)
         return profile.agentic_access_enabled && AGENT_ROLES.fetch(:chat).include?(@context.role) if @context.chat?

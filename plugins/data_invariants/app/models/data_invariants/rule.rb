@@ -33,6 +33,8 @@ module DataInvariants
     validate :activation_required
     after_update :stop_checks, if: :saved_change_to_enabled?
 
+    def connection_changed? = invalid_reason&.fetch("code", nil) == "connection_changed"
+
     def state
       return "invalid" if invalid_reason
       return "enabled" if enabled?

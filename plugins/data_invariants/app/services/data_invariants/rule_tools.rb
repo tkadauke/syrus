@@ -16,12 +16,17 @@ module DataInvariants
       }
     }.freeze
     FIELDS = {
+      before_id: ID, connection_id: ID, replica_connection_id: ID, confirm_reset: { type: "boolean" },
       violation_id: ID, confirmation: { type: "string" }, target_id: ID, rule_id: ID, version_id: ID, expected_number: ID, from_check_id: ID,
       name: { type: "string", maxLength: 120 }, draft: DRAFT,
       operation: { type: "string", enum: %w[resume rewind full_reset] },
       confirm_same_identity: { type: "boolean" }, confirm: { type: "boolean", enum: [ true ] }
     }.freeze
     INPUTS = {
+      "list_data_invariant_connections" => [ "List authorized saved connections for an external target. Select by numeric ID only.",
+        [ :target_id ], [ :before_id ] ],
+      "bind_data_invariant_connection" => [ "Bind a saved connection by ID. For a replica pair supply both IDs. With rules, confirm_reset=true stops all checks and resets identities and cursors. Republish each rule with a bounded test, then explicitly activate with full_reset.",
+        %i[target_id connection_id confirm], %i[replica_connection_id confirm_reset] ],
       "file_data_invariant_job" => [ "Preview a Job for an open episode. Show the rendered_prompt as data for operator review. After operator confirmation repeat with confirm=true and the returned confirmation.",
         %i[target_id rule_id violation_id], %i[confirm confirmation] ],
       "create_data_invariant_rule" => [ "Test and save a new inactive rule.", %i[target_id name draft confirm], [] ],
@@ -61,6 +66,7 @@ module DataInvariants
       _, required, optional = INPUTS.fetch(name)
       deny! unless (required - @args.keys).empty? && (@args.keys - required - optional).empty?
       deny! if required.include?(:confirm) && !@args[:confirm].equal?(true)
+      deny! if @args.key?(:confirm_reset) && ![ true, false ].include?(@args[:confirm_reset])
       deny! if @args.key?(:confirm_same_identity) && ![ true, false ].include?(@args[:confirm_same_identity])
       @args.each do |key, value|
         deny! if FIELDS.fetch(key) == ID && !(Integer === value && value.between?(1, 2**63 - 1))
@@ -69,6 +75,7 @@ module DataInvariants
       deny! unless @policy.allowed?(action)
       @target = Target.find(@args.fetch(:target_id))
       @policy.authorize_target!(@target, action)
+      return public_send(name) if action == :connections
       @policy.authorize_credential!(@target) unless %w[disable_data_invariant_rule file_data_invariant_job].include?(name)
       @rule = @target.rules.find(@args[:rule_id]) if @args.key?(:rule_id)
       public_send(name)
@@ -79,11 +86,27 @@ module DataInvariants
     rescue RuleVersions::ResetRequired
       failure(:identity_confirmation_or_reset_required)
     rescue ActiveRecord::RecordInvalid => error
+      return failure(:invalid_record) if action == :connections
       failure(:invalid_record).merge(errors: error.record.errors.to_hash)
     rescue ActiveRecord::RecordNotUnique
       failure(:conflict)
     rescue Database::Rejected, Database::Unavailable, CursorPlan::Invalid
       failure(:verification_failed)
+    end
+
+    def list_data_invariant_connections
+      deny! unless Target::EXTERNAL_ADAPTERS.include?(@target.adapter)
+      result = ConnectionSelection.new(@context).options(@target)
+      rows = result.fetch(:connections).sort_by { |item| -item[:id] }
+      rows.reject! { |item| item[:id] >= @args[:before_id] } if @args[:before_id]
+      page = rows.first(ReadQueries::PAGE_SIZE)
+      result.merge(connections: page, next_before_id: (page.last[:id] if rows.size > page.size))
+    end
+
+    def bind_data_invariant_connection
+      ConnectionSelection.new(@context).bind!(@target, **@args.slice(:connection_id, :replica_connection_id, :confirm_reset))
+      { target_id: @target.id, connection_id: @target.connection_id, replica_connection_id: @target.replica_connection_id,
+        republish_required: @target.rules.exists? }.compact
     end
 
     def file_data_invariant_job

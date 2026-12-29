@@ -3,6 +3,7 @@ module Api
     module App
       class DataInvariantsController < Syrus::Host::AppController
         DI = ::DataInvariants
+        wrap_parameters false
 
         before_action :require_access
         rescue_from ActiveRecord::RecordNotFound, with: :unavailable
@@ -18,7 +19,9 @@ module Api
 
         def targets
           deny! unless access.targets?
-          render json: { targets: access.targets.order(:name).select(:id, :name, :adapter) }
+          payload = { targets: access.targets.order(:name).select(:id, :name, :adapter) }
+          payload.merge!(connection_options) if user.admin?
+          render json: payload
         end
 
         def target
@@ -38,10 +41,7 @@ module Api
         def update_target
           record = access.targets.find(id(:target_id))
           access.actions.authorize_target!(record, :connections)
-          record.with_lock do
-            record.name = params.require(:name)
-            save_target(record)
-          end
+          save_target(record)
         end
 
         def rules
@@ -80,7 +80,12 @@ module Api
         end
 
         def version
-          render json: { version: history.version(rule_record.versions.find(id(:version_id))) }
+          version = history.version(rule_record.versions.find(id(:version_id)))
+          target = rule_record.target
+          if version[:editable] && DI::Target::EXTERNAL_ADAPTERS.include?(target.adapter) && access.actions.allowed?(:connections, target:)
+            version[:target] = target_payload(target)
+          end
+          render json: { version: version }
         end
 
         def checks
@@ -264,30 +269,31 @@ module Api
             .merge(actions: actions, in_use: actions.include?("connections") && (record.replica_credential_id.present? || record.rules.exists?))
           return payload unless actions.include?("connections") && DI::Target::EXTERNAL_ADAPTERS.include?(record.adapter)
 
-          bindings = { connection_id: record.connection_id, replica_connection_id: record.replica_connection_id }.compact
-          return payload if bindings.empty?
+          payload.merge(connection_options(record))
+        end
 
-          service = Syrus::Host::DatabaseProfiles.connections(context: access.context, consumer: "data_invariants")
-          profiles = Array(service&.invariant_profiles(bindings.values)).index_by(&:id)
-          payload.merge(bindings.select do |key, id|
-            profile = profiles[id]
-            credential_id = key == :connection_id ? record.credential_id : record.replica_credential_id
-            profile && profile.engine == record.adapter && profile.credential_store_credential_id == credential_id
-          end)
+        def connection_options(record = nil)
+          selection = DI::ConnectionSelection.new(access.context)
+          options = record ? selection.options(record) : { connections: selection.choices }
+          if user.admin? && Syrus::Host::PluginRecords.find_by_name("mysql_db_browser")&.effective_enabled?
+            options[:management_path] = "/db_browser"
+          end
+          options
         end
 
         def save_target(record)
-          deny! if params[:credential_id].present?
+          deny! if params.key?(:adapter) && params[:adapter] != record.adapter
+          allowed = %w[name adapter connection_id replica_connection_id confirm_reset]
+          deny! if request.query_parameters.any? || (request.request_parameters.keys - allowed).any?
+          deny! unless String === params.require(:name)
+          deny! if params.key?(:connection_id) && ![ String, Integer ].any? { |type| type === params[:connection_id] }
           if params[:connection_id].present?
-            deny! if record.adapter == "syrus" || record.replica_credential_id || (record.persisted? && record.rules.exists?)
-            profile = DI::ProfileBinding.resolve(access.context, id(:connection_id))
-            deny! unless profile && profile.engine == record.adapter
-            deny! if profile.engine == "postgresql" && !DI::ProfileBinding.public_schema?(profile)
-            record.connection_id = profile.id
-            record.credential_id = profile.credential_store_credential_id
+            DI::ConnectionSelection.new(access.context).bind!(record, name: params[:name], connection_id: id(:connection_id),
+              replica_connection_id: id(:replica_connection_id), confirm_reset: params[:confirm_reset])
+          else
+            deny! if params.key?(:replica_connection_id) || (record.new_record? && record.adapter != "syrus")
+            record.update!(name: params[:name])
           end
-          deny! if record.new_record? && record.adapter != "syrus" && !record.connection_id
-          record.save!
           render json: { target: target_payload(record) }
         end
       end
