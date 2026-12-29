@@ -5,11 +5,18 @@ module DataInvariants
     end
 
     def version(record)
-      config = RuleDefinition.published_options(record).except(:sql, :adapter)
+      draft = RuleDefinition.published_options(record).except(:adapter)
+      # Keep 64-bit cursor settings exact in both the read-only view and the editor.
+      if Hash === draft[:cursor]
+        draft[:cursor] = draft[:cursor].transform_values do |value|
+          Integer === value && value.abs >= 2**53 ? value.to_s : value
+        end
+      end
+      config = draft.except(:sql)
       config[:parameters] = Array(config[:parameters]).map { |bind| bind.slice("name", "type") }
       result = { id: record.id, number: record.number, created_at: record.created_at, definition: config }
       if @access.actions.allowed?(:edit, target: record.rule.target)
-        result[:draft] = RuleDefinition.published_options(record).except(:adapter)
+        result[:draft] = draft
         # JavaScript numbers cannot round-trip every database integer.
         result[:draft][:parameters] = Array(result[:draft][:parameters]).map do |bind|
           bind["type"] == "integer" && Integer === bind["value"] ? bind.merge("value" => bind["value"].to_s) : bind
