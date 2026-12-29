@@ -24,8 +24,8 @@ class RecheckAgentJob < ApplicationJob
     return unless result.code == "passed"
 
     Job.transaction do
-      Lineage.lock_all!([ workflow ])
-      return unless JobPolicy.new(actor, job.reload).manage_execution?
+      Lineage.lock!(workflow)
+      return unless workflow.failed? && JobPolicy.new(actor, job).manage_execution?
 
       RecoveryInterventions::Perform.call(job:, source_workflow: workflow, action: mode.recovery_action,
         mode: "agent_retry", actor_type: "operator", actor:, origin:, reason: "recheck_external") do

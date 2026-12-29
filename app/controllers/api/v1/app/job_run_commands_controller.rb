@@ -230,7 +230,9 @@ module Api
             return
           end
           if mode_name == "agent_retry" && mode.probe?
-            mode.enqueue_probe(actor: Current.user, origin: "job_page")
+            unless mode.enqueue_probe(actor: Current.user, origin: "job_page")
+              return render_error("repair_unavailable", t("repairs.choice_stale"), status: :unprocessable_content)
+            end
             return render_job(job.reload, message: t("repairs.probing"), changed: [ "workflows" ])
           end
           result = RecoveryInterventions::Perform.call(

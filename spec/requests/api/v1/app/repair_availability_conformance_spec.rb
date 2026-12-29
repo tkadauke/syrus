@@ -154,6 +154,25 @@ RSpec.describe "Job repair availability conformance", type: :request do
     [ job, workflow, run ]
   end
 
+  it "reports a stale credential check if registration loses the failed source" do
+    job, workflow, run = failed_attempt
+    provider = AgentProviders.for(run.agent_provider)
+    allow(provider).to receive(:configured_for_user?).and_return(true)
+    allow(provider).to receive(:configured_for_account?).and_return(true)
+    allow(App::ProviderAvailability).to receive(:for_user).and_return({ open: false })
+    run.step.update!(details: { "failure_code" => "provider_auth_expired" })
+    option = payload(job).dig("actions", "agent_retries").find { |entry| entry["operation"] == "recheck_external" }
+    allow_any_instance_of(RetryJobs::Modes::AgentRetry).to receive(:enqueue_probe).and_wrap_original do |original, **args|
+      run.step.runs.create!(job:, trigger_kind: "initial", state: "failed")
+      original.call(**args)
+    end
+
+    expect { post option.fetch("path"), as: :json }.not_to change(ProviderProbe, :count)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body.dig("error", "code")).to eq("repair_unavailable")
+    expect(workflow.reload).to be_failed
+  end
+
   it "offers only the bound budget retry and rechecks it on submission" do
     job, workflow, run = failed_attempt
     provider = AgentProviders.for(run.agent_provider)
