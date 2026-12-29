@@ -3,8 +3,10 @@ module SdlcPipeline
   module JobStatus
     module_function
 
-    def live(job)
-      fields(job.state, job.closure_reason, job.landing_failure_reason).merge(manual_paused: job.manual_paused?)
+    def live(job, work_status)
+      payload = { state: job.state, manual_paused: job.manual_paused?, work_status: work_status }
+      payload[:closure_reason] = job.closure_reason if job.state == "closed"
+      payload
     end
 
     def at(transitions, time)

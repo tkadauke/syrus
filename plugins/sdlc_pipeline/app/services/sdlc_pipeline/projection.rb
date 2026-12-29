@@ -23,8 +23,11 @@ module SdlcPipeline
       jobs = load_jobs.select { |job| Stage.for(job, entries) }
       job_ids = jobs.map(&:id)
       @pinned_job_ids = Syrus::Host::JobPin.where(user_id: user.id, job_id: job_ids).pluck(:job_id).to_set
-      @latest_workflow_ids = Syrus::Host::WorkflowRecord.where(job_id: job_ids).group(:job_id).maximum(:id)
-      grouped = jobs.group_by { |job| Stage.for(job, entries).key }
+      grouped = jobs.group_by { |job| Stage.for(job, entries).key }.transform_values { |rows| ordered_jobs(rows) }
+      selected_jobs = grouped.fetch(selected_stage, [])
+      page_jobs = selected_jobs.slice((page - 1) * limit, limit).to_a
+      highlights = grouped.values.flat_map { |rows| rows.first(HIGHLIGHT_LIMIT) }
+      preload_card_statuses(highlights | page_jobs)
       final_deployment_key = deployment_plan.stages.last && "deployment:#{deployment_plan.stages.last.name}"
       incomplete_evidence_count = delivery_evidence_gap_count(jobs, entries, final_deployment_key)
 
@@ -44,7 +47,7 @@ module SdlcPipeline
         },
         stages: entries.map { |entry| stage_payload(entry, grouped.fetch(entry.key, []), release_tail: entry.key == final_deployment_key) },
         groups: group_payload(jobs, entries),
-        drill_down: drill_down_payload(grouped)
+        drill_down: drill_down_payload(selected_jobs.length, page_jobs)
       }.compact
     end
 
@@ -66,8 +69,14 @@ module SdlcPipeline
       (open_jobs + recent).uniq(&:id)
     end
 
+    def preload_card_statuses(cards)
+      latest_ids = Syrus::Host::WorkflowRecord.where(job_id: cards.map(&:id)).group(:job_id).select("MAX(id)")
+      @latest_workflows = Syrus::Host::WorkflowRecord.where(id: latest_ids)
+        .select(:id, :job_id, :state, :trigger_kind).index_by(&:job_id)
+      @work_statuses = Syrus::Host::Jobs.work_statuses_by_id(cards, workflows: @latest_workflows)
+    end
+
     def stage_payload(entry, jobs, release_tail: false)
-      ordered = ordered_jobs(jobs)
       ages = jobs.map { |job| age_seconds(job, entry.key) }
       {
         key: entry.key,
@@ -78,7 +87,7 @@ module SdlcPipeline
         attention_count: jobs.count(&:needs_attention?),
         aging_count: ages.count { |age| age >= AGING_AGE },
         oldest_age_seconds: ages.max&.to_i,
-        highlighted_items: ordered.first(HIGHLIGHT_LIMIT).map { |job| item_payload(job, entry.key) },
+        highlighted_items: jobs.first(HIGHLIGHT_LIMIT).map { |job| item_payload(job, entry.key) },
         drill_down_path: "/api/v1/app/repositories/#{repository.id}/sdlc_pipeline?q=#{CGI.escapeURIComponent(filter.to_query_param)}&stage=#{CGI.escapeURIComponent(entry.key)}"
       }
     end
@@ -95,18 +104,16 @@ module SdlcPipeline
       end.sort_by { |group| group[:key] == "ungrouped" ? [ 1, group[:label] ] : [ 0, group[:label].downcase ] }
     end
 
-    def drill_down_payload(grouped)
+    def drill_down_payload(total, page_jobs)
       return unless selected_stage
 
-      jobs = ordered_jobs(grouped.fetch(selected_stage, []))
-      offset = (page - 1) * limit
       {
         stage: selected_stage,
         page: page,
         limit: limit,
-        total: jobs.length,
-        next_page: offset + limit < jobs.length ? page + 1 : nil,
-        items: jobs.slice(offset, limit).to_a.map { |job| item_payload(job, selected_stage) }
+        total: total,
+        next_page: page * limit < total ? page + 1 : nil,
+        items: page_jobs.map { |job| item_payload(job, selected_stage) }
       }
     end
 
@@ -126,7 +133,7 @@ module SdlcPipeline
         id: job.id,
         slug: job.slug,
         title: job.issue_title,
-        **JobStatus.live(job),
+        **JobStatus.live(job, @work_statuses.fetch(job.id)),
         epic: job.epic && { id: job.epic.id, slug: job.epic.slug, title: job.epic.title },
         needs_attention: job.needs_attention?,
         attention_reason: job.needs_attention_reason,
@@ -168,7 +175,7 @@ module SdlcPipeline
     def pinned?(job) = @pinned_job_ids.include?(job.id)
 
     def item_paths(job, stage_key)
-      latest_workflow_id = @latest_workflow_ids[job.id]
+      latest_workflow_id = @latest_workflows[job.id]&.id
       paths = {
         job: "/jobs/#{job.slug}",
         workflow: latest_workflow_id && "/jobs/#{job.slug}?tab=workflows#workflow-#{latest_workflow_id}"
