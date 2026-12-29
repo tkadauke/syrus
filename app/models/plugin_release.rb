@@ -33,6 +33,6 @@ class PluginRelease < ApplicationRecord
     errors.add(:base, I18n.t("server.errors.plugin_release.artifact_identity_immutable"))
   end
   def publish_if_desired
-    PluginDesiredState::Publisher.publish! if plugin_installations.exists?
+    PluginDesiredState::Publisher.publish_after_commit if plugin_installations.exists?
   end
 end

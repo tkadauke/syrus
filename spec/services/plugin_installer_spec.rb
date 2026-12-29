@@ -1,6 +1,33 @@
 require "rails_helper"
+require "active_storage/service/s3_service"
 
 RSpec.describe PluginInstaller do
+  it "stages an archive and publishes the signed selection through S3 on confirmation" do
+    client = Aws::S3::Client.new(stub_responses: true, region: "us-east-1")
+    service = ActiveStorage::Service::S3Service.new(bucket: "test-plugins", client:)
+    service.name = "test_s3"
+    allow(ActiveStorage::Blob).to receive(:service).and_return(service)
+    allow(ActiveStorage::Blob.services).to receive(:fetch).and_call_original
+    allow(ActiveStorage::Blob.services).to receive(:fetch).with("test_s3").and_return(service)
+    validation = Syrus::PluginPackage::Validator::Result.new(valid: true, errors: [],
+      manifest: { "name" => "weather", "version" => "1.0.0" })
+    allow_any_instance_of(Syrus::PluginPackage::Validator).to receive(:call).and_return(validation)
+    installer = described_class.new(actor: Factories.user(admin: true))
+    hide_const("ActiveStorage::Service::DiskService")
+
+    change = installer.stage_archive!(StringIO.new("package"))
+    expect(installer.confirm!(change).status).to eq("confirmed")
+
+    puts_to_s3 = client.api_requests.filter_map { |request| request[:params] if request[:operation_name] == :put_object }
+    expect(puts_to_s3.map { |params| params[:key] }).to eq([
+      PluginArtifacts.key(Digest::SHA256.hexdigest("package")),
+      "plugins/desired/manifest.json.sig", "plugins/desired/manifest.json"
+    ])
+    manifest = puts_to_s3.last.fetch(:body).string
+    expect(JSON.parse(manifest).fetch("plugins").sole).to include("name" => "weather")
+    expect(puts_to_s3.second.fetch(:body).string).to eq(Base64.strict_encode64(PluginDesiredState::SigningKey.current.sign(manifest)))
+  end
+
   it "preserves verified trust when an existing archive is staged again" do
     admin = Factories.user(admin: true)
     release = PluginRelease.create!(name: "weather", version: "1.2.3", content_digest: Digest::SHA256.hexdigest("package"),
