@@ -10,16 +10,10 @@ class ProposalJobDependencyRequirements
     normalize(proposal.dependency_requirements, depends_on_job_ids: proposal.depends_on_job_ids)
   end
 
-  def self.for_job_id(proposal, job_id)
-    for_proposal(proposal).find { |requirement| requirement.fetch("job_id", nil).to_i == job_id.to_i }
-  end
+  def self.validate_train!(mode, label)
+    return if mode == "success"
 
-  def self.for_proposal_slug(proposal, slug)
-    for_proposal(proposal).find { |requirement| requirement.fetch("proposal_slug", nil) == slug.to_s }
-  end
-
-  def self.validate!(user:, requirements:, target_job: nil)
-    new(nil).validate!(user: user, requirements: requirements, target_job: target_job)
+    raise ArgumentError, I18n.t("services.proposal_dependencies.same_train", mode: mode, target: label)
   end
 
   def initialize(raw_requirements, depends_on_job_ids: [], depends_on_slugs: [])
@@ -37,43 +31,64 @@ class ProposalJobDependencyRequirements
       .reject { |id| explicit_job_ids.include?(id) }
       .map { |id| success_requirement("job_id" => id) }
 
-    (explicit + bare_job_requirements).tap { |requirements| validate_unique_targets!(requirements) }
+    explicit_slugs = explicit.filter_map { |entry| entry["proposal_slug"] }
+    bare_slugs = Array(depends_on_slugs).map { |slug| slug.to_s.strip }.reject(&:empty?).uniq - explicit_slugs
+    bare_proposals = bare_slugs.map { |slug| success_requirement("proposal_slug" => slug) }
+
+    (explicit + bare_job_requirements + bare_proposals).tap { |requirements| validate_unique_targets!(requirements) }
   end
 
-  def validate!(user:, requirements:, target_job: nil)
-    normalized = Array(requirements)
-    job_ids = normalized.filter_map { |requirement| requirement["job_id"] }
-    jobs_by_id = Job.visible_to(user).where(id: job_ids).index_by(&:id)
-    missing_job_id = job_ids.find { |job_id| !jobs_by_id.key?(job_id) }
-    raise ArgumentError, "unknown job depends_on_job_ids: #{missing_job_id}" if missing_job_id
+  def self.validate!(user:, requirements:, chat_session: nil, sibling_slugs: [], target_epic_id: nil)
+    external_slugs = requirements.filter_map { |entry| entry["proposal_slug"] } - sibling_slugs
+    jobs = Job.visible_to(user).where(id: requirements.filter_map { |entry| entry["job_id"] }).index_by(&:id)
+    proposals = chat_session ? chat_session.proposals.where(slug: external_slugs).index_by(&:slug) : {}
+    seen = Set.new
 
-    normalized.each do |requirement|
-      target = if requirement["job_id"]
-        jobs_by_id.fetch(requirement.fetch("job_id"))
-      elsif requirement["proposal_slug"]
-        proposal = ChatProposal.joins(:chat_session).where(chat_sessions: { user_id: user.id }).find_by(slug: requirement.fetch("proposal_slug"))
-        raise ArgumentError, "unknown depends_on slug(s): #{requirement.fetch("proposal_slug")}" unless proposal
-        unless proposal.syrus_issue? || proposal.job?
-          raise ArgumentError, "depends_on slug must reference a Job proposal: #{proposal.slug}"
-        end
-        if requirement.fetch("satisfaction_mode") == "deployment_stage" && proposal.job_id.blank?
-          raise ArgumentError, "deployment-stage dependencies require a materialized upstream Job; #{proposal.slug} is still only a proposal"
-        end
-
-        proposal.job
+    requirements.each do |entry|
+      slug = entry["proposal_slug"]
+      mode = entry.fetch("satisfaction_mode")
+      if sibling_slugs.include?(slug)
+        validate_train!(mode, slug)
+        next
       end
 
-      next unless target
+      target = if slug
+        proposal_target!(user, proposals[slug], slug)
+      else
+        jobs.fetch(entry.fetch("job_id")) { |id| raise ArgumentError, "unknown job depends_on_job_ids: #{id}" }
+      end
+      raise ArgumentError, "duplicate dependency requirement for #{target.slug}" unless seen.add?(target)
 
+      validate_train_target!(target_epic_id, target, mode)
       ProposalDependencyValidator.validate!(
-        target,
-        satisfaction_mode: requirement.fetch("satisfaction_mode"),
-        required_deployment_stage_name: requirement["required_deployment_stage_name"],
-        dependent_job: target_job
+        target, satisfaction_mode: mode, required_deployment_stage_name: entry["required_deployment_stage_name"]
       )
     end
-
     true
+  end
+
+  def self.validate_train_target!(epic_id, target, mode)
+    return unless epic_id
+    return if target.is_a?(Job) && target.closed?
+
+    upstream_id = target.is_a?(Job) ? target.epic_id : target.target_epic_id || target.parent_proposal&.target_epic_id
+    validate_train!(mode, target.slug) if upstream_id == epic_id
+  end
+
+  def self.proposal_target!(user, proposal, slug)
+    raise ArgumentError, "unknown depends_on slug(s): #{slug}" unless proposal
+    unless proposal.direct_job_proposal?
+      raise ArgumentError, "depends_on slug must reference a Job proposal: #{slug}"
+    end
+
+    if proposal.job_id
+      target = Job.visible_to(user).find_by(id: proposal.job_id)
+      return target if target
+    elsif proposal.proposed? && Repository.accessible_to(user).active.exists?(id: proposal.effective_repository&.id)
+      return proposal
+    end
+
+    raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: slug)
   end
 
   private

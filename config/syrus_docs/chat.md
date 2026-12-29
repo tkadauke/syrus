@@ -926,24 +926,26 @@ once an upstream Job has an implemented PR with a durable head, before landing,
 while final dependency satisfaction still requires a successful close.
 Use `landed` when execution must wait until an upstream Job closes through a
 genuine landing outcome with a recorded `landed_sha`. A genuine `not_needed`
-close also satisfies `landed`, because there was no repository change to land;
-close also satisfies this mode. `landed` accepts only Job targets. Epic completion is not
+close also satisfies `landed`, because there was no repository change to land.
+`landed` accepts only Job targets. Epic completion is not
 proof that one individual Job landed, so Epic targets are rejected for this mode.
 Use `closed` only for cleanup or teardown gates where the dependent Job should
 start once the target Job is terminal even if it was cancelled.
-Use `deployment_stage` with `required_deployment_stage_name` only for resolved
-Job targets whose upstream repository declares that stage in `deployment_stages`;
-Syrus rejects unknown or untracked stages instead of creating a dependency that
-cannot unblock.
+For a rollout gate, use a stage declared in the upstream repository’s
+`deployment_stages`. Both `propose_job` and each child in
+`propose_epic_with_jobs` accept `dependency_requirements`. Each entry names
+one existing `job_id` or a `proposal_slug` from this chat, including a sibling
+in the submitted bundle. Bare `depends_on_job_ids` and `depends_on` entries
+default to `success`.
 
-`propose_job` and `propose_epic_with_jobs` can carry the same per-dependency
-gate through `dependency_requirements`. Existing `depends_on_job_ids` and
-proposal-slug `depends_on` values still default to `success`; use
-`dependency_requirements` only when a specific dependency needs `landed`, `closed`, or
-`deployment_stage`. Deployment-stage gates against proposal slugs are accepted
-only after that proposal has already materialized to a Job. Sibling or otherwise
-unresolved proposal targets are rejected because Syrus cannot validate their
-repository stage configuration yet.
+To wait for production before the upstream Job exists, use
+`{"proposal_slug":"release-api","satisfaction_mode":"deployment_stage","required_deployment_stage_name":"production"}`.
+Filing the dependent first keeps it blocked until the upstream Job exists
+and reaches production. Syrus checks the stage again at filing and resolution.
+If the stage disappeared, restore it or correct the dependency before retrying.
+Open children on the same Epic train must use `success` because they land
+together. Put work that needs a prior landing, closure or rollout in a separate
+landing unit.
 
 A `propose_job` card with `epic_id` set targets an existing Epic — confirming
 it adds the Job as that Epic's child instead of creating an epicless direct
