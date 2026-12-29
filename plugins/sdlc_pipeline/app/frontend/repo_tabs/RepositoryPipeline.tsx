@@ -81,7 +81,8 @@ function ItemCard({ item, onTrace, releaseTail = false }: { item: PipelineItem; 
         {item.pinned ? <TonePill tone="blue">{t("pinned")}</TonePill> : null}
         {status.attention ? (
           <Pill tone="warning" wrap className="max-w-full">
-            <span aria-hidden="true">⚠ </span>{t("attention")}
+            <span aria-hidden="true">⚠ </span>
+            {t("attention")}
             {item.attention_reason && <span className="ml-1">{item.attention_reason}</span>}
           </Pill>
         ) : null}
