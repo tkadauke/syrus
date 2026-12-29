@@ -57,15 +57,15 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: Base
     method: schedule_auto_retry!
-    sha: cdf65828e31660fa
+    sha: 63a34f05401a4bbc
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: skip_if_provider_delay_no_longer_matches
-    sha: 2ee1a01a461849e0
+    sha: 8fdca9979ca98e37
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: skip_if_default_provider_changed
-    sha: 6c23ffadd22f623f
+    sha: cf8ecc3e2ff7f11b
   - path: app/models/job.rb
     owner: Job
     method: enforce_workflow_runaway_limits!

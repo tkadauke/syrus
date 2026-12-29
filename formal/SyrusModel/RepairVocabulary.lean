@@ -84,11 +84,16 @@ inductive Gate where
 structure State where
   observed : Gate → Bool
   holderGone : Bool
+  /-- An earlier automatic repair failed or the source named a missing commit. -/
+  restoreRequired : Bool := false
+  /-- The selected durable checkout matches any required commit. -/
+  requiredRevisionMatches : Bool := true
 
 /-- A timeout or worker failure alone says nothing about whether the
 workspace is still usable on its current holder. -/
 def State.passes (s : State) : Gate → Bool
-  | .sourceNeeded => !(s.observed .workspacePresent) || s.holderGone
+  | .sourceNeeded => !(s.observed .workspacePresent) || s.holderGone || s.restoreRequired
+  | .sourceResolves => s.observed .sourceResolves && s.requiredRevisionMatches
   | gate => s.observed gate
 
 /-- The stored mode selects the workspace gate after MCP resolves a recommendation.
@@ -215,11 +220,18 @@ theorem disabled_reason_is_failing_gate (checks : List Gate) (state : State) (ga
         · contradiction
 
 theorem usable_workspace_prevents_source_retry (s : State)
-    (usable : s.observed .workspacePresent = true) (live : s.holderGone = false) :
+    (usable : s.observed .workspacePresent = true) (live : s.holderGone = false)
+    (ordinary : s.restoreRequired = false) :
     offered .retryFromSource s = false := by
-  have unnecessary : s.passes .sourceNeeded = false := by simp [State.passes, usable, live]
+  have unnecessary : s.passes .sourceNeeded = false := by simp [State.passes, usable, live, ordinary]
   rw [offered_iff_accepted]
   simp [executorAccepts, gates, unnecessary]
+
+theorem missing_required_revision_prevents_source_retry (s : State)
+    (missing : s.requiredRevisionMatches = false) : offered .retryFromSource s = false := by
+  have refused : s.passes .sourceResolves = false := by simp [State.passes, missing]
+  rw [offered_iff_accepted]
+  simp [executorAccepts, gates, refused]
 
 theorem closed_job_prevents_retry_and_resume (s : State) (h : s.passes .openJob = false) :
     offered .retryStep s = false ∧ offered .resumeSession s = false := by

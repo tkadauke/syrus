@@ -169,4 +169,47 @@ class RepairLadder
   ).freeze
 
   DEFAULT = build("default", retries(DEFAULT_RETRIES))
+
+  # Terminal recovery has narrower operations than the outer retry ceilings
+  # (which also cover live, in-place step retries).
+  def self.scenario(code)
+    SCENARIOS.fetch(code.to_s) { self.for(code) }
+  end
+
+  def self.sequence(codes, automatic, decision = nil)
+    codes.index_with do |code|
+      rungs = automatic.each_with_index.map { |op, i| Rung.automatic(op, variant: automatic.take(i).count(op) + 1) }
+      rungs << Rung.operator(decision) if decision
+      new(code, rungs << Rung.break_glass)
+    end
+  end
+
+  SCENARIOS = [
+    sequence(%w[worker_died timeout], %i[retry_step retry_from_source], :new_attempt),
+    sequence(%w[agent_resume_unavailable git_transport_transient], %i[retry_step retry_from_source]),
+    sequence(%w[missing_required_tool_call], %i[retry_step retry_from_source], :override_gate),
+    sequence(%w[no_changes_produced], %i[retry_step], :close_no_change),
+    sequence(%w[coworker_memory_persistence_failed base_moved], %i[retry_step]),
+    sequence(%w[review_execution_unavailable], %i[retry_step], :override_gate),
+    sequence(%w[grader_infra], %i[rerun_graders retry_from_source]),
+    sequence(%w[workspace_lost workspace_recovery_failed workspace_checkout_invalid git_state_corrupt], %i[retry_from_source], :new_attempt),
+    sequence(%w[required_commit_unavailable], %i[retry_from_source], :rebuild_train),
+    sequence(%w[handoff_fix_missing], %i[retry_from_source], :rebase),
+    sequence(%w[grader_timeout_repeated], %i[rerun_graders rerun_graders], :override_gate),
+    sequence(%w[grader_fanout_empty], %i[rerun_graders]),
+    sequence(%w[source_snapshot_metadata_invalid source_snapshot_base_ref_unavailable], %i[retry_from_source rerun_graders], :new_attempt),
+    sequence(%w[landing_base_moved_regrade], %i[rerun_graders rebuild_train]),
+    sequence(%w[merge_train_rebuild_required], %i[rebuild_train rebuild_train], :eject_member),
+    sequence(%w[provider_transient], %i[resume_session retry_step switch_provider]),
+    sequence(%w[provider_usage_limit rate_limited], %i[switch_provider], :hold),
+    sequence(%w[provider_auth_expired provider_auth_or_config], %i[switch_provider], :recheck_external),
+    sequence(%w[provider_content_refused provider_policy_refusal], %i[switch_provider], :new_attempt),
+    sequence(%w[agent_max_turns], %i[switch_provider], :retry_step),
+    sequence(%w[base_branch_missing], %i[hold], :fix_config),
+    sequence(%w[pr_open_no_commits_between], [], :close_no_change),
+    sequence(%w[rebase_no_progress], %i[rebase], :new_attempt),
+    sequence(%w[mcp_sidecar_failure], %i[retry_step retry_step]),
+    sequence(%w[prepare_network_transient prepare_install_failed], %i[retry_step], :fix_config),
+    sequence(%w[database_lock database_capacity github_api_transient codex_login_refresh_busy], %i[retry_step])
+  ].reduce({}, :merge).freeze
 end

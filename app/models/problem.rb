@@ -25,7 +25,9 @@
 class Problem
   PROVENANCES = %w[structured text_fallback inferred].freeze
 
-  attr_reader :evidence, :provenance
+  attr_reader :evidence, :provenance, :missing_base_branch, :required_revision
+
+  REQUIRED_REVISIONS = { "required_commit_unavailable" => :expected_sha, "handoff_fix_missing" => :fix_head_sha }.freeze
 
   def self.[](code, evidence: {}, provenance: :structured)
     new(code, evidence: evidence, provenance: provenance)
@@ -61,6 +63,11 @@ class Problem
   def initialize(code, evidence: {}, provenance: :structured)
     @entry = Kind.fetch(code)
     @evidence = evidence.to_h.freeze
+    # Bind recovery to the resource identified by the source. Only the
+    # typed fields of that Problem may name the branch or revision.
+    fields = @evidence.symbolize_keys
+    @missing_base_branch = fields[:branch] if @entry.code == "base_branch_missing"
+    @required_revision = fields[REQUIRED_REVISIONS.fetch(@entry.code)] if REQUIRED_REVISIONS.key?(@entry.code)
     @provenance = self.class.provenance_name(provenance) or
       raise ArgumentError, "unknown provenance #{provenance.inspect}; expected one of #{PROVENANCES.join(", ")}"
     freeze
