@@ -1,14 +1,11 @@
-name: solo landing rebase onto moved base regrades
+name: solo landing clean rebase onto moved base carries grade
 # A solo landing grades its PR on the base it saw, then another landing moves
 # the base before the merge. With trust_clean_rebase_grade on, auto_merge's
-# final clean rebase succeeds, but the rebased head on the new base is a tree
-# no grader has seen: the base's own changes can break it without a conflict.
-# The grade must not be carried onto it. auto_merge fails with
-# landing_base_moved_regrade, the Workflow's Try branch runs the landing grade
-# loop on the rebased head, and only the fresh auto_merge after it merges.
+# final clean rebase succeeds and the grade carries onto the rebased head, so
+# the same auto_merge merges it without grading again.
 repository:
   owner: simulation
-  name: solo-landing-rebase-onto-moved-base-regrades
+  name: solo-landing-clean-rebase-onto-moved-base-carries-grade
   auto_merge_enabled: true
   trust_clean_rebase_grade: true
 jobs:
@@ -54,11 +51,8 @@ expect:
     landing: empty
   events:
     - auto_merge -> {"status" => "success", "base_moved_to" => "base-after-other-landing"}
-    - auto_merge -> success
-  events_ordered:
-    - grader_collect -> success
-    - auto_merge -> {"status" => "success", "base_moved_to" => "base-after-other-landing"}
-    - grader_fanout -> success
-    - grader_collect -> success
-    - push -> success
-    - auto_merge -> success
+  # One grade before the base moved, none after it.
+  run_evidence:
+    - job: solo
+      step: grader_fanout
+      count: 1

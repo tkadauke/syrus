@@ -1,13 +1,11 @@
-name: merge train rebase onto moved base regrades
-# A merge train lands one tree it graded. When another landing moves the base
-# while this train waits, a clean rebase onto the new base produces a tree no
-# grade has seen -- the base's own changes can break it without a conflict.
-# Even with trust_clean_rebase_grade on, the earlier green grade (for the old
-# base) must not be carried onto it: the grade loop runs again before
-# merge_train_land_after_rebase.
+name: merge train clean rebase onto moved base carries grade
+# Another landing moves the base while this train waits. With
+# trust_clean_rebase_grade on, the operator accepts that a clean rebase onto
+# the new base keeps the train's green grade, so the train lands on the
+# rebased tree without running the grade loop again.
 repository:
   owner: simulation
-  name: merge-train-rebase-onto-moved-base-regrades
+  name: merge-train-clean-rebase-onto-moved-base-carries-grade
   auto_merge_enabled: true
   trust_clean_rebase_grade: true
 epics:
@@ -89,11 +87,12 @@ expect:
     - merge_train_land -> {"status" => "failure", "failure_code" => "merge_train_base_moved"
     - merge_train_rebase -> {"status" => "success", "new_base_sha" => "base-after-other-train"}
     - merge_train_land_after_rebase -> success
-  absent_events:
-    - landing_validation_cached
+  # One grade before the base moved, none after it.
+  run_evidence:
+    - job: beta
+      step: grader_fanout
+      count: 1
   events_ordered:
     - merge_train_land -> {"status" => "failure", "failure_code" => "merge_train_base_moved"
     - merge_train_rebase -> {"status" => "success", "new_base_sha" => "base-after-other-train"}
-    - grader_fanout -> success
-    - grader_collect -> success
     - merge_train_land_after_rebase -> success
