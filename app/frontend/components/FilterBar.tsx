@@ -598,8 +598,7 @@ function FilterChipButton({
   if (meta?.wrap_chip && !dateRange && !isPredicateOp(chip.op)) {
     return (
       <button aria-label={label} className="min-w-0 whitespace-normal break-words text-left" onClick={onClick} type="button">
-        <span className="font-medium text-text-secondary">{fieldLabel}</span>{" "}
-        <span className="text-xs text-text-muted">{opLabel}</span>{" "}
+        <span className="font-medium text-text-secondary">{fieldLabel}</span> <span className="text-xs text-text-muted">{opLabel}</span>{" "}
         <span className="font-mono text-text-primary">{formattedValue}</span>
       </button>
     )
