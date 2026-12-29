@@ -25,6 +25,8 @@ module Incidents
     route :post, "/api/v1/app/incident_decisions/file", to: "api/v1/app/incident_decisions#file"
     route :post, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#create"
     route :post, "/api/v1/app/incident_decisions/:id/decide", to: "api/v1/app/incident_decisions#decide"
+    route :get, "/api/v1/app/incidents/:id/participants", to: "api/v1/app/incident_decisions#participants"
+    route :post, "/api/v1/app/incidents/:id/participants", to: "api/v1/app/incident_decisions#participate"
     route :get, "/api/v1/app/incidents", to: "api/v1/app/incidents#index"
     route :get, "/api/v1/app/incidents/:id", to: "api/v1/app/incidents#show"
     route :get, "/api/v1/app/incidents/:id/preview", to: "api/v1/app/incidents#preview"

@@ -132,17 +132,21 @@ module Incidents
 
       def access_repository_ids = repository_ids | [ target_id ]
 
+      def preview_revision(snapshot) = Digest::SHA256.hexdigest(JSON.generate(snapshot))
+
       def audience_preview(snapshot)
         current, expanded, slug = snapshot
         _, readers = current.last
-        { "repository" => slug, "before" => readers.size, "after" => expanded.last.size }
+        { "repository" => slug, "before" => readers.size, "after" => expanded.last.size,
+          "new_readers" => (expanded.last - readers).size }
       end
 
       def snapshot
         current = super
         ids, readers = current.last
-        expanded = [ ids | [ target_id ], (readers | audience([ target_id ]).last).sort ]
-        [ current, expanded, target.slug ]
+        added = audience([ target_id ]).last
+        expanded = [ ids | [ target_id ], (readers | added).sort ]
+        [ current, expanded, target.slug, added ]
       end
 
       def apply!(user)

@@ -102,3 +102,39 @@ A request to reopen an incident invalidates earlier pending review sign-offs.
 Check the new impact evidence before requesting another sign-off.
 The history retains prior decisions, reasons, actors and times. A decision
 authorizes only the change displayed on its card.
+
+## Response team
+
+Choose **Subscribe** on an incident to follow updates. Choose **Join as
+responder** to volunteer separately. Only you can accept your human role
+in a signed-in session. Neither role grants repository access. A responder
+can select another current responder under **Manage lead and repositories**,
+give a reason and choose **Hand over lead**. Open **Recent handovers** to
+check who transferred responsibility and when. A coworker can lead once it
+has joined. Hand over before leaving and keep a human responder with access.
+
+To share the incident, select **Add repository**, enter the reason and
+evidence and choose **Preview audience**. Check the current, resulting and
+additional reader counts. Counts include readers through teams and count
+each person once. New readers can see the entire shared history, including
+earlier comments, reviews and uploads. Private linked sources retain their
+own permissions. Choose **Request confirmation**, then review the shared
+request in **Decisions**. Even when no additional readers appear, a human
+responder with read and write access to the new repository must accept.
+If membership changes, preview again. Denying or withdrawing leaves access
+unchanged.
+
+Choose **Remove repository** with a reason to revoke access immediately
+for anyone with no other qualifying link. This can include you. At least
+one affected repository and one eligible human responder must remain.
+
+Chat and workflow tools use `manage_incident_participants` with an incident
+reference and an operation. Use `status` for responder keys and recent
+handovers. A user’s agent can `subscribe` or `unsubscribe` for that user.
+Coworkers need the separate **Participate in incidents** repository grant
+and can only `join` or `leave` as themselves. For `handover`, provide the
+target key, reason and latest handover ID (zero for the first transfer).
+Use `preview` with a repository ID, then `request_expansion` with that ID,
+the returned revision, reason, evidence and a retry key. Both repositories
+must be in scope. Use `remove_repository` with the ID and a reason to
+detach a readable link. No tool can accept human responsibility or sign.
