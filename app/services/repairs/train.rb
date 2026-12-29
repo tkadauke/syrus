@@ -67,7 +67,8 @@ module Repairs
       return :train_members_changed if assembly.members.empty? || !ordered?
       target = MergeTrains::LandingBranchResolver.call(repository: train.repository, members: assembly.members)
       return :train_members_changed unless target.ok? && target.base_branch == train.base_branch
-      return :train_approval_missing unless assembly.members.all? { |job| job.eligible_for_landing_dispatch? && LandingApprovalGate.satisfied?(job) }
+      return :train_approval_missing unless assembly.members.all?(&:eligible_for_landing_dispatch?)
+      return :train_approval_missing unless LandingApprovalGate.all_satisfied?(assembly.members, policy: DeliveryPolicy.for(repository: train.repository))
       return :train_head_changed unless members.all? { |member| recorded_head?(member) }
       return :merge_train_dispatch_blocked if dispatcher.blocker_reason
 
@@ -86,6 +87,8 @@ module Repairs
         refuse!(:train_not_mergeable) unless pr.state == "open" && (member == ejected || (pr.respond_to?(:mergeable) && pr.mergeable == true))
       end
       self
+    rescue GithubCredentialsUnavailable, Octokit::Unauthorized
+      refuse!(:train_credentials_unavailable)
     rescue Octokit::Error, Faraday::Error
       refuse!(:train_not_mergeable)
     end

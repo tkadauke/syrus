@@ -1026,6 +1026,7 @@ structure TrainRepairInput where
   fetched : Nat := 1
   openPR : Bool := true
   mergeable : Bool := true
+  authenticated : Bool := true
   active : Bool := false
   occupied : Bool := false
   deriving ToJson, FromJson
@@ -1048,7 +1049,7 @@ def trainRepair : Model :=
       let req := fun j => if j == 1 then
           TrainOrder.Requirements.mk i.parent i.merged i.overridden edges else
           TrainOrder.Requirements.mk none false false []
-      let r : TrainEvidence.Rebuild := ⟨i.recorded, i.live, i.fetched, i.approved, i.openPR, i.mergeable⟩
+      let r : TrainEvidence.Rebuild := ⟨i.recorded, i.live, i.fetched, i.approved, i.openPR, i.mergeable, i.authenticated⟩
       ({ retained := kept
          ordered := TrainOrder.recordedOrder kept (if i.eject then [2] else []) req
          verified := TrainEvidence.verified r i.eject
@@ -1062,6 +1063,7 @@ def trainRepair : Model :=
       { pending := true }, { target := some 4 }, { target := some 4, succeeded := true },
       { approved := false }, { recorded := none }, { live := 2 }, { fetched := 2 },
       { openPR := false }, { mergeable := false }, { eject := true, mergeable := false, approved := false },
+      { authenticated := false }, { authenticated := false, eject := true },
       { eject := true, openPR := false }, { eject := true, live := 2 },
       { active := true }, { occupied := true }, { active := true, occupied := true } ]
 
@@ -2088,7 +2090,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 2304, 20, 16, 56, 64, 180, 8, 12, 16, 160, 16, 48, 25, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 2304, 20, 16, 56, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
 
 end Oracle
 end SyrusModel

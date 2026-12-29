@@ -1371,6 +1371,7 @@ la:
       train_conflict_missing: "Conflictus huius operis in agmine non constat."
       train_approval_missing: "Omnia membra reliqua approbatione valida egent."
       train_head_changed: "Caput membri deest aut mutatum est."
+      train_credentials_unavailable: "Syrus petitiones coniunctionis huius agminis verificare non potest. Roga auctores Job ut signa GitHub in Optiones → Testimonia inspiciant, aut administratorem ut aditum GitHub App restituat. Deinde iterum conare."
       train_not_mergeable: "Petitiones apertas esse et membra reliqua coniungi posse confirmari non potuit."
       merge_train_dispatch_blocked: "Merge Train nondum mitti potest."
       no_parked_question: "Nulla quaestio viva reposita respondenda est."

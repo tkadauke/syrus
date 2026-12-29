@@ -1426,6 +1426,7 @@ en:
       train_conflict_missing: "The failed train does not identify this Job as the conflict."
       train_approval_missing: "Every remaining member needs a valid approval."
       train_head_changed: "A member head is missing or has changed."
+      train_credentials_unavailable: "Syrus can’t verify the train’s pull requests. Ask the Job creators to check their GitHub tokens in Settings → Credentials, or ask an admin to restore GitHub App access. Then try again."
       train_not_mergeable: "Could not verify that the pull requests are open and the remaining members are mergeable."
       merge_train_dispatch_blocked: "The merge train cannot be dispatched yet."
       no_capable_worker: "No live worker satisfies the placement requirements."

@@ -28,7 +28,7 @@ models:
   - path: app/services/repairs/train.rb
     owner: Train
     method: blocker
-    sha: 3451604d6a2385ea
+    sha: 53db1c3f82b4be4d
   - path: app/services/repairs/train.rb
     owner: Train
     method: landing_locked?
