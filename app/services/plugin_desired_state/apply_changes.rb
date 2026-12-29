@@ -6,8 +6,11 @@ class PluginDesiredState::ApplyChanges
 
   def call
     state = PluginDesiredState.current
-    state.update!(apply_revision: state.revision, apply_requested_at: now, apply_processes: apply_processes)
-    Admin::RestartService.new(actor: actor).request(component: "all", force: true, source: "plugin_apply")
+    state.with_lock do
+      processes = apply_processes
+      Admin::RestartService.new(actor: actor).request(component: "all", force: true, source: "plugin_apply")
+      state.update!(apply_revision: state.revision, apply_requested_at: now, apply_processes: processes)
+    end
     PluginDesiredState::RestartStatus.new(state: state, now: now).as_json
   end
 
