@@ -26,12 +26,12 @@ class JobDependency
       end
 
       def dependency_ready_for_execution?
-        return false unless dependency.depends_on_job
+        parent = dependency.depends_on_job
+        return false unless parent
+        return false unless parent.implemented? ||
+          ((parent.approved? || parent.landing?) && parent.repository_id == dependency.job.repository_id)
 
-        dependency.depends_on_job.implemented? &&
-          dependency.depends_on_job.pr_number.present? &&
-          dependency.depends_on_job.branch_name.present? &&
-          dependency.depends_on_job.head_sha.present?
+        parent.pr_number.present? && parent.branch_name.present? && parent.head_sha.present?
       end
     end
   end

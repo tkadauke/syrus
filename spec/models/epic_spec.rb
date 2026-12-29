@@ -595,12 +595,19 @@ RSpec.describe Epic, :ci_only do
       expect(root.reload.parent_job).to eq(tail)
       expect(root.dependencies.find_by(depends_on_job: tail)).to be_present
 
-      result = JobStackResolver.new(root.reload).resolve!(apply: false)
-      expect(result.artifacts).to include(
-        RebaseTarget::BASE_BRANCH_ARTIFACT => "syrus/tail",
-        "stack_parent_job_id" => tail.id,
-        "stack_parent_head_sha" => tail.head_sha
-      )
+      %w[implemented approved landing].each do |state|
+        tail.update_column(:state, state)
+        expect(root.reload).to be_dependencies_satisfied_for_execution
+        expect(root).not_to be_dependencies_satisfied
+
+        result = JobStackResolver.new(root).resolve!(apply: false)
+        expect(result).to be_ready
+        expect(result.artifacts).to include(
+          RebaseTarget::BASE_BRANCH_ARTIFACT => "syrus/tail",
+          "stack_parent_job_id" => tail.id,
+          "stack_parent_head_sha" => tail.head_sha
+        )
+      end
     end
 
     it "reports the remaining child confirmation blocker once dependencies are execution-ready" do
