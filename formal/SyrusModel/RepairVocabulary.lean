@@ -40,6 +40,15 @@ inductive Gate where
 structure State where
   passes : Gate → Bool
 
+/-- The stored mode selects the workspace gate after MCP resolves a recommendation.
+    A stored auto action launches a new workflow. -/
+inductive RetryMode where
+  | auto | failedStep | implementation | refreshBase
+
+def retryOperation : RetryMode → Operation
+  | .failedStep => .retryStep
+  | _ => .retryFromSource
+
 def gates : Operation → List Gate
   | .retryStep => [.openJob, .workflowFailed, .reusableAuthority, .latestWorkflow, .workspacePresent, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows,
@@ -56,6 +65,10 @@ def gates : Operation → List Gate
   | .hold => [.managesExecution, .openJob, .unpaused, .relaunchPending]
   | .releaseLock => [.boundLock, .inactiveOrStale, .noLiveRun]
   | _ => [.executorPresent]
+
+theorem only_failed_step_reuses_workspace (mode : RetryMode) :
+    Gate.workspacePresent ∈ gates (retryOperation mode) ↔ mode = .failedStep := by
+  cases mode <;> simp [retryOperation, gates]
 
 def firstFailure : List Gate → State → Option Gate
   | [], _ => none

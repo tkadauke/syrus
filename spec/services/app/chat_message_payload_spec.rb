@@ -246,7 +246,12 @@ RSpec.describe App::ChatMessagePayload do
 
   it "retires an anchored partial-result group after its failure details are durable" do
     succeeding_job = Factories.job_record(repository: repository, state: "closed")
-    failing_job = Factories.job_record(repository: repository, issue_number: 43, state: "queued")
+    failing_job = Factories.job_record(repository: repository, issue_number: 43, state: "closed")
+    allow_any_instance_of(Job).to receive(:reopen!).and_wrap_original do |original, *args|
+      raise ArgumentError, "Reopen failed" if original.receiver == failing_job
+
+      original.call(*args)
+    end
     group = PendingActionGroup.create_with_members!(
       chat_session: chat,
       member_attributes: [
@@ -259,7 +264,7 @@ RSpec.describe App::ChatMessagePayload do
 
     group.confirm_all!(user: user)
 
-    expect(group.reload.outcome_message.content.fetch("text")).to include("1 failed", failing_job.slug, "isn't closed")
+    expect(group.reload.outcome_message.content.fetch("text")).to include("1 failed", failing_job.slug, "Reopen failed")
     expect(described_class.messages([ message.reload ], repository: repository).sole.fetch(:pending_action)).to be_nil
   end
 

@@ -32,6 +32,7 @@ RSpec.describe PollPullRequestJob, :ci_only do
   end
 
   def mark_workflows_succeeded_for_polling!(target)
+    target.runs.active.update_all(state: "succeeded", finished_at: Time.current)
     target.workflows.update_all(state: "succeeded")
     WorkUnits::TerminalWorkflowSync.for_job(target)
     target.update!(state: "implemented")

@@ -215,10 +215,12 @@ module Repairs
 
       source = RetryFailedStepEnqueuer.resume_eligibility(workflow:, failed_step: step).source_step
       lower, upper = [ step.position, source.position ].minmax
-      Run.active.joins(:step).where(steps: { workflow_id: workflow.id, position: lower..upper }).exists?
+      workflow.steps.where(position: lower..upper).joins(:runs).merge(Run.active).exists?
     end
 
     def resumable_run
+      return unless workflow
+
       return @resumable_run if defined?(@resumable_run)
 
       @resumable_run = begin

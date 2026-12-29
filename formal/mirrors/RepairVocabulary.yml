@@ -33,6 +33,14 @@ models:
     owner: HoldJobRelaunches
     method: repair_action_job_or_nil
     sha: d04f17ae7d925d97
+  - path: app/services/pending_actions/retry_job.rb
+    owner: RetryJob
+    method: repair_availability_entry
+    sha: a90757ef16c72556
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: active_retry_run?
+    sha: f1391b55cf4bfc71
   - path: app/models/job.rb
     owner: Job
     method: has_pull_request?
