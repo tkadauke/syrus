@@ -87,6 +87,42 @@ RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
     expect(failure.investigation).to be_nil
   end
 
+  %w[failures incidents].each do |collection|
+    context "with the #{collection} routes" do
+      let(:member) { Factories.user(admin: false) }
+      let(:endpoint) { "#{base}/#{monitor.id}/#{collection}/#{failure.id}" }
+
+      before { sign_in_as(member) }
+
+      it "allows acknowledgement but refuses to launch a Job without repository access" do
+        post "#{endpoint}/acknowledge", params: { reason: "seen" }, as: :json
+        expect(failure.reload.acknowledged_by_id).to eq(member.id)
+        expect { post "#{endpoint}/investigate" }.not_to change(Job, :count)
+        expect(response).to have_http_status(:forbidden)
+        expect(failure.reload.investigation).to be_nil
+      end
+
+      it "requires write access at both launch and acceptance and leaves a refused proposal pending" do
+        membership = investigation_repository.repository_memberships.create!(user: member, role: "write")
+        expect { post "#{endpoint}/investigate" }.to change(Job, :count).by(1)
+        expect(response).to have_http_status(:ok)
+        investigation = failure.reload.investigation
+        expect(report(investigation)).to be_ok
+
+        membership.update!(role: "read")
+        expect { post "#{endpoint}/investigation/accept" }.not_to change(Job, :count)
+        expect(response).to have_http_status(:forbidden)
+        expect(investigation.reload).to have_attributes(decision: "pending", fix_job_id: nil)
+
+        membership.update!(role: "write")
+        expect { post "#{endpoint}/investigation/accept" }.to change(Job, :count).by(1)
+        expect(response).to have_http_status(:ok)
+        expect(investigation.reload.decision).to eq("accepted")
+        expect(investigation.fix_job.repository).to eq(investigation_repository)
+      end
+    end
+  end
+
   it "scopes investigations to the monitor and shares one investigation and decision across routes" do
     post "#{base}/#{monitor.id + 1}/failures/#{failure.id}/investigate"
     expect(response).to have_http_status(:not_found)

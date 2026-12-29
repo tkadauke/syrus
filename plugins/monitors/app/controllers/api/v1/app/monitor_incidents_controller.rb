@@ -4,6 +4,7 @@ module Api
       # Both route spellings use the same monitor-scoped lookup and rules.
       class MonitorIncidentsController < MonitorsApiController
         before_action :load_failure, except: :index
+        around_action :authorize_repository_change, only: %i[investigate accept]
 
         def index
           render json: ::Monitors::FailureList.new.call
@@ -33,6 +34,19 @@ module Api
           return @failure = result.value if result.ok?
 
           refuse(result.refusals, status: result.codes.include?(:incident_unknown) ? :not_found : :unprocessable_content)
+        end
+
+        # The services reload associations under their own locks. Keep the
+        # target linked to the authorized repository until the Job is filed.
+        def authorize_repository_change
+          target = @failure.monitor.target
+          target.with_lock do
+            repository = target.repository
+            next if repository && !authorize_repository_write!(repository)
+
+            # An unlinked target gets the service's typed refusal for Job creation.
+            yield
+          end
         end
 
         def decide

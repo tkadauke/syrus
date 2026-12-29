@@ -22,13 +22,13 @@ describe("IncidentsPanel", () => {
   it("shows an empty state without incidents", () => {
     renderPanel({ available: true, open: [], past: [] })
 
-    expect(within(screen.getByRole("group", { name: "Incidents" })).getByText(/No incidents/)).toBeInTheDocument()
+    expect(within(screen.getByRole("group", { name: "Failures" })).getByText(/No confirmed failures/)).toBeInTheDocument()
   })
 
   it("lists open incidents with their fingerprint, failures and the passes still needed", () => {
     renderPanel({ available: true, open: [incidentEntry({ failure_count: 3, consecutive_passes: 1 })], past: [] })
 
-    const open = screen.getByRole("list", { name: "Open incidents" })
+    const open = screen.getByRole("list", { name: "Open failures" })
     expect(within(open).getByText("health: Assertion failed")).toBeInTheDocument()
     expect(within(open).getByText("3 confirmed failures")).toBeInTheDocument()
     expect(within(open).getByText("1 of 2 passing runs in a row needed to close")).toBeInTheDocument()
@@ -52,7 +52,7 @@ describe("IncidentsPanel", () => {
   it("lists closed incidents without a way to acknowledge them", () => {
     renderPanel({ available: true, open: [], past: [incidentEntry({ state: "closed", closed_at: "2026-12-23T12:00:00Z" })] })
 
-    const past = screen.getByRole("list", { name: "Past incidents" })
+    const past = screen.getByRole("list", { name: "Past failures" })
     expect(within(past).getByText("health: Assertion failed")).toBeInTheDocument()
     expect(within(past).getAllByText("Closed").length).toBeGreaterThan(0)
     expect(within(past).queryByRole("button", { name: "Acknowledge" })).toBeNull()
@@ -63,8 +63,8 @@ describe("IncidentsPanel", () => {
     renderPanel({ available: true, open: [incidentEntry()], past: [] })
 
     fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }))
-    const form = screen.getByRole("form", { name: "Acknowledge incident" })
-    const submit = within(form).getByRole("button", { name: "Acknowledge incident" })
+    const form = screen.getByRole("form", { name: "Acknowledge failure" })
+    const submit = within(form).getByRole("button", { name: "Acknowledge failure" })
     expect(submit).toBeDisabled()
     fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "known upstream outage" } })
     fireEvent.click(submit)
@@ -104,9 +104,9 @@ describe("IncidentsPanel", () => {
     renderPanel({ available: true, open: [incidentEntry()], past: [] })
 
     fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }))
-    const form = screen.getByRole("form", { name: "Acknowledge incident" })
+    const form = screen.getByRole("form", { name: "Acknowledge failure" })
     fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "x" } })
-    fireEvent.click(within(form).getByRole("button", { name: "Acknowledge incident" }))
+    fireEvent.click(within(form).getByRole("button", { name: "Acknowledge failure" }))
 
     expect(await screen.findByText("An incident that is closed cannot be acknowledged.")).toBeInTheDocument()
   })

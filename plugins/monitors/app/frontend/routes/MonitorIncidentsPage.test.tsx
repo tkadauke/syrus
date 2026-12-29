@@ -33,6 +33,7 @@ describe("MonitorIncidentsPage", () => {
   it.each(["/monitors/failures", "/monitors/incidents"])("lists failures and their runs at %s", async (path) => {
     vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(PAYLOAD)))
     renderPage(path)
+    expect(screen.getByRole("heading", { name: "Monitor failures" })).toBeInTheDocument()
 
     const open = await screen.findByRole("list", { name: "Open, not acknowledged" })
     expect(within(open).getByRole("link", { name: "Staging health" })).toHaveAttribute("href", "/monitors/3")
@@ -40,12 +41,12 @@ describe("MonitorIncidentsPage", () => {
     expect(within(open).getByRole("link", { name: "Latest run" })).toHaveAttribute("href", "/monitors/runs/44")
     expect(within(open).getByRole("button", { name: "Acknowledge" })).toBeInTheDocument()
 
-    const acknowledged = screen.getByRole("list", { name: "Acknowledged incidents" })
+    const acknowledged = screen.getByRole("list", { name: "Acknowledged failures" })
     expect(within(acknowledged).getByRole("link", { name: "Checkout" })).toHaveAttribute("href", "/monitors/4")
     expect(within(acknowledged).getByText("Looking into it")).toBeInTheDocument()
     expect(within(acknowledged).queryByRole("button", { name: "Acknowledge" })).toBeNull()
 
-    const closed = screen.getByRole("list", { name: "Closed incidents" })
+    const closed = screen.getByRole("list", { name: "Closed failures" })
     expect(within(closed).getByRole("link", { name: "First run" })).toHaveAttribute("href", "/monitors/runs/10")
     expect(within(closed).queryByRole("button", { name: "Acknowledge" })).toBeNull()
   })
@@ -65,9 +66,9 @@ describe("MonitorIncidentsPage", () => {
 
     const open = await screen.findByRole("list", { name: "Open, not acknowledged" })
     fireEvent.click(within(open).getByRole("button", { name: "Acknowledge" }))
-    const form = screen.getByRole("form", { name: "Acknowledge incident" })
+    const form = screen.getByRole("form", { name: "Acknowledge failure" })
     fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "On it" } })
-    fireEvent.click(within(form).getByRole("button", { name: "Acknowledge incident" }))
+    fireEvent.click(within(form).getByRole("button", { name: "Acknowledge failure" }))
 
     await waitFor(() => {
       const post = spy.mock.calls.find(([, init]) => init?.method === "POST")
@@ -79,6 +80,6 @@ describe("MonitorIncidentsPage", () => {
     vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse({ error: { code: "x", message: "x" } }, 500)))
     renderPage()
 
-    expect(await screen.findByText("Unable to load the incidents.")).toBeInTheDocument()
+    expect(await screen.findByText("Unable to load the failures.")).toBeInTheDocument()
   })
 })

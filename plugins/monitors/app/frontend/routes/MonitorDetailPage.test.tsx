@@ -101,8 +101,8 @@ describe("MonitorDetailPage", () => {
 
     renderAt("/monitors/1")
 
-    const panel = await screen.findByRole("group", { name: "Incidents" })
-    expect(within(panel).getByText(/No incidents/)).toBeInTheDocument()
+    const panel = await screen.findByRole("group", { name: "Failures" })
+    expect(within(panel).getByText(/No confirmed failures/)).toBeInTheDocument()
   })
 
   it("lists the versions and the diff between the newest two", async () => {

@@ -78,9 +78,9 @@ describe("monitor tool cards", () => {
     const card = monitorToolCard("monitor_investigate")
 
     expect(card.readOnly).toBe(false)
-    expect(card.collapsedSummary?.(context("monitor_investigate", { parsedResult }))).toBe("Investigate incident (pending)")
+    expect(card.collapsedSummary?.(context("monitor_investigate", { parsedResult }))).toBe("Investigate failure (pending)")
     render(<>{card.renderExpanded(context("monitor_investigate", { parsedResult }))}</>)
-    expect(screen.getByText("Investigate incident (pending)")).toBeInTheDocument()
+    expect(screen.getByText("Investigate failure (pending)")).toBeInTheDocument()
 
     const refused = { error: { code: "investigation_already_started", message: "Incident already has an investigation (5).", issues: [] } }
     expect(card.collapsedSummary?.(context("monitor_investigate", { parsedResult: refused, resultError: true }))).toBe("Refused: investigation_already_started")
