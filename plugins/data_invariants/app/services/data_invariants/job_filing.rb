@@ -26,33 +26,20 @@ module DataInvariants
     end
 
     def preview(violation_id = nil)
-      return unless @rule.enabled? && !@rule.invalid_reason && @rule.filing_policy.operator
-      return unless ActionPolicy.new(@context).allowed?(:file_job, target: @rule.target)
-      return unless @views.rules.exists?(id: @rule.id) && @views.accessible_rules("violations").exists?(id: @rule.id)
-      return unless repository
-
-      scope = violation_id ? candidates.where(id: violation_id) : unlinked.where(disposition: nil)
-      episode = scope.first
-      return unless episode
-
-      { rule_id: @rule.id, target_id: @rule.target_id, violation_id: episode.id, repository: repository.slug,
-        requested_outcome: outcome, confirmation: Digest::SHA256.hexdigest(JSON.generate([
-          @user.id, @rule.id, @rule.name, @rule.active_version_id, @rule.job_mode, settings, episode.id, repository.slug
-        ])) }
+      proposal_for(violation_id)&.first
     end
 
     def manual(violation_id:, confirm:, confirmation: nil)
       @rule.with_lock(requires_new: true) do
         @repository = nil
-        proposal = preview(violation_id)
+        proposal, episode, snapshot = proposal_for(violation_id)
         raise ActiveRecord::RecordNotFound unless proposal
         next proposal.merge(status: "confirmation_required") if confirm.equal?(false)
         raise ActiveRecord::RecordNotFound unless confirm.equal?(true) && confirmation == proposal[:confirmation]
 
         Filing.refresh!(filings)
-        episode = candidates.find(violation_id)
         previous = episode.job_links.where(job_id: history(group_key(episode)).select(:job_id)).last
-        job_id = previous&.job_id || file([ episode ], manual: true)
+        job_id = previous&.job_id || file([ episode ], reviewed: snapshot)
         result = { status: "filed" }
         result[:job_id] = job_id if @views.job_links.exists?(job_id: job_id)
         result
@@ -62,7 +49,7 @@ module DataInvariants
     end
 
     def automatic
-      return unless ActionPolicy.new(@context).allowed?(:file_job, target: @rule.target) && repository
+      return unless authorized?
 
       open_count = Filing.refresh!(filings)
       capacity = 0
@@ -75,11 +62,33 @@ module DataInvariants
         return unless filings.active.exists?(requested_outcome: outcome)
       end
       scope.find_in_batches(batch_size: 100) do |batch|
-        file(batch, manual: false, capacity: capacity)
+        file(batch, capacity: capacity)
       end
     end
 
     private
+
+    def authorized?
+      ActionPolicy.new(@context).allowed?(:file_job, target: @rule.target) &&
+        @views.rules.exists?(id: @rule.id) && @views.accessible_rules("violations").exists?(id: @rule.id) && repository
+    end
+
+    def proposal_for(violation_id)
+      return unless @rule.enabled? && !@rule.invalid_reason && @rule.filing_policy.operator
+      return unless authorized?
+
+      scope = violation_id ? candidates.where(id: violation_id) : unlinked.where(disposition: nil)
+      episode = scope.first
+      return unless episode
+
+      snapshot = JobInstructions.new(@rule).for_identities([ episode ]).fetch(episode.id)
+      prompt = snapshot.fetch("rendered_prompt")
+      proposal = { rendered_prompt: prompt, rule_id: @rule.id, target_id: @rule.target_id, violation_id: episode.id, repository: repository.slug,
+        requested_outcome: outcome, confirmation: Digest::SHA256.hexdigest(JSON.generate([
+          @user.id, @rule.id, @rule.name, @rule.active_version_id, @rule.job_mode, settings, episode.id, repository.slug, prompt
+        ])) }
+      [ proposal, episode, snapshot ]
+    end
 
     def settings = @rule.job_settings
     def outcome = settings.fetch("requested_outcome")
@@ -114,8 +123,12 @@ module DataInvariants
       return unless capacity.positive?
 
       cooling = groups.where("completed_at > ?", settings.fetch("cooldown_seconds").seconds.ago)
-      scope.where.not(fingerprint: active).where.not(fingerprint: cooling.select(:group_key))
-        .order(:id).limit(capacity).each { |episode| create_job([ episode ]) }
+      pending = scope.where.not(fingerprint: active).where.not(fingerprint: cooling.select(:group_key))
+        .order(:id).limit(capacity).lock.to_a
+      return if pending.empty?
+
+      snapshots = JobInstructions.new(@rule).for_identities(pending)
+      pending.each { |episode| create_job([ episode ], snapshots.fetch(episode.id)) }
     end
 
     def candidates
@@ -126,16 +139,20 @@ module DataInvariants
         identity_generation: @rule.active_version.evaluation.fetch("identity_generation"))
     end
 
-    def file(episodes, manual:, capacity: 0)
+    def file(episodes, reviewed: nil, capacity: 0)
       group = history(group_key(episodes.first))
       id = group.active.pick(:job_id)
-      return create_job(episodes) if !id && (manual || (capacity.positive? && !cooling_down?(group)))
+      return create_job(episodes, reviewed) if !id && reviewed
+      if !id && capacity.positive? && !cooling_down?(group)
+        snapshot, = JobInstructions.new(@rule).render(episodes.map(&:id), completed_only: true)
+        return create_job(episodes, snapshot)
+      end
       return unless id
 
       # A Job may reopen after the destination changed. Never write to the
       # old repository or let one inaccessible group abort unrelated work.
       snapshot = visible_snapshots([ id ])[id]
-      raise Failed if manual && !snapshot
+      raise Failed if reviewed && !snapshot
       attach(episodes, id, snapshot) if snapshot
     end
 
@@ -147,8 +164,7 @@ module DataInvariants
       JobLink.where(id: first_links).to_h { |link| [ link.job_id, link.instructions ] }
     end
 
-    def create_job(episodes)
-      snapshot, = JobInstructions.new(@rule).render(episodes.map(&:id), completed_only: true)
+    def create_job(episodes, snapshot)
       result = Syrus::Host::DirectJobCreator.new(user: @user).call(repository: repository,
         title: @rule.name, prompt_text: snapshot.fetch("rendered_prompt"))
       raise Failed unless result.success?

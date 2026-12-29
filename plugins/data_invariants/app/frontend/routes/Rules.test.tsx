@@ -365,7 +365,7 @@ it("saves explicit automatic Job instructions and limits from the rule editor", 
 
 it("confirms the destination and outcome before filing and shows separate observations", async () => {
   const rule = { id: 4, name: "Owners", state: "enabled", actions: [], versions: [], violations: true }
-  const filing = { rule_id: 4, repository: "acme/widgets", requested_outcome: "prevent_future_instances", violation_id: 13, confirmation: "reviewed" }
+  const filing = { rule_id: 4, repository: "acme/widgets", requested_outcome: "prevent_future_instances", violation_id: 13, rendered_prompt: "Prevent new violations only.", confirmation: "reviewed" }
   const jobs = [{ id: 2, job_id: 5, job_ref: "JOB-5", violation_id: 8, observations: { completed_at: "2026-01-01", recurrence_observed_at: "2026-01-02" } }]
   const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
     if (String(url).endsWith("/file_job")) return jsonResponse({ status: "filed" })
@@ -379,6 +379,7 @@ it("confirms the destination and outcome before filing and shows separate observ
     </QueryClientProvider>
   )
   fireEvent.click(await screen.findByRole("button", { name: "File Job" }))
+  expect(screen.getByText(filing.rendered_prompt)).toBeVisible()
   expect(screen.getByText(/acme\/widgets.*Prevent future instances/)).toBeVisible()
   expect(screen.getByText(/No check has confirmed/)).toBeVisible()
   expect(screen.getByText(/New episode observed/)).toBeVisible()
