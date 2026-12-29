@@ -13,6 +13,9 @@ module Api
           from = params[:from_check_id]
           raise ::DataInvariants::CursorPlan::Invalid if !from.nil? && !/\A[1-9]\d*\z/.match?(from.to_s)
 
+          actions = [ :run ]
+          actions << :cursor if params[:operation] || from
+          ::DataInvariants::ActionPolicy.new(rule_context).authorize!(rule.target, *actions)
           record = ::DataInvariants::Scheduler.manual!(rule, user: current_api_user,
             operation: params[:operation], from_check_id: from&.to_i)
           render json: payload(record), status: :accepted

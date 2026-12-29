@@ -1,0 +1,35 @@
+module DataInvariants
+  # The operator's authority is independent of the agent's invocation approval.
+  # View grants never convey SQL access or control over a check.
+  class ActionPolicy
+    def initialize(context)
+      @context = context
+    end
+
+    def allowed?(action, target: nil)
+      return false unless ActionGrant::ACTIONS.include?(action.to_s) && DataInvariants.enabled?
+      return false unless @context.user&.persisted? && !@context.agent_actor
+      return false unless @context.surface == :admin || (@context.chat? && PermissionProvider::ACTION_ROLES.include?(@context.role))
+      return true if @context.user.admin?
+
+      grants = ActionGrant.where(user_id: @context.user.id, action: action.to_s)
+      target ? grants.exists?(target_id: target.id) : grants.exists?
+    end
+
+    def authorize_activation!(target, operation)
+      actions = %i[activate test]
+      actions << :cursor unless operation == "resume"
+      authorize!(target, *actions)
+    end
+
+    def authorize!(target, *actions)
+      raise ActiveRecord::RecordNotFound unless actions.any? && actions.all? { |action| allowed?(action, target: target) }
+      return unless target.read_credential_id
+
+      credential = CredentialStore::Broker.resolve_credential!(context: @context, credential_ref: target.read_credential_id)
+      raise ActiveRecord::RecordNotFound unless CredentialStore::Broker.surface_allowed?(credential, surface: @context.surface)
+    rescue CredentialStore::Broker::Error
+      raise ActiveRecord::RecordNotFound
+    end
+  end
+end
