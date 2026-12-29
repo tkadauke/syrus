@@ -1,12 +1,11 @@
-import SyrusModel.RepairLadder
+import SyrusModel.RepairSelection
 import SyrusModel.Oracle.Protocol
 
 /-!
 # Conformance: the repair ladder's rung cursor
 
-One `fixture` model (formal/ORACLE.md). The answer is `RepairLadder.run` on
-decoded input; the fixture is every small input; the field names are the ones
-`spec/formal/repair_ladder_conformance_spec.rb` reads.
+Two fixture models for spec/formal/repair_ladder_conformance_spec.rb.
+The repair_selection fixture compares historyUsed, choose and surface.
 
 * `repair_ladder`: a ladder with `n` automatic rungs and a wait bound of `w`,
   and up to five attempt outcomes (`fail`, `wait`, `success`) offered in order.
@@ -69,8 +68,40 @@ def repairLadder : Model :=
 #guard ((repairLadderAnswer ⟨3, 2, ["wait", "wait", "wait"]⟩).toOption.map
   fun o => (o.admitted, o.rung_index, o.waits_used)) == some (3, 1, 2)
 
+structure SelectionInput where
+  positions : List Nat
+  states : List Nat
+  deriving ToJson, FromJson
+
+structure SelectionOutput where
+  used : Nat
+  selected : Nat
+  waiting : Bool
+  surfaced : Bool
+  deriving ToJson, FromJson
+
+/-- Three automatic rungs followed by the first operator decision. Enumerate
+all 27 availability vectors and histories of up to two charges, including
+unpositioned queue replacements and jumps over unavailable rungs. -/
+def selection : Model :=
+  Model.ofFn "repair_selection" .fixture (fun (i : SelectionInput) =>
+    let states := i.states.map fun n => match n with
+      | 0 => RepairLadder.Availability.skip
+      | 1 => .wait
+      | _ => .run
+    let used := RepairLadder.historyUsed i.positions
+    let chosen := RepairLadder.choose states used
+    let selected := (chosen.map (·.op)).getD (states.length + 1)
+    ({ used, selected, waiting := states[selected]? == some .wait,
+       surfaced := RepairLadder.surface chosen } : SelectionOutput))
+    (let ps := List.range 4
+     let histories := [[]] ++ ps.map (fun x => [x]) ++ ps.flatMap fun x => ps.map fun y => [x, y]
+     let choices := List.range 3
+     histories.flatMap fun history => choices.flatMap fun a => choices.flatMap fun b =>
+       choices.map fun c => (⟨history, [a, b, c]⟩ : SelectionInput))
+
 /-- This module's models, in fixture order. -/
-def repairLadderModels : List Model := [repairLadder]
+def repairLadderModels : List Model := [repairLadder, selection]
 
 #guard repairLadderModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 
