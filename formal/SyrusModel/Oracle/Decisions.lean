@@ -26,6 +26,9 @@ import SyrusModel.ExecutionOwnership
 import SyrusModel.LocalModeConfirmation
 import SyrusModel.GraderFailureAcceptance
 import SyrusModel.GraderCollectEvidence
+import SyrusModel.ProviderRoutingHolds
+import SyrusModel.OutcomeOverrideOnce
+import SyrusModel.RepairVocabulary
 import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
 import SyrusModel.GitFailureClassification
@@ -2082,15 +2085,43 @@ def legalPairs : Model :=
       (⟨state, reportsDrift true state i.kind⟩ : PairOutput))
     (kinds.flatMap fun k => (launchedFrom k).map fun s => (⟨s, k⟩ : PairInput))
 
+structure OperatorInput where
+  previous : Nat
+  closed_circuit : Bool
+  optional : Bool
+  unavailable : Bool
+  deriving ToJson, FromJson
+
+structure OperatorOutput where
+  budget : Option Nat
+  alternate : Bool
+  skip : Bool
+  deriving ToJson
+
+/-- Healthy source and authorized operator, with an allowed alternative.
+Exercise doubling, clamping and exhaustion at the ceiling and all combinations
+of review requiredness, typed failure, and alternate circuit state. -/
+def operatorRepairs : Model :=
+  open ProviderRoutingHolds RepairVocabulary OutcomeOverrideOnce in
+  let flags := [false, true]
+  Model.ofFn "operator_repairs" .fixture
+    (fun (i : OperatorInput) =>
+      let route := variantAllows (.alternate true true i.closed_circuit)
+      let snapshot : RepairVocabulary.State := ⟨fun g => g != .operatorChoice || route, false⟩
+      ({ budget := budgetOffer i.previous, alternate := offered .switchProvider snapshot,
+         skip := reviewAllows (.skip i.optional i.unavailable) } : OperatorOutput))
+    ([40, 600, 1000].flatMap fun n => flags.flatMap fun c => flags.flatMap fun o =>
+      flags.map fun u => ⟨n, c, o, u⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, repairWorkspace, chatTurns, chatProviderPin, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, breakGlassFence, breakGlassEffects, breakGlass, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, trainRepair, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   sourceTransfer, sourceFingerprint, deploySecretRedaction, runtimeResultFence, graderRerun, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety]
+   sourceTransfer, sourceFingerprint, deploySecretRedaction, runtimeResultFence, graderRerun, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety, operatorRepairs]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 2304, 20, 16, 56, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 2304, 20, 16, 56, 64, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
 
 end Oracle
 end SyrusModel

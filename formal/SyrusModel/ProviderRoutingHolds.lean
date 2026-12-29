@@ -288,6 +288,10 @@ def variantAllows : RetryVariant → Bool
   | .budget previous limit => decide (0 < previous ∧ previous < limit ∧ limit ≤ 1000)
   | .recheck passed => passed
 
+def budgetOffer (previous : Nat) : Option Nat :=
+  let limit := min (previous * 2) 1000
+  if variantAllows (.budget previous limit) then some limit else none
+
 def startRetry (s : State) (offered locked : Nat) (ready configured : Bool)
     (v : RetryVariant) : Bool :=
   s.active.isNone && ready && configured && offered == locked && variantAllows v
@@ -303,13 +307,67 @@ theorem budget_increases (old limit : Nat) (h : variantAllows (.budget old limit
   simp [variantAllows] at h
   exact h.2
 
-/-- Reopening atomically withdraws the failed-Run offer. Even a second
-successful probe of that Run cannot reopen it again. -/
-theorem probe_once (s : State) (i j : Nat) (ready configured passed : Bool)
-    (h : startRetry s i j ready configured (.recheck passed)) :
-    passed ∧ i = j ∧ startRetry s i j false configured (.recheck true) = false := by
-  simp [startRetry, variantAllows] at h
-  exact ⟨h.2, h.1.2, by simp [startRetry]⟩
+/-- One failed Run. A probe id is bound to its offered choice by the stored
+details. Queue, external completion, and locked retry are separate events.
+Unrelated probes can complete in either order. The locked choice folds in
+account generation, provider, model and budget. Ready covers authorization,
+source, worker, remediation and ownership checks. Configuration includes the
+live account and availability policy. Failures before commit stutter. -/
+structure RetryState where
+  routing : State
+  latest : Option Nat
+  passed : Nat → Option Nat
+  failed : Bool
+  starts : Nat
+
+inductive RetryEvent where
+  | route (action : Action)
+  | queue (probe : Nat)
+  | finish (probe offered : Nat) (passed : Bool)
+  | claim (probe locked : Nat) (ready configured : Bool)
+
+def retryStep (s : RetryState) : RetryEvent → RetryState
+  | .route action => { s with routing := step s.routing action }
+  | .queue id => { s with latest := some id }
+  | .finish id choice ok =>
+    { s with passed := fun n => if n == id then (if ok then some choice else none) else s.passed n }
+  | .claim id locked ready configured =>
+    if s.latest == some id && startRetry s.routing ((s.passed id).getD locked) locked (s.failed && ready)
+        configured (.recheck (s.passed id).isSome) then
+      { s with failed := false, starts := s.starts + 1 }
+    else s
+
+def RetryState.valid (s : RetryState) : Prop :=
+  s.starts ≤ 1 ∧ (s.failed = true → s.starts = 0)
+
+theorem retry_preserves (s : RetryState) (e : RetryEvent) (h : s.valid) :
+    (retryStep s e).valid := by
+  cases e with
+  | claim id locked ready configured =>
+    simp only [retryStep]
+    split
+    · rename_i gate
+      simp [startRetry, variantAllows] at gate
+      have zero := h.2 (by grind)
+      simp [RetryState.valid, zero]
+    · exact h
+  | _ => exact h
+
+theorem probe_once (events : List RetryEvent) (s : RetryState) (h : s.valid) :
+    (events.foldl retryStep s).valid := by
+  induction events generalizing s with
+  | nil => exact h
+  | cons e rest ih => exact ih _ (retry_preserves s e h)
+
+theorem claim_requires_current_pass (s : RetryState) (id locked : Nat) (ready configured : Bool)
+    (h : (retryStep s (.claim id locked ready configured)).starts ≠ s.starts) :
+    s.latest = some id ∧ s.passed id = some locked ∧ s.routing.active = none := by
+  simp only [retryStep] at h
+  split at h
+  · rename_i gate
+    simp [startRetry, variantAllows] at gate
+    cases hp : s.passed id <;> simp [hp] at gate <;> grind
+  · contradiction
 
 end ProviderRoutingHolds
 end SyrusModel
