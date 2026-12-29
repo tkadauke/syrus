@@ -1,3 +1,6 @@
+import en from "../i18n/locales/en/common.json"
+import de from "../i18n/locales/de/common.json"
+import la from "../i18n/locales/la/common.json"
 import { describe, expect, it } from "vitest"
 import { translateBlockedReason } from "./translateBlockedReason"
 import type { TFunction } from "i18next"
@@ -60,6 +63,15 @@ describe("translateBlockedReason", () => {
       .toBe("common:blocked_reasons.waiting_for_deployment_stage(slug=JOB-42,stage=production)")
     expect(translateBlockedReason({ key: "waiting_epic_to_complete", params: { number: 7 } }, mockT))
       .toBe("common:blocked_reasons.waiting_epic_to_complete(number=7)")
+  })
+
+  it.each([en, de, la])("preserves identifiers in dependency explanations for locale %#", (locale) => {
+    const keys = [
+      "waiting_for_implementation", "prerequisite_failed", "dependency_missing_branch", "dependency_missing_pr",
+      "dependency_missing_head", "waiting_for_approval", "waiting_for_closure", "waiting_for_resolution",
+      "waiting_for_epic_release", "waiting_on_epic"
+    ] as const
+    for (const key of keys) expect(locale.blocked_reasons[key]).toContain("{{slug}}")
   })
 
   it("passes through raw strings as legacy fallback", () => {
