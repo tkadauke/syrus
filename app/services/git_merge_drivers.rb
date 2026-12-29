@@ -26,7 +26,7 @@ class GitMergeDrivers
           next
         end
 
-        command = "#{Shellwords.escape(script.expand_path.to_s)} %O %A %B"
+        command = [ path_prefix, "#{Shellwords.escape(script.expand_path.to_s)} %O %A %B" ].compact.join(" ")
         git.run("config", "merge.#{name}.name", "Repository merge driver #{name}", chdir: root.to_s)
         git.run("config", "merge.#{name}.driver", command, chdir: root.to_s)
         result[name] = command
@@ -36,6 +36,16 @@ class GitMergeDrivers
     end
 
     private
+
+    # Git runs with a cleared environment (see GitRunner), and the driver
+    # inherits it, so a driver's `#!/usr/bin/env ruby` searched only the
+    # default PATH. Where the interpreter lives elsewhere, as in the worker
+    # image, every driver failed and git reported a plain conflict. Git runs
+    # driver commands through the shell, so the worker's PATH goes in front.
+    def path_prefix
+      path = ENV["PATH"].presence
+      "PATH=#{Shellwords.escape(path)}" if path
+    end
 
     def driver_names(attributes)
       attributes.each_line
