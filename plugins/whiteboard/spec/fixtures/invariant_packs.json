@@ -1,0 +1,18 @@
+{
+  "whiteboard_boards": {
+    "valid": {
+      "version": 0
+    },
+    "invalid": {
+      "version": -1
+    }
+  },
+  "whiteboard_snapshots": {
+    "valid": {
+      "element_count": 0
+    },
+    "invalid": {
+      "element_count": -1
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "id": "plugin_agent_memory",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "agent_memory_audit_events",
+      "sql": "SELECT x.id AS row_id FROM agent_memory_audit_events x LEFT JOIN agent_memory_entries p ON p.id = x.entry_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "agent_memory_entries",
+      "sql": "SELECT x.id AS row_id FROM agent_memory_entries x WHERE x.created_at > x.deleted_at",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

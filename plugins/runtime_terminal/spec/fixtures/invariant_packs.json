@@ -1,0 +1,10 @@
+{
+  "runtime_terminal_session_links": {
+    "valid": {
+      "runtime_session_id": 2
+    },
+    "invalid": {
+      "runtime_session_id": 0
+    }
+  }
+}

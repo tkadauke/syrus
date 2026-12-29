@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "owner": "github_source",
+  "tables": {
+    "github_source_issues": "plugin_github_source/v1/github_source_issues",
+    "input_sources": "plugin_github_source/v1/input_sources"
+  }
+}
