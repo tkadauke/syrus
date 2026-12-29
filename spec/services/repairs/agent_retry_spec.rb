@@ -57,6 +57,49 @@ RSpec.describe Repairs::AgentRetry do
       parent_session_id: Steps::Base::DISABLE_AGENT_RESUME)
   end
 
+  it "batches named fallback accounts and keeps their evidence separate" do
+    allow(App::ProviderAvailability).to receive(:for_user).and_call_original
+    accounts = (1..4).map do |position|
+      account = user.provider_accounts.create!(provider_key: "codex", position:, authentication_kind: "api_key",
+        credential_payload: { "codex_auth_mode" => "api_key", "codex_api_key" => "test" })
+      ProviderAvailabilityEvidence.create!(user:, provider: "codex", account_id: account.public_id,
+        status: position == 1 ? "auth_error" : "available", source: "usage_probe", observed_at: 5.minutes.ago)
+      account
+    end
+    # The second account has an open circuit and the third hit its rate
+    # limit. Their earlier positive evidence must not enable either one.
+    jobs = Array.new(3) { Factories.job_record(user:, repository: Factories.repository(user:)) }
+    Run.insert_all!(6.times.map do |index|
+      { user_id: user.id, job_id: jobs[index % jobs.size].id, agent_provider: "codex",
+        provider_account_id: accounts[index == 5 ? 2 : 1].id, state: "failed", trigger_kind: "initial",
+        agent_outcome: index == 5 ? "rate_limited" : "provider_transient", finished_at: 1.minute.ago,
+        effective_at: 1.minute.ago, updated_at: 1.minute.ago, created_at: 1.minute.ago }
+    end)
+    routes = accounts.map do |account|
+      ProviderRouting::Resolver::Candidate.new(provider: "codex", account_id: account.public_id, model: nil, effort_level: nil)
+    end
+    measure = lambda do |candidates|
+      allow(ProviderRouting::Resolver).to receive(:resolve).and_return(double(held?: false, panel?: false, candidates:))
+      queries = []
+      record = lambda do |*, payload|
+        queries << payload[:sql] unless payload[:cached] || payload[:name] == "SCHEMA"
+      end
+      ActiveRecord::Base.uncached do
+        ActiveSupport::Notifications.subscribed(record, "sql.active_record") do
+          expect(described_class.new(step.reload).choices.map(&:account)).to eq([ accounts.last ])
+        end
+      end
+      queries.size
+    end
+
+    # Match production plugin discovery. Test mode otherwise re-reads the
+    # registry for every adapter label, even inside one availability check.
+    Syrus::PluginRegistry.with_plugin_record_cache_ttl(5.seconds) do
+      measure.call(routes)
+      expect(measure.call(routes)).to eq(measure.call(routes.last(2)))
+    end
+  end
+
   it "prefers the latest Run diagnostic over a stale step failure code" do
     run.create_run_diagnostic!(error_class: "Steps::Base::StepFailed", problem_code: "provider_transient")
     expect(mode("increase_budget").preflight).not_to be_eligible
@@ -89,6 +132,7 @@ RSpec.describe Repairs::AgentRetry do
       replacement = nil
       allow(AgentProviders.for("claude")).to receive(:probe) do
         unless replacement
+          first.reload.update!(started_at: 5.minutes.ago)
           replacement = retry_mode.enqueue_probe(actor: user, origin: "job_page")
           RecheckAgentJob.perform_now(replacement.id, user.id, "job_page")
         end
@@ -121,12 +165,30 @@ RSpec.describe Repairs::AgentRetry do
       expect(step.runs.count).to eq(1)
     end
 
-    it "ignores a late pass from a superseded probe and admits only the current one" do
+    it "shares queued and running requests and invokes the provider only once" do
       retry_mode = mode("recheck_external")
-      first, latest = Array.new(2) { retry_mode.enqueue_probe(actor: user, origin: "job_page") }
+      expect(RecheckAgentJob).to receive(:set).once.and_call_original
+      first = retry_mode.enqueue_probe(actor: user, origin: "job_page")
+      duplicate = -> { mode("recheck_external").enqueue_probe(actor: user, origin: "mcp_retry_job") }
+      expect(duplicate.call).to eq(first)
+      expect(AgentProviders.for("claude")).to receive(:probe).once do
+        expect(duplicate.call).to eq(first)
+        ProviderProbes::ResultMapper::Result.new("passed", nil, {})
+      end
+      2.times { RecheckAgentJob.perform_now(first.id, user.id, "job_page") }
+      expect(step.runs.count).to eq(2)
+    end
+
+    it "discards a superseded queued probe before contacting the provider" do
+      retry_mode = mode("recheck_external")
+      first = retry_mode.enqueue_probe(actor: user, origin: "job_page")
+      first.update!(created_at: 5.minutes.ago)
+      latest = retry_mode.enqueue_probe(actor: user, origin: "job_page")
+      expect(latest).not_to eq(first)
       allow(AgentProviders.for("claude")).to receive(:probe).and_return(ProviderProbes::ResultMapper::Result.new("passed", nil, {}))
       RecheckAgentJob.perform_now(first.id, user.id, "job_page")
-      expect(first.reload.result_code).to eq("passed")
+      expect(first.reload.provider_error_code).to eq("stale_choice")
+      expect(AgentProviders.for("claude")).not_to have_received(:probe)
       expect(step.runs.count).to eq(1)
       RecheckAgentJob.perform_now(latest.id, user.id, "job_page")
       expect(step.runs.count).to eq(2)
