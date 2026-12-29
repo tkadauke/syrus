@@ -952,6 +952,8 @@ dependencies** for a filed one. Choose a mode for each Job. Only
 **deployment stage** asks for a stage name. Enter the upstream repository’s
 configured name, even when the downstream repository uses different names.
 Switching modes clears the stage. Removing a dependency removes its condition.
+Filed Epics appear under **Epic dependencies**. You can remove one there
+without changing a Job prerequisite that has a matching proposal slug.
 Save and check the conditions on the card before confirming.
 
 To wait for production before the upstream Job exists, use
