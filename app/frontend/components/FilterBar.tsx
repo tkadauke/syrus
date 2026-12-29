@@ -595,6 +595,16 @@ function FilterChipButton({
   const label = `${negated ? t("filter_bar.not_prefix") + " " : ""}${fieldLabel} ${opLabel}${isPredicateOp(chip.op) ? "" : ` ${formattedValue}`}`
   const dateRange = meta?.bucket === "date" && chip.op === "between" && Array.isArray(chip.value) ? dateRangeSegments(chip.value[0], chip.value[1]) : null
 
+  if (meta?.wrap_chip && !dateRange && !isPredicateOp(chip.op)) {
+    return (
+      <button aria-label={label} className="min-w-0 whitespace-normal break-words text-left" onClick={onClick} type="button">
+        <span className="font-medium text-text-secondary">{fieldLabel}</span>{" "}
+        <span className="text-xs text-text-muted">{opLabel}</span>{" "}
+        <span className="font-mono text-text-primary">{formattedValue}</span>
+      </button>
+    )
+  }
+
   return (
     <button aria-label={label} className="inline-flex min-w-0 items-baseline gap-1 text-left" onClick={onClick} type="button">
       <span className="shrink-0 whitespace-nowrap font-medium text-gray-700 dark:text-gray-200">{fieldLabel}</span>
