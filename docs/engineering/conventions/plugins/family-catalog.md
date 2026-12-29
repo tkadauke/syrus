@@ -372,6 +372,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `connected_accounts` | `ConnectedAccounts::Surface` | - | `sidebar_pages`, `admin_pages` | - |
 | `coworkers` | `Coworkers::Surface` | - | `sidebar_pages`, `filter_chips` | - |
 | `credential_store` | `CredentialStore::Surface` | - | `sidebar_pages`, `admin_pages` | - |
+| `data_invariants` | `DataInvariants::Surface` | - | `admin_pages` | - |
 | `design_docs` | `DesignDocs::Surface` | - | `sidebar_pages`, `repo_page_tabs`, `workspace_tabs`, `filter_subjects` | - |
 | `git_history` | `GitHistory::Surface` | - | `repo_page_tabs` | - |
 | `github_source` | `SyrusGithubSource::Surface` | - | `admin_pages`, `repo_page_tabs`, `ui_slots` | - |
