@@ -37,6 +37,17 @@ RSpec.describe RetryJobs::Modes::RerunGraders do
       details: { Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY => true })
   end
 
+  it "dispatches the automatic rerun against the verified batch before requesting an override" do
+    run = timeout_shard.latest_run
+    run.create_run_failure_classification!(classification: "timeout", retryable: true, provenance: "structured", classified_at: Time.current)
+    result = WorkEngine::Reconciler.call(source: "spec", run_id: run.id, execute_repairs: true)
+    expect(result.repair_plans.map(&:action)).to include("rerun_graders")
+    attempt = job.auto_retry_attempts.sole
+    expect(attempt.retry_kind).to eq("rerun_graders")
+    expect { AutoRetryJob.perform_now(attempt.id) }.to change { timeout_shard.runs.active.count }.from(0).to(1)
+    expect(attempt.reload.performed_at).to be_present
+  end
+
   context "with the Lean grader rerun fixture" do
     let(:timeout_shard) { nil }
 
