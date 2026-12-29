@@ -65,6 +65,7 @@ class JobBundleDispatcher
       base_branch = landing_branch_result_for(members).base_branch
       raise ActiveRecord::Rollback if base_branch.blank?
       landing_lane = WorkDefinitions.free_landing_lane_for(members.last, policy: delivery_policy)
+      raise ActiveRecord::Rollback unless landing_lane
 
       WorkUnitLock.serialize_landing!(members.last.repository_id)
       @repair&.check_reservation!
