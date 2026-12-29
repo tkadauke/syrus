@@ -252,6 +252,7 @@ per-user/private:
   - plugins/connected_accounts/app/controllers/api/v1/app/connected_accounts/oauth_controller.rb
   - plugins/coworkers/app/controllers/api/v1/app/coworkers_controller.rb
   - plugins/credential_store/app/controllers/api/v1/app/credential_store/credentials_controller.rb
+  - plugins/data_invariants/app/controllers/api/v1/app/data_invariants_controller.rb
   - plugins/design_docs/app/controllers/api/v1/app/design_docs_controller.rb
   - plugins/git_history/app/controllers/api/v1/app/git_history_controller.rb
   - plugins/github_source/app/controllers/api/v1/app/repository_issues_controller.rb
@@ -567,6 +568,7 @@ behind `require_admin` unless a replacement admin authorization layer is added.
 | `app/controllers/api/v1/app/credentials_controller.rb` | per-user/private and admin-only | Normal credential reads/writes, including API token rotation and revocation, mutate only the current user's credentials. Admin-only credential actions remain separately guarded. |
 | `plugins/team_directory/app/controllers/api/v1/app/profiles_controller.rb` | team-visible with self-aware badges | Team profiles are deliberately visible across users, while ownership labels compare profile rows to the signed-in user. |
 | `app/controllers/api/v1/app/setup_controller.rb` | per-user/private | Setup status is computed for the current operator's credentials, repositories, and first job progress. |
+| `plugins/data_invariants/app/controllers/api/v1/app/data_invariants_controller.rb` | per-user/private | The signed-in user's rule grants and target permissions govern history and actions. Job links require Job visibility, and filing requires write access to the destination repository. |
 | `plugins/design_docs/app/controllers/api/v1/app/design_docs_controller.rb` | per-user/private | Design doc reads and writes resolve visibility through the signed-in user. |
 | `plugins/git_history/app/controllers/api/v1/app/git_history_controller.rb` | per-user/private | Commit history is read for repositories the current user can access. |
 | `plugins/github_source/app/controllers/api/v1/app/repository_issues_controller.rb` | per-user/private | Issue listing and triage actions resolve the repository through `Repository.accessible_to(Current.user)`. |
