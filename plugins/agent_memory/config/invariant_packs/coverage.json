@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "owner": "agent_memory",
+  "tables": {
+    "agent_memory_audit_events": "plugin_agent_memory/v1/agent_memory_audit_events",
+    "agent_memory_entries": "plugin_agent_memory/v1/agent_memory_entries"
+  }
+}

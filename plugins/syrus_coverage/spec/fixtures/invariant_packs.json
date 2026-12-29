@@ -1,0 +1,18 @@
+{
+  "syrus_coverage_hit_maps": {
+    "valid": {
+      "workflow_id": 2
+    },
+    "invalid": {
+      "workflow_id": 0
+    }
+  },
+  "syrus_coverage_snapshots": {
+    "valid": {
+      "lines_pct": 100
+    },
+    "invalid": {
+      "lines_pct": 101
+    }
+  }
+}

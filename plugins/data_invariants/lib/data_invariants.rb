@@ -6,7 +6,11 @@ module DataInvariants
     /data_invariants/checks /data_invariants/checks/:check_id
     /data_invariants/violations /data_invariants/violations/:violation_id].freeze
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "data_invariants" do
+    hosts :rule_pack
+    provides "data_invariants:rule_pack" => "DataInvariants"
     requires_syrus nil
     experimental true
     display_name "Data Invariants"

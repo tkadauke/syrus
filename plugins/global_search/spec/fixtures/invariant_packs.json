@@ -1,0 +1,18 @@
+{
+  "job_fts": {
+    "valid": {
+      "job_id": 2
+    },
+    "invalid": {
+      "job_id": null
+    }
+  },
+  "epic_fts": {
+    "valid": {
+      "epic_id": 2
+    },
+    "invalid": {
+      "epic_id": null
+    }
+  }
+}

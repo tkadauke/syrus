@@ -1,0 +1,68 @@
+{
+  "format": 1,
+  "id": "plugin_connected_accounts",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "connected_accounts_accounts",
+      "sql": "SELECT x.id AS row_id FROM connected_accounts_accounts x WHERE (x.owner_kind = 'instance' AND x.owner_user_id IS NOT NULL) OR (x.owner_kind <> 'instance' AND x.owner_user_id IS NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "connected_accounts_oauth_states",
+      "sql": "SELECT x.id AS row_id FROM connected_accounts_oauth_states x WHERE x.created_at > x.expires_at",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "connected_accounts_provider_configs",
+      "sql": "SELECT x.id AS row_id FROM connected_accounts_provider_configs x WHERE x.provider_key IS NULL OR TRIM(x.provider_key) = ''",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

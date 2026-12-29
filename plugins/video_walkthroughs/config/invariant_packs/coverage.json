@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "owner": "video_walkthroughs",
+  "tables": {
+    "video_walkthroughs": "plugin_video_walkthroughs/v1/video_walkthroughs"
+  }
+}

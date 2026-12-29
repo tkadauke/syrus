@@ -1,0 +1,88 @@
+{
+  "format": 1,
+  "id": "plugin_main_branch_health",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "main_branch_health_concern_reports",
+      "sql": "SELECT x.id AS row_id FROM main_branch_health_concern_reports x WHERE x.repository_id IS NULL OR x.repository_id <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "main_branch_health_health_checks",
+      "sql": "SELECT x.id AS row_id FROM main_branch_health_health_checks x WHERE x.repository_id IS NULL OR x.repository_id <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "main_branch_health_repository_states",
+      "sql": "SELECT x.id AS row_id FROM main_branch_health_repository_states x WHERE x.main_health_poll_error_streak < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "main_branch_health_settings",
+      "sql": "SELECT x.id AS row_id FROM main_branch_health_settings x WHERE x.main_concern_report_threshold < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}
