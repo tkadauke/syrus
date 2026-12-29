@@ -879,7 +879,10 @@ export function dependencyLabel(dependency: JobDependency, t: ReturnType<typeof 
     const epic = dependency.depends_on_epic
     return `${epic.repository_slug} ${epic.display_number} — ${epic.title} (${epic.state.replace(/_/g, " ")})`
   }
-  if (dependency.pending) return dependency.unresolved_slug || t("dependency_unresolved")
+  if (dependency.pending) {
+    const slug = dependency.unresolved_slug || t("dependency_unresolved")
+    return dependency.unresolved_ref_state === "orphaned" ? t("dependency_orphaned", { slug }) : slug
+  }
   const target = dependency.depends_on_job
   if (!target) return dependency.unresolved_slug || t("dependency_missing")
   return jobSlug(target.id)

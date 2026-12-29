@@ -56,7 +56,7 @@ class ChatProposal < ApplicationRecord
   has_many :unresolved_job_dependencies,
            class_name: "JobDependency",
            foreign_key: :unresolved_chat_proposal_id,
-           dependent: :destroy,
+           dependent: :restrict_with_error,
            inverse_of: :unresolved_chat_proposal
   has_many :unresolved_epic_dependencies,
            class_name: "EpicDependency",
@@ -94,10 +94,8 @@ class ChatProposal < ApplicationRecord
 
   before_validation :default_repository, on: :create
   before_validation :stamp_goal_provenance, on: :create
-  before_destroy :capture_unresolved_dependency_job_ids, prepend: true
   after_update_commit :repair_unresolved_job_dependency_placeholders,
                       if: :repair_unresolved_job_dependency_placeholders?
-  after_destroy_commit :restart_jobs_after_destroyed_unresolved_dependencies
 
   def state=(value)
     super(STATE_ALIASES.fetch(value.to_s, value))
@@ -285,26 +283,14 @@ class ChatProposal < ApplicationRecord
   end
 
   def repair_unresolved_job_dependency_placeholders
-    return if proposed?
+    return if proposed? || job_id.blank?
 
     affected_open_job_ids = Set.new
 
     unresolved_job_dependencies.pending.includes(:job).find_each do |dependency|
       affected_open_job_ids << dependency.job_id if dependency.job.open?
 
-      if job_id.present?
-        dependency.resolve!(depends_on_job: job)
-        Rails.logger.info(
-          "[JobDependency] resolved pending proposal dep on #{::App::Presentation.job_slug(dependency.job_id)}: " \
-          "#{slug} -> #{job.slug}"
-        )
-      elsif dependency.satisfaction_mode == "success"
-        Rails.logger.info(
-          "[JobDependency] removed orphaned pending proposal dep " \
-          "job_id=#{dependency.job_id} unresolved_ref=#{slug}"
-        )
-        dependency.destroy!
-      end
+      dependency.resolve!(depends_on_job: job)
     rescue ActiveRecord::RecordInvalid => e
       Rails.logger.warn(
         "[JobDependency] failed to repair pending proposal dep on #{::App::Presentation.job_slug(dependency.job_id)}: #{e.message}"
@@ -312,14 +298,6 @@ class ChatProposal < ApplicationRecord
     end
 
     Job.where(id: affected_open_job_ids.to_a).find_each(&:start_pending_workflows_if_dependencies_satisfied!)
-  end
-
-  def capture_unresolved_dependency_job_ids
-    @destroyed_unresolved_dependency_job_ids = unresolved_job_dependencies.pending.joins(:job).merge(Job.open_threads).pluck(:job_id)
-  end
-
-  def restart_jobs_after_destroyed_unresolved_dependencies
-    Job.where(id: Array(@destroyed_unresolved_dependency_job_ids)).find_each(&:start_pending_workflows_if_dependencies_satisfied!)
   end
 
   def default_repository

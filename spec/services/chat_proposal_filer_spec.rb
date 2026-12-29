@@ -367,6 +367,56 @@ RSpec.describe ChatProposalFiler do
       expect(job_proposal.job.reload).to be_queued
     end
 
+    it "batches authorization for mixed confirmed and pending proposal slugs" do
+      cards = 4.times.map do |index|
+        card = proposal(slug: "upstream-#{index}", title: "Upstream #{index}")
+        if index.even?
+          target = Factories.job_record(user: user, repository: repository, issue_number: index + 1)
+          card.update!(state: "confirmed", job: target)
+        end
+        card
+      end
+      query_count = lambda do |group|
+        requirements = ProposalJobDependencyRequirements.normalize([], depends_on_slugs: group.map(&:slug))
+        queries = []
+        record = lambda do |*args|
+          payload = args.last
+          queries << payload[:sql] if payload[:name] != "SCHEMA" && payload[:sql].match?(/\ASELECT/i)
+        end
+        ActiveSupport::Notifications.subscribed(record, "sql.active_record") do
+          ProposalJobDependencyRequirements.validate!(user: user, chat_session: session, requirements: requirements)
+        end
+        queries.size
+      end
+
+      pair_count = query_count.call(cards.first(2))
+      expect(pair_count).to be_positive
+      expect(query_count.call(cards)).to be <= pair_count
+    end
+
+    it "checks upstream visibility once for multiple pending gates owned by one user" do
+      upstream = proposal(slug: "release", title: "Release")
+      gates = 3.times.map do |index|
+        job = Factories.job_record(user: user, repository: repository, issue_number: index + 1)
+        JobDependency.create!(job: job, source: "manual", unresolved_chat_proposal: upstream)
+      end
+      checks = []
+      record = lambda do |*args|
+        payload = args.last
+        checks << payload[:sql] if payload[:name] == "Job Exists?" && payload[:sql].include?("repository_memberships")
+      end
+      # Post-commit chat broadcasts independently authorize their recipients.
+      # Measure only the pending gate resolution inside the filing transaction.
+      filer = described_class.new(user: user, repository: repository)
+      allow(filer).to receive(:resolve_pending_proposal_dependencies_for).and_wrap_original do |resolve, *args|
+        ActiveSupport::Notifications.subscribed(record, "sql.active_record") { resolve.call(*args) }
+      end
+      filer.file!([ upstream ])
+
+      expect(checks.size).to eq(1)
+      expect(gates.map { |gate| gate.reload.depends_on_job }).to all(eq(upstream.reload.job))
+    end
+
     it "retains the production gate across repositories, invalidation, retry and repeated confirmation" do
       stub_deployment_stage("production")
       other = Factories.repository(user: user, owner: "acme", name: "consumer")

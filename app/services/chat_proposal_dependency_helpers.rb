@@ -6,7 +6,9 @@ module ChatProposalDependencyHelpers
   def wire_job_prerequisites!(proposal, job)
     requirements = ProposalJobDependencyRequirements.for_proposal(proposal)
     by_slug = requirements.select { |entry| entry["proposal_slug"] }.index_by { |entry| entry["proposal_slug"] }
-    upstreams = ChatProposal.where(id: proposal.dependency_edges.select(:depends_on_id)).lock.index_by(&:slug)
+    cards = ChatProposal.where(id: proposal.dependency_edges.select(:depends_on_id)).lock
+    targets = ProposalJobDependencyRequirements::Targets.new(user, cards, requirements)
+    upstreams = targets.proposals
     missing = by_slug.keys - upstreams.keys
     raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: missing.first) if missing.any?
 
@@ -15,14 +17,14 @@ module ChatProposalDependencyHelpers
       next if !by_slug.key?(slug) && !upstream.direct_job_proposal?
       raise ArgumentError, "unknown depends_on slug(s): #{slug}" unless upstream.chat_session_id == proposal.chat_session_id
 
-      target = ProposalJobDependencyRequirements.proposal_target!(user, upstream, slug)
+      target = targets.proposal!(slug)
       create_job_gate!(job, target, by_slug.fetch(slug, {}), seen)
     end
 
     requirements.each do |entry|
       next unless entry["job_id"]
 
-      target = Job.visible_to(user).find_by(id: entry["job_id"])
+      target = targets.jobs[entry["job_id"]]
       raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: entry["job_id"]) unless target
 
       create_job_gate!(job, target, entry, seen)
@@ -42,8 +44,11 @@ module ChatProposalDependencyHelpers
   end
 
   def resolve_pending_proposal_dependencies_for(proposal, job)
-    JobDependency.pending.where(unresolved_chat_proposal: proposal).lock.find_each do |dependency|
-      unless Job.visible_to(dependency.job.user).exists?(id: job.id)
+    pending = JobDependency.pending.where(unresolved_chat_proposal: proposal).lock.preload(job: :user)
+    authorized_owners = Set.new
+    pending.find_each do |dependency|
+      owner = dependency.job.user
+      if authorized_owners.add?(owner.id) && !Job.visible_to(owner).exists?(id: job.id)
         raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: proposal.slug)
       end
 
