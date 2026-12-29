@@ -119,7 +119,8 @@ RSpec.describe "Data Invariants application", type: :request do
     remote = DataInvariants::Target.create!(name: "External", adapter: "postgresql", credential_id: credential.id)
     %w[edit activate cursor test run].each { |action| remote.action_grants.create!(user_id: user.id, action: action) }
     draft = { sql: "SELECT id FROM users WHERE id > ?", parameters: [ { name: "minimum", type: "integer", value: "9007199254740993" } ],
-      identity_columns: [ "id" ], cursor: { strategy: "append_only", columns: [ "id" ] },
+      identity_columns: [ "id" ], cursor: { strategy: "append_only", columns: [ "id" ],
+        overlap: "9007199254740993", reconcile_interval_seconds: "9223372036854775807" },
       pagination: { columns: [ "id" ], page_size: 2 } }
     post "#{api}/targets/#{remote.id}/test", params: { draft: draft }, as: :json
     expect(response).to have_http_status(:not_found)
@@ -142,6 +143,11 @@ RSpec.describe "Data Invariants application", type: :request do
     malformed = draft.merge(parameters: [ { name: "minimum", type: "integer", value: "9007199254740993x" } ])
     post "#{api}/targets/#{remote.id}/test", params: { draft: malformed }, as: :json
     expect(response.parsed_body.fetch("status")).to eq("invalid_definition")
+    %w[9007199254740993x 9223372036854775808].each do |overlap|
+      invalid = draft.merge(cursor: draft[:cursor].merge(overlap: overlap))
+      post "#{api}/targets/#{remote.id}/test", params: { draft: invalid }, as: :json
+      expect(response.parsed_body.fetch("status")).to eq("invalid_definition")
+    end
     expect(database).not_to have_received(:preview)
 
     post "#{api}/targets/#{remote.id}/rules", params: { name: "Users", draft: draft }, as: :json
@@ -150,11 +156,16 @@ RSpec.describe "Data Invariants application", type: :request do
     saved = remote.rules.sole
     url = "#{api}/rules/#{saved.id}"
     expect(saved.current_version.evaluation.dig("parameters", 0, "value")).to eq(9_007_199_254_740_993)
+    stored_cursor = draft[:cursor].stringify_keys.merge("overlap" => 9_007_199_254_740_993, "reconcile_interval_seconds" => 2**63 - 1)
+    expect(saved.current_version.evaluation.fetch("cursor")).to eq(stored_cursor)
     get "#{url}/versions/#{saved.current_version.id}"
+    expect(response.parsed_body.dig("version", "definition", "cursor")).to eq(draft[:cursor].stringify_keys)
     reopened = response.parsed_body.dig("version", "draft")
+    expect(reopened.fetch("cursor")).to eq(draft[:cursor].stringify_keys)
     expect(reopened.dig("parameters", 0, "value")).to eq("9007199254740993")
     post "#{url}/versions", params: { draft: reopened, expected_number: 1 }, as: :json
     expect(saved.versions.count).to eq(2)
+    expect(saved.current_version.evaluation.fetch("cursor")).to eq(stored_cursor)
     activation = { version_id: saved.current_version.id, operation: "full_reset" }
     allow(database).to receive(:preview).and_raise(DataInvariants::Database::Unavailable)
     post "#{url}/activate", params: activation, as: :json
