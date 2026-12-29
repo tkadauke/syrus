@@ -180,7 +180,7 @@ export function NeutralStatePill({ state }: { state: string }) {
 // dashboard shows "landing" in place of the Epic's underlying state pill.
 export function EpicStatePill({ epic }: { epic: Pick<DashboardEpicItem, "landing" | "state"> }) {
   const { t } = useT()
-  return epic.landing ? <TonePill tone="blue">{t("status.landing")}</TonePill> : <NeutralStatePill state={epic.state} />
+  return epic.landing ? <TonePill tone="blue">{t("common:status.landing")}</TonePill> : <NeutralStatePill state={epic.state} />
 }
 
 export function OwnerBadge({ badge, fallback = null }: { badge: { label: string; kind: string } | null; fallback?: string | null }) {
