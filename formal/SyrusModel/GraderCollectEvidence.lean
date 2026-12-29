@@ -126,5 +126,13 @@ theorem fixed_ci_advisory_rejected :
     (collect true [.passed, .infrastructureFailed]).passes = false := by
   decide
 
+/-- The collector retains the other members and judges the new shard results. -/
+theorem rerun_pass_only_on_evidence {ci : Bool} (retained fresh : List Evidence)
+    (h : (collect ci (retained ++ fresh)).passes = true) :
+    ∀ e ∈ (applyOverrides (retained ++ fresh)).1, e ≠ .failed ∧ e ≠ .infrastructureFailed := by
+  intro e he
+  have ok := pass_only_on_evidence h e he
+  cases e <;> simp_all [accepted]
+
 end GraderCollectEvidence
 end SyrusModel
