@@ -10,7 +10,7 @@ module Repairs
 
     def initialize(train, eject: nil, lock: false)
       @train = train
-      rows = train.members.includes(:job)
+      rows = train.members.preload(job: [ :parent_job, :repository, :user, { dependencies: [ :depends_on_job, :depends_on_epic ] } ])
       @members = (lock ? rows.lock : rows).to_a
       @ejected = members.find { |member| member.job_id == eject }
       @requested = eject
@@ -90,6 +90,13 @@ module Repairs
       refuse!(:train_not_mergeable)
     end
 
+    # A locking read sees commits made after the preview even under MySQL
+    # repeatable read. The dispatcher holds the repository through reservation.
+    def check_reservation!
+      refuse!(:active_work_lock) if WorkUnitLock.landing_for(train.repository_id).lock.exists?
+      refuse!(:merge_train_in_progress) if MergeTrain.active.where(repository_id: train.repository_id).lock.exists?
+    end
+
     def refuse!(code)
       raise PendingActions::PreconditionMoot.new(I18n.t("repairs.availability.#{code}"), reason_code: code)
     end
@@ -103,8 +110,7 @@ module Repairs
     end
 
     def landing_locked?
-      key = "landing:repository:#{train.repository_id}"
-      WorkUnitLock.active.where("lock_key = ? OR lock_key LIKE ?", key, "#{key}:%").exists? ||
+      WorkUnitLock.landing_for(train.repository_id).exists? ||
         Job.where(repository_id: train.repository_id, state: "landing").exists?
     end
 
