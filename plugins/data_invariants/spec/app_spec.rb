@@ -304,6 +304,14 @@ RSpec.describe "Data Invariants application", type: :request do
       expect(response.body).not_to include("abc123")
     end
 
+    it "omits bare tokens from connection options for scoped users" do
+      target.action_grants.create!(user_id: user.id, action: "connections")
+      profile.update!(label: "ghp_" + "a" * 36, default_database: "sk-" + "b" * 32)
+      get url
+      expect(response.parsed_body.dig("target", "connections").sole).to eq(
+        "id" => profile.id, "engine" => engine, "schema" => "public")
+    end
+
     it "rejects a primary reused as its own replica before changing any rules" do
       sign_in_as(admin)
       replica = profile.dup
