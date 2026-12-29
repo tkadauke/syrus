@@ -12,6 +12,10 @@ models:
       matrix in spec/requests/api/v1/app/repair_availability_conformance_spec.rb
       separately checks the other operations and persistence boundaries.
   mirrors:
+  - path: app/services/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: self.requires_fresh_confirmation?
+    sha: aeed55fa0bf110f5
   - path: app/services/repairs/availability.rb
     owner: Availability
     constant: OPERATIONS
