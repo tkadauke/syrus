@@ -89,6 +89,7 @@ module BreakGlass
             repair.trigger_kind == kind && repair.job_id == job.id && repair.running? &&
             unit&.kind == kind && unit.workflow_id == repair.id && unit.running? &&
             unit.work_unit_locks.active.lock.exists?(lock_key: "job:#{job.id}") &&
+            repair.artifact("break_glass_state_mutations") == true &&
             BreakGlassEffect.operator_for(run).admin?
           raise Refused.new(:not_authorized)
         end

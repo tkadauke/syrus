@@ -610,6 +610,10 @@ models:
     sha: 7488f9287d48c302
   - path: app/services/repairs/availability.rb
     owner: Availability
+    method: resumable_run
+    sha: 1a9beae0e8f8aa36
+  - path: app/services/repairs/availability.rb
+    owner: Availability
     method: resume_session
     sha: 0cb0af3adc0551c9
   - path: app/services/repairs/availability.rb
