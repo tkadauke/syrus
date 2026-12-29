@@ -21,9 +21,11 @@ const postgresCard: ToolCardRenderer = {
 
 export default postgresCard
 
-export const examples: ToolCardExample[] = [{
-  id: "postgresql_read",
-  label: "PostgreSQL SELECT",
-  input: { operation: "query", profile_id: 7, sql: "SELECT 1" },
-  parsedResult: { available: true, read_only: true, statement: "SELECT 1", columns: ["?column?"], rows: [["1"]], row_count: 1, duration_ms: 2 }
-}]
+export const examples: ToolCardExample[] = [
+  {
+    id: "postgresql_read",
+    label: "PostgreSQL SELECT",
+    input: { operation: "query", profile_id: 7, sql: "SELECT 1" },
+    parsedResult: { available: true, read_only: true, statement: "SELECT 1", columns: ["?column?"], rows: [["1"]], row_count: 1, duration_ms: 2 }
+  }
+]

@@ -143,7 +143,10 @@ export function MysqlQueryBuilderTab({ connectionId, database, table }: { connec
   const sortOptions: MysqlPickerOption[] =
     mode === "summarize"
       ? [
-          ...aggregations.map((aggregation) => ({ value: aggregationAlias(aggregation, builderTable, join?.table), label: aggregationAlias(aggregation, builderTable, join?.table) })),
+          ...aggregations.map((aggregation) => ({
+            value: aggregationAlias(aggregation, builderTable, join?.table),
+            label: aggregationAlias(aggregation, builderTable, join?.table)
+          })),
           ...groupBy.map((ref) => ({ value: ref, label: ref }))
         ]
       : columns.length > 0

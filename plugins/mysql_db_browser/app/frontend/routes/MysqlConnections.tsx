@@ -688,7 +688,15 @@ function ConnectionActions({
           <StatusBadge tone="neutral">PostgreSQL</StatusBadge>
         ) : (
           <>
-            <Button aria-label={testLabel} disabled={test.isPending} onClick={() => test.mutate()} size="icon" title={testLabel} type="button" variant="secondary">
+            <Button
+              aria-label={testLabel}
+              disabled={test.isPending}
+              onClick={() => test.mutate()}
+              size="icon"
+              title={testLabel}
+              type="button"
+              variant="secondary"
+            >
               <ActionIcon>
                 <path d="M9 3h6" />
                 <path d="M10 3v6.5L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5-9.5V3" />

@@ -484,7 +484,9 @@ describe("MysqlConnections", () => {
 
   it("opens a saved PostgreSQL profile with schemas and read-only guidance", async () => {
     let resolveQuery!: () => void
-    const queryDelay = new Promise<void>((resolve) => { resolveQuery = resolve })
+    const queryDelay = new Promise<void>((resolve) => {
+      resolveQuery = resolve
+    })
     const { calls } = setupFetchMock([stagingConnection({ engine: "postgresql", port: 5432 })], { queryDelay, schemasTruncated: true })
     renderConnections()
     fireEvent.click(await screen.findByRole("button", { name: "Connect" }))
