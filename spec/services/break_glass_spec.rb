@@ -68,6 +68,20 @@ RSpec.describe BreakGlass::Fence do
     expect(held).to eq([ true, true ])
   end
 
+  it "allows a policy to acquire a separate intent before locking active descendants" do
+    active = Workflow.create!(job:, trigger_kind: "initial", state: "running", agent_provider: "claude")
+    intent = attach_work_unit(active).work_intent.dup
+    intent.update!(source_id: active.id + 1, state: "waiting", wait_reason: "dependency")
+
+    described_class.synchronize([ job.id ]) do |fenced|
+      expect(fenced).to be(false)
+      expect(Syrus::LockOrder::Checker.holds?(job)).to be(true)
+      expect(Syrus::LockOrder::Checker.holds?(active)).to be(false)
+      intent.request!
+    end
+    expect(intent.reload.state).to eq("requested")
+  end
+
   it "batches indirect owners across the planning pass" do
     unit
     other = Factories.job_record
