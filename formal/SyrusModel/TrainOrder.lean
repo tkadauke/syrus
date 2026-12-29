@@ -84,5 +84,21 @@ theorem order_respects_dependencies :
     (List.range 5).all (fun n => checkAll n (fun g => !acyclic n g || respects g (order n g))) = true := by
   native_decide
 
+/-- Removing the named conflict never re-sorts the retained Jobs. -/
+def eject (xs : List Nat) (member : Nat) := xs.filter (· != member)
+
+theorem eject_member_keeps_order (xs : List Nat) (member : Nat) :
+    (eject xs member).Sublist xs ∧ member ∉ eject xs member := by
+  exact ⟨List.filter_sublist, by simp [eject]⟩
+
+/-- Check the same graph domain as order_respects_dependencies, refusing
+    ejection whenever a retained Job still needs the excluded member. -/
+theorem eject_member_respects_dependencies :
+    (List.range 5).all (fun n => checkAll n (fun g =>
+      !acyclic n g || (List.range n).all fun j =>
+        let kept := eject (order n g) j
+        !(kept.all fun k => !(g k).contains j) || respects g kept)) = true := by
+  native_decide
+
 end TrainOrder
 end SyrusModel

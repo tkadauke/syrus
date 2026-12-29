@@ -55,6 +55,7 @@ module Steps
 
     def validate_epic_siblings!(train)
       unapproved_open = train.epic.work_jobs.where.not(state: "closed").where.not(state: %w[approved landing])
+      unapproved_open = unapproved_open.where.not(id: Array(workflow.artifact("ejected_job_ids")))
       return unless unapproved_open.any?
 
       ids = unapproved_open.order(:id).pluck(:id)
