@@ -38,7 +38,7 @@ module Mcp::Tools
 
         existing = Job.find_by_tracked_pr(repository: repository, pr_number: pr_number)
         if existing
-          return Mcp::Tools.success(pr_number: pr_number, pr_url: pr_url(repository, pr_number), already_ingested: true, job: job_payload(existing))
+          return Mcp::Tools.success(pr_number: pr_number, pr_url: pr_url(repository, pr_number), already_ingested: true, job: job_payload(existing, context))
         end
 
         client = GithubClient.for(repository: repository, user: context.user)
@@ -56,7 +56,7 @@ module Mcp::Tools
           pr_url: pr_url(repository, pr_number),
           already_ingested: false,
           classification: resolved_classification,
-          job: job_payload(job)
+          job: job_payload(job, context)
         )
       rescue Octokit::NotFound
         Mcp::Tools.invalid("pull request not found: ##{pr_number}")
@@ -68,10 +68,12 @@ module Mcp::Tools
 
       private
 
-      def job_payload(job)
+      def job_payload(job, context)
         return nil unless job
 
-        { id: job.id, slug: job.slug, state: job.state, kind: job.kind, epic_id: job.epic_id }
+        payload = { id: job.id, slug: job.slug, state: job.state, kind: job.kind, epic_id: job.epic_id }
+        McpToolPayloads::JobReferenceStatus.add!([ payload ], context: context)
+        payload
       end
 
       def pr_url(repository, pr_number)

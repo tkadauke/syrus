@@ -32,6 +32,7 @@ module Mcp::Tools
         sessions_by_id = preload_sessions(results)
         badges_by_chat_id = ChatResultBadges.for(sessions_by_id.values)
         payload = { results: results.filter_map { |row| result_payload(row, sessions_by_id, badges_by_chat_id) } }
+        McpToolPayloads::JobReferenceStatus.add!(payload[:results].flat_map { |row| row[:attached_jobs] }, context: mcp_context)
         payload[:message] = "No matching messages found." if payload[:results].empty?
 
         Mcp::Tools.success(payload)

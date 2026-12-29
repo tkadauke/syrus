@@ -30,7 +30,7 @@ describe("cancel_coding_checkout tool card", () => {
       expect(screen.getByText("canceled")).toBeInTheDocument()
       expect(screen.getByRole("link", { name: "tkadauke/syrus" })).toHaveAttribute("href", "/repositories/7")
       expect(screen.getByRole("link", { name: /JOB-4225/ })).toHaveAttribute("href", "/jobs/4225")
-      expect(screen.getByText("implemented")).toBeInTheDocument()
+      expect(screen.getByText("Awaiting review")).toBeInTheDocument()
       expect(screen.getAllByTitle("syrus/direct-4225-a-very-long-branch-name")[0]).toHaveClass("whitespace-normal", "break-all")
       expect(screen.getByText(/No code changes were preserved or applied by this cancellation/)).toBeInTheDocument()
       expect(screen.getByText("detached", { selector: "strong" })).toBeInTheDocument()
