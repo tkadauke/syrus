@@ -24,7 +24,7 @@ module Incidents
         incident = Incident.lock.find(incident_id) if incident_id
         policy = DecisionPolicy.for(action).new(incident, attrs[:proposal])
         raise Invalid unless policy.requires_incident? == incident.present?
-        policy.validate! unless incident
+        policy.validate_shape! unless incident
         raise Forbidden unless policy.visible?(user)
         raise Forbidden if run && !policy.workflow_scope?(run.job.repository_id)
 
@@ -38,7 +38,7 @@ module Incidents
           policy.validate!
           DecisionEvent.create!(**actor, decision_request: request, outcome: "requested", terminal: false)
           if incident && policy.eligible?(user)
-            supersede!(request, actor, action: action)
+            supersede!(request, actor, policy.replacements(DecisionRequest.where(action: action)))
           end
         elsif request.slice(*attrs.keys) != attrs.stringify_keys || request.requester.slice(*actor.keys) != actor.stringify_keys
           raise Conflict
@@ -49,11 +49,14 @@ module Incidents
 
     # Every writer holds the incident lock. A replacement never edits the
     # evidence or attribution of the request it displaces.
-    def self.supersede!(request, actor, **scope)
-      DecisionRequest.pending.where(incident_id: request.incident_id, **scope).where.not(id: request.id).each do |old|
-        next if scope.any? && request.policy.replacement_key != old.policy.replacement_key
-
-        DecisionEvent.create!(**actor, decision_request: old, terminal: true, outcome: "superseded")
+    def self.supersede!(request, actor, scope = DecisionRequest.all)
+      pending = scope.pending.where(incident_id: request.incident_id).where.not(id: request.id)
+      event = actor.merge(terminal: true, outcome: "superseded", created_at: Time.current)
+      # Only the fixed supersession outcome uses bulk insertion. A duplicate
+      # terminal event must roll back the whole decision.
+      pending.in_batches(of: 500, load: false) do |batch|
+        ids = batch.pluck(:id)
+        DecisionEvent.insert_all!(ids.map { |id| event.merge(decision_request_id: id) })
       end
     end
     private_class_method :supersede!

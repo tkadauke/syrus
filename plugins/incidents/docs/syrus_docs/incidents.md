@@ -47,5 +47,7 @@ delegated calls nor API tokens can sign. Requests survive the originating
 session and never expire into approval. Human requesters can withdraw
 pending requests. A changed incident or audience invalidates the old
 confirmation. Review the replacement evidence before deciding again.
+A request to reopen an incident invalidates earlier pending review sign-offs.
+Check the new impact evidence before requesting another sign-off.
 The history retains prior decisions, reasons, actors and times. A decision
 authorizes only the change displayed on its card.

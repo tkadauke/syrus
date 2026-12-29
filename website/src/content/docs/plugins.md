@@ -540,6 +540,8 @@ can confirm resolution, review sign-off or reopening. Sharing history with
 another repository also requires write access there. Each decision records
 the actor and evidence. A changed audience or incident requires fresh
 confirmation. Agents and bearer tokens cannot approve requests.
+A request to reopen an incident invalidates earlier pending review sign-offs.
+Check the new impact evidence before requesting another sign-off.
 
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`
