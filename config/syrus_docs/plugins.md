@@ -170,38 +170,25 @@ database, filesystem, network, and credential access. Install only reviewed
 plugin directories from trusted sources. Dropped-in plugins cannot add
 third-party Ruby gems; they may depend on Rails and use Syrus's plugin APIs.
 
-For packaged plugins, an administrator uploads the archive on **Admin →
-Plugins** or runs `syrus plugin install PATH`. Syrus validates the package and
-signature, rejects revoked releases, and stages a capability manifest for
-review. Staging does not change desired state. Confirmation is explicit; CLI
-scripts use `--yes`. The capability manifest is disclosure, not enforcement,
-and plugin tools still use normal permissions. Updates and removals follow the
-same confirmation gate. After confirmation, **Apply changes** synchronizes the
-active set and restarts the fleet. `syrus plugin list` reports versions, trust,
-sources, and health; `syrus plugin remove NAME` stages removal. Import/export
-lockfiles record name, version, digest, source, and registry provenance while
-the database remains canonical.
+Administrators upload packages in **Admin → Plugins** or run `syrus plugin install PATH`.
+Syrus validates the package and signature, rejects revoked releases, and stages a
+capability manifest for review. It discloses capabilities without changing tool permissions.
+Installs, updates, and removals change desired state only after confirmation (CLI `--yes`).
+**Apply changes** synchronizes plugins and restarts the fleet.
 
-If Syrus saves a plugin change but cannot publish the signed manifest, it
-retries in the background. If the revision stays at zero after installation
-or the manifest remains stale, restore storage access and run this command
-in the affected Syrus application environment.
+Syrus retries failed manifest writes in the background. If the revision stays at zero or
+the manifest stays stale, restore storage access and run `bin/rails plugin_desired_state:publish`
+in the affected instance. It prints the revision and leaves it unchanged when the signed
+manifest is current. Then select **Admin → Plugins → Apply changes**.
 
-```sh
-bin/rails plugin_desired_state:publish
-```
+`syrus plugin list` reports versions, trust, sources, and health. `syrus plugin remove NAME`
+stages removal. Lockfiles preserve name, version, digest, source, and registry provenance
+for import/export. The database remains authoritative.
 
-The command publishes the current selection and prints its revision. You can
-run it again safely. If the manifest and signature are already current, the
-revision stays the same. Then use **Apply changes** in **Admin → Plugins**.
-
-`syrus plugin install NAME[@VERSION]` first reuses a stored release, which
-supports rollback, then consults the synchronized git registry index at
-`$SYRUS_DATA_ROOT/plugin-registry/index/NAME/VERSION.json`. Each entry contains
-`name`, `version`, `artifact_url`, and `signature_url`; artifact URLs must use
-HTTPS. Omitting the version selects the highest indexed semantic version. The
-downloaded archive and detached signature pass through the same validation,
-trust, storage, and confirmation path as an upload.
+`syrus plugin install NAME[@VERSION]` tries stored releases first for rollback, then checks
+`$SYRUS_DATA_ROOT/plugin-registry/index/NAME/VERSION.json` (highest semantic version by default).
+Entries specify `name`, `version`, HTTPS `artifact_url`, and `signature_url`. Downloads follow
+the same validation, trust, storage, and confirmation steps as uploads.
 
 The built-in canonical registry is enabled by default and administrators can
 disable it or add additional HTTPS or git+https registries. The legacy
