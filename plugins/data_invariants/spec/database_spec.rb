@@ -314,7 +314,8 @@ RSpec.describe DataInvariants::Database do
 
     it "checks the published version with its brokered login, clock and read-only snapshot" do
       version = DataInvariants::RuleVersions.publish!(**options)
-      rule.update!(enabled: true)
+      DataInvariants::RuleActivation.new(rule, context).activate!(version_id: version.id, operation: "full_reset")
+      rule.reload
       statement = instance_double(Mysql2::Statement, execute: result, close: nil)
       client = instance_double(Mysql2::Client, prepare: statement, query: nil, close: nil)
       allow(Mysql2::Client).to receive(:new).and_return(client)
@@ -326,6 +327,28 @@ RSpec.describe DataInvariants::Database do
       expect(client).to have_received(:query).with("START TRANSACTION READ ONLY")
       expect(client).to have_received(:query).with("ROLLBACK")
       expect(client).to have_received(:close)
+    end
+
+    it "uses the configured replica for publication and checks and retains only numeric replication metadata" do
+      primary = CredentialStore::Credential.create!(name: "Primary", credential_type: "database",
+        scope_type: "instance", created_by: user, payload: "private primary")
+      target.update!(credential_id: primary.id, replica_credential_id: credential.id)
+      version = DataInvariants::RuleVersions.publish!(**options)
+      expect(version.evaluation["credential_id"]).to eq(credential.id)
+      DataInvariants::RuleActivation.new(rule, context).activate!(version_id: version.id, operation: "full_reset")
+
+      statement = instance_double(Mysql2::Statement, execute: result, close: nil)
+      client = instance_double(Mysql2::Client, prepare: statement, query: nil, close: nil)
+      expect(Mysql2::Client).to receive(:new).with(hash_including(host: connection.host)).and_return(client)
+      allow(client).to receive(:query).with(/SELECT UNIX_TIMESTAMP/).and_return([ { "epoch" => 123456 } ])
+      allow(client).to receive(:query).with("SHOW REPLICA STATUS").and_return([
+        { "Seconds_Behind_Source" => 4, "Exec_Source_Log_Pos" => 123, "Last_Error" => "private diagnostic" }
+      ])
+      check = DataInvariants::Scheduler.manual!(rule.reload, user: user)
+      DataInvariants::CheckJob.perform_now(check.id)
+      expect(check.reload.observations).to eq("available" => true, "replica" => true, "lag_seconds" => 4, "position" => "123")
+      expect(check.runtime_usage).to include("statements" => 3)
+      expect(audits.to_json).not_to include("private")
     end
 
     it "requires a reset when the same credential points at another database" do

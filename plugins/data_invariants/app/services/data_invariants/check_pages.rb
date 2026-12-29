@@ -2,15 +2,16 @@ module DataInvariants
   # The adapter drives this iterator inside one read-only repeatable-read
   # transaction. Only the seek key changes between statements.
   class CheckPages
-    attr_reader :definition, :fingerprint, :complete
+    attr_reader :definition, :fingerprint, :complete, :budget
 
     def initialize(check, database)
       @check = check
+      @budget = RuntimeBudget.new(check.target, check)
       version = check.rule_version
       config = version.evaluation
       @fingerprint = config.fetch("source_fingerprint")
       @types = config.fetch("identity_types")
-      raise Database::Rejected unless config.fetch("credential_id") == check.target.credential_id &&
+      raise Database::Rejected unless config.fetch("credential_id") == check.target.read_credential_id &&
         config.fetch("target_id") == check.target_id && version.rule_id == check.rule_id
 
       @definition = RuleDefinition.published(version)
@@ -37,7 +38,22 @@ module DataInvariants
       time = Time.at(BigDecimal(row.fetch("epoch").to_s)).utc
       observations = { available: true }
       observations[:replica] = row["replica"] == "t" if row.key?("replica")
-      observations[:replay_epoch] = row["replay_epoch"] if row["replay_epoch"]
+      if observations[:replica]
+        replay = row["replay_epoch"].to_s
+        if /\A\d{1,12}(?:\.\d{1,6})?\z/.match?(replay)
+          observations[:replay_epoch] = replay
+          observations[:lag_seconds] = [ time.to_f - replay.to_f, 0 ].max
+        elsif Integer === row["lag"] && row["lag"] >= 0
+          observations[:lag_seconds] = row["lag"]
+        end
+        position = row["position"].to_s
+        observations[:position] = position if %r{\A(?:[0-9A-F]{1,8}/[0-9A-F]{1,8}|\d{1,20})\z}.match?(position)
+      end
+      limit = @check.target.limits["max_lag_seconds"]
+      if limit && (!observations[:lag_seconds] || observations[:lag_seconds] > limit)
+        persist!(observations: @check.observations.to_h.slice("cursor").merge(observations))
+        raise RuntimeBudget::Pressure
+      end
       if @incremental
         @lower = @check.cursor_lower
         time = @check.server_time || time
@@ -127,6 +143,8 @@ module DataInvariants
         raise Database::Rejected unless @check.running_attempt? && DataInvariants.enabled? && rule.enabled?
 
         @violations&.persist!
+        budget.guard!(poll: false)
+        attributes[:runtime_usage] = budget.usage.dup
         @check.update!(attributes)
       end
     end

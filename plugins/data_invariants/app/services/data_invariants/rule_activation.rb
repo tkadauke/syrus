@@ -34,7 +34,7 @@ module DataInvariants
       @original = @rule.attributes
       target = @rule.target
       config = version.evaluation
-      raise Invalid unless config["source_fingerprint"] && config["credential_id"] == target.credential_id &&
+      raise Invalid unless config["source_fingerprint"] && config["credential_id"] == target.read_credential_id &&
         config["target_id"] == target.id
       raise Invalid unless %w[resume rewind full_reset].include?(operation)
       reject!(version, :missing_credentials) unless target.credential_available?
