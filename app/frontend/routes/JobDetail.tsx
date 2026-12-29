@@ -2530,21 +2530,27 @@ function JobOwnerLabel({ payload, command, prefix }: { payload: JobDetailPayload
 
 function UnsatisfiedDependencies({ payload, command }: { payload: JobDetailPayload; command: ReturnType<typeof useJobCommand> }) {
   const { t } = useT("jobs")
-  const count = payload.unsatisfied_dependencies.length
+  const blockers = payload.unsatisfied_dependencies
+  const count = blockers.length
+  const hasOrphan = blockers.some((dependency) => dependency.unresolved_ref_state === "orphaned")
   return (
     <Notice tone="warning">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <span className="font-medium">{t("blocked_on", { count })}</span>
-          <span className="ml-2 inline-flex flex-wrap gap-x-2 gap-y-1">
-            {payload.unsatisfied_dependencies.map((dependency, index) => (
-              <span key={dependency.id}>
-                {index > 0 ? <span className="mr-2">,</span> : null}
+          <ul className={hasOrphan ? "my-2 list-disc space-y-1 pl-5 break-words" : "ml-2 inline-flex flex-wrap gap-x-2 gap-y-1"}>
+            {blockers.map((dependency, index) => (
+              <li key={dependency.id}>
                 <DependencyLink dependency={dependency} />
-              </span>
+                {!hasOrphan && index < count - 1 ? "," : null}
+              </li>
             ))}
-          </span>
-          <span className="ml-1">{dependencyBlockerMessage(t, payload.unsatisfied_dependencies, payload.job.epic_id)}</span>
+          </ul>
+          {hasOrphan ? (
+            <p>{t("blocked_orphaned_dependency")}</p>
+          ) : (
+            <span className="ml-1">{dependencyBlockerMessage(t, blockers, payload.job.epic_id)}</span>
+          )}
         </div>
         {payload.actions.can_override_dependencies ? (
           <CommandButton
@@ -2561,10 +2567,6 @@ function UnsatisfiedDependencies({ payload, command }: { payload: JobDetailPaylo
 }
 
 function dependencyBlockerMessage(t: ReturnType<typeof useT>["t"], dependencies: JobDependency[], epicId?: number | null) {
-  if (dependencies.some((dependency) => dependency.unresolved_ref_state === "orphaned")) {
-    return t("blocked_orphaned_dependency")
-  }
-
   const deploymentStageNames = deploymentStageDependencyNames(dependencies)
   if (deploymentStageNames.length > 0) {
     const deploymentStageTargets = deploymentStageDependencyTargets(t, dependencies)
@@ -2576,6 +2578,10 @@ function dependencyBlockerMessage(t: ReturnType<typeof useT>["t"], dependencies:
     return t(deploymentStageNames.length === 1 ? "blocked_auto_start_deployment_stage_one" : "blocked_auto_start_deployment_stage_other", {
       stages: deploymentStageNames.join(", ")
     })
+  }
+
+  if (dependencies.some((dependency) => dependency.satisfaction_mode === "closed" || dependency.unresolved_ref_kind === "proposal")) {
+    return t("blocked_dependency_requirements")
   }
 
   if (epicId != null && dependencies.some((dependency) => dependency.depends_on_job?.epic_id === epicId)) {
@@ -2852,6 +2858,9 @@ function DependenciesPanel({ payload, command }: { payload: JobDetailPayload; co
                     ) : null}
                     {dependency.satisfaction_mode === "landed" ? (
                       <span className="text-xs text-gray-500 dark:text-gray-400">{t("dependency_waits_for_landing")}</span>
+                    ) : null}
+                    {dependency.satisfaction_mode === "closed" && !epicTarget ? (
+                      <span className="text-xs text-gray-500 dark:text-gray-400">{t("dependency_waits_for_closure")}</span>
                     ) : null}
                     {!dependency.succeeded ? <TonePill tone="amber">{t("dependency_not_yet_satisfied")}</TonePill> : null}
                   </span>
