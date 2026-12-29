@@ -693,11 +693,11 @@ module Mcp::Tools
         epic_slugs = epic[:depends_on].reject { |token| token.match?(/\Aepic:\d+\z/) }
         job_slugs = epic[:dependency_requirements].filter_map { |entry| entry["proposal_slug"] }
         proposal.dependency_edges.destroy_all
-        (epic_slugs | job_slugs).each do |slug|
-          ChatProposalDependency.create!(
-            proposal: proposal,
-            depends_on: chat_session.proposals.find_by!(slug: slug)
-          )
+        slugs = epic_slugs | job_slugs
+        cards = chat_session.proposals.where(slug: slugs).index_by(&:slug)
+        slugs.each do |slug|
+          target = cards.fetch(slug) { raise ArgumentError, "unknown depends_on slug: #{slug}" }
+          ChatProposalDependency.create!(proposal: proposal, depends_on: target)
         end
       end
 

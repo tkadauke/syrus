@@ -70,9 +70,15 @@ module Mcp::Tools
       def epic_job_requirements(epic)
         gates = epic.dependencies.where(depends_on_epic_id: nil)
           .includes(:unresolved_chat_proposal, depends_on_job: [ :repository, :deployment_stage_statuses ]).order(:id)
-        visible_ids = Job.visible_to(current_user).where(id: gates.filter_map(&:depends_on_job_id)).pluck(:id).to_set
+        jobs = Job.visible_to(current_user)
+        jobs = jobs.where(id: mcp_context.allowed_job_ids) if mcp_context&.allowed_job_ids
+        visible_ids = jobs.where(id: gates.filter_map(&:depends_on_job_id)).pluck(:id).to_set
+        visible_cards = ChatProposal.visible_dependency_targets(current_user, chats: accessible_chat_sessions_scope)
+          .where(id: gates.filter_map(&:unresolved_chat_proposal_id)).pluck(:id).to_set
         gates.filter_map do |gate|
           if gate.pending?
+            next unless visible_cards.include?(gate.unresolved_chat_proposal_id)
+
             card = gate.unresolved_chat_proposal
             next unless card.direct_job_proposal?
 

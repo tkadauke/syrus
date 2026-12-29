@@ -35,6 +35,25 @@ RSpec.describe Mcp::Tools::ReadEpicTool do
     count
   end
 
+  it "omits whole-Epic targets outside the reader's chat or repository access" do
+    owner = Factories.user
+    shared = Factories.repository(user: owner)
+    shared.repository_memberships.create!(user: user, role: "read")
+    private_repo = Factories.repository(user: owner)
+    epic = Factories.epic(user: owner, repository: shared)
+    private_chat = ChatSession.create!(user: owner, repository: shared)
+    private_card = private_chat.proposals.create!(slug: "private-chat", title: "API", body: "Build.", kind: "job")
+    shared_chat = ChatSession.create!(user: owner, repository: shared)
+    shared_chat.chat_participants.create!(user: user, role: "member")
+    restricted = shared_chat.proposals.create!(slug: "private-repo", title: "API", body: "Build.", kind: "job", repository: private_repo)
+    upstream = Factories.job_record(user: owner, repository: private_repo)
+    EpicDependency.create!(epic: epic, unresolved_chat_proposal: private_card)
+    EpicDependency.create!(epic: epic, unresolved_chat_proposal: restricted)
+    EpicDependency.create!(epic: epic, depends_on_job: upstream)
+
+    expect(tool_payload(call_tool(id: epic.id)).dig(:epic, :depends_on_jobs)).to eq([])
+  end
+
   it "reports pending and resolved whole-Epic Job requirements separately from child dependencies" do
     epic = Factories.epic(user: user, repository: repository)
     card = chat_session.proposals.create!(slug: "api", title: "API", body: "Build.", kind: "job")

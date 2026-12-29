@@ -79,6 +79,13 @@ class ChatProposal < ApplicationRecord
 
   scope :pending, -> { proposed }
 
+  # A filed Epic can be shared more widely than the proposal it waits for.
+  def self.visible_dependency_targets(user, chats:)
+    # Use the repository recorded at creation. Later chat attachments must
+    # never grant access to a proposal with no recorded repository.
+    where(chat_session_id: chats.select(:id), repository_id: Repository.accessible_repository_ids_for(user))
+  end
+
   validates :slug, :title, :body, presence: true
   validates :slug, uniqueness: { scope: :chat_session_id }
   validates :provider_setting, presence: true, inclusion: { in: ->(_) { Job.provider_settings } }

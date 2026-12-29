@@ -8,12 +8,19 @@ class ChatEpicProposalDependencyWirer
   def wire_for!(proposal)
     return unless proposal&.epic
 
+    existing = nil
     each_job_prerequisite(proposal) do |target, attributes|
       validate_dependency_target!(target, **attributes)
       reference = target.is_a?(Job) ? { depends_on_job: target } : { unresolved_chat_proposal: target }
-      gate = EpicDependency.find_or_initialize_by(epic: proposal.epic, **reference)
-      verify_requirement!(gate, attributes) if gate.persisted?
-      gate.update!(attributes) if gate.new_record?
+      existing ||= proposal.epic.dependencies.where(depends_on_epic_id: nil).index_by do |gate|
+        [ gate.depends_on_job_id, gate.unresolved_chat_proposal_id ]
+      end
+      key = [ reference[:depends_on_job]&.id, reference[:unresolved_chat_proposal]&.id ]
+      if existing.key?(key)
+        verify_requirement!(existing.fetch(key), attributes)
+      else
+        EpicDependency.create!(epic: proposal.epic, **reference, **attributes)
+      end
     end
 
     rewrite_resolved_tokens!(proposal)
