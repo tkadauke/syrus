@@ -50,11 +50,11 @@ for (const viewport of [
     const bashTitle = page.getByText("Bash", { exact: true })
     const bashSummary = bashTitle.locator("xpath=ancestor::summary")
     await expect(bashSummary.getByText("Running", { exact: true })).toBeVisible()
-    const preview = bashSummary.getByTestId("tool-group-preview")
-    await expect(preview).toBeVisible()
-    expect(await preview.textContent()).toBe(MULTILINE_BASH_COMMAND.replace(/\s+/g, " "))
+    const commandPreview = bashSummary.getByTestId("tool-group-preview")
+    await expect(commandPreview).toBeVisible()
+    expect(await commandPreview.textContent()).toBe(MULTILINE_BASH_COMMAND.replace(/\s+/g, " ").trim())
     if (viewport.width <= 402) {
-      expect(await preview.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+      expect(await commandPreview.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
     }
     await bashSummary.click()
     const expandedCalls = bashSummary.locator("xpath=following-sibling::div[1]")
