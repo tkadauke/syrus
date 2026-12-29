@@ -1,0 +1,17 @@
+{
+  "id": "repair-workspace-source",
+  "area": "engine",
+  "title": "Failed-tree repairs select a snapshot or verified durable source",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "BreakGlass::Workspace first setup",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "WorkspaceCheckoutSource.repair_writable_iff",
+  "notes": "Exhausts the 32 Boolean input combinations for selection before rename. A refused precondition blocks both alternatives. Only an absent tree permits durable recovery. The fixture exercises an unexpected destination, with separate Ruby regressions for contention and invalid checkouts. Assumes truthful storage, lock, copy, lineage and fetched SHA observations under the preparation lock. Excludes concurrency, transport exceptions, persistence, subsequent setup, agent edits and publication."
+}
