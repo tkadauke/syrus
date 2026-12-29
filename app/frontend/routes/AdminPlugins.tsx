@@ -19,6 +19,11 @@ import {
   stagePluginRemoval,
   stageStoredPluginRelease,
   confirmPluginChange,
+  discardPluginChange,
+  publishPluginChanges,
+  deletePluginRelease,
+  stageUploadedPluginRelease,
+  type PluginInstallerChange,
   applyPluginChanges,
   type AdminPlugin,
   type AdminPluginCapability,
@@ -33,6 +38,7 @@ import { Button, buttonClasses } from "../components/Button"
 import { FilterBar, filterTreeFromPayload, topFilterChildren } from "../components/FilterBar"
 import { usePageTitle } from "../hooks/usePageTitle"
 import { useT } from "../hooks/useT"
+import { ApiError } from "../api/client"
 import { errorMessage } from "../lib/errorMessage"
 import { Markdown } from "../lib/Markdown"
 import * as pageReload from "../lib/pageReload"
@@ -128,7 +134,6 @@ function PluginInstallerPanel() {
   const queryClient = useQueryClient()
   const [file, setFile] = useState<File | null>(null)
   const [fileInputKey, setFileInputKey] = useState(0)
-  const [restartRequired, setRestartRequired] = useState(false)
   const [catalogTerm, setCatalogTerm] = useState("")
   const [catalogRegistry, setCatalogRegistry] = useState("")
   const installer = useQuery({ queryKey: ["admin", "plugin-installer"], queryFn: fetchPluginInstaller })
@@ -137,36 +142,48 @@ function PluginInstallerPanel() {
     queryFn: () => fetchPluginRegistryCatalog(catalogTerm, catalogRegistry)
   })
   const catalogOverview = useQuery({ queryKey: ["admin", "plugin-registry-overview"], queryFn: () => fetchPluginRegistryCatalog() })
-  const stage = useMutation({
-    mutationFn: stagePluginArchive,
-    onSuccess: () => {
-      setFile(null)
-      setFileInputKey((key) => key + 1)
-      void queryClient.invalidateQueries({ queryKey: ["admin", "plugin-installer"] })
-    }
-  })
-  const restore = useMutation({
-    mutationFn: ({ name, version, registry }: { name: string; version: string; registry?: string }) => stageStoredPluginRelease(name, version, registry),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["admin", "plugin-installer"] })
-  })
-  const remove = useMutation({
-    mutationFn: stagePluginRemoval,
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["admin", "plugin-installer"] })
-  })
-  const confirm = useMutation({
-    mutationFn: confirmPluginChange,
-    onSuccess: () => {
-      setRestartRequired(true)
-      void queryClient.invalidateQueries({ queryKey: ["admin", "plugin-installer"] })
+  const [notice, setNotice] = useState("")
+  const [deleting, setDeleting] = useState<number | null>(null)
+  const mutation = useMutation({
+    mutationFn: ({ run }: { run: () => Promise<unknown>; change?: PluginInstallerChange }) => run(),
+    onMutate: () => {
+      setNotice("")
+      setDeleting(null)
+    },
+    onSettled: async (_, error, { change }) => {
+      const result = await installer.refetch()
       void queryClient.invalidateQueries({ queryKey: ["admin", "plugins"] })
+      if (!error) return
+
+      const message = errorMessage(error, t("plugins.installer.error"))
+      const data = result.isSuccess ? result.data : undefined
+      const installed = data?.installations.find((item) => item.name === change?.name)
+      const saved =
+        change &&
+        data &&
+        !data.pending_changes.some((item) => item.id === change.id) &&
+        (change.action === "remove"
+          ? !installed
+          : installed && installed.version === change.version && (!change.release_id || installed.release_id === change.release_id))
+      if (change && (saved || (error instanceof ApiError && error.code === "plugin_change_saved"))) {
+        const outcome = t(`plugins.installer.saved.${change.action}`, { name: change.name, version: change.version })
+        setNotice(t(data?.publication === "unpublished" ? "plugins.installer.publish_failed" : "plugins.installer.saved_error", { outcome, message }))
+      } else {
+        setNotice(message)
+      }
     }
   })
-  const apply = useMutation({ mutationFn: applyPluginChanges, onSuccess: () => setRestartRequired(false) })
+  const busy = mutation.isPending
+  const run = (action: () => Promise<unknown>) => mutation.mutate({ run: action })
+  const pending = installer.data?.pending_changes ?? []
+  const releases = installer.data?.available_releases?.filter((release) => !pending.some((change) => change.release_id === release.id)) ?? []
+  const unpublished = installer.data?.publication === "unpublished"
 
   return (
     <Surface aria-label={t("plugins.installer.aria")} role="region">
       <SectionHeading>{t("plugins.installer.heading")}</SectionHeading>
       <p className="mt-1 text-sm text-text-secondary">{t("plugins.installer.body")}</p>
+      <p className="mt-2 text-sm text-text-secondary">{t("plugins.installer.trust")}</p>
       <div className="mt-4 border-t border-border pt-4">
         <PluginRegistriesPanel />
       </div>
@@ -210,14 +227,14 @@ function PluginInstallerPanel() {
                   <div className="flex flex-wrap items-center gap-2">
                     <strong>{entry.name}</strong>
                     <span>{entry.version}</span>
-                    <span className="rounded-full bg-surface-secondary px-2 py-0.5 text-xs">{entry.trust_label}</span>
+                    <span className="rounded-full bg-surface-secondary px-2 py-0.5 text-xs">{t(`plugins.trust_labels.${entry.trust_label}`)}</span>
                     <span className="rounded-full bg-surface-secondary px-2 py-0.5 text-xs">{t("plugins.registry.source", { name: entry.registry_name })}</span>
                   </div>
                   <p className="mt-1 text-sm text-text-secondary">{entry.description}</p>
                   <Button
                     className="mt-2"
-                    disabled={restore.isPending}
-                    onClick={() => restore.mutate({ name: entry.name, version: entry.version, registry: entry.registry_id?.toString() || entry.registry_name })}
+                    disabled={busy}
+                    onClick={() => run(() => stageStoredPluginRelease(entry.name, entry.version, entry.registry_id?.toString() || entry.registry_name))}
                   >
                     {t("plugins.registry.install")}
                   </Button>
@@ -232,7 +249,12 @@ function PluginInstallerPanel() {
         className="mt-3 flex flex-wrap items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault()
-          if (file) stage.mutate(file)
+          if (file)
+            run(async () => {
+              await stagePluginArchive(file)
+              setFile(null)
+              setFileInputKey((key) => key + 1)
+            })
         }}
       >
         <Input
@@ -242,72 +264,134 @@ function PluginInstallerPanel() {
           onChange={(event) => setFile(event.target.files?.[0] || null)}
           type="file"
         />
-        <Button disabled={!file || stage.isPending} type="submit">
-          {stage.isPending ? t("plugins.installer.staging") : t("plugins.installer.stage")}
+        <Button disabled={!file || busy} type="submit">
+          {t("plugins.installer.stage")}
         </Button>
       </form>
-      {stage.isError || restore.isError || remove.isError || confirm.isError ? (
-        <p className="mt-2 text-sm text-danger">{t("plugins.installer.error")}</p>
-      ) : null}
-      {restartRequired ? (
+      {notice && (
+        <p role="alert" className="mt-2 text-sm text-danger">
+          {notice}
+        </p>
+      )}
+      {installer.isError && (
+        <p role="alert" className="mt-2 text-sm text-danger">
+          {errorMessage(installer.error, t("plugins.error_load"))}
+        </p>
+      )}
+      {installer.data?.publication === "unknown" && <p role="alert">{t("plugins.installer.health.unknown")}</p>}
+      {unpublished || installer.data?.apply_required ? (
         <div className="mt-3 rounded border border-warning p-3">
-          <p className="text-sm">{t("plugins.installer.restart_required")}</p>
-          <Button className="mt-2" disabled={apply.isPending} onClick={() => apply.mutate()}>
-            {t("plugins.installer.apply")}
+          <p className="text-sm">{t(unpublished ? "plugins.installer.unpublished" : "plugins.installer.restart_required")}</p>
+          <Button className="mt-2" disabled={busy} onClick={() => run(unpublished ? publishPluginChanges : applyPluginChanges)}>
+            {t(unpublished ? "plugins.installer.publish" : "plugins.installer.apply")}
           </Button>
         </div>
       ) : null}
-      {installer.data?.pending_changes?.map((change) => (
+      {pending.map((change) => (
         <div className="mt-4 rounded border border-border p-3" key={change.id}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <strong>
               {change.name} {change.version}
             </strong>
-            <span>{t(`plugins.installer.actions.${change.action}`)}</span>
+            {change.trust_label && <span className="text-sm">{t(`plugins.trust_labels.${change.trust_label}`)}</span>}
           </div>
-          <p className="mt-2 text-sm font-medium">{t("plugins.installer.capabilities")}</p>
-          <ul className="mt-1 text-sm text-text-secondary">
-            {Object.entries(change.capability_diff).map(([key, diff]) => (
-              <li key={key}>
-                {key}: +{diff.added.join(", ") || "—"} / −{diff.removed.join(", ") || "—"}
-              </li>
-            ))}
-          </ul>
+          <CapabilityChanges change={change} />
           <p className="mt-2 text-sm text-warning">{t("plugins.installer.disclosure")}</p>
-          <Button className="mt-2" disabled={confirm.isPending} onClick={() => confirm.mutate(change.id)}>
-            {t("plugins.installer.confirm")}
-          </Button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              disabled={busy}
+              variant={change.action === "remove" ? "danger" : "primary"}
+              onClick={() => mutation.mutate({ run: () => confirmPluginChange(change.id), change })}
+            >
+              {t(`plugins.installer.actions.${change.action}`, { name: change.name, version: change.version })}
+            </Button>
+            <Button disabled={busy} variant="secondary" onClick={() => run(() => discardPluginChange(change.id))}>
+              {t("plugins.installer.discard", { name: change.name })}
+            </Button>
+          </div>
         </div>
       ))}
       {installer.data?.installations?.length ? (
         <div className="mt-4 space-y-2">
+          <SectionHeading>{t("plugins.installer.installed")}</SectionHeading>
           {installer.data.installations.map((item) => (
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm" key={item.name}>
-              <span>
-                {item.name} {item.version} · {item.source} · {t(`plugins.trust_labels.${item.trust_label}`)} · {item.health}
-              </span>
-              <Button onClick={() => remove.mutate(item.name)}>{t("plugins.installer.remove")}</Button>
+              <div>
+                <strong>
+                  {item.name} {item.version}
+                </strong>{" "}
+                · {t(`plugins.installer.sources.${item.source}`)} · {t(`plugins.trust_labels.${item.trust_label}`)}
+                <p>{t(`plugins.installer.health.${item.health}`)}</p>
+              </div>
+              <Button
+                variant="secondary"
+                disabled={busy || pending.some((change) => change.name === item.name)}
+                onClick={() => run(() => stagePluginRemoval(item.name))}
+              >
+                {t("plugins.installer.remove", { name: item.name })}
+              </Button>
             </div>
           ))}
         </div>
       ) : null}
-      {installer.data?.available_releases?.length ? (
+      {releases.length ? (
         <div className="mt-4 space-y-2">
-          <p className="text-sm font-medium">{t("plugins.installer.stored_releases")}</p>
-          {installer.data.available_releases.map((release) => (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-sm" key={`${release.name}-${release.version}`}>
-              <span>
-                {release.name} {release.version} · {t(`plugins.trust_labels.${release.trust_label}`)}
+          <SectionHeading>{t("plugins.installer.stored_releases")}</SectionHeading>
+          {releases.map((release) => (
+            <div className="flex flex-wrap items-center gap-2 text-sm" key={release.id}>
+              <span className="mr-auto">
+                {release.name} {release.version} · {t(`plugins.installer.sources.${release.source}`)} · {t(`plugins.trust_labels.${release.trust_label}`)} ·{" "}
+                {release.digest?.slice(0, 12)}
               </span>
-              <Button disabled={restore.isPending} onClick={() => restore.mutate(release)}>
-                {t("plugins.installer.restore")}
+              <Button
+                variant="secondary"
+                disabled={busy || pending.some((change) => change.name === release.name)}
+                onClick={() => run(() => stageUploadedPluginRelease(release.id))}
+              >
+                {t("plugins.installer.restore", release)}
               </Button>
+              <Button
+                variant="danger"
+                disabled={busy || installer.data?.publication !== "published"}
+                onClick={() => (deleting === release.id ? run(() => deletePluginRelease(release.id)) : setDeleting(release.id))}
+              >
+                {t(deleting === release.id ? "plugins.installer.confirm_delete" : "plugins.installer.delete", release)}
+              </Button>
+              {deleting === release.id && (
+                <Button variant="secondary" onClick={() => setDeleting(null)}>
+                  {t("plugins.installer.cancel")}
+                </Button>
+              )}
             </div>
           ))}
         </div>
       ) : null}
     </Surface>
   )
+}
+
+function CapabilityChanges({ change }: { change: PluginInstallerChange }) {
+  const { t } = useT("admin")
+  const entries = Object.entries(change.capability_diff)
+  if (!entries.some(([, diff]) => diff.added.length || diff.removed.length)) {
+    return <p className="mt-2 text-sm">{t("plugins.installer.unchanged")}</p>
+  }
+  return (["added", "removed"] as const).map((side) => {
+    const groups = entries.filter(([, diff]) => diff[side].length)
+    if (!groups.length) return null
+    return (
+      <div className="mt-2 text-sm" key={side}>
+        <p className="font-medium">{t(`plugins.installer.${side}`)}</p>
+        <ul className="list-disc space-y-1 pl-5 text-text-secondary [overflow-wrap:anywhere]">
+          {groups.map(([key, diff]) => (
+            <li key={key}>
+              {t(`plugins.installer.groups.${key}`, { defaultValue: key.replaceAll("_", " ") })} · {diff[side].join(", ")}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
+  })
 }
 
 function PluginRegistriesPanel() {

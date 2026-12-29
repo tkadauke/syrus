@@ -1431,7 +1431,7 @@ describe("AdminPlugins", () => {
         return Promise.resolve(
           jsonResponse({
             installations: [{ name: "calendar", version: "3.0.0", source: "registry", trust_label: "official", digest: "abc", health: "healthy" }],
-            available_releases: [{ name: "weather", version: "1.0.0", source: "upload", trust_label: "verified" }],
+            available_releases: [{ id: 3, name: "weather", version: "1.0.0", source: "upload", trust_label: "verified" }],
             pending_changes: [
               {
                 id: 4,
@@ -1454,11 +1454,135 @@ describe("AdminPlugins", () => {
     fireEvent.click(screen.getByRole("button", { name: "External" }))
 
     expect(await screen.findByText("weather 2.0.0")).toBeInTheDocument()
-    expect(screen.getByText("routes: +/weather / −/forecast")).toBeInTheDocument()
-    expect(screen.getByText(/disclosure, not enforcement/)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Confirm desired-state change" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument()
-    expect(screen.getByText(/calendar 3\.0\.0 · registry · Official · healthy/)).toBeInTheDocument()
+    expect(screen.getByText("Adds access to")).toBeVisible()
+    expect(screen.getByText("Routes · /weather")).toBeVisible()
+    expect(screen.getByText("Removes access to")).toBeVisible()
+    expect(screen.getByText("Routes · /forecast")).toBeVisible()
+    expect(screen.getByText(/It does not limit what their code can do/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Update weather to 2.0.0" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Install weather 1.0.0" })).toBeInTheDocument()
+    expect(screen.getByText("Loaded and healthy")).toBeVisible()
+  })
+
+  it("reloads after a committed removal fails to publish and shows the server error", async () => {
+    let saved = false
+    const path = "/api/v1/app/admin/plugin_installer"
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      if (String(input) === path + "/changes/7/confirm") {
+        saved = true
+        return jsonResponse({ error: { code: "plugin_change_saved", message: "Storage unavailable" } }, 500)
+      }
+      if (String(input) === path)
+        return jsonResponse({
+          publication: saved ? "unpublished" : "published",
+          installations: saved ? [] : [{ name: "weather", version: "1.0", source: "upload", health: "healthy", trust_label: "unsigned_local" }],
+          pending_changes: saved
+            ? []
+            : [
+                {
+                  id: 7,
+                  name: "weather",
+                  action: "remove",
+                  capability_diff: { public_host_apis: { added: [], removed: ["Syrus::Host::ToolContext"] } }
+                }
+              ]
+        })
+      return jsonResponse({ plugins: [] })
+    })
+    renderRoute(<AdminPlugins />)
+    fireEvent.click(screen.getByRole("button", { name: "External" }))
+    expect(await screen.findByText("Removes access to")).toBeVisible()
+    expect(screen.getByText("Public Syrus APIs · Syrus::Host::ToolContext")).toBeVisible()
+    expect(screen.queryByText("Adds access to")).toBeNull()
+    expect(screen.queryByText(/\+—/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Remove weather" }))
+    expect(await screen.findByText(/weather was removed, but publishing the plugin changes failed. Storage unavailable/)).toBeVisible()
+    expect(screen.queryByText("Remove weather")).toBeNull()
+    expect(screen.getByRole("button", { name: "Retry publishing" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
+  })
+
+  it("refreshes the selected release after staging, discarding, confirming and deleting", async () => {
+    const path = "/api/v1/app/admin/plugin_installer"
+    let pending = false
+    let deleted = false
+    let confirmed = false
+    const release = { id: 5, name: "weather", version: "1.0", source: "upload", trust_label: "unsigned_local", digest: "abc" }
+    const fetchMock = vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === path + "/stage_release") pending = true
+      if (url === path + "/changes/4" && init?.method === "DELETE") pending = false
+      if (url === path + "/releases/6" && init?.method === "DELETE") deleted = true
+      if (url === path + "/changes/4/confirm") {
+        confirmed = true
+        pending = false
+      }
+      if (url === path)
+        return jsonResponse({
+          publication: "published",
+          apply_required: confirmed,
+          installations: confirmed ? [{ ...release, health: "pending_restart" }] : [],
+          available_releases: deleted ? [] : [release, { ...release, id: 6, version: "2.0" }].slice(confirmed ? 1 : 0),
+          pending_changes: pending
+            ? [
+                {
+                  ...release,
+                  id: 4,
+                  release_id: 5,
+                  action: "install",
+                  capability_diff: { routes: { added: ["/forecast"], removed: [] } }
+                }
+              ]
+            : []
+        })
+      return jsonResponse({ plugins: [] })
+    })
+    renderRoute(<AdminPlugins />)
+    fireEvent.click(screen.getByRole("button", { name: "External" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Install weather 1.0" }))
+    expect(await screen.findByText("Adds access to")).toBeVisible()
+    expect(screen.queryByText("Removes access to")).toBeNull()
+    expect(screen.getByText("Routes · /forecast")).toBeVisible()
+    expect(fetchMock).toHaveBeenCalledWith(path + "/stage_release", expect.objectContaining({ body: JSON.stringify({ release_id: 5 }) }))
+    fireEvent.click(screen.getByRole("button", { name: "Discard change for weather" }))
+    await waitFor(() => expect(screen.queryByText("Adds access to")).toBeNull())
+    fireEvent.click(screen.getByRole("button", { name: "Install weather 1.0" }))
+    await screen.findByText("Adds access to")
+    fireEvent.click(screen.getByRole("button", { name: "Install weather 1.0" }))
+    expect(await screen.findByRole("button", { name: "Apply changes" })).toBeVisible()
+    expect(screen.queryByText("Adds access to")).toBeNull()
+    expect(screen.getByText(/Waiting for restart/)).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Delete weather 2.0" }))
+    fireEvent.click(screen.getByRole("button", { name: "Permanently delete weather 2.0" }))
+    await waitFor(() => expect(screen.queryByText("Uploaded releases")).toBeNull())
+  })
+
+  it("offers publication before restart and labels degraded plugins and unchanged access", async () => {
+    const path = "/api/v1/app/admin/plugin_installer"
+    let published = false
+    let applied = false
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === path + "/publish" && init?.method === "POST") published = true
+      if (url === path + "/apply" && init?.method === "POST") applied = true
+      if (url === path)
+        return jsonResponse({
+          publication: published ? "published" : "unpublished",
+          apply_required: published && !applied,
+          installations: [{ name: "weather", version: "1.0", source: "upload", trust_label: "verified", health: published ? "degraded" : "unpublished" }],
+          pending_changes: [{ id: 9, name: "weather", version: "2.0", action: "update", capability_diff: {} }]
+        })
+      return jsonResponse({ plugins: [] })
+    })
+    renderRoute(<AdminPlugins />)
+    fireEvent.click(screen.getByRole("button", { name: "External" }))
+    expect(await screen.findByText("Not yet published")).toBeVisible()
+    expect(screen.getByText("No changes to declared access.")).toBeVisible()
+    expect(screen.queryByText("Apply changes")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Retry publishing" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Apply changes" }))
+    await waitFor(() => expect(screen.queryByText("Apply changes")).toBeNull())
+    expect(screen.getByText(/Degraded. Check plugin errors/)).toBeVisible()
   })
 
   it("manages registry states and confirms additions with inline API errors", async () => {
@@ -1534,7 +1658,7 @@ describe("AdminPlugins", () => {
     fireEvent.change(screen.getByLabelText("Registry URL"), { target: { value: "https://partners.example" } })
     fireEvent.click(screen.getByRole("button", { name: "Review registry" }))
     expect(screen.getByText(/trust labels apply only within this registry/i)).toBeInTheDocument()
-    expect(screen.getAllByText(/disclosure, not enforcement/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/It does not limit what their code can do/).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole("button", { name: "Confirm and add" }))
     expect(await screen.findByText("URL has already been taken")).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith("/api/v1/app/admin/plugin_installer/registries", expect.objectContaining({ method: "POST" }))
