@@ -58,7 +58,7 @@ export function MonitorsOverview() {
           <Link className="text-brand hover:underline" to={withRoutePrefix("/monitors/new", prefix)}>
             {t("new_monitor")}
           </Link>
-          <Link className="text-brand hover:underline" to={withRoutePrefix("/monitors/incidents", prefix)}>
+          <Link className="text-brand hover:underline" to={withRoutePrefix("/monitors/failures", prefix)}>
             {t("manage_incidents")}
           </Link>
           <Link className="text-brand hover:underline" to={withRoutePrefix("/monitors/targets", prefix)}>
