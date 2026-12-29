@@ -92,6 +92,28 @@ RSpec.describe "Break-glass worker and budget conformance" do
 end
 
 RSpec.describe "Break-glass reservation conformance" do
+  it "discovers a secondary member from each indirect subject and at retry time" do
+    rows = FormalConformance.cases("break_glass_fence")
+    rows.uniq { |row| row.values_at("repair", "affected") }.each do |row|
+      primary = Factories.job_record
+      member = Factories.job_record(repository: primary.repository, user: primary.user, issue_number: 704)
+      stack = Workflow.create!(job: primary, trigger_kind: "stack_rebase", agent_provider: "claude")
+      members = row.fetch("affected") ? [ primary, member ] : [ primary ]
+      attach_work_unit(stack, member_jobs: members)
+      step = Step.create!(workflow: stack, kind: "prepare", position: 0)
+      run = Run.create!(job: primary, step:, trigger_kind: stack.trigger_kind, agent_provider: "claude")
+      if row.fetch("repair")
+        attach_work_unit(Workflow.create!(job: member, trigger_kind: "break_glass_repair", agent_provider: "claude"))
+      end
+
+      subjects = [ { workflow_ids: [ stack.id ] }, { step_ids: [ step.id ] }, { run_ids: [ run.id ] } ]
+      issues = subjects.map { |ids| double(affected_ids: ids) }
+      expect(BreakGlass::Fence.unfenced(issues)).to eq(row.fetch("allowMutation") ? issues : [])
+      allowed = BreakGlass::Fence.synchronize([ primary.id ], workflow: stack) { |active| !active }
+      expect(allowed).to eq(row.fetch("allowMutation"))
+    end
+  end
+
   it "matches aggregate membership, the locked recheck, transfer refusal and key union" do
     rows = FormalConformance.cases("break_glass_fence")
     expect(rows.size).to eq(16)

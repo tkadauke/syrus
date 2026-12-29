@@ -10,7 +10,8 @@ models:
       retry, prepare and distributed grader. Separately sample process polls,
       provider timeouts and budget classification at both boundaries.
       The break_glass_fence fixture also varies running and repair owners,
-      subject membership and a surrendered repository key.
+      direct and indirect membership through a stack Workflow, Step or Run,
+      the locked retry check and a surrendered repository key.
       Additional hashes track callers carrying the repair kind through launch,
       role selection and publication. Their side effects are outside the
       checkpoint properties as documented in BreakGlass.lean.
@@ -26,7 +27,7 @@ models:
   - path: app/services/break_glass/fence.rb
     owner: Fence
     method: self.synchronize
-    sha: d681956313950402
+    sha: a617af9c4a715ad9
   - path: app/services/break_glass/github_write.rb
     owner: GithubWrite
     method: accepted_refs
@@ -102,7 +103,7 @@ models:
   - path: app/services/break_glass/fence.rb
     owner: Fence
     method: self.job_sets
-    sha: c1da08bc6e41e964
+    sha: 915b98b51a937622
   - path: app/services/break_glass/fence.rb
     owner: Fence
     method: self.take_keys!
