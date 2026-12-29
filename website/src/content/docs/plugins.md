@@ -1242,6 +1242,8 @@ plan and warnings after saving. **Rules** shows immutable versions.
 Open the latest to edit it. Changing the schedule requires edit and
 activation access. For external targets, you also need access to the target’s
 credential through the app, even if an administrator published the rule.
+For MySQL, non-admin schedule editors need `mysql_db_browser_execute_query`
+when the credential restricts which tools can use it.
 **Check history** has its own per-rule view permission.
 Each check reports its trigger, version, work, duration, truncation, deferrals
 and any failure code. Cursor values require cursor access.

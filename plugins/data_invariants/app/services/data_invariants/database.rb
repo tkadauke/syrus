@@ -22,8 +22,14 @@ module DataInvariants
       @context = context
     end
 
-    def authorize_execution!(publisher)
-      ActionPolicy.new(publisher).authorize_credential!(@target)
+    # Schedule editors and publishers must each be allowed to use their
+    # own adapter tool. This check never leases the credential payload.
+    def authorize_execution!(actor)
+      credential = ActionPolicy.new(actor).authorize_credential!(@target)
+      raise Rejected unless credential&.active?
+
+      allowed = Array(credential.allowed_tools)
+      raise Rejected unless allowed.empty? || allowed.include?(credential_tool(actor))
     end
 
     def each_row(sql, binds: [], timeout_ms: 5_000, &block)
