@@ -36,6 +36,16 @@ module DataInvariants
         .select { |_, value| Integer === value && value.positive? }
     end
 
+    def self.action_evidence(arguments)
+      args = arguments.to_h.stringify_keys
+      evidence = action_scope(args)
+      operation = args["operation"]
+      evidence["operation"] = operation if %w[resume rewind full_reset].include?(operation)
+      decision = args["confirm_same_identity"]
+      evidence["confirm_same_identity"] = decision if [ true, false ].include?(decision)
+      evidence
+    end
+
     views = VIEW_OPERATIONS.transform_values do |resource|
       { effects: %i[confidential_read], deniable_reason: :instance_wide_observability,
         capability: "data_invariants.view_#{resource}@v1", resource_scope: :data_invariant,
@@ -64,7 +74,7 @@ module DataInvariants
         breadth_ceilings: %i[family tool resource].index_with { :invocation },
         classifier: ->(_arguments) { { operation: operation, effects: effects, risk: :medium, confidence: :certain } },
         fingerprint_normalizer: ->(arguments) { arguments.to_h.deep_stringify_keys },
-        redactor: actions.key?(name) ? method(:action_scope) : ->(_arguments) { {} }
+        redactor: actions.key?(name) ? method(:action_evidence) : ->(_arguments) { {} }
       )
     end
   end
