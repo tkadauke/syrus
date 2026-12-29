@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_020901) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_062550) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -1695,6 +1695,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_020901) do
     t.bigint "job_id", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.text "instructions", limit: 1048576
     t.index ["violation_id", "job_id"], name: "index_data_invariants_job_links_on_violation_id_and_job_id", unique: true
   end
 
@@ -1736,6 +1737,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_020901) do
     t.json "invalid_reason"
     t.json "pending_cursor"
     t.bigint "active_version_id"
+    t.string "job_mode", default: "disabled", null: false
+    t.text "job_settings", limit: 1048576
+    t.bigint "job_policy_user_id"
     t.index ["target_id", "name"], name: "index_data_invariants_rules_on_target_id_and_name", unique: true
     t.check_constraint "interval_seconds > 0 AND timeout_ms > 0 AND max_rows > 0 AND max_bytes > 0", name: "data_invariants_rule_limits"
     t.check_constraint "job_policy IN ('root_cause', 'remediation')", name: "data_invariants_rule_job_policy"
