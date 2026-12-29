@@ -49,18 +49,22 @@ RSpec.describe DesignDocs::SearchIndex, type: :model do
     described_class.upsert(visible)
     other_owner = Factories.user
 
-    120.times do |index|
-      hidden = DesignDocs::DesignDoc.create!(
-        owner_user: other_owner,
-        title: "Hidden needle #{index}",
-        markdown: "needle needle needle"
-      )
-      described_class.upsert(hidden)
+    # Index the private documents explicitly without also publishing 120
+    # after-commit indexing events. Keep real ranked matches across batches.
+    hidden_rows = Array.new(120) do |index|
+      { owner_user_id: other_owner.id, title: "Hidden needle #{index}", markdown: "needle needle needle" }
     end
+    DesignDocs::DesignDoc.insert_all!(hidden_rows)
+    hidden_docs = DesignDocs::DesignDoc.where(owner_user: other_owner).includes(:owner_user, :repositories, :collaborator_users)
+    hidden_docs.each { |doc| described_class.upsert(doc) }
+
+    allow(described_class).to receive(:search_fts_rows).and_call_original
 
     rows = described_class.search("needle", user: owner, limit: 1)
 
     expect(rows).to contain_exactly(include(design_doc_id: visible.id))
+    expect(described_class).to have_received(:search_fts_rows)
+      .with("needle", hash_including(offset: a_value > 0)).at_least(:once)
   end
 
   it "deletes stale rows before rebuilding from source of truth" do

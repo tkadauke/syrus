@@ -25,25 +25,19 @@ RSpec.describe PollAllPullRequestsJob do
 
   it "stays within the PR feedback poll budget" do
     ActiveJob::Base.queue_adapter.enqueued_jobs.clear
-    Array.new(GithubPollingBudget::PR_FEEDBACK_LIMIT + 5) do |index|
-      Factories.job_record(repository: repo, issue_number: 100 + index).tap do |job|
-        job.update_columns(pr_number: 100 + index, updated_at: Time.current)
-      end
-    end
+    create_pollable_job_ids(100, GithubPollingBudget::PR_FEEDBACK_LIMIT + 5)
     described_class.perform_now
 
     poll_jobs = ActiveJob::Base.queue_adapter.enqueued_jobs.select { |entry| entry[:job] == PollPullRequestJob }
+    recorded_ids = Job.where.not(pr_feedback_poll_selected_at: nil).ids
     expect(poll_jobs.count).to eq(GithubPollingBudget::PR_FEEDBACK_LIMIT)
-    expect(Job.where.not(pr_feedback_poll_selected_at: nil).count).to eq(GithubPollingBudget::PR_FEEDBACK_LIMIT)
+    expect(recorded_ids.size).to eq(GithubPollingBudget::PR_FEEDBACK_LIMIT)
+    expect(poll_jobs.map { |entry| entry[:args].first }).to match_array(recorded_ids)
   end
 
   it "eventually selects every non-urgent Job despite sustained newer updates" do
     ActiveJob::Base.queue_adapter.enqueued_jobs.clear
-    original_jobs = Array.new(GithubPollingBudget::PR_FEEDBACK_LIMIT + 5) do |index|
-      Factories.job_record(repository: repo, issue_number: 1_000 + index).tap do |job|
-        job.update_columns(pr_number: 1_000 + index, updated_at: Time.current)
-      end
-    end
+    original_ids = create_pollable_job_ids(1_000, GithubPollingBudget::PR_FEEDBACK_LIMIT + 5)
     selected_ids = []
 
     3.times do |tick|
@@ -58,16 +52,12 @@ RSpec.describe PollAllPullRequestsJob do
       ActiveJob::Base.queue_adapter.enqueued_jobs.clear
     end
 
-    expect(selected_ids).to include(*original_jobs.map(&:id))
+    expect(selected_ids).to include(*original_ids)
   end
 
   it "reserves eventual service for non-urgent Jobs while prioritizing urgent work" do
     ActiveJob::Base.queue_adapter.enqueued_jobs.clear
-    urgent_jobs = Array.new(GithubPollingBudget::PR_FEEDBACK_LIMIT) do |index|
-      Factories.job_record(repository: repo, issue_number: 3_000 + index, state: "running").tap do |job|
-        job.update_columns(pr_number: 3_000 + index)
-      end
-    end
+    urgent_ids = create_pollable_job_ids(3_000, GithubPollingBudget::PR_FEEDBACK_LIMIT, state: "running")
     routine = Factories.job_record(repository: repo, issue_number: 4_000, state: "implemented")
     routine.update_columns(pr_number: 4_000, updated_at: 1.hour.ago)
 
@@ -78,7 +68,7 @@ RSpec.describe PollAllPullRequestsJob do
     poll_jobs = ActiveJob::Base.queue_adapter.enqueued_jobs.select { |entry| entry[:job] == PollPullRequestJob }
     selected_ids = poll_jobs.map { |entry| entry[:args].first }
     expect(selected_ids).to include(routine.id)
-    expect(selected_ids.count { |id| urgent_jobs.map(&:id).include?(id) }).to eq(GithubPollingBudget::PR_FEEDBACK_LIMIT - 1)
+    expect(selected_ids.count { |id| urgent_ids.include?(id) }).to eq(GithubPollingBudget::PR_FEEDBACK_LIMIT - 1)
   end
 
   it "skips PR feedback polling while the repository's GitHub App installation is rate-limited" do
@@ -192,5 +182,20 @@ RSpec.describe PollAllPullRequestsJob do
     expect {
       described_class.perform_now
     }.not_to have_enqueued_job(PollForkReviewPrJob).with(closed_fork.id)
+  end
+
+  # Use one factory row for model defaults. The poller only reads persisted
+  # Jobs, so the rest of the batch can skip creation events and broadcasts.
+  def create_pollable_job_ids(first_number, count, state: "queued")
+    first = Factories.job_record(repository: repo, issue_number: first_number, pr_number: first_number, state: state)
+    defaults = first.attributes.except("id", "issue_number", "pr_number", "created_at", "updated_at")
+    rows = (1...count).map do |offset|
+      number = first_number + offset
+      defaults.merge("issue_number" => number, "pr_number" => number, "updated_at" => Time.current)
+    end
+    Job.insert_all!(rows)
+    ids = repo.jobs.where(issue_number: first_number...(first_number + count)).ids
+    expect(ids.size).to eq(count)
+    ids
   end
 end
