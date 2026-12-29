@@ -12,6 +12,7 @@ import {
 } from "react"
 import { Link } from "react-router-dom"
 import { pluginSlugPreviewCardComponentForPrefix, type PluginSlugPreviewCardProps } from "../pluginSlugPreviewCards"
+import { registerDismissLayer } from "../lib/dismissLayers"
 import { hrefForSlugReference, type SlugReferenceRegistryEntry } from "../lib/slugReferenceRegistry"
 import { useT } from "../hooks/useT"
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard"
@@ -96,6 +97,8 @@ export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenC
     middleware: [offset(8), flip({ padding: 8 }), autoPlacement({ padding: 8 }), shift({ padding: 8 })]
   })
 
+  const modal = elements.domReference?.closest<HTMLElement>('[aria-modal="true"]')
+
   const open = useCallback(
     (mode: "preview" | "actions") => {
       if (openTimer.current) clearTimeout(openTimer.current)
@@ -140,6 +143,10 @@ export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenC
       setSurfaceIsMounted(false)
     }
   }, [onOpenChange, surfaceMode])
+
+  useEffect(() => {
+    if (isOpen && modal && surfaceMode === "actions") return registerDismissLayer(close)
+  }, [isOpen, modal, surfaceMode, close])
 
   const handleReferenceEnter = useCallback(() => {
     if (!entry.previewAvailable) return
@@ -258,6 +265,7 @@ export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenC
               }
             : undefined
         }
+        data-slug-tap-preview={!canHover.current && (entry.previewAvailable || hasActions) ? "" : undefined}
         onClickCapture={handleClick}
         onFocus={handleFocus}
         onKeyDownCapture={handleKeyDown}
@@ -271,7 +279,7 @@ export function SlugReferenceCard({ entry, id, slug: slugProp, children, onOpenC
         {children}
       </span>
       {surfaceIsMounted && (
-        <FloatingPortal root={elements.domReference?.closest<HTMLElement>('[aria-modal="true"]') ?? undefined}>
+        <FloatingPortal root={modal ?? undefined}>
           <div
             aria-label={surfaceMode === "actions" ? t("slug_reference.surface_label", { slug }) : undefined}
             className={floatingClassName}
