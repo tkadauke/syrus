@@ -10,14 +10,14 @@ module DataInvariants
     end
 
     def available?
-      views.allowed?("rules") || views.allowed?("checks") || actions.discoverable_actions.any?
+      views.allowed?("rules") || views.allowed?("checks") || views.allowed?("violations") || actions.discoverable_actions.excluding("acknowledge").any?
     end
 
     def targets
       return Target.all if @user.admin?
 
       Target.where(id: views.rules.select(:target_id)).or(
-        Target.where(id: ActionGrant.where(user_id: @user.id, action: ActionGrant::ACTIONS).select(:target_id))
+        Target.where(id: ActionGrant.where(user_id: @user.id, action: ActionGrant::ACTIONS.excluding("acknowledge")).select(:target_id))
       )
     end
 
@@ -36,7 +36,8 @@ module DataInvariants
       return true unless resource
       return false if id && !id.match?(/\A[1-9]\d*\z/)
 
-      scope = { "targets" => -> { targets }, "rules" => -> { views.rules }, "checks" => -> { views.checks } }.fetch(resource).call
+      scope = { "targets" => -> { targets }, "rules" => -> { views.rules }, "checks" => -> { views.checks },
+        "violations" => -> { views.violations } }.fetch(resource).call
       return resource == "targets" ? targets? : views.allowed?(resource) unless id
       return scope.exists?(id: id) unless child
 
