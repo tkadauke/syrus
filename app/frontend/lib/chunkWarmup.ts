@@ -28,7 +28,7 @@
 //     warm-up issues no second request;
 //   - a failed background load stops the queue (after a deploy every
 //     remaining chunk would fail the same way) and is forgotten, so the next
-//     on-demand load retries and the stale-chunk recovery can reload once.
+//     on-demand load retries and the stale-chunk recovery takes over.
 
 export type ChunkWarmupOptions = {
   /** Lower runs first. */
