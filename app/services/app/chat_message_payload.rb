@@ -767,7 +767,9 @@ module App
     end
 
     def ordered_child_proposals(proposal)
-      records = proposal.child_proposals.loaded? ? proposal.child_proposals.to_a : proposal.child_proposals.includes(:repository, :job, :epic, :message_anchors, dependencies: [ :job, :epic, :message_anchors ]).to_a
+      records = proposal.child_proposals.loaded? ? proposal.child_proposals.to_a : proposal.child_proposals.includes(
+        :repository, :job, :epic, :message_anchors, proposer: :handle_record, dependencies: [ :job, :epic, :message_anchors ]
+      ).to_a
       records.sort_by { |child| [ child.child_position || 0, child.created_at || Time.at(0), child.id || 0 ] }
     end
 

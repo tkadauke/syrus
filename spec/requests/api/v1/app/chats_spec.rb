@@ -5464,6 +5464,29 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(epic.dependencies.pluck(:slug)).to eq([ "prepare" ])
   end
 
+  it "rejects a legacy Epic slug that would read a filed Epic using the chat owner's access" do
+    private_epic = Factories.epic(user: user, repository: repository)
+    member = Factories.user(admin: false)
+    chat = ChatSession.create!(user: user, repository: repository)
+    chat.chat_participants.create!(user: member, role: "member")
+    expect(Epic.accessible_to(user)).to include(private_epic)
+    expect(Epic.accessible_to(member)).not_to include(private_epic)
+    upstream = chat.proposals.create!(kind: "epic", slug: "legacy", title: "Prepare", body: "Prepare.")
+    token = "epic:#{private_epic.id}"
+    upstream.update_column(:slug, token) # Existing proposals can predate the reserved slug validation.
+    downstream = chat.proposals.create!(kind: "epic", slug: "ship", title: "Ship", body: "Ship.")
+    sign_in_as(member)
+
+    patch "/api/v1/app/chats/#{chat.id}/proposals/#{downstream.id}", params: {
+      proposal: { dependency_slugs: [ token ], depends_on_epic_ids: [] }
+    }, as: :json
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(parse_body.dig("error", "message")).to include(token, "reserved")
+    expect(downstream.reload.epic_dependency_tokens).to be_empty
+    expect(downstream.dependencies).to be_empty
+  end
+
   it "retains both prerequisites when a Job slug matches a resolved Epic token during another edit" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository)

@@ -5,6 +5,22 @@ RSpec.describe App::ChatMessagePayload do
   let(:repository) { Factories.repository(user: user, owner: "acme", name: "widgets") }
   let(:chat) { ChatSession.create!(user: user, repository: repository) }
 
+  it "batches proposer lookups when refreshing an Epic with attributed children" do
+    epic = chat.proposals.create!(kind: "epic", slug: "ship", title: "Ship", body: "Ship.")
+    authors = Array.new(3) { Factories.user }
+    authors.each_with_index do |author, index|
+      chat.proposals.create!(parent_proposal: epic, kind: "job", slug: "child-#{index}",
+        title: "Child", body: "Build.", proposer: author)
+    end
+
+    queries = capture_sql do
+      card = described_class.proposal(epic.reload, chat_session: chat, repository: repository)
+      expect(card[:children].map { |child| child.dig(:proposer, :id) }).to match_array(authors.map(&:id))
+    end
+    expect(queries.grep(/FROM ["`]?users["`]? /i).size).to eq(1)
+    expect(queries.grep(/FROM ["`]?handles["`]? /i).size).to eq(1)
+  end
+
   it "exposes the client idempotency key without receipt internals" do
     message = chat.messages.create!(role: "user", sender_user: user, content: { "text" => "Hello" }, client_idempotency_key: SecureRandom.uuid, skip_turn_trigger: true)
 
