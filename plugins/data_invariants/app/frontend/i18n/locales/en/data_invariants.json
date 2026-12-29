@@ -133,7 +133,7 @@
   "policyTitle": "Job policy",
   "jobMode": "Filing mode",
   "automatic": "Automatic",
-  "policyHelp": "This policy records operator instructions. Checks do not file Jobs. Disabling the policy clears its settings.",
+  "policyHelp": "Automatic filing uses the limits below. Disabling the policy clears its settings.",
   "policyRepo": "Target repository",
   "choosePolicyValue": "Choose…",
   "requested_outcome": "Requested outcome",
@@ -153,5 +153,16 @@
   "promptTemplate": "Operator prompt template",
   "templateHelp": "Available placeholders",
   "savePolicy": "Save Job policy",
-  "instructionLabel": "Operator request for version {{version}} · {{outcome}}"
+  "instructionLabel": "Operator request for version {{version}} · {{outcome}}",
+  "fileJob": "File Job",
+  "reviewJob": "File or reuse a Job in {{repository}} for violation #{{id}}? Requested outcome — {{outcome}}.",
+  "confirmJob": "Confirm filing",
+  "cancelJob": "Cancel",
+  "filed": "Job linked.",
+  "filingFailed": "Filing failed. Review the policy and try again.",
+  "verifiedResolution": "Check confirmed resolution on {{time}}",
+  "unverifiedResolution": "No check has confirmed resolution.",
+  "jobCompleted": "Job completed on {{time}}",
+  "newEpisode": "New episode observed on {{time}}",
+  "noNewEpisode": "No new episode observed yet. Prevention remains unverified."
 }

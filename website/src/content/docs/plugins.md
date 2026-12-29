@@ -1257,7 +1257,7 @@ interval or rewind to an earlier completed check ID. A failed scan preserves
 the last completed cursor.
 
 Disabling a rule suspends observation, scheduling and automatic Job eligibility.
-Job eligibility reflects the saved policy and rule state. Checks do not file Jobs.
+Job eligibility reflects the saved policy and rule state.
 Queued checks stop and running checks cannot commit further pages. Open
 violations, check history, versions and cursors remain intact. An invalid rule
 shows recovery instructions. Check cursor types and comparison operators
@@ -1283,12 +1283,38 @@ bytes), a requested outcome, a violation limit (1–50) and an evidence budget
 (0–31,536,000 seconds), grouping by rule or violation, cooldown
 (1–31,536,000 seconds) and maximum active Jobs (1–100). Eligibility
 requires an enabled, valid rule and continuing authority for the operator
-who saved the policy. Checks themselves do not file Jobs. Disabling the
-policy clears its settings.
+who saved the policy, including the target’s `file_job` grant. Disabling
+the policy clears its settings.
 
 Each new link preserves the operator’s request, rendered prompt, rule
 version, violation IDs and masked evidence. Linked Jobs show the requested
 outcome. Only later observations can establish what changed.
+
+On a rule or open violation under `/data_invariants`, choose **File Job**,
+review the episode, destination and requested outcome, then confirm.
+You need the target’s `file_job` grant, access to the rule and violations,
+and write access to the active destination repository. The rule view offers
+the first eligible unlinked episode. Open a violation to select a specific one.
+In chat, call `file_data_invariant_job` with `target_id`, `rule_id` and
+`violation_id` for a preview. After operator approval, repeat with the
+returned `confirmation` and `confirm: true`. A changed policy or active
+version requires a fresh preview. You can retry a failed submission.
+
+Automatic filing counts completed checks of the active version and skips
+episodes with a recorded disposition. A failed filing is retried on the
+maintenance tick. Episodes in the same group share one active Job for the
+same requested outcome. The prompt includes a bounded sample. Later links
+preserve the original instructions. Automatic filing waits for the cooldown
+after completion and respects the rule’s active Job limit. A continuing
+episode alone never triggers another Job for that request.
+
+Use `list_data_invariant_job_links` with an optional `rule_id` or
+`violation_id`. Both the link grant and Job visibility are required.
+Closing or merging a prevention Job can leave historical data open.
+Each link shows whether an authoritative check confirmed resolution and
+whether a new episode appeared in the group after completion. A repeated
+sighting of the same open episode is not a recurrence. Absence of a new
+episode does not prove prevention.
 
 Administrators can also use `POST /api/v1/admin/data_invariants/rules/{id}/disable`
 and `POST /api/v1/admin/data_invariants/rules/{id}/activate`. Send the saved
@@ -1371,7 +1397,7 @@ one running check, 20 pending checks and 60 starts per rolling minute.
 A full queue skips new work. Busy targets, rate limits, connection pool
 pressure and excessive replica lag delay checks by 30–60 seconds up to
 three times. The 15-minute timeout for abandoned queued work starts no
-earlier than scheduled delivery. You can cancel during this delay. Checks do not file Jobs.
+earlier than scheduled delivery. You can cancel during this delay.
 
 Set target `runtime_limits` to bound work. For example,
 `{"query_ms":2000,"check_ms":90000,"pages":50,"starts_per_minute":10}`

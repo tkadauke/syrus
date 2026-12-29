@@ -16,12 +16,14 @@ module DataInvariants
       }
     }.freeze
     FIELDS = {
-      target_id: ID, rule_id: ID, version_id: ID, expected_number: ID, from_check_id: ID,
+      violation_id: ID, confirmation: { type: "string" }, target_id: ID, rule_id: ID, version_id: ID, expected_number: ID, from_check_id: ID,
       name: { type: "string", maxLength: 120 }, draft: DRAFT,
       operation: { type: "string", enum: %w[resume rewind full_reset] },
       confirm_same_identity: { type: "boolean" }, confirm: { type: "boolean", enum: [ true ] }
     }.freeze
     INPUTS = {
+      "file_data_invariant_job" => [ "Preview a Job for an open episode. After operator confirmation repeat with confirm=true and the returned confirmation.",
+        %i[target_id rule_id violation_id], %i[confirm confirmation] ],
       "create_data_invariant_rule" => [ "Test and save a new inactive rule.", %i[target_id name draft confirm], [] ],
       "update_data_invariant_rule" => [ "Test and stage a complete definition against the latest version number. Confirm unchanged identity for SQL or bind changes.",
         %i[target_id rule_id expected_number draft confirm], [ :confirm_same_identity ] ],
@@ -67,7 +69,7 @@ module DataInvariants
       deny! unless @policy.allowed?(action)
       @target = Target.find(@args.fetch(:target_id))
       @policy.authorize_target!(@target, action)
-      @policy.authorize_credential!(@target) unless name == "disable_data_invariant_rule"
+      @policy.authorize_credential!(@target) unless %w[disable_data_invariant_rule file_data_invariant_job].include?(name)
       @rule = @target.rules.find(@args[:rule_id]) if @args.key?(:rule_id)
       public_send(name)
     rescue RuleActivation::Invalid
@@ -82,6 +84,11 @@ module DataInvariants
       failure(:conflict)
     rescue Database::Rejected, Database::Unavailable, CursorPlan::Invalid
       failure(:verification_failed)
+    end
+
+    def file_data_invariant_job
+      JobFiling.new(@rule, @context).manual(violation_id: @args[:violation_id],
+        confirm: @args.fetch(:confirm, false), confirmation: @args[:confirmation])
     end
 
     def test_data_invariant_rule

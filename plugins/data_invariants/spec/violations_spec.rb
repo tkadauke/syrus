@@ -150,4 +150,88 @@ RSpec.describe DataInvariants::Violation do
     expect(episode.reload).to have_attributes(detection_count: 1, resolved_at: be_present,
       resolution_reason: "complete check #{complete.id}")
   end
+
+  context "with automatic prevention instructions" do
+    let(:repo) { Factories.repository(user: user) }
+    let(:settings) do
+      { "repository_id" => repo.id, "requested_outcome" => "prevent_future_instances",
+        "prompt_template" => "Prevent new inconsistencies. Leave difficult historical data alone.",
+        "max_violations" => 3, "max_evidence_bytes" => 512, "confirmations" => 1, "minimum_age_seconds" => 0,
+        "cooldown_seconds" => 600, "max_active_jobs" => 1, "grouping_key" => "rule" }
+    end
+
+    before { rule.update!(job_mode: "automatic", job_policy_user_id: user.id, job_settings: settings) }
+
+    def observations(episode)
+      DataInvariants::ReadQueries.new(DataInvariants::ViewPolicy.new(user), violation_id: episode.id)
+        .list_data_invariant_job_links[:job_links].sole.fetch(:observations)
+    end
+
+    it "links repeated and new detections once, separating completion, continuing data, recurrence and authoritative resolution" do
+      expect { scan }.to change(Job, :count).by(1)
+      episode = rule.violations.sole
+      job = Job.find(episode.job_links.sole.job_id)
+      expect(job.issue_body).to include(settings["prompt_template"], "/data_invariants/rules/#{rule.id}")
+      expect(job.issue_body).not_to include("private", "/admin/")
+      rows << rows.first.merge("part" => 2)
+      expect { 2.times { scan } }.not_to change(Job, :count)
+      expect(DataInvariants::JobLink.where(job_id: job.id).pluck(:violation_id)).to match_array(rule.violations.ids)
+      job.close!
+      scan
+      expect(episode.reload.resolved_at).to be_nil
+      expect(observations(episode)).to include(completed_at: be_present, resolved_by_check_at: nil, recurrence_observed_at: nil)
+      rows << rows.first.merge("part" => 3)
+      expect { scan }.not_to change(Job, :count)
+      expect(observations(episode)).to include(recurrence_observed_at: be_present, resolved_by_check_at: nil)
+      travel 11.minutes do
+        expect { scan }.to change(Job, :count).by(1)
+        expect(episode.job_links.count).to eq(1)
+        rows.shift
+        travel 1.second
+        check = scan
+        expect(episode.reload.resolution_check_id).to eq(check.id)
+        expect(observations(episode)[:resolved_by_check_at]).to eq(episode.resolved_at)
+      end
+    end
+
+    it "keeps completed evidence and rolls back a Job if the link fails, then retries once" do
+      allow(DataInvariants::JobLink).to receive(:new).and_raise(DataInvariants::JobFiling::Failed)
+      expect { expect(scan.state).to eq("completed") }.not_to change(Job, :count)
+      expect(rule.reload.pending_filing_check_id).to be_present
+      expect(DataInvariants::Filing.count).to be_zero
+      allow(DataInvariants::JobLink).to receive(:new).and_call_original
+      expect { 2.times { DataInvariants::JobFiling.process(rule) } }.to change(Job, :count).by(1)
+      expect(rule.reload.pending_filing_check_id).to be_nil
+    end
+
+    it "attaches a reopened identity to its active Job even at capacity and ignores other identities for recurrence" do
+      rule.update!(job_settings: settings.merge("grouping_key" => "violation"))
+      scan
+      original = rule.violations.sole
+      job = Job.find(original.job_links.sole.job_id)
+      saved = rows.shift
+      scan
+      rows << saved
+      expect { scan }.not_to change(Job, :count)
+      expect(rule.violations.unresolved.sole.job_links.sole.job_id).to eq(job.id)
+      job.close!
+      rows << saved.merge("part" => 2)
+      scan
+      expect(observations(original)[:recurrence_observed_at]).to be_nil
+      expect(rule.violations.order(:id).last.job_links.sole.job_id).not_to eq(job.id)
+    end
+
+    it "enforces age, confirmation and active limits and isolates outcomes" do
+      rows << rows.first.merge("part" => 2)
+      rule.update!(job_settings: settings.merge("confirmations" => 2, "minimum_age_seconds" => 60, "grouping_key" => "violation"))
+      expect { 2.times { scan } }.not_to change(Job, :count)
+      travel 61.seconds do
+        expect { scan }.to change(Job, :count).by(1)
+        filing = DataInvariants::Filing.sole
+        expect { filing.dup.tap { |copy| copy.job_id += 1 }.save! }.to raise_error(ActiveRecord::RecordNotUnique)
+        rule.update!(job_settings: settings.merge("requested_outcome" => "repair_existing_instances", "max_active_jobs" => 2))
+        expect { scan }.to change(Job, :count).by(1)
+      end
+    end
+  end
 end
