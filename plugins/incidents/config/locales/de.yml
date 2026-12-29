@@ -6,3 +6,4 @@ de:
     forbidden: Melde dich mit einem berechtigten Konto an, um diese Anfrage zu bearbeiten.
     conflict: Die Anfrage hat sich geändert oder wurde bereits entschieden. Lade die Seite neu.
     invalid: Prüfe die vorgeschlagene Änderung, die Belege und die Begründung.
+    last_responder: Behalte mindestens eine menschliche Einsatzkraft mit Zugriff auf ein betroffenes Repository.

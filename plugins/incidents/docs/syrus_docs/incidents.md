@@ -23,6 +23,7 @@ also removes access to previews.
 Archiving a repository retains its links and existing access rules.
 Deleting a repository removes its links. If it is the only repository on an
 incident, deletion is blocked until the incident has another repository.
+Deletion also stops if no human responder would retain access.
 
 ## File an incident
 
@@ -135,6 +136,7 @@ Coworkers need the separate **Participate in incidents** repository grant
 and can only `join` or `leave` as themselves. For `handover`, provide the
 target key, reason and latest handover ID (zero for the first transfer).
 Use `preview` with a repository ID, then `request_expansion` with that ID,
-the returned revision, reason, evidence and a retry key. Both repositories
-must be in scope. Use `remove_repository` with the ID and a reason to
+the returned revision, reason, evidence and a retry key. The new repository
+and at least one current link must be in scope. Expand the chat card to
+review the request. Use `remove_repository` with the ID and a reason to
 detach a readable link. No tool can accept human responsibility or sign.

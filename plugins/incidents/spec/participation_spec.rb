@@ -96,7 +96,14 @@ RSpec.describe "Incident participation", type: :request do
     expect(Incidents::DecisionRequest.count).to eq(0)
     args[:revision] = preview.call.fetch("revision")
     2.times { expect(tool("request_expansion", **args).error?).to be_falsey }
-    expect(Incidents::DecisionRequest.sole.requester.coworker_id).to eq(9)
+    request = Incidents::DecisionRequest.sole
+    expect(request.requester.coworker_id).to eq(9)
+    get "/api/v1/app/incident_decisions/#{request.id}"
+    expect(response.parsed_body.fetch("decision")).to include("can_decide" => true, "action" => "expand_audience")
+    sign_in_as(peer)
+    get "/api/v1/app/incident_decisions/#{request.id}"
+    expect(response).to have_http_status(:forbidden)
+    expect(response.body).not_to include(other.slug)
     expect(tool("request_expansion", **args, outcome: "accepted").error?).to be(true)
     expect(incident.incident_repositories.count).to eq(1)
   end
@@ -149,6 +156,13 @@ RSpec.describe "Incident participation", type: :request do
     post "#{base}/#{row['id']}/decide", params: { outcome: "accepted", revision: row["revision"] }, as: :json
     expect(response).to have_http_status(:conflict)
     expect(Incidents::DecisionRequest.sole.decision.outcome).to eq("superseded")
+  end
+
+  it "also refuses repository retirement when it would strand the only human responder" do
+    incident.incident_repositories.create!(repository: Factories.repository(user: peer))
+    expect(repo.destroy).to be(false)
+    expect(repo.errors.full_messages).to include(I18n.t("incidents.last_responder"))
+    expect(incident.incident_repositories.count).to eq(2)
   end
 
   it "protects the last link and revokes subscriber and responder reads on unlink" do
