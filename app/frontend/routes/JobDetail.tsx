@@ -20,6 +20,8 @@ import { CopyableSlug } from "../components/CopyableSlug"
 import { SlugHoverCard } from "../components/SlugHoverCard"
 import { WorkflowReference } from "../components/WorkflowReference"
 import { NoticeToast, type NoticeToastTone } from "../components/NoticeToast"
+import { WorkStatusPill } from "../components/WorkStatus"
+import { resolveJobStatus } from "../lib/workStatus"
 import { StatusPill, TonePill } from "../components/StatusPill"
 import { StartBlockedReasonPill } from "../components/StartBlockedReasonPill"
 import { Markdown } from "../lib/Markdown"
@@ -81,7 +83,6 @@ import {
   TimelinePanel,
   AttachmentPreview,
   AttachmentCard,
-  JobStateBadge,
   PendingJobTitle,
   JobSourceLink,
   DependencyLink,
@@ -543,15 +544,16 @@ export function JobDetailView({
     }
   }, [navigationToken, payload.job.id])
 
+  const jobStatus = resolveJobStatus(payload.job)
   useEffect(() => {
     if (!navigationContext) return
 
-    const updated = withUpdatedNavigationItemState(navigationContext, payload.job.id, payload.job.summary_state)
+    const updated = withUpdatedNavigationItemState(navigationContext, payload.job.id, jobStatus.key)
     if (updated === navigationContext) return
 
     storeJobNavigationContext(updated)
     setNavigationContext(updated)
-  }, [navigationContext, payload.job.id, payload.job.summary_state])
+  }, [navigationContext, payload.job.id, jobStatus.key])
 
   useEffect(() => {
     const attachment = jobWorkflowContextBugReportAttachment(payload)
@@ -585,7 +587,7 @@ export function JobDetailView({
         <div className="flex min-w-0 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-3 sm:gap-x-6" data-testid="job-header-toolbar">
           <HeaderMetadataList
             items={[
-              { node: <JobStateBadge state={payload.job.summary_state} />, className: "hidden sm:inline-flex" },
+              { node: <WorkStatusPill compact status={jobStatus} />, className: "hidden sm:inline-flex" },
               {
                 node: (
                   <span className="min-w-0 break-words">
@@ -1021,7 +1023,7 @@ function JobNavigationControl({ context, currentJobId, prefix }: { context: JobN
               <span className="flex flex-col gap-1">
                 <span className="min-w-0 break-words leading-snug">{item.title}</span>
                 <MetadataLine className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                  {item.state ? <StatusPill state={item.state} wrap /> : null}
+                  {item.state ? <WorkStatusPill status={resolveJobStatus(item)} /> : null}
                   <span className="font-mono font-semibold text-gray-500 dark:text-gray-400">{item.slug}</span>
                   {item.ownerBadge ? <OwnerBadge badge={item.ownerBadge} /> : null}
                   {item.updatedAt ? <RelativeTimestamp value={item.updatedAt} /> : null}
@@ -1184,7 +1186,7 @@ function SummaryTab({
             {payload.deployment_stages?.length ? <DeploymentStagePipeline stages={payload.deployment_stages} /> : null}
             <div className="mt-3 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
               <KeyValue label={t("detail_state")}>
-                <StatusPill state={payload.job.summary_state} />
+                <WorkStatusPill status={resolveJobStatus(payload.job)} />
               </KeyValue>
               <KeyValue label={t("detail_work_claim")}>
                 <JobOwnerLabel command={command} payload={payload} prefix={prefix} />
