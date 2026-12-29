@@ -1222,8 +1222,9 @@ module Api
             dependency_requirements, dependency_slugs, epic_tokens = edited_dependencies(chat_session, proposal, attrs)
             depends_on_job_ids = dependency_requirements.filter_map { |entry| entry["job_id"] }
             depends_on_job_ids = dependency_ids!(Job.visible_to(Current.user), depends_on_job_ids, "depends_on_job_ids")
+            epic_scope = proposal.epic? ? Epic.accessible_to(Current.user) : Current.user.epics
             depends_on_epic_ids = dependency_ids!(
-              Current.user.epics, Array(attrs.fetch(:depends_on_epic_ids, proposal.depends_on_epic_ids)), "depends_on_epic_ids"
+              epic_scope, Array(attrs.fetch(:depends_on_epic_ids, proposal.epic_prerequisite_ids)), "depends_on_epic_ids"
             )
             parent = proposal.parent_proposal
             target_id = attrs.fetch(:target_epic_id, proposal.target_epic_id)
@@ -1232,7 +1233,7 @@ module Api
               target_epic_id: parent&.target_epic_id || Integer(target_id, exception: false),
               sibling_slugs: parent ? parent.child_proposals.proposed.pluck(:slug) : []
             )
-            validate_proposal_dependency_targets!(Current.user.epics.where(id: depends_on_epic_ids))
+            validate_proposal_dependency_targets!(epic_scope.where(id: depends_on_epic_ids))
             update_attrs = {
               title: attrs.fetch(:title, proposal.title),
               body: attrs.fetch(:body, proposal.body),
@@ -1240,7 +1241,12 @@ module Api
               dependency_requirements: dependency_requirements,
               depends_on_epic_ids: depends_on_epic_ids
             }
-            update_attrs[:epic_depends_on_tokens] = JSON.generate(epic_tokens) if proposal.epic?
+            if proposal.epic?
+              # Whole-Epic filing reads tokens. Keep resolved IDs separate
+              # from proposal slugs until this storage boundary.
+              update_attrs[:epic_depends_on_tokens] = JSON.generate(epic_tokens | depends_on_epic_ids.map { |id| "epic:#{id}" })
+              update_attrs[:depends_on_epic_ids] = []
+            end
             update_attrs[:media_ids] = Array(attrs[:media_ids]).reject(&:blank?) if attrs.key?(:media_ids)
             update_attrs[:target_epic_id] = attrs[:target_epic_id].presence if attrs.key?(:target_epic_id)
             update_attrs[:route_to_backlog] = route_to_backlog_update_value(proposal, attrs) if attrs.key?(:route_to_backlog)

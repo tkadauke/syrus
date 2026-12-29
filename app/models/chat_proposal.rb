@@ -192,6 +192,21 @@ class ChatProposal < ApplicationRecord
     []
   end
 
+  def epic_dependency_slugs
+    epic_dependency_tokens.reject { |token| token.match?(/\Aepic:\d+\z/) }
+  end
+
+  def epic_prerequisite_ids
+    Array(depends_on_epic_ids) | epic_dependency_tokens.filter_map { |token| token[/\Aepic:(\d+)\z/, 1]&.to_i }
+  end
+
+  # A filed Epic can still have its original proposal edge. Only offer
+  # that prerequisite once, under its ID, without hiding matching Job slugs.
+  def editable_dependency_slugs(cards = dependencies)
+    ids = epic_prerequisite_ids
+    cards.reject { |card| card.epic? && ids.include?(card.epic_id) }.map(&:slug) | epic_dependency_slugs
+  end
+
   def active_child_proposals
     child_proposals.where.not(state: "rejected")
   end
