@@ -281,6 +281,8 @@ Only the active break-glass repair Step gets state tools for its Job.
 permitted in the current state. The agent can use `release_lock` for a stale
 or terminal holder, `retire_work_unit` for terminal cleanup, `cancel_stale_work`
 for one stale Workflow, and `reenqueue_work` for one queued Run.
+Syrus records the queue job ID before dispatch. If the journal transaction
+rolls back, Syrus discards the request. The ID alone does not confirm delivery.
 `set_column` accepts only the Job's `branch_name` or `pr_number` and requires
 both the expected old value and the new value. Each successful operation
 records one journal entry under the confirming administrator's identity.
