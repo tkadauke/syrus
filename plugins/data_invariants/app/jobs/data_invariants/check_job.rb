@@ -40,13 +40,28 @@ module DataInvariants
       end
     end
 
+    def execution_context(check, user)
+      chat_id = check.runtime_usage&.fetch("chat_session_id", nil)
+      unless chat_id
+        return Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user) if user.admin?
+        return
+      end
+
+      chat = Syrus::Host::ChatSessionRecord.find_by(id: chat_id, user_id: user.id)
+      return unless chat
+
+      context = Syrus::Host::ToolContext.from_server_context(chat_session: chat)
+      context if ActionPolicy.new(context).allowed?(:run, target: check.target)
+    end
+
     def execute(check)
       user = Syrus::Host::Users.where(id: check.user_id).first
-      return check.stop!("unavailable", "administrator_unavailable") unless user&.admin?
+      return check.stop!("unavailable", "administrator_unavailable") unless user
 
+      context = execution_context(check, user)
+      return check.stop!("unavailable", "administrator_unavailable") unless context
       return invalidate(check, "missing_credentials") unless check.target.credential_available?
 
-      context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user)
       database = check.target.database(context: context)
       pages = CheckPages.new(check, database)
       begin

@@ -1219,7 +1219,21 @@ users need separate grants per rule for rules, checks, violations and Job
 links. Each read checks current grants and asks for approval by default.
 Large results are paginated to fit 64 KiB. Coworkers also need the matching
 capability. Tools report failure codes and cursor progress with masked evidence.
-They never run SQL or return credentials, raw cursor values or result rows.
+These reads never run SQL or return credentials, raw cursor values or result rows.
+
+Chat operators can also test a draft or saved rule with
+`test_data_invariant_rule`. It returns bounded validation and EXPLAIN warnings
+without saving checks, violations, cursors or Jobs. Use
+`create_data_invariant_rule` and `update_data_invariant_rule` to test and save
+versions, `enable_data_invariant_rule` or `disable_data_invariant_rule` to
+control activation, and `run_data_invariant_rule` to queue a manual check.
+`reset_data_invariant_cursor` stages a reset or rewind for the next scan.
+
+Each durable action requires `confirm: true` and approval for the exact request.
+Use numeric target, rule and version IDs. Administrators have all actions.
+Other operators need separate target grants for editing, testing, activation,
+execution and cursor changes. Viewing and connection management confer no
+rule actions. Credential scope and chat access restrictions still apply.
 
 In **Admin → Data Invariants**, a new rule starts as a draft. Saving an edit
 leaves the active version running. Select a version, choose a cursor action
@@ -1297,7 +1311,7 @@ stop if it is lost. Cancelled checks do not resume.
 
 Enabled rules run at their configured intervals with up to 30 seconds of
 jitter by default. The scheduler checks for due rules about once a minute. Scheduled
-runs use the publishing administrator’s permissions. Each target defaults to
+runs use the publishing operator’s permissions. Each target defaults to
 one running check, 20 pending checks and 60 starts per rolling minute.
 A full queue skips new work. Busy targets, rate limits, connection pool
 pressure and excessive replica lag delay checks by 30–60 seconds up to
