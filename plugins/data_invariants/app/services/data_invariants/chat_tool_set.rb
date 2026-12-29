@@ -20,7 +20,7 @@ module DataInvariants
       return true if ViewGrant::RESOURCES.any? { |resource| policy.allowed?(resource) }
 
       context = Syrus::Host::ToolContext.from_server_context(chat_session: chat_session)
-      RuleTools.definitions(context).any?
+      ActionPolicy.new(context).discoverable_actions.any?
     end
 
     def self.tool_definitions(tier:, chat_session: nil)
