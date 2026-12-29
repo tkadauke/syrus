@@ -1,5 +1,5 @@
 module DataInvariants
-  # External targets only. Each operation owns one short-lived connection.
+  # Each operation owns one short-lived connection.
   class Database
     Source = Data.define(:fingerprint, :revision)
 
@@ -11,8 +11,18 @@ module DataInvariants
     class Unsupported < Unavailable; end
 
     def self.for(target, context:)
-      { "mysql" => Mysql, "postgresql" => Postgresql }.fetch(target.adapter) { raise Rejected }
-        .new(target, context)
+      adapter_for(target).new(target, context)
+    end
+
+    def self.adapter_for(target)
+      { "mysql" => Mysql, "postgresql" => Postgresql, "syrus" => LocalMysql }.fetch(target.adapter) { raise Rejected }
+    end
+
+    def self.dialect(target) = target.adapter
+    def self.reader(target) = target.replica_credential_id || target.credential_id
+
+    def self.supported?(target)
+      dialect(target).present?
     end
 
     def initialize(target, context)

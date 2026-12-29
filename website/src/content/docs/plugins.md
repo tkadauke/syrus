@@ -1210,8 +1210,22 @@ evidence settings, pagination, cursor and consistency requirements in version
 history. When editing SQL or parameters, confirm that the keys still identify
 the same violations or reset identity. Changing the identity columns, their
 observed types or the resolved database connection requires a reset, even if
-the credential reference stays the same. Local Syrus targets do not yet
-support publication.
+the credential reference stays the same. Local Syrus targets use a dedicated MySQL reader.
+
+To register the local target after deployment, enable Credential Store,
+MySQL DB Browser and Data Invariants. Save a MySQL DB Browser connection
+with writes disabled and a separate SELECT-only account. Match the Rails
+primary TCP host, port and database. Set `SYRUS_INVARIANTS_READER_CREDENTIAL_ID`
+to its Credential Store ID on the web and worker processes and restart them.
+An administrator with access to the credential can then choose **Syrus**
+under **Data Invariants → Database targets**, name the target and save it.
+SQLite is unsupported. No target or check is created during deployment.
+
+Bundled SQL packs are installed explicitly. The loader checks the release
+checksum, SQL dialect and stable rule IDs, then samples the rules before
+saving any versions. Reinstalling the same release is a no-op. Upgrades
+stage new versions for review and keep active versions running until you
+activate their replacements.
 
 Chat agents can list and read rules, checks and violation histories, and
 list links to visible Jobs. Administrators have access across rules. Other
