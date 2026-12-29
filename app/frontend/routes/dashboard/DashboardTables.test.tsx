@@ -260,6 +260,81 @@ afterEach(() => {
 })
 
 describe("dashboard DataTable migrations", () => {
+  it.each([true, false])("updates Latest through grading, repair, replacement and completion (desktop %s)", (desktop) => {
+    setDesktop(desktop)
+    const client = new QueryClient()
+    function table(overrides: Partial<DashboardJobItem>) {
+      return (
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <JobsDashboardTable
+              columns={["checkbox", "issue", "state", "latest"]}
+              controls={controls}
+              items={[job({ state: "approved", summary_state: "approved", ...overrides })]}
+              landingQueueEntries={[]}
+              prefix=""
+              sortState={sortState()}
+              t={(key) => key}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+    }
+    const grade = { step: "grade_loop", completed: 11, total: 20 }
+    const { rerender } = render(table({ latest_workflow_progress: { ...grade, graders: { completed: 87, total: 128 } } }))
+    const meter = screen.getByRole("progressbar", { name: "Grade loop" })
+    expect(meter).toHaveAttribute("aria-valuenow", "11")
+    expect(meter).toHaveAttribute("aria-valuemax", "20")
+    expect(meter).toHaveAttribute("aria-valuetext", "11/20 done · 11 completed · 9 remaining including the current step")
+    expect(screen.getByTitle("11 completed · 9 remaining including the current step")).toContainElement(meter)
+    expect(screen.getByText("87/128 grader steps done")).toBeInTheDocument()
+    const latest = meter.closest(".dashboard-latest")!
+    expect(latest.querySelector("[data-running-spinner]")).toBeInTheDocument()
+    expect(latest.querySelector(".dashboard-progress-track > div")).toHaveStyle({ width: "55%" })
+    expect(screen.getByText(/^approved$/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/^initial$/i)).toHaveLength(1)
+    expect(meter.closest(desktop ? "td" : "article")).toBeInTheDocument()
+
+    rerender(table({ latest_workflow_progress: { ...grade, repair_round: 1 } }))
+    expect(screen.getByText("Fixing failures · Round 1")).toBeInTheDocument()
+    expect(screen.queryByText(/grader steps done/)).toBeNull()
+    expect(screen.getByText("11/20 done")).toBeInTheDocument()
+    rerender(table({ latest_workflow_progress: { step: "summarize", completed: 12, total: 20 } }))
+    expect(screen.getByRole("progressbar", { name: "Summarize" })).toHaveTextContent("12/20 done")
+    expect(screen.queryByText(/Fixing failures/)).toBeNull()
+
+    rerender(table({ latest_workflow_id: 5, latest_workflow_progress: null }))
+    expect(screen.queryByRole("progressbar")).toBeNull()
+    rerender(table({ latest_workflow_trigger_kind: null, latest_workflow_progress: grade }))
+    expect(screen.queryByText(/^initial$/i)).toBeNull()
+    expect(screen.getByRole("progressbar")).toBeInTheDocument()
+    rerender(table({ latest_workflow_state: "succeeded", latest_workflow_progress: grade }))
+    expect(screen.queryByRole("progressbar")).toBeNull()
+    rerender(table({ latest_workflow_id: null, latest_workflow_progress: grade }))
+    expect(screen.queryByRole("progressbar")).toBeNull()
+  })
+
+  it("shows top-level counts including an empty track before the first result", () => {
+    setDesktop(true)
+    const items = [
+      { step: "prepare", completed: 0, total: 6 },
+      { step: "implement", completed: 3, total: 15 },
+      { step: "pr_open", completed: 18, total: 19 },
+      { step: "analyze_and_fix", completed: 7, total: 16 },
+      { step: "prepare", completed: 0, total: 0 }
+    ].map((progress, index) => job({ id: index + 1, latest_workflow_progress: progress }))
+    renderWithProviders(
+      <JobsDashboardTable columns={["issue", "latest"]} controls={controls} items={items} landingQueueEntries={[]} prefix="" sortState={sortState()} t={(key) => key} />
+    )
+    expect(screen.getAllByRole("progressbar")).toHaveLength(4)
+    const prepare = screen.getByRole("progressbar", { name: "Prepare" })
+    expect(prepare).toHaveTextContent("0/6 done")
+    expect(prepare.querySelector(".dashboard-progress-track > div")).toHaveStyle({ width: "0%" })
+    expect(screen.getByRole("progressbar", { name: "Implement" })).toHaveTextContent("3/15 done")
+    expect(screen.getByRole("progressbar", { name: "Open PR" })).toHaveTextContent("18/19 done")
+    expect(screen.getByRole("progressbar", { name: "Repair CI" })).toHaveTextContent("7/16 done")
+  })
+
   it("preserves job sorting, checkbox selection, and overflow table semantics", () => {
     setDesktop(true)
     const onSort = vi.fn()

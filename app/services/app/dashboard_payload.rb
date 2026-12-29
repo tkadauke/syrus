@@ -889,6 +889,9 @@ module App
       @job_runtime_active_landing_work_by_job_id = PerformanceLogging.phase("dashboard_jobs.preload.active_landing_work", count: job_ids.size) do
         work_unit_snapshot.active_landing_work_by_job_id
       end
+      if view == "list"
+        @workflow_progress = WorkflowProgress.for_workflows(jobs.filter_map { |job| latest_workflow_for(job) })
+      end
       @job_runtime_active_landing_lane_job_ids = PerformanceLogging.phase("dashboard_jobs.preload.active_landing_lanes", count: job_ids.size) do
         work_unit_snapshot.active_landing_lane_job_ids.index_with(true)
       end
