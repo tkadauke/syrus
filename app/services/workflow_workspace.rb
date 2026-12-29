@@ -175,6 +175,21 @@ class WorkflowWorkspace
     data_root.join("workflows", PREPARATION_LOCK_DIR, "#{workflow.id}.lock")
   end
 
+  # These sentinels carry no data. A bad descriptor at close means there is
+  # nothing left to close. Keep acquisition and protected work outside the
+  # rescue so their errors still reach the caller.
+  def self.with_lock_file(lock_path)
+    FileUtils.mkdir_p(lock_path.dirname)
+    file = File.open(lock_path, File::CREAT | File::RDWR)
+    yield file
+  ensure
+    begin
+      file&.close
+    rescue Errno::EBADF => e
+      Rails.logger.warn("[WorkflowWorkspace] closing #{lock_path}: #{e.message}")
+    end
+  end
+
   def self.agent_home_for(workflow, provider)
     data_root.join("agent_homes", "jobs", workflow.job_id.to_s, provider.to_s)
   end
@@ -583,13 +598,17 @@ class WorkflowWorkspace
   # worker crash releases the flock without leaving an in-workspace sentinel.
   def with_preparation_lock
     lock_path = self.class.preparation_lock_path_for(@workflow)
-    FileUtils.mkdir_p(lock_path.dirname)
-    File.open(lock_path, File::CREAT | File::RDWR) do |lock|
+    self.class.with_lock_file(lock_path) do |lock|
       acquire_preparation_lock!(lock, lock_path)
       begin
         yield
       ensure
-        lock.flock(File::LOCK_UN)
+        begin
+          lock.flock(File::LOCK_UN)
+        rescue *REFUSED_LOCK_ERRORS => e
+          # Closing the sentinel releases the lock even if macOS refuses LOCK_UN.
+          Rails.logger.warn("[WorkflowWorkspace] unlocking #{lock_path}: #{e.message}")
+        end
       end
     end
   end
