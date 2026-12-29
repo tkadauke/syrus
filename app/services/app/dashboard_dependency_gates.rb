@@ -35,6 +35,10 @@ module App
       @fan_in = fan_in_stalls(jobs)
     end
 
+    def epic_prerequisite_job_ids(epic_ids)
+      @unfinished.values_at(*epic_ids).flatten.filter_map(&:depends_on_job_id)
+    end
+
     def unmet(job)
       return [] if job.closed?
 

@@ -52,7 +52,7 @@ module App
         reason = job.landing_queue_blocked_reason.presence
         return nil if normal_landing_queue_wait_reason?(reason)
 
-        reason || merge_train_start_blocked_reason_text_for(job) || landing_state_drift_reason_for(job)
+        visible_landing_reason(reason) || merge_train_start_blocked_reason_text_for(job) || landing_state_drift_reason_for(job)
       end
 
       def landing_queue_wait_reason_for(job)
@@ -71,11 +71,25 @@ module App
         merge_train_wait_reason_for(job)
       end
 
+      # Cached landing waits can name a stack parent even after the edge changes.
+      def cached_prerequisite_id(reason)
+        return unless reason.is_a?(Hash) && %w[waiting_to_merge waiting_for_landing waiting_for_deployment_stage].include?(reason["key"])
+
+        reason.dig("params", "slug").to_s[/\AJOB-(\d+)\z/, 1]&.to_i
+      end
+
+      def visible_landing_reason(reason)
+        id = cached_prerequisite_id(reason)
+        return { key: "waiting_on_dependency" } if id && !@visible_prerequisite_job_ids.include?(id)
+
+        reason
+      end
+
       def blocked_reason_for(job)
         return unless blocked_folder_visible?
 
         if job.landing_queue_blocked_reason.present? && !normal_landing_queue_wait_reason?(job.landing_queue_blocked_reason)
-          return job.landing_queue_blocked_reason
+          return visible_landing_reason(job.landing_queue_blocked_reason)
         end
         return { key: "pr_not_mergeable" } if job.pr_mergeable == false
 
@@ -96,7 +110,7 @@ module App
         end
 
         parent = gate.depends_on_job
-        return { key: "waiting_on_dependency" } unless active_repo_ids.include?(parent.repository_id)
+        return { key: "waiting_on_dependency" } unless @visible_prerequisite_job_ids.include?(parent.id)
 
         slug = parent.slug
         unless gate.respond_to?(:satisfaction_mode)
@@ -676,7 +690,9 @@ module App
             position: jobs.filter_map(&:landing_queue_entry_position).min,
             job_ids: jobs.map(&:id),
             blocker_jobs: blocker_ids.filter_map { |id| blocker_jobs_by_id[id] }.map { |job| landing_queue_blocker_job_json(job, key, bundle_job_counts) },
-            dependency_edges: jobs.flat_map { |job| Array(job.landing_queue_dependency_edges) }.uniq
+            dependency_edges: jobs.flat_map { |job| Array(job.landing_queue_dependency_edges) }.uniq.select do |edge|
+              edge.values_at("from_job_id", "to_job_id").all? { |id| @visible_prerequisite_job_ids.include?(id) }
+            end
           }
         end
       end
@@ -690,7 +706,7 @@ module App
         keys = jobs.filter_map { |job| job.landing_queue_entry_key if job.landing_queue_entry_key.to_s.start_with?("job_bundle:") }.uniq
         return {} if keys.empty?
 
-        Job.where(landing_queue_entry_key: keys).group(:landing_queue_entry_key).count
+        accessible_jobs_scope.where(landing_queue_entry_key: keys).group(:landing_queue_entry_key).count
       end
 
       def current_landing_queue_jobs
@@ -702,7 +718,7 @@ module App
         ids = current_landing_queue_jobs.flat_map { |job| Array(job.landing_queue_blocker_job_ids) }.uniq
         return {} if ids.empty?
 
-        Job.where(id: ids).with_latest_workflow_snapshot.includes(:epic, :repository).index_by(&:id)
+        accessible_jobs_scope.where(id: ids).with_latest_workflow_snapshot.includes(:epic, :repository).index_by(&:id)
       end
 
       def landing_queue_blocker_job_json(job, entry_key, bundle_job_counts = {})
