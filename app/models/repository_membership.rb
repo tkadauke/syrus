@@ -1,6 +1,10 @@
 class RepositoryMembership < ApplicationRecord
   class LastAdminError < StandardError; end
 
+  # A new grant has no row to lock. Serialize additions with readers that
+  # hold the parent lock while checking the full audience.
+  before_save -> { Repository.lock.select(:id).find(repository_id) }, if: :will_save_change_to_repository_id?
+
   after_commit -> { App::DashboardChromeCache.invalidate_user!(user_id) }
   include ValidatesAgentProvider
 

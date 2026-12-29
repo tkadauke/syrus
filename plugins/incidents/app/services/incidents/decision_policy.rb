@@ -31,6 +31,9 @@ module Incidents
       Syrus::Host::RepositoryRecord.where(id: ids).order(:id).lock.pluck(:id)
       Syrus::Host::RepositoryMembershipRecord.where(repository_id: ids).order(:id).lock.pluck(:id)
       teams = Syrus::Host::TeamRepositoryRecord.where(repository_id: ids).order(:id).lock.pluck(:team_id)
+      # Repository grants serialize on the repository above. Membership
+      # inserts for each granted team serialize on the team itself.
+      Syrus::Host::TeamRecord.where(id: teams).lock.order(:id).pluck(:id)
       Syrus::Host::TeamMembershipRecord.where(team_id: teams).order(:id).lock.pluck(:id)
       user.reload(lock: true)
     end

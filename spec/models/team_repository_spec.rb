@@ -4,6 +4,13 @@ RSpec.describe TeamRepository do
   let(:team) { Team.create!(name: "Platform") }
   let(:repository) { Factories.repository }
 
+  it "locks the destination repository when adding a grant" do
+    repository
+    expect(Repository).to receive(:lock).and_call_original
+
+    repository.team_repositories.create!(team: team, role: "read")
+  end
+
   it "accepts a valid role" do
     grant = team.team_repositories.build(repository: repository, role: "read")
     expect(grant).to be_valid

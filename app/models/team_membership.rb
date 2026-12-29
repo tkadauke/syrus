@@ -1,6 +1,10 @@
 class TeamMembership < ApplicationRecord
   class LastOwnerError < StandardError; end
 
+  # A new grant has no row to lock. Serialize additions with readers that
+  # hold the parent lock while checking the full audience.
+  before_save -> { Team.lock.select(:id).find(team_id) }, if: :will_save_change_to_team_id?
+
   after_commit -> { App::DashboardChromeCache.invalidate_user!(user_id) }
   # Ordered low to high, matching RepositoryMembership's convention -- an
   # owner can manage the team's membership and repository grants.
