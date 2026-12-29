@@ -998,10 +998,7 @@ function MobileLandingQueueJobGroup({
 function MobileLandingQueueBlockerRow({ attribution, job, prefix }: { attribution: string | null; job: LandingQueueBlockerJob; prefix: string }) {
   const { t } = useT("dashboard")
   return (
-    <article
-      aria-label={job.title}
-      className="relative grid grid-cols-[auto_minmax(0,1fr)] gap-3 bg-neutral-surface px-4 py-3 text-text-secondary"
-    >
+    <article aria-label={job.title} className="relative grid grid-cols-[auto_minmax(0,1fr)] gap-3 bg-neutral-surface px-4 py-3 text-text-secondary">
       <div aria-hidden="true" className="mt-1 h-4 w-4 rounded border border-dashed border-gray-300 dark:border-gray-700" />
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -1130,9 +1127,9 @@ function MobileJobRow({
               triggerAriaPrefix={t("latest_workflow_trigger_aria")}
               triggerKind={job.latest_workflow_trigger_kind}
             />
-          ) : (
-            job.active_workflow_trigger_kind && <WorkflowTriggerPill ariaPrefix={t("active_workflow_trigger_aria")} triggerKind={job.active_workflow_trigger_kind} />
-          )}
+          ) : job.active_workflow_trigger_kind ? (
+            <WorkflowTriggerPill ariaPrefix={t("active_workflow_trigger_aria")} triggerKind={job.active_workflow_trigger_kind} />
+          ) : null}
           <DashboardJobStatus job={job} striped />
           {job.priority === "urgent" && <TonePill tone="red">{t("priority_values.urgent")}</TonePill>}
           <RepositorySlugLink className="ml-auto min-w-0 font-mono text-[11px] text-text-muted hover:text-brand" prefix={prefix} repository={job.repository} />
