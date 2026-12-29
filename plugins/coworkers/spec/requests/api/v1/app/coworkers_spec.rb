@@ -559,9 +559,15 @@ RSpec.describe "API: coworkers", type: :request do
       queries
     end
     association_query_counts = lambda do |queries|
+      # Job rows, Epic state counts and attention counts each embed the
+      # coworker ownership subquery from Job.visible_to.
+      job_visibility, coworker_queries = queries.grep(/FROM ["`]?coworkers["`]?/i).partition do |sql|
+        sql.match?(/FROM ["`]?jobs["`]? /i)
+      end
       {
         coworker_chats: queries.grep(/FROM ["`]?coworker_chats["`]?/i).size,
-        coworkers: queries.grep(/FROM ["`]?coworkers["`]?/i).size,
+        coworkers: coworker_queries.size,
+        job_visibility: job_visibility.size,
         epics: queries.grep(/FROM ["`]?epics["`]?/i).size
       }
     end
@@ -573,7 +579,7 @@ RSpec.describe "API: coworkers", type: :request do
     large_counts = association_query_counts.call(capture_index_queries.call)
 
     expect(large_counts).to eq(small_counts)
-    expect(large_counts).to include(coworker_chats: 3, coworkers: 2, epics: 1)
+    expect(large_counts).to eq(coworker_chats: 3, coworkers: 2, job_visibility: 3, epics: 1)
   end
 
   it "scopes mention autocomplete without leaking the user or coworker directory" do
