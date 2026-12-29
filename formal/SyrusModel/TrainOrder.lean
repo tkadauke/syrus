@@ -10,7 +10,7 @@ algorithm over the members' prerequisites (stack parent and resolved job
 dependencies, unless overridden), ties broken by the members' original order,
 and any members left over (a dependency cycle) appended in original order.
 `MergeTrainDispatcher` / `JobBundleDispatcher` store that order as member
-positions, and `Steps::MergeTrainBuild` integrates `train.member_jobs`
+positions, and `Steps::MergeTrainBuild` integrates each membership’s Job
 (ordered by position).
 
 This file is that ordering, transcribed. Checked exhaustively over every
@@ -91,7 +91,7 @@ theorem eject_member_keeps_order (xs : List Nat) (member : Nat) :
     (eject xs member).Sublist xs ∧ member ∉ eject xs member := by
   exact ⟨List.filter_sublist, by simp [eject]⟩
 
-/-- Check the same graph domain as order_respects_dependencies, refusing
+/-- Check all graphs on zero through four members, refusing
     ejection whenever a retained Job still needs the excluded member. -/
 theorem eject_member_respects_dependencies :
     (List.range 5).all (fun n => checkAll n (fun g =>
@@ -99,6 +99,48 @@ theorem eject_member_respects_dependencies :
         let kept := eject (order n g) j
         !(kept.all fun k => !(g k).contains j) || respects g kept)) = true := by
   native_decide
+
+/-- Positions come from the failed train, even when dependencies have
+    changed since then. A missing Job target represents either an Epic
+    (success supplied by its policy) or a pending edge. Parent closure
+    and dependency success are external observations. Only explicit edges
+    can be overridden. Exclusions include previous ejections. The source
+    workflow and diagnostic supply those IDs and the named conflict.
+    Authorization, scope, membership state, sibling, branch, ownership
+    and capability checks can only reject more lists, so the theorem
+    admits arbitrary lists. Positions are unique by the database index. -/
+structure Edge where
+  target : Option Nat
+  pending : Bool
+  succeeded : Bool
+
+structure Requirements where
+  parent : Option Nat
+  merged : Bool
+  overridden : Bool
+  edges : List Edge
+
+def readyAt (earlier kept excluded : List Nat) (r : Requirements) : Bool :=
+  (r.parent.all earlier.contains || r.merged) &&
+    (r.overridden || r.edges.all fun e =>
+      e.target.any earlier.contains ||
+        (!e.target.any kept.contains && !e.target.any excluded.contains && !e.pending && e.succeeded))
+
+def recordedOrder (kept excluded : List Nat) (req : Nat → Requirements) : Bool :=
+  !kept.isEmpty && kept.zipIdx.all fun (j, i) => readyAt (kept.take i) kept excluded (req j)
+
+/-- For arbitrary recorded order, every retained explicit prerequisite
+    without an override must already have appeared at this position. -/
+theorem retained_precedes {xs excluded req j i e d}
+    (ok : recordedOrder xs excluded req) (pos : (j, i) ∈ xs.zipIdx)
+    (edge : e ∈ (req j).edges) (target : e.target = some d)
+    (inside : d ∈ xs ∨ d ∈ excluded) (mandatory : (req j).overridden = false) :
+    d ∈ xs.take i := by
+  have ready := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 _ pos
+  have edges := (Bool.and_eq_true_iff.mp ready).2
+  simp only [mandatory, Bool.false_or] at edges
+  have he := List.all_eq_true.mp edges e edge
+  rcases inside with h | h <;> simp [target, h] at he <;> exact he
 
 end TrainOrder
 end SyrusModel
