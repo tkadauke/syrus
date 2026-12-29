@@ -341,6 +341,47 @@ RSpec.describe "Monitors MCP tools", :monitors do
     end
   end
 
+  %w[monitor_acknowledge monitor_investigate].each do |tool|
+    describe "#{tool} failure IDs" do
+      let(:extra) { tool == "monitor_acknowledge" ? { reason: "seen" } : {} }
+      let(:failure) { open_incident }
+
+      before do
+        monitor.update!(alert_policy: "alert_only")
+        target.update!(repository: Factories.repository(user: admin))
+      end
+
+      it "advertises either ID and preserves a rollback-compatible confirmation" do
+        schema = Monitors::ChatToolSet::TOOL_CLASSES.find { |klass| klass.tool_name == tool }.input_schema_value
+        %i[failure_id incident_id].each do |key|
+          expect { schema.validate_arguments(extra.merge(key => failure.id).stringify_keys) }.not_to raise_error
+        end
+        expect { schema.validate_arguments(extra.stringify_keys) }.to raise_error(MCP::Tool::InputSchema::ValidationError)
+        _, body = call_tool(tool, extra.merge(failure_id: failure.id))
+        expect(body.fetch("failure")).to eq(body.fetch("incident"))
+        expect(body.fetch("failure_id")).to eq(failure.id)
+        action = ChatPendingAction.find(body.fetch("pending_action_id"))
+        expect(action.payload["arguments"]).to include("incident_id" => failure.id, "failure_id" => failure.id)
+        PendingActions.for(tool).new(action).execute
+        expect(action.reload.payload["outcome"]).to include("failure_id" => failure.id)
+      end
+
+      it "allows equal IDs and refuses mismatches both before and after confirmation" do
+        ids = { failure_id: failure.id, incident_id: failure.id }
+        conflict = extra.merge(ids).merge(incident_id: failure.id + 1)
+        _, refused = call_tool(tool, conflict)
+        expect(refusal_of(refused)["code"]).to eq("failure_id_conflict")
+        expect(ChatPendingAction.count).to eq(0)
+        _, body = call_tool(tool, extra.merge(ids))
+        action = ChatPendingAction.find(body.fetch("pending_action_id"))
+        action.update!(payload: action.payload.merge("arguments" => conflict.stringify_keys))
+        expect { PendingActions.for(tool).new(action).execute }.to raise_error(ArgumentError, /IDs disagree/)
+        expect(failure.reload).not_to be_acknowledged
+        expect(failure.investigation).to be_nil
+      end
+    end
+  end
+
   describe "monitor_acknowledge" do
     let(:incident) { open_incident }
 
@@ -348,7 +389,10 @@ RSpec.describe "Monitors MCP tools", :monitors do
       _, body = call_tool("monitor_acknowledge", { incident_id: incident.id, reason: "known deploy window" })
       expect(incident.reload.acknowledged?).to be(false)
 
-      PendingActions::MonitorAcknowledge.new(ChatPendingAction.find(body["pending_action_id"])).execute
+      action = ChatPendingAction.find(body["pending_action_id"])
+      expect(action.payload["arguments"]).to eq("incident_id" => incident.id, "reason" => "known deploy window")
+      action.confirm!(user: admin)
+      expect(action.reload).to have_attributes(result_type: "Monitors::Incident", result: incident)
 
       expect(incident.reload).to have_attributes(acknowledgement_reason: "known deploy window")
       expect(incident.acknowledged?).to be(true)

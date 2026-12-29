@@ -9,7 +9,7 @@ module Monitors
 
       description <<~DESC
         Read one monitor: its settings, current version and definition (steps, assertions, teardown),
-        incidents, and the number of versions waiting for approval.
+        confirmed failures, and the number of versions waiting for approval.
       DESC
 
       input_schema(

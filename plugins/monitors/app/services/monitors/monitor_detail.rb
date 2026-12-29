@@ -10,6 +10,7 @@ module Monitors
 
     def call
       summary = MonitorSummaries.new([ @monitor ], now: @now).call.fetch(@monitor.id)
+      failures = MonitorFailures.new(@monitor).call
       {
         monitor: settings(summary),
         steps: steps(definition["steps"]),
@@ -17,7 +18,8 @@ module Monitors
         pending_versions: @monitor.versions.pending.count,
         deploys: recent_deploys,
         deploys_since_last_pass: deploys_since_last_pass,
-        incidents: MonitorIncidents.new(@monitor).call
+        failures: failures,
+        incidents: failures
       }
     end
 
