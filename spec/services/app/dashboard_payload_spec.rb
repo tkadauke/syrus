@@ -1126,6 +1126,29 @@ RSpec.describe App::DashboardPayload, :ci_only do
       )
     end
 
+    it "limits cached blocker statuses, dependency edges and bundle counts to visible Jobs" do
+      other = Factories.user
+      blocker_repo.repository_memberships.create!(user: other, role: "read")
+      hidden = Factories.job_record(user: other, repository: Factories.repository(user: other), state: "landing")
+      visible = Factories.job_record(user: user, repository: blocker_repo, state: "landing", landing_failure_reason: "Checks failed")
+      Job.where(id: [ hidden.id, visible.id ]).update_all(landing_queue_entry_key: "job_bundle:9")
+      queued = Factories.job_record(user: user, repository: repo, state: "approved")
+      queued.update_columns(
+        landing_queue_blocker_job_ids: [ hidden.id, visible.id ],
+        landing_queue_dependency_edges: [ hidden, visible ].map { |job| { from_job_id: job.id, to_job_id: queued.id } }
+      )
+      payload = described_class.new(user: user, params: ActionController::Parameters.new(subject: "job"))
+      allow(payload).to receive(:current_landing_queue_jobs).and_return([ queued.reload ])
+      allow(payload).to receive(:landing_queue_visible?).and_return(true)
+
+      entry = payload.send(:landing_queue_entries_json).sole
+      expect(entry[:blocker_jobs].sole).to include(
+        id: visible.id, bundle_other_job_count: 0, landing_failure_reason: "Checks failed",
+        repository: hash_including(multiple_members: true), work_status: hash_including(effective_state: "landing_failed")
+      )
+      expect(entry[:dependency_edges]).to eq([ { "from_job_id" => visible.id, "to_job_id" => queued.id } ])
+    end
+
     it "reports a bundle-other-job-count for a blocker that's landing as part of a job bundle" do
       a = Factories.job_record(user: user, repository: blocker_repo, state: "landing", issue_number: 21, issue_title: "Bundle member A", pr_number: 201)
       b = Factories.job_record(user: user, repository: blocker_repo, state: "landing", issue_number: 22, issue_title: "Bundle member B", pr_number: 202)
