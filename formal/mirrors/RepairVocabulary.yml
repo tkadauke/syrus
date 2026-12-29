@@ -10,6 +10,9 @@ models:
       serialized offer with the real executor, and pins later-child operations hidden.
       Source placement and rollback are exercised by spec/services/retry_jobs/retry_from_source_spec.rb.
   mirrors:
+  - path: app/frontend/routes/jobDetail/RecoveryCard.tsx
+    function: RecoveryCard
+    sha: 2ea72ae4e947d57d
   - path: app/services/mcp/tools/retry_job_tool.rb
     owner: RetryJobTool
     method: retry_payload
