@@ -1,7 +1,8 @@
+import { dependencyModeLabel } from "../proposalDisplay"
 import i18n from "@app/i18n"
 import { isPlainObject, type ToolCardContext, type ToolCardExample, type ToolCardRenderer } from "@app/pluginToolCards"
 import { MarkdownPreview } from "../toolCardMarkdown"
-import { MaterializedOutcomeDetail, parseProposalOutcome, type ProposalOutcome } from "../proposalToolCard"
+import { MaterializedOutcomeDetail, parseProposalOutcome, requirementSummaries, type ProposalOutcome } from "../proposalToolCard"
 import { EmptyState, EntityReference, SectionLabel, StatePill } from "../toolCardUi"
 
 const PROPOSAL_ROW_CLASS = [
@@ -31,7 +32,9 @@ function collapsedSummary(context: ToolCardContext) {
   if (context.resultSettled === false) return i18n.t("chat:tool_card_list_proposals_pending")
   if (context.resultError) return i18n.t("chat:tool_card_list_proposals_failed")
   const rows = proposalRows(context)
-  return rows ? i18n.t("chat:tool_card_list_proposals_summary", { count: rows.length }) : null
+  if (!rows) return null
+  const gates = rows.flatMap((row) => requirementSummaries(row).map((gate) => `${row.slug} → ${gate}`))
+  return [i18n.t("chat:tool_card_list_proposals_summary", { count: rows.length }), ...gates].join(" · ")
 }
 
 function LinkedValues({ proposal }: { proposal: ProposalOutcome }) {
@@ -52,12 +55,8 @@ function LinkedValues({ proposal }: { proposal: ProposalOutcome }) {
       </div>
       {proposal.dependencyRequirements.map((requirement) => (
         <div className="min-w-0 break-words [overflow-wrap:anywhere]" key={`${requirement.target}-${requirement.mode}-${requirement.stage || "any"}`}>
-          {requirement.target.startsWith("JOB-") ? (
-            <EntityReference id={requirement.target.slice(4)} kind="job" />
-          ) : (
-            <EntityReference kind="proposal" slug={requirement.target} />
-          )}{" "}
-          · {requirement.mode.replace(/_/g, " ")}
+          {requirement.jobId ? <EntityReference id={requirement.jobId} kind="job" /> : <EntityReference kind="proposal" slug={requirement.target} />} ·{" "}
+          {dependencyModeLabel(requirement.mode)}
           {requirement.stage ? `: ${requirement.stage}` : ""}
         </div>
       ))}
