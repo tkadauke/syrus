@@ -1,5 +1,6 @@
 import type { ToolCardRenderer } from "@app/pluginToolCards"
 import { isPlainObject } from "@app/toolCardParsing"
+import { ProposalCard } from "../Decisions"
 import { useT } from "@app/hooks/useT"
 
 function Result({ changed }: { changed: boolean }) {
@@ -12,7 +13,9 @@ export default {
   readOnly: false,
   renderExpanded({ parsedResult, resultError }) {
     if (resultError) return <Result changed={false} />
-    return isPlainObject(parsedResult) && parsedResult.changed === true ? <Result changed /> : null
+    if (!isPlainObject(parsedResult)) return null
+    if (typeof parsedResult.request_id === "number") return <ProposalCard id={parsedResult.request_id} />
+    return parsedResult.changed === true ? <Result changed /> : null
   }
 } satisfies ToolCardRenderer
 

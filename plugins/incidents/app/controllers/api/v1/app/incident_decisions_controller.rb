@@ -47,8 +47,9 @@ module Api
         end
 
         def show
-          row = ::Incidents::DecisionRequest.find_by!(action: "file", id: params[:id])
-          row.policy.authorize!(@human)
+          row = ::Incidents::DecisionRequest.find_by!(action: %w[file expand_audience], id: params[:id])
+          raise ::Incidents::Decisions::Forbidden unless row.policy.visible?(@human)
+
           render json: { decision: serialize(row.filed_revision(@human)) }
         end
 

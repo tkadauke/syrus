@@ -332,10 +332,13 @@ RSpec.describe "Concurrent incident decisions", :ci_only do
     RepositoryMembership.create!(repository: repo, user: users.last, role: "read")
   end
 
-  def cleanup_for(row, *extra_repositories)
+  def cleanup_for(row = nil, *extra_repositories)
     lambda do
-      Incidents::DecisionEvent.where(decision_request: row).delete_all
-      Incidents::DecisionRequest.where(id: row.id).delete_all
+      if row
+        Incidents::DecisionEvent.where(decision_request: row).delete_all
+        Incidents::DecisionRequest.where(id: row.id).delete_all
+      end
+      Incidents::ParticipationEvent.where(incident: incident).delete_all
       Incidents::Responder.where(incident: incident).delete_all
       incident.destroy!
       repo.destroy!
@@ -433,6 +436,27 @@ RSpec.describe "Concurrent incident decisions", :ci_only do
       expect(outcomes.pop).to eq(:forbidden)
       expect(row.reload.decision).to be_nil
       expect(incident.incident_repositories.count).to eq(1)
+    end
+  end
+
+  it "keeps one human responder when both volunteers try to leave together" do
+    outcomes = Queue.new
+    writers = sessions.map do |session|
+      lambda do |barrier|
+        Current.set(session: session) do
+          team = Incidents::Participation.new(incident.display_id)
+          barrier.wait(:leave)
+          team.change!("leave")
+          outcomes << :left
+        rescue Incidents::Decisions::Conflict
+          outcomes << :retained
+        end
+      end
+    end
+    run_concurrent_writers(writers, cleanup: cleanup_for) do
+      expect([ outcomes.pop, outcomes.pop ]).to contain_exactly(:left, :retained)
+      expect(Incidents::Responder.where(incident: incident).count).to eq(1)
+      expect(Incidents::ParticipationEvent.where(incident: incident, operation: "leave").count).to eq(1)
     end
   end
 

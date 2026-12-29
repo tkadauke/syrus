@@ -6,3 +6,4 @@ en:
     forbidden: Sign in with an eligible account to act on this request.
     conflict: This request has changed or was already decided. Reload to see the latest decision.
     invalid: Check the proposed change, evidence and reason.
+    last_responder: Keep at least one human responder with access to an affected repository.

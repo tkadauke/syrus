@@ -1,3 +1,4 @@
+import participants from "./manage_incident_participants"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
@@ -142,4 +143,38 @@ it.each([
     })
   })
   expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/file"))).toBe(false)
+})
+
+it("loads audience decisions for the current viewer instead of trusting a cached approval flag", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async () =>
+    jsonResponse({
+      decision: {
+        id: 21,
+        revision: "latest",
+        action: "expand_audience",
+        proposal: { repository: "team/app", before: 2, after: 5, new_readers: 3 },
+        requester: { actor_kind: "agent", user_id: 4, created_at: "2026-01-01T12:00:00Z" },
+        evidence: "Trace",
+        rationale: "Shared dependency",
+        can_decide: false,
+        decision: null
+      }
+    })
+  )
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        {participants.renderExpanded({
+          toolName: participants.toolName,
+          resultBody: "",
+          resultError: false,
+          parsedResult: { request_id: 21, can_decide: true }
+        })}
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText("team/app")).toBeInTheDocument()
+  expect(screen.getByText(/earlier comments, reviews and uploads/)).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Accept" })).toBeNull()
+  expect(String(fetch.mock.calls[0][0])).toContain("/incident_decisions/21")
 })
