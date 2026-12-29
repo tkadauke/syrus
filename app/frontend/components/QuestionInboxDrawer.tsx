@@ -1,14 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Link } from "react-router-dom"
 import { answerWorkflowAgentQuestion, fetchOpenAgentQuestions, type WorkflowAgentQuestion } from "../api/agentQuestions"
 import type { ChatAgentQuestionAnswer } from "../api/chats"
 import { useT } from "../hooks/useT"
-import { withRoutePrefix } from "../lib/routing"
 import { AgentQuestions } from "../routes/chat/AgentQuestions"
 import { ACTIVITY_MOBILE_QUERY, useMediaQuery } from "../hooks/useMediaQuery"
 import { useActivity } from "./activity/ActivityContext"
+import { QuestionContext } from "./QuestionContext"
 
 export const openQuestionsQueryKey = ["agent-questions", "open"] as const
 const CONTROL_CLASS = "relative inline-flex h-9 w-9 items-center justify-center rounded text-text-secondary hover:bg-surface-subtle hover:text-brand-emphasis"
@@ -95,13 +94,7 @@ export function QuestionInboxDrawer({ prefix = "", onNavigate }: { prefix?: stri
               <div className="space-y-4">
                 {openQuestions.map((question) => (
                   <article className="space-y-2" key={question.id}>
-                    <Link
-                      className="block text-sm font-semibold text-brand hover:underline"
-                      onClick={onNavigate}
-                      to={withRoutePrefix(question.job_path, prefix)}
-                    >
-                      {question.job_slug}: {question.job_title}
-                    </Link>
+                    <QuestionContext question={question} prefix={prefix} onNavigate={onNavigate} />
                     <AgentQuestions
                       questions={[question]}
                       onAnswered={(item, answers) => answer(item as WorkflowAgentQuestion, answers)}
@@ -139,16 +132,7 @@ export function QuestionsActivityPanel({ navigateTo, prefix }: { navigateTo: (to
       {notice ? <p className="text-sm text-success-text">{notice}</p> : null}
       {openQuestions.map((question) => (
         <article className="space-y-2" key={question.id}>
-          <Link
-            className="block text-sm font-semibold text-brand hover:underline"
-            onClick={(event) => {
-              event.preventDefault()
-              navigateTo(withRoutePrefix(question.job_path, prefix))
-            }}
-            to={withRoutePrefix(question.job_path, prefix)}
-          >
-            {question.job_slug}: {question.job_title}
-          </Link>
+          <QuestionContext question={question} prefix={prefix} navigateTo={navigateTo} />
           <AgentQuestions questions={[question]} onAnswered={(item, answers) => answer(item as WorkflowAgentQuestion, answers)} onNotice={setNotice} />
         </article>
       ))}
