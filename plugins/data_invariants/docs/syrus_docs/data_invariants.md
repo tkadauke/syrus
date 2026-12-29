@@ -43,7 +43,7 @@ raw cursor bounds, row identities and database messages.
 Use numeric IDs. Every action requires `target_id`. For an existing rule,
 include its `rule_id` on that target. Supply `version_id` for a saved test,
 activation, disable, manual run or cursor reset. Names cannot select records.
-All actions except tests require `confirm: true`. Approval applies to one
+All mutations require `confirm: true`. Approval applies to one
 exact invocation.
 Approval details show the cursor operation and `confirm_same_identity` when
 supplied. They omit SQL and bind values.
@@ -55,11 +55,13 @@ for editing, testing, activation, running checks and changing cursors.
 Except when disabling a rule or filing a Job, the credential must be in scope for the
 operator and permit chat access. Operators with activation access can stop
 checks even if the credential is missing or restricted to another surface.
-These tools cannot change connections, credentials or grants. Coworkers and
+Binding a connection does not change its credentials or grants. Coworkers and
 workflow agents cannot use these actions.
 
 | Tool | Required actions and inputs |
 | --- | --- |
+| `list_data_invariant_connections` | Requires the target’s connections grant. Lists authorized saved profiles for its engine. Pass `next_before_id` as `before_id` for another page. Chat requires agent access on the profile. |
+| `bind_data_invariant_connection` | Pass the numeric `connection_id` and, for a replica pair, `replica_connection_id`. If `reset_required`, explain the impact on every rule and obtain explicit confirmation before sending `confirm_reset: true`. |
 | `test_data_invariant_rule` | Test a saved version or pass a `draft` for a bounded read-only test. |
 | `create_data_invariant_rule` | Edit and test. Pass `name` and `draft` to save an inactive first version. |
 | `update_data_invariant_rule` | Edit and test. Pass the latest `expected_number` and a complete `draft`. For changed SQL or binds, set `confirm_same_identity` only after checking that the keys still identify the same violations. |
@@ -84,13 +86,20 @@ session under `/api/v1/app/data_invariants`. The administrator APIs above
 retain their existing authentication.
 
 - **Database targets** lists targets for visible rules and explicit target
-  grants. Administrators can add an external target using a saved DB Browser
-  connection ID. Copy **Connection ID** from the DB Browser list or **Edit**.
-  Under **Manage connection**, you can see the current and replica IDs if
-  you have access to those profiles. Leave **Saved connection ID** blank to
-  rename the target without changing its binding. You can change the connection
-  before the target has rules or a replica. If saving fails, check the ID,
-  engine and permissions. Passwords and saved credential IDs are never shown.
+  grants. Administrators can register an external target. In the target or
+  latest rule editor, operators with the target’s **connections** grant can
+  select saved profiles by ID. Check the label, engine, database and PostgreSQL
+  schema. Leave the selection blank to rename only. The picker requires
+  Data Invariants read access and works with DB Browser disabled. Only admins
+  see the management link when DB Browser is enabled. Never enter login details.
+- To replace an unavailable connection, select a new profile of the same
+  engine. For a replica pair select both profiles. If the target has rules,
+  you also need edit, test, activate and cursor permissions. Confirming stops
+  every rule on the target. History stays available. Open each latest version,
+  review its SQL, then publish after a bounded test to start fresh violation
+  identities. Explicitly activate with **Reset and scan all rows**. In chat,
+  use `update_data_invariant_rule` followed by `enable_data_invariant_rule`
+  with `operation: "full_reset"`. Syrus targets have no picker.
 - Open a target to test a read-only SELECT. Enter comma-separated identity
   columns. Use JSON for keyset pagination and the incremental cursor, or
   `null` to omit either. For example, use `{"columns":["id"],"page_size":50}`
@@ -660,10 +669,10 @@ PostgreSQL PUBLIC privileges. Only use trusted schemas, views, types and
 functions. Read-only transactions cannot prevent every external side effect
 of server extensions or stored code.
 
-- For MySQL, enable MySQL DB Browser. Configure a connection with a default
+- For external MySQL, use DB Browser to configure a connection with a default
   database and a Credential Store password. Reference its saved connection ID. Use a server supporting `max_execution_time`. The browser's
   write option never enables writes for invariants. For chat, enable agent
-  access on the connection and permit `mysql_db_browser_execute_query` on the credential.
+  access on the connection and grant `data_invariants` on the credential for the host and chat surface.
 - For a saved DB Browser PostgreSQL connection, use verified TLS and only
   the public schema. The credential must explicitly allow the connection host,
   the `data_invariants` tool and the intended surface if surfaces are restricted.

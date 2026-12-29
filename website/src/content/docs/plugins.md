@@ -1337,12 +1337,22 @@ even when its credential is unavailable.
 
 Open **Data Invariants** beside **Monitors** at `/data_invariants`.
 Legacy Admin links redirect after authorization. Under **Database targets**,
-administrators can register an external database by saved DB Browser connection ID.
-Copy **Connection ID** from the DB Browser list or the **Edit** dialog.
-Under **Manage connection**, connection managers can see the IDs of profiles
-they can access. Leave **Saved connection ID** blank to rename a target without
-changing its binding. You can replace the connection before adding rules if
-the target has no replica.
+administrators can register an external database. In the target or latest
+rule editor, choose an authorized MySQL or PostgreSQL connection by its saved
+ID. Check the label, database and PostgreSQL schema before saving. Operators
+with the target’s connections grant can select profiles with Data Invariants
+read access even when DB Browser is disabled. Only administrators see the
+management link when DB Browser is enabled. Syrus targets keep their dedicated reader.
+
+In chat, call `list_data_invariant_connections` with the target ID, then
+`bind_data_invariant_connection` with `target_id`, `connection_id` and
+`confirm: true`. For a replica pair include `replica_connection_id`.
+If the target has rules, replacing the connection requires edit, test, activate
+and cursor access. Confirm the reset (`confirm_reset: true` in chat) to stop
+all rules on that target. History remains available. Review and republish
+each rule after a bounded test to start fresh violation identities, then
+explicitly activate with a full cursor reset.
+
 Non-admin operators need credentials scoped to them for the `api` surface.
 The session API lives under `/api/v1/app/data_invariants`.
 
