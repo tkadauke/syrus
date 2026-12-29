@@ -177,6 +177,31 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(job.reload).not_to be_manual_paused
   end
 
+  [ { operation: "abandon", reason: "cancelled" }, { reason: "cancelled" } ].each do |options|
+    it "refuses #{options[:operation] || "ordinary closure"} after reassignment without cancelling work" do
+      job = Factories.job(repository:)
+      run = job.initial_run
+      arguments = options.merge(job_id: job.id)
+      pending = ChatPendingAction.find(payload(call_tool("close_job", arguments)).fetch(:pending_action_id))
+      job.update!(owner_user_id: Factories.user.id)
+      expect(JobPolicy.new(user, job).show?).to be(true)
+      expect(call_tool("close_job", arguments).dig(:result, :isError)).to be(true)
+      expect { pending.confirm!(user:) }.to raise_error(PendingActions::PreconditionMoot)
+      expect(pending.reload.execution_error_code).to eq("execution_forbidden")
+      expect(job.reload).to be_open
+      expect(run.reload).to be_queued
+    end
+  end
+
+  it "lets the current execution owner close a no-change job created by someone else" do
+    job = Factories.job_record(repository:, user: Factories.user, owner_user: user, state: "failed")
+    workflow = Workflow.create!(job:, trigger_kind: "initial", agent_provider: job.agent_provider, state: "failed")
+    workflow.steps.create!(kind: "implement", position: 1, state: "failed", details: { "failure_code" => "no_changes_produced" })
+    response = call_tool("close_job", job_id: job.id, operation: "close_no_change", reason: "not_needed")
+    ChatPendingAction.find(payload(response).fetch(:pending_action_id)).confirm!(user:)
+    expect(job.reload).to have_attributes(state: "closed", closure_reason: "not_needed")
+  end
+
   it "checks typed closure evidence before the card and cancels a moot abandon" do
     job = Factories.job_record(repository:, state: "failed")
     response = call_tool("close_job", job_id: job.id, operation: "close_no_change", reason: "not_needed")

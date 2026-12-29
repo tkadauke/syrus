@@ -12,6 +12,22 @@ models:
       matrix in spec/requests/api/v1/app/repair_availability_conformance_spec.rb
       separately checks the other operations and persistence boundaries.
   mirrors:
+  - path: app/services/repairs/job_operation.rb
+    owner: JobOperation
+    method: self.with_execution_lock
+    sha: e112062d9cf55eac
+  - path: app/services/pending_actions/close_job.rb
+    owner: CloseJob
+    method: repair_action_job_or_nil
+    sha: d04f17ae7d925d97
+  - path: app/services/pending_actions/base.rb
+    owner: Base
+    method: accessible_action_job
+    sha: a20ac10064f56b48
+  - path: app/services/pending_actions/base.rb
+    owner: Base
+    method: accessible_action_job_or_nil
+    sha: 0cd6ad91a1674f71
   - path: app/services/manual_agentic_run.rb
     owner: ManualAgenticRun
     method: self.requires_fresh_confirmation?
@@ -115,11 +131,7 @@ models:
   - path: app/services/pending_actions/hold_job_relaunches.rb
     owner: HoldJobRelaunches
     method: repair_action_job_or_nil
-    sha: 21acc42c003cb967
-  - path: app/services/pending_actions/close_job.rb
-    owner: CloseJob
-    method: repair_action_job_or_nil
-    sha: a72f54b474a0541f
+    sha: d04f17ae7d925d97
   - path: app/services/repairs/train.rb
     owner: Train
     method: self.latest
@@ -531,7 +543,7 @@ models:
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: call
-    sha: 306be2764807ba51
+    sha: c617eedd0fe9f2a4
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: release_lock
@@ -567,7 +579,7 @@ models:
   - path: app/services/mcp/tools/close_job_tool.rb
     owner: CloseJobTool
     method: call
-    sha: e23a3b28c26f7f16
+    sha: 0008c6320b102035
   - path: app/services/mcp/tools/hold_job_relaunches_tool.rb
     owner: HoldJobRelaunchesTool
     method: self.call
@@ -575,7 +587,7 @@ models:
   - path: app/services/pending_actions/close_job.rb
     owner: CloseJob
     method: execute
-    sha: de1727797c4c0d32
+    sha: 0e4b10317e41e71a
   - path: app/services/pending_actions/close_job.rb
     owner: CloseJob
     method: validate_payload
