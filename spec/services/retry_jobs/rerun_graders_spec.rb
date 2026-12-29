@@ -27,12 +27,50 @@ RSpec.describe RetryJobs::Modes::RerunGraders do
     step
   end
 
+  let(:timeout_shard) { shard(2, timed_out: true) }
+
   before do
     allow(Feature).to receive(:distributed_workflow_dag_enabled?).and_return(true)
     allow(publisher).to receive(:ensure!)
-    @timeout = shard(2, timed_out: true)
+    timeout_shard
     @collector = workflow.steps.create!(**iteration, kind: "grader_collect", position: 9, state: "failed",
       details: { Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY => true })
+  end
+
+  context "with the Lean grader rerun fixture" do
+    let(:timeout_shard) { nil }
+
+    facts = {
+      "passed" => { state: "succeeded", exit_code: 0 },
+      "cancelled" => { state: "cancelled" },
+      "inconclusive" => { timed_out: true },
+      "infrastructure_failed" => { agent_outcome: "worker_died" },
+      "test_failed" => { exit_code: 1, output: "red" }
+    }
+    FormalConformance.cases("grader_rerun").each do |row|
+      it "matches #{row.fetch("outcomes").join(", ")} with same snapshot #{row.fetch("same_snapshot")}" do
+        members = row.fetch("outcomes").each_with_index.map do |outcome, index|
+          step = shard(index + 2, outcome:, **facts.fetch(outcome))
+          expect(GraderOutcome.for_step(step).outcome).to eq(outcome)
+          step
+        end
+        unless row.fetch("same_snapshot")
+          members.last.update!(details: members.last.details.merge("source_snapshot_id" => snapshot.id + 1))
+        end
+        previous = members.map(&:details)
+        expect(mode.execute.success?).to eq(row.fetch("eligible"))
+        members.each_with_index do |step, index|
+          if row.fetch("reopened").fetch(index)
+            expect(step.reload).to be_queued
+            expect(step.runs.active.count).to eq(1)
+            expect(step.details.keys & %w[outcome exit_code output timed_out]).to be_empty
+          else
+            expect(step.reload.details).to eq(previous[index])
+            expect(step.runs.count).to eq(1)
+          end
+        end
+      end
+    end
   end
 
   it "reopens only failed shards and their barrier after cleanup and loop exhaustion" do
@@ -44,21 +82,54 @@ RSpec.describe RetryJobs::Modes::RerunGraders do
     earlier = shard(8, timed_out: true)
     earlier.update!(iteration: 2)
     expect(workflow.retry_available?).to be(false)
-    expect(mode.preflight.details.fetch("grader_step_ids")).to eq([ @timeout.id, red.id, infra.id, silent.id ])
+    expect(mode.preflight.details.fetch("grader_step_ids")).to eq([ timeout_shard.id, red.id, infra.id, silent.id ])
     expect { @result = mode.execute }.to change(Run, :count).by(4)
     expect(@result).to be_success
-    expect(publisher).to have_received(:ensure!).with(snapshot:, run: @timeout.runs.order(:id).first)
+    expect(publisher).to have_received(:ensure!).with(snapshot:, run: timeout_shard.runs.order(:id).first)
     expect(workflow.reload).to be_running
     expect(@collector.reload).to be_queued
     expect(@collector.details).not_to have_key(Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY)
     expect(fanout.reload).to be_succeeded
-    [ @timeout, red, infra, silent ].each do |step|
+    [ timeout_shard, red, infra, silent ].each do |step|
       expect(step.reload).to be_queued
       expect(step.runs.active.count).to eq(1)
       expect(step.details).to include("source_snapshot_id" => snapshot.id)
       expect(step.details.keys & %w[exit_code output timed_out silent_timed_out]).to be_empty
     end
     [ green, cancelled, earlier ].each { |step| expect(step.runs.count).to eq(1) }
+  end
+
+  def selection_queries
+    queries = []
+    record = lambda do |event|
+      payload = event.payload
+      queries << payload[:sql] unless payload[:cached] || payload[:name] == "SCHEMA"
+    end
+    ActiveSupport::Notifications.subscribed(record, "sql.active_record") do
+      ActiveRecord::Base.uncached { Repairs::GraderRerun.for(workflow, @collector) }
+    end
+    queries
+  end
+
+  it "loads failed shard evidence in a constant number of queries" do
+    selection_queries # Warm association metadata before measuring.
+    single = selection_queries
+    (3..7).each { |position| shard(position, exit_code: 1, output: "failed") }
+    expect(Repairs::GraderRerun.for(workflow, @collector).shards.size).to eq(6)
+    expect(selection_queries.size).to eq(single.size)
+  end
+
+  it "uses the latest failed attempt and external output just like single-step classification" do
+    red = shard(3, exit_code: 1, output: "failed")
+    infra = shard(4, exit_code: 1, output: "failed")
+    infra.runs.create!(job:, trigger_kind: "initial", state: "failed").create_run_failure_classification!(
+      classification: "worker_died", retryable: true, classified_at: Time.current
+    )
+    infra.runs.create!(job:, trigger_kind: "initial", state: "cancelled")
+    steps = [ red, infra ].map(&:reload)
+    results = GraderOutcome.for_failed_steps(steps)
+    expect(results.transform_values(&:outcome)).to eq(red.id => "test_failed", infra.id => "infrastructure_failed")
+    steps.each { |step| expect(results.fetch(step.id)).to eq(GraderOutcome.for_step(step)) }
   end
 
   it "requires a capable worker for every selected shard" do
@@ -78,7 +149,7 @@ RSpec.describe RetryJobs::Modes::RerunGraders do
     allow(publisher).to receive(:ensure!) { shard(4, timed_out: true) }
     expect(mode.execute).not_to be_success
     expect(workflow.reload).to be_failed
-    expect(@timeout.reload).to be_failed
+    expect(timeout_shard.reload).to be_failed
   end
 
   it "refuses a superseded iteration even when the newer one has no failure yet" do
@@ -87,7 +158,7 @@ RSpec.describe RetryJobs::Modes::RerunGraders do
   end
 
   it "refuses an active run on a sibling" do
-    @timeout.latest_run.update_columns(state: "running")
+    timeout_shard.latest_run.update_columns(state: "running")
     expect(mode.execute.reason_code).to eq("active_run")
     expect(publisher).not_to have_received(:ensure!)
   end
