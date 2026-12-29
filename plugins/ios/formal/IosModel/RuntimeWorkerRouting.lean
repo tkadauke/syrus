@@ -5,6 +5,9 @@ The provider starts both `idb` and `idb_companion`. Its placement requirement
 therefore contains both tokens advertised by the plugin's two capability
 probes. Core's worker selector requires every token in a dimension and keeps a
 preferred worker only when it still satisfies the complete requirement.
+Both chat startup and visual review use this selection. A new review
+session has no preference and must fail before source delivery if neither
+worker qualifies.
 
 `old_idb_only_routes_to_incomplete_worker` preserves the pre-fix behaviour: a
 connected macOS simulator worker advertising `idb` but not `idb_companion`
@@ -65,6 +68,12 @@ theorem preferred_worker_is_kept_only_while_qualified
   rcases first with ⟨idb₁, companion₁⟩
   rcases second with ⟨idb₂, companion₂⟩
   cases idb₁ <;> cases companion₁ <;> cases idb₂ <;> cases companion₂ <;> decide
+
+/-- A fresh visual review can start exactly when a complete worker exists. -/
+theorem visual_review_placement (first second : Worker) :
+    (select first second .none).isSome = (qualifies first || qualifies second) := by
+  unfold select
+  cases qualifies first <;> cases qualifies second <;> decide
 
 def oldQualifies (worker : Worker) : Bool := worker.idb
 
