@@ -52,7 +52,7 @@ module Permissions
           risk = operation.risk
           if source[:github_access] == true
             effects = (effects + %i[credential_use external_write]).uniq.freeze
-            if source[:destructive_github_operations] == true
+            if source[:destructive_github_operations] == true || source[:state_mutations] == true
               effects = (effects + %i[destructive]).uniq.freeze
               risk = :critical
             else

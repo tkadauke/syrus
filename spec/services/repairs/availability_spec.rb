@@ -22,6 +22,20 @@ RSpec.describe Repairs::Availability do
     expect(described_class.new(job).resume_source_run).to be_nil
   end
 
+  it "queries for a missing provider session once across serialized Runs" do
+    job, workflow, = failed_job
+    availability = described_class.new(job, workflow:)
+    queries = []
+    capture = lambda do |*args|
+      payload = args.last
+      queries << payload[:sql] if payload[:name] != "SCHEMA" && payload[:sql].include?("provider_sessions")
+    end
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      3.times { expect(availability.resume_source_run).to be_nil }
+    end
+    expect(queries.size).to eq(1), queries.inspect
+  end
+
   it "holds a pending automatic retry without consuming the attempt" do
     job, workflow, step = failed_job
     run = step.runs.create!(job:, trigger_kind: "initial", agent_provider: job.agent_provider, state: "failed")

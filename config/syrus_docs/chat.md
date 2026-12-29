@@ -1020,7 +1020,11 @@ blocked, or running, automatic reconciliation skips the Job and retries wait.
 If a repair with GitHub access fails, start a new repair and confirm its
 permissions again. Retry and Resume cannot reuse the original grant.
 
-Only the active break-glass repair Step gets state tools for its Job.
+To grant the active repair Step state tools for this Job, request
+`state_mutations: true` with `github_access: true` and confirm the listed
+permissions. GitHub access alone leaves state mutations disabled.
+When push is enabled, the confirmation fixes the repository, branch and PR.
+Changing the target stops publication and requires a new confirmation.
 `job_transition` uses the same 13 events as `force_state_transition`.
 `workflow_transition`, `step_transition`, and `run_transition` require an event
 permitted in the current state. The agent can use `release_lock` for a stale
