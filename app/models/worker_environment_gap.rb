@@ -66,17 +66,14 @@ class WorkerEnvironmentGap < ApplicationRecord
     def failed_checks(hostname:, repository_id:, smoke_report: nil, prepare_targets: [], now: Time.current)
       return {} if hostname.blank? || repository_id.blank?
 
-      gaps = uncleared.unexpired(now).where(hostname: hostname, repository_id: repository_id).to_a
-      return {} if gaps.empty?
+      inventory = for_hosts(hostnames: [ hostname ], repository_id:, now:)
+      inventory.failed_checks(hostname:, smoke_report:, prepare_targets:)
+    end
 
-      restarted_at = InstanceVersion.where(role: "worker", hostname: hostname).maximum(:started_at)
-      gaps.each_with_object({}) do |gap, failed|
-        next if restarted_at && restarted_at > gap.detected_at
-        next if gap.passed_since?(smoke_report)
-        next unless gap.applies_to_prepare_targets?(prepare_targets)
-
-        failed[gap.check_name] ||= gap.reason
-      end
+    def for_hosts(hostnames:, repository_id:, now: Time.current)
+      gaps = uncleared.unexpired(now).where(hostname: hostnames, repository_id:).group_by(&:hostname)
+      restarts = InstanceVersion.where(role: "worker", hostname: gaps.keys).group(:hostname).maximum(:started_at)
+      Inventory.new(gaps, restarts)
     end
 
     # Clears what a success proves. A repository's own prepare installing
@@ -131,6 +128,21 @@ class WorkerEnvironmentGap < ApplicationRecord
     def failure_hostname(run)
       run.spawned_processes.where.not(hostname: [ nil, "" ]).order(:id).last&.hostname.presence ||
         (run.workflow&.worker_hostname.presence unless run.distributed_parallel_run?)
+    end
+  end
+
+  # The gaps and worker restarts are common to a repository's shards.
+  # Smoke reports and prepare targets still apply to each candidate separately.
+  Inventory = Data.define(:by_host, :restarts) do
+    def failed_checks(hostname:, smoke_report:, prepare_targets:)
+      restarted_at = restarts[hostname]
+      by_host.fetch(hostname, []).each_with_object({}) do |gap, failed|
+        next if restarted_at && restarted_at > gap.detected_at
+        next if gap.passed_since?(smoke_report)
+        next unless gap.applies_to_prepare_targets?(prepare_targets)
+
+        failed[gap.check_name] ||= gap.reason
+      end
     end
   end
 

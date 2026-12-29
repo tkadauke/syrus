@@ -54,7 +54,7 @@ module Repairs
       return disabled(:rerun_graders, :merge_train_dispatch_blocked) if merge_train_dispatch_blocked?
       eligibility = RetryWorkflowEligibility.call(job:, workflow:)
       return disabled(:rerun_graders, eligibility.code) unless eligibility.eligible?
-      if grader_rerun.shards.any? { |step| RunQueueResolver.resolve_candidate(workflow:, step:).blocked? }
+      unless RunQueueResolver.new(workflow:).all_candidates_placeable?(grader_rerun.shards)
         return disabled(:rerun_graders, :no_capable_worker)
       end
 
