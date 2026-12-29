@@ -50,7 +50,11 @@ class ProviderCircuitBreaker
   FailureSignal = Data.define(:run, :signature, :retryable)
   UsageLimitSignal = Data.define(:run, :signature, :model, :evidence)
 
-  def self.call(provider, now: Time.current, include_logs: true, user: nil, provider_account: nil)
+  def self.call(provider, now: Time.current, include_logs: true, user: nil, provider_account: nil, batch: nil)
+    if batch
+      return new(provider, now:, include_logs:, user:, provider_account:, batch:).call
+    end
+
     return new(provider, now: now, include_logs: include_logs, user: user, provider_account: provider_account).call if include_logs
 
     cache_key = [ provider.to_s, user&.id, provider_account&.id ]
@@ -86,7 +90,8 @@ class ProviderCircuitBreaker
     value
   end
 
-  def initialize(provider, now: Time.current, include_logs: true, user: nil, provider_account: nil)
+  def initialize(provider, now: Time.current, include_logs: true, user: nil, provider_account: nil, batch: nil)
+    @batch = batch
     @provider = provider.to_s
     @now = now
     @include_logs = include_logs
@@ -178,6 +183,8 @@ class ProviderCircuitBreaker
   end
 
   def recent_failed_runs
+    return @batch.recent_failures_for(provider_account) if @batch
+
     scope = Run
        .select(:id, :job_id, :user_id, :provider_account_id, :step_id, :agent_provider, :agent_outcome, :state, :finished_at, :updated_at, :model, :artifacts)
        .includes(:run_diagnostic, :run_failure_classification)
@@ -220,6 +227,20 @@ class ProviderCircuitBreaker
   end
 
   def current_usage_limit_evidence
+    if @batch
+      rows = @batch.evidence_for(provider, provider_account:)
+      return rows.detect do |row|
+        next unless row.status == "exhausted" && row.repair_status.nil? && row.observed_at >= now - USAGE_LIMIT_WINDOW
+        next if false_positive_evidence?(row)
+
+        any_model = row.model.blank? || (provider == "codex" && ProviderUsageLimit.suspicious_model?(row.model))
+        rows.none? do |positive|
+          positive.positive? && positive.observed_at > row.observed_at &&
+            (any_model || positive.model.nil? || positive.model == row.model)
+        end
+      end
+    end
+
     scope = ProviderAvailabilityEvidence
       .where(provider: provider, status: "exhausted")
       .unrepaired_for_circuit
@@ -246,6 +267,8 @@ class ProviderCircuitBreaker
   end
 
   def usage_limit_failed_runs
+    return @batch.usage_limit_runs_for(provider, provider_account:).first(USAGE_LIMIT_FAILED_RUN_SCAN_LIMIT) if @batch
+
     relation = Run
       .select(:id, :job_id, :user_id, :provider_account_id, :step_id, :agent_provider, :agent_outcome, :state, :finished_at, :updated_at, :model, :artifacts)
       .where(state: "failed", agent_provider: provider)
@@ -320,6 +343,10 @@ class ProviderCircuitBreaker
     observed_at = run.finished_at || run.updated_at
     return false unless observed_at
 
+    if @batch
+      return @batch.evidence_for(provider, provider_account:).any? { |row| row.positive? && row.observed_at > observed_at }
+    end
+
     account_id = run.provider_account&.public_id
     account_id ||= CodexAccountScope.for_user(run.user) if provider == "codex"
     ProviderAvailabilityEvidence
@@ -334,6 +361,8 @@ class ProviderCircuitBreaker
   end
 
   def latest_provider_evidence_payload
+    return @batch.evidence_for(provider, provider_account:).first(100).map(&:summary) if @batch
+
     ProviderAvailabilityEvidence.latest_positive_negative_for_provider(provider)
   end
 

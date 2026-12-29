@@ -308,7 +308,7 @@ theorem budget_increases (old limit : Nat) (h : variantAllows (.budget old limit
   exact h.2
 
 /-- One failed Run. A probe id is bound to its offered choice by the stored
-details. Queue, external completion, and locked retry are separate events.
+details. Queue, dispatch, external completion, and locked retry are separate events.
 Unrelated probes can complete in either order. The locked choice folds in
 account generation, provider, model and budget. Ready covers authorization,
 source, worker, remediation and ownership checks. Configuration includes the
@@ -318,27 +318,43 @@ The failed bit denotes this exact failed Workflow, Step and latest Run.
 A competing retry removes that source even if its replacement fails again.
 Queue authorization includes a valid preflight. Rejected requests and
 transaction rollbacks leave state unchanged. External I/O holds no lock. -/
+inductive ProbePhase where
+  | queued | running | completed
+  deriving DecidableEq
+
 structure RetryState where
   routing : State
   latest : Option Nat
+  choice : Nat
+  phase : ProbePhase
+  calls : Nat
   passed : Nat → Option Nat
   failed : Bool
   starts : Nat
 
 inductive RetryEvent where
   | route (action : Action)
-  | queue (probe : Nat) (authorized : Bool)
+  | queue (probe choice : Nat) (authorized expired : Bool)
+  | dispatch (probe : Nat)
   | competingRetry
   | finish (probe offered : Nat) (passed : Bool)
   | claim (probe locked : Nat) (ready configured : Bool)
 
 def retryStep (s : RetryState) : RetryEvent → RetryState
   | .route action => { s with routing := step s.routing action }
-  | .queue id authorized =>
-    if s.failed && authorized then { s with latest := some id } else s
+  | .queue id choice authorized expired =>
+    let reuse := s.latest.isSome && s.phase != .completed && s.choice == choice && !expired
+    if s.failed && authorized && !reuse then
+      { s with latest := some id, choice := choice, phase := .queued }
+    else s
+  | .dispatch id =>
+    if s.latest == some id && s.phase == .queued then
+      { s with phase := .running, calls := s.calls + 1 }
+    else s
   | .competingRetry => { s with failed := false }
   | .finish id choice ok =>
-    { s with passed := fun n => if n == id then (if ok then some choice else none) else s.passed n }
+    { s with phase := if s.latest == some id then .completed else s.phase
+             passed := fun n => if n == id then (if ok then some choice else none) else s.passed n }
   | .claim id locked ready configured =>
     if s.latest == some id && startRetry s.routing ((s.passed id).getD locked) locked (s.failed && ready)
         configured (.recheck (s.passed id).isSome) then
@@ -351,7 +367,7 @@ def RetryState.valid (s : RetryState) : Prop :=
 theorem retry_preserves (s : RetryState) (e : RetryEvent) (h : s.valid) :
     (retryStep s e).valid := by
   cases e with
-  | queue id authorized => simp only [retryStep]; split <;> exact h
+  | queue _ _ _ _ | dispatch _ => simp only [retryStep]; split <;> exact h
   | competingRetry => exact ⟨h.1, by simp [retryStep]⟩
   | claim id locked ready configured =>
     simp only [retryStep]
@@ -384,10 +400,24 @@ theorem superseded_claim_noop (s : RetryState) (id locked : Nat) (ready configur
     retryStep s (.claim id locked ready configured) = s := by
   simp [retryStep, stale]
 
+theorem coalesce_active (s : RetryState) (id : Nat) (present : s.latest.isSome)
+    (active : s.phase ≠ .completed) :
+    retryStep s (.queue id s.choice true false) = s := by
+  simp [retryStep, present, active]
+
+theorem stale_dispatch_noop (s : RetryState) (id : Nat) (stale : s.latest ≠ some id) :
+    retryStep s (.dispatch id) = s := by
+  simp [retryStep, stale]
+
+theorem duplicate_dispatch_noop (s : RetryState) (id : Nat) :
+    retryStep (retryStep s (.dispatch id)) (.dispatch id) = retryStep s (.dispatch id) := by
+  simp only [retryStep]
+  split <;> simp_all
+
 theorem late_pass_noop (s : RetryState) (id locked : Nat) (ready configured : Bool)
     (gone : s.failed = false) :
     retryStep s (.claim id locked ready configured) = s ∧
-      retryStep s (.queue id true) = s := by
+      retryStep s (.queue id locked true false) = s := by
   simp [retryStep, startRetry, gone]
 
 end ProviderRoutingHolds
