@@ -67,14 +67,17 @@ module Api
         def preview
           epic = find_epic
           jobs = visible_epic_jobs(epic).with_latest_workflow_snapshot.includes(:deployment_stage_statuses).to_a
+          landing = epic.landing?(jobs: jobs)
           serialized_jobs = jobs.map { |job| preview_job_json(job) }
           preview_jobs = serialized_jobs.sort_by { |job| [preview_attention_priority(job[:state]), job[:id]] }.first(5)
           deployment_plan = RepoDeploymentStagesReader.for_repository(epic.repository)
           aggregate_stages = epic_aggregate_deployment_stages(epic, jobs, deployment_plan)
           payload = {
             epic: { id: epic.id, display_number: epic.slug, title: epic.title.to_s, description: epic.description.to_s, state: epic.state,
-                    landing: epic.landing?, jobs_count: jobs.size, epic_path: epic_path(epic) },
+                    landing: landing, work_status: ::App::WorkStatus.epic(epic.state, landing: landing),
+                    jobs_count: jobs.size, epic_path: epic_path(epic) },
             jobs: preview_jobs,
+            work_status_counts: serialized_jobs.map { |job| job.dig(:work_status, :effective_state) }.tally,
             state_counts: serialized_jobs.group_by { |job| job[:state] }.transform_values(&:size)
           }
           payload[:deployment_stages] = aggregate_stages if aggregate_stages
@@ -363,7 +366,8 @@ module Api
         end
 
         def preview_job_json(job)
-          { id: job.id, title: job.issue_title.to_s, state: job_summary_state(job) }
+          { id: job.id, title: job.issue_title.to_s, state: ::App::Presentation.job_summary_state(job),
+            work_status: ::App::WorkStatus.job(job) }
         end
 
         def preview_attention_priority(state)
@@ -532,6 +536,7 @@ module Api
         end
 
         def detail_epic_json(epic, jobs:)
+          landing = epic.landing?(jobs: jobs)
           furthest_behind = jobs.select { |j| j.parent_job_id.nil? && j.commits_behind_base.present? }
                                .max_by(&:commits_behind_base)
           {
@@ -541,7 +546,8 @@ module Api
             title: epic.title.to_s,
             description: epic.description.to_s,
             state: epic.state,
-            landing: epic.landing?(jobs: jobs),
+            landing: landing,
+            work_status: ::App::WorkStatus.epic(epic.state, landing: landing),
             stuck: epic.stuck?,
             startable: epic.may_start_implementing?(actor: Current.user),
             can_unland: Unlanding::Eligibility.enabled? && EpicPolicy.new(Current.user, epic).write? && epic.done?,
@@ -644,7 +650,8 @@ module Api
             label: label,
             title: job.issue_title.to_s,
             path: job_path(job),
-            state: job_summary_state(job),
+            state: ::App::Presentation.job_summary_state(job),
+            work_status: ::App::WorkStatus.job(job),
             agent_provider: job.workflow_agent_provider,
             landed: job.landed_sha.present?,
             pr_number: job.pr_number,
@@ -835,13 +842,6 @@ module Api
           jobs.count do |job|
             job.closed? && Epic::SUCCESSFUL_JOB_CLOSURE_REASONS.include?(job.closure_reason)
           end
-        end
-
-        def job_summary_state(job)
-          return "preempted" if job.closure_reason == "preempted"
-          return "preempted" if job.closure_reason&.start_with?("external_pr_")
-
-          job.state
         end
 
         def epic_origin_chat_json(epic)
