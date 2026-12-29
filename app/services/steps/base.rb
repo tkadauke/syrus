@@ -682,6 +682,7 @@ module Steps
         record_question_policy_observability(resolution)
       end
       adapter = resume_session_id.equal?(DEFAULT_AGENT_RESUME) ? agent_adapter : agent_adapter_for(resume_session_id)
+      max_turns = run.artifacts.to_h.dig("operator_retry", "max_turns") || max_turns
       sink, flush = buffered_log_sink
       begin
         result = adapter.run(
@@ -698,6 +699,9 @@ module Steps
         flush.call
       end
 
+      if result.outcome == "error_max_turns"
+        run.update!(artifacts: run.artifacts.to_h.merge("exhausted_turn_budget" => (max_turns || job.user.agent_max_turns)))
+      end
       adapter.record_result!(result, log: ->(message) { log(message) })
       Runs::ReportedModel.record!(run, result.model) if result.respond_to?(:model)
       raise AwaitingOperatorAnswer if run.agent_questions.active.exists?

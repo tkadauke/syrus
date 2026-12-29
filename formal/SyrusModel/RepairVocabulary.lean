@@ -56,7 +56,7 @@ theorem train_proposal_covers_every_member (members : List (Authority × Bool))
 inductive Operation where
   | retryStep | retryFromSource | resumeSession | answerQuestion | rerunGraders
   | repairCi | newAttempt | rebase | resolveDivergence | rebuildTrain | ejectMember
-  | releaseLock | recheckExternal | switchProvider | overridePlacement | overrideGate
+  | releaseLock | increaseBudget | recheckExternal | switchProvider | overridePlacement | overrideGate
   | hold | closeNoChange | abandon | reconcile | fixConfig | deployFix | wait
   | breakGlass | approve | reopen
   deriving DecidableEq, Repr
@@ -64,6 +64,7 @@ inductive Operation where
 inductive Gate where
   | reusableAuthority | managesExecution | immutableBatch
   | latestFailedTrain | repositoryFree | orderedMembers | approvedHeads | namedConflict
+  | operatorChoice
   | sourceNeeded | sourceResolves | eligibilityAllows | pinnedTarget
   | workflowFailed | latestWorkflow | workspacePresent | changeNeeded
   | ordinaryWorkflow | divergenceUnresolved | failedStep | remediationAllows
@@ -99,6 +100,10 @@ def retryOperation : RetryMode → Operation
 def gates : Operation → List Gate
   | .rebuildTrain => [.latestFailedTrain, .repositoryFree, .orderedMembers, .approvedHeads, .trainDispatchable]
   | .ejectMember => [.latestFailedTrain, .repositoryFree, .namedConflict, .orderedMembers, .approvedHeads, .trainDispatchable]
+  | .increaseBudget | .switchProvider | .recheckExternal =>
+    [.operatorChoice, .openJob, .workflowFailed, .latestWorkflow, .workspacePresent, .changeNeeded,
+      .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows, .noActiveJobRun,
+      .noActiveBranchRun, .noActiveLock, .trainDispatchable, .capableWorker, .eligibilityAllows]
   | .retryStep => [.openJob, .workflowFailed, .reusableAuthority, .latestWorkflow, .workspacePresent, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows,
       .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
@@ -376,6 +381,14 @@ theorem retry_from_source_uses_required_tree (s : State) (guidance : Guidance)
           exactHead.trans recorded.symm, exactHead.trans observed.symm,
           fun present => exactHead.trans (matchesHead.resolve_left present).symm⟩
   next => contradiction
+
+def refreshPush (coding attached writable active : Bool) : Bool :=
+  coding && attached && writable && active
+
+theorem refresh_requires_checkout_authority (coding attached writable active : Bool)
+    (h : refreshPush coding attached writable active) : attached ∧ writable := by
+  simp [refreshPush] at h
+  exact ⟨h.1.1.2, h.1.2⟩
 
 end RepairVocabulary
 end SyrusModel
