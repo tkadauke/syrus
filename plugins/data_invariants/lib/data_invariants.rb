@@ -11,7 +11,7 @@ module DataInvariants
     experimental true
     display_name "Data Invariants"
     description "Versioned SQL rules for detecting inconsistent data in Syrus and external databases."
-    long_description "Data Invariants stores database targets and SQL rules. Each returned row represents a violation. Authorized operators can inspect check history, test queries and publish immutable versions from the sidebar. Separate grants control reading, editing, testing, activation, execution, cursor changes and connection management. External adapters support read-only checks. Enabled rules run on a schedule or by manual request. Checks do not file Jobs."
+    long_description "Data Invariants stores database targets and SQL rules. Each returned row represents a violation. Authorized operators can inspect check history, test queries and publish immutable versions from the sidebar. Separate grants control reading, editing, testing, activation, execution, cursor changes and connection management. External adapters support read-only checks. Enabled rules run on a schedule or by manual request. Job filing requires an explicit rule policy."
     homepage "https://github.com/tkadauke/syrus"
     author "Thomas Kadauke"
     category "observability"
@@ -83,6 +83,7 @@ module DataInvariants
     route :post, "/api/v1/app/data_invariants/rules/:rule_id/disable", to: "api/v1/app/data_invariants#disable"
     route :post, "/api/v1/app/data_invariants/rules/:rule_id/checks", to: "api/v1/app/data_invariants#run"
     route :post, "/api/v1/app/data_invariants/rules/:rule_id/schedule", to: "api/v1/app/data_invariants#schedule"
+    route :post, "/api/v1/app/data_invariants/rules/:rule_id/file_job", to: "api/v1/app/data_invariants#file_job"
     route :post, "/api/v1/app/data_invariants/rules/:rule_id/job_policy", to: "api/v1/app/data_invariants#job_policy"
     toolkit chat_tools: "DataInvariants::ChatToolSet", permissions: "DataInvariants::PermissionProvider"
     route :get, "/api/v1/admin/data_invariants/targets", to: "api/v1/admin/data_invariants#targets"

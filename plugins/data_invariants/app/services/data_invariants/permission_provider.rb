@@ -6,6 +6,7 @@ module DataInvariants
 
     ACTION_ROLES = (ROLES - [ Syrus::Host::AgentRole::CHAT_EVALUATOR ]).freeze
     ACTION_OPERATIONS = {
+      "file_data_invariant_job" => [ :file_job, %i[operational internal_write persistent_autonomy] ],
       "create_data_invariant_rule" => [ :edit, %i[credential_use internal_write] ],
       "update_data_invariant_rule" => [ :edit, %i[credential_use internal_write] ],
       "enable_data_invariant_rule" => [ :activate, %i[credential_use internal_write persistent_autonomy] ],
@@ -32,13 +33,14 @@ module DataInvariants
     end
 
     def self.action_scope(arguments)
-      arguments.to_h.stringify_keys.slice("target_id", "rule_id", "version_id", "from_check_id", "expected_number")
+      arguments.to_h.stringify_keys.slice("target_id", "rule_id", "violation_id", "version_id", "from_check_id", "expected_number")
         .select { |_, value| Integer === value && value.positive? }
     end
 
     def self.action_evidence(arguments)
       args = arguments.to_h.stringify_keys
       evidence = action_scope(args)
+      evidence["confirm"] = true if args["violation_id"] && args["confirm"] == true
       operation = args["operation"]
       evidence["operation"] = operation if %w[resume rewind full_reset].include?(operation)
       decision = args["confirm_same_identity"]
@@ -55,6 +57,8 @@ module DataInvariants
       { capability: "data_invariants.#{action}_rules@v1", effects: effects, resource_scope: :data_invariant,
         reuse_completed_result: false, resource_scope_resolver: method(:action_scope) }
     end
+
+    actions.fetch("file_data_invariant_job")[:capability] = "data_invariants.file_job@v1"
 
     views.merge(actions).merge(
       "observe" => { effects: %i[confidential_read], deniable_reason: :instance_wide_observability },
