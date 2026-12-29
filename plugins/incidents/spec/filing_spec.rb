@@ -159,6 +159,21 @@ RSpec.describe "Incident intake", type: :request do
     expect(response).to have_http_status(:conflict)
   end
 
+  it "does not resolve a renamed repository from a revoked coworker grant" do
+    grant = Incidents::ChatToolSet.coworker_grants.sole
+    scope = [ repo.id ]
+    grant.fetch(:scope_options_callback).call(user: peer)
+    expect(grant.fetch(:scope_label_callback).call(scope)).to eq(repo.slug)
+
+    RepositoryMembership.find_by!(user: peer, repository: repo).destroy!
+    repo.update!(name: "private-after-revocation")
+    expect(grant.fetch(:scope_options_callback).call(user: peer)).not_to include(scope)
+    expect(grant.fetch(:scope_label_callback).call(scope)).to eq("—")
+    # Prompt rendering can receive a fresh descriptor without loading owner options.
+    fresh = Incidents::ChatToolSet.coworker_grants.sole
+    expect(fresh.fetch(:scope_label_callback).call(scope)).to eq("—")
+  end
+
   it "loads coworker scope labels in one query regardless of repository count" do
     grant = Incidents::ChatToolSet.coworker_grants.sole
     2.times do |index|
