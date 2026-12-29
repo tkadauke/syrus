@@ -86,5 +86,11 @@
   "guidance": {
     "migration": "Describe what will move, how to verify the cutover and when to restore the previous system.",
     "exercise": "Describe the failure to simulate, how to contain it and how to verify recovery."
-  }
+  },
+  "attach_evidence": "Attach evidence",
+  "attached": "Evidence attached",
+  "selectEvidence": "Select evidence for {{id}}",
+  "excerpt": "Keep only the evidence you want to share",
+  "previewEvidence": "Preview evidence",
+  "shareEvidence": "The following text will be visible to all {{readers}} readers of this incident."
 }

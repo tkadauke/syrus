@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { jsonResponse } from "@app/testSupport"
 import { resetApiClientStateForTests } from "@app/api/clientTestState"
+import { Decisions } from "../Decisions"
 import propose from "./propose_incident"
 import revise from "./revise_incident_proposal"
 import withdraw from "./withdraw_incident_proposal"
@@ -57,4 +58,58 @@ it("resolves each card for the signed-in viewer and shares a single reasoned dis
   const calls = fetch.mock.calls.filter(([url]) => String(url).endsWith("/12/decide"))
   expect(calls).toHaveLength(1)
   expect(JSON.parse(String(calls[0][1]?.body))).toEqual({ revision: "latest", reason: "Test traffic", outcome: "denied" })
+})
+
+it.each(["inbox", "chat"])("confirms only the selected evidence from the %s", async (surface) => {
+  const row = {
+    id: 12,
+    action: "file",
+    revision: "original",
+    repository_ids: [3],
+    proposal: { title: "Timeouts", impact: "Failed builds", level: "L2" },
+    requester: { actor_kind: "agent", user_id: 4, created_at: "2026-01-01T12:00:00Z" },
+    rationale: "Private context",
+    evidence: "Probe failed with private details",
+    can_decide: true,
+    decision: null
+  }
+  const match = { display_id: "INC-7", title: "Delayed builds", web_path: "/incidents/INC-7" }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith("/options")) return jsonResponse({ user_id: 4, repositories: [{ id: 3, slug: "team/app" }] })
+    if (String(url).endsWith("/preview")) return jsonResponse({ revision: "filing", audience: { repositories: ["team/app"], readers: 2 }, matches: [match] })
+    if (String(url).endsWith("/preview_attachment")) return jsonResponse({ ...match, revision: "excerpt", readers: 5 })
+    if (String(url).endsWith("/attach")) return jsonResponse({ event: { result_incident_id: 7 } })
+    return jsonResponse({ decision: row, decisions: [row] })
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        {surface === "inbox" ? (
+          <Decisions />
+        ) : (
+          propose.renderExpanded({ toolName: "propose_incident", resultBody: "", resultError: false, parsedResult: { proposal_id: 12 } })
+        )}
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.click(await screen.findByRole("button", { name: "Review and edit" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Preview filing" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Select evidence for INC-7" }))
+  fireEvent.change(screen.getByLabelText(/Keep only/), { target: { value: "Probe failed" } })
+  fireEvent.click(screen.getByRole("button", { name: "Preview evidence" }))
+  expect(await screen.findByText(/all 5 readers/)).toBeInTheDocument()
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/attach"))).toBe(false)
+  fireEvent.click(screen.getByRole("button", { name: "Attach evidence" }))
+  await waitFor(() => {
+    const call = fetch.mock.calls.find(([url]) => String(url).endsWith("/attach"))
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+      incident_id: "INC-7",
+      evidence: "Probe failed",
+      replaces_id: 12,
+      replaces_revision: "original",
+      revision: "excerpt",
+      idempotency_key: expect.any(String)
+    })
+  })
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/file"))).toBe(false)
 })

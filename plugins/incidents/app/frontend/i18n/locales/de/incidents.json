@@ -86,5 +86,11 @@
   "guidance": {
     "migration": "Beschreibe, was du migrierst, wie du die Umstellung prüfst und wann du das alte System wiederherstellst.",
     "exercise": "Beschreibe, welchen Fehler du simulierst, wie du ihn eingrenzt und wie du die Wiederherstellung prüfst."
-  }
+  },
+  "attach_evidence": "Belege hinzufügen",
+  "attached": "Belege hinzugefügt",
+  "selectEvidence": "Belege für {{id}} auswählen",
+  "excerpt": "Lass nur die Belege stehen, die du teilen möchtest",
+  "previewEvidence": "Belege prüfen",
+  "shareEvidence": "Alle {{readers}} Personen mit Zugriff auf diesen Vorfall können den folgenden Text lesen."
 }
