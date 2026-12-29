@@ -15,17 +15,18 @@ vi.mock("react-router-dom", async (importOriginal) => {
   return { ...mod, useNavigate: () => mockNavigate }
 })
 
-function node(id: string, overrides: Partial<GraphNode> = {}): GraphNode {
-  return {
+type NodeOverrides = Partial<Extract<GraphNode, { kind: "epic" }>> | (Partial<Extract<GraphNode, { kind: "job" }>> & { kind: "job" })
+
+function node(id: string, overrides: NodeOverrides = {}): GraphNode {
+  const defaults = {
     id,
-    kind: "epic",
     label: `${id} Test label`,
     state: "open",
     epic_id: 1,
     url: `/epics/${id}`,
-    is_focal: false,
-    ...overrides,
+    is_focal: false
   }
+  return overrides.kind === "job" ? { ...defaults, ...overrides } : { ...defaults, kind: "epic", ...overrides }
 }
 
 function edge(from_id: string, to_id: string): GraphEdge {
@@ -209,8 +210,20 @@ describe("TopoDepGraph", () => {
   })
 
   it("renders the state pill for each node", () => {
-    renderGraph([node("n", { state: "open" })], [])
-    expect(screen.getByText("open")).toBeInTheDocument()
+    renderGraph([
+      node("epic_1", { state: "in_progress", work_status: { state: "in_progress", effective_state: "landing", outcome: null } }),
+      node("job_2", { kind: "job", state: "closed", work_status: { state: "closed", effective_state: "merged", outcome: "merged" } }),
+      node("job_3", { kind: "job", state: "closed" }),
+      node("job_4", { kind: "job", state: "queued" }),
+      node("job_5", { kind: "job", state: "running" }),
+      node("job_6", { kind: "job", state: "failed" })
+    ], [])
+    for (const [label, tone] of [["Landing", "info"], ["Merged", "success"], ["Closed", "neutral"], ["Queued", "info"], ["Running", "info"], ["Failed", "danger"]]) {
+      expect(screen.getByText(label).closest("[data-work-tone]")).toHaveAttribute("data-work-tone", tone)
+    }
+    expect(document.querySelectorAll("[data-work-motion=spin]")).toHaveLength(1)
+    expect(document.querySelectorAll("[data-work-motion=dock]")).toHaveLength(1)
+    expect(document.querySelector("[data-work-motion=fade]")).toBeNull()
   })
 
   it("applies focal ring styling to the focal node", () => {
