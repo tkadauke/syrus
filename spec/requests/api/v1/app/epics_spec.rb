@@ -703,6 +703,22 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     )
   end
 
+  it "reports the stage still blocking an Epic after merge" do
+    sign_in_as(user)
+    epic = Factories.epic(user: user, repository: repository, state: "in_progress")
+    upstream = Factories.job_record(user: user, repository: repository, state: "closed", closure_reason: "pr_merged")
+    stage = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "prod", tag_pattern: nil)
+    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(repository).and_return(
+      RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
+    )
+    EpicDependency.create!(epic: epic, depends_on_job: upstream, satisfaction_mode: "deployment_stage",
+                           required_deployment_stage_name: "production")
+    get "/api/v1/app/epics/#{epic.id}"
+    expect(parse_body.dig("summary", "blocked_reason")).to eq(
+      "key" => "waiting_for_deployment_stage", "params" => { "slug" => upstream.slug, "stage" => "production" }
+    )
+  end
+
   it "surfaces Job dependency blocked reasons on the Epic detail payload" do
     sign_in_as(user)
     epic = Factories.epic(user: user, repository: repository, state: "ready")

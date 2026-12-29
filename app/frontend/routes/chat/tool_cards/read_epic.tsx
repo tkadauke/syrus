@@ -40,6 +40,7 @@ type EpicCard = {
   goalPrompt: string | null
   maxCommitsBehind: string | null
   furthestBehindJob: { id: string; slug: string | null } | null
+  dependsOnJobs: JobDependency[]
   dependsOnEpics: DependencyBadge[]
   dependentEpics: DependencyBadge[]
   childJobs: ChildJobRow[]
@@ -170,6 +171,7 @@ function parseEpic(context: ToolCardContext): EpicCard | null {
     goalPrompt: promptSnapshot ? displayValue(promptSnapshot.prompt) : null,
     maxCommitsBehind: displayValue(epic.max_commits_behind_base),
     furthestBehindJob: furthestId ? { id: furthestId, slug: displayValue(furthest?.slug) } : null,
+    dependsOnJobs: jobDependencies(epic.depends_on_jobs),
     dependsOnEpics: epicDependencyBadges(epic.depends_on_epics),
     dependentEpics: epicDependencyBadges(epic.dependent_epics),
     childJobs: childJobRows(parsed.child_jobs)
@@ -258,6 +260,7 @@ function renderExpanded(context: ToolCardContext) {
         ) : null}
       </div>
       {epic.goalPrompt ? <MarkdownPreview maxLines={3} text={epic.goalPrompt} title={i18n.t("chat:tool_card_goal_prompt")} /> : null}
+      <JobGates dependencies={epic.dependsOnJobs} />
       {epic.dependsOnEpics.length || epic.dependentEpics.length ? (
         <div className="flex flex-wrap gap-3">
           {epic.dependsOnEpics.length ? <DependencyGroup badges={epic.dependsOnEpics} label={i18n.t("chat:tool_card_depends_on")} /> : null}
@@ -277,6 +280,28 @@ function renderExpanded(context: ToolCardContext) {
         )}
       </div>
     </CardShell>
+  )
+}
+
+function JobGates({ dependencies }: { dependencies: JobDependency[] }) {
+  if (!dependencies.length) return null
+  return (
+    <div className="mt-2">
+      <SectionLabel>{i18n.t("chat:tool_card_waits_for")}</SectionLabel>
+      <div className="mt-1 flex flex-wrap gap-1">
+        {dependencies.map((dependency) => (
+          <span className={WAIT_PILL_CLASS} key={dependency.key}>
+            {dependency.id ? (
+              <EntityReference id={dependency.id} kind="job" label={dependency.label} />
+            ) : (
+              <span className="break-all font-mono font-medium">{dependency.label}</span>
+            )}
+            {dependency.status && <ToolStatusPill status={dependency.status} />}
+            {dependency.detail ? <span className="break-words">· {dependency.detail}</span> : null}
+          </span>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -317,24 +342,7 @@ function ChildJob({ job }: { job: ChildJobRow }) {
           <TextTruncationNote value={job.issueBody} />
         </div>
       ) : null}
-      {job.dependencies.length ? (
-        <div className="mt-2">
-          <SectionLabel>{i18n.t("chat:tool_card_waits_for")}</SectionLabel>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {job.dependencies.map((dependency) => (
-              <span className={WAIT_PILL_CLASS} key={dependency.key}>
-                {dependency.id ? (
-                  <EntityReference id={dependency.id} kind="job" label={dependency.label} />
-                ) : (
-                  <span className="break-all font-mono font-medium">{dependency.label}</span>
-                )}
-                {dependency.status && <ToolStatusPill status={dependency.status} />}
-                {dependency.detail ? <span className="break-words">· {dependency.detail}</span> : null}
-              </span>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      <JobGates dependencies={job.dependencies} />
     </li>
   )
 }
