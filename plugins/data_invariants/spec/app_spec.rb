@@ -211,6 +211,8 @@ RSpec.describe "Data Invariants application", type: :request do
       expect(response).to have_http_status(:ok)
       remote = DataInvariants::Target.find_by!(name: "Sales")
       expect(remote.connection_id).to eq(saved.fetch(:id))
+      expect(response.parsed_body.fetch("target")).to include("connection_id" => remote.connection_id)
+      expect(response.body).not_to match(/credential_id|browser-password|sales.example.org/)
       expect(DataInvariants::ProfileMigration.new(user: admin).call.sole[:status]).to eq("bound")
 
       expect(PG).to receive(:connect).once.with(hash_including(host: "sales.example.org", dbname: "sales",
@@ -224,6 +226,8 @@ RSpec.describe "Data Invariants application", type: :request do
       database = remote.database(context:)
       expect(database.each_row("SELECT 1") { }).to eq(0)
       credential.update!(target_constraints: {})
+      get "#{api}/targets/#{remote.id}"
+      expect(response.parsed_body.fetch("target")).not_to have_key("connection_id")
       expect { database.server_time }.to raise_error(DataInvariants::Database::Unavailable)
       credential.update!(target_constraints: { allowed_hosts: [ attributes[:host] ] }, allowed_tools: [])
       expect { database.server_time }.to raise_error(DataInvariants::Database::Unavailable)
@@ -243,6 +247,29 @@ RSpec.describe "Data Invariants application", type: :request do
     post "#{api}/targets", params: args.merge(adapter: "postgresql"), as: :json
     expect(response.parsed_body.dig("target", "name")).to eq("Orders")
     expect(response.body).not_to match(/private|credential_id/)
+  end
+
+  it "shows only authorized binding IDs to connection managers and preserves them on rename" do
+    credential = CredentialStore::Credential.create!(name: "Reports", credential_type: "data_invariants.postgresql",
+      scope_type: "user", scope_id: user.id, created_by: admin, allowed_surfaces: [ "api" ], payload: "private")
+    primary = DatabaseProfile.create!(label: "Primary", engine: "postgresql", host: "reports.example.org", port: 5432,
+      username: "reader", default_database: "reports", default_schema: "public", tls_mode: "verify_full",
+      credential_store_credential_id: credential.id)
+    replica = primary.dup
+    replica.update!(label: "Replica")
+    remote = DataInvariants::Target.create!(name: "External", adapter: "postgresql", credential_id: credential.id,
+      connection_id: primary.id, replica_connection_id: replica.id, replica_credential_id: credential.id)
+    remote.action_grants.create!(action: "test", user_id: user.id)
+    url = "#{api}/targets/#{remote.id}"
+    get url
+    expect(response.parsed_body.fetch("target").keys).not_to include("connection_id", "replica_connection_id")
+    remote.action_grants.create!(action: "connections", user_id: user.id)
+    post url, params: { name: "Renamed", connection_id: "" }, as: :json
+    expect(response.parsed_body.fetch("target")).to include("connection_id" => primary.id, "replica_connection_id" => replica.id, "in_use" => true)
+    expect(response.body).not_to match(/credential_id|private|reports.example.org/)
+    credential.update!(scope_id: admin.id)
+    get url
+    expect(response.parsed_body.fetch("target").keys).not_to include("connection_id", "replica_connection_id")
   end
 
   it "requires a separate grant for connection changes and never returns credential handles" do
