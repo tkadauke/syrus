@@ -39,6 +39,7 @@ import { useT } from "../../hooks/useT"
 import { errorMessage } from "../../lib/errorMessage"
 import { mergeChatPayloadUpdate } from "../../lib/chatCache"
 import { redactToolCardText, redactToolCardValue, toolCardPayloadSizeLabel } from "../../toolCardSecurity"
+import { toolPresentationEntryFor } from "../../toolPresentationRegistry"
 import { isChatRasterImage, type ChatQueryKey } from "./constants"
 import { chatPinsPath, chatPinsQueryKey, useChatPins } from "./pins"
 import {
@@ -1233,7 +1234,12 @@ const ToolGroupContent = memo(function ToolGroupContent({ chatSessionId, item, p
   }
 
   const details = item.calls
-    .map((call) => toolCardAwareResultSummary(call, presentation, timeZone))
+    .map((call) => {
+      const result = toolCardAwareResultSummary(call, presentation, timeZone)
+      if (result || toolCallSettled(call) || !isPlainObject(call.raw_payload)) return result
+      const preview = toolPresentationEntryFor(toolCardName(call)).runningPreview?.(call.raw_payload)
+      return preview && redactToolCardText(preview)
+    })
     .filter(Boolean)
     .join(", ")
   const summary = item.summary_label || item.tool
