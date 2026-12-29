@@ -412,16 +412,15 @@ function JobKanbanCard({ item, navigationItems, prefix }: { item: DashboardJobIt
           <PendingJobTitle pending={Boolean(item.title_pending)} title={item.title} />
         </DashboardJobNavigationLink>
         {item.needs_attention ? (
-          <span
-            aria-label={t("needs_attention_aria")}
-            className="mt-0.5 shrink-0 rounded bg-warning-surface px-1 py-0.5 text-xs font-medium text-warning-text"
-          >
+          <span aria-label={t("needs_attention_aria")} className="mt-0.5 shrink-0 rounded bg-warning-surface px-1 py-0.5 text-xs font-medium text-warning-text">
             !
           </span>
         ) : null}
       </div>
       <div className="mt-2 flex flex-wrap gap-1 text-xs text-gray-500 dark:text-gray-400">
-        {item.active_workflow_trigger_kind && <WorkflowTriggerPill ariaPrefix={t("active_workflow_trigger_aria")} triggerKind={item.active_workflow_trigger_kind} />}
+        {item.active_workflow_trigger_kind && (
+          <WorkflowTriggerPill ariaPrefix={t("active_workflow_trigger_aria")} triggerKind={item.active_workflow_trigger_kind} />
+        )}
         <DashboardJobStatus job={item} striped />
         {item.state === "queued" && item.start_blocked_reason ? (
           <StartBlockedReasonPill reason={item.start_blocked_reason} startBlockedAt={item.start_blocked_at} />

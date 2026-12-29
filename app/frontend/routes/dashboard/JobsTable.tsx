@@ -998,10 +998,7 @@ function MobileLandingQueueJobGroup({
 function MobileLandingQueueBlockerRow({ attribution, job, prefix }: { attribution: string | null; job: LandingQueueBlockerJob; prefix: string }) {
   const { t } = useT("dashboard")
   return (
-    <article
-      aria-label={job.title}
-      className="relative grid grid-cols-[auto_minmax(0,1fr)] gap-3 bg-neutral-surface px-4 py-3 text-text-secondary"
-    >
+    <article aria-label={job.title} className="relative grid grid-cols-[auto_minmax(0,1fr)] gap-3 bg-neutral-surface px-4 py-3 text-text-secondary">
       <div aria-hidden="true" className="mt-1 h-4 w-4 rounded border border-dashed border-gray-300 dark:border-gray-700" />
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -1123,7 +1120,9 @@ function MobileJobRow({
       <Checkbox aria-label={t("select_item", { title: job.title })} checked={selected} className="mt-1" onChange={() => onToggleOne(job.id)} />
       <div className="min-w-0 text-gray-700 dark:text-gray-200">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {job.active_workflow_trigger_kind && <WorkflowTriggerPill ariaPrefix={t("active_workflow_trigger_aria")} triggerKind={job.active_workflow_trigger_kind} />}
+          {job.active_workflow_trigger_kind && (
+            <WorkflowTriggerPill ariaPrefix={t("active_workflow_trigger_aria")} triggerKind={job.active_workflow_trigger_kind} />
+          )}
           <DashboardJobStatus job={job} striped />
           {job.priority === "urgent" && <TonePill tone="red">{t("priority_values.urgent")}</TonePill>}
           <ProviderAvailabilityWarning availability={job.provider_availability} />
