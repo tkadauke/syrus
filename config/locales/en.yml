@@ -76,6 +76,7 @@ en:
 
   server:
     runtime_relay:
+      invalid_screenshot: "Simulator returned an invalid PNG screenshot"
       lease_required: "the %{owner} must hold an active input lease before sending input events"
       liveness:
         never_connected: "no runtime relay daemon has ever connected for worker %{worker}"
