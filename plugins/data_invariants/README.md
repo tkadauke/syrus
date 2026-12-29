@@ -85,3 +85,38 @@ from the repository root. The fixtures use the Rails test database and supply
 MySQL clock and scalar functions on SQLite. Review the release's lists of
 landing kinds, validation children, publication steps, blocking reasons and
 successful closures when changing those policies.
+
+## Syrus operational checks
+
+Use `syrus_operational` v1 for MySQL 8 or `syrus_operational_postgresql` v1
+for a PostgreSQL copy of the Syrus schema with UTC timestamp columns.
+Both are opt-in. They run complete snapshot queries with a five-second,
+5,000-row and 2 MiB budget. Changing a related record or aging out of a
+window can remove an identity without updating any timestamp on the
+subject. A successful complete check reconciles all open identities.
+
+| Rule | Episode identity | Condition |
+| --- | --- | --- |
+| Wait cycles | Sorted WorkUnit IDs | Every member blocked for at least 15 minutes |
+| Retry storms | Job, step kind, failure fingerprint | Over five attempts in one hour, counting the busiest shard per Workflow. Outage-only groups also need over 30 attempts or a matching failure two to three hours ago |
+| Provider outages | Provider | In 30 days since the most recent agentic success, five failures spanning at least an hour from first failure to now, or two startup failures. Usage and rate limits are excluded |
+| Landing progress | Job | No progress or named hold for two hours |
+| Paused rebase holds | WorkUnit | A manual pause holding an approved or landing stack member for at least one hour |
+| Proved unreachable | Coverage item and issue kind | At least one matching event in the last 24 hours |
+
+All time bounds are inclusive. The landing snapshot records the branch's
+first lane key. Later scans count live locks across all lanes, even after
+a concurrency reduction. Refresh snapshots after upgrading. An uncached
+key uses the repository default branch. Diagnostic and classification
+writes independently store normalized fingerprints so diagnostic pruning
+exposes the classification fallback. Rows predating the projection are
+excluded when their required fingerprint is absent. Allow three hours
+after upgrading all writers for that history to age out.
+
+From the repository root, run
+`ruby plugins/data_invariants/config/rule_packs/syrus_operational/v1.rb`
+to reproduce both manifests and their checksums. Run
+`bundle exec rspec plugins/data_invariants/spec/syrus_operational_spec.rb`
+to check identities, resolution and policy lookups. The fixtures adapt
+clock and JSON functions to SQLite. Publish a new version when the
+registry, coverage expectations or fingerprint algorithm changes.
