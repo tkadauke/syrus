@@ -44,6 +44,7 @@ type Outcome = {
   proposals: string[]
   epics: string[]
   jobs: string[]
+  requirements: string[]
   goalId: string | null
   proposer: string | null
   children: Child[]
@@ -189,6 +190,7 @@ function parse(context: ToolCardContext): Outcome | null {
     proposals: [...new Set([...strings(value.depends_on_proposal_slugs), ...dependencies.filter((token) => !/^epic:\d+$/.test(token))])],
     epics: dependencies.flatMap((token) => token.match(/^epic:(\d+)$/)?.[1] || []),
     jobs: strings(value.depends_on_job_ids),
+    requirements: requirements(value.dependency_requirements),
     goalId: goalId(value.goal_provenance),
     proposer: proposer(value.proposer),
     children: parseChildren(value.child_jobs)
@@ -374,6 +376,7 @@ function renderExpanded(context: ToolCardContext) {
         <div className="min-w-0 sm:col-span-2">
           <SectionLabel>{i18n.t("chat:tool_card_epic_dependencies")}</SectionLabel>
           <Dependencies epics={outcome.epics} jobs={outcome.jobs} proposals={outcome.proposals} />
+          {outcome.requirements.map((label) => <Badge key={label}>{label}</Badge>)}
         </div>
       </dl>
       <div>

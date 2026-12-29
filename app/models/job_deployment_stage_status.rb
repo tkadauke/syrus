@@ -10,12 +10,10 @@ class JobDeploymentStageStatus < ApplicationRecord
   private
 
   def recheck_dependent_jobs_waiting_on_stage
-    JobDependency
-      .where(
-        depends_on_job_id: job_id,
-        satisfaction_mode: "deployment_stage",
-        required_deployment_stage_name: stage_name
-      )
+    gate = { depends_on_job_id: job_id, satisfaction_mode: "deployment_stage", required_deployment_stage_name: stage_name }
+    EpicDependency.where(gate).includes(:epic).find_each { |dependency| dependency.epic.refresh_auto_state! }
+
+    JobDependency.where(gate)
       .joins(:job)
       .merge(Job.open_threads)
       .includes(:job)
