@@ -14,7 +14,7 @@ models:
   - path: app/services/work_engine/relaunch_circuit.rb
     owner: RelaunchCircuit
     method: self.open?
-    sha: c19c419abc82df77
+    sha: 55391e9053c028c9
   - path: app/services/work_engine/relaunch_circuit.rb
     owner: RelaunchCircuit
     method: self.problem
@@ -42,7 +42,7 @@ models:
   - path: app/services/work_engine/relaunch_circuit.rb
     owner: RelaunchCircuit
     method: self.open_job_ids
-    sha: 94e38f2438c00998
+    sha: 74edd7777004c309
   - path: app/services/work_engine/relaunch_circuit.rb
     owner: RelaunchCircuit
     method: self.histories_for
@@ -66,4 +66,4 @@ models:
   - path: app/services/work_engine/relaunch_circuit.rb
     owner: RelaunchCircuit
     method: self.train_hold_reason
-    sha: 093389dd2380cb95
+    sha: a819dff908826140

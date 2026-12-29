@@ -37,7 +37,7 @@ class JobRebasePlan
   end
 
   def workflow_trigger_kind
-    RebaseWorkflowSelector.stack_rebase?(@job) ? "stack_rebase" : "rebase"
+    RebaseWorkflowSelector.definition_for(@job)
   end
 
   def expected_landing_impact
