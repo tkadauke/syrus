@@ -85,6 +85,21 @@ theorem blocked_reservation {nI nU nK : Nat} (w : World nI nU nK)
 def mayAct (active : List Nat) (subjects : List Nat) : Bool :=
   !subjects.any (fun job => active.contains job)
 
+/-- A Run follows its optional Step to the Workflow. A Step or retry
+    starts further along that same path. Project the batch onto one subject:
+    direct Jobs include the representative and any Run owner. Each resolved
+    unit contributes its scope and members. Missing links contribute empty
+    lists, so standalone Runs retain their direct owner. Duplicates and order
+    do not affect membership. Stable database links are assumed. -/
+def subjectJobs (direct : List Nat) (units : List (List Nat)) :=
+  direct ++ units.flatten
+
+theorem member_fenced {active direct members : List Nat} {units : List (List Nat)} {job : Nat}
+    (live : job ∈ active) (owns : members ∈ units) (member : job ∈ members) :
+    mayAct active (subjectJobs direct units) = false := by
+  simp [mayAct, subjectJobs]
+  exact fun _ => ⟨members, owns, job, member, live⟩
+
 /-- Acquisition reserves the Job and maintenance keys and every key surrendered by waiting
     units. A running owner prevents the transaction from committing. -/
 def keys {n : Nat} (job maintenance : Fin n) (held : List (Fin n)) := job :: maintenance :: held
