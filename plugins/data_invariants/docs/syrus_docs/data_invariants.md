@@ -110,7 +110,7 @@ retain their existing authentication.
   rule view access. Changing the schedule requires edit and activation access.
   For external targets, the credential must also allow the person changing
   the schedule to use it through the app, even if an administrator published the rule.
-  For MySQL, allowing only `mysql_db_browser_admin` prevents non-admin schedule changes.
+  Schedule editors also need the background read grant described below.
 - **Check history** requires separate check view access per rule. Open a
   check to see its trigger, version, bounds, work, timing, deferrals and
   failure code. Cursor permission reveals bound values. An incomplete check
@@ -120,9 +120,18 @@ Non-admin operators use separate target grants for edit, activation, test,
 run, cursor operations and connection management. Activation also requires
 test access, and reset or rewind requires cursor access. The publisher must
 retain run access for scheduled checks. App actions by non-admin users
-require a credential available to that user on the `api` surface. For MySQL
-it must also allow `mysql_db_browser_execute_query`. Admin-only credentials
-stay unavailable to those users. Workers recheck the original user's access.
+require a credential available to that user on the `api` surface.
+Workers recheck the original user's access.
+
+For external MySQL and PostgreSQL connections, explicitly grant the credential
+the target host and the `data_invariants` tool on the initiating surface.
+Activation and background execution also require `database.scheduled_read`
+on the `api` surface. This includes manual checks, retries, resumes and
+reconciliation. Browser write access and agent access grant neither permission.
+Turning off DB Browser leaves checks available. Revoking the credential or
+removing the profile blocks further checks and Job filing. Incomplete checks
+remain unknown and cannot advance the cursor or resolve an episode.
+Password rotation takes effect on the next lease and preserves the cursor.
 
 Open a rule to see the active and latest saved versions.
 A new rule is a draft. Publishing an edit leaves an enabled rule on its active

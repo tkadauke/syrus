@@ -1,13 +1,11 @@
 require "rails_helper"
+require_relative "support/external_reader"
 
 RSpec.describe "Violation history", type: :request do
   let!(:admin) { Factories.user(admin: true) }
   let(:user) { Factories.user(admin: false) }
-  let(:credential) do
-    CredentialStore::Credential.create!(name: "Reports", credential_type: "data_invariants.postgresql",
-      scope_type: "instance", created_by: admin, payload: "private", allowed_surfaces: %w[admin api])
-  end
-  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "postgresql", credential_id: credential.id) }
+  include_context "authorized external invariant reader"
+  let(:engine) { "postgresql" }
   let(:rule) { target.rules.create!(name: "Owners") }
   let(:version) do
     record = rule.versions.build(number: 1, sql: "SELECT private_sql", evaluation: { identity_generation: 1 })

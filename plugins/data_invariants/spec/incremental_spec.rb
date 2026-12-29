@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "support/external_reader"
 require_relative "support/postgresql_commands"
 require "sqlite3"
 require "pg"
@@ -6,11 +7,7 @@ require "pg"
 RSpec.describe DataInvariants::Incremental, type: :request do
   let(:admin) { Factories.user(admin: true) }
   let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: admin) }
-  let(:credential) do
-    CredentialStore::Credential.create!(name: "Reports", credential_type: "database",
-      scope_type: "instance", created_by: admin, payload: "private connection")
-  end
-  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: engine, credential_id: credential.id) }
+  include_context "authorized external invariant reader"
   let(:rule) { target.rules.create!(name: "Accounts") }
   let(:filing) do
     { job_mode: "automatic", job_policy_user_id: admin.id, job_settings: {
@@ -21,7 +18,6 @@ RSpec.describe DataInvariants::Incremental, type: :request do
     } }
   end
   let(:database) { target.database(context: context) }
-  let(:source) { DataInvariants::Database::Source.new("reports", 1) }
   let(:client) { double("client") }
   let(:engine) { "mysql" }
   let(:cursor) { { "strategy" => "append_only", "columns" => [ "id" ], "overlap" => 2 } }

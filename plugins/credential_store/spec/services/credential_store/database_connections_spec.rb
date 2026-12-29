@@ -90,6 +90,48 @@ RSpec.describe CredentialStore::DatabaseConnections do
     end
   end
 
+  it "keeps invariant sessions read-only and rejects access after grant withdrawal and lease release" do
+    profile.update!(default_schema: "public", agentic_access_enabled: true)
+    reader = connections("data_invariants").invariant_access(profile.id, background: true)
+    expect(reader.resolve).to be_nil
+    credential.update!(allowed_tools: %w[data_invariants database.scheduled_read])
+    snapshot = reader.resolve
+    expect(snapshot).to be_present
+    allow(client).to receive(:set_notice_processor)
+    expect(client).to receive(:send_query).with("BEGIN READ ONLY").once
+    expect(client).not_to receive(:send_query_params)
+    expect(PG).to receive(:connect).and_yield(client)
+    retained = nil
+    expect do
+      reader.with_session(snapshot, timeout_ms: 500, target_id: 3, operation: :scan) do |session|
+        retained = session
+        expect(session).not_to respond_to(:password, :exec, :client)
+        expect { session.send_query("BEGIN READ WRITE") }.to raise_error(described_class::Unavailable)
+        session.send_query("BEGIN READ ONLY")
+        expect { session.send_query_params("DELETE FROM accounts", []) }.to raise_error(described_class::Unavailable)
+        credential.update!(allowed_tools: %w[data_invariants postgresql.read])
+        session.send_query_params("SELECT 1", [])
+      end
+    end.to raise_error(described_class::Unavailable)
+    expect { retained.send_query_params("SELECT 1", []) }.to raise_error(described_class::Unavailable)
+    expect(credential.access_events.order(:id).pluck(:action)).to eq(%w[lease revoke])
+  end
+
+  it "denies a background invariant read without API scope and audits only the requested IDs" do
+    profile.update!(default_schema: "public")
+    credential.update!(allowed_surfaces: [ "admin" ], allowed_tools: %w[data_invariants database.scheduled_read])
+    access = connections("data_invariants")
+    expect(access.invariant_access(profile.id).resolve).to be_present
+    reader = access.invariant_access(profile.id, background: true)
+    expect(PG).not_to receive(:connect)
+    expect { reader.resolve_for_use!(target_id: 4, operation: :scan) }.to raise_error(described_class::Unavailable)
+    denied = CredentialStore::CredentialAccessEvent.last
+    expect(denied).to have_attributes(result: "denied", surface: "api", tool_name: "database.scheduled_read")
+    expect(denied.metadata).to eq("profile_id" => profile.id, "target_id" => 4, "operation" => "scan")
+    PluginRecord.find_by!(name: "credential_store").update!(enabled: false)
+    expect(access.invariant_access(profile.id).resolve).to be_nil
+  end
+
   it "requires a separate scheduled grant and keeps that session read-only on writable profiles" do
     profile.update!(allow_writes: true, agentic_access_enabled: true)
     scheduled = connections("database.scheduled_read", McpToolContext.new(surface: :api, role: nil, user:))

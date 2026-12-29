@@ -2,9 +2,11 @@ module DataInvariants
   # Each operation owns one short-lived connection.
   class Database
     Source = Data.define(:fingerprint, :revision)
+    Revision = Data.define(:profile_id, :profile_updated_at, :credential_updated_at, :background)
 
     class Rejected < StandardError; end
     class Unavailable < StandardError; end
+    class SourceChanged < Unavailable; end
     class InvalidSql < Unavailable; end
     class InvalidSchema < Unavailable; end
     class Interrupted < Unavailable; end
@@ -32,14 +34,18 @@ module DataInvariants
       @context = context
     end
 
-    # Schedule editors and publishers must each be allowed to use their
-    # own adapter tool. This check never leases the credential payload.
     def authorize_execution!(actor)
-      credential = ActionPolicy.new(actor).authorize_credential!(@target)
-      raise Rejected unless credential&.active?
+      raise Rejected unless current_source(actor, background: true)
+    end
 
-      allowed = Array(credential.allowed_tools)
-      raise Rejected unless allowed.empty? || allowed.include?(credential_tool(actor))
+    def source_current?(source)
+      source && current_source(context, background: source.revision.background, lock: true) == source
+    end
+
+    def authorized_source?(config)
+      source = current_source(context, background: true, lock: true)
+      source && config["credential_id"] == credential_id && config["source_fingerprint"] == source.fingerprint &&
+        config["adapter"] == @target.adapter && config["target_id"] == @target.id
     end
 
     def each_row(sql, binds: [], timeout_ms: 5_000, &block)
@@ -122,18 +128,48 @@ module DataInvariants
       ProfileBinding::Endpoint.new(host, port, database, username).fingerprint
     end
 
-    def saved_profile(lock: false)
-      profile = ProfileBinding.resolve(context, @target.read_connection_id, lock:)
-      raise Unavailable unless profile && profile.engine == @target.adapter && profile.credential_store_credential_id == credential_id
-
-      profile
+    def access(actor, background:)
+      Syrus::Host::DatabaseProfiles.connections(context: actor, consumer: "data_invariants")
+        &.invariant_access(@target.read_connection_id, background:)
     end
 
-    def binding_current?
+    def current_source(actor, background:, lock: false)
+      return unless binding_current?(lock:)
+
+      snapshot = access(actor, background:)&.resolve(lock:)
+      resolved_source(snapshot, background:) if snapshot
+    rescue Syrus::Host::DatabaseProfiles::Unavailable
+      nil
+    end
+
+    def resolved_source(snapshot, background:)
+      profile = snapshot.profile
+      return unless profile.engine == @target.adapter && profile.credential_store_credential_id == credential_id
+
+      fingerprint = source_fingerprint(profile.host, profile.port, profile.default_database, profile.username)
+      Source.new(fingerprint, Revision.new(profile.id, profile.updated_at, snapshot.revision, background))
+    end
+
+    def with_client(timeout_ms, operation:)
+      raise Unavailable unless binding_current?
+
+      background = operation == :scan
+      reader = access(context, background:)
+      snapshot = reader&.resolve_for_use!(target_id: @target_id, operation:)
+      source = resolved_source(snapshot, background:) if snapshot
+      raise Unavailable unless source
+
+      reader.with_session(snapshot, timeout_ms:, target_id: @target_id, operation:) do |session|
+        yield session, source
+        raise Unavailable unless background || binding_current?
+      end
+    end
+
+    def binding_current?(lock: false)
       return false unless @target.connection_id && @target.replica_credential_id.nil? == @target.replica_connection_id.nil?
 
       fields = %w[adapter connection_id credential_id replica_connection_id replica_credential_id]
-      Target.uncached { Target.exists?(@target.attributes.slice(*fields).merge(id: @target_id)) }
+      Target.uncached { Target.lock(lock).exists?(@target.attributes.slice(*fields).merge(id: @target_id)) }
     end
 
     def run(operation, sql, binds, timeout_ms, on_columns: nil, on_plan: nil, before_dispatch: nil, pages: nil)
@@ -157,11 +193,12 @@ module DataInvariants
       budget = pages&.budget || RuntimeBudget.new(@target, &before_dispatch)
       budget.connect!
       timeout_ms = budget.timeout(timeout_ms)
-      with_client(timeout_ms) do |client, resolved|
+      with_client(timeout_ms, operation:) do |client, resolved|
         source = resolved
         if pages
           raise Rejected unless resolved.fingerprint == pages.fingerprint
 
+          pages.guard_source { source_current?(source) } if Target::EXTERNAL_ADAPTERS.include?(@target.adapter)
           observation = observe(client, budget, timeout_ms)
           pages.observe!(observation) do |bound_sql|
             bound = Statement.compile(bound_sql, pages.definition.binds) { |index| placeholder(index) }
@@ -188,6 +225,7 @@ module DataInvariants
         failure = Rejected === error ? error.class : driver_failure(error)
         raise
       end
+
       budget.guard!
       outcome = :success
       on_columns ? source : rows
@@ -195,6 +233,10 @@ module DataInvariants
       raise
     rescue StandardError
       outcome = :failed
+      if operation == :verify && source && Target::EXTERNAL_ADAPTERS.include?(@target.adapter) && !source_current?(source)
+        raise SourceChanged, cause: nil
+      end
+
       # Driver exceptions can contain SQL, parameter values and connection details.
       raise (failure || Unavailable), cause: nil
     ensure

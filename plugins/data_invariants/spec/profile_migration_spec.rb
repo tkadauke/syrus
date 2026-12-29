@@ -173,6 +173,7 @@ RSpec.describe DataInvariants::ProfileMigration do
       expect(old.reload.evaluation.fetch("source_fingerprint")).to eq("old")
 
       database = target.database(context:)
+      credential.update!(allowed_tools: %w[data_invariants database.scheduled_read])
       definition = double(query_sql: old.sql, query_binds: [], evaluation: { "timeout_ms" => 5000 })
       pages = double(definition:, columns!: nil, fingerprint: old.evaluation.fetch("source_fingerprint"),
         budget: DataInvariants::RuntimeBudget.new(target))
