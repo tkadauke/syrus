@@ -414,14 +414,36 @@ it("registers a configured local target without sending an external credential",
     </QueryClientProvider>
   )
   fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Primary" } })
-  fireEvent.change(screen.getByLabelText("Credential Store ID"), { target: { value: "45" } })
+  fireEvent.change(screen.getByLabelText("Saved connection ID"), { target: { value: "45" } })
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "syrus" } })
-  expect(screen.queryByLabelText("Credential Store ID")).toBeNull()
+  expect(screen.queryByLabelText("Saved connection ID")).toBeNull()
   fireEvent.click(screen.getByRole("button", { name: "Save target" }))
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(
       "/api/v1/app/data_invariants/targets",
       expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Primary", adapter: "syrus" }) })
+    )
+  )
+})
+
+it("registers an external target by saved connection ID", async () => {
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(async (url) => jsonResponse(String(url).endsWith("invariants") ? { targets: true, create_target: true } : { targets: [] }))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/data_invariants/targets"]}>
+        <Rules />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Reports" } })
+  fireEvent.change(screen.getByLabelText("Saved connection ID"), { target: { value: "45" } })
+  fireEvent.click(screen.getByRole("button", { name: "Save target" }))
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/app/data_invariants/targets",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Reports", adapter: "postgresql", connection_id: "45" }) })
     )
   )
 })

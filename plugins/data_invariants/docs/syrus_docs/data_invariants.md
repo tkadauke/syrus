@@ -84,8 +84,8 @@ session under `/api/v1/app/data_invariants`. The administrator APIs above
 retain their existing authentication.
 
 - **Database targets** lists targets for visible rules and explicit target
-  grants. Administrators can add an external target using a Credential Store
-  ID. Connection managers can rename their target or change its credential
+  grants. Administrators can add an external target using a saved DB Browser
+  connection ID. Connection managers can rename their target or change its connection
   before it has rules. Passwords and saved credential IDs are never shown.
 - Open a target to test a read-only SELECT. Enter comma-separated identity
   columns. Use JSON for keyset pagination and the incremental cursor, or
@@ -226,8 +226,8 @@ session setup and replica observation. If the server stops responding, the
 worker closes the connection at the earlier of the read and check deadlines.
 A blocked MySQL call may take until its socket timeout to return.
 
-To prefer a read replica, configure `replica_credential_id` on the target
-before publishing. Publication, tests and checks use that credential.
+To prefer a read replica, bind its saved connection alongside the primary
+before publishing. Publication, tests and checks use the replica.
 An unavailable replica never redirects work to the primary. Changing the
 source requires a new version and identity reset. PostgreSQL reports the
 replay position and age of the last replayed transaction when available.
@@ -291,6 +291,15 @@ columns are included. Nulls remain null and every other value becomes
 A waiver or acceptance of legacy data requires a reason. Further detections
 still count and preserve that decision. Only verified absence ends the episode.
 If the same violation returns, a new episode starts without the earlier waiver or acceptance.
+
+## Upgrade external targets
+
+Have an administrator run the external target migration in the plugin README.
+The dry run reports target IDs and connection IDs. Ambiguous matches need
+an explicit selection. A missing, deleted or mismatched connection blocks reads.
+Migration keeps the original credential scope and does not enable agent access.
+If the database source changed, reset identity and activate the new version
+with a full cursor reset. Equivalent mappings preserve existing history and cursors.
 
 ## Register the local database after deployment
 
@@ -384,9 +393,8 @@ of failure history written by upgraded workers to cover the full lookback.
 ## Definitions
 
 Choose the adapter explicitly. Use `syrus` for the local MySQL primary with the
-instance reader described above. For `mysql` or `postgresql`, reference an active Credential Store
-record by numeric ID. Keep connection strings, usernames and passwords in
-Credential Store. Never put secrets in SQL or names.
+instance reader described above. For `mysql` or `postgresql`, enter the numeric ID
+of a saved connection. Keep passwords in Credential Store. Never put secrets in SQL or names.
 
 Save a version before activating a draft. Each publication records the exact SQL, adapter,
 typed parameters, output columns, consistency, pagination, cursor and limits.
@@ -627,12 +635,12 @@ functions. Read-only transactions cannot prevent every external side effect
 of server extensions or stored code.
 
 - For MySQL, enable MySQL DB Browser. Configure a connection with a default
-  database and a Credential Store password. Reference its credential ID,
-  not the browser connection ID. The connection must be unique for that
-  credential. Use a server supporting `max_execution_time`. The browser's
+  database and a Credential Store password. Reference its saved connection ID. Use a server supporting `max_execution_time`. The browser's
   write option never enables writes for invariants. For chat, enable agent
   access on the connection and permit `mysql_db_browser_execute_query` on the credential.
-- For PostgreSQL, use credential type `data_invariants.postgresql`. Set
+- For existing PostgreSQL targets, the upgrade binds a saved connection
+  to the original `data_invariants.postgresql` credential. The profile must
+  match the original endpoint and use only the public schema. Set
   safe metadata `host` and optionally `port` (default 5432). Restrict
   `allowed_hosts` to that host. Store a JSON object with string fields
   `database`, `username` and `password` in the encrypted payload.
