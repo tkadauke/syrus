@@ -6,6 +6,20 @@ RSpec.describe CredentialStore::DeployCredentialEcosystem do
 
   it_behaves_like "a valid ecosystem provider",
     plugin: "credential_store", provider: "CredentialStore::DeployCredentialEcosystem",
-    contexts: -> { { deploy_credential: Syrus::Plugin::Context::DeployCredentialContext.new(handle: "zealot-token"), list_credentials: Syrus::Plugin::Context::CredentialListContext.new(user: Factories.user(admin: true)) } },
-    decline_contexts: -> { { deploy_credential: Syrus::Plugin::Context::DeployCredentialContext.new, list_credentials: Syrus::Plugin::Context::CredentialListContext.new } }
+    contexts: lambda {
+      user = Factories.user(admin: true)
+      caller_context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user:)
+      {
+        deploy_credential: Syrus::Plugin::Context::DeployCredentialContext.new(handle: "zealot-token"),
+        list_credentials: Syrus::Plugin::Context::CredentialListContext.new(user:),
+        database_connections: Syrus::Plugin::Context::DatabaseContext.new(caller_context, "postgresql.admin", ->(_id) { [] })
+      }
+    },
+    decline_contexts: lambda {
+      {
+        deploy_credential: Syrus::Plugin::Context::DeployCredentialContext.new,
+        list_credentials: Syrus::Plugin::Context::CredentialListContext.new,
+        database_connections: Syrus::Plugin::Context::DatabaseContext.new(nil, nil, ->(_id) { [] })
+      }
+    }
 end
