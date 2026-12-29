@@ -90,6 +90,15 @@ class PluginRecord < ApplicationRecord
 
   after_commit { Syrus::PluginRegistry.clear_plugin_record_cache! if defined?(Syrus::PluginRegistry) }
 
+  # Engine registration writes records before all providers are loaded.
+  # The boot hook publishes once the full registry is available.
+  after_commit do
+    next unless Rails.application.initialized?
+    next unless committed_columns == :destroyed || committed_columns&.intersect?(%w[enabled disableable name])
+
+    AgenticStepKind.refresh!
+  end
+
   def effective_enabled?
     enabled? || !disableable?
   end
