@@ -25,6 +25,17 @@ RSpec.describe Permissions::AuthorizationRequest do
     expect(item.normalized_arguments).to eq(arguments.merge("token" => ToolPayloadRedactor::REDACTED))
   end
 
+  it "reuses completed results by default but honors an operation that requires a fresh read" do
+    request = described_class.new(context:, descriptor:, arguments:).call.request
+    request.update!(state: "confirmed", confirmed_at: Time.current, payload: { "tool_result" => "previous" })
+    expect(described_class.new(context:, descriptor:, arguments:).call.reused_result).to eq("previous")
+
+    fresh = Permissions::CapabilityDescriptor.new(**descriptor.to_h.merge(reuse_completed_result: false))
+    result = described_class.new(context:, descriptor: fresh, arguments:).call
+    expect(result.reused_result).to be_nil
+    expect(result.request).to be_pending
+  end
+
   it "uses only a descriptor's explicit scope derivation" do
     scoped = Permissions::CapabilityDescriptor.new(**descriptor.to_h.merge(
       resource_scope_resolver: ->(value) { { "document_id" => value.fetch("document_id") } }
