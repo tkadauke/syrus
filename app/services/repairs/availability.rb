@@ -48,6 +48,7 @@ module Repairs
 
     def rerun_graders
       return hidden(:rerun_graders, :not_applicable) unless workflow&.failed? && !job.closed?
+      return disabled(:rerun_graders, :fresh_confirmation_required) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
       return disabled(:rerun_graders, :not_latest_workflow) unless workflow.latest_for_job?
       return hidden(:rerun_graders, :not_applicable) if job.no_change_needed? || workflow.infrastructure_workflow? ||
         workflow.artifact("branch_divergence_recovery").present?
@@ -80,6 +81,7 @@ module Repairs
       return hidden(:resume_session, :terminal_job) if job.closed?
       return hidden(:resume_session, :resume_unavailable) if resume_unavailable_problem?
       return hidden(:resume_session, :no_failed_workflow) unless workflow&.failed?
+      return disabled(:resume_session, :fresh_confirmation_required) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
       return disabled(:resume_session, :not_latest_workflow) unless workflow.latest_for_job?
       return disabled(:resume_session, :workspace_lost) if workspace_unusable?
       return disabled(:resume_session, :active_run) if job.active_runtime_work?
@@ -257,6 +259,7 @@ module Repairs
     def retry_gates(operation, operator: false)
       return hidden(operation, :terminal_job) if job.closed?
       return hidden(operation, :no_failed_workflow) unless workflow&.failed?
+      return disabled(operation, :fresh_confirmation_required) if ManualAgenticRun.requires_fresh_confirmation?(workflow)
       return disabled(operation, :not_latest_workflow) unless workflow.latest_for_job?
       return disabled(operation, :workspace_lost) if (operator || operation == :retry_step) && workspace_unusable?
       return disabled(operation, :no_change_needed) if job.no_change_needed?
