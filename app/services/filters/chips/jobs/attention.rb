@@ -235,10 +235,10 @@ module Filters
           stalled = open.where(id: stalled_blocked_work_unit_job_ids)
           candidates = open.without_active_runtime_work.or(stalled)
           # A recorded dependency wait can outlive the gate until the next
-          # dispatcher check. Keep independent stalls (including fan-in waits).
+          # dispatcher check. Only independent stalls bypass the live gates.
           other_stalls = WorkUnits::Ownership.blocked_unit_job_ids_scope
             .where.not(work_units: { blocked_reason: [
-              StepDispatcher::STACK_BLOCK_REASON, StepDispatcher::DEPENDENCY_FAILED_BLOCK_REASON,
+              *App::DashboardDependencyGates::STACK_WAIT_REASONS, StepDispatcher::DEPENDENCY_FAILED_BLOCK_REASON,
               StepDispatcher::WITHDRAWN_APPROVAL_BLOCK_REASON
             ] }).select(:job_id)
           candidates.where(id: App::DashboardDependencyGates.blocked_ids(candidates))
