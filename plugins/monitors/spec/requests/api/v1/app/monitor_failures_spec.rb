@@ -102,6 +102,37 @@ RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
         expect(failure.reload.investigation).to be_nil
       end
 
+      it "keeps a proposal pending until a repository writer rejects it" do
+        investigation = Monitors::Investigations::Starter.new.start(failure, started_by: "operator").value
+        expect(report(investigation)).to be_ok
+
+        post "#{endpoint}/investigation/reject"
+        expect(response).to have_http_status(:forbidden)
+        expect(investigation.reload).to have_attributes(decision: "pending", decided_by_id: nil, decided_at: nil)
+
+        investigation_repository.repository_memberships.create!(user: member, role: "write")
+        post "#{endpoint}/investigation/reject"
+        expect(response).to have_http_status(:ok)
+        expect(investigation.reload).to have_attributes(decision: "rejected", decided_by_id: member.id)
+      end
+
+      it "blocks both decisions after unlinking, even for a rollback that files no Job" do
+        investigation_repository.repository_memberships.create!(user: member, role: "write")
+        post "#{endpoint}/investigate"
+        investigation = failure.reload.investigation
+        deploy = Monitors::DeployEvent.create!(target: monitor.target, old_revision: "rev-1",
+          new_revision: "rev-2", source: "detected", occurred_at: 1.hour.ago)
+        expect(report(investigation, proposal: { "kind" => "rollback", "deploy_event_id" => deploy.id })).to be_ok
+        monitor.target.update!(repository: nil)
+
+        %w[accept reject].each do |decision|
+          post "#{endpoint}/investigation/#{decision}"
+          expect(response).to have_http_status(:unprocessable_content)
+          expect(response.parsed_body.dig("error", "code")).to eq("target_repository_unlinked")
+          expect(investigation.reload).to have_attributes(decision: "pending", decided_by_id: nil, decided_at: nil)
+        end
+      end
+
       it "requires write access at both launch and acceptance and leaves a refused proposal pending" do
         membership = investigation_repository.repository_memberships.create!(user: member, role: "write")
         expect { post "#{endpoint}/investigate" }.to change(Job, :count).by(1)

@@ -122,7 +122,7 @@ la:
       settings_not_object: "Optiones obiectum esse debent."
       administrator_required: "Monitores solus administrator mutare potest."
       investigation_already_started: "Defectus monitoris iam investigationem habet (%{investigation_id}); defectus semel tantum investigatur."
-      target_repository_unlinked: "Scopus %{target_id} cum nullo repositorio coniunctus est; itaque neque investigatio neque opus emendationis condi potest. Repositorium in pagina Scoporum coniunge."
+      target_repository_unlinked: "Scopus %{target_id} cum nullo repositorio coniunctus est. In pagina Scoporum repositorium coniunge ut investigationem incipias, propositum accipias aut reicias aut opus emendationis condas."
       investigation_job_not_created: "Opus investigationis creari non potuit."
       investigation_unknown: "Investigatio non exstat."
       investigation_not_started: "Investigatio in statu %{state} est; iudicium nuntiari potest solum dum incepta est."

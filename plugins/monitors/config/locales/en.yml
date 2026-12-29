@@ -122,7 +122,7 @@ en:
       settings_not_object: "The settings must be an object."
       administrator_required: "Monitors can only be changed by an administrator."
       investigation_already_started: "This monitor failure already has an investigation (%{investigation_id}); a monitor failure is investigated once."
-      target_repository_unlinked: "Target %{target_id} is not linked to a repository, so no investigation or fix Job can be filed. Link a repository on the Targets page."
+      target_repository_unlinked: "Target %{target_id} has no linked repository. Link one on the Targets page to start an investigation, accept or reject a proposal, or file a fix Job."
       investigation_job_not_created: "The investigation Job could not be created."
       investigation_unknown: "The investigation does not exist."
       investigation_not_started: "The investigation is %{state}; a verdict can only be reported while it is started."
