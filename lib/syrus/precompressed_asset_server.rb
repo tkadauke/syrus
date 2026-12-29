@@ -51,7 +51,7 @@ module Syrus
 
       plain_path = @root.join(relative_path)
       response_asset = response_asset_for(plain_path, env["HTTP_ACCEPT_ENCODING"].to_s)
-      return @app.call(env) unless response_asset
+      return uncacheable_failure(*@app.call(env)) unless response_asset
 
       cached_asset = cached_asset(response_asset.fetch(:path))
       headers = response_headers(plain_path, response_asset, cached_asset)
@@ -63,6 +63,21 @@ module Syrus
     end
 
     private
+      # An asset this pod does not have is often one the other release has:
+      # during a rolling deploy a page from the new pods asks for its chunks
+      # and some requests reach an old pod. Nothing says how long that 404 may
+      # be reused, and Safari kept replaying it from its cache after the
+      # rollout finished, so the page stayed broken until the cache was
+      # emptied. A failed asset answer must never be stored.
+      def uncacheable_failure(status, headers, body)
+        return [ status, headers, body ] if status.to_i < 400
+
+        headers = headers.dup
+        headers.delete("Cache-Control")
+        headers["cache-control"] = "no-store"
+        [ status, headers, body ]
+      end
+
       def unsafe_path?(relative_path)
         relative_path.empty? || relative_path.split("/").include?("..")
       end
