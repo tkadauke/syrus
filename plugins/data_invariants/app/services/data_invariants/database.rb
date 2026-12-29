@@ -22,6 +22,10 @@ module DataInvariants
       @context = context
     end
 
+    def authorize_execution!(publisher)
+      ActionPolicy.new(publisher).authorize_credential!(@target)
+    end
+
     def each_row(sql, binds: [], timeout_ms: 5_000, &block)
       run(:select, sql, binds, timeout_ms, &block)
     end
