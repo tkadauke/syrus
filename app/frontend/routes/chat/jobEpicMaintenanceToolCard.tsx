@@ -1,3 +1,4 @@
+import { snapshotJob, toolStatus, type ToolStatus, ToolStatusPill } from "./toolWorkStatus"
 import { isValidElement, type ReactNode } from "react"
 import type { ToolCardContext, ToolCardRenderer } from "@app/pluginToolCards"
 import { isPlainObject } from "../../toolCardParsing"
@@ -18,7 +19,6 @@ type MaintenanceToolDefinition = {
   warningMessage?: boolean
   showsComment?: boolean
   showsTargetTitle?: boolean
-  transitionStatePills?: boolean
   showsFullErrorMessage?: boolean
   showsLiveExecution?: boolean
   showsReasonMarkdown?: boolean
@@ -156,7 +156,6 @@ const DEFINITIONS: Record<string, MaintenanceToolDefinition> = {
     subjectKind: "epic",
     actionLabel: "Start Epic",
     verb: "Started",
-    transitionStatePills: true,
     showsFullErrorMessage: true
   },
   move_epic_to_backlog: {
@@ -165,7 +164,6 @@ const DEFINITIONS: Record<string, MaintenanceToolDefinition> = {
     actionLabel: "Move Epic To Backlog",
     verb: "Moved to backlog",
     showsTargetTitle: true,
-    transitionStatePills: true,
     showsFullErrorMessage: true
   },
   archive_epic: {
@@ -195,7 +193,7 @@ type Dependency = {
   id: string
   kind: SubjectKind
   title: string | null
-  state: string | null
+  status: ToolStatus | null
   added: boolean
   satisfactionMode: string | null
   requiredStage: string | null
@@ -209,8 +207,7 @@ type MaintenanceCard = {
   pendingGroupId: string | null
   memberCount: number | null
   state: string
-  subjectState: string | null
-  hasNewState: boolean
+  subjectStatus: ToolStatus | null
   failed: boolean
   message: string | null
   reason: string | null
@@ -351,7 +348,7 @@ function dependency(context: ToolCardContext, value: unknown, kind: SubjectKind)
     id,
     kind,
     title: firstValue(record?.title, record?.issue_title),
-    state: firstValue(record?.state),
+    status: record?.state ? toolStatus(kind, record) : null,
     added: context.toolName.startsWith("add_") && context.toolName.endsWith("_dependency") && id === addedId,
     satisfactionMode: firstValue(record?.satisfaction_mode),
     requiredStage: firstValue(record?.required_deployment_stage_name)
@@ -397,8 +394,20 @@ function buildRows(context: ToolCardContext, definition: MaintenanceToolDefiniti
   const rows: DetailRow[] = []
   const previousState = firstValue(result.previous_state)
   const newState = firstValue(result.new_state)
-  pushRow(rows, "Before", definition.transitionStatePills && previousState ? <StatePill state={previousState} /> : previousState)
-  if (transitionExecuted) pushRow(rows, "After", definition.transitionStatePills && newState ? <StatePill state={newState} /> : newState)
+  if (previousState)
+    pushRow(
+      rows,
+      "Before",
+      <ToolStatusPill
+        status={toolStatus(definition.subjectKind, { work_status: result.previous_work_status, closure_reason: result.previous_closure_reason }, previousState)}
+      />
+    )
+  if (transitionExecuted && newState)
+    pushRow(
+      rows,
+      "After",
+      <ToolStatusPill status={toolStatus(definition.subjectKind, { ...result, work_status: result.new_work_status ?? result.work_status }, newState)} />
+    )
   const previousPriority = firstValue(result.previous_priority)
   const newPriority = firstValue(result.new_priority)
   if (definition.showsPriorityTransition && previousPriority && newPriority) {
@@ -473,12 +482,12 @@ export function parseJobEpicMaintenanceResult(context: ToolCardContext): Mainten
   const livePendingAction = context.livePendingAction
   const liveMatch = livePendingAction && displayValue(livePendingAction.id) === pendingId ? livePendingAction : null
   const liveOutcome = isPlainObject(liveMatch?.outcome) ? liveMatch.outcome : {}
+  const directUpdate = definition.showsUpdate && !pendingId && !pendingGroupId && !context.resultError
   const state =
     firstValue(
       definition.showsLiveOutcome ? liveOutcome.status : null,
       liveMatch?.state,
-      result.state,
-      result.new_state,
+      directUpdate ? null : result.state,
       context.resultError ? "failed" : null,
       pendingId ? "pending" : "success"
     ) || "success"
@@ -493,15 +502,32 @@ export function parseJobEpicMaintenanceResult(context: ToolCardContext): Mainten
     ? firstValue(result.pr_number, liveOutcome.pr_number, afterSnapshot.pr_number, beforeSnapshot.pr_number, prUrl?.match(/\/pull\/(\d+)/)?.[1])
     : null
   const workflowId = definition.showsLiveExecution ? firstValue(result.workflow_id, liveOutcome.workflow_id, snapshotWorkflowId(afterSnapshot)) : null
-  const subjectState = definition.confirmedSubjectState
-    ? firstValue(
-        liveOutcome.state,
-        objectValue(liveMatch?.after_snapshot, "state"),
-        transitionExecuted ? result.new_state : null,
-        state === "confirmed" ? definition.confirmedSubjectState : null
-      )
-    : null
-  const detailResult = definition.showsLiveOutcome && state === "confirmed" ? { ...result, ...liveOutcome } : result
+  const recordedId = firstValue(result.job_id, context.input?.job_id)
+  const beforeJob = definition.subjectKind === "job" ? snapshotJob(beforeSnapshot, recordedId) : null
+  const afterJob = definition.subjectKind === "job" && transitionExecuted ? snapshotJob(afterSnapshot, recordedId) : null
+  const recordedSubject = firstValue(result[`${definition.subjectKind}_state`], directUpdate ? result.state : null)
+  const subjectState =
+    recordedSubject ??
+    (definition.confirmedSubjectState && transitionExecuted
+      ? firstValue(
+          liveOutcome.new_state,
+          liveOutcome.state,
+          afterJob?.state,
+          afterSnapshot.state,
+          result.new_state,
+          state === "confirmed" ? definition.confirmedSubjectState : null
+        )
+      : null)
+  const details = definition.showsLiveOutcome && state === "confirmed" ? { ...result, ...liveOutcome } : result
+  const detailResult = {
+    ...details,
+    previous_state: beforeJob?.state ?? details.previous_state,
+    previous_work_status: beforeJob?.work_status ?? details.previous_work_status,
+    previous_closure_reason: beforeJob?.closure_reason ?? details.previous_closure_reason,
+    new_state: afterJob?.state ?? details.new_state,
+    new_work_status: afterJob?.work_status ?? details.new_work_status,
+    closure_reason: afterJob?.closure_reason ?? details.closure_reason
+  }
   const hasRecognizedResult = [
     "job_id",
     "epic_id",
@@ -539,8 +565,7 @@ export function parseJobEpicMaintenanceResult(context: ToolCardContext): Mainten
     pendingGroupId,
     memberCount,
     state,
-    subjectState,
-    hasNewState: transitionExecuted && displayValue(result.new_state) != null,
+    subjectStatus: subjectState ? toolStatus(definition.subjectKind, { ...result, ...afterSnapshot, ...afterJob, ...liveOutcome }, subjectState) : null,
     failed,
     message: liveExecutionError || message,
     reason: definition.showsReasonMarkdown ? firstValue(result.reason, objectValue(context.input, "reason"), liveMatch?.reason) : null,
@@ -636,10 +661,10 @@ export function JobEpicMaintenanceCard({ card }: { card: MaintenanceCard }) {
           </Badge>
         ) : null}
       </div>
-      {card.subjectState ? (
+      {card.subjectStatus ? (
         <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
           <span>{card.definition.subjectKind === "epic" ? "Epic" : "Job"} state</span>
-          <StatePill state={card.subjectState} tone={card.subjectState === "archived" ? "success" : undefined} />
+          <ToolStatusPill status={card.subjectStatus} />
         </div>
       ) : null}
       {card.prNumber ? (
@@ -741,7 +766,7 @@ export function JobEpicMaintenanceCard({ card }: { card: MaintenanceCard }) {
                   <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
                     <EntityReference id={dependency.id} kind={SUBJECT_ENTITY_KIND[dependency.kind]} />
                     {dependency.title ? <span className="max-w-full break-words">{dependency.title}</span> : null}
-                    {dependency.state ? <StatePill state={dependency.state} /> : null}
+                    {dependency.status && <ToolStatusPill status={dependency.status} />}
                     {dependency.added ? <StatePill state="added" tone="success" /> : null}
                     {dependency.satisfactionMode ? <span>· {dependency.satisfactionMode}</span> : null}
                     {dependency.requiredStage ? <span>· stage {dependency.requiredStage}</span> : null}

@@ -2694,7 +2694,7 @@
   "tool_card_list_epics_failed": "Epics konnten nicht aufgelistet werden",
   "tool_card_list_epics_summary_one": "{{count}} Epic",
   "tool_card_list_epics_summary_other": "{{count}} Epics",
-  "tool_card_list_epics_progress": "{{done}}/{{count}} erledigt",
+  "tool_card_list_epics_progress": "{{closed}}/{{count}} geschlossen",
   "tool_card_list_epics_error": "Epics konnten nicht aufgelistet werden.",
   "tool_card_list_epics_column_epic": "Epic",
   "tool_card_list_epics_column_details": "Titel und Beschreibung",

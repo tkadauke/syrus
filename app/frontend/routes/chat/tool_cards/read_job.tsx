@@ -1,18 +1,28 @@
+import { recordedState, toolStatus, type ToolStatus, ToolStatusPill, toolStatusLabel } from "../toolWorkStatus"
 import { workerCapabilitiesText } from "../../../lib/workerCapabilities"
 import i18n from "../../../i18n"
 import { isPlainObject, type ToolCardContext, type ToolCardExample, type ToolCardRenderer } from "@app/pluginToolCards"
 import { MarkdownPreview } from "../toolCardMarkdown"
-import { Badge, CardShell, displayValue, EmptyState, EntityReference, Row, SectionLabel, StatePill, toolCardStateLabel } from "../toolCardUi"
+import { Badge, CardShell, displayValue, EmptyState, EntityReference, Row, SectionLabel, StatePill } from "../toolCardUi"
 import { stringFromInput, ToolFailureSummaryCard, toolFailureCollapsedSummary, toolFailureDetected, type ToolFailureConfig } from "../toolFailureSummaryCard"
 
 type Workflow = { id: string; state: string; triggerKind: string | null; summary: string | null }
-type Dependency = { key: string; id: string | null; kind: "job" | "epic" | null; label: string; state: string | null; pending: boolean; detail: string | null }
+type Dependency = {
+  key: string
+  id: string | null
+  kind: "job" | "epic" | null
+  label: string
+  status: ToolStatus | null
+  pendingState: string | null
+  pending: boolean
+  detail: string | null
+}
 type Stage = { name: string; label: string; reached: boolean }
 type Transcript = { head: string; tail: string; truncated: boolean; totalChunks: string | null; sampledChunks: string | null }
 type JobCard = {
   id: string
   title: string
-  state: string
+  status: ToolStatus
   prNumber: string | null
   repository: string | null
   branch: string | null
@@ -94,7 +104,8 @@ function dependencies(value: unknown): Dependency[] {
         id,
         kind: pending ? null : epic ? "epic" : "job",
         label,
-        state: displayValue(pending ? item.unresolved_ref_state : item.state),
+        status: !pending && item.state ? toolStatus(epic ? "epic" : "job", item) : null,
+        pendingState: pending ? displayValue(item.unresolved_ref_state) : null,
         pending,
         detail: mode === "deployment_stage" ? `stage ${required || "unspecified"}${latest ? ` · latest ${latest}` : ""}` : mode
       }
@@ -127,8 +138,9 @@ function parseJob(context: ToolCardContext): JobCard | null {
   if (!isPlainObject(parsed) || !isPlainObject(parsed.job)) return null
   const job = parsed.job
   const id = displayValue(job.id)
-  const state = displayValue(job.state)
+  const state = recordedState(job)
   if (!id || !state) return null
+  const status = toolStatus("job", job)
   const provenance = isPlainObject(job.goal_provenance) ? job.goal_provenance : null
   const prompt = provenance && isPlainObject(provenance.prompt_snapshot) ? provenance.prompt_snapshot : null
   const requestedBy = isPlainObject(job.landing_blocker_override_requested_by) ? job.landing_blocker_override_requested_by : null
@@ -138,14 +150,14 @@ function parseJob(context: ToolCardContext): JobCard | null {
   ].filter(Boolean)
   return {
     id,
-    state,
+    status,
     title: displayValue(job.issue_title) || `JOB-${id}`,
     prNumber: displayValue(job.pr_number),
     repository: displayValue(job.repository_slug),
     branch: displayValue(job.branch_name),
     priority: displayValue(job.priority),
     provider: displayValue(job.agent_provider),
-    closureReason: displayValue(job.closure_reason),
+    closureReason: status.key === "restricted" ? null : displayValue(job.closure_reason),
     landedSha: displayValue(job.landed_sha),
     commitsBehind: displayValue(job.commits_behind_base),
     execution: executionDetail(job.planned_execution),
@@ -167,7 +179,7 @@ function collapsedSummary(context: ToolCardContext) {
   const failure = toolFailureCollapsedSummary(context, failureConfig)
   if (failure) return failure
   const job = parseJob(context)
-  if (job) return `JOB-${job.id} (${toolCardStateLabel(job.state)})`
+  if (job) return `JOB-${job.id} (${toolStatusLabel(job.status)})`
   const requested = stringFromInput(context, ["job_id"])
   return context.parsedResult == null && !context.resultBody
     ? i18n.t("chat:tool_card_job_reading", { job: requested ? `JOB-${requested}` : i18n.t("chat:tool_card_job") })
@@ -199,7 +211,7 @@ function renderExpanded(context: ToolCardContext) {
     <CardShell>
       <div className="flex flex-wrap items-center gap-2">
         <EntityReference id={job.id} kind="job" />
-        <StatePill state={job.state} />
+        <ToolStatusPill status={job.status} />
         {job.priority ? (
           <Badge>{i18n.t("chat:tool_card_priority", { priority: i18n.t(`chat:tool_card_priority_${job.priority}`, { defaultValue: job.priority }) })}</Badge>
         ) : null}
@@ -271,7 +283,7 @@ function renderExpanded(context: ToolCardContext) {
           <div className="mt-1 flex flex-wrap gap-1">
             {job.dependencies.map((dependency) => (
               <span
-                className={`rounded-full px-2 py-0.5 text-2xs ${dependency.pending ? "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200" : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"}`}
+                className={`inline-flex max-w-full flex-wrap items-center gap-1 rounded-full px-2 py-0.5 text-2xs ${dependency.pending ? "bg-warning-surface text-warning-text" : "bg-surface text-text-secondary"}`}
                 key={dependency.key}
               >
                 {dependency.kind ? (
@@ -279,7 +291,8 @@ function renderExpanded(context: ToolCardContext) {
                 ) : (
                   dependency.label
                 )}
-                {dependency.state ? ` · ${dependency.state}` : ""}
+                {dependency.status && <ToolStatusPill status={dependency.status} />}
+                {dependency.pendingState ? ` · ${dependency.pendingState}` : ""}
                 {dependency.detail ? ` · ${dependency.detail}` : ""}
               </span>
             ))}

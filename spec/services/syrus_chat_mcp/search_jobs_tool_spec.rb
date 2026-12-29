@@ -61,6 +61,15 @@ RSpec.describe Mcp::Tools::SearchJobsTool do
     expect(results.map { |job| job[:id] }).to eq([ matching.id ])
   end
 
+  it "returns classified closure outcomes without exposing closure details" do
+    job = Factories.job(repository: repository, issue_title: "Completed aqueduct")
+    job.close_with_reason!("pr_merged")
+
+    row = response_payload(call_tool(query: "aqueduct")).fetch(:results).sole
+    expect(row.fetch(:work_status)).to eq(state: "closed", effective_state: "merged", outcome: "merged")
+    expect(row).not_to have_key(:closure_reason)
+  end
+
   it "caps limit at 100" do
     105.times { |i| Factories.job_record(repository: repository, issue_title: "Need road #{i}", issue_number: 100 + i) }
 

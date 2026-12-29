@@ -26,7 +26,7 @@ describe("parseLocalModeJobOutcome", () => {
 
     expect(result).toEqual({
       jobId: "4225",
-      jobState: "coding",
+      status: expect.objectContaining({ key: "coding" }),
       branchName: "syrus/direct-325",
       checkoutBranch: "coding/chat-98",
       repositorySlug: "tkadauke/syrus",
@@ -59,7 +59,7 @@ describe("localModeJobOutcomeSummary", () => {
 
   it("falls back to JOB-id (state) when no message", () => {
     const result = parseLocalModeJobOutcome({ job_id: 1, job_state: "coding" })!
-    expect(localModeJobOutcomeSummary(result)).toBe("JOB-1 (coding)")
+    expect(localModeJobOutcomeSummary(result)).toBe("JOB-1 (Coding)")
   })
 })
 
@@ -77,7 +77,7 @@ describe("LocalModeJobOutcomeCard", () => {
     render(<LocalModeJobOutcomeCard result={result} />)
 
     expect(screen.getByText("JOB-4225")).toBeInTheDocument()
-    expect(screen.getByText("coding")).toBeInTheDocument()
+    expect(screen.getByText("Coding")).toBeInTheDocument()
     expect(screen.getByText("tkadauke/syrus")).toBeInTheDocument()
     expect(screen.getByTitle("syrus/direct-325")).toBeInTheDocument()
     expect(screen.getByTitle("coding/chat-98")).toBeInTheDocument()
