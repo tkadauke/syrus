@@ -1,4 +1,8 @@
 {
+  "rebuild_train": "Agmen refice",
+  "eject_member": "JOB-{{id}} exime et agmen refice",
+  "rebuild_train_confirm": "Agmen ex petitionibus probatis reficere?",
+  "eject_member_confirm": "JOB-{{id}} differ et approbationem revoca. Agmen sine eo reficere?",
   "recovery_held": "Iterata initia suspensa",
   "recovery_locks_released": "Vincula soluta",
   "recovery_scheduled_retry": "Conatus iterandus constitutus",

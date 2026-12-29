@@ -1,0 +1,149 @@
+require "rails_helper"
+
+RSpec.describe Repairs::Train do
+  let(:user) { Factories.user(github_token: "ghp_test") }
+  let(:repository) { Factories.repository(user:, auto_merge_enabled: true) }
+  let(:epic) { Factories.epic(user:, repository:, state: "in_progress") }
+  let(:train) { MergeTrain.create!(repository:, epic:, base_branch: repository.default_branch, state: "failed") }
+  let(:client) { instance_double(GithubClient) }
+  let(:jobs) do
+    [ 3, 1, 2 ].map.with_index do |number, index|
+      job = Factories.job_record(user:, repository:, epic:, issue_number: number, state: "approved",
+        branch_name: "feature-#{number}", pr_number: number, mergeability_head_sha: number.to_s * 40)
+      train.members.create!(job:, position: index, state: "failed", head_sha: job.mergeability_head_sha)
+      job
+    end
+  end
+  let(:source) do
+    Workflow.create!(job: jobs.last, trigger_kind: "merge_train", state: "failed",
+      cleaned_up_at: Time.current, artifacts: { "merge_train_id" => train.id })
+  end
+
+  before do
+    source
+    allow(StepDispatcher).to receive(:start_workflow)
+    allow(GithubClient).to receive(:for).and_return(client)
+    allow(client).to receive(:pull_request) do |_, number, bypass_cache:|
+      expect(bypass_cache).to be(true)
+      Sawyer::Resource.new(Sawyer::Agent.new("https://api.github.com"), state: "open", mergeable: true, head: { sha: number.to_s * 40 })
+    end
+  end
+
+  def conflict(job)
+    step = Step.create!(workflow: source, kind: "merge_train_build", state: "failed", position: 1)
+    run = Run.create!(job: jobs.last, step:, trigger_kind: "merge_train", state: "failed")
+    RunDiagnostic.create!(run:, error_class: "Steps::Base::StepFailed", problem_code: "merge_train_rebase_conflict",
+      problem_evidence: { member_job_id: job.id })
+  end
+
+  def repair(eject: nil)
+    LandingRetrier.repair!(train:, user:, origin: "UI", eject:)
+  end
+
+  it "rebuilds a cleaned-up train from a non-anchor member without reapproval" do
+    expect(Repairs::Availability.new(jobs.first).rebuild_train).to be_available
+    workflow = repair
+    replacement = MergeTrain.find(workflow.artifact("merge_train_id"))
+    expect(replacement.members.pluck(:job_id, :head_sha)).to eq(train.members.pluck(:job_id, :head_sha))
+    expect(jobs.map { |job| job.reload.state }).to eq(%w[landing landing landing])
+    expect(workflow.artifact("rebuilt_from_train_id")).to eq(train.id)
+    expect { repair }.to raise_error(PendingActions::PreconditionMoot)
+  end
+
+  it "rejects newer terminal attempts, active trains, withdrawn approvals and missing heads" do
+    other = MergeTrain.create!(repository:, priority: "medium", base_branch: "main")
+    expect(described_class.new(train).blocker).to eq(:merge_train_in_progress)
+    other.update!(state: "failed")
+    train.members.first.update!(head_sha: nil)
+    expect(described_class.new(train).blocker).to eq(:train_head_changed)
+    train.members.first.update!(head_sha: jobs.first.mergeability_head_sha)
+    jobs.first.unapprove!
+    expect(described_class.new(train).blocker).to eq(:train_approval_missing)
+    MergeTrain.create!(repository:, epic:, state: "cancelled", base_branch: "main")
+    expect(described_class.new(train).blocker).to eq(:train_superseded)
+  end
+
+  it "never records a prior integration commit as the anchor head" do
+    job = jobs.last
+    job.update_column(:mergeability_head_sha, nil)
+    job.runs.create!(trigger_kind: "initial", state: "succeeded", head_sha: "member")
+    job.runs.create!(trigger_kind: "merge_train", state: "failed", head_sha: "integration")
+    expect(MergeTrainMember.head_for(job)).to eq("member")
+  end
+
+  it "refuses a repository landing lock even on a different lane" do
+    attrs = { kind: "merge_train", repository:, scope_type: "epic", scope_id: epic.id }
+    intent = WorkIntent.create!(**attrs, state: "requested", actor: user, source_type: "spec")
+    unit = WorkUnit.create!(**attrs, work_intent: intent, state: "running")
+    WorkUnitLock.create!(work_unit: unit, lock_key: "landing:repository:#{repository.id}:lane:2")
+    expect(described_class.new(train).blocker).to eq(:active_work_lock)
+  end
+
+  it "offers the same source on the Epic and every member, gated by execution access" do
+    expect(App::MergeTrainStatus.for_epic(epic, user:)[:repairs]).to include(operation: "rebuild_train", job_id: jobs.first.id)
+    jobs.each do |job|
+      expect(App::MergeTrainStatus.for_job(job, user:)[:repairs]).to include(operation: "rebuild_train", job_id: job.id)
+    end
+    expect(App::MergeTrainStatus.for_epic(epic, user: Factories.user(admin: false))[:repairs]).to be_empty
+  end
+
+  it "rolls back ejection when dispatch loses the race" do
+    conflict(jobs.second)
+    allow_any_instance_of(MergeTrainDispatcher).to receive(:try_dispatch!).and_return(nil)
+    expect { repair(eject: jobs.second.id) }.to raise_error(PendingActions::PreconditionMoot)
+    expect(train.members.second.state).to eq("failed")
+    expect(jobs.second.reload).to be_approved
+  end
+
+  it "fails closed on live head drift and unknown mergeability" do
+    pr = Struct.new(:state, :mergeable, :head).new("open", nil, Struct.new(:sha).new("changed"))
+    allow(client).to receive(:pull_request).and_return(pr)
+    expect { repair }.to raise_error(PendingActions::PreconditionMoot) { |e| expect(e.reason_code).to eq("train_head_changed") }
+    pr.head.sha = jobs.first.mergeability_head_sha
+    expect { repair }.to raise_error(PendingActions::PreconditionMoot) { |e| expect(e.reason_code).to eq("train_not_mergeable") }
+  end
+
+  it "keeps the other approvals when a build names one conflicting member" do
+    jobs.each { |job| job.update_column(:state, "landing") }
+    conflict(jobs.second)
+    MergeTrainFailureHandler.call(workflow: source)
+    expect(jobs.first.reload).to be_approved
+    expect(jobs.last.reload).to be_approved
+    expect(described_class.new(train, eject: jobs.second.id).blocker).to be_nil
+  end
+
+  it "does not add another eligible Job to a repaired bundle" do
+    Feature.create!(slug: "epicless_job_bundling", category: "Labs", name: "Epicless Job bundling", enabled: true)
+    train.update!(epic: nil, priority: "medium")
+    jobs.each { |job| job.update_columns(epic_id: nil, priority: "medium") }
+    other = Factories.job_record(user:, repository:, issue_number: 54, pr_number: 154, state: "approved")
+    expect(App::MergeTrainStatus.for_job(jobs.first.reload, user:)[:repairs]).to be_present
+    workflow = repair
+    expect(MergeTrain.find(workflow.artifact("merge_train_id")).member_jobs).to eq(jobs)
+    expect(other.reload).to be_approved
+  end
+
+  it "does not offer or execute repairs while the landing queue is paused" do
+    user.update!(landing_paused: true)
+    expect(described_class.new(train).blocker).to eq(:merge_train_dispatch_blocked)
+    expect { repair }.to raise_error(PendingActions::PreconditionMoot)
+  end
+
+  it "only ejects the named conflict and keeps the remaining order" do
+    conflict(jobs.second)
+    expect { repair(eject: jobs.first.id) }.to raise_error(PendingActions::PreconditionMoot)
+    workflow = repair(eject: jobs.second.id)
+    expect(jobs.second.reload).to be_implemented
+    expect(train.members.second.state).to eq("ejected")
+    expect(MergeTrain.find(workflow.artifact("merge_train_id")).member_jobs).to eq([ jobs.first, jobs.last ])
+    expect(workflow.artifact("ejected_job_ids")).to eq([ jobs.second.id ])
+  end
+
+  it "does not drop a prerequisite or commit a partial ejection" do
+    conflict(jobs.second)
+    jobs.last.update_column(:parent_job_id, jobs.second.id)
+    expect { repair(eject: jobs.second.id) }.to raise_error(PendingActions::PreconditionMoot)
+    expect(jobs.second.reload).to be_approved
+    expect(train.members.second.state).to eq("failed")
+  end
+end

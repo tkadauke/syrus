@@ -29,6 +29,9 @@ module Repairs
       OPERATIONS.index_with { |operation| public_send(operation) }
     end
 
+    def rebuild_train = train_entry(:rebuild_train)
+    def eject_member = train_entry(:eject_member, eject: job.id)
+
     def retry_step = retry_gates(:retry_step)
 
     def retry_from_source
@@ -213,6 +216,14 @@ module Repairs
     private
 
     attr_reader :job, :workflow
+
+    def train_entry(operation, eject: nil)
+      @failed_train = Train.latest(job) unless defined?(@failed_train)
+      return hidden(operation, :not_applicable) unless @failed_train&.state == "failed"
+
+      blocker = Train.new(@failed_train, eject:).blocker
+      blocker ? disabled(operation, blocker) : available(operation)
+    end
 
     def retry_gates(operation)
       return hidden(operation, :terminal_job) if job.closed?

@@ -134,7 +134,10 @@ export type MergeTrainReconciliationStatus = {
   diff_bytes: number
 }
 
+export type TrainRepair = { operation: "rebuild_train" | "eject_member"; job_id: number }
+
 export type MergeTrainStatus = {
+  repairs?: TrainRepair[]
   id: number
   state: string
   phase: "assembling" | "reconciling" | "grading" | "landing" | "failed" | "landed" | string
