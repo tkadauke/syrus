@@ -5485,6 +5485,46 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(epic.dependency_requirements).to contain_exactly(gate, { "job_id" => job.id, "satisfaction_mode" => "closed" })
   end
 
+  [ true, false ].each do |keep_epic|
+    it "files only the selected prerequisite when a Job slug matches an Epic token (keep Epic: #{keep_epic})" do
+      sign_in_as(user)
+      chat = ChatSession.create!(user: user, repository: repository)
+      platform = Factories.epic(user: user, repository: repository)
+      token = "epic:#{platform.id}"
+      upstream = chat.proposals.create!(slug: token, title: "Publish", body: "Publish.")
+      gate = { "proposal_slug" => token, "satisfaction_mode" => "landed" }
+      epic = chat.proposals.create!(slug: "ship", kind: "epic", title: "Ship", body: "Ship.",
+        epic_depends_on_tokens: JSON.generate([ token ]), dependency_requirements: [ gate ])
+      epic.dependency_edges.create!(depends_on: upstream)
+      chat.proposals.create!(parent_proposal: epic, slug: "client", kind: "job", title: "Client", body: "Build.")
+      path = "/api/v1/app/chats/#{chat.id}/proposals/#{epic.id}"
+
+      patch path, params: { proposal: { title: "Ship client" } }, as: :json
+      card = parse_body.fetch("proposal")
+      expect(card.fetch("dependency_slugs")).to eq([ token ])
+      expect(card.fetch("depends_on_epic_ids")).to eq([ platform.id ])
+      expect(card.fetch("dependencies")).to contain_exactly(
+        include("slug" => token, "title" => "Publish"), include("epic_id" => platform.id)
+      )
+
+      patch path, params: { proposal: {
+        dependency_slugs: keep_epic ? [] : [ token ], depends_on_epic_ids: keep_epic ? [ platform.id ] : [],
+        dependency_requirements: [ gate ]
+      } }, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(epic.reload.dependency_requirements).to eq(keep_epic ? [] : [ gate ])
+      expect(epic.epic_dependency_tokens).to eq(keep_epic ? [ token ] : [])
+      post "#{path}/confirm"
+      expect(response).to have_http_status(:ok), response.body
+      edge = epic.reload.epic.dependencies.sole
+      if keep_epic
+        expect(edge.depends_on_epic).to eq(platform)
+      else
+        expect(edge).to have_attributes(unresolved_chat_proposal: upstream, satisfaction_mode: "landed")
+      end
+    end
+  end
+
   it "removes an implicit sibling edge even when the form sends its stale success requirement" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository)
