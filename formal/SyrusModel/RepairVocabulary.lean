@@ -56,6 +56,9 @@ theorem train_proposal_covers_every_member (members : List (Authority × Bool))
     ∀ member ∈ members, member.2 = true ∧ manages member.1 = true := by
   simpa [trainProposal, List.all_eq_true] using accepted
 
+/-- Only repair operations belong here. The shared MCP card registry also
+covers Data Invariants tools, whose rule actions and Job filing do not
+offer repairs on an existing Job. -/
 inductive Operation where
   | retryStep | retryFromSource | resumeSession | answerQuestion | rerunGraders
   | repairCi | newAttempt | rebase | resolveDivergence | rebuildTrain | ejectMember

@@ -373,7 +373,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `connected_accounts` | `ConnectedAccounts::Surface` | - | `sidebar_pages`, `admin_pages` | - |
 | `coworkers` | `Coworkers::Surface` | - | `sidebar_pages`, `filter_chips` | - |
 | `credential_store` | `CredentialStore::Surface` | - | `sidebar_pages`, `admin_pages` | - |
-| `data_invariants` | `DataInvariants::Surface` | - | `admin_pages` | - |
+| `data_invariants` | `DataInvariants::Surface` | - | `sidebar_pages`, `filter_subjects` | - |
 | `design_docs` | `DesignDocs::Surface` | - | `sidebar_pages`, `repo_page_tabs`, `workspace_tabs`, `filter_subjects` | - |
 | `git_history` | `GitHistory::Surface` | - | `repo_page_tabs` | - |
 | `github_source` | `SyrusGithubSource::Surface` | - | `admin_pages`, `repo_page_tabs`, `ui_slots` | - |
@@ -432,7 +432,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `connected_accounts` | `ConnectedAccounts::Toolkit` | - | `permissions` | - |
 | `coworkers` | `Coworkers::Toolkit` | - | `workflow_tools`, `chat_tools` | `run_context` |
 | `credential_store` | `CredentialStore::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
-| `data_invariants` | `DataInvariants::Toolkit` | - | `permissions` | - |
+| `data_invariants` | `DataInvariants::Toolkit` | - | `chat_tools`, `permissions` | - |
 | `design_docs` | `DesignDocs::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `k8s_cluster` | `K8sCluster::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `main_branch_health` | `MainBranchHealth::Toolkit` | - | `workflow_tools`, `permissions` | - |
