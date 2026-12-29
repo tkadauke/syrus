@@ -805,13 +805,15 @@ describe("App shell and navigation", () => {
       expect(within(adminNav).getByRole("link", { name: "Overview" })).not.toHaveClass("bg-brand/10")
       expect(within(adminNav).getByRole("link", { name: "Console" })).toHaveClass("bg-brand/10", "text-brand")
       expect(within(adminNav).getByRole("link", { name: "Console" }).className).not.toMatch(/\b(?:bg|text)-blue-\d{2,3}\b/)
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "/api/v1/app/admin/console",
-        expect.objectContaining({
-          credentials: "same-origin",
-          headers: { Accept: "application/json" }
-        })
-      )
+      await waitFor(() => {
+        expect(fetchSpy).toHaveBeenCalledWith(
+          "/api/v1/app/admin/console",
+          expect.objectContaining({
+            credentials: "same-origin",
+            headers: { Accept: "application/json" }
+          })
+        )
+      })
     } finally {
       fetchSpy.mockRestore()
       script.remove()
