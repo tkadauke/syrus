@@ -11,7 +11,9 @@ models:
       infrastructure cases, including the private override, CI-repair,
       rung-zero and infrastructure decisions. Logging, metrics, caches,
       timeout escalation, CI check-name normalization and manifest payload
-      fields are outside the decision model.
+      fields are outside the decision model. The grader_rerun fixture in
+      spec/services/retry_jobs/rerun_graders_spec.rb checks the preceding
+      replacement boundary separately from collector adjudication.
   mirrors:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
