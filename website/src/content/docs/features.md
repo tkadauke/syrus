@@ -218,6 +218,9 @@ operator expands it, so large repositories are not cut off by a fixed file
 limit or loaded as one oversized recursive tree.
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.
+On Epic cards and in the table, a blue **Landing** badge means at least one
+child Job is landing. The blue segment of the progress bar shows the share
+of Jobs currently landing.
 The Jobs and Epics dashboards also include a desktop-only Dependencies graph
 view for dependency relationships.
 The Jobs list supports bulk lifecycle and ownership actions. During a bulk

@@ -265,6 +265,32 @@ describe("App dashboard Kanban", () => {
     expect(badge).toHaveAttribute("title", "All jobs closed - mark this epic done or file a follow-up.")
   })
 
+  it("highlights landing Epic cards and only the landing share of their progress bar", async () => {
+    const item = dashboardEpicItem({ state: "in_progress", landing: true, jobs_count: 4, job_state_counts: { landing: 1, running: 3 } })
+    mockDashboardFetch(
+      dashboardPayload({
+        subject: "epic",
+        view: "kanban",
+        lanes: [{ key: "in_progress", title: "In progress", count: 1, items: [item] }]
+      })
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={["/app-shell/dashboard/epics?view=kanban"]}>
+          <App />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const card = within(await screen.findByLabelText("EPIC-7 Raise the forum"))
+    expect(card.getByText("landing").closest("[data-status-pill]")).toHaveClass("bg-info-surface")
+    const bar = card.getByRole("progressbar")
+    expect(bar.title).toContain("1 Landing")
+    expect(bar.firstElementChild).toHaveClass("bg-info")
+    expect(bar.firstElementChild).toHaveStyle({ width: "25%" })
+  })
+
   it("shows the repository beside the Epic slug and the title on the next line", async () => {
     mockDashboardFetch(
       dashboardPayload({
