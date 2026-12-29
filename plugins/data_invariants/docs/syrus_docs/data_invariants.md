@@ -39,6 +39,38 @@ Links include only Jobs visible to the user. Reads show failure codes,
 cursor progress and masked evidence. They omit SQL, connection details,
 raw cursor bounds, row identities and database messages.
 
+## Rule actions in chat
+
+Use numeric IDs. Every action requires `target_id`. For an existing rule,
+include its `rule_id` on that target. Supply `version_id` for a saved test,
+activation, disable, manual run or cursor reset. Names cannot select records.
+All actions except tests require `confirm: true`. Approval applies to one
+exact invocation. View grants for saved results do not authorize actions.
+
+Administrators have all actions. Other operators need separate target grants
+for editing, testing, activation, running checks and changing cursors.
+The credential must also be in scope for the operator and permit chat access.
+These tools cannot change connections, credentials or grants. Coworkers and
+workflow agents cannot use these actions.
+
+| Tool | Required actions and inputs |
+| --- | --- |
+| `test_data_invariant_rule` | Test a saved version or pass a `draft` for a bounded read-only test. |
+| `create_data_invariant_rule` | Edit and test. Pass `name` and `draft` to save an inactive first version. |
+| `update_data_invariant_rule` | Edit and test. Pass the latest `expected_number` and a complete `draft`. For changed SQL or binds, set `confirm_same_identity` only after checking that the keys still identify the same violations. |
+| `enable_data_invariant_rule` | Activate and test. Choose `operation` of `resume`, `full_reset` or `rewind`. The latter two require cursor access. Use `full_reset` for first activation. |
+| `disable_data_invariant_rule` | Activation access. Stops checks for the active version. |
+| `run_data_invariant_rule` | Run access. Queues a durable check of the enabled version. |
+| `reset_data_invariant_cursor` | Cursor access. Stage `full_reset` or `rewind` for the next incremental scan while no checks are active. |
+
+A rewind needs a completed `from_check_id` for the active version.
+A draft contains `sql` and `identity_columns`. Optional fields include
+`discriminator_column`, `parameters`, `pagination`, `cursor`, `consistency`
+and `settings` for `evidence_columns`, `timeout_ms`, `max_rows` and `max_bytes`.
+The target supplies the adapter. Tests return validation status, masked samples,
+EXPLAIN counts and warning codes. They never save rules, checks, violations,
+cursor changes or Jobs.
+
 ## Rule lifecycle
 
 Open **Admin → Data Invariants** to see the active and latest saved versions.
@@ -77,8 +109,8 @@ again to resume. A transient connection failure leaves the rule enabled.
 The scheduler looks for due rules about once a minute. The first tick after
 activation can schedule a check. Later ticks use the rule interval, skip
 overlapping scheduled runs and add up to 30 seconds of random delay by default. Scheduled
-checks use the administrator who published that version. Manual requests use
-the requesting administrator and leave the schedule unchanged.
+checks use the operator who published that version. Manual requests use
+the requesting operator and leave the schedule unchanged.
 
 Use an administrator bearer token with the following endpoints. Replace
 `{id}` with a rule ID for creation and a check ID for inspection or cancellation.
@@ -379,17 +411,17 @@ of server extensions or stored code.
   database and a Credential Store password. Reference its credential ID,
   not the browser connection ID. The connection must be unique for that
   credential. Use a server supporting `max_execution_time`. The browser's
-  write option never enables writes for invariants.
+  write option never enables writes for invariants. For chat, enable agent
+  access on the connection and permit `mysql_db_browser_execute_query` on the credential.
 - For PostgreSQL, use credential type `data_invariants.postgresql`. Set
   safe metadata `host` and optionally `port` (default 5432). Restrict
   `allowed_hosts` to that host. Store a JSON object with string fields
   `database`, `username` and `password` in the encrypted payload.
   Use a database name containing letters, digits, underscores or hyphens.
-  The credential must permit the admin surface and the `data_invariants`
-  tool. Configure a trusted libpq root certificate for full TLS hostname
+  Allow the `data_invariants` tool for the surfaces you use, `admin` or `chat`. Configure a trusted libpq root certificate for full TLS hostname
   verification. Schema inspection uses the public schema.
 
-The adapters require an administrator context. They accept one SELECT,
+The adapters accept one SELECT,
 including SELECT-based CTEs, with positional `?` parameters. Use binds for
 text, integers, decimals, dates, timestamps and booleans. Omit comments,
 quoted identifiers and trailing semicolons. Only a limited set of built-in
