@@ -307,10 +307,9 @@ Teardown steps (`teardown` in the definition) run after the main steps on every
 path out of a run: every step passed, one failed or timed out, a script crashed,
 or the run was cancelled. They run in order with the variables the steps had
 set, and their results are recorded in their own phase, shown apart from the
-steps'. A teardown step fails like any step, and that failure is recorded and
-flagged on the run (`teardown_failed?`) so alerting can use it in a later release, but only the main steps decide
-whether a run passed or failed. A run whose worker is lost is `interrupted` and
-is not a teardown path.
+steps'. A failed teardown sends its own alert for that run. Only the main
+steps decide whether a run passed or failed. If the worker is lost, the run
+is `interrupted` and teardown cannot run.
 
 ## Runs
 
@@ -324,8 +323,8 @@ A **run** is one execution of one monitor version. It is `queued`, then
 | `cancelled` | The run was cancelled. |
 | `interrupted` | The worker or the runner was lost, or no worker could take the run. |
 
-Only `failed` counts as a failure. An `interrupted` run never counts toward
-confirmation. A run records why it started: `schedule`,
+An `interrupted` run never counts toward confirmation. A run records why it
+started: `schedule`,
 `deploy`, `manual`, `dry_run` or `confirmation_repeat`, and the target's
 revision at its start.
 
@@ -368,6 +367,14 @@ no worker takes within ten minutes is also `interrupted`, with the reason
 `no_capable_worker` when no live worker has what it needs.
 
 ## Confirmation, flakes and monitor failures
+
+In *Monitors: deterministic end-to-end monitoring* and *Syrus staging monitoring
+and incident response*, read “monitor incident” as **Monitor Failure** when
+the monitor opens it automatically.
+It groups confirmed occurrences of the same problem. A **failed run** is one
+execution. An **alert** is a notification. An **Incident** is a separate record
+filed by an operator. Acknowledging a Failure or observing recovery does not
+resolve an Incident. Monitors works with Incidents disabled.
 
 After a failed run, Monitors repeats the same version after 30 seconds and,
 if the first repeat fails, again after 2 minutes. These runs have the trigger
@@ -619,7 +626,7 @@ return a typed error `code` and a translated `message`:
 | `GET /api/v1/app/monitors/runs/:run_id/artifacts/:id` | One artifact: a screenshot inline, any text as a plain-text download. |
 
 Open `/monitors/failures` to see open, acknowledged and the 50 most recently
-closed failures. Each entry links to the first and latest failing runs.
+closed failures. Each entry links to the first and latest failed runs.
 `GET /api/v1/app/monitors/failures` returns the groups as `open`,
 `acknowledged` and `closed`, plus `closed_limit`. Each entry's `failure_id`
 is its existing `id`. Monitor detail and `monitor_show` expose a `failures`
@@ -630,7 +637,10 @@ target’s linked repository can start an investigation, accept a proposal,
 or reject one. If you lose write access or the repository is unlinked,
 the proposal stays pending.
 
-Existing `/monitors/incidents` links and API paths with `incidents` still work.
+Saved `/monitors/incidents` and `/admin/monitors/incidents` links still open the
+Failures page. Old confirmation cards keep their IDs. The opening alert still
+uses `monitor_incident_opened`, so saved notification preferences apply.
+API paths with `incidents` still work.
 Responses retain `incident` and `incidents` alongside `failure` and `failures`.
 Use `failure_id` for `monitor_acknowledge` and `monitor_investigate`.
 The legacy `incident_id` argument and pending confirmations remain valid.
@@ -833,7 +843,7 @@ Run.
 
 
 Two further tools exist only for the agent of an investigation Job:
-`read_monitor_investigation_input` (the failing run's input by section, or one
+`read_monitor_investigation_input` (the failed run's input by section, or one
 artifact by `artifact_id`) and `submit_monitor_investigation` (see
 [Investigations](#investigations)).
 
@@ -933,7 +943,7 @@ Run.
 
 
 Two further tools exist only for the agent of an investigation Job:
-`read_monitor_investigation_input` (the failing run's input by section, or one
+`read_monitor_investigation_input` (the failed run's input by section, or one
 artifact by `artifact_id`) and `submit_monitor_investigation` (see
 [Investigations](#investigations)).
 
@@ -1095,7 +1105,7 @@ Run.
 
 
 Two further tools exist only for the agent of an investigation Job:
-`read_monitor_investigation_input` (the failing run's input by section, or one
+`read_monitor_investigation_input` (the failed run's input by section, or one
 artifact by `artifact_id`) and `submit_monitor_investigation` (see
 [Investigations](#investigations)).
 

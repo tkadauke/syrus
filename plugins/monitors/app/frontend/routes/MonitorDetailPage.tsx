@@ -12,7 +12,7 @@ import { routePrefix, withRoutePrefix } from "@app/lib/routing"
 import { fetchMonitor, fetchMonitorHistory, type HistoryRun, type MonitorDetail, type MonitorHistory } from "../api/monitors"
 import { MONITORS_QUERY_KEY, useMonitorRunEvents } from "../api/monitorsLive"
 import { DeploysList } from "../components/DeploysList"
-import { IncidentsPanel } from "../components/IncidentsPanel"
+import { FailuresPanel } from "../components/FailuresPanel"
 import { formatPercent } from "../components/format"
 import { MonitorControls } from "../components/MonitorControls"
 import { MonitorSteps } from "../components/MonitorSteps"
@@ -113,8 +113,8 @@ function MonitorBody({ detail, monitorId }: { detail: MonitorDetail; monitorId: 
 
       <HistorySections monitorId={monitorId} />
 
-      <Section title={t("section_incidents")}>
-        <IncidentsPanel incidents={detail.incidents} monitorId={monitorId} />
+      <Section title={t("section_failures")}>
+        <FailuresPanel failures={detail.failures} monitorId={monitorId} />
       </Section>
 
       <Section title={t("section_versions")}>
