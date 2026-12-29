@@ -480,7 +480,7 @@ describe("MysqlConnections", () => {
     setupFetchMock()
     renderConnections()
 
-    expect(screen.getByRole("main", { name: "MySQL DB Browser" })).toHaveClass(
+    expect(screen.getByRole("main", { name: "DB Browser" })).toHaveClass(
       "flex",
       "h-full",
       "flex-col",
@@ -620,6 +620,46 @@ describe("MysqlConnections", () => {
     })
   })
 
+  it("tests and saves a read-only PostgreSQL URL with verified TLS alongside MySQL", async () => {
+    const { calls } = setupFetchMock()
+    renderConnections()
+    await screen.findByText("MySQL")
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    fireEvent.change(await screen.findByLabelText("Engine"), { target: { value: "postgresql" } })
+    expect(screen.getByLabelText("Port")).toHaveValue(5432)
+    expect(screen.getByLabelText("Default database")).toBeRequired()
+    expect(screen.queryByLabelText("Allow write queries")).toBeNull()
+    expect(screen.getByText(/TLS verifies/)).toBeInTheDocument()
+    const url = screen.getByLabelText("Connection URL")
+    expect(url).toHaveAttribute("type", "password")
+    fireEvent.change(url, { target: { value: "postgres://reader:private%40value@reports/sales?sslmode=disable" } })
+    expect(url).toHaveValue("")
+    fireEvent.change(screen.getByLabelText("Schema"), { target: { value: "orders" } })
+    fireEvent.change(screen.getByLabelText("Search path"), { target: { value: "sales,public" } })
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Test" }))
+    await screen.findByText("Connection failed: Access denied")
+    fireEvent.click(screen.getByRole("button", { name: "Add connection" }))
+    await screen.findByText('Connection "sales" added.')
+    const requests = calls.filter((call) => call.method === "POST")
+    expect(requests).toHaveLength(2)
+    for (const request of requests) {
+      expect(request.body?.mysql_connection).toMatchObject({
+        engine: "postgresql",
+        default_database: "sales",
+        default_schema: "orders",
+        search_path: ["sales", "public"],
+        tls_mode: "verify_full",
+        password: "private@value",
+        allow_writes: false
+      })
+    }
+    expect(document.body.textContent).not.toContain("private@value")
+    const row = (await screen.findByText("PostgreSQL")).closest("tr")!
+    fireEvent.click(within(row).getByRole("button", { name: "Edit" }))
+    expect(screen.getByLabelText("Engine")).toBeDisabled()
+    expect(screen.getByLabelText("Password")).toHaveValue("")
+  })
+
   it("fills the add modal fields from a mysql2 connection URL", async () => {
     const { calls } = setupFetchMock([])
     renderConnections()
@@ -670,7 +710,7 @@ describe("MysqlConnections", () => {
       target: { value: "mysql2://root:bad%@host:3306/%E0%A4%A" }
     })
 
-    expect(screen.getByLabelText("Connection URL")).toHaveValue("mysql2://root:bad%@host:3306/%E0%A4%A")
+    expect(screen.getByLabelText("Connection URL")).toHaveValue("")
     expect(screen.getByLabelText("Label")).toHaveValue("")
     expect(screen.getByLabelText("Host")).toHaveValue("")
     expect(screen.getByLabelText("Port")).toHaveValue(3306)
@@ -869,6 +909,17 @@ describe("MysqlConnections", () => {
   })
 
   describe("schema browsing", () => {
+    it("opens a PostgreSQL schema link without switching the configured database", async () => {
+      setupFetchMock([
+        stagingConnection(),
+        stagingConnection({ id: 2, engine: "postgresql", label: "Reports", default_database: "sales", default_schema: "public" })
+      ])
+      renderConnections("/db_browser?connection_id=2&schema=app_staging&table=accounts&tab=structure")
+      expect(await screen.findByText("app_staging.accounts")).toBeInTheDocument()
+      expect(screen.getByText("PostgreSQL · Database · sales · Schema · public · Read-only")).toBeInTheDocument()
+      expect(screen.getByRole("navigation", { name: "Schemas and tables" })).toBeInTheDocument()
+    })
+
     it("opens a linked connection without requiring a table selection", async () => {
       setupFetchMock()
       renderConnections("/db_browser?connection_id=1")
@@ -895,7 +946,7 @@ describe("MysqlConnections", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Connect" }))
 
       expect(await screen.findByText("Browsing Staging")).toBeInTheDocument()
-      expect(screen.getByRole("main", { name: "MySQL DB Browser" })).toHaveClass(
+      expect(screen.getByRole("main", { name: "DB Browser" })).toHaveClass(
         "h-full",
         "overflow-hidden",
         "px-0",
@@ -1211,6 +1262,9 @@ describe("MysqlConnections", () => {
     expect(screen.queryByRole("tab", { name: "Live" })).toBeNull()
     fireEvent.click(screen.getByRole("tab", { name: "Query" }))
     expect(screen.getByText(/EXPLAIN ANALYZE/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("SQL statement"), { target: { value: "SELECT 1" } })
+    fireEvent.click(screen.getByRole("button", { name: "Run query" }))
+    expect((await screen.findByText(/1 rows in 2ms/)).textContent).toContain("PostgreSQL · Database · staging · Schema · Server default · Read-only")
   })
 
   describe("Live tab", () => {

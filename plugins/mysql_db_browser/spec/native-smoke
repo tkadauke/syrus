@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Use disposable loopback-only instances, independent of Rails' test database.
+root=$(mktemp -d)
+pg_bin=${PG_BIN:-$(pg_config --bindir)}
+mysql_base=${MYSQL_BASE:-/usr}
+export BROWSER_MYSQL_PORT=33316 BROWSER_PG_PORT=55439
+export PGSSLROOTCERT="$root/pg/server.crt"
+cleanup() {
+  if [[ -f "$root/mysql.pid" ]]; then
+    kill "$(cat "$root/mysql.pid")"
+    wait "$mysql_pid" || true
+  fi
+  if [[ -f "$root/pg/postmaster.pid" ]]; then
+    "$pg_bin/pg_ctl" -D "$root/pg" -m immediate stop
+  fi
+  rm -rf "$root"
+}
+trap cleanup EXIT
+
+export PGPASSWORD=hidden-password
+printf '%s\n' "$PGPASSWORD" > "$root/password"
+"$pg_bin/initdb" -D "$root/pg" -U postgres -A scram-sha-256 --pwfile="$root/password" --no-locale -E UTF8
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+  -addext subjectAltName=IP:127.0.0.1 -keyout "$root/pg/server.key" -out "$PGSSLROOTCERT" 2>/dev/null
+chmod 600 "$root/pg/server.key"
+"$pg_bin/pg_ctl" -D "$root/pg" -l "$root/postgres.log" -o "-p $BROWSER_PG_PORT -h 127.0.0.1 -k $root -c ssl=on" start
+
+mysql=("$mysql_base/sbin/mysqld" --no-defaults --basedir="$mysql_base" --datadir="$root/mysql" --secure-file-priv=NULL)
+"${mysql[@]}" --initialize-insecure
+"${mysql[@]}" --bind-address=127.0.0.1 --port="$BROWSER_MYSQL_PORT" --mysqlx=OFF \
+  --socket="$root/mysql.sock" --pid-file="$root/mysql.pid" &
+mysql_pid=$!
+for attempt in {1..60}; do
+  kill -0 "$mysql_pid"
+  if [[ -f "$root/mysql.pid" ]] && (echo > /dev/tcp/127.0.0.1/"$BROWSER_MYSQL_PORT") 2>/dev/null; then break; fi
+  sleep 1
+done
+[[ -f "$root/mysql.pid" ]]
+bundle exec rspec plugins/mysql_db_browser/spec/services/mysql_db_browser/{mysql_server,postgresql,profile_upgrade}_spec.rb
