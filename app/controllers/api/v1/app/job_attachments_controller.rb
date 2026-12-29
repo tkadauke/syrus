@@ -74,8 +74,7 @@ module Api
 
           uploaded_files.each do |file|
             attachment = job.job_attachments.build(attachment_type: "uploaded_file")
-            attachment.file.attach(StoredUpload.from_upload!(file))
-            if attachment.save
+            if StoredUpload.save_document(attachment, file)
               created << attachment
             else
               errors.concat(attachment.errors.full_messages)
