@@ -38,6 +38,7 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
   it "batches inventory authorization across operators and keeps their grants separate" do
     version
     grant
+    grant("file_job")
     save
     headers = { "Authorization" => "Bearer #{admin.generate_api_token!}" }
     inventory = lambda do
@@ -51,7 +52,7 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
     team = Team.create!(name: "Operators")
     team.team_memberships.create!(user: teammate, role: "member")
     team.team_repositories.create!(repository: repo, role: "write")
-    target.action_grants.create!(user_id: teammate.id, action: "manage_job_policy")
+    %w[manage_job_policy file_job].each { |action| target.action_grants.create!(user_id: teammate.id, action: action) }
     other = Factories.repository(user: admin)
     add_rule = lambda do |name, operator, repository|
       record = target.rules.create!(name: name, job_mode: "automatic", job_policy_user_id: operator.id,
@@ -78,6 +79,7 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
 
   it "loads the latest active-version observations in constant reads and rejects missing observations" do
     grant
+    grant("file_job")
     checks = Array.new(2) do
       rule.checks.create!(rule_version: version, target: target, trigger_kind: "manual", scheduled_at: Time.current)
     end
@@ -130,6 +132,7 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
   it "requires write access to both repositories and rechecks grants after saving" do
     version
     permission = grant
+    grant("file_job")
     other = Factories.repository(user: admin)
     other.repository_memberships.create!(user: user, role: "read")
     save(automatic.merge(repository_id: other.id))
@@ -188,6 +191,7 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
 
   it "keeps the episode ID when even one masked observation exceeds the byte budget" do
     grant
+    grant("file_job")
     check = rule.checks.create!(rule_version: version, target: target, trigger_kind: "manual", scheduled_at: Time.current)
     episode = rule.violations.create!(target: target, fingerprint: "example", identity_values: "private_key",
       identity_generation: 1, first_detected_at: Time.current, last_detected_at: Time.current,
@@ -201,6 +205,7 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
 
   it "freezes bounded masked observations and the operator request on every link" do
     grant
+    grant("file_job")
     check = rule.checks.create!(rule_version: version, target: target, trigger_kind: "manual", scheduled_at: Time.current)
     episodes = 3.times.map do |i|
       episode = rule.violations.create!(target: target, fingerprint: i.to_s, identity_values: "private_key",
@@ -232,5 +237,98 @@ RSpec.describe DataInvariants::JobPolicy, type: :request do
     end
     expect { DataInvariants::JobLink.record!(rule: rule, job_id: job.id, violation_ids: [ episodes.last.id ]) }
       .to raise_error(ActiveRecord::RecordNotFound)
+  end
+
+  context "with a manual policy" do
+    let(:endpoint) { "#{url}/file_job" }
+    let(:episode) do
+      check = rule.checks.create!(target: target, rule_version: version, scheduled_at: Time.current, trigger_kind: "manual",
+        state: "completed", started_at: Time.current, finished_at: Time.current, server_time: Time.current,
+        pages_completed: 1, observations: { available: true }, violation_count: 1)
+      row = rule.violations.create!(target: target, fingerprint: "example", identity_values: "private_key",
+        identity_generation: 1, first_detected_at: Time.current, last_detected_at: Time.current, detection_count: 1, current_evidence: {})
+      row.occurrences.create!(check: check, fingerprint: row.fingerprint, detected_at: Time.current, evidence: {})
+      row
+    end
+
+    before do
+      episode
+      grant
+      rule.view_grants.create!(user_id: user.id, resource: "violations")
+      save(manual, "manual")
+    end
+
+    it "lets a non-admin confirm from either detail view and protects the returned Job" do
+      expect(user).not_to be_admin
+      get url
+      expect(response.parsed_body["filing"]).to be_nil
+      grant("file_job")
+      get url
+      preview = response.parsed_body.fetch("filing")
+      expect(preview).to include("repository" => repo.slug, "requested_outcome" => manual[:requested_outcome])
+      get "/api/v1/app/data_invariants/violations/#{episode.id}"
+      expect(response.parsed_body.fetch("filing")).to eq(preview)
+      args = preview.slice("violation_id", "confirmation")
+      post endpoint, params: args, as: :json
+      expect(response).to have_http_status(:not_found)
+      expect { 2.times { post endpoint, params: args.merge(confirm: true), as: :json } }.to change(Job, :count).by(1)
+      expect(response.parsed_body).to eq("status" => "filed", "v" => 1)
+      get url
+      expect(response.parsed_body["jobs"]).to eq([])
+      rule.view_grants.create!(user_id: user.id, resource: "job_links")
+      get url
+      expect(response.parsed_body["jobs"].sole["job_id"]).to eq(episode.job_links.sole.job_id)
+    end
+
+    it "allows a manual retry after the creator declines without reserving a slot" do
+      grant("file_job")
+      get url
+      args = response.parsed_body.fetch("filing").slice("violation_id", "confirmation").merge(confirm: true)
+      allow(Syrus::Host::DirectJobCreator).to receive(:new).and_return(double(call: double(success?: false)))
+      post endpoint, params: args, as: :json
+      expect(response.parsed_body["status"]).to eq("filing_failed")
+      expect(episode.job_links).to be_empty
+      allow(Syrus::Host::DirectJobCreator).to receive(:new).and_call_original
+      expect { post endpoint, params: args, as: :json }.to change(Job, :count).by(1)
+      expect(response.parsed_body["status"]).to eq("filed")
+    end
+
+    it "rejects stale confirmations and rechecks both filing and repository authority" do
+      permission = grant("file_job")
+      get url
+      args = response.parsed_body.fetch("filing").slice("violation_id", "confirmation").merge(confirm: true)
+      expect do
+        save(manual.merge(prompt_template: "Changed"), "manual")
+        post endpoint, params: args, as: :json
+        expect(response).to have_http_status(:not_found)
+        save(manual, "manual")
+        permission.destroy!
+        post endpoint, params: args, as: :json
+        expect(response).to have_http_status(:not_found)
+        grant("file_job")
+        repo.repository_memberships.find_by!(user: user).update!(role: "read")
+        post endpoint, params: args, as: :json
+        expect(response).to have_http_status(:not_found)
+      end.not_to change(Job, :count)
+    end
+
+    it "scopes the MCP preview and confirmation to the approved episode and current grants" do
+      chat = ChatSession.create!(user: user)
+      name = "file_data_invariant_job"
+      args = { target_id: target.id, rule_id: rule.id, violation_id: episode.id }
+      call = lambda do |params|
+        descriptor = DataInvariants::PermissionProvider.capability_descriptor("data_invariants/#{name}@v1")
+        auth = { tool_name: name, invocation_fingerprint: Permissions::InvocationFingerprint.call(descriptor: descriptor, arguments: params) }
+        DataInvariants::ChatToolSet.new.handle(name, params, chat_session: chat, permission_authorization: auth)
+      end
+      expect(call.call(args).error?).to be(true)
+      permission = grant("file_job")
+      preview = JSON.parse(call.call(args).content.first[:text])
+      expect(preview.fetch("status")).to eq("confirmation_required")
+      confirmed = args.merge(confirm: true, confirmation: preview.fetch("confirmation"))
+      expect { expect(call.call(confirmed).error?).to be_falsey }.to change(Job, :count).by(1)
+      permission.destroy!
+      expect(call.call(confirmed).error?).to be(true)
+    end
   end
 end

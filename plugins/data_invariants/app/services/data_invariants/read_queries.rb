@@ -54,8 +54,10 @@ module DataInvariants
     end
 
     def list_data_invariant_job_links
-      page(:job_links, @policy.job_links.where(@args.slice(:violation_id))) do |link|
-        { id: link.id, violation_id: link.violation_id, job_id: link.job_id,
+      scope = @policy.job_links.where(@args.slice(:violation_id))
+      scope = scope.where(violation_id: Violation.where(rule_id: @args[:rule_id])) if @args[:rule_id]
+      page(:job_links, scope.preload(:violation), prepare: JobObservations) do |link, observations|
+        { observations: observations.for(link), id: link.id, violation_id: link.violation_id, job_id: link.job_id,
           job_ref: Syrus::Host::AppPresentation.job_slug(link.job_id), created_at: link.created_at,
           operator_instructions: link.instructions&.slice("requested_outcome", "rule_version_id", "version_number") }.compact
       end
@@ -68,7 +70,7 @@ module DataInvariants
         :last_detected_at, :detection_count, :disposition, :disposition_at, :resolved_at, :current_evidence)
     end
 
-    def page(key, scope, **metadata)
+    def page(key, scope, prepare: nil, **metadata)
       limit = @args.fetch(:limit, PAGE_SIZE).clamp(1, MAX_PAGE_SIZE)
       scope = scope.where(id: ...@args[:before_id]) if @args[:before_id]
       records = scope.order(id: :desc).limit(limit + 1).to_a
@@ -76,8 +78,9 @@ module DataInvariants
       result = metadata.merge(key => [], next_before_id: 2**63 - 1)
       remaining = MAX_RESULT_BYTES - JSON.generate(result).bytesize
       rows = result.fetch(key)
+      projection = prepare&.new(records.first(limit))
       records.first(limit).each do |record|
-        row = yield record
+        row = yield record, projection
         remaining -= JSON.generate(row).bytesize + (rows.empty? ? 0 : 1)
         break if remaining.negative?
 

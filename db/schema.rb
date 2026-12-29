@@ -1707,12 +1707,28 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.index ["updated_at"], name: "index_data_invariants_checks_on_updated_at"
   end
 
+  create_table "data_invariants_filings", force: :cascade do |t|
+    t.bigint "target_id", null: false
+    t.bigint "rule_id", null: false
+    t.string "group_key", limit: 64, null: false
+    t.string "requested_outcome", limit: 32, null: false
+    t.bigint "job_id", null: false
+    t.integer "active_slot", default: 1
+    t.datetime "completed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["job_id"], name: "index_data_invariants_filings_on_job_id", unique: true
+    t.index ["target_id", "rule_id", "group_key", "requested_outcome", "active_slot"], name: "unique_active_invariant_filing", unique: true
+    t.check_constraint "(completed_at IS NULL AND active_slot IS NOT NULL AND active_slot = 1) OR (completed_at IS NOT NULL AND active_slot IS NULL)", name: "data_invariants_filing_slot"
+  end
+
   create_table "data_invariants_job_links", force: :cascade do |t|
     t.integer "violation_id", null: false
     t.bigint "job_id", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.text "instructions", limit: 1048576
+    t.index ["job_id"], name: "index_data_invariants_job_links_on_job_id"
     t.index ["violation_id", "job_id"], name: "index_data_invariants_job_links_on_violation_id_and_job_id", unique: true
   end
 
@@ -1757,6 +1773,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.string "job_mode", default: "disabled", null: false
     t.text "job_settings", limit: 1048576
     t.bigint "job_policy_user_id"
+    t.bigint "pending_filing_check_id"
     t.index ["target_id", "name"], name: "index_data_invariants_rules_on_target_id_and_name", unique: true
     t.check_constraint "interval_seconds > 0 AND timeout_ms > 0 AND max_rows > 0 AND max_bytes > 0", name: "data_invariants_rule_limits"
     t.check_constraint "job_policy IN ('root_cause', 'remediation')", name: "data_invariants_rule_job_policy"
@@ -1805,6 +1822,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "open_slot", default: 1
+    t.bigint "resolution_check_id"
     t.index ["fingerprint", "open_slot"], name: "index_data_invariants_violations_on_fingerprint_and_open_slot", unique: true
     t.index ["rule_id"], name: "index_data_invariants_violations_on_rule_id"
     t.index ["target_id"], name: "index_data_invariants_violations_on_target_id"
