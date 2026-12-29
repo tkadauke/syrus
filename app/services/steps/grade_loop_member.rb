@@ -29,7 +29,11 @@ module Steps
           step.workflow.steps.where(loop_id: step.loop_id, iteration: step.iteration)
         ).select { |candidate| Step::Kind.handler_for(candidate.kind).recovery_loop_family == :grade }
 
-        members.find { |candidate| Step::Kind.handler_for(candidate.kind).recovery_loop_role == :start } ||
+        # A cancelled collector can request recovery on behalf of an earlier
+        # failed generator. Resume verification before entering fanout.
+        pending = Generate.pending_generation(step.workflow)
+        pending_step = members.find { |candidate| candidate.id == pending.fetch("step_id") } if pending
+        pending_step || members.find { |candidate| Step::Kind.handler_for(candidate.kind).recovery_loop_role == :start } ||
           members.first || step
       end
     end
