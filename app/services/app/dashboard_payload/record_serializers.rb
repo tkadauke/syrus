@@ -187,7 +187,10 @@ module App
       end
 
       def dashboard_job_dependencies_json(dependencies)
-        dependencies.map do |dependency|
+        dependencies.filter_map do |dependency|
+          next if dependency.depends_on_job_id && !@visible_prerequisite_job_ids.include?(dependency.depends_on_job_id)
+          next if dependency.depends_on_epic_id && !active_repo_ids.include?(dependency.depends_on_epic.repository_id)
+
           target = dependency.depends_on_job || dependency.depends_on_epic
           {
             id: dependency.id,

@@ -1617,6 +1617,63 @@ RSpec.describe App::DashboardPayload, :ci_only do
       job.runs.create!(trigger_kind: "initial", agent_provider: job.agent_provider, head_sha: "a" * 40)
     end
 
+    it "keeps restricted direct and Epic prerequisites anonymous for other repository members" do
+      Factories.user(admin: true) # The first account is automatically promoted.
+      owner = Factories.user(admin: false)
+      member = Factories.user(admin: false)
+      shared = Factories.repository(user: owner)
+      shared.repository_memberships.create!(user: member, role: "read")
+      parent = Factories.job_record(repository: shared, state: "implemented", branch_name: nil,
+        origin: "private_tasks", origin_id: "42")
+      direct = Factories.job_record(repository: shared)
+      JobDependency.create!(job: direct, depends_on_job: parent, source: "manual")
+      epic = Factories.epic(repository: shared, state: "in_progress")
+      upstream = Factories.job_record(repository: shared, state: "running", origin: parent.origin, origin_id: parent.origin_id)
+      EpicDependency.create!(epic: epic, depends_on_job: upstream)
+      child = Factories.job_record(repository: shared, epic: epic, state: "blocked_by_epic")
+
+      # Built-ins filter to the viewer's own Jobs. Shared views use the same
+      # attention presets without the ownership chip.
+      member_blocked, member_queue = %w[blocked landing_queue].map do |preset|
+        SmartFolder.create!(user: member, subject_type: "job", kind: "user_defined", name: "Team #{preset}",
+          filter: SmartFolder.attention_preset_filter(preset))
+      end
+      dashboard = lambda do |viewer, folder|
+        params = ActionController::Parameters.new(subject: "job", scope: "team", view: "list", smart_folder_id: folder)
+        described_class.call(user: viewer, params: params)
+      end
+      rows = ->(viewer, folder) { dashboard.call(viewer, folder)[:items].index_by { |item| item[:id] } }
+      allowed = ->(viewer) { viewer == owner ? [ parent.origin_id ] : [] }
+      with_job_visibility_restriction(origin: parent.origin, visible_origin_ids: allowed) do
+        restricted = rows.call(member, member_blocked.id)
+        expect(restricted.keys).to contain_exactly(direct.id, child.id)
+        expect(restricted.values.pluck(:blocked_reason)).to all(eq({ key: "waiting_on_dependency" }))
+        expect(restricted.fetch(direct.id)[:dependencies]).to be_empty
+        expect(rows.call(member, "").fetch(direct.id)[:dependencies]).to be_empty
+
+        visible = rows.call(owner, blocked_folder.id)
+        expect(visible.fetch(direct.id)[:dependencies].sole).to include(slug: parent.slug, state: parent.state)
+        expect(visible.fetch(direct.id)[:blocked_reason]).to eq(key: "dependency_missing_branch", params: { slug: parent.slug })
+        expect(visible.fetch(child.id)[:blocked_reason]).to eq(key: "waiting_to_merge", params: { slug: upstream.slug })
+
+        cached = { "key" => "waiting_to_merge", "params" => { "slug" => parent.slug } }
+        direct.update_columns(landing_queue_blocked_reason: cached)
+        expect(rows.call(member, member_blocked.id).fetch(direct.id)[:blocked_reason]).to eq(key: "waiting_on_dependency")
+        expect(rows.call(owner, blocked_folder.id).fetch(direct.id)[:blocked_reason]).to eq(cached)
+
+        queue = SmartFolder.find_builtin_by_attention("landing_queue")
+        direct.update_columns(state: "approved", landing_queue_cached_at: Time.current,
+          landing_queue_blocker_job_ids: [ parent.id ],
+          landing_queue_dependency_edges: [ { from_job_id: parent.id, to_job_id: direct.id } ])
+        hidden = dashboard.call(member, member_queue.id)
+        expect(hidden[:items].sole[:landing_queue_blocked_reason]).to eq(key: "waiting_on_dependency")
+        expect(hidden.dig(:landing_queue, :entries).sole).to include(blocker_jobs: [], dependency_edges: [])
+        entry = dashboard.call(owner, queue.id).dig(:landing_queue, :entries).sole
+        expect(entry[:blocker_jobs].sole[:id]).to eq(parent.id)
+        expect(entry[:dependency_edges].sole["from_job_id"]).to eq(parent.id)
+      end
+    end
+
     it "clears a dedicated fan-in wait as soon as one approved sibling lands" do
       epic = Factories.epic(repository: repo, state: "in_progress")
       child = Factories.job_record(repository: repo, epic: epic, state: "queued")
