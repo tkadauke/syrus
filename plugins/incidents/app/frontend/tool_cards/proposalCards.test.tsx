@@ -21,7 +21,14 @@ it.each([propose, revise, withdraw, status])("renders separate read-only catalog
   const client = new QueryClient()
   const preview = (id: string) => (
     <QueryClientProvider client={client}>
-      <MemoryRouter>{card.renderExpanded(toolCardContextForExample(card.toolName, examples.find((example) => example.id === id)!))}</MemoryRouter>
+      <MemoryRouter>
+        {card.renderExpanded(
+          toolCardContextForExample(
+            card.toolName,
+            examples.find((example) => example.id === id)!
+          )
+        )}
+      </MemoryRouter>
     </QueryClientProvider>
   )
   const { rerender } = render(preview("pending_review"))
