@@ -1,11 +1,11 @@
 require "rails_helper"
 
 RSpec.describe GithubIssueJobAttributes do
-  Label = Data.define(:name)
-  Issue = Data.define(:labels)
+  let(:label_class) { Data.define(:name) }
+  let(:issue_class) { Data.define(:labels) }
 
   def issue_with(*label_names)
-    Issue.new(label_names.map { |name| Label.new(name) })
+    issue_class.new(label_names.map { |name| label_class.new(name) })
   end
 
   describe ".for_creation" do
