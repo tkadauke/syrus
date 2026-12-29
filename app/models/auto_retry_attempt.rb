@@ -10,7 +10,7 @@ class AutoRetryAttempt < ApplicationRecord
   # skip exactly the attempts the train is now waiting on.
   PRESERVED_MERGE_TRAIN_RETRY_KIND = "preserved_merge_train".freeze
 
-  RETRY_KINDS = %w[ failed_step resume_failed_step retry_workflow preserved_merge_train ].freeze
+  RETRY_KINDS = %w[ failed_step resume_failed_step retry_workflow preserved_merge_train retry_from_source rerun_graders switch_provider fresh_session rebuild_train ].freeze
 
   WORKER_DIED_CLASSIFICATION = "worker_died"
   # The worker lacked a system dependency the step needs; the retry runs on
@@ -114,7 +114,7 @@ class AutoRetryAttempt < ApplicationRecord
   # Not yet performed and not skipped — a retry that is still going to happen.
   scope :pending, -> { where(performed_at: nil, skipped_reason: nil) }
   scope :pending_in_schedule_order, -> { pending.order(:scheduled_at, :id) }
-  scope :retry_workflow, -> { where(retry_kind: "retry_workflow") }
+  scope :retry_workflow, -> { where(retry_kind: %w[retry_workflow switch_provider]) }
   scope :unskipped, -> { where(skipped_reason: nil) }
 
   def self.retry_workflow_scheduled_for?(workflow, lock: false)
@@ -253,7 +253,7 @@ class AutoRetryAttempt < ApplicationRecord
     enqueued = AutoRetryJob.set(wait_until: wait_until, priority: job&.solid_queue_priority).perform_later(id)
     return true if enqueued
 
-    skip!(ENQUEUE_FAILED_SKIP_REASON)
+    skip!(ENQUEUE_FAILED_SKIP_REASON, reason_code: "enqueue_failed")
     WorkUnits::AutoRetryBackoff.clear!(self)
     Rails.logger.warn("[AutoRetryAttempt] ##{id}: AutoRetryJob was not enqueued; skipped the attempt")
     false
@@ -305,7 +305,7 @@ class AutoRetryAttempt < ApplicationRecord
   end
 
   def same_attempt_retry?
-    retry_kind.in?(WorkUnits::AutoRetryBackoff::SAME_ATTEMPT_RETRY_KINDS)
+    retry_kind == "fresh_session" || retry_kind.in?(WorkUnits::AutoRetryBackoff::SAME_ATTEMPT_RETRY_KINDS)
   end
 
   def request_reconciliation
@@ -315,7 +315,7 @@ class AutoRetryAttempt < ApplicationRecord
   end
 
   def assign_retry_workflow_uniqueness_key
-    self.retry_workflow_uniqueness_key = retry_kind == "retry_workflow" && skipped_reason.blank? ? "retry_workflow" : nil
+    self.retry_workflow_uniqueness_key = retry_kind.in?(%w[retry_workflow switch_provider]) && skipped_reason.blank? ? "retry_workflow" : nil
   end
 
   def superseded_by_successful_workflow?

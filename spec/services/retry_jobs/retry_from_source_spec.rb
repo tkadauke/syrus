@@ -24,6 +24,29 @@ RSpec.describe RetryJobs::Modes::RetryFromSource do
     WorkflowSourceSnapshots.record!(workflow:, creator_step: step, source_ref: ref, source_sha: sha, tree_sha: "b" * 40)
   end
 
+  it "only restores the required commit and dispatches the verified source rung" do
+    snapshot
+    workflow.update_columns(cleaned_up_at: nil)
+    verdict = run.create_run_failure_classification!(classification: "required_commit_unavailable",
+      retryable: false, provenance: "structured", classified_at: Time.current, problem_evidence: { expected_sha: "c" * 40 })
+    expect(Repairs::Availability.new(job, workflow:).retry_from_source).not_to be_available
+    verdict.update!(problem_evidence: { expected_sha: sha })
+    expect(Repairs::Availability.new(job, workflow:).retry_from_source).to be_available
+
+    result = WorkEngine::Reconciler.call(source: "spec", run_id: run.id, execute_repairs: true)
+    expect(result.issues.find { |issue| issue.kind == "nonretryable_semantic_git_failure" }).to have_attributes(
+      safe_to_auto_repair: true, recommended_repair_action: "retry_from_source")
+    expect(result.repair_plans.map(&:action)).to include("retry_from_source")
+    expect(result.repair_executions.find { |e| e.action == "retry_from_source" }.status).to eq("applied"), result.repair_executions.inspect
+    attempt = job.auto_retry_attempts.sole
+    expect(attempt.retry_kind).to eq("retry_from_source")
+    waiting = WorkEngine::Reconciler.call(source: "spec", run_id: run.id)
+    expect(waiting.issues.map(&:recommended_repair_action)).to include("wait_for_repair")
+    expect { AutoRetryJob.perform_now(attempt.id) }.to change(Run, :count).by(1)
+    expect(workflow.reload.artifact("pending_source_retry")).to include("sha" => sha)
+    expect(attempt.reload.performed_at).to be_present
+  end
+
   it "reopens a cleaned attempt at its failed step with a typed warning in the agent prompt" do
     snapshot
     expect(mode.preflight).to be_eligible

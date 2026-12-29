@@ -896,6 +896,9 @@ class LandingQueueProcessor
     # Job in :approved with a clear reason instead of letting it try to
     # land solo — JobBundleDispatcher picks the group up atomically.
     check_blocker.call(epicless_bundle_wait_reason(job)) if bundle_eligible_epicless_job?(job)
+    if WorkEngine::RelaunchCircuit.open?(job, kinds: WorkDefinitions.landing_workflow_kinds)
+      return blocked({ key: "landing_repair_exhausted" })
+    end
     if (retry_after = landing_start_blocker_retry_after(job) || transient_landing_retry_after(job))
       return blocked({ key: "landing_start_blocked_retrying", params: { retry_at: retry_after.iso8601 } })
     end

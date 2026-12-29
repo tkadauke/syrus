@@ -5,6 +5,18 @@ description: Product feature reference for Jobs, Epics, schedules, chats, creden
 
 # Features
 
+## Automatic recovery
+
+Syrus chooses repairs from the recorded cause of a failure. For example, after
+losing a worker it can retry the step and then restore a verified checkout.
+If a required commit is missing, the checkout must contain that exact revision.
+A temporary blocker can delay recovery. When the next repair needs your
+decision, review the failed Workflow before starting a new attempt.
+
+Repeated landing and rebase failures can stop automatic launches. Changing
+providers or seeing different error wording does not reset that limit.
+Reconciler activity records changes in the repair decision and outcome.
+
 ## Operator questions
 
 Workflow agents can pause and ask structured single-choice, multiple-choice,

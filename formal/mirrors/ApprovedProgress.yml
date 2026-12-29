@@ -16,7 +16,7 @@ models:
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: skip_if_failure_no_longer_retryable
-    sha: 47e56cb68c04b5ff
+    sha: fbfb50604f629743
   - path: app/services/work_engine/repair_planner.rb
     owner: BranchDivergedPrOpen
     method: plan
