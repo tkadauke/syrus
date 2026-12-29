@@ -65,7 +65,15 @@ theorem after_merged_has_evidence :
   decide
 
 /-- A rebuild verifies the live PR, then checks the fetched commit again
-    before integrating. The ordinary landing evidence is still required. -/
+    before integrating. The ordinary landing evidence is still required.
+    SHA values are opaque equality tokens. The first build's poll/run
+    fallback or fetched override supplies recordedHead. A missing head
+    is none. A conflicting cached observation, identity change, access
+    failure, or failed membership gate aborts before this decision, so we
+    prove the stronger implication even allowing all those gates to pass.
+    A failed fetch, dirty tree or failed rebase cannot reach merge. Conflict
+    attribution affects which approvals survive for a future attempt, so
+    approved is observed afresh rather than inferred from failure type. -/
 structure Rebuild where
   recordedHead : Option Nat
   liveHead : Nat
@@ -74,15 +82,23 @@ structure Rebuild where
   openPR : Bool
   mergeable : Bool
 
+/-- For a deferred conflict the live PR still
+    has to be open at the recorded head, but it is never integrated.
+    Missing responses and transport errors fail closed. Approval includes
+    dispatch eligibility. The fetched SHA is read before rebase. -/
+def verified (r : Rebuild) (deferred : Bool) : Bool :=
+  (deferred || r.approved) && r.openPR && (deferred || r.mergeable) &&
+    r.recordedHead == some r.liveHead
+
 def rebuildMerged (r : Rebuild) (sha : Bool) (m : Member) : Bool :=
-  r.approved && r.openPR && r.mergeable && r.recordedHead == some r.liveHead &&
+  verified r false &&
     r.recordedHead == some r.fetchedHead && mergedAfter sha m
 
 theorem rebuild_train_preserves_evidence (r : Rebuild) (sha : Bool) (m : Member)
     (h : rebuildMerged r sha m) :
     r.recordedHead = some r.fetchedHead ∧ r.liveHead = r.fetchedHead ∧
     r.approved ∧ r.openPR ∧ r.mergeable ∧ sha ∧ evidence m := by
-  simp [rebuildMerged, mergedAfter] at h
+  simp [rebuildMerged, verified, mergedAfter] at h
   obtain ⟨⟨⟨⟨⟨ha, ho⟩, hm⟩, hl⟩, hf⟩, hs, landedM⟩ := h
   refine ⟨hf, Option.some.inj (hl.symm.trans hf), ha, ho, hm, hs, ?_⟩
   revert landedM

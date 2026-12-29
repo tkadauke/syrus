@@ -1,0 +1,17 @@
+{
+  "id": "merge-train-repair",
+  "area": "merge-trains",
+  "title": "Train repairs reserve an idle repository and preserve member evidence and dependency order",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Repairs::Train, MergeTrainDispatcher, JobBundleDispatcher, WorkUnitLock, Steps::MergeTrainBuild",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "done_by": "MergeExclusion, TrainOrder, TrainEvidence",
+  "notes": "MergeExclusion.reservation_excludes_other_lanes covers arbitrary admission interleavings assuming all lane inserts and train starts take the repository mutex through commit and locking reads see current rows. SQLite relies on serial writes. It does not prove database isolation or forbid later parallel starts. TrainOrder.retained_precedes and eject_member_keeps_order assume accurate membership, conflict identity, previous exclusions, parent closure, overrides and dependency policy results. TrainEvidence.rebuild_train_preserves_evidence assumes truthful PR, fetch and git observations and stable verified membership. Authorization, eligibility, latest scope, pause and dispatcher policy are inputs. The fixture exercises Ruby decisions separately. Transport, callbacks, rollback, and the full end-to-end protocol are outside these proofs."
+}
