@@ -22,6 +22,11 @@ RSpec.describe Ios::Simulator::BuildConfig do
     expect(plan.scheme).to eq("App")
   end
 
+  it "rejects container overrides in extra arguments" do
+    expect { resolve({ "Package.swift" => "" }, "scheme" => "App", "args" => [ "-project", "../Other.xcodeproj" ]) }
+      .to raise_error(Ios::Simulator::InvalidConfiguration, /container in args/)
+  end
+
   it "reports a missing scheme as invalid configuration" do
     expect { resolve({ "Package.swift" => ".iOSApplication(" }) }.to raise_error(Ios::Simulator::InvalidConfiguration)
   end
