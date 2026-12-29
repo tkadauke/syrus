@@ -25,7 +25,8 @@ async function openReviewTab(page: Page, expectedSnippets = ["app/services/dashb
 }
 
 async function openWideLineComposerAndScrollDiff(page: Page) {
-  await page.getByRole("button", { name: /^Comment on / }).first().click({ force: true })
+  await page.getByRole("button", { name: /^Comment on / }).first().click()
+  await expect(page.getByTestId("diff-review-composer").getByRole("textbox")).toBeVisible()
   const scrollLeft = await page.locator("[data-testid='diff-file-scroll']").first().evaluate((scrollRegion) => {
     const codeCell = scrollRegion.querySelector("td.whitespace-pre")
     if (!codeCell) throw new Error("diff code cell not found")
