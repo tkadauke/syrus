@@ -1617,6 +1617,26 @@ RSpec.describe App::DashboardPayload, :ci_only do
       job.runs.create!(trigger_kind: "initial", agent_provider: job.agent_provider, head_sha: "a" * 40)
     end
 
+    it "keeps a fan-in stall until one branch contains all prerequisite changes" do
+      child = Factories.job_record(repository: repo, state: "queued")
+      first, second = 2.times.map do |index|
+        parent = Factories.job_record(repository: repo, state: "implemented", branch_name: "base-#{index}", pr_number: index + 10)
+        record_head(parent)
+        JobDependency.create!(job: child, depends_on_job: parent, source: "manual")
+        parent
+      end
+      workflow = child.workflows.create!(user: child.user, trigger_kind: "initial", state: "queued")
+      resolution = JobStackResolver.new(child.reload, workflow: workflow).resolve!(apply: false)
+      expect(resolution.reason).to eq(StepDispatcher::STACK_BLOCK_REASON)
+      expect(resolution.blocker).to include("kind" => "fan_in_base_unavailable")
+      backfill_work_unit(workflow, state: "blocked", blocked_reason: resolution.reason, blocked_details: resolution.blocker)
+
+      expect_blocked(child.id => { key: "waiting_for_combined_branch" })
+      JobDependency.create!(job: second, depends_on_job: first, source: "manual")
+      expect(JobStackResolver.new(child.reload).resolve!(apply: false)).to be_ready
+      expect_blocked(second.id => { key: "waiting_to_merge", params: { slug: first.slug } })
+    end
+
     it "tracks a group waiting for implementation through missing artifacts and release" do
       parent = Factories.job_record(repository: repo, state: "running")
       children = 6.times.map do |index|

@@ -80,6 +80,9 @@ module App
         return { key: "pr_not_mergeable" } if job.pr_mergeable == false
 
         gate = @dependency_gates.unmet(job).first
+        if gate == :fan_in || (!gate && job_start_blocked_reason(job) == StepDispatcher::FAN_IN_BLOCK_REASON)
+          return { key: "waiting_for_combined_branch" }
+        end
         return unless gate
         return { key: "waiting_for_epic_release", params: { slug: job.epic.slug } } if gate == job.epic
 

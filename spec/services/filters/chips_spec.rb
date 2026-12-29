@@ -664,6 +664,26 @@ RSpec.describe "Filters::Chips" do
       expect(blocked.call).to be_empty
     end
 
+    it "keeps a recorded fan-in wait until a prerequisite lands or dependencies are overridden" do
+      child = Factories.job_record(repository: repo)
+      parents = 2.times.map do |index|
+        parent = Factories.job_record(repository: repo, state: "implemented", branch_name: "base-#{index}", pr_number: index + 10)
+        parent.runs.create!(trigger_kind: "initial", agent_provider: parent.agent_provider, head_sha: "a" * 40)
+        JobDependency.create!(job: child, depends_on_job: parent, source: "manual")
+        parent
+      end
+      unit = create_blocked_work_unit_for(child, blocked_reason: StepDispatcher::STACK_BLOCK_REASON)
+      unit.update_columns(blocked_details: { "kind" => "fan_in_base_unavailable" })
+      blocked = -> { run(field: "attention", op: "is", value: "blocked") }
+      expect(blocked.call).to contain_exactly(child)
+      expect(run(field: "has_blocked_deps", op: "is_true", value: nil)).to contain_exactly(child)
+      child.update_columns(dependencies_overridden_at: Time.current)
+      expect(blocked.call).to be_empty
+      child.update_columns(dependencies_overridden_at: nil)
+      parents.first.update_columns(state: "closed", closure_reason: "pr_merged")
+      expect(blocked.call).to be_empty
+    end
+
     it "blocked: clears stale dependency waits while retaining an independent WorkUnit stall" do
       parent = Factories.job_record(repository: repo, state: "running")
       child = Factories.job_record(repository: repo)

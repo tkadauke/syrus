@@ -248,6 +248,12 @@ describe("landing queue status column", () => {
     expect(status?.className).not.toContain("bg-danger-surface")
   })
 
+  it("explains a wait for multiple prerequisite branches", () => {
+    mockDesktopMediaQuery(false)
+    renderTable([jobItem({ id: 1, state: "queued", blocked_reason: { key: "waiting_for_combined_branch" } })])
+    expect(screen.getByRole("article", { name: "Job 1" })).toHaveTextContent("Waiting for a branch that includes all prerequisite changes")
+  })
+
   it("renders the implementation and upstream Epic waits with copyable identifiers", () => {
     mockDesktopMediaQuery(false)
     renderTable([
