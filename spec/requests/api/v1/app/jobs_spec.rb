@@ -53,6 +53,25 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
     )
   end
 
+  it "shows the latest repair workflow and shared landing work on visible linked Jobs" do
+    target = Factories.job_with_run(repository: repo, issue_number: 1, state: "failed", workflow_attrs: { trigger_kind: "ci_failure" })
+    dependent = Factories.job_record(repository: repo, issue_number: 2, state: "approved")
+    owner = Factories.job_record(repository: repo, issue_number: 3, state: "approved")
+    JobDependency.create!(job: job, depends_on_job: target, source: "manual")
+    JobDependency.create!(job: dependent, depends_on_job: job, source: "manual")
+    train = WorkUnits::Launcher.instantiate(kind: "merge_train", job: owner)
+    train.work_unit.work_unit_members.create!(job: dependent, role: "member")
+
+    get "/api/v1/app/jobs/#{job.id}"
+
+    expect(response).to have_http_status(:ok)
+    body = parse_body
+    %w[dependencies unsatisfied_dependencies].each do |key|
+      expect(body.fetch(key).sole.dig("depends_on_job", "work_status", "effective_state")).to eq("repairing")
+    end
+    expect(body.fetch("dependents").sole.dig("job", "work_status", "effective_state")).to eq("landing")
+  end
+
   it "shares external merge outcomes between compact and detail records" do
     merged = Factories.job_record(repository: repo, state: "closed", closure_reason: "external_pr_merged")
     get "/api/v1/app/jobs/#{merged.id}"
