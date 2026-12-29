@@ -1,0 +1,759 @@
+---
+associations:
+- owner: Syrus
+  reason: Inverse and through associations do not store an additional key on the declaring model. Check the owning side instead.
+  items:
+  - Achievements::Unlock.acknowledgments has_many {"class_name":"Achievements::Acknowledgment","foreign_key":"unlock_id"}
+  - Achievements::Unlock.replays has_many {"class_name":"Achievements::Replay","foreign_key":"unlock_id"}
+  - Agent.spawned_processes has_many {}
+  - AgentInsights::Suggestion.audit_events has_many {"class_name":"AgentInsights::AuditEvent","foreign_key":"insight_suggestion_id"}
+  - AgentMemory::Entry.audit_events has_many {"class_name":"AgentMemory::AuditEvent","foreign_key":"entry_id"}
+  - AgentQuestion.events has_many {"class_name":"AgentQuestionEvent"}
+  - ChatAgentQuestion.events has_many {"class_name":"AgentQuestionEvent"}
+  - ChatFileAttachment.file_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - ChatFileAttachment.file_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"file_attachment"}
+  - ChatMessage.bookmarks has_many {"class_name":"ChatBookmark"}
+  - ChatMessage.pins has_many {"class_name":"ChatMessagePin"}
+  - ChatMessage.scoped_events has_many {"class_name":"ChatScopedEvent"}
+  - ChatPendingAction.authorization_items has_many {"class_name":"PendingActionItem"}
+  - ChatPendingAction.message has_one {"class_name":"ChatMessage","foreign_key":"pending_action_id"}
+  - ChatPendingAction.occurrences has_many {"class_name":"PendingActionOccurrence"}
+  - ChatPendingAction.transitions has_many {"class_name":"PendingActionTransition"}
+  - ChatProposal.child_proposals has_many {"class_name":"ChatProposal","foreign_key":"parent_proposal_id"}
+  - ChatProposal.dependencies has_many {"source":"depends_on","through":"dependency_edges"}
+  - ChatProposal.dependency_edges has_many {"class_name":"ChatProposalDependency","foreign_key":"proposal_id"}
+  - ChatProposal.dependent_edges has_many {"class_name":"ChatProposalDependency","foreign_key":"depends_on_id"}
+  - ChatProposal.dependents has_many {"source":"proposal","through":"dependent_edges"}
+  - ChatProposal.message_anchors has_many {"class_name":"ChatMessage","foreign_key":"proposal_id"}
+  - ChatProposal.messages has_many {"class_name":"ChatMessage","foreign_key":"proposal_id"}
+  - ChatProposal.unresolved_epic_dependencies has_many {"class_name":"EpicDependency","foreign_key":"unresolved_chat_proposal_id"}
+  - ChatProposal.unresolved_job_dependencies has_many {"class_name":"JobDependency","foreign_key":"unresolved_chat_proposal_id"}
+  - ChatScopedEvent.delivery_messages has_many {"class_name":"ChatMessage","foreign_key":"chat_scoped_event_id"}
+  - ChatSession.active_goal has_one {"class_name":"ChatGoal"}
+  - ChatSession.active_messages has_many {"class_name":"ChatMessage","foreign_key":"chat_session_id"}
+  - ChatSession.agent_questions has_many {"class_name":"ChatAgentQuestion"}
+  - ChatSession.attached_epics has_many {"source":"attachable","through":"epic_attachments"}
+  - ChatSession.attached_jobs has_many {"source":"attachable","through":"job_attachments"}
+  - ChatSession.attached_repositories has_many {"source":"attachable","through":"repository_attachments"}
+  - ChatSession.attached_repository_documents has_many {"source":"attachable","through":"repository_document_attachments"}
+  - ChatSession.bookmarks has_many {"source":"bookmarks","through":"messages"}
+  - ChatSession.chat_attachments has_many {}
+  - ChatSession.chat_file_attachments has_many {}
+  - ChatSession.chat_goals has_many {}
+  - ChatSession.chat_loops has_many {}
+  - ChatSession.chat_participants has_many {}
+  - ChatSession.chat_queued_messages has_many {"class_name":"ChatQueuedMessage"}
+  - ChatSession.chat_shares has_many {}
+  - ChatSession.chat_shell_commands has_many {}
+  - ChatSession.chat_spend_entries has_many {}
+  - ChatSession.context_checkpoints has_many {"class_name":"ChatContextCheckpoint"}
+  - ChatSession.epic_attachments has_many {"class_name":"ChatAttachment"}
+  - ChatSession.job_attachments has_many {"class_name":"ChatAttachment"}
+  - ChatSession.linked_job has_one {"class_name":"Job","foreign_key":"linked_chat_id"}
+  - ChatSession.local_daemon_session has_one {}
+  - ChatSession.mcp_bridge_tokens has_many {}
+  - ChatSession.mcp_tool_usages has_many {}
+  - ChatSession.messages has_many {"class_name":"ChatMessage"}
+  - ChatSession.owner_participant has_one {"class_name":"ChatParticipant"}
+  - ChatSession.participants has_many {"source":"user","through":"chat_participants"}
+  - ChatSession.pending_action_groups has_many {}
+  - ChatSession.pending_actions has_many {"class_name":"ChatPendingAction"}
+  - ChatSession.permission_leases has_many {}
+  - ChatSession.preview_panels has_many {}
+  - ChatSession.proposals has_many {"class_name":"ChatProposal"}
+  - ChatSession.queued_messages has_many {"class_name":"ChatQueuedMessage"}
+  - ChatSession.related_authorization_requests has_many {"source":"chat_pending_action","through":"authorization_request_occurrences"}
+  - ChatSession.repository_attachments has_many {"class_name":"ChatAttachment"}
+  - ChatSession.repository_document_attachments has_many {"class_name":"ChatAttachment"}
+  - ChatSession.runtime_sessions has_many {}
+  - ChatSession.scheduled_messages has_many {"class_name":"ScheduledChatMessage"}
+  - ChatSession.scoped_events has_many {"class_name":"ChatScopedEvent"}
+  - ChatSession.scratchpad_items has_many {"class_name":"ChatScratchpadItem"}
+  - ChatSession.turn_auto_retry_attempts has_many {"class_name":"ChatTurnAutoRetryAttempt"}
+  - ChatSession.video_walkthroughs has_many {"class_name":"VideoWalkthroughs::Walkthrough"}
+  - ChatSession.wakeups has_many {"class_name":"ChatWakeup"}
+  - ChatSession.whiteboard has_one {"class_name":"Whiteboard::Board","foreign_key":"chat_session_id"}
+  - ChatSession.whiteboard_snapshots has_many {"class_name":"Whiteboard::Snapshot","foreign_key":"chat_session_id"}
+  - CognitiveReview::Note.discussion_entries has_many {"class_name":"CognitiveReview::DiscussionEntry","foreign_key":"note_id"}
+  - Coworkers::Coworker.avatar_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - Coworkers::Coworker.avatar_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"avatar_attachment"}
+  - Coworkers::Coworker.chat_agents has_many {"class_name":"Coworkers::ChatAgent"}
+  - Coworkers::Coworker.chats has_many {"source":"chat_session","through":"coworker_chats"}
+  - Coworkers::Coworker.coworker_chats has_many {"class_name":"Coworkers::Chat"}
+  - Coworkers::Coworker.environment has_one {"class_name":"Coworkers::Environment"}
+  - Coworkers::Coworker.grants has_many {"class_name":"Coworkers::Grant"}
+  - Coworkers::Coworker.job_autonomy_shadow_decisions has_many {"class_name":"Coworkers::JobAutonomyShadowDecision"}
+  - Coworkers::Coworker.review_contexts has_many {"class_name":"Coworkers::ReviewContext"}
+  - Coworkers::Environment.activations has_many {"class_name":"Coworkers::EnvironmentActivation","foreign_key":"coworker_environment_id"}
+  - Coworkers::Environment.revisions has_many {"class_name":"Coworkers::EnvironmentRevision","foreign_key":"coworker_environment_id"}
+  - CredentialStore::Credential.access_events has_many {"class_name":"CredentialStore::CredentialAccessEvent","foreign_key":"credential_id"}
+  - DataInvariants::Check.occurrences has_many {}
+  - DataInvariants::Rule.checks has_many {}
+  - DataInvariants::Rule.versions has_many {"class_name":"DataInvariants::RuleVersion"}
+  - DataInvariants::Rule.view_grants has_many {}
+  - DataInvariants::Rule.violations has_many {}
+  - DataInvariants::Target.action_grants has_many {}
+  - DataInvariants::Target.rules has_many {}
+  - DataInvariants::Violation.job_links has_many {}
+  - DataInvariants::Violation.occurrences has_many {}
+  - DesignDocs::DesignDoc.agent_runs has_many {"class_name":"DesignDocs::DesignDocAgentRun"}
+  - DesignDocs::DesignDoc.anchors has_many {"class_name":"DesignDocs::DesignDocAnchor"}
+  - DesignDocs::DesignDoc.collaborator_users has_many {"source":"user","through":"collaborators"}
+  - DesignDocs::DesignDoc.collaborators has_many {"class_name":"DesignDocs::DesignDocCollaborator"}
+  - DesignDocs::DesignDoc.design_doc_repositories has_many {"class_name":"DesignDocs::DesignDocRepository"}
+  - DesignDocs::DesignDoc.repositories has_many {"through":"design_doc_repositories"}
+  - DesignDocs::DesignDoc.suggestions has_many {"class_name":"DesignDocs::DesignDocSuggestion"}
+  - DesignDocs::DesignDoc.threads has_many {"class_name":"DesignDocs::DesignDocThread"}
+  - DesignDocs::DesignDoc.versions has_many {"class_name":"DesignDocs::DesignDocVersion"}
+  - DesignDocs::DesignDocAgentRun.comments has_many {"class_name":"DesignDocs::DesignDocComment"}
+  - DesignDocs::DesignDocAgentRun.suggestions has_many {"class_name":"DesignDocs::DesignDocSuggestion"}
+  - DesignDocs::DesignDocAnchor.suggestions has_many {"class_name":"DesignDocs::DesignDocSuggestion"}
+  - DesignDocs::DesignDocAnchor.threads has_many {"class_name":"DesignDocs::DesignDocThread"}
+  - DesignDocs::DesignDocThread.agent_runs has_many {"class_name":"DesignDocs::DesignDocAgentRun"}
+  - DesignDocs::DesignDocThread.comments has_many {"class_name":"DesignDocs::DesignDocComment"}
+  - DesignDocs::DesignDocThread.suggestions has_many {"class_name":"DesignDocs::DesignDocSuggestion"}
+  - DesignDocs::DesignDocVersion.anchors has_many {"class_name":"DesignDocs::DesignDocAnchor"}
+  - DiffReviewComment.replies has_many {"class_name":"DiffReviewComment","foreign_key":"parent_id"}
+  - DiffReviewVersion.diff_review_comments has_many {}
+  - Document.file_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - Document.file_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"file_attachment"}
+  - Epic.chat_proposals has_many {}
+  - Epic.dependencies has_many {"class_name":"EpicDependency"}
+  - Epic.dependent_epics has_many {"source":"epic","through":"dependent_links"}
+  - Epic.dependent_links has_many {"class_name":"EpicDependency","foreign_key":"depends_on_epic_id"}
+  - Epic.depends_on_epics has_many {"source":"depends_on_epic","through":"dependencies"}
+  - Epic.jobs has_many {}
+  - Epic.rollback_jobs has_many {"class_name":"Job","foreign_key":"rollback_epic_id"}
+  - Epic.versions has_many {"class_name":"EpicVersion"}
+  - Installation.repositories has_many {}
+  - Installation.repository_memberships has_many {}
+  - Job.approving_users has_many {"source":"user","through":"job_approvals"}
+  - Job.auto_retry_attempts has_many {}
+  - Job.chat_proposals has_many {}
+  - Job.classification_attempts has_many {"class_name":"JobClassificationAttempt"}
+  - Job.dependencies has_many {"class_name":"JobDependency"}
+  - Job.dependent_links has_many {"class_name":"JobDependency","foreign_key":"depends_on_job_id"}
+  - Job.dependents has_many {"source":"job","through":"dependent_links"}
+  - Job.depends_on_jobs has_many {"source":"depends_on_job","through":"dependencies"}
+  - Job.deployment_stage_statuses has_many {"class_name":"JobDeploymentStageStatus"}
+  - Job.diff_review_comments has_many {}
+  - Job.diff_review_versions has_many {}
+  - Job.job_approvals has_many {}
+  - Job.job_chat_feedbacks has_many {}
+  - Job.job_logs has_many {"through":"runs"}
+  - Job.job_pins has_many {}
+  - Job.job_tags has_many {}
+  - Job.live_activities has_many {}
+  - Job.mcp_tool_usages has_many {}
+  - Job.notifications has_many {}
+  - Job.permission_leases has_many {}
+  - Job.pinning_users has_many {"source":"user","through":"job_pins"}
+  - Job.planned_execution_overrides has_many {}
+  - Job.pr_links has_many {"class_name":"JobPrLink"}
+  - Job.pr_review_comments has_many {}
+  - Job.preview_environments has_many {}
+  - Job.recovery_interventions has_many {}
+  - Job.related_authorization_requests has_many {"source":"chat_pending_action","through":"authorization_request_occurrences"}
+  - Job.rollback_jobs has_many {"class_name":"Job","foreign_key":"rollback_of_id"}
+  - Job.run_resource_summaries has_many {}
+  - Job.runs has_many {}
+  - Job.runtime_sessions has_many {}
+  - Job.spawned_processes has_many {}
+  - Job.stack_children has_many {"class_name":"Job","foreign_key":"parent_job_id"}
+  - Job.superseded_jobs has_many {"class_name":"Job","foreign_key":"canonical_job_id"}
+  - Job.tags has_many {"through":"job_tags"}
+  - Job.workflow_outcome_overrides has_many {}
+  - Job.workflow_warnings has_many {}
+  - Job.workflows has_many {}
+  - LocalBackups::Backup.object_holds has_many {"class_name":"LocalBackups::ObjectHold"}
+  - LocalBackups::Backup.replications has_many {"class_name":"LocalBackups::Replication"}
+  - LocalDaemonSession.tool_calls has_many {"class_name":"LocalToolCall"}
+  - MaintenanceTask.events has_many {"class_name":"MaintenanceTaskEvent"}
+  - MergeTrain.jobs has_many {"through":"members"}
+  - MergeTrain.members has_many {"class_name":"MergeTrainMember"}
+  - MobileDevice.live_activities has_many {}
+  - Monitors::Incident.investigation has_one {"class_name":"Monitors::Investigation","foreign_key":"incident_id"}
+  - Monitors::Monitor.incidents has_many {"class_name":"Monitors::Incident","foreign_key":"monitor_id"}
+  - Monitors::Monitor.runs has_many {"class_name":"Monitors::Run","foreign_key":"monitor_id"}
+  - Monitors::Monitor.versions has_many {"class_name":"Monitors::MonitorVersion","foreign_key":"monitor_id"}
+  - Monitors::Run.step_results has_many {"class_name":"Monitors::StepResult","foreign_key":"run_id"}
+  - Monitors::SharedModule.versions has_many {"class_name":"Monitors::SharedModuleVersion","foreign_key":"shared_module_id"}
+  - Monitors::StepResult.artifacts has_many {"class_name":"Monitors::Artifact","foreign_key":"step_result_id"}
+  - Monitors::Target.deploy_events has_many {"class_name":"Monitors::DeployEvent","foreign_key":"target_id"}
+  - Monitors::Target.monitors has_many {"class_name":"Monitors::Monitor","foreign_key":"target_id"}
+  - Monitors::Template.monitors has_many {"class_name":"Monitors::Monitor","foreign_key":"template_id"}
+  - Monitors::Template.versions has_many {"class_name":"Monitors::TemplateVersion","foreign_key":"template_id"}
+  - OperatorBriefing::Briefing.feedbacks has_many {"class_name":"OperatorBriefing::Feedback"}
+  - OperatorBriefing::Briefing.items has_many {"class_name":"OperatorBriefing::BriefingItem"}
+  - OperatorBriefing::Briefing.revisions has_many {"class_name":"OperatorBriefing::BriefingRevision"}
+  - OperatorBriefing::Briefing.topic_links has_many {"class_name":"OperatorBriefing::BriefingTopicLink"}
+  - OperatorBriefing::Briefing.topics has_many {"source":"topic","through":"topic_links"}
+  - OperatorBriefing::BriefingItem.feedbacks has_many {"class_name":"OperatorBriefing::Feedback"}
+  - OperatorBriefing::BriefingSettings.enabled_subscriptions has_many {"class_name":"OperatorBriefing::BriefingSubscription","foreign_key":"user_id","primary_key":"user_id"}
+  - OperatorBriefing::BriefingSettings.subscriptions has_many {"class_name":"OperatorBriefing::BriefingSubscription","foreign_key":"user_id","primary_key":"user_id"}
+  - OperatorBriefing::BriefingTopic.revisions has_many {"class_name":"OperatorBriefing::BriefingTopicRevision","foreign_key":"topic_id"}
+  - OperatorBriefing::BriefingTopic.topic_links has_many {"class_name":"OperatorBriefing::BriefingTopicLink","foreign_key":"topic_id"}
+  - PendingActionGroup.chat_pending_actions has_many {}
+  - PendingActionItem.authorized_invocation has_one {}
+  - PendingActionItem.dependent_links has_many {"class_name":"PendingActionItemPrerequisite","foreign_key":"prerequisite_id"}
+  - PendingActionItem.dependents has_many {"source":"pending_action_item","through":"dependent_links"}
+  - PendingActionItem.prerequisite_links has_many {"class_name":"PendingActionItemPrerequisite"}
+  - PendingActionItem.prerequisites has_many {"through":"prerequisite_links"}
+  - PendingActionItem.transitions has_many {"class_name":"PendingActionTransition"}
+  - PermissionRule.audit_events has_many {"class_name":"PermissionRuleAuditEvent"}
+  - PluginRegistry.plugin_releases has_many {}
+  - PluginRelease.archive_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - PluginRelease.archive_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"archive_attachment"}
+  - PluginRelease.plugin_installations has_many {}
+  - PreviewPanel.latest_version has_one {"class_name":"PreviewPanelVersion"}
+  - PreviewPanel.preview_panel_versions has_many {}
+  - PreviewPanelVersion.files_attachments has_many {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - PreviewPanelVersion.files_blobs has_many {"class_name":"ActiveStorage::Blob","source":"blob","through":"files_attachments"}
+  - ProviderAccount.provider_sessions has_many {}
+  - ProviderAccount.workflows has_many {}
+  - Repository.chat_pending_actions has_many {}
+  - Repository.chat_sessions has_many {"through":"chat_attachments"}
+  - Repository.cognitive_engagement_events has_many {}
+  - Repository.epics has_many {}
+  - Repository.final_approvers has_many {"source":"user","through":"repository_final_approvers"}
+  - Repository.fork_repositories has_many {"class_name":"Repository","foreign_key":"upstream_repository_id"}
+  - Repository.github_collaborator_discrepancies has_many {}
+  - Repository.github_input_source has_one {"class_name":"InputSources::Github"}
+  - Repository.input_sources has_many {"class_name":"InputSource"}
+  - Repository.jobs has_many {}
+  - Repository.linear_input_source has_one {"class_name":"InputSources::Linear"}
+  - Repository.main_branch_health_checks has_many {"class_name":"MainBranchHealth::HealthCheck","foreign_key":"repository_id"}
+  - Repository.main_branch_health_state has_one {"class_name":"MainBranchHealth::RepositoryState","foreign_key":"repository_id"}
+  - Repository.members has_many {"source":"user","through":"repository_memberships"}
+  - Repository.preview_environments has_many {}
+  - Repository.repository_execution_probes has_many {}
+  - Repository.repository_final_approvers has_many {}
+  - Repository.repository_memberships has_many {}
+  - Repository.run_resource_summaries has_many {}
+  - Repository.target_health_records has_many {}
+  - Repository.team_repositories has_many {}
+  - Repository.teams has_many {"through":"team_repositories"}
+  - Repository.workflow_step_resource_profiles has_many {}
+  - RetentionArchive.archive_file_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - RetentionArchive.archive_file_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"archive_file_attachment"}
+  - Run.agent_questions has_many {"class_name":"AgentQuestion"}
+  - Run.auto_retry_attempts has_many {}
+  - Run.command_spans has_many {}
+  - Run.coverage_outputs_attachments has_many {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - Run.coverage_outputs_blobs has_many {"class_name":"ActiveStorage::Blob","source":"blob","through":"coverage_outputs_attachments"}
+  - Run.diff_review_comments has_many {}
+  - Run.diff_review_versions has_many {}
+  - Run.job_logs has_many {}
+  - Run.mcp_tool_usages has_many {}
+  - Run.related_authorization_requests has_many {"source":"chat_pending_action","through":"authorization_request_occurrences"}
+  - Run.review_evidence has_one {}
+  - Run.run_checkpoint has_one {}
+  - Run.run_diagnostic has_one {}
+  - Run.run_diff has_one {}
+  - Run.run_failure_classification has_one {}
+  - Run.run_health_snapshots has_many {}
+  - Run.run_resource_summary has_one {}
+  - Run.runtime_sessions has_many {}
+  - Run.spawned_processes has_many {}
+  - Run.target_health_records has_many {}
+  - Run.workflow_visual_evidences has_many {}
+  - RuntimeImage.runtime_image_revocation_candidates has_many {}
+  - RuntimeImage.runtime_image_verification_attempts has_many {}
+  - RuntimeImage.runtime_image_verification_attestations has_many {}
+  - RuntimeImageBuildAttempt.evidence has_one {"class_name":"RuntimeImageBuildEvidence","foreign_key":"runtime_image_build_attempt_id"}
+  - RuntimeImageBuildRequest.attempts has_many {"class_name":"RuntimeImageBuildAttempt","foreign_key":"runtime_image_build_request_id"}
+  - RuntimeImageBuildRequest.evidences has_many {"class_name":"RuntimeImageBuildEvidence","foreign_key":"runtime_image_build_request_id"}
+  - RuntimeImageBuildRequest.result has_one {"class_name":"RuntimeImageBuildResult","foreign_key":"runtime_image_build_request_id"}
+  - RuntimeImageBuildRequest.source_archive_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - RuntimeImageBuildRequest.source_archive_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"source_archive_attachment"}
+  - RuntimeImageNamespace.runtime_images has_many {}
+  - RuntimeImagePolicyEvidence.report_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - RuntimeImagePolicyEvidence.report_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"report_attachment"}
+  - RuntimeImageScanEvidence.sbom_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - RuntimeImageScanEvidence.sbom_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"sbom_attachment"}
+  - RuntimeImageScanEvidence.scan_report_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - RuntimeImageScanEvidence.scan_report_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"scan_report_attachment"}
+  - RuntimeImageVerificationAttempt.attestation has_one {"class_name":"RuntimeImageVerificationAttestation","foreign_key":"runtime_image_verification_attempt_id"}
+  - RuntimeImageVerificationAttempt.checks has_many {"class_name":"RuntimeImageVerificationCheck","foreign_key":"runtime_image_verification_attempt_id"}
+  - RuntimeImageVerificationAttempt.policy_evidence has_one {"class_name":"RuntimeImagePolicyEvidence","foreign_key":"runtime_image_verification_attempt_id"}
+  - RuntimeImageVerificationAttempt.scan_evidence has_one {"class_name":"RuntimeImageScanEvidence","foreign_key":"runtime_image_verification_attempt_id"}
+  - RuntimeSession.active_input_leases has_many {"class_name":"RuntimeControlLease"}
+  - RuntimeSession.runtime_control_leases has_many {}
+  - ScheduledTasks::CronTemplate.scheduled_tasks has_many {"class_name":"ScheduledTasks::Task","foreign_key":"cron_template_id"}
+  - ScheduledTasks::Task.jobs has_many {"foreign_key":"scheduled_task_id"}
+  - ScheduledTasks::Task.occurrences has_many {"class_name":"ScheduledTasks::Occurrence","foreign_key":"scheduled_task_id"}
+  - ScheduledTasks::Task.related_authorization_requests has_many {"source":"chat_pending_action","through":"authorization_request_occurrences"}
+  - Session.mobile_devices has_many {}
+  - SpawnedProcess.command_spans has_many {}
+  - SpawnedProcess.job_classification_attempts has_many {}
+  - Step.created_source_snapshots has_many {"class_name":"WorkflowSourceSnapshot","foreign_key":"creator_step_id"}
+  - Step.previous_step has_one {"class_name":"Step","foreign_key":"next_step_id"}
+  - Step.run_resource_summaries has_many {}
+  - Step.runs has_many {}
+  - Step.step_detail_values has_many {}
+  - Step.target_health_records has_many {}
+  - Step.workflow_outcome_overrides has_many {}
+  - Step.workflow_visual_evidences has_many {}
+  - SyrusCoverage::HitMap.blob_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - SyrusCoverage::HitMap.blob_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"blob_attachment"}
+  - Tag.job_tags has_many {}
+  - Tag.jobs has_many {"through":"job_tags"}
+  - Team.repositories has_many {"through":"team_repositories"}
+  - Team.team_memberships has_many {}
+  - Team.team_repositories has_many {}
+  - Team.users has_many {"through":"team_memberships"}
+  - TestInsights::TestIdentity.runtime_summaries has_many {"class_name":"TestInsights::RuntimeSummary","foreign_key":"test_identity_id"}
+  - TestInsights::TestIdentity.test_cases has_many {"class_name":"TestInsights::TestCase"}
+  - TestInsights::TestRun.test_cases has_many {"class_name":"TestInsights::TestCase"}
+  - Theme.users has_many {"foreign_key":"color_theme_id"}
+  - User.approval_provider_delegations has_many {"foreign_key":"owner_user_id"}
+  - User.chat_participants has_many {}
+  - User.chat_pending_actions has_many {}
+  - User.chat_sessions has_many {}
+  - User.cognitive_engagement_events has_many {}
+  - User.created_chat_shares has_many {"class_name":"ChatShare","foreign_key":"shared_by_user_id"}
+  - User.dashboard_owned_epics has_many {"class_name":"Epic","foreign_key":"owner_user_id"}
+  - User.diff_review_comments has_many {}
+  - User.epics has_many {}
+  - User.installations has_many {}
+  - User.invitations has_many {"foreign_key":"invited_by_id"}
+  - User.job_pins has_many {}
+  - User.jobs has_many {}
+  - User.live_activities has_many {}
+  - User.mcp_bridge_tokens has_many {}
+  - User.mobile_devices has_many {}
+  - User.notifications has_many {}
+  - User.owned_epics has_many {"class_name":"Epic","foreign_key":"owner_id"}
+  - User.owned_jobs has_many {"class_name":"Job","foreign_key":"owner_user_id"}
+  - User.passkeys has_many {}
+  - User.pinned_jobs has_many {"source":"job","through":"job_pins"}
+  - User.platform_identities has_many {}
+  - User.provider_accounts has_many {}
+  - User.provider_probes has_many {}
+  - User.provider_reservation_lock has_one {}
+  - User.repositories has_many {}
+  - User.repository_memberships has_many {}
+  - User.run_resource_summaries has_many {}
+  - User.sessions has_many {}
+  - User.sign_in_identities has_many {}
+  - User.smart_folders has_many {}
+  - User.tags has_many {}
+  - User.team_memberships has_many {}
+  - User.teams has_many {"through":"team_memberships"}
+  - User.ui_engagement_samples has_many {}
+  - User.workflows has_many {"through":"jobs"}
+  - VideoWalkthroughs::Walkthrough.file_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - VideoWalkthroughs::Walkthrough.file_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"file_attachment"}
+  - WorkIntent.work_units has_many {}
+  - WorkUnit.child_work_units has_many {"class_name":"WorkUnit","foreign_key":"parent_work_unit_id"}
+  - WorkUnit.member_jobs has_many {"source":"job","through":"work_unit_members"}
+  - WorkUnit.work_unit_locks has_many {}
+  - WorkUnit.work_unit_members has_many {}
+  - Workflow.auto_retry_attempts has_many {}
+  - Workflow.diff_review_comments has_many {}
+  - Workflow.diff_review_versions has_many {}
+  - Workflow.job_chat_feedbacks has_many {}
+  - Workflow.mcp_tool_usages has_many {}
+  - Workflow.provider_routing_holds has_many {}
+  - Workflow.related_authorization_requests has_many {"source":"chat_pending_action","through":"authorization_request_occurrences"}
+  - Workflow.run_resource_summaries has_many {}
+  - Workflow.source_snapshots has_many {"class_name":"WorkflowSourceSnapshot"}
+  - Workflow.spawned_processes has_many {}
+  - Workflow.steps has_many {}
+  - Workflow.target_health_records has_many {}
+  - Workflow.visual_artifacts_attachments has_many {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - Workflow.visual_artifacts_blobs has_many {"class_name":"ActiveStorage::Blob","source":"blob","through":"visual_artifacts_attachments"}
+  - Workflow.visual_evidences has_many {"class_name":"WorkflowVisualEvidence"}
+  - Workflow.work_unit has_one {}
+  - Workflow.workflow_artifact_values has_many {}
+  - Workflow.workflow_outcome_overrides has_many {}
+  - Workflow.workflow_warnings has_many {}
+  - Workflow.workflow_workspace_events has_many {}
+  - WorkflowSourceSnapshot.prepared_workspace_archive_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - WorkflowSourceSnapshot.prepared_workspace_archive_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"prepared_workspace_archive_attachment"}
+  - WorkflowSourceSnapshot.source_bundle_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - WorkflowSourceSnapshot.source_bundle_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"source_bundle_attachment"}
+  - WorkflowVisualEvidence.image_attachment has_one {"as":"record","class_name":"ActiveStorage::Attachment"}
+  - WorkflowVisualEvidence.image_blob has_one {"class_name":"ActiveStorage::Blob","source":"blob","through":"image_attachment"}
+identifiers:
+- owner: Syrus
+  reason: No declared foreign key or unambiguous Rails parent. Inferring a table from the name could flag historical, scoped or optional plugin references.
+  items:
+  - achievements_acknowledgments.user_id
+  - achievements_replays.user_id
+  - achievements_unlocks.subject_id
+  - achievements_unlocks.user_id
+  - agent_memory_entries.source_id
+  - backend_exception_events.active_job_id
+  - branch_publications.workflow_id
+  - chat_context_checkpoints.compacted_through_message_id
+  - chat_proposals.insert_after_job_id
+  - chat_sessions.current_turn_message_id
+  - cognitive_engagement_events.evidence_id
+  - coworker_chats.last_delivered_message_id
+  - coworker_chats.main_coworker_id
+  - coworker_chats.unsaved_workspace_notice_message_id
+  - credential_store_credential_access_events.lease_id
+  - credential_store_credentials.scope_id
+  - data_invariants_action_grants.user_id
+  - data_invariants_checks.user_id
+  - data_invariants_filings.job_id
+  - data_invariants_filings.rule_id
+  - data_invariants_filings.target_id
+  - data_invariants_job_links.job_id
+  - data_invariants_rules.active_version_id
+  - data_invariants_rules.job_policy_user_id
+  - data_invariants_rules.pending_filing_check_id
+  - data_invariants_targets.credential_id
+  - data_invariants_targets.replica_credential_id
+  - data_invariants_view_grants.user_id
+  - data_invariants_violations.resolution_check_id
+  - design_doc_anchors.marker_id
+  - installations.account_id
+  - invariant_violations.subject_id
+  - jobs.filed_by_coworker_id
+  - jobs.origin_id
+  - jobs.scheduled_task_id
+  - jobs.scheduled_task_occurrence_id
+  - kubernetes_clusters.credential_store_credential_id
+  - live_activities.activity_id
+  - local_backups_object_holds.active_storage_blob_id
+  - mcp_tool_usages.daemon_worker_id
+  - monitors_incidents.acknowledged_by_id
+  - monitors_incidents.step_id
+  - monitors_investigations.decided_by_id
+  - monitors_monitor_versions.created_by_user_id
+  - monitors_monitor_versions.decided_by_user_id
+  - monitors_runs.in_flight_monitor_id
+  - monitors_shared_module_versions.created_by_user_id
+  - monitors_step_results.step_id
+  - monitors_template_versions.created_by_user_id
+  - mysql_connections.credential_store_credential_id
+  - observability_event_filings.event_id
+  - permission_leases.subject_selector_id
+  - permission_rules.subject_selector_id
+  - preview_capability_grants.preview_panel_id
+  - preview_capability_grants.viewer_id
+  - preview_environments.project_id
+  - provider_availability_evidences.account_id
+  - provider_routing_holds.active_workflow_id
+  - provider_routing_rules.scope_id
+  - recovery_interventions.actor_id
+  - recovery_interventions.resulting_loop_id
+  - recovery_interventions.source_loop_id
+  - runtime_relay_calls.call_id
+  - scheduled_task_occurrences.job_id
+  - steps.loop_id
+  - syrus_coverage_snapshots.project_id
+  - syrus_dev_permission_factory_resets.scope_id
+  - system_alert_notifications.alert_id
+  - tags.team_id
+  - target_health_records.project_id
+  - test_insight_isolated_repro_attempts.job_id
+  - test_insight_isolated_repro_attempts.run_id
+  - test_insight_isolated_repro_attempts.workflow_id
+  - test_insight_shard_runtime_snapshots.source_snapshot_id
+  - work_intents.scope_id
+  - work_intents.source_id
+  - work_units.scope_id
+  - worker_environment_gaps.repository_id
+  - worker_environment_gaps.run_id
+  - workflow_visual_evidences.stable_id
+- owner: Syrus
+  reason: Provider, request and protocol identifiers have no guaranteed parent row in the local database.
+  items:
+  - agent_memory_entries.portable_id
+  - app_settings.github_app_id
+  - backend_exception_events.request_id
+  - browser_error_events.correlation_id
+  - browser_error_events.route_id
+  - browser_error_events.trace_id
+  - chat_messages.parent_tool_use_id
+  - chat_messages.tool_use_id
+  - chat_pending_actions.tool_use_id
+  - chat_scoped_events.evaluator_session_id
+  - connected_accounts_provider_configs.client_id
+  - github_auth_fallback_diagnostics.github_installation_id
+  - github_source_issues.github_id
+  - installations.github_installation_id
+  - local_daemon_sessions.connection_id
+  - local_tool_calls.tool_use_id
+  - mcp_tool_usages.session_id
+  - mcp_tool_usages.tool_use_id
+  - mobile_devices.bundle_id
+  - operational_log_events.request_id
+  - passkeys.external_id
+  - performance_log_events.request_id
+  - performance_log_events.trace_id
+  - platform_identities.external_id
+  - pr_review_comments.github_comment_id
+  - provider_accounts.public_id
+  - provider_sessions.session_id
+  - repositories.github_owner_id
+  - repositories.github_repository_id
+  - runs.live_session_id
+  - runs.parent_session_id
+  - runtime_relay_calls.connection_id
+  - runtime_relay_daemons.connection_id
+  - ui_engagement_samples.route_id
+  - users.webauthn_id
+migrations:
+- owner: Syrus
+  reason: Changes to existing columns or indexes are reflected in the final schema rather than a new table declaration.
+  items:
+  - plugins/coworkers/db/migrate/20261029120000_rename_coworker_color_key_to_accent_hex.rb
+  - plugins/credential_store/db/migrate/20261015043510_allow_credentialless_credential_store_access_events.rb
+  - plugins/credential_store/db/migrate/20261015054507_harden_credential_store_access_events.rb
+  - plugins/data_invariants/db/migrate/20261228232756_add_lifecycle_to_data_invariants_rules.rb
+  - plugins/design_docs/db/migrate/20260919211614_enlarge_design_doc_markdown_columns_to_mediumtext.rb
+  - plugins/operator_briefing/db/migrate/20261009152613_make_operator_briefings_opt_in.rb
+  - plugins/test_insights/db/migrate/20261023100237_add_retention_indexes_to_test_insights.rb
+- owner: Syrus
+  reason: One-time data transformations introduce no persistent table.
+  items:
+  - plugins/coworkers/db/migrate/20261101193036_reset_coworker_legacy_authority.rb
+  - plugins/coworkers/db/migrate/20261104120818_migrate_coworker_grants_to_permission_rules.rb
+  - plugins/coworkers/db/migrate/20261114192220_backfill_coworker_review_evidence_envelopes.rb
+  - plugins/test_insights/db/migrate/20261101171504_canonicalize_test_insight_identities.rb
+  - plugins/whiteboard/db/migrate/20260702011906_backfill_sticky_whiteboard_elements.rb
+- owner: Syrus
+  reason: Retired tables have no surviving rows in the current schema.
+  items:
+  - plugins/operator_briefing/db/migrate/20261121172512_drop_orphaned_operator_briefing_tables.rb
+  - plugins/whiteboard/db/migrate/20260513120002_create_repository_whiteboards.rb
+  - plugins/whiteboard/db/migrate/20260513175254_create_chat_whiteboards.rb
+  - plugins/whiteboard/db/migrate/20260526014022_drop_repository_whiteboards.rb
+  - plugins/whiteboard/db/migrate/20260904031753_drop_orphaned_chat_whiteboards_table.rb
+optional_attributes:
+- owner: Syrus
+  reason: These nullable values have no inferred structural predicate. Absence alone is valid. Semantic rules may impose additional conditions.
+  items:
+  - achievements_progresses data(json)
+  - achievements_reconciliations completed_at(datetime(6)) completed_keys(json) lease_expires_at(datetime(6)) lease_token(varchar) skips(json)
+  - achievements_unlocks evidence(json) materialized_at(datetime(6)) subject_type(varchar)
+  - admin_actions params(TEXT)
+  - agent_insight_audit_events new_values(json) previous_values(json) reason(TEXT)
+  - agent_insight_suggestions accepted_at(datetime(6)) dismissed_at(datetime(6)) evidence(json) memory_suggestion(TEXT) retired_at(datetime(6)) retired_reason(TEXT) stale_memory_evidence(TEXT) stale_memory_text(TEXT) suggested_prompt(TEXT)
+  - agent_memory_audit_events new_confidence(float) new_content(TEXT) new_kind(varchar) previous_confidence(float) previous_content(TEXT) previous_kind(varchar)
+  - agent_memory_entries author(varchar) confidence(float) deleted_at(datetime(6)) expires_at(datetime(6)) last_verified_at(datetime(6)) source_type(varchar) visibility(varchar)
+  - agent_question_events payload(json)
+  - alertmanager_investigations alert_payload(json) resolution_error(TEXT) runbook_path(TEXT) runbook_ref(TEXT) runbook_repository(varchar)
+  - app_settings coworker_environment_policy(json) discord_bot_token(TEXT) github_app_installation_sync_duration_ms(INTEGER) github_app_installation_sync_error_class(varchar) github_app_installation_sync_error_message(TEXT) github_app_installation_sync_records_seen(INTEGER) github_app_installation_sync_started_at(datetime(6)) github_app_installation_sync_succeeded_at(datetime(6)) github_app_private_key_pem(TEXT) github_app_registered_at(datetime(6)) github_app_slug(varchar) macos_worker_desired_release(json) plugin_manifest_signing_key(TEXT) telegram_bot_handle(varchar) telegram_bot_token(TEXT) telegram_update_offset(INTEGER) workflow_admission_control_changed_at(datetime(6))
+  - approval_provider_delegations revoked_at(datetime(6))
+  - authorized_invocations claimed_at(datetime(6)) executed_at(datetime(6)) invalidated_at(datetime(6)) invalidation_reason(TEXT)
+  - auto_retry_attempts failed_worker_health_level(varchar) failed_worker_health_reasons(json) failed_worker_hostname(varchar) failed_worker_retry_context(json) failed_worker_retry_deferred_until(datetime(6)) failed_worker_sample_observed_at(datetime(6)) performed_at(datetime(6)) skipped_reason(varchar) skipped_reason_code(varchar)
+  - backend_exception_events action(varchar) app_revision(varchar) backtrace(TEXT) controller(varchar) executions(INTEGER) hostname(varchar) job_class(varchar) method(varchar) path(TEXT) pid(INTEGER) queue_name(varchar) role(varchar) status(INTEGER)
+  - browser_error_auto_reports error_message(TEXT) issue_url(TEXT)
+  - browser_error_events app_revision(varchar) component_stack(TEXT) component_stack_unavailable_reason(varchar) name(varchar) path(varchar) stack(TEXT) url(TEXT) user_agent(TEXT)
+  - build_cache_clear_requests cancelled_at(datetime(6)) confirmed_at(datetime(6)) older_than_days(INTEGER) result(json)
+  - chat_agent_questions answer_source(varchar) answered_at(datetime(6)) answers(json) defaults(json) expired_at(datetime(6)) questions(json) timed_out_at(datetime(6)) times_out_at(datetime(6)) withdrawn_at(datetime(6))
+  - chat_goals completion_condition(TEXT) last_blocked_signature(varchar) last_iteration_signature(varchar) terminal_at(datetime(6)) terminal_details(json) terminal_reason(varchar)
+  - chat_ingress_receipts response_body(json) response_status(INTEGER)
+  - chat_loops completed_at(datetime(6)) interval_seconds(INTEGER) last_fired_at(datetime(6)) next_fire_at(datetime(6)) paused_at(datetime(6)) stopped_at(datetime(6)) terminal_reason(varchar)
+  - chat_messages deleted_at(datetime(6)) mentions(json) tool_name(varchar)
+  - chat_participants hidden_at(datetime(6)) last_read_at(datetime(6))
+  - chat_pending_actions cancelled_at(datetime(6)) checkpoint_state(varchar) checkpointed_at(datetime(6)) confirmed_at(datetime(6)) delivered_at(datetime(6)) delivery_state(varchar) dismissed_at(datetime(6)) execution_error(TEXT) execution_error_code(varchar) execution_finished_at(datetime(6)) execution_started_at(datetime(6)) execution_status(varchar) execution_step(varchar) last_delivery_error(TEXT) last_resume_error(TEXT) non_actionable_at(datetime(6)) non_actionable_reason(TEXT) outcome_wake_enqueued_at(datetime(6)) purpose(TEXT) reason(TEXT) rejected_at(datetime(6)) resume_started_at(datetime(6)) resumed_at(datetime(6)) runtime_role(varchar)
+  - chat_proposals child_position(INTEGER) confirmed_at(datetime(6)) dependency_requirements(json) depends_on_epic_ids(json) depends_on_job_ids(json) discarded_at(datetime(6)) edited_at(datetime(6)) epic_depends_on_tokens(TEXT) filed_at(datetime(6)) github_issue_number(INTEGER) goal_prompt_snapshot(json) labels(varchar) planned_execution_capabilities(json) planned_execution_project_label(varchar) planned_execution_target_label(varchar) question_eagerness_reason(TEXT) rejected_at(datetime(6)) withdrawn_at(datetime(6))
+  - chat_queued_messages delivered_at(datetime(6))
+  - chat_scoped_events delivered_at(datetime(6)) delivery_error(TEXT) delivery_kind(varchar) dismissal_reason(TEXT) dismissed_at(datetime(6)) evaluated_at(datetime(6)) evaluator_error(TEXT) evaluator_result(json)
+  - chat_sessions chat_model(varchar) coding_checkout_branch(varchar) coding_checkout_prepare_failure(TEXT) coding_checkout_prepare_finished_at(datetime(6)) coding_checkout_prepare_started_at(datetime(6)) coding_checkout_prepare_status(varchar) coding_relay_address(varchar) coding_relay_refresh_failure(TEXT) coding_relay_refresh_finished_at(datetime(6)) coding_relay_refresh_started_at(datetime(6)) coding_relay_refresh_status(varchar) coding_relay_token(varchar) daemon_branch(varchar) daemon_repo(varchar) daily_cost_date(date) deleted_at(datetime(6)) hidden_at(datetime(6)) last_message_at(datetime(6)) last_read_at(datetime(6)) local_daemon_branch(varchar) local_daemon_repo(varchar) origin_platform(varchar) pinned_context(TEXT) stop_requested_at(datetime(6)) suggested_next_step(varchar) title(varchar) workspace_path(varchar) workspace_storage_key(varchar)
+  - chat_shell_commands exit_status(INTEGER) finished_at(datetime(6)) output(TEXT)
+  - chat_turn_auto_retry_attempts exhausted_at(datetime(6)) performed_at(datetime(6)) skipped_reason(varchar)
+  - chat_wakeups metadata(json)
+  - cognitive_engagement_events base_sha(varchar) commit_sha(varchar) confidence(decimal(4,3)) end_line(INTEGER) head_sha(varchar) path(varchar) start_line(INTEGER)
+  - cognitive_review_notes acknowledged_at(datetime(6)) confidence(decimal(5,4)) discussion_started_at(datetime(6)) last_discussed_at(datetime(6)) new_end_line(INTEGER) new_start_line(INTEGER) old_end_line(INTEGER) old_start_line(INTEGER) summary(varchar)
+  - command_spans duration_ms(INTEGER) exit_status(INTEGER) finished_at(datetime(6)) hostname(varchar(255)) resource_attribution(json)
+  - connected_accounts_accounts last_error(TEXT) last_error_at(datetime(6)) last_success_at(datetime(6)) scope_ceiling(json)
+  - connected_accounts_oauth_states used_at(datetime(6))
+  - connected_accounts_provider_configs revoke_url(varchar) validate_url(varchar)
+  - coworker_base_releases promoted_at(datetime(6)) promoted_by(varchar(100)) retired_at(datetime(6)) retired_by(varchar(100)) revoked_at(datetime(6)) revoked_by(varchar(100)) revoked_reason(varchar(500)) supported_until(datetime(6))
+  - coworker_chats archived_coworker_accent_hex(varchar) archived_coworker_avatar_key(varchar) archived_coworker_handle(varchar) archived_coworker_name(varchar) unsaved_workspace_attempt_count(INTEGER) unsaved_workspace_branch(varchar) unsaved_workspace_error(TEXT) unsaved_workspace_failure_kind(varchar) unsaved_workspace_first_failed_at(datetime(6)) unsaved_workspace_last_failed_at(datetime(6)) unsaved_workspace_operation(varchar) unsaved_workspace_path(varchar) unsaved_workspace_retry_exhausted_at(datetime(6)) unsaved_workspace_retry_scheduled_at(datetime(6)) unsaved_workspace_retry_token(varchar)
+  - coworker_environment_activations last_launch_failed_at(datetime(6))
+  - coworker_environment_revisions compat_max(INTEGER) compat_min(INTEGER) recipe_digest(varchar(191)) runtime_abi(INTEGER) source_manifest(json)
+  - coworker_environments last_error_code(varchar)
+  - coworker_grants scope(json)
+  - coworker_job_autonomy_shadow_decisions evidence(json) guardrail_outcomes(json) operator_decided_at(datetime(6))
+  - coworker_provisioning_attempts acknowledged_at(datetime(6)) cleaned_at(datetime(6)) cleanup_started_at(datetime(6)) completed_at(datetime(6)) expected_seeded_commit(varchar) last_error(TEXT) manual_attention_at(datetime(6)) seeded_at(datetime(6))
+  - coworker_review_contexts exact_context(TEXT) manifest(json) persisted_at(datetime(6)) persisted_commit_sha(varchar) persistence_error_code(varchar) persistence_error_details(json) tombstoned_at(datetime(6)) workspace_path(varchar)
+  - coworker_workspace_conflicts detail(TEXT) notified_at(datetime(6)) recovery_ref(varchar) resolved_at(datetime(6))
+  - coworkers chat_model(varchar) chat_provider(varchar) role_summary(varchar)
+  - credential_store_credential_access_events denial_reason(varchar) purpose(varchar) tool_name(varchar)
+  - credential_store_credentials description(TEXT) expires_at(datetime(6)) last_rotated_at(datetime(6)) revoked_at(datetime(6))
+  - data_invariants_checks cursor_lower(json) cursor_upper(json) failure(json) finished_at(datetime(6)) first_started_at(datetime(6)) observations(json) page_checkpoint(json) runtime_usage(json) server_time(datetime(6)) started_at(datetime(6))
+  - data_invariants_filings completed_at(datetime(6))
+  - data_invariants_job_links instructions(text(1048576))
+  - data_invariants_rules invalid_reason(json) job_settings(text(1048576)) pending_cursor(json)
+  - data_invariants_targets runtime_limits(json)
+  - data_invariants_violations disposition_at(datetime(6)) disposition_reason(TEXT) resolution_reason(TEXT) resolved_at(datetime(6))
+  - design_doc_agent_runs context_snapshot(json) error_message(TEXT) finished_at(datetime(6)) output_payload(json) result_summary(TEXT) started_at(datetime(6))
+  - design_doc_anchors last_known_end_offset(INTEGER) last_known_start_offset(INTEGER) prefix_context(TEXT) selected_markdown(TEXT) selected_text(TEXT) suffix_context(TEXT)
+  - design_doc_suggestions change_summary(TEXT) conflict_reason(TEXT) provenance(json) reviewed_at(datetime(6))
+  - design_doc_threads resolved_at(datetime(6))
+  - design_doc_versions change_summary(TEXT) metadata(json)
+  - diff_review_comments base_ref(varchar) diff_hunk(TEXT) head_ref(varchar) new_line(INTEGER) old_line(INTEGER) path(varchar) resolved_at(datetime(6)) side(varchar) submitted_at(datetime(6)) superseded_at(datetime(6))
+  - diff_review_versions base_ref(varchar) head_ref(varchar) label(varchar) reason(varchar) trigger_kind(varchar)
+  - documents byte_size(bigint) content_cache(text(65536)) content_type(varchar) filename(varchar)
+  - epic_versions description_after(TEXT) description_before(TEXT) title_after(TEXT) title_before(TEXT)
+  - epics archived_at(datetime(6)) claimed_at(datetime(6)) description(TEXT) done_at(datetime(6)) github_issue_url(varchar) goal_prompt_snapshot(json)
+  - features description(TEXT)
+  - github_api_usage_rollups last_limit(INTEGER) last_remaining(INTEGER) last_reset_at(datetime(6)) last_status(INTEGER) repo_slug(varchar)
+  - github_auth_fallback_diagnostics error_message(TEXT) error_status(INTEGER)
+  - github_source_issues author_login(varchar) body(TEXT) github_created_at(datetime(6)) github_updated_at(datetime(6)) linked_open_pr(json) linked_open_pr_checked_at(datetime(6)) synced_at(datetime(6))
+  - grader_conclusions duration_s(float) exit_code(INTEGER) log_bytes(bigint) log_path(varchar(1024)) metadata(json) required(boolean)
+  - input_sources credentials(TEXT)
+  - installations cached_token(TEXT) cached_token_expires_at(datetime(6)) gh_api_blocked_at(datetime(6)) gh_api_blocked_reason(TEXT) gh_rate_limit_limit(INTEGER) gh_rate_limit_observed_at(datetime(6)) gh_rate_limit_remaining(INTEGER) gh_rate_limit_reset_at(datetime(6)) gh_rate_limit_resource(varchar(32)) removed_at(datetime(6)) selected_repository_ids(json)
+  - instance_versions capabilities(json) capability_diagnostics(json) data_root_available_bytes(bigint) data_root_path(varchar) data_root_total_bytes(bigint) data_root_used_percent(INTEGER) desired_version(json) finished_at(datetime(6)) last_heartbeat_at(datetime(6)) macos_updater_status(json) outcome(varchar) plugin_set_details(json) plugin_set_digest(varchar) plugin_set_revision(INTEGER)
+  - invariant_violations affected_ids(json) details(json) message_params(json) resolved_at(datetime(6)) violating_since(datetime(6))
+  - invitations accepted_at(datetime(6))
+  - job_chat_feedbacks applied_at(datetime(6)) cancellation_notified_at(datetime(6)) metadata(json)
+  - job_classification_attempts agent_provider(varchar(64)) decision(json) error(TEXT) finished_at(datetime(6)) raw_output(text(16777216))
+  - job_dependencies required_deployment_stage_name(varchar)
+  - job_deployment_stage_statuses tag_sha(varchar)
+  - job_logs kind(varchar) tool_metadata(json)
+  - job_pr_links metadata(json) pr_number(INTEGER) source_ref(varchar) target_ref(varchar)
+  - jobs approval_withdrawn_at(datetime(6)) approved_at(datetime(6)) branch_cleanup_attempted_at(datetime(6)) branch_deleted_at(datetime(6)) branch_deleted_sha(varchar) branch_deletion_claimed_at(datetime(6)) branch_deletion_claimed_sha(varchar) branch_name(varchar) claimed_at(datetime(6)) closure_reason(varchar) commits_behind_base(INTEGER) commits_behind_base_sha(varchar) delivery_track(varchar) dependencies_overridden_at(datetime(6)) diff_fixture(json) effort_level(varchar) emergency_land_skipped_controls(json) emergency_land_source_sha(varchar) emergency_landed_at(datetime(6)) emergency_landed_by_membership_tier(varchar) epic_title(varchar) external_pr_author(varchar) external_pr_bot_recovery(json) external_pr_fork(boolean) external_ref(varchar) finished_at(datetime(6)) fork_review_pr_number(INTEGER) github_mergeable(boolean) github_mergeable_state(varchar) goal_prompt_snapshot(json) grace_period_expires_at(datetime(6)) invalidation_reason(TEXT) issue_body(TEXT) issue_number(INTEGER) issue_title(varchar) landed_sha(varchar) landing_blocker_override_key(varchar) landing_blocker_override_params(json) landing_blocker_override_reason(TEXT) landing_blocker_override_requested_at(datetime(6)) landing_blocker_override_used_at(datetime(6)) landing_failure_code(varchar) landing_failure_reason(TEXT) landing_queue_blocked_reason(json) landing_queue_blocker_job_ids(json) landing_queue_cached_at(datetime(6)) landing_queue_dependency_edges(json) landing_queue_entry_key(varchar) landing_queue_entry_position(INTEGER) landing_queue_lock_key(varchar) landing_queue_position(INTEGER) landing_queue_waiting_job_ids(json) last_ci_handled_sha(varchar) last_feedback_addressed_at(datetime(6)) last_seen_comment_at(datetime(6)) last_seen_fork_review_comment_at(datetime(6)) linked_open_pr_checked_at(datetime(6)) local_mergeability_base_sha(varchar) local_mergeability_checked_at(datetime(6)) local_mergeability_head_sha(varchar) local_mergeable(boolean) local_mergeable_state(varchar) manual_paused_at(datetime(6)) mergeability_base_ref(varchar) mergeability_base_sha(varchar) mergeability_checked_at(datetime(6)) mergeability_head_sha(varchar) model(varchar) needs_attention_reason(varchar) needs_attention_since(datetime(6)) placement_recommendation(json) planned_execution_capabilities(json) planned_execution_project_label(varchar) planned_execution_target_label(varchar) pr_checks_base_sha(varchar) pr_checks_checked_at(datetime(6)) pr_checks_failing_names(json) pr_checks_sha(varchar) pr_checks_state(varchar) pr_feedback_poll_selected_at(datetime(6)) pr_mergeable(boolean) pr_mergeable_checked_at(datetime(6)) pr_number(INTEGER) question_answer_timeout_seconds(INTEGER) question_eagerness_reason(TEXT) reopened_at(datetime(6)) runaway_protection(varchar) runaway_protection_at(datetime(6)) skill_args(json) skill_name(varchar) source_issue_closed_at(datetime(6)) source_ref(varchar) started_at(datetime(6)) target_branch(varchar) triaging_uncertainty_reason(TEXT)
+  - kubernetes_clusters credential_kind(varchar) credential_refresh_attempted_at(datetime(6)) credential_refresh_error(varchar) credential_refresh_status(varchar) credentials(TEXT)
+  - live_activities ended_at(datetime(6)) last_state(varchar)
+  - local_backups_backups artifact_checksum(varchar) completed_at(datetime(6)) database_adapter(varchar) encryption_key_fingerprint(varchar) error_class(varchar) error_summary(TEXT) expires_at(datetime(6)) failed_at(datetime(6)) reason(varchar) source_application_version(varchar) started_at(datetime(6)) validated_at(datetime(6)) verification_state(varchar)
+  - local_backups_replications failure_summary(TEXT) lease_expires_at(datetime(6)) lease_token(varchar) remote_checksum(varchar) remote_reference(varchar) uploaded_at(datetime(6)) verified_at(datetime(6))
+  - local_daemon_sessions daemon_branch(varchar) daemon_repo(varchar) daemon_workspace_root(varchar) disconnected_at(datetime(6)) last_heartbeat_at(datetime(6))
+  - local_tool_calls completed_at(datetime(6)) deadline_at(datetime(6)) dispatched_at(datetime(6)) error(varchar) result(json) tool_input(json)
+  - local_tunnel_sessions branch(varchar) connected_at(datetime(6)) disconnected_at(datetime(6)) repo_slug(varchar)
+  - macos_worker_drains completed_at(datetime(6)) desired_git_sha(varchar) desired_version(json) drain_started_at(datetime(6)) failed_at(datetime(6)) force_terminate_at(datetime(6)) last_error(TEXT) metadata(json) update_started_at(datetime(6))
+  - main_branch_health_concern_reports failing_tests(json) observed_sha(varchar)
+  - main_branch_health_health_checks ci_failed_checks(json) grader_failed_names(json)
+  - main_branch_health_repository_states last_ci_evaluated_sha(varchar) last_graded_sha(varchar) last_health_checked_sha(varchar) last_main_health_poll_error_at(datetime(6))
+  - maintenance_task_events step_key(varchar) step_title(varchar) units_done(bigint) units_total(bigint)
+  - maintenance_tasks cancelled_at(datetime(6)) concurrency_key(varchar) current_step_key(varchar) current_step_title(varchar) dismissed_at(datetime(6)) eta_seconds(INTEGER) finished_at(datetime(6)) last_error(TEXT) paused_at(datetime(6)) started_at(datetime(6))
+  - mcp_bridge_tokens last_used_at(datetime(6)) revoked_at(datetime(6))
+  - mcp_startup_phase_events app_revision(varchar) hostname(varchar) pid(INTEGER) provider(varchar) server_name(varchar) tier(varchar)
+  - mcp_tool_usages backtrace_excerpt(TEXT) completed_at(datetime(6)) error_class(varchar) error_message_summary(varchar(512)) input_bytes(INTEGER) provider(varchar) result_bytes(INTEGER) server_name(varchar) started_at(datetime(6))
+  - memory_purge_operations completed_at(datetime(6)) last_error(TEXT) overridden_at(datetime(6)) override_reason(TEXT)
+  - merge_train_members reason(varchar(500))
+  - merge_trains branch_cleanup_attempted_at(datetime(6)) branch_deleted_at(datetime(6)) failure_code(varchar) failure_reason(varchar(500)) finished_at(datetime(6)) integration_branch(varchar) integration_sha(varchar)
+  - metric_counter_contributors last_error(varchar(500)) last_error_at(datetime(6)) last_success_at(datetime(6))
+  - metric_counter_totals labels(json)
+  - metrics_dashboard_samples labels(json)
+  - mobile_devices app_version(varchar) device_name(varchar) disabled_at(datetime(6)) disabled_reason(varchar) last_delivered_at(datetime(6)) os_version(varchar) server_identifier(varchar(64))
+  - mockups published_at(datetime(6))
+  - monitors_artifacts content(text(16777216)) content_type(varchar) payload_blob(blob(16777216))
+  - monitors_deploy_events old_revision(varchar)
+  - monitors_incidents acknowledged_at(datetime(6)) acknowledgement_reason(TEXT) closed_at(datetime(6)) opened_alerted_at(datetime(6))
+  - monitors_investigations decided_at(datetime(6)) escalated_at(datetime(6)) evidence(json) proposal(json) reported_at(datetime(6)) summary(TEXT)
+  - monitors_monitor_versions decided_at(datetime(6)) decision_reason(varchar)
+  - monitors_monitors disabled_reason(varchar) disabled_until(datetime(6)) last_flake_at(datetime(6)) last_skipped_at(datetime(6)) template_variables(json)
+  - monitors_runs cancel_requested_at(datetime(6)) definition_digest(varchar) dry_run_definition(json) finished_at(datetime(6)) last_heartbeat_at(datetime(6)) started_at(datetime(6)) target_revision(varchar) teardown_alerted_at(datetime(6)) worker_hostname(varchar)
+  - monitors_shared_modules description(varchar)
+  - monitors_step_results started_at(datetime(6))
+  - monitors_targets observed_revision(varchar) observed_revision_at(datetime(6)) revision_source(json)
+  - mysql_connections credentials(TEXT) default_database(varchar)
+  - mysql_query_audits duration_ms(INTEGER) error_message(TEXT) row_count(INTEGER)
+  - notifications pr_url(varchar) read_at(datetime(6)) target_path(varchar)
+  - observability_event_filings issue_url(TEXT)
+  - operational_log_events app_revision(varchar) pid(INTEGER)
+  - operator_briefing_briefings window_end(datetime(6)) window_start(datetime(6))
+  - operator_briefing_feedbacks note(TEXT)
+  - operator_briefing_items evidence(json)
+  - operator_briefing_revisions content_blocks(json)
+  - operator_briefing_settings agent_provider(varchar) last_scheduled_at(datetime(6))
+  - operator_briefing_source_preferences confirmed_at(datetime(6))
+  - operator_briefing_topic_links source_span(varchar)
+  - operator_briefing_topic_revisions findings(json) references(json)
+  - passkeys last_used_at(datetime(6)) nickname(varchar)
+  - pending_action_groups confirmed_at(datetime(6)) dismissed_at(datetime(6)) outcome_wake_enqueued_at(datetime(6)) reason(TEXT) rejected_at(datetime(6))
+  - pending_action_items classifier_confidence(varchar) decided_at(datetime(6)) decision_reason(TEXT) invocation_fingerprint(varchar) non_actionable_at(datetime(6)) non_actionable_reason(TEXT) operation(varchar) operation_version(INTEGER) purpose(TEXT) risk(varchar)
+  - pending_action_transitions from_state(varchar)
+  - performance_log_events action(varchar(100)) app_revision(varchar) controller(varchar(200)) duration_ms(float) method(varchar(20)) name(varchar(200)) path(varchar(500)) phase(varchar(200)) slow_sql_count(INTEGER) sql_count(INTEGER) sql_duration_ms(float) sql_fingerprint(varchar(1000))
+  - permission_leases expires_at(datetime(6)) invocation_fingerprint(varchar) max_uses(INTEGER) operation(varchar) revoked_at(datetime(6))
+  - permission_rules operation(varchar) rationale(TEXT) revoked_at(datetime(6))
+  - platform_identities external_handle(varchar)
+  - plugin_changes capability_manifest(json) confirmed_at(datetime(6))
+  - plugin_config_audit_events actor_label(varchar(191)) changed_keys(json) new_values(json) old_values(json)
+  - plugin_desired_states apply_processes(json) apply_requested_at(datetime(6)) apply_revision(INTEGER) divergence_episodes(json)
+  - plugin_installations roles(json)
+  - plugin_records author(varchar) category(varchar) description(TEXT) display_name(varchar) extension_points(TEXT) last_error_at(datetime(6)) last_ticked_at(datetime(6))
+  - plugin_registries removed_at(datetime(6))
+  - plugin_releases publisher_key_fingerprint(varchar) signature(TEXT)
+  - pr_review_comments actionable(boolean) actioned_at(datetime(6)) actioned_by(varchar) body(TEXT) classification_decision(varchar) classification_error(varchar) classification_reason(varchar) classification_source(varchar) classifier_version(varchar) comment_created_at(datetime(6)) github_handle(varchar) handled_at(datetime(6)) handling_failed_at(datetime(6)) handling_failure_reason(varchar) handling_started_at(datetime(6)) ignored_at(datetime(6)) line(INTEGER) original_line(INTEGER) original_start_line(INTEGER) path(varchar) qualification_gate(varchar) qualified_for_workflow(boolean) side(varchar) start_line(INTEGER)
+  - preview_capability_grants consumed_at(datetime(6)) expires_at(datetime(6)) revoked_at(datetime(6))
+  - preview_environments error_message(TEXT) error_reason(varchar) expires_at(datetime(6)) internal_host(varchar) last_activity_at(datetime(6)) port(INTEGER) workspace_path(varchar)
+  - preview_panel_versions source_revision(varchar(128))
+  - preview_panels source_path(varchar(1024))
+  - provider_accounts proactive_pause_threshold(decimal(5,2)) weight(decimal(8,3))
+  - provider_availability_evidences credential_generation(INTEGER) details(json) http_status(INTEGER) model(varchar(100)) repair_reason(TEXT) repaired_at(datetime(6))
+  - provider_probes details(json) finished_at(datetime(6)) provider_error_code(varchar) started_at(datetime(6))
+  - provider_routing_holds next_reevaluation_at(datetime(6)) reason(TEXT) release_reason(TEXT) released_at(datetime(6))
+  - provider_sessions normalized_messages(json) transcript_jsonl(text(67108864))
+  - recovery_interventions actor_display(varchar) failure_classification(varchar) failure_evidence(json) guidance(TEXT) reason(TEXT) resulting_revision(varchar) source_revision(varchar)
+  - ref_movement_actions blocked_reason(varchar) grade_phases(json) mode(varchar(32)) source_kind(varchar(32)) source_ref(varchar) target_kind(varchar(32)) target_ref(varchar)
+  - repositories approval_propagates_to_github(boolean) archived_at(datetime(6)) github_issues_full_synced_at(datetime(6)) github_issues_synced_at(datetime(6)) known_flaky_failure_min_score(float) last_full_poll_at(datetime(6)) last_poll_error(TEXT) last_poll_started_at(datetime(6)) last_poll_status(varchar) new_test_flakiness_gate_repeats(INTEGER) plugin_signals(json) plugin_signals_observed_at(datetime(6)) poll_external_pr_errors(json) poll_issue_errors(json) question_answer_timeout_seconds(INTEGER) untagged_open_issues_checked_at(datetime(6)) upstream_default_branch(varchar) upstream_name(varchar) upstream_owner(varchar) worker_environment_requirements(json)
+  - repository_execution_probes completed_at(datetime(6)) revision(varchar) started_at(datetime(6))
+  - repository_memberships github_permission_mismatch_checked_at(datetime(6)) github_permission_mismatch_reason(varchar)
+  - retention_policy_settings archive_before_delete(boolean) retention_seconds(bigint)
+  - review_evidences context_envelope(json) failed_at(datetime(6)) model(varchar) persistence_envelope(json) stale_at(datetime(6)) submitted_at(datetime(6)) target_envelope(json) target_snapshot(json) terminal_failure_code(varchar) terminal_failure_details(json)
+  - run_checkpoints base_sha(varchar) error_message(TEXT) published_at(datetime(6))
+  - run_diagnostics environment_snapshot(TEXT) error_backtrace(TEXT) error_message(TEXT) failure_fingerprint_v1(varchar(16)) git_snapshot(TEXT) problem_code(varchar) problem_evidence(json) repo_snapshot(TEXT)
+  - run_diffs agent_diff(text(16777215)) step_agent_diff(text(16777215))
+  - run_failure_classifications classified_at(datetime(6)) classifier_inputs(TEXT) confidence(decimal(5,4)) diagnostic_summary(TEXT) failure_fingerprint_v1(varchar(16)) problem_evidence(json) reason(TEXT) repair_reason(TEXT) repaired_at(datetime(6))
+  - run_health_snapshots agent_diff_bytes(INTEGER) agent_outcome(varchar) agent_turns(INTEGER) branch_on_origin(boolean) claude_process_info(TEXT) claude_process_running(boolean) head_sha(varchar) health_status(varchar) heartbeat_age_seconds(INTEGER) hint(TEXT) last_heartbeat_at(datetime(6)) last_log_at(datetime(6)) last_log_preview(TEXT) log_count(INTEGER) mcp_sidecar_alive(boolean) sq_error_backtrace(TEXT) sq_error_class(TEXT) sq_error_message(TEXT) sq_job_state(varchar) worktree_exists(boolean) worktree_git_status(TEXT) worktree_recent_commits(TEXT)
+  - run_resource_summaries duration_seconds(float) finished_at(datetime(6)) grader_name(varchar(128)) host_pressure_avg_cpu_some_percent(float) host_pressure_avg_io_some_percent(float) host_pressure_max_cpu_some_percent(float) host_pressure_max_io_some_percent(float) host_usage_avg_cpu_used_percent(float) host_usage_avg_memory_used_percent(float) host_usage_max_cpu_used_percent(float) host_usage_max_data_root_used_percent(float) host_usage_max_memory_used_percent(float) hostname(varchar(255)) process_attributed_cpu_percent(float) process_attributed_cpu_seconds(float) process_attributed_duration_seconds(float) process_attributed_io_bytes(bigint) process_attributed_memory_bytes(bigint) process_attribution_unavailable_reason(varchar(255)) process_cpu_time_seconds(float) process_exit_statuses(json) process_max_rss_bytes(bigint) process_read_io_bytes(bigint) process_wall_time_seconds(float) process_write_io_bytes(bigint) started_at(datetime(6)) step_kind(varchar(64))
+  - runs agent_outcome(varchar) agent_pr_body(TEXT) agent_pr_title(varchar) agent_slot_deferred_at(datetime(6)) agent_slot_waiting_since(datetime(6)) agent_summary(TEXT) agent_turns(INTEGER) app_revision(varchar(255)) artifacts(json) base_sha(varchar) cache_creation_input_tokens(bigint) cache_read_input_tokens(bigint) cost_usd(decimal(12,6)) coworker_wake_enqueued_at(datetime(6)) effort_level(varchar) finished_at(datetime(6)) head_sha(varchar) input_tokens(bigint) last_heartbeat_at(datetime(6)) model(varchar) output_tokens(bigint) prompt(TEXT) provider_credential_generation(INTEGER) skill_resolved_class(varchar) skill_resolved_path(varchar) skill_source(varchar) started_at(datetime(6))
+  - runtime_control_leases acquired_at(datetime(6)) cancel_reason(TEXT) expires_at(datetime(6)) owner_ref(varchar) reason(TEXT) released_at(datetime(6))
+  - runtime_image_audit_events actor(varchar(100)) details(json) digest(varchar(191))
+  - runtime_image_build_attempts error_code(varchar(64)) error_message(varchar(500)) execution_started_at(datetime(6)) finished_at(datetime(6)) lease_expires_at(datetime(6)) publication_started_at(datetime(6)) worker_hostname(varchar(191))
+  - runtime_image_build_evidences base_images(json) builder_version(varchar(191)) destinations(json) error_code(varchar(64)) image_digest(varchar(71)) layer_digests(json) log(text(16777215)) platform(varchar(64)) policy_digest(varchar(71)) policy_snapshot(json) recipe_digest(varchar(71)) resources(json)
+  - runtime_image_build_network_rules actor(varchar(191)) note(varchar(500))
+  - runtime_image_build_requests cancel_reason(varchar(500)) cancel_requested_at(datetime(6)) finished_at(datetime(6)) next_attempt_at(datetime(6)) recipe(json) source_manifest(json) started_at(datetime(6))
+  - runtime_image_build_results details(json) digest(varchar(71)) error_code(varchar(64)) message(varchar(500))
+  - runtime_image_cache_entries claim_token(varchar(32)) last_used_at(datetime(6)) leased_until(datetime(6)) pulled_at(datetime(6)) size_bytes(bigint)
+  - runtime_image_namespaces retention_days(INTEGER)
+  - runtime_image_pull_events duration_ms(INTEGER) error_class(varchar(191)) error_message(varchar(500))
+  - runtime_image_revocation_candidates resolved_at(datetime(6)) safe_summary(json)
+  - runtime_image_scan_evidences decision_evidence(json) exemptions(json) finding_summary(json)
+  - runtime_image_verification_attempts failure_class(varchar(64)) failure_code(varchar(64)) finished_at(datetime(6)) message(varchar(500)) policy_snapshot(json)
+  - runtime_image_verification_attestations exact_evidence_purged_at(datetime(6)) invalidated_at(datetime(6)) invalidation_reason(varchar(100)) safe_summary(json) vulnerability_database_version(varchar(191))
+  - runtime_image_verification_checks evidence_references(json) failure_code(varchar(64)) finished_at(datetime(6)) message(varchar(500)) started_at(datetime(6))
+  - runtime_images cleanup_failed_at(datetime(6)) cleanup_last_error(varchar(500)) deleted_at(datetime(6)) locator(varchar(1000)) published_at(datetime(6)) retain_until(datetime(6)) retention_reason(varchar(500)) revoked_at(datetime(6)) revoked_reason(varchar(500)) source_digest(varchar(191))
+  - runtime_relay_calls completed_at(datetime(6)) dispatched_at(datetime(6)) error(json) params(json) result(json) session_ref(varchar)
+  - runtime_relay_chunks data(text(16777215))
+  - runtime_relay_daemons capabilities(json) connected_at(datetime(6)) disconnected_at(datetime(6)) handlers(json) hostname(varchar) hub_host(varchar) last_seen_at(datetime(6)) protocol_version(INTEGER) revoked_at(datetime(6)) sessions(json)
+  - runtime_sessions expires_at(datetime(6)) last_error(TEXT) latest_frame_at(datetime(6)) latest_frame_url(varchar) stream_url(varchar)
+  - scheduled_chat_messages fire_job_claimed_until(datetime(6)) sent_at(datetime(6))
+  - scheduled_task_cron_templates cron_expression(varchar) description(TEXT) legacy_cron_expression(varchar) prompt(TEXT) schedule_expression(TEXT) schedule_input(varchar) skill_args(json) skill_name(varchar)
+  - scheduled_task_occurrences completed_at(datetime(6)) failed_at(datetime(6))
+  - scheduled_tasks archived_at(datetime(6)) cron_expression(varchar) fire_at(datetime(6)) last_fired_at(datetime(6)) last_journaled_on(date) last_successful_fire_at(datetime(6)) last_system_result(varchar) last_system_result_on(date) last_system_result_reason(varchar) legacy_cron_expression(varchar) prompt(TEXT) schedule_expression(TEXT) schedule_input(varchar) skill_args(json) skill_name(varchar) system_result_history(json)
+  - sessions ip_address(varchar) user_agent(varchar)
+  - sign_in_identities email(varchar) groups(json) name(varchar)
+  - spawned_processes exit_status(INTEGER) finished_at(datetime(6)) kill_requested_at(datetime(6)) last_chunk_at(datetime(6)) pgid(INTEGER) pid(INTEGER) resource_attribution(json) silent_timeout_s(INTEGER) wall_timeout_s(INTEGER) workdir(varchar(4096))
+  - state_transitions event_name(varchar) metadata(json)
+  - steps cancellation_reason(varchar) finished_at(datetime(6)) started_at(datetime(6))
+  - syrus_coverage_snapshots branches_pct(decimal(5,2)) data(json) file_count(INTEGER) functions_pct(decimal(5,2)) lines_pct(decimal(5,2)) pr_delta_pct(decimal(5,2)) project_label(varchar) target_label(varchar)
+  - syrus_dev_permission_factory_resets completed_at(datetime(6)) error_message(TEXT)
+  - system_alert_notifications dead_lettered_at(datetime(6)) delivered_at(datetime(6)) delivery_error_class(varchar) delivery_error_message(TEXT) next_attempt_at(datetime(6)) payload(json)
+  - target_health_records artifacts(json) duration_s(float) exit_code(INTEGER) finished_at(datetime(6)) log_bytes(bigint) log_path(varchar(1024)) metadata(json) started_at(datetime(6))
+  - terminal_sessions finished_at(datetime(6)) queue_name(varchar) relay_address(varchar) relay_started_at(datetime(6)) worker_hostname(varchar) worker_storage_key(varchar) workspace_kind(varchar)
+  - test_insight_cases duration_ms(INTEGER) failure_backtrace(TEXT) failure_message(TEXT) file_path(varchar) grader_name(varchar) output(TEXT)
+  - test_insight_identities file_path(varchar) last_duration_ms(INTEGER) last_failed_at(datetime(6)) last_passed_at(datetime(6)) last_seen_at(datetime(6)) recent_avg_duration_ms(INTEGER)
+  - test_insight_isolated_repro_attempts command(TEXT) exit_status(INTEGER) output(TEXT)
+  - test_insight_runs duration_ms(INTEGER)
+  - test_insight_runtime_summaries avg_duration_ms(INTEGER) last_observed_at(datetime(6)) max_duration_ms(INTEGER) min_duration_ms(INTEGER) p50_duration_ms(INTEGER) p95_duration_ms(INTEGER)
+  - themes position(INTEGER) prompt(TEXT) tokens(json)
+  - users approval_delivery_preferences(json) avatar_url(varchar) chat_provider(varchar) claude_oauth_token(TEXT) codex_api_key(TEXT) codex_auth_json(TEXT) codex_usage_observed_at(datetime(6)) codex_usage_snapshot(json) codex_usage_status(varchar) dashboard_preferences(json) first_name(varchar) gemini_api_key(TEXT) gh_api_blocked_at(datetime(6)) gh_api_blocked_reason(TEXT) gh_rate_limit_limit(INTEGER) gh_rate_limit_observed_at(datetime(6)) gh_rate_limit_remaining(INTEGER) gh_rate_limit_reset_at(datetime(6)) gh_rate_limit_resource(varchar(32)) github_handle(varchar) github_token(TEXT) last_name(varchar) memory_store_provider(varchar) muse_api_key(TEXT) name(varchar) profile_bio(TEXT) profile_company(varchar) profile_location(varchar) profile_website(varchar) provider_availability_overrides(json) provider_availability_pause_thresholds(json) question_answer_timeout_seconds(INTEGER)
+  - video_walkthroughs analysis(json) analyzed_at(datetime(6)) byte_size(bigint) duration_seconds(INTEGER) error_message(TEXT) gemini_file_active_at(datetime(6)) gemini_file_content_type(varchar) gemini_file_uri(varchar) note(TEXT) title(varchar)
+  - whiteboard_boards last_edited_at(datetime(6))
+  - whiteboard_snapshots name(varchar)
+  - work_engine_reconciler_activity_events issue_kind(varchar) repair_action(varchar) repair_status(varchar)
+  - work_intents cancelled_at(datetime(6)) delivery_track(varchar(128)) payload_artifacts(json) priority(varchar(32)) satisfied_at(datetime(6)) source_ref(varchar(255)) source_remote_kind(varchar(64)) source_type(varchar(64)) target_ref(varchar(255)) target_remote_kind(varchar(64)) wait_details(json) wait_until(datetime(6))
+  - work_unit_locks released_at(datetime(6))
+  - work_units blocked_at(datetime(6)) blocked_details(json) blocked_until(datetime(6)) delivery_track(varchar(128)) finished_at(datetime(6)) preemption_reason(varchar(64)) source_ref(varchar(255)) source_remote_kind(varchar(64)) started_at(datetime(6)) target_ref(varchar(255)) target_remote_kind(varchar(64))
+  - worker_environment_gaps cleared_at(datetime(6)) evidence(json) missing_name(varchar) worker_storage_key(varchar)
+  - worker_host_health_samples capabilities(json) capability_diagnostics(json) cpu_pressure_full(float) cpu_pressure_some(float) cpu_used_percent(float) data_root_available_bytes(bigint) data_root_total_bytes(bigint) data_root_used_percent(float) desired_version(json) io_pressure_full(float) io_pressure_some(float) load_15m(float) load_1m(float) load_5m(float) macos_updater_status(json) memory_available_bytes(bigint) memory_total_bytes(bigint) memory_used_percent(float) worker_storage_key(varchar)
+  - workflow_activity_events app_revision(varchar) duration_ms(float) hostname(varchar) pid(INTEGER) queue_role(varchar) reason_key(varchar) run_state(varchar) step_kind(varchar) trigger_kind(varchar) workflow_state(varchar)
+  - workflow_outcome_overrides candidate_base_sha(varchar) candidate_tree_sha(varchar) consumed_at(datetime(6)) invalidation_cause(varchar) plan_version(varchar) prompt_version(varchar)
+  - workflow_source_snapshots fingerprint(varchar) prepare_fingerprint(varchar) tree_sha(varchar)
+  - workflow_step_resource_profiles last_observed_at(datetime(6)) p50_attributed_cpu_pressure(float) p50_attributed_duration_seconds(float) p50_attributed_io_pressure(float) p50_attributed_memory_used_percent(float) p50_cpu_pressure(float) p50_duration_seconds(float) p50_host_pressure_cpu(float) p50_host_pressure_io(float) p50_host_pressure_memory_used_percent(float) p50_io_pressure(float) p50_memory_used_percent(float) p50_process_attributed_cpu_percent(float) p50_process_attributed_cpu_seconds(float) p50_process_attributed_duration_seconds(float) p50_process_attributed_io_bytes(bigint) p50_process_attributed_memory_bytes(bigint) p90_attributed_cpu_pressure(float) p90_attributed_duration_seconds(float) p90_attributed_io_pressure(float) p90_attributed_memory_used_percent(float) p90_cpu_pressure(float) p90_duration_seconds(float) p90_host_pressure_cpu(float) p90_host_pressure_io(float) p90_host_pressure_memory_used_percent(float) p90_io_pressure(float) p90_memory_used_percent(float) p90_process_attributed_cpu_percent(float) p90_process_attributed_cpu_seconds(float) p90_process_attributed_duration_seconds(float) p90_process_attributed_io_bytes(bigint) p90_process_attributed_memory_bytes(bigint) p99_attributed_cpu_pressure(float) p99_attributed_duration_seconds(float) p99_attributed_io_pressure(float) p99_attributed_memory_used_percent(float) p99_cpu_pressure(float) p99_duration_seconds(float) p99_host_pressure_cpu(float) p99_host_pressure_io(float) p99_host_pressure_memory_used_percent(float) p99_io_pressure(float) p99_memory_used_percent(float) p99_process_attributed_cpu_percent(float) p99_process_attributed_cpu_seconds(float) p99_process_attributed_duration_seconds(float) p99_process_attributed_io_bytes(bigint) p99_process_attributed_memory_bytes(bigint)
+  - workflow_visual_evidences device(varchar) page_identity(json) subject(json) submission_failed_at(datetime(6)) viewport(json)
+  - workflow_warnings evidence(json) suggested_prompt(TEXT)
+  - workflow_workspace_events details(json) hostname(varchar) reason(varchar) storage_key(varchar)
+  - workflows chain_template(TEXT) cleaned_up_at(datetime(6)) effort_level(varchar) failure_reason(varchar) finished_at(datetime(6)) last_workspace_hostname(varchar) last_workspace_storage_key(varchar) model(varchar) planned_execution_capabilities(json) planned_execution_project_label(varchar) planned_execution_target_label(varchar) problem_code(varchar(100)) problem_evidence(json) started_at(datetime(6)) worker_hostname(varchar) worker_storage_key(varchar) workflow_admission_override_at(datetime(6)) workspace_lifecycle_state(varchar)
+  - workspace_reuse_outcomes bytes(bigint) duration_seconds(decimal(12,3)) fallback_reason(TEXT) grader_count(INTEGER) materialization_method(varchar(32)) prepare_fingerprint(varchar(64)) storage_key(varchar)

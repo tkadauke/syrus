@@ -1,7 +1,7 @@
 # Reviewing schema coverage
 
 Run `bin/generate-schema-coverage` from a prepared checkout and commit the
-three JSON files together. Use `bin/generate-schema-coverage --check` to
+four JSON files together. Use `bin/generate-schema-coverage --check` to
 compare bytes without rewriting them. The command boots Rails in test mode
 with an in-memory SQLite database, loads the checked-in primary schema,
 and prepares every SQLite query with EXPLAIN. It reads plugin migration
@@ -49,3 +49,25 @@ classifications and incomplete exceptions stop generation.
   Partial indexes apply only to SQLite. MySQL candidates use binary string
   domain comparisons. Verify production columns, checks, collations and
   index definitions against MySQL migrations before promotion.
+
+## CI review
+
+The architecture spec runs the isolated rebuild with `--check`. Review
+`inventory.json` for changes to individual schema definitions and plugin
+migration files, including migrations that only transform data. Compare the
+candidate predicates with the changed model, association or state registry.
+For nullable attributes without a generated predicate, unresolved IDs,
+inverse associations and unlinked migrations, add coverage or list the exact
+reported item in `script/schema_coverage/exclusions.yml` with its owner and
+reason. Group only items with the same rationale. Remove exceptions when
+a concept disappears or gains structural coverage. Generation never writes
+those decisions.
+
+The Data Invariants release spec checks semantic references, supplementary
+pack source tables in `config/rule_packs/coverage.json` within that plugin,
+and each contributor's `config/invariant_packs/coverage.json` against
+the released files and checksums. Keep SQL sources and conformance fixtures
+in sync. Structural candidates remain review inputs even when CI passes.
+
+Run the focused checks from the repository root with
+`bundle exec rspec spec/architecture/invariant_coverage_spec.rb plugins/data_invariants/spec/{release_coverage,plugin_packs}_spec.rb`.
