@@ -156,7 +156,7 @@ describe("headerActions Reset Job", () => {
   })
 })
 
-describe("HeaderActions Reset Job interaction", () => {
+describe("HeaderActions destructive actions", () => {
   const post = vi.fn()
 
   function Harness({ payload, onNotice }: { payload: JobDetailPayload; onNotice: (message: string | null, tone?: string) => void }) {
@@ -201,6 +201,36 @@ describe("HeaderActions Reset Job interaction", () => {
     post.mockReset()
     vi.spyOn(jobsApi, "postJobCommand").mockImplementation(post)
   })
+
+  function approvedJob() {
+    const payload = payloadFor("approved", false)
+    payload.actions.can_manage_execution = true
+    payload.actions.recovery_decision = { kind: "no_changes_produced", mode: "closure", recommended_action: "abandon", explanation: "", evidence: {} }
+    payload.actions.repair_availability = { abandon: { operation: "abandon", status: "available", available: true } }
+    return payload
+  }
+
+  it("offers Abandon Job only in More actions and confirms before posting the repair", async () => {
+    post.mockResolvedValue({ message: "Job cancelled" })
+    renderHarness(approvedJob())
+    expect(screen.queryByText("Abandon Job")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Abandon Job" }))
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Open pull requests and the Job branch may be removed.")
+    expect(post).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/app/jobs/7/repair", { operation: "abandon" }))
+  })
+
+  it.each([{ can_manage_execution: false }, { recovery_decision: null }, { repair_availability: {} }])(
+    "hides Abandon Job without eligibility (%o)",
+    (overrides) => {
+      const payload = approvedJob()
+      renderHarness({ ...payload, actions: { ...payload.actions, ...overrides } })
+      fireEvent.click(screen.getByRole("button", { name: "More actions" }))
+      expect(screen.queryByText("Abandon Job")).toBeNull()
+    }
+  )
 
   it("shows Reset Job for a failed Job, confirms with the discard list, and issues the request", async () => {
     post.mockResolvedValue({ message: "reset ok" })
