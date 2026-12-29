@@ -1147,6 +1147,8 @@ describe("ProposalCard routing", () => {
         ]
       })
     )
+    expect(screen.getByRole("button", { name: "Remove JOB-11" })).toBeInTheDocument()
+    expect(screen.getByLabelText("Mode for JOB-12")).toHaveValue("landed")
     expect(screen.getByLabelText("Upstream deployment stage for JOB-11")).toHaveValue("staging")
     fireEvent.change(screen.getByLabelText("Mode for JOB-11"), { target: { value: "closed" } })
     expect(screen.queryByLabelText("Upstream deployment stage for JOB-11")).toBeNull()
