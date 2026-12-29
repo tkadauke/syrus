@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe WorkEngine::RelaunchCircuit do
   let(:job) { Factories.job_record(agent_provider: "claude", state: "failed") }
 
-  def fail_run(kind, step_kind, code, provider: "claude")
+  def fail_run(kind, step_kind, code, provider: "claude", job: self.job)
     workflow = Workflow.create!(job:, trigger_kind: kind, state: "failed", agent_provider: provider)
     step = Step.create!(workflow:, kind: step_kind, state: "failed", position: 1)
     run = Run.create!(job:, step:, trigger_kind: kind, state: "failed", agent_provider: provider)
@@ -27,6 +27,60 @@ RSpec.describe WorkEngine::RelaunchCircuit do
     processor = LandingQueueProcessor.new
     allow(processor).to receive(:landing_approval_satisfied?).and_return(true)
     expect(processor.send(:blockage_for, job)[:blocked_reason]).to eq(key: "landing_repair_exhausted")
+  end
+
+  it "batches landing histories once for the queue listing" do
+    jobs = Array.new(3) { Factories.job_record(agent_provider: "claude", state: "failed") }
+    jobs.each do |target|
+      2.times { fail_run("auto_merge", "auto_merge", "provider_usage_limit", job: target) }
+    end
+    kinds = WorkDefinitions.landing_workflow_kinds
+    queries = lambda do |ids|
+      sql = []
+      capture = ->(*args) { sql << args.last[:sql] unless args.last[:name] == "SCHEMA" }
+      ActiveRecord::Base.uncached do
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+          expect(described_class.open_job_ids(ids, kinds:)).to eq(ids.to_set)
+        end
+      end
+      sql.size
+    end
+    # Warm the work-definition registry before comparing database reads.
+    described_class.open_job_ids([ jobs.first.id ], kinds:)
+    expect(queries.call(jobs.map(&:id))).to be <= queries.call([ jobs.first.id ])
+    jobs.each { |target| target.update_columns(state: "approved") }
+    processor = LandingQueueProcessor.new
+    allow(processor).to receive(:landing_approval_satisfied?).and_return(true)
+    expect(described_class).to receive(:open_job_ids).once.and_call_original
+    entries = processor.entries(Job.where(id: jobs))
+    expect(entries.map(&:job_id)).to match_array(jobs.map(&:id))
+    expect(entries.map(&:blocked_reason)).to all(eq(key: "landing_repair_exhausted"))
+  end
+
+  it "rechecks the circuit at dispatch and starts a new history after success" do
+    2.times { fail_run("auto_merge", "auto_merge", "provider_usage_limit") }
+    kinds = WorkDefinitions.landing_workflow_kinds
+    expect(described_class.open_job_ids([ job.id ], kinds:)).to include(job.id)
+    Workflow.create!(job:, trigger_kind: "auto_merge", state: "succeeded")
+    fail_run("auto_merge", "auto_merge", "provider_usage_limit")
+    expect(described_class.open?(job, kinds:)).to be(false)
+  end
+
+  it "advances past an unavailable resume after a refused whole-workflow fallback" do
+    run = fail_run("initial", "implement", "provider_transient")
+    allow(File).to receive(:directory?).and_call_original
+    allow(File).to receive(:directory?).with(WorkflowWorkspace.path_for(run.workflow)).and_return(false)
+    plan = plan_for(run)
+    expect(plan.action).to eq("retry_workflow")
+    expect(plan.preconditions).to include("rung_index" => 1)
+    policy = WorkEngine::RepairExecutor::Policies::RetryWorkflow.new(plan:, now: Time.current)
+    expect(policy.execute.status).to eq("applied")
+    attempt = run.workflow.auto_retry_attempts.sole
+    expect(attempt.retry_kind).to eq("retry_workflow")
+    attempt.skip!("refused", reason_code: "repair_unavailable")
+    expect(described_class.new(run.workflow, "provider_transient").used).to eq(2)
+    expect(plan_for(run).preconditions.fetch("rung_index")).to be >= 2
+    expect { policy.execute }.not_to change(AutoRetryAttempt, :count)
   end
 
   it "stops automatic rebases after a failed handoff recovery without charging another definition" do
