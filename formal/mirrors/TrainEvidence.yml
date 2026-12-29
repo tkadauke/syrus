@@ -10,8 +10,21 @@ models:
       three inputs are the Booleans of their git predicates. The leaves are git queries
       the spec stubs, so this checks how they combine, not the git queries themselves.
       The train_repair fixture separately exercises live PR and fetched head
-      checks for retained and deferred Jobs."
+      checks for retained and deferred Jobs, including unavailable credentials.
+      Approval is observed after applying the current policy to fresh votes."
   mirrors:
+  - path: app/services/landing_approval_gate.rb
+    owner: LandingApprovalGate
+    method: self.all_satisfied?
+    sha: 5f5b95ea552e5057
+  - path: app/services/landing_approval_gate.rb
+    owner: LandingApprovalGate
+    method: self.satisfied?
+    sha: d7e44d3cb38b55e5
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: landing_approval_satisfied?
+    sha: d9145f9989c05718
   - path: app/models/merge_train_member.rb
     owner: MergeTrainMember
     method: self.head_for
@@ -19,7 +32,7 @@ models:
   - path: app/services/repairs/train.rb
     owner: Train
     method: verify!
-    sha: 2f214b41fdf69b3b
+    sha: e18a13ef03fa3af7
   - path: app/services/repairs/train.rb
     owner: Train
     method: recorded_head?
