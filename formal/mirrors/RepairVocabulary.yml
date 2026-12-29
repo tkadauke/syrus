@@ -18,6 +18,34 @@ models:
     owner: Availability
     method: active_retry_run?
     sha: f1391b55cf4bfc71
+  - path: app/policies/job_policy.rb
+    owner: JobPolicy
+    method: manage_execution?
+    sha: 2455ea5e1effa7fa
+  - path: app/policies/job_policy.rb
+    owner: JobPolicy
+    method: self.manage_all_executions?
+    sha: dcb911e755c3c80a
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: accessible_jobs_scope
+    sha: fffb12a1dc601571
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: find_job!
+    sha: e8affbb7f47f9e19
+  - path: app/services/pending_actions/base.rb
+    owner: Base
+    method: execution_repair_job!
+    sha: 153932645cda6569
+  - path: app/services/pending_actions/hold_job_relaunches.rb
+    owner: HoldJobRelaunches
+    method: repair_action_job_or_nil
+    sha: 21acc42c003cb967
+  - path: app/services/pending_actions/close_job.rb
+    owner: CloseJob
+    method: repair_action_job_or_nil
+    sha: a72f54b474a0541f
   - path: app/services/repairs/train.rb
     owner: Train
     method: self.latest
@@ -29,7 +57,7 @@ models:
   - path: app/services/repairs/train.rb
     owner: Train
     method: authorized?
-    sha: ae551a9b1b09d6e7
+    sha: aae99ecc53cf7fd5
   - path: app/services/repairs/train.rb
     owner: Train
     method: refuse!
@@ -49,7 +77,7 @@ models:
   - path: app/services/mcp/tools/train_repair_support.rb
     owner: TrainRepairSupport
     method: propose_repair
-    sha: 4b197d0b5e3c05d6
+    sha: eb4cf8527569f68a
   - path: app/services/mcp/tools/eject_train_member_tool.rb
     owner: EjectTrainMemberTool
     method: self.call
@@ -65,7 +93,7 @@ models:
   - path: app/services/pending_actions/train_repair.rb
     owner: TrainRepair
     method: repair_snapshot_targets
-    sha: 759795312e224830
+    sha: 30af99487ba24df6
   - path: app/services/pending_actions/train_repair.rb
     owner: TrainRepair
     method: execute
@@ -429,7 +457,7 @@ models:
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: call
-    sha: a13df98807146eca
+    sha: 306be2764807ba51
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: release_lock
@@ -465,15 +493,15 @@ models:
   - path: app/services/mcp/tools/close_job_tool.rb
     owner: CloseJobTool
     method: call
-    sha: 2f6caf2f8f735977
+    sha: e23a3b28c26f7f16
   - path: app/services/mcp/tools/hold_job_relaunches_tool.rb
     owner: HoldJobRelaunchesTool
     method: self.call
-    sha: 9e53bbf1bb9147c6
+    sha: 6f5a1d482d019b50
   - path: app/services/pending_actions/close_job.rb
     owner: CloseJob
     method: execute
-    sha: 8fcfd7fb303392c8
+    sha: de1727797c4c0d32
   - path: app/services/pending_actions/close_job.rb
     owner: CloseJob
     method: validate_payload
@@ -485,7 +513,7 @@ models:
   - path: app/services/pending_actions/hold_job_relaunches.rb
     owner: HoldJobRelaunches
     method: execute
-    sha: da1ad8e7c629922b
+    sha: 15dccb4b4a0b0a41
   - path: app/services/pending_actions/hold_job_relaunches.rb
     owner: HoldJobRelaunches
     method: validate_payload

@@ -7,7 +7,9 @@ module Mcp::Tools
 
       chat_session = server_context.fetch(:chat_session)
       repair = Repairs::Train.new(train, eject:)
-      repair.members.each { |member| find_job!(member.job_id) }
+      unless accessible_jobs_scope.where(id: repair.heads.keys).count == repair.heads.size
+        raise AuthorizationSupport::NotAccessible, "job not found or not accessible"
+      end
       repair.verify!(chat_session.user)
       create_pending_admin_action(
         server_context:, chat_session:, action:, reason: reason.to_s.strip,
