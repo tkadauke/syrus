@@ -362,15 +362,56 @@ RSpec.describe "API: plugin installer", type: :request do
       expect(response).to have_http_status(:conflict)
     end
 
-    it "checks the loaded version and errors before reporting health" do
+    it "blocks apply until the signature matches the exact published bytes" do
+      PluginInstallation.create!(plugin_name: "weather", plugin_release: upload)
+      storage = ActiveStorage::Blob.service
+      signature_key = PluginDesiredState::Publisher::SIGNATURE_KEY
+      body = storage.download(PluginDesiredState::Publisher::MANIFEST_KEY)
+      mismatched = Base64.strict_encode64(PluginDesiredState::SigningKey.current.sign("#{body} "))
+      allow(storage).to receive(:download).and_call_original
+      allow(storage).to receive(:download).with(signature_key).and_return(mismatched)
+
+      get path
+      expect(response.parsed_body).to include("publication" => "unpublished", "apply_required" => false)
+      post "#{path}/apply"
+      expect(response).to have_http_status(:conflict)
+
+      allow(storage).to receive(:download).with(signature_key).and_raise(ActiveStorage::FileNotFoundError)
+      get path
+      expect(response.parsed_body).to include("publication" => "unpublished", "apply_required" => false)
+      post "#{path}/apply"
+      expect(response).to have_http_status(:conflict)
+    end
+
+    it "keeps Apply available after restart dispatch fails" do
+      PluginInstallation.create!(plugin_name: "weather", plugin_release: upload)
+      restart = instance_double(Admin::RestartService)
+      allow(Admin::RestartService).to receive(:new).with(actor: admin).and_return(restart)
+      allow(restart).to receive(:request).and_raise(IOError, "restart unavailable")
+
+      post "#{path}/apply"
+      expect(response.parsed_body.fetch("error")).to include("code" => "plugin_apply_failed", "message" => "restart unavailable")
+      get path
+      expect(response.parsed_body).to include("publication" => "published", "apply_required" => true)
+    end
+
+    it "checks the loaded version, load failures, dependencies and errors before reporting health" do
       allow(PluginDesiredState::Publisher).to receive(:publish!)
       PluginInstallation.create!(plugin_name: "weather", plugin_release: release)
       record = PluginRecord.create!(name: "weather", config: {})
-      manifest = Struct.new(:name, :version).new("weather", "0.9.0")
-      allow(Syrus::PluginRegistry).to receive(:all_plugins).and_return([ manifest ])
+      manifest = Syrus::Plugin::Manifest.new(name: "weather", version: "0.9.0", provides: {}, metadata: {},
+        default_enabled: true, disableable: true, experimental: false, requires_syrus: nil)
+      allow(Syrus::PluginRegistry).to receive(:all_plugins) { [ manifest ] }
+      allow(Syrus::PluginRegistry).to receive(:health) { Syrus::PluginHealth.new([ manifest ], enabled_names: %w[weather]) }
       get path
       expect(response.parsed_body.fetch("installations").sole.fetch("health")).to eq("pending_restart")
-      manifest.version = release.version
+      manifest = manifest.with(version: release.version, loaded: false)
+      get path
+      expect(response.parsed_body.fetch("installations").sole.fetch("health")).to eq("degraded")
+      manifest = manifest.with(loaded: true, depends_on: [ "missing" ])
+      get path
+      expect(response.parsed_body.fetch("installations").sole.fetch("health")).to eq("degraded")
+      manifest = manifest.with(depends_on: [])
       get path
       expect(response.parsed_body.fetch("installations").sole.fetch("health")).to eq("healthy")
       record.update!(last_error_at: Time.current)
