@@ -86,6 +86,10 @@ module App
       workflow = WorkUnits::Ownership
         .active_workflows_by_job_id([ job.id ], states: [ "running" ])
         .fetch(job.id, nil)
+      workflow_step_caption(workflow)
+    end
+
+    def workflow_step_caption(workflow)
       return nil unless workflow
 
       step = workflow.current_step

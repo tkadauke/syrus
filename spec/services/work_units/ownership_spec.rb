@@ -179,6 +179,7 @@ RSpec.describe WorkUnits::Ownership do
 
     expect(snapshot.runnable_job_ids).to contain_exactly(running.id)
     expect(snapshot.running_job_ids).to contain_exactly(running.id)
+    expect(snapshot.running_workflows_by_job_id).to eq(running.id => running_workflow)
     expect(snapshot.blocked_job_ids).to contain_exactly(blocked.id)
     expect(snapshot.blocked_job_ids(include_landing: true)).to contain_exactly(blocked.id, landing.id)
     expect(snapshot.blocked_job_ids(reasons: WorkUnit::PAUSE_BLOCKED_REASONS)).to be_empty

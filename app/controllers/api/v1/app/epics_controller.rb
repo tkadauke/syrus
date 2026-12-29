@@ -68,7 +68,8 @@ module Api
           epic = find_epic
           jobs = visible_epic_jobs(epic).with_latest_workflow_snapshot.includes(:deployment_stage_statuses).to_a
           landing = epic.landing?(jobs: jobs)
-          serialized_jobs = jobs.map { |job| preview_job_json(job) }
+          statuses = ::App::WorkStatus.jobs_by_id(jobs)
+          serialized_jobs = jobs.map { |job| preview_job_json(job, statuses.fetch(job.id)) }
           preview_jobs = serialized_jobs.sort_by { |job| [preview_attention_priority(job[:state]), job[:id]] }.first(5)
           deployment_plan = RepoDeploymentStagesReader.for_repository(epic.repository)
           aggregate_stages = epic_aggregate_deployment_stages(epic, jobs, deployment_plan)
@@ -365,9 +366,9 @@ module Api
           { id: epic.id, number: epic.number, title: epic.title.to_s, state: epic.state, repository_slug: epic.repository.slug }
         end
 
-        def preview_job_json(job)
+        def preview_job_json(job, work_status)
           { id: job.id, title: job.issue_title.to_s, state: ::App::Presentation.job_summary_state(job),
-            work_status: ::App::WorkStatus.job(job) }
+            work_status: work_status }
         end
 
         def preview_attention_priority(state)
@@ -447,7 +448,8 @@ module Api
               end
             end,
             jobs: PerformanceLogging.phase("epic_detail.jobs.serialize", epic_id: epic.id, count: jobs.size) do
-              jobs.map { |job| job_json(job) }
+              statuses = ::App::WorkStatus.jobs_by_id(jobs)
+              jobs.map { |job| job_json(job, statuses.fetch(job.id)) }
             end,
             paths: {
               dashboard_epics_path: dashboard_epics_path,
@@ -635,7 +637,7 @@ module Api
           ordered_ids.map { |id| by_id.fetch(id) }
         end
 
-        def job_json(job)
+        def job_json(job, work_status)
           label = if job.direct?
             "Direct"
           elsif job.issue_number.present?
@@ -651,7 +653,7 @@ module Api
             title: job.issue_title.to_s,
             path: job_path(job),
             state: ::App::Presentation.job_summary_state(job),
-            work_status: ::App::WorkStatus.job(job),
+            work_status: work_status,
             agent_provider: job.workflow_agent_provider,
             landed: job.landed_sha.present?,
             pr_number: job.pr_number,

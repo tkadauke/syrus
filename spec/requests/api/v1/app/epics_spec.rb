@@ -206,6 +206,44 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     expect(queries.grep(/FROM [`\"]jobs[`\"]/i)).to be_empty
   end
 
+  it "shares current blockers and multi-Job activity across detail, compact and Epic progress" do
+    epic = Factories.epic(user: user, repository: repository, state: "in_progress")
+    paused, waiting, repairing = %w[running queued failed].each_with_index.map do |state, index|
+      Factories.job_record(user: user, repository: repository, epic: epic, issue_number: index + 1, state: state)
+    end
+    review = paused.workflows.create!(trigger_kind: "manual_visual_review", state: "running")
+    attach_work_unit(review, state: "blocked", blocked_reason: "provider_availability")
+    initial = waiting.workflows.create!(trigger_kind: "initial", state: "queued")
+    attach_work_unit(initial, state: "blocked", blocked_reason: "dependency_failed")
+    owner = Factories.job_record(user: user, repository: repository, issue_number: 4, state: "running")
+    repair = owner.workflows.create!(trigger_kind: "ci_failure", state: "running")
+    attach_work_unit(repair, member_jobs: [ owner, repairing ])
+    sign_in_as(user)
+
+    expected = { paused.id => "paused", waiting.id => "dependency_failed", repairing.id => "repairing" }
+    statuses = expected.to_h do |id, stage|
+      get "/api/v1/app/jobs/#{id}"
+      status = parse_body.fetch("job").fetch("work_status")
+      expect(status.fetch("effective_state")).to eq(stage)
+      [ id, status ]
+    end
+
+    compact_path = "/api/v1/app/jobs?include_active_work=true"
+    epic_path = "/api/v1/app/epics/#{epic.id}"
+    [ compact_path, epic_path, "#{epic_path}/preview" ].each do |path|
+      queries = capture_sql { get path }
+      rows = parse_body.fetch("jobs").index_by { |row| row.fetch("id") }
+      statuses.each { |id, status| expect(rows.fetch(id).fetch("work_status")).to eq(status) }
+      if path == compact_path
+        expect(rows.fetch(paused.id).fetch("current_step")).to be_nil
+        expect(rows.fetch(repairing.id).fetch("current_step")).to eq("currently: ci failure")
+      end
+      expect(queries.grep(/FROM ["`]work_unit_members["`].*ORDER BY CASE work_units.state/i).size).to eq(1)
+    end
+    expect(parse_body.fetch("work_status_counts")).to eq(expected.values.tally)
+    expect(parse_body.fetch("state_counts")).to eq("running" => 1, "queued" => 1, "failed" => 1)
+  end
+
   it "returns aggregate progress and attention-prioritized Jobs in the bounded preview" do
     epic = Factories.epic(user: user, repository: repository, title: "Preview me")
     5.times { |index| Factories.job_record(user: user, repository: repository, epic: epic, issue_number: index + 1, state: "closed") }
