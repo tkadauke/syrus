@@ -61,7 +61,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: rerun_graders
-    sha: 0091bea71d79df34
+    sha: 4b9a61ce88f76761
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: grader_rerun
