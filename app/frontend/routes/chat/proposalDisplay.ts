@@ -7,6 +7,7 @@
 // proposal components move out of the 6k-line Chat.tsx next.
 import type { ChatProposal, ChatProposalChild, ChatProposalDependency, ChatProposalDependencyRequirement } from "../../api/chats"
 import i18n from "../../i18n"
+import { jobSlug } from "../jobDetail/formatting"
 
 export type EditableProposal = Pick<ChatProposal, "id" | "kind" | "title" | "slug" | "body" | "proposed" | "epic_bundle" | "app_update_path"> & {
   dependency_slugs?: string[]
@@ -30,7 +31,7 @@ export type DependencyPill = {
 export function initialJobDependencyPills(proposal: EditableProposal): DependencyPill[] {
   return (proposal.depends_on_job_ids || []).map((id) => ({
     key: String(id),
-    label: `JOB-${id}`,
+    label: jobSlug(id),
     requirement: proposal.dependency_requirements?.find((entry) => entry.job_id === id) || { job_id: id, satisfaction_mode: "success" }
   }))
 }
