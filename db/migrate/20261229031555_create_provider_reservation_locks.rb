@@ -1,7 +1,7 @@
 class CreateProviderReservationLocks < ActiveRecord::Migration[8.1]
   def up
     create_table :provider_reservation_locks, if_not_exists: true do |t|
-      t.references :user, null: false, foreign_key: true, index: { unique: true }
+      t.references :user, null: false, foreign_key: false, index: { unique: true }
       t.timestamps
     end
 
