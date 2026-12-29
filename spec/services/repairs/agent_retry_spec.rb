@@ -82,6 +82,19 @@ RSpec.describe Repairs::AgentRetry do
   context "after authentication failure" do
     let(:code) { "provider_auth_expired" }
 
+    it "ignores a late pass from a superseded probe and admits only the current one" do
+      retry_mode = mode("recheck_external")
+      first, latest = Array.new(2) { retry_mode.enqueue_probe(actor: user, origin: "job_page") }
+      allow(AgentProviders.for("claude")).to receive(:probe).and_return(ProviderProbes::ResultMapper::Result.new("passed", nil, {}))
+      RecheckAgentJob.perform_now(first.id, user.id, "job_page")
+      expect(first.reload.result_code).to eq("passed")
+      expect(step.runs.count).to eq(1)
+      RecheckAgentJob.perform_now(latest.id, user.id, "job_page")
+      expect(step.runs.count).to eq(2)
+      expect(retry_mode.execute(probe: latest.reload)).not_to be_success
+      expect(step.runs.count).to eq(2)
+    end
+
     it "does not retry on failed probes and retries once on a matching pass" do
       retry_mode = mode("recheck_external")
       expect(retry_mode.preflight).to be_eligible

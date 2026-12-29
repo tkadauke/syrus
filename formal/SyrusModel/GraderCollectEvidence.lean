@@ -164,17 +164,69 @@ theorem rerun_pass_only_on_evidence {ci : Bool} (batch : List RerunEntry)
       exact False.elim (kept ((RepairReuse.rerun_graders_never_carries_red_forward e.member).mp hreset))
     · rfl
 
-/-- A review decision can release the review continuation only. The grader
-collector still requires the complete independent plan before consuming. -/
-def afterReview (released : Bool) (input : List Evidence) : Nat :=
-  if released then (collect false input).overridesConsumed else 0
+/-- One immutable required plan downstream of a review. A committed skip
+or panel override makes the continuation runnable. Only collection writes
+grader results. Dispatch must observe a successful collect before advancing.
+Other steps, failed transactions and repeated requests stutter. -/
+inductive GateEvent where
+  | skip | panel | collectPlan | dispatch
+  deriving DecidableEq
 
-theorem review_preserves_grader_gate (released : Bool) (input : List Evidence)
-    (h : afterReview released input > 0) :
-    released = true ∧ (applyOverrides input).1.all accepted = true := by
-  cases released with
-  | false => simp [afterReview] at h
-  | true => exact ⟨rfl, override_consumed_only_when_gate_can_advance (by simpa [afterReview] using h)⟩
+structure GateState where
+  released : Bool := false
+  result : Option Verdict := none
+  advanced : Bool := false
+
+def gateStep (input : List Evidence) (s : GateState) : GateEvent → GateState
+  | .skip | .panel => { s with released := true }
+  | .collectPlan =>
+    if s.released && s.result.isNone then { s with result := some (collect false input) } else s
+  | .dispatch =>
+    if s.result.any (·.passes) then { s with advanced := true } else s
+
+def GateState.safe (input : List Evidence) (s : GateState) : Prop :=
+  (∀ v, s.result = some v → s.released = true ∧ v = collect false input) ∧
+  (s.advanced = true → s.result = some (collect false input) ∧ (collect false input).passes = true)
+
+theorem gate_preserves (input : List Evidence) (s : GateState) (e : GateEvent)
+    (h : s.safe input) : (gateStep input s e).safe input := by
+  cases e with
+  | skip | panel => exact ⟨fun v hv => ⟨rfl, (h.1 v hv).2⟩, h.2⟩
+  | collectPlan =>
+    simp only [gateStep]
+    split
+    · rename_i guard
+      simp at guard
+      exact ⟨fun v hv => ⟨guard.1, (Option.some.inj hv).symm⟩, fun ha => ⟨rfl, (h.2 ha).2⟩⟩
+    · exact h
+  | dispatch =>
+    simp only [gateStep]
+    split
+    · rename_i guard
+      cases hr : s.result with
+      | none => simp [hr] at guard
+      | some v =>
+        have eq := (h.1 v hr).2
+        simp [hr, eq] at guard
+        exact ⟨fun w hw => h.1 w (hr.trans hw), fun _ => ⟨congrArg some eq, guard⟩⟩
+    · exact h
+
+theorem review_schedule_safe (input : List Evidence) (events : List GateEvent)
+    (s : GateState) (h : s.safe input) : (events.foldl (gateStep input) s).safe input := by
+  induction events generalizing s with
+  | nil => exact h
+  | cons e rest ih => exact ih _ (gate_preserves input s e h)
+
+theorem review_preserves_grader_gate (input : List Evidence) (events : List GateEvent) :
+    let final := events.foldl (gateStep input) ({} : GateState)
+    final.advanced = true ∨ (∃ v, final.result = some v ∧ v.overridesConsumed > 0) →
+      final.released = true ∧ (applyOverrides input).1.all accepted = true := by
+  have h := review_schedule_safe input events {} (by simp [GateState.safe])
+  intro final action
+  rcases action with advanced | ⟨v, result, consumed⟩
+  · exact ⟨(h.1 _ (h.2 advanced).1).1, (h.2 advanced).2⟩
+  · obtain ⟨released, rfl⟩ := h.1 v result
+    exact ⟨released, override_consumed_only_when_gate_can_advance consumed⟩
 
 end GraderCollectEvidence
 end SyrusModel
