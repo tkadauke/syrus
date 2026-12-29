@@ -2123,6 +2123,15 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
       expect(node_ids).to contain_exactly("epic_#{epic_a.id}")
     end
 
+    it "includes derived landing alongside the stored Epic state" do
+      Factories.job_record(user: user, repository: repository, epic: epic_a, state: "landing")
+      get "/api/v1/app/epics/graph"
+
+      expect(parse_body.fetch("nodes").first).to include(
+        "state" => epic_a.state, "work_status" => hash_including("effective_state" => "landing")
+      )
+    end
+
     it "returns derivable graph node fields and pagination metadata" do
       epic_a
 
