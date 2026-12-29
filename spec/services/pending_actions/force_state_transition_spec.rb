@@ -48,6 +48,7 @@ RSpec.describe PendingActions::ForceStateTransition do
     expect(action.confirm!(user: admin)).to be true
 
     expect(job.reload.state).to eq("failed")
+    expect(StateTransition.for_subject(job).order(:id).last).to have_attributes(source: "operator", user: admin)
     expect(action.reload).to be_confirmed
     expect(action.result).to eq(job)
     expect(JobLog.where(run: run).pluck(:chunk)).to include(a_string_matching(/forced Job event force_fail: implemented -> failed/))

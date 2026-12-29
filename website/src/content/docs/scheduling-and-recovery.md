@@ -267,6 +267,14 @@ Confirmation starts a `break_glass_repair` Workflow. Its repair agent stops
 after 15 minutes or 100 provider-reported tool calls per Run, whichever comes
 first. Exhausting either budget requires operator review.
 
+The repair reserves the Job and the locks held by its waiting work. A running
+unit must finish before the repair can start. While the repair is queued,
+blocked, or running, automatic reconciliation skips the Job and retries wait.
+Syrus records who confirmed manual and break-glass runs. For break-glass
+writes, it also records how to undo each change. The GitHub broker supports
+issue and PR edits, labels, new comments, branch updates, and Git pushes.
+It refuses writes for which it cannot record an inverse.
+
 Run a separate worker built from your matching worker image with
 `docker build -f Dockerfile.break-glass --build-arg WORKER_IMAGE=<worker-image> -t syrus-worker-break-glass .`.
 This image installs the GitHub CLI and advertises `toolchain:gh_broker`.

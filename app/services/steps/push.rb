@@ -20,6 +20,7 @@ module Steps
 
       log("push: pushing branch #{workspace.branch_name} (#{workflow.slug})")
       git = streaming_git(env: { "GIT_TERMINAL_PROMPT" => "0" })
+      previous_head = break_glass_remote_head
       begin
         authenticated_git("git_push", git: git) { |push_url| push_branch(git, push_url) }
       rescue GithubPushProtection::Rejected => e
@@ -29,6 +30,7 @@ module Steps
           end
         end
       end
+      journal_push!(previous_head) if previous_head
       record_accepted_push!
       persist_pushed_all_changes_version!
       apply_job_metadata_refresh
@@ -37,6 +39,30 @@ module Steps
     end
 
     private
+
+    def break_glass_remote_head
+      return unless workflow.trigger_kind == Workflows::BreakGlassRepair.trigger_kind
+
+      BreakGlassEffect.operator_for(run)
+      GithubClient.for(repository:, user: job.user).branch_head_sha(repository.slug, workspace.branch_name).presence ||
+        raise(BreakGlass::GithubWrite::NoInverse)
+    rescue Octokit::NotFound
+      "0" * 40
+    end
+
+    def journal_push!(previous_head)
+      return if workflow.artifact(BranchTruth::ADOPTED_ARTIFACT).present?
+
+      previous_head = workflow.artifact("push_rebase_remote_sha").presence || previous_head
+      tip = head_sha
+      return if tip == previous_head
+
+      ref = "refs/heads/#{workspace.branch_name}"
+      BreakGlassEffect.record!(run:, subject: repository, tool: "git_push", before: { ref => previous_head },
+        inverse: { restore_refs: { ref => { sha: previous_head, expected: tip } } }) do
+        { ref => tip }
+      end
+    end
 
     def verify_manual_break_glass_outcomes!
       return unless ::ManualAgenticRun::REPAIR_KINDS.include?(workflow.trigger_kind)
@@ -47,7 +73,9 @@ module Steps
     end
 
     def apply_job_metadata_refresh
-      result = JobMetadataRefreshApplier.new(workflow).call
+      result = JobMetadataRefreshApplier.new(workflow).call do |pr, fields|
+        journal_pr_edit!(pr, fields)
+      end
       log("push: #{result}") if result.present?
     end
 
@@ -141,6 +169,18 @@ module Steps
       nil
     end
 
+    def journal_pr_edit!(pr, fields)
+      return unless workflow.trigger_kind == Workflows::BreakGlassRepair.trigger_kind
+
+      repo = job.effective_pr_repository
+      before = fields.keys.index_with { |key| pr.public_send(key) }
+      path = "/repos/#{repo.slug}/pulls/#{job.pr_number}"
+      BreakGlassEffect.record!(run:, subject: repo, tool: "github", before:,
+        inverse: { method: "PATCH", path:, body: before }) do
+        { method: "PATCH", path:, fields: }
+      end
+    end
+
     def update_managed_pr_footers
       return if job.pr_number.blank?
 
@@ -149,6 +189,7 @@ module Steps
       pr = client.pull_request(pr_repo.slug, job.pr_number, bypass_cache: true)
       body = PrCostFooter.apply(PrStackFooter.apply(pr.body.to_s, job), job)
       client.update_pull_request_body(pr_repo.slug, job.pr_number, body)
+      journal_pr_edit!(pr, body:)
       log("push: updated PR ##{job.pr_number} managed footers")
     end
   end
