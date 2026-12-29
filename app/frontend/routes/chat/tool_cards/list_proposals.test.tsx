@@ -28,7 +28,7 @@ const proposal = {
   depends_on_job_ids: [12],
   depends_on_epic_ids: [3],
   dependency_requirements: [
-    { job_id: 81, satisfaction_mode: "deployed", required_deployment_stage_name: "production" },
+    { job_id: 81, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" },
     { proposal_slug: "requirement-proposal", satisfaction_mode: "success" }
   ],
   target_epic: { epic_id: 9, title: "Interface polish" },
@@ -38,7 +38,9 @@ const proposal = {
 describe("list_proposals tool card", () => {
   it("registers under the normalized MCP tool name and summarizes the count", () => {
     expect(context().toolName).toBe(listProposalsToolCard.toolName)
-    expect(listProposalsToolCard.collapsedSummary?.(context({ parsedResult: { proposals: [proposal] } }))).toBe("1 proposal")
+    expect(listProposalsToolCard.collapsedSummary?.(context({ parsedResult: { proposals: [proposal] } }))).toBe(
+      "1 proposal · rich-card → JOB-81 · deployment stage · production · rich-card → requirement-proposal · success"
+    )
   })
 
   it.each([
@@ -57,7 +59,7 @@ describe("list_proposals tool card", () => {
     expect(screen.getByRole("link", { name: "JOB-44" })).toHaveAttribute("href", "/jobs/44")
     expect(screen.getByText("release-epic")).toBeInTheDocument()
     expect(screen.getByText("requirement-proposal")).toBeInTheDocument()
-    expect(screen.getByText(/deployed: production/)).toBeInTheDocument()
+    expect(screen.getByText(/deployment stage: production/)).toBeInTheDocument()
     expect(screen.getAllByText("shared-primitives")).toHaveLength(1)
     expect(screen.getByRole("button", { name: "Show more" })).toBeInTheDocument()
     fireEvent.click(screen.getByRole("link", { name: "https://example.test/details" }))

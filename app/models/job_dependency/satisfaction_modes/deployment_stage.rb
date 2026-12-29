@@ -44,13 +44,13 @@ class JobDependency
 
         plan = RepoDeploymentStagesReader.for_repository(repository)
         unless plan.enabled?
-          dependency.errors.add(:required_deployment_stage_name, "requires deployment_stages to be configured for the upstream repository")
+          dependency.errors.add(:required_deployment_stage_name, I18n.t("services.proposal_dependencies.tracking_disabled"))
           return
         end
 
         return if plan.stages.any? { |stage| stage.name == stage_name }
 
-        dependency.errors.add(:required_deployment_stage_name, "is not configured for the upstream repository")
+        dependency.errors.add(:required_deployment_stage_name, I18n.t("services.proposal_dependencies.unknown_stage"))
       end
     end
   end

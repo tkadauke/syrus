@@ -4,7 +4,7 @@ module Mcp::Tools
   class ListProposalsTool < MCP::Tool
     tool_name "list_proposals"
 
-    description "List every proposal in this chat session, including filed and discarded proposals."
+    description "List every proposal in this chat session, including filed and discarded proposals. Check dependency_requirements for each Job ID or proposal slug, its satisfaction mode and any required upstream stage."
 
     input_schema(properties: {})
 
