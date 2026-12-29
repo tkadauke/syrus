@@ -850,6 +850,7 @@
   "coverage_not_covered": "Not covered",
   "source_coverage_loading": "Loading coverage data...",
   "source_coverage_expired": "Line coverage data has expired for this workflow.",
+  "dependency_orphaned": "Proposal {{slug}} is unavailable. Add a replacement dependency before removing this one.",
   "dependency_unresolved": "Unresolved dependency",
   "dependency_missing": "Missing dependency",
   "generating_title": "Generating title...",

@@ -831,6 +831,7 @@
   "coverage_not_covered": "Non opertum",
   "source_coverage_loading": "Data coberturarum onerantur...",
   "source_coverage_expired": "Data linealia coberturarum pro hoc cursu exspiraverunt.",
+  "dependency_orphaned": "Propositum {{slug}} deest. Aliam dependentiam adde antequam hanc tollas.",
   "dependency_unresolved": "Dependentia insoluta",
   "dependency_missing": "Dependentia desit",
   "generating_title": "Titulus generatur...",

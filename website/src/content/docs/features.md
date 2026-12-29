@@ -1617,6 +1617,14 @@ connects the Jobs. If the stage disappeared, confirmation fails and the
 pending gate stays in place. Restore the stage or correct the dependency
 before retrying. Open children of one Epic land together, so use `success`
 between them and put work requiring a prior rollout in a separate Epic or Job.
+
+Withdrawing or rejecting an upstream proposal leaves every filed Job that
+depends on it blocked, including Jobs waiting for default success. Use
+`add_job_dependency` in Chat to add a replacement Job with the intended mode
+and stage. Then remove the unavailable proposal from the dependent Job’s
+dependency list. Remove these references before permanently deleting the
+proposal or its chat.
+
 Manual dependency edits can also mark a cleanup or teardown gate as
 wait-until-closed. Those edges start once the target reaches any terminal close;
 normal implementation dependencies continue to require successful completion.
