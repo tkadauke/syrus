@@ -98,6 +98,8 @@ RSpec.describe PendingActions::CoworkerEnvironmentAction do
 
     expect { invocation("deny_coworker_environment_publication", reason: "candidate violates policy").call }
       .to change { revision.reload.state }.from("candidate").to("rejected")
+    audit = AdminAction.find_by!(user: admin, action: "pending_action_deny_coworker_environment_publication")
+    expect(audit.params.fetch("result")).to eq("type" => "Coworkers::EnvironmentRevision", "id" => revision.id)
 
     expect {
       invocation("deny_coworker_environment_publication", reason: "deny stale candidate").call
