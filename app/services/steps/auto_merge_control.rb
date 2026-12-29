@@ -114,18 +114,25 @@ module Steps
       MergeabilityRecorder.record_github!(job: job, pr: pr)
     end
 
+    # The Run's and Step's own cancels would cascade to the Workflow with no
+    # cause, and the attributed cancel below would then find the Workflow
+    # already cancelled and record nothing: every deferred landing read as an
+    # unattributed cancellation. Cancel them without their cascades so this
+    # deferral is the recorded cause.
     def cancel_workflow!
-      run.cancel! if run.may_cancel?
-      run.save!
-      step.cancel! if step.may_cancel?
-      step.save!
+      run.cancel_without_step_cascade!
+      Step.suppress_cancel_cascade do
+        step.cancel! if step.may_cancel?
+        step.save!
+      end
       WorkUnits::WorkflowCancellation.cancel!(
         workflow,
         reason: "landing_deferred",
         artifacts: {
           "cancelled_reason" => "landing_deferred",
           "cancelled_at" => Time.current.iso8601
-        }
+        },
+        cause: { initiator_class: "Step", initiator_id: step.id, control_path: "#{step.kind}#defer_landing" }
       )
     end
 
