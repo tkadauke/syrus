@@ -106,6 +106,7 @@ retain their existing authentication.
   rule view access. Changing the schedule requires edit and activation access.
   For external targets, the credential must also allow the person changing
   the schedule to use it through the app, even if an administrator published the rule.
+  For MySQL, allowing only `mysql_db_browser_admin` prevents non-admin schedule changes.
 - **Check history** requires separate check view access per rule. Open a
   check to see its trigger, version, bounds, work, timing, deferrals and
   failure code. Cursor permission reveals bound values. An incomplete check

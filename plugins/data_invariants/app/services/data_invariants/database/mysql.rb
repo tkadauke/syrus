@@ -10,17 +10,12 @@ module DataInvariants
         false
       end
 
-      # An admin preview and a scheduled chat scan use different MySQL tools.
-      # Check the publisher's access without leasing another password.
-      def authorize_execution!(publisher)
-        credential = super
-        return if publisher.surface == context.surface
+      def authorize_execution!(actor)
+        super
+        return if actor.surface == context.surface
 
         connection = connections.sole
-        raise Rejected if publisher.chat? && !connection.agentic_access_enabled?
-
-        allowed = Array(credential.allowed_tools)
-        raise Rejected unless allowed.empty? || allowed.include?(credential_tool(publisher))
+        raise Rejected if actor.chat? && !connection.agentic_access_enabled?
       rescue ActiveRecord::SoleRecordExceeded
         raise Rejected
       end
