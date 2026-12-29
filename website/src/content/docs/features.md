@@ -1617,11 +1617,21 @@ pending gate stays in place. Restore the stage or correct the dependency
 before retrying. Open children of one Epic land together, so use `success`
 between them and put work requiring a prior rollout in a separate Epic or Job.
 
-To make every child wait for an upstream Job, set
-`epic.dependency_requirements` in `propose_epic_with_jobs`. For example,
-a client Epic can wait for production delivery of an unfiled API Job
-with `{"proposal_slug":"publish-api","satisfaction_mode":"deployment_stage","required_deployment_stage_name":"production"}`
-in that array. Either card can be confirmed first. A merge or a staging
+To make every child wait for an upstream Job, add a requirement to
+`epic.dependency_requirements` in `propose_epic_with_jobs`. This example
+makes a client Epic wait until the proposed API Job reaches production.
+
+```json
+{
+  "proposal_slug": "publish-api",
+  "satisfaction_mode":
+    "deployment_stage",
+  "required_deployment_stage_name":
+    "production"
+}
+```
+
+You can confirm either card first. A merge or a staging
 deployment leaves the Epic blocked. Use `job_id` for an existing Job.
 A bare `epic.depends_on_job_ids` entry still requires successful closure.
 Use `epic.depends_on_proposal_slugs` for upstream Epics. Withdrawing an
