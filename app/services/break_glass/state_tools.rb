@@ -151,10 +151,10 @@ module BreakGlass
 
       private
 
-      def apply!
+      def apply!(**options)
         event = args.fetch(:event)
         raise Refused.new(:unknown_event) unless self.class.events.include?(event)
-        raise Refused.new(:invalid_transition) unless subject.public_send("may_#{event}?") && subject.public_send("#{event}!")
+        raise Refused.new(:invalid_transition) unless subject.public_send("may_#{event}?") && subject.public_send("#{event}!", **options)
         subject.save!
       end
     end
@@ -166,8 +166,10 @@ module BreakGlass
       private
 
       def apply!
-        super
-        expected = JobStateRepair::ForceTransition::EXPECTED_STATES.fetch(args.fetch(:event))
+        event = args.fetch(:event)
+        options = event == "approve" ? { via: "operator", by_user: StateTransition.current_user } : {}
+        super(**options)
+        expected = JobStateRepair::ForceTransition::EXPECTED_STATES.fetch(event)
         raise Refused.new(:unexpected_state) unless expected.include?(subject.reload(lock: true).state)
       end
     end
@@ -252,9 +254,14 @@ module BreakGlass
 
       def apply!
         raise Refused.new(:ineligible) unless subject.queued? && (subject.workflow&.queued? || subject.workflow&.running?)
-        enqueued = subject.reenqueue!
-        raise Refused.new(:enqueue_failed) unless enqueued.is_a?(RunJob)
-        @queue_job_id = enqueued.job_id
+        subject.reenqueue! do |dispatch, options|
+          @queue_job_id = dispatch.job_id
+          # Solid Queue commits independently of the primary database.
+          ActiveRecord.after_all_transactions_commit do
+            raise Refused.new(:enqueue_failed) unless dispatch.enqueue(options)
+          end
+        end
+        raise Refused.new(:enqueue_failed) unless @queue_job_id
       end
 
       def snapshot

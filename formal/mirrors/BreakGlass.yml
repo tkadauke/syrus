@@ -10,7 +10,9 @@ models:
       retry, prepare and distributed grader. Separately sample process polls,
       provider timeouts and budget classification at both boundaries.
       Compare the break_glass_effects fixture against the registered tools,
-      Job event and column inventories and sampled AASM events.
+      Job event and column inventories and sampled AASM events. Exercise
+      registered calls and count journal rows for scoped, foreign, shared,
+      unauthorized and stale-value inputs.
       Additional hashes track callers carrying the repair kind through launch,
       role selection and publication. Their side effects are outside the
       checkpoint properties as documented in BreakGlass.lean.
@@ -366,11 +368,11 @@ models:
   - path: app/services/break_glass/state_tools.rb
     owner: Transition
     method: apply!
-    sha: 4f32654a4d286a14
+    sha: 336ac1a42aae1cbc
   - path: app/services/break_glass/state_tools.rb
     owner: JobTransition
     method: apply!
-    sha: 5002f94276c3bc7b
+    sha: d39757cc4654d87a
   - path: app/services/break_glass/state_tools.rb
     owner: StepTransition
     method: resolve
@@ -414,7 +416,7 @@ models:
   - path: app/services/break_glass/state_tools.rb
     owner: ReenqueueWork
     method: apply!
-    sha: 3e44aaa84f516240
+    sha: d1cec9f4012d80c5
   - path: app/services/break_glass/state_tools.rb
     owner: SetColumn
     constant: COLUMNS
@@ -455,3 +457,11 @@ models:
     owner: ReenqueueWork
     method: snapshot
     sha: de58ca8017a6d3e0
+  - path: app/models/run.rb
+    owner: Run
+    method: reenqueue!
+    sha: e077e5ec4de76f8c
+  - path: app/models/run.rb
+    owner: Run
+    method: enqueue_run_job
+    sha: a1a8a5abfbe22773

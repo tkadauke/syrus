@@ -4,7 +4,7 @@ models:
   - path: app/models/run.rb
     owner: Run
     method: enqueue_run_job
-    sha: 6a878e7524baf6f4
+    sha: a1a8a5abfbe22773
   - path: app/jobs/run_job.rb
     owner: RunJob
     method: perform
