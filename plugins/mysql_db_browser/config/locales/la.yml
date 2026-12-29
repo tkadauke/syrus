@@ -1,0 +1,7 @@
+la:
+  mysql_db_browser:
+    pg_invalid_date: "Diem validum insere."
+    pg_blank: "Sententiam SQL insere."
+    pg_read_only: "PostgreSQL tantum legi potest per SELECT vel EXPLAIN SELECT simplex. Scriptura, lectiones cum claustris, EXPLAIN ANALYZE, coniunctiones inter schemata in fabricatore et diagnostica viva non praebentur."
+    pg_unavailable: "Profilum PostgreSQL non praesto est."
+    pg_limit: "Eventus catalogi nimis magnus est."

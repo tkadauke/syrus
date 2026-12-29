@@ -1,9 +1,42 @@
-# MySQL DB Browser
+# DB Browser
 
 Saved database profiles survive browser disablement, removal and purge.
 Credential Store retains referenced credentials and their access history.
 Existing MySQL IDs, agent grants and write settings stay in effect when
-you re-enable the browser. These routes and tools only accept MySQL profiles.
+you re-enable the browser. The five `mysql_db_browser_*` tools and MySQL connection management
+actions accept only MySQL profiles.
+
+## PostgreSQL
+
+Open a saved profile in **Admin → DB Browser**. The profile fixes the database.
+Select a schema, then a table for Content, Structure or the query builder.
+The builder joins tables in one schema. For cross-schema reads, qualify each
+relation in the Query tab, for example `SELECT * FROM "Sales"."Order Items"`.
+The default schema and search path apply to unqualified names. Live diagnostics,
+editing PostgreSQL profiles here, writes, locking reads, multiple statements,
+EXPLAIN options including ANALYZE, and administrative functions are unsupported.
+
+A PostgreSQL credential must allow `postgresql.admin` for the admin surface or
+`postgresql.read` for the relevant chat or workflow surface. Agents also need
+agentic access enabled and approval for the operation. Use
+`db_browser_postgresql_read` with `operation` set to `profiles`, then pass the
+returned `profile_id` for `schemas`, `tables`, `describe` or `query`. Supply
+`schema` for tables and describe, and `table` for describe. Schema roots appear
+in the `databases` array. For a query, send `sql` and optional `limit` and
+`binds`, for example `{"sql":"SELECT $1::text","binds":["hello"]}`.
+Binds accept strings, numbers, booleans and null. Use explicit casts for
+ambiguous types. Bind values are omitted from the SQL audit.
+
+Each read requires a verified read-only transaction. Use a least-privileged
+role and restrict access to functions with external side effects. SELECT and
+plain EXPLAIN SELECT stream up to 100 rows by default, at most 500 rows and
+1,000,000 bytes of values. Long values are shortened after 2,000 bytes. Check
+`truncated` before drawing conclusions. The grid pages up to 200 rows at a time.
+Queries time out after five seconds or sooner if the lease expires. Use Cancel
+in the Query tab to stop a pending query. Cancellation across web processes
+uses the shared cache.
+
+## MySQL
 
 The `mysql_db_browser` plugin (`plugins/mysql_db_browser/`) lets an operator
 register connections to arbitrary external MySQL databases and browse/query

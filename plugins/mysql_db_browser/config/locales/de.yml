@@ -1,0 +1,7 @@
+de:
+  mysql_db_browser:
+    pg_invalid_date: "Gib ein gültiges Datum ein."
+    pg_blank: "Gib eine SQL-Anweisung ein."
+    pg_read_only: "PostgreSQL erlaubt nur Lesezugriffe mit SELECT und einfachem EXPLAIN SELECT. Schreibzugriffe, sperrende Abfragen, EXPLAIN ANALYZE, schemaübergreifende Joins im Editor und Live-Diagnosen sind nicht verfügbar."
+    pg_unavailable: "PostgreSQL-Profil nicht verfügbar."
+    pg_limit: "Katalogergebnis zu groß."

@@ -30,10 +30,10 @@ module CredentialStore
       if names.any?
         path = names.map { |name| client.quote_ident(name) }.join(", ")
         client.exec_params("SELECT pg_catalog.set_config('search_path', $1, false)", [ path ])
-        raise DatabaseConnections::Unavailable unless client.exec("SELECT pg_catalog.current_schema()").getvalue(0, 0) == names.first
+        raise DatabaseConnections::Unavailable, "PostgreSQL connection unavailable" unless client.exec("SELECT pg_catalog.current_schema()").getvalue(0, 0) == names.first
       end
       yield client, self
-    rescue PG::Error, DatabaseConnections::Unavailable
+    rescue PG::Error
       raise DatabaseConnections::Unavailable, "PostgreSQL connection unavailable", cause: nil
     ensure
       client&.finish

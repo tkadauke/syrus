@@ -3,6 +3,8 @@ module Api
     module App
       module Admin
         class MysqlQueryController < Syrus::Host::AppAdminController
+          include ::MysqlDbBrowser::BrowserConnection
+
           before_action :require_mysql_db_browser_enabled
           before_action :set_connection
 
@@ -12,13 +14,23 @@ module Api
           # Raw SQL - the Query tab, and the Live-diagnostics tab's canned
           # system-table SELECTs.
           def execute
-            render json: executor.execute(params.dig(:mysql_query, :sql), user: Syrus::Host::Current.user)
+            options = dialect.query_options(params[:mysql_query])
+            render json: executor.execute(params.dig(:mysql_query, :sql), user: Syrus::Host::Current.user, **options)
           rescue ::MysqlDbBrowser::QueryExecutor::BlankStatement => e
             render_error("blank_statement", e.message, status: :unprocessable_content)
           rescue ::MysqlDbBrowser::QueryExecutor::WriteNotAllowed => e
             render_error("write_not_allowed", e.message, status: :forbidden)
           rescue ::MysqlDbBrowser::QueryExecutor::Unavailable => e
             render_error("connection_unavailable", e.message, status: :bad_gateway)
+          end
+
+          def cancel
+            key = ::MysqlDbBrowser::PostgresqlExecutor.cancellation_key(Syrus::Host::Current.user, @connection, params[:query_id])
+            service = Syrus::Host::DatabaseProfiles.connections(context: admin_credential_context, consumer: "postgresql.admin")
+            raise ActiveRecord::RecordNotFound unless key && service&.find(@connection.id)
+
+            Rails.cache.write(key, true, expires_in: 30.seconds)
+            render json: { requested: true }
           end
 
           # Grid-first Content tab: builds a SELECT from the table's
@@ -65,7 +77,7 @@ module Api
             join_columns = join ? table_columns(params[:database], join[:table]) : []
 
             compiler = ::MysqlDbBrowser::QueryBuilderCompiler.new(
-              spec: spec,
+              spec: spec, dialect: dialect,
               database: params[:database],
               base_table: spec[:table],
               base_columns: base_columns,
@@ -75,7 +87,12 @@ module Api
             filter_tree = Syrus::Host::Filters::QueryParam.decode(params[:q])
 
             result = executor.execute_select(user: Syrus::Host::Current.user, limit: compiler.limit) do |client|
-              where_clause = filter_tree.present? ? ::MysqlDbBrowser::FilterTreeSqlCompiler.new(client: client, filter_schema: compiler.filter_schema, identifier_prefix: params[:database]).compile(filter_tree) : nil
+              if filter_tree.present?
+                where_clause = ::MysqlDbBrowser::FilterTreeSqlCompiler.new(
+                  client:, dialect:, filter_schema: compiler.filter_schema,
+                  identifier_prefix: params[:database], resolve_column: compiler.method(:filter_column)
+                ).compile(filter_tree)
+              end
               compiler.sql(where_clause: where_clause)
             end
 
@@ -128,30 +145,23 @@ module Api
           end
 
           def executor
-            @executor ||= ::MysqlDbBrowser::QueryExecutor.new(
+            @executor ||= dialect.executor.new(
               @connection,
               context: admin_credential_context,
-              tool_name: ::MysqlDbBrowser::CredentialMaterial::ADMIN_TOOL_NAME
+              tool_name: dialect.admin
             )
           end
 
           def schema_inspector
-            @schema_inspector ||= ::MysqlDbBrowser::SchemaInspector.new(
+            @schema_inspector ||= dialect.inspector.new(
               @connection,
               context: admin_credential_context,
-              tool_name: ::MysqlDbBrowser::CredentialMaterial::ADMIN_TOOL_NAME
-            )
-          end
-
-          def admin_credential_context
-            Syrus::Host::ToolContext.new(
-              surface: Syrus::Host::MysqlConnection::ADMIN_SURFACE, role: nil, user: Syrus::Host::Current.user,
-              allowed_repository_ids: Syrus::Host::RepositoryRecord.ids
+              tool_name: dialect.admin
             )
           end
 
           def build_select(client:, filter_tree:, filter_schema:, sort_column:, sort_direction:, per_page:, offset:)
-            where_clause = filter_tree.present? ? ::MysqlDbBrowser::FilterTreeSqlCompiler.new(client: client, filter_schema: filter_schema).compile(filter_tree) : nil
+            where_clause = filter_tree.present? ? ::MysqlDbBrowser::FilterTreeSqlCompiler.new(client: client, dialect: dialect, filter_schema: filter_schema).compile(filter_tree) : nil
             sql = +"SELECT * FROM #{quote_identifier(params[:database])}.#{quote_identifier(params[:table])}"
             sql << " WHERE #{where_clause}" if where_clause.present?
             sql << " ORDER BY #{quote_identifier(sort_column)} #{sort_direction}" if sort_column
@@ -160,7 +170,7 @@ module Api
           end
 
           def quote_identifier(name)
-            ::MysqlDbBrowser::SqlIdentifier.quote(name)
+            dialect.quote(name)
           end
 
           def sortable_column(columns, requested)
@@ -171,10 +181,6 @@ module Api
           def clamp_per_page(value)
             raw = value.presence&.to_i || DEFAULT_PER_PAGE
             [ [ raw, 1 ].max, MAX_PER_PAGE ].min
-          end
-
-          def set_connection
-            @connection = Syrus::Host::MysqlConnection.find(params[:id])
           end
 
           def require_mysql_db_browser_enabled

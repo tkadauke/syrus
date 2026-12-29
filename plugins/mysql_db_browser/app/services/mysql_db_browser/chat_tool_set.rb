@@ -1,16 +1,12 @@
 require "mcp"
 
 module MysqlDbBrowser
-  # Schema-browse and query-execution tools for workflow/chat agents,
-  # gated per-connection rather than globally: availability only requires
-  # the plugin to be enabled and at least one MysqlConnection to have opted
-  # into agentic access, since the real authorization check (which specific
-  # connection, per AgenticAccess) happens inside each tool's #call once the
-  # agent names a mysql_connection_id.
+  # Gate discovery on configuration. Credential Store checks access for the
+  # actual caller, engine and profile on each operation.
   class ChatToolSet
     include Syrus::Host::GatedToolSet
 
-    gated_by plugin: MysqlDbBrowser, model: Syrus::Host::MysqlConnection, label: "MySQL DB Browser"
+    gated_by plugin: MysqlDbBrowser, model: Syrus::Host::DatabaseProfiles, label: "MySQL DB Browser"
 
     TOOL_CLASSES = [
       ListConnectionsTool,
@@ -42,11 +38,34 @@ module MysqlDbBrowser
       }
     )
 
+    def self.postgresql_ids(user)
+      context = Syrus::Host::ToolContext.new(surface: :chat, role: Syrus::Host::AgentRole::CHAT_PLANNER, user:)
+      Array(Syrus::Host::DatabaseProfiles.connections(context:, consumer: "postgresql.read")&.list).map(&:id)
+    end
+
+    def self.coworker_grants
+      super + [ {
+        name: "postgresql.read", label: "Read PostgreSQL profiles",
+        description: PostgresqlReadTool.description_value, tools: [ PostgresqlReadTool.tool_name ],
+        default_policy: "confirm", maximum_policy: "confirm",
+        scope_options_callback: ->(user:) { postgresql_ids(user) },
+        scope_label_callback: ->(id) { "PostgreSQL #{id}" },
+        valid_scope_callback: ->(id, user:) { postgresql_ids(user).map(&:to_s).include?(id.to_s) }
+      } ]
+    end
+
     def self.available_for?(_chat_session, tier:)
       %i[essential deferred].include?(tier.to_sym) && gated?
     end
 
+    def self.tool_classes
+      return TOOL_CLASSES unless Syrus::Host::DatabaseProfiles.exists?(engine: "postgresql")
+
+      TOOL_CLASSES + [ PostgresqlReadTool ]
+    end
+
     DESCRIPTORS = {
+      "db_browser_postgresql_read" => "postgresql.browser/read@v1",
       "mysql_db_browser_list_connections" => "mysql.connection/list@v1",
       "mysql_db_browser_list_databases" => "mysql.database/list@v1",
       "mysql_db_browser_list_tables" => "mysql.table/list@v1",
@@ -56,6 +75,9 @@ module MysqlDbBrowser
 
     def self.tool_definitions(tier: nil, context: nil)
       super.map do |definition|
+        if definition[:name] == PostgresqlReadTool.tool_name
+          definition = definition.merge(coworker_safe: true, capability: "postgresql.read")
+        end
         definition.merge(capability_descriptor: PermissionProvider.capability_descriptor(DESCRIPTORS.fetch(definition.fetch(:name))))
       end
     end

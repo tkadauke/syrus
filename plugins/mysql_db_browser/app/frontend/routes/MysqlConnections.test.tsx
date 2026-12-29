@@ -52,7 +52,7 @@ function stagingConnection(overrides: Record<string, unknown> = {}) {
 
 function setupFetchMock(
   initial = [stagingConnection()],
-  options: { createDelay?: Promise<void>; createError?: boolean; statementSummariesUnavailable?: boolean } = {}
+  options: { queryDelay?: Promise<void>; createDelay?: Promise<void>; createError?: boolean; statementSummariesUnavailable?: boolean } = {}
 ) {
   let connections = initial
   let nextId = Math.max(0, ...initial.map((connection) => connection.id)) + 1
@@ -67,7 +67,8 @@ function setupFetchMock(
     if (url === "/api/v1/app/admin/mysql_connections" && method === "GET") {
       return Promise.resolve(
         jsonResponse({
-          mysql_connections: connections,
+          mysql_connections: connections.filter((row) => !("engine" in row)),
+          postgresql_connections: connections.filter((row) => "engine" in row),
           credential_scope_options: {
             scopes: [
               { value: "user", label: "User" },
@@ -416,6 +417,7 @@ function setupFetchMock(
       )
     }
     if (/\/api\/v1\/app\/admin\/mysql_connections\/\d+\/query$/.test(url) && method === "POST") {
+      await options.queryDelay
       if (options.statementSummariesUnavailable && querySql(body)?.includes("events_statements_summary_by_digest")) {
         return Promise.resolve(
           jsonResponse({
@@ -443,6 +445,7 @@ function setupFetchMock(
       )
     }
 
+    if (url.endsWith("/query/cancel") && method === "POST") return jsonResponse({ requested: true })
     throw new Error(`Unhandled fetch: ${method} ${url}`)
   }) as typeof window.fetch)
 
@@ -471,11 +474,33 @@ describe("MysqlConnections", () => {
     vi.restoreAllMocks()
   })
 
+  it("opens a saved PostgreSQL profile with schemas and read-only guidance", async () => {
+    let resolveQuery!: () => void
+    const queryDelay = new Promise<void>((resolve) => { resolveQuery = resolve })
+    const { calls } = setupFetchMock([stagingConnection({ engine: "postgresql", port: 5432 })], { queryDelay })
+    renderConnections()
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }))
+    expect(await screen.findByText("Schemas")).toBeInTheDocument()
+    expect(screen.getByText(/PostgreSQL is read-only/)).toBeInTheDocument()
+    expect(screen.queryByRole("tab", { name: "Live" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("tab", { name: "Query" }))
+    expect(screen.queryByText(/unless write access is enabled/)).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("SQL statement"), { target: { value: "SELECT 1" } })
+    fireEvent.click(screen.getByRole("button", { name: "Run query" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/query/cancel"))).toBe(true))
+    const request = calls.find((call) => call.url.endsWith("/query"))?.body?.mysql_query as { query_id: string }
+    expect(request.query_id).toHaveLength(36)
+    expect(calls.find((call) => call.url.endsWith("/query/cancel"))?.body).toEqual({ query_id: request.query_id })
+    resolveQuery()
+    await screen.findByRole("button", { name: "Run query" })
+  })
+
   it("lists connections without ever rendering a password", async () => {
     setupFetchMock()
     renderConnections()
 
-    expect(screen.getByRole("main", { name: "MySQL DB Browser" })).toHaveClass(
+    expect(screen.getByRole("main", { name: "DB Browser" })).toHaveClass(
       "flex",
       "h-full",
       "flex-col",
@@ -890,7 +915,7 @@ describe("MysqlConnections", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Connect" }))
 
       expect(await screen.findByText("Browsing Staging")).toBeInTheDocument()
-      expect(screen.getByRole("main", { name: "MySQL DB Browser" })).toHaveClass(
+      expect(screen.getByRole("main", { name: "DB Browser" })).toHaveClass(
         "h-full",
         "overflow-hidden",
         "px-0",

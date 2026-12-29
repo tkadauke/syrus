@@ -10,6 +10,7 @@ export type MysqlDatabaseRow = {
 export type MysqlDatabasesResponse = {
   available: boolean
   generated_at: string
+  truncated?: boolean
   databases: MysqlDatabaseRow[]
 }
 

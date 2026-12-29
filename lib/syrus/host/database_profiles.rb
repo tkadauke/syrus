@@ -21,6 +21,10 @@ module Syrus
         Syrus::Plugin::Dispatch.call(:ecosystem, :database_connections, request)
       end
 
+      def self.exists?(engine: nil)
+        engine ? ::DatabaseProfile.exists?(engine:) : ::DatabaseProfile.exists?
+      end
+
       def self.list(context:)
         return [] unless admin?(context)
 

@@ -1,8 +1,10 @@
 {
   "nav_db_browser": "DB-Browser",
+  "pg_hint": "PostgreSQL erlaubt nur Lesezugriffe mit SELECT und einfachem EXPLAIN SELECT. Schreibzugriffe, sperrende Abfragen, EXPLAIN ANALYZE, schemaübergreifende Joins im Editor und Live-Diagnosen sind nicht verfügbar.",
+  "pg_schemas": "Schemas",
   "heading": "DB-Browser",
-  "description": "Verbindungen zu externen MySQL-Datenbanken registrieren und verwalten.",
-  "aria_page": "MySQL-DB-Browser",
+  "description": "Verwalte MySQL-Verbindungen und durchsuche gespeicherte PostgreSQL-Profile.",
+  "aria_page": "DB Browser",
   "loading": "Verbindungen werden geladen…",
   "error_loading": "Verbindungen konnten nicht geladen werden.",
   "empty": "Noch keine Verbindungen. Füge eine hinzu, um zu beginnen.",

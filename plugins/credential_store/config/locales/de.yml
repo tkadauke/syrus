@@ -1,5 +1,7 @@
 de:
   credential_store:
+    pg_timeout: "PostgreSQL-Abfrage abgebrochen oder Zeitlimit überschritten."
+    pg_failed: "PostgreSQL-Abfrage fehlgeschlagen. Prüfe SQL, Parametertypen und Berechtigungen."
     api:
       managed_credential_allowed_tools: "Erlaubte Werkzeuge für pluginverwaltete Anmeldedaten können hier nicht geändert werden."
       managed_credential_type: "Der Typ pluginverwalteter Anmeldedaten kann hier nicht geändert werden."

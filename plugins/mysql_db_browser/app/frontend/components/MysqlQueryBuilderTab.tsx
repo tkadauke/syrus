@@ -24,10 +24,11 @@ function qualify(table: string, column: string) {
 
 // Mirrors MysqlDbBrowser::QueryBuilderCompiler#alias_for so the sort step's
 // options match the aliases the server will actually generate.
-function aggregationAlias(aggregation: MysqlBuilderAggregation): string {
+function aggregationAlias(aggregation: MysqlBuilderAggregation, base: string, joined?: string): string {
   if (aggregation.alias) return aggregation.alias
   if (aggregation.column === "*") return "row_count"
-  return `${aggregation.function}_${aggregation.column.split(".")[1] ?? aggregation.column}`
+  const table = [base, joined].find((name) => name && aggregation.column.startsWith(`${name}.`))
+  return `${aggregation.function}_${table ? aggregation.column.slice(table.length + 1) : aggregation.column}`
 }
 
 // Given the table currently selected as the join target, resolves which
@@ -142,7 +143,7 @@ export function MysqlQueryBuilderTab({ connectionId, database, table }: { connec
   const sortOptions: MysqlPickerOption[] =
     mode === "summarize"
       ? [
-          ...aggregations.map((aggregation) => ({ value: aggregationAlias(aggregation), label: aggregationAlias(aggregation) })),
+          ...aggregations.map((aggregation) => ({ value: aggregationAlias(aggregation, builderTable, join?.table), label: aggregationAlias(aggregation, builderTable, join?.table) })),
           ...groupBy.map((ref) => ({ value: ref, label: ref }))
         ]
       : columns.length > 0
@@ -216,7 +217,7 @@ export function MysqlQueryBuilderTab({ connectionId, database, table }: { connec
                       <input
                         className="w-32 rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
                         onChange={(event) => updateAggregation(index, { alias: event.target.value || undefined })}
-                        placeholder={aggregationAlias(aggregation)}
+                        placeholder={aggregationAlias(aggregation, builderTable, join?.table)}
                         type="text"
                         value={aggregation.alias ?? ""}
                       />
@@ -348,6 +349,7 @@ export function MysqlQueryBuilderTab({ connectionId, database, table }: { connec
             </p>
           ) : null}
           {result.data && !result.data.available ? <MysqlQueryErrorPanel error={result.data.error} /> : null}
+          {result.data?.truncated && <p className="text-xs text-text-muted">{t("rows_truncated")}</p>}
           {result.data?.available ? (
             <MysqlResultsGrid
               columns={result.data.columns}

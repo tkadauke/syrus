@@ -29,8 +29,12 @@ export type MysqlContentResult = MysqlQueryResult & {
   has_more: boolean
 }
 
-export function executeMysqlQuery(connectionId: number, sql: string) {
-  return postJson<MysqlQueryResult>(`/api/v1/app/admin/mysql_connections/${connectionId}/query`, { mysql_query: { sql } })
+export function executeMysqlQuery(connectionId: number, sql: string, queryId?: string) {
+  return postJson<MysqlQueryResult>(`/api/v1/app/admin/mysql_connections/${connectionId}/query`, { mysql_query: { sql, query_id: queryId } })
+}
+
+export function cancelPostgresqlQuery(connectionId: number, queryId: string) {
+  return postJson<{ requested: boolean }>(`/api/v1/app/admin/mysql_connections/${connectionId}/query/cancel`, { query_id: queryId })
 }
 
 export function fetchMysqlTableContent(

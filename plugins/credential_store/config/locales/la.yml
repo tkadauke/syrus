@@ -1,5 +1,7 @@
 la:
   credential_store:
+    pg_timeout: "Tempus interrogationis PostgreSQL exiit aut interrogatio revocata est."
+    pg_failed: "Interrogatio PostgreSQL defecit. SQL, genera parametrorum et licentias inspice."
     api:
       managed_credential_allowed_tools: "Instrumenta permissa credentialium a plugino administratorum hic mutari non possunt."
       managed_credential_type: "Genus credentialis a plugino administrati hic mutari non potest."

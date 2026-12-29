@@ -537,7 +537,23 @@ PostgreSQL requires a named database, a single allowed host and a trusted
 TLS certificate matching that host. The default schema comes first in the
 search path. A missing or inaccessible first schema fails the connection test.
 
-Agent access and browser writes remain separate opt-ins. Scheduled reads
+In **Admin → DB Browser**, open a saved PostgreSQL profile to browse schemas,
+inspect columns, indexes and foreign keys, filter and page through table rows,
+or build a query within one schema. Use quoted, schema-qualified names in SQL
+when two schemas contain the same table. PostgreSQL supports SELECT and plain
+EXPLAIN SELECT in verified read-only transactions. Writes, locking reads,
+EXPLAIN ANALYZE and MySQL Live diagnostics are unavailable. Use Cancel in the
+Query tab to stop a running query. Results are limited to 500 rows, 1 MB of
+values and five seconds per query.
+
+The admin surface needs a `postgresql.admin` credential grant. For chat or
+workflow access, enable agentic access on the profile and grant
+`postgresql.read` on the appropriate credential surface. Agents can use
+`db_browser_postgresql_read` to discover authorized profiles, inspect schemas
+and run queries with positional parameters. MySQL tools keep their existing
+names, arguments and permissions.
+
+Agent access and MySQL browser writes remain separate opt-ins. Scheduled reads
 require their own explicit credential grant and run in a read-only transaction.
 Rotating a password takes effect on the next connection. Revoking it hides the
 profile from consumers and blocks further queries. MySQL schema grants permit

@@ -29,8 +29,9 @@ module MysqlDbBrowser
 
     class InvalidSpec < ArgumentError; end
 
-    def initialize(spec:, database:, base_table:, base_columns:, join_table: nil, join_columns: [])
+    def initialize(spec:, database:, base_table:, base_columns:, join_table: nil, join_columns: [], dialect: Dialect::Mysql)
       @spec = spec.is_a?(Hash) ? spec : {}
+      @dialect = dialect
       @database = database.to_s
       @base_table = base_table.to_s
       @base_column_defs = Array(base_columns)
@@ -40,6 +41,9 @@ module MysqlDbBrowser
       @tables = { @base_table => @base_column_defs.map { |column| column[:name].to_s } }
       @tables[@join_table] = @join_column_defs.map { |column| column[:name].to_s } if joined?
 
+      @references = @tables.flat_map do |table, names|
+        names.map { |name| [ table, name ] }
+      end.group_by { |parts| parts.join(".") }
       validate!
     end
 
@@ -56,6 +60,8 @@ module MysqlDbBrowser
       fields += FilterSchemaBuilder.build(@join_column_defs, table_prefix: @join_table) if joined?
       fields
     end
+
+    def filter_column(name) = resolve_column!(name)
 
     def limit
       raw = @spec[:limit].presence || DEFAULT_LIMIT
@@ -123,7 +129,7 @@ module MysqlDbBrowser
       return requested if requested.present?
       return "row_count" if column_ref == "*"
 
-      _table, column = column_ref.to_s.split(".", 2)
+      _table, column = resolve_column!(column_ref)
       "#{function}_#{column}"
     end
 
@@ -164,6 +170,10 @@ module MysqlDbBrowser
     end
 
     def resolve_column!(ref)
+      matches = @references.fetch(ref.to_s, [])
+      return matches.first if matches.one?
+      raise InvalidSpec, "ambiguous column" if matches.any?
+
       table, column = ref.to_s.split(".", 2)
       raise InvalidSpec, "column #{ref.inspect} must be qualified as table.column" if column.blank?
 
@@ -175,17 +185,17 @@ module MysqlDbBrowser
     end
 
     def quote_column((table, column))
-      "#{quote_table(table)}.#{SqlIdentifier.quote(column)}"
+      "#{quote_table(table)}.#{@dialect.quote(column)}"
     end
 
     def quote_table(name)
-      "#{SqlIdentifier.quote(@database)}.#{SqlIdentifier.quote(name)}"
+      "#{@dialect.quote(@database)}.#{@dialect.quote(name)}"
     end
 
     def quote_alias(name)
-      raise InvalidSpec, "alias #{name.inspect} must be a simple identifier" unless name.to_s.match?(ALIAS_PATTERN)
+      raise InvalidSpec, "alias #{name.inspect} must be a simple identifier" unless @dialect.valid_alias?(name.to_s)
 
-      "`#{name}`"
+      @dialect.quote(name)
     end
 
     def validate!

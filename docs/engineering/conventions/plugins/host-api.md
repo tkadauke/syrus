@@ -1490,13 +1490,14 @@ Supported members:
 
 Since: `0.1.16`
 
-Lists and finds saved database metadata for admin contexts without secrets (list and find with context:). Credential Store checks managed_credential_type? and excluding_referenced_credentials during cleanup. Use connections(context:, consumer:) for scoped list, find, test and with_session. Returns nil without a provider. Sessions yield a read-only query(sql) handle for the block and raise Unavailable on denial. Only the listed members are supported.
+Reports whether profiles exist for tool discovery (exists? with optional engine:). Lists and finds saved database metadata for admin contexts without secrets (list and find with context:). Credential Store checks managed_credential_type? and excluding_referenced_credentials during cleanup. Use connections(context:, consumer:) for scoped list, find, test and with_session. Returns nil without a provider. Sessions yield a read-only query(sql) handle for the block and raise Unavailable on denial. Only the listed members are supported.
 
 Supported members:
 
 - `Unavailable`
 - `connections`
 - `excluding_referenced_credentials`
+- `exists?`
 - `find`
 - `list`
 - `managed_credential_type?`

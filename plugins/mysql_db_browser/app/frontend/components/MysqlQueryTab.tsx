@@ -2,20 +2,24 @@ import { useMutation } from "@tanstack/react-query"
 import { useState, type FormEvent } from "react"
 import { useT } from "@app/hooks/useT"
 import { errorMessage } from "@app/lib/errorMessage"
-import { executeMysqlQuery } from "../api/mysqlQuery"
+import { cancelPostgresqlQuery, executeMysqlQuery } from "../api/mysqlQuery"
 import { MysqlQueryResultPanel } from "./MysqlQueryResultPanel"
 
 // Raw SQL editor running through the same guardrailed execution endpoint as
 // the Content tab. A manual "Run" action (useMutation), not a declarative
 // query - re-running the same statement should always hit the server again.
-export function MysqlQueryTab({ connectionId }: { connectionId: number }) {
+export function MysqlQueryTab({ connectionId, postgres }: { connectionId: number; postgres: boolean }) {
   const { t } = useT("mysql_db_browser")
   const [sql, setSql] = useState("")
-  const run = useMutation({ mutationFn: (statement: string) => executeMysqlQuery(connectionId, statement) })
+  const run = useMutation({
+    mutationFn: ({ statement, queryId }: { statement: string; queryId?: string }) => executeMysqlQuery(connectionId, statement, queryId)
+  })
+  const cancel = useMutation({ mutationFn: (queryId: string) => cancelPostgresqlQuery(connectionId, queryId) })
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (sql.trim()) run.mutate(sql)
+    cancel.reset()
+    if (sql.trim()) run.mutate({ statement: sql, queryId: postgres ? crypto.randomUUID() : undefined })
   }
 
   return (
@@ -38,10 +42,16 @@ export function MysqlQueryTab({ connectionId }: { connectionId: number }) {
           >
             {run.isPending ? t("query_running") : t("query_run")}
           </button>
-          <p className="text-xs text-gray-500 dark:text-gray-400">{t("query_read_only_hint")}</p>
+          {run.isPending && run.variables.queryId && (
+            <button type="button" disabled={cancel.isPending || cancel.isSuccess} onClick={() => cancel.mutate(run.variables.queryId!)}>
+              {t("cancel_button")}
+            </button>
+          )}
+          {!postgres && <p className="text-xs text-gray-500 dark:text-gray-400">{t("query_read_only_hint")}</p>}
         </div>
       </form>
 
+      {cancel.isError && <p role="alert">{errorMessage(cancel.error, t("query_error_fallback"))}</p>}
       {run.isError ? <p className="text-sm text-red-700 dark:text-red-300" role="alert">{errorMessage(run.error, t("query_error_fallback"))}</p> : null}
       {run.data ? <MysqlQueryResultPanel result={run.data} /> : null}
     </section>

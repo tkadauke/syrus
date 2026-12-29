@@ -258,6 +258,7 @@ RSpec.describe "admin API prefix ownership" do
     mysql_db_browser PATCH /api/v1/app/admin/mysql_connections/:id api/v1/app/admin/mysql_connections#update
     mysql_db_browser POST /api/v1/app/admin/mysql_connections api/v1/app/admin/mysql_connections#create
     mysql_db_browser POST /api/v1/app/admin/mysql_connections/:id/query api/v1/app/admin/mysql_query#execute
+    mysql_db_browser POST /api/v1/app/admin/mysql_connections/:id/query/cancel api/v1/app/admin/mysql_query#cancel
     mysql_db_browser POST /api/v1/app/admin/mysql_connections/:id/test api/v1/app/admin/mysql_connections#test_connection
     mysql_db_browser POST /api/v1/app/admin/mysql_connections/test api/v1/app/admin/mysql_connections#test_connection
     plugin_runtime DELETE /api/v1/app/admin/plugin_services/volumes/:name api/v1/app/admin/plugin_services#remove_volume

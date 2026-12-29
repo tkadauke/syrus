@@ -91,6 +91,39 @@ module MysqlDbBrowser
       register_resource_scope(kind, **connection_scope(kind))
     end
 
+    register_resource_scope(:postgresql_profile,
+      options: { hierarchy: %w[profile_id] },
+      lookup: lambda { |id, context:|
+        Syrus::Host::DatabaseProfiles.connections(context: context[:mcp_context], consumer: "postgresql.read")&.find(id)
+      },
+      normalize: lambda { |scope, context:|
+        scope.to_h.stringify_keys.slice("profile_id").transform_values { |id| Integer(id.to_s, 10) }
+      },
+      label: ->(scope, context:) { "PostgreSQL #{scope['profile_id'] || '*'}" },
+      compare: lambda { |left, right, context:|
+        next :equal if left == right
+        next :broader if left.empty?
+        next :narrower if right.empty?
+
+        :disjoint
+      })
+
+    register_capability(
+      capability: "postgresql.read@v1", operation: "postgresql.browser/read@v1",
+      presentation: Syrus::Host::CapabilityPresentation.for(capability: "postgresql.read@v1", operation: "postgresql.browser/read@v1"),
+      effects: %i[network_read confidential_read credential_use],
+      risk: :medium, requestable_roles: READ_ROLES, defaults: COWORKER_READ_DEFAULTS,
+      maximum_autonomy: :invocation, authority_durations: %i[invocation], resource_scope: :postgresql_profile,
+      classifier: lambda { |arguments|
+        input = arguments.to_h.with_indifferent_access
+        allowed = input[:operation] != "query" || CredentialStore::DatabaseConnections::Postgresql::BrowserSession.read?(input[:sql])
+        { operation: "postgresql.browser/read@v1", effects: %i[network_read confidential_read credential_use],
+          risk: :medium, confidence: allowed ? :certain : :ambiguous }
+      },
+      fingerprint_normalizer: ->(arguments) { arguments.to_h.stringify_keys },
+      redactor: ->(arguments) { arguments.to_h.stringify_keys.except("sql", "binds") }
+    )
+
     READ_OPERATIONS = {
       "mysql.connection/list@v1" => :connection,
       "mysql.database/list@v1" => :database,

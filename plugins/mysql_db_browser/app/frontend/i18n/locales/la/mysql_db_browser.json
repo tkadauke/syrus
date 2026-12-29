@@ -1,8 +1,10 @@
 {
   "nav_db_browser": "Speculator DB",
+  "pg_hint": "PostgreSQL tantum legi potest per SELECT vel EXPLAIN SELECT simplex. Scriptura, lectiones cum claustris, EXPLAIN ANALYZE, coniunctiones inter schemata in fabricatore et diagnostica viva non praebentur.",
+  "pg_schemas": "Schemata",
   "heading": "Speculator DB",
-  "description": "Nexus ad MySQL databases externas registra et administra.",
-  "aria_page": "Speculator DB MySQL",
+  "description": "Nexus MySQL administra et profila PostgreSQL servata inspice.",
+  "aria_page": "Speculator DB",
   "loading": "Nexus onerantur…",
   "error_loading": "Nexus onerari non possunt.",
   "empty": "Nulli adhuc nexus. Unum adde ut incipias.",

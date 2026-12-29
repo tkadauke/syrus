@@ -59,6 +59,7 @@ module CredentialStore
       return unless id.to_s.match?(/\A[1-9]\d*\z/) && context && (context.chat? || context.run?)
 
       profile = authorized(id.to_s.to_i, check_enabled: false).first
+      record_denial(id) unless profile&.agentic_access_enabled
       return unless profile
       raise Disabled unless profile.agentic_access_enabled
 
@@ -91,6 +92,23 @@ module CredentialStore
         yield reader
       ensure
         reader&.release
+      end
+    end
+
+    def with_postgresql_browser(id)
+      raise Unavailable unless [ Postgresql::ADMIN, "postgresql.read" ].include?(consumer)
+
+      open_session(id) do |client, engine, _, password, check|
+        raise Unavailable unless engine == Postgresql
+
+        engine.read_only(client)
+        unless client.exec("SHOW transaction_read_only").getvalue(0, 0) == "on"
+          raise Unavailable, I18n.t("credential_store.pg_failed")
+        end
+        session = Postgresql::BrowserSession.new(client, password, check)
+        yield session
+      ensure
+        session&.release
       end
     end
 
@@ -182,7 +200,7 @@ module CredentialStore
       authorized_tool = context.permission_authorization["tool_name"]
       # Historical MySQL credentials grant schema discovery but do not name
       # the metadata-only list tool. That mapping never authorizes a session.
-      if authorized_tool && authorized_tool != consumer
+      if authorized_tool && authorized_tool != consumer && !(authorized_tool == "db_browser_postgresql_read" && consumer == "postgresql.read")
         return [] unless id.nil? && authorized_tool == "mysql_db_browser_list_connections" && consumer == "mysql_db_browser_list_databases"
       end
 

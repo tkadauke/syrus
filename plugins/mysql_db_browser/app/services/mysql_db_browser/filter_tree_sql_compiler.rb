@@ -17,8 +17,10 @@ module MysqlDbBrowser
       "months" => 2_592_000
     }.freeze
 
-    def initialize(client:, filter_schema:, identifier_prefix: nil)
-      @context = CompilationContext.new(client)
+    def initialize(client:, filter_schema:, identifier_prefix: nil, dialect: Dialect::Mysql, resolve_column: nil)
+      @dialect = dialect
+      @resolve_column = resolve_column
+      @context = dialect.filter_context(client)
       @fields = filter_schema.index_by { |field| field[:field].to_s }
       @identifier_prefix = identifier_prefix
     end
@@ -67,7 +69,7 @@ module MysqlDbBrowser
       bucket = bucket_for(field[:bucket])
       return nil if bucket.value_required?(chip.op) && blank_filter_value?(chip.value)
 
-      column = quote_identifier(field[:field])
+      column = @dialect.filter_column(quote_identifier(field[:field]), field[:bucket])
       bucket.new(context: context, column: column).compile(chip.op, chip.value)
     end
 
@@ -89,13 +91,16 @@ module MysqlDbBrowser
     end
 
     def quote_identifier(name)
-      [ @identifier_prefix.presence, name ].compact.map { |part| SqlIdentifier.quote(part) }.join(".")
+      parts = @resolve_column ? @resolve_column.call(name) : [ name ]
+      [ @identifier_prefix.presence, *parts ].compact.map { |part| @dialect.quote(part) }.join(".")
     end
 
     class CompilationContext
       def initialize(client)
         @client = client
       end
+
+      def boolean(value) = value ? 1 : 0
 
       def like(column, template, value)
         escaped = value.to_s.gsub(/[%_\\]/) { |char| "\\#{char}" }

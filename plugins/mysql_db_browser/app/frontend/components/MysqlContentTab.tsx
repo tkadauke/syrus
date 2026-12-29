@@ -52,6 +52,7 @@ export function MysqlContentTab({ connectionId, database, table }: { connectionI
       {content.isPending ? <p className="text-sm text-gray-500 dark:text-gray-400">{t("content_loading")}</p> : null}
       {content.isError ? <p className="text-sm text-red-700 dark:text-red-300" role="alert">{errorMessage(content.error, t("content_error_fallback"))}</p> : null}
       {content.data && !content.data.available ? <MysqlQueryErrorPanel error={content.data.error} /> : null}
+      {content.data?.truncated && <p className="text-xs text-text-muted">{t("rows_truncated")}</p>}
       {content.data?.available ? (
         <>
           <MysqlResultsGrid

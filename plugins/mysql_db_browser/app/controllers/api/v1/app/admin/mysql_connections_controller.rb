@@ -7,8 +7,16 @@ module Api
 
           def index
             connections = Syrus::Host::MysqlConnection.order(:label).to_a
-            credentials_by_id = ::MysqlDbBrowser::CredentialMaterial.credentials_by_id_for(connections)
+            profiles = Syrus::Host::DatabaseProfiles.connections(context: admin_credential_context, consumer: "postgresql.admin")
+            visible = Array(profiles&.list).map(&:id).to_set
+            postgres = Syrus::Host::DatabaseProfiles.list(context: admin_credential_context).select { |profile| visible.include?(profile.id) }
+            credentials_by_id = ::MysqlDbBrowser::CredentialMaterial.credentials_by_id_for(connections + postgres)
             render json: {
+              postgresql_connections: postgres.map do |profile|
+                credential = credentials_by_id[profile.credential_store_credential_id]
+                profile.to_h.except(:credential_store_credential_id).merge(allow_writes: false, has_password: true,
+                  legacy_credentials: false, credential_scope_id: credential&.scope_id, credential_scope_type: credential&.scope_type)
+              end,
               mysql_connections: connections.map do |connection|
                 connection_json(connection, credential: credentials_by_id[connection.credential_store_credential_id])
               end
