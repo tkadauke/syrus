@@ -519,6 +519,7 @@
     "pr_checks_failing_base_unknown": "PR checks failing on {{slug}}; base health is unknown ({{checks}})",
     "pr_checks_failing_base_stale": "PR checks failing on {{slug}}; base health evidence is stale ({{checks}})",
     "pr_checks_pending": "PR checks pending on {{slug}}",
+    "waiting_for_combined_branch": "Waiting for a branch that includes all prerequisite changes",
     "waiting_for_implementation": "Waiting for {{slug}} to finish implementation",
     "prerequisite_failed": "Prerequisite {{slug}} failed",
     "dependency_missing_branch": "{{slug}} is missing its branch",
