@@ -57,7 +57,7 @@ class SchemaCoverage
       end
       @db.indexes(table).select(&:unique).each { |index| @rules.unique(table, index) }
       @db.check_constraints(table).each do |check|
-        @rules.add(table, "check", check.name, "NOT (#{check.expression.tr('"', '')})", "db/schema.rb")
+        @rules.check(table, check.name, check.expression)
       end
     end
     @models.each { |model| inspect_model(model) }
