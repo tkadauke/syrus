@@ -79,6 +79,34 @@ RSpec.describe Repairs::Train do
     expect(described_class.new(train).blocker).to eq(:active_work_lock)
   end
 
+  it "rechecks other lanes after selecting a free lane and before creating the train" do
+    repository.update!(landing_concurrency: 2)
+    attrs = { kind: "auto_merge", repository:, scope_type: "job", scope_id: jobs.first.id }
+    intent = WorkIntent.create!(**attrs, state: "requested", actor: user, source_type: "spec")
+    unit = WorkUnit.create!(**attrs, work_intent: intent, state: "running")
+    # Inject the winning reservation after the dispatcher's normal capacity check.
+    inserted = false
+    expect(WorkUnitLock).to receive(:serialize_landing!).twice.and_wrap_original do |original, id|
+      unless inserted
+        inserted = true
+        unit.work_unit_locks.create!(lock_key: WorkDefinitions.landing_branch_lock_key(repository.id, nil, lane: 2))
+      end
+      original.call(id)
+    end
+    expect { repair }.to raise_error(PendingActions::PreconditionMoot) { |error| expect(error.reason_code).to eq("active_work_lock") }
+    expect(MergeTrain.where(epic:).count).to eq(1)
+    expect(jobs.map { |job| job.reload.state }).to eq(%w[approved approved approved])
+  end
+
+  it "loads parent and dependency targets before scanning the recorded order" do
+    jobs.second.update_column(:parent_job_id, jobs.first.id)
+    jobs.last.dependencies.create!(depends_on_job: jobs.second, source: :manual)
+    rows = described_class.new(train).members
+    expect(rows.second.job.association(:parent_job)).to be_loaded
+    expect(rows.map { |row| row.job.association(:dependencies).loaded? }).to all(be(true))
+    expect(rows.last.job.dependencies.first.association(:depends_on_job)).to be_loaded
+  end
+
   it "offers the same source on the Epic and every member, gated by execution access" do
     expect(App::MergeTrainStatus.for_epic(epic, user:)[:repairs]).to include(operation: "rebuild_train", job_id: jobs.first.id)
     jobs.each do |job|

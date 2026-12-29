@@ -53,8 +53,18 @@ models:
     owner: LandingQueueProcessor
     method: landing_queue_prerequisite_ids
     sha: e99bc9983429ff57
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: initialize
+    sha: e5b8650ed7c3f6ff
   conformance:
-    mode: pending
-    note: A pure function from member order and prerequisite edges to an ordering.
-      A fixture over every graph on up to four members could compare order with dependency_ordered
-      exactly (the existing spec checks only the two properties).
+    mode: fixture
+    oracle: train_repair
+    spec: spec/formal/train_repair_conformance_spec.rb
+    domain: >-
+      Failed membership positions [3, 1, 2], with optional ejection of 2.
+      Job 1 has a parent or explicit edge to an earlier, later, ejected or
+      external Job, or a pending edge. Dependency policy is an input.
+      Also checks the admission and head predicates from MergeExclusion
+      and TrainEvidence. Initial Kahn ordering is tested separately in
+      landing_queue_processor_dependency_order_spec.rb.
