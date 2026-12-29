@@ -1790,6 +1790,20 @@ describe("JobDetailView", () => {
     expect(menu).toHaveClass("fixed", "z-20")
   })
 
+  it("explains how to replace an orphaned proposal without releasing the Job", () => {
+    const orphan = {
+      id: 13, source: "manual", manual: true, pending: true, succeeded: false,
+      unresolved_slug: "release", unresolved_ref_state: "orphaned" as const,
+      depends_on_epic: null, depends_on_job: null
+    }
+    renderJobDetail(jobPayload({
+      job: { ...baseJob(), state: "queued", summary_state: "queued" },
+      dependencies: [orphan], unsatisfied_dependencies: [orphan]
+    }))
+
+    expect(screen.getAllByText(/Proposal release is unavailable. Add a replacement dependency/).length).toBeGreaterThan(0)
+  })
+
   it("renders dependency blockers as copyable Job slugs with status pills", () => {
     const parsedDependency = {
       id: 12,

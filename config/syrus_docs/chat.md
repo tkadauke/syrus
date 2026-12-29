@@ -960,6 +960,13 @@ Open children on the same Epic train must use `success` because they land
 together. Put work that needs a prior landing, closure or rollout in a separate
 landing unit.
 
+Withdrawing or rejecting an upstream proposal leaves every filed Job that
+depends on it blocked, including Jobs waiting for default success. Use
+`add_job_dependency` in Chat to add a replacement Job with the intended mode
+and stage. Then remove the unavailable proposal from the dependent Job’s
+dependency list. Remove these references before permanently deleting the
+proposal or its chat.
+
 A `propose_job` card with `epic_id` set targets an existing Epic — confirming
 it adds the Job as that Epic's child instead of creating an epicless direct
 Job. The proposal edit modal shows the target Epic as a removable pill; an

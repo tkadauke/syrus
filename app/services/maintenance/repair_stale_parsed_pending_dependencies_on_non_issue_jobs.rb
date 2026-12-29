@@ -45,19 +45,6 @@ module Maintenance
         removed_count += 1
       end
 
-      stale_proposal_dependencies.find_each do |dependency|
-        job = dependency.job
-        ref = dependency.unresolved_slug
-        track_affected_open_job!(job, affected_open_job_ids, run_counts_before_cleanup)
-
-        Rails.logger.info(
-          "[JobDependencyRepair] removed stale pending proposal dependency " \
-          "job_id=#{job.id} unresolved_ref=#{ref}"
-        )
-        dependency.destroy!
-        removed_count += 1
-      end
-
       restarted_job_ids = restart_affected_jobs(affected_open_job_ids, run_counts_before_cleanup)
       Result.new(removed_count:, restarted_job_ids:)
     end
@@ -88,20 +75,6 @@ module Maintenance
         .pending
         .joins(:unresolved_chat_proposal)
         .where.not(chat_proposals: { job_id: nil })
-    end
-
-    def stale_proposal_dependencies
-      JobDependency
-        .pending
-        .where(satisfaction_mode: "success")
-        .left_joins(:unresolved_chat_proposal)
-        .where.not(unresolved_chat_proposal_id: nil)
-        .where(
-          "chat_proposals.id IS NULL OR chat_proposals.state IN (?) OR " \
-          "(chat_proposals.state = ? AND chat_proposals.job_id IS NULL)",
-          %w[rejected withdrawn],
-          "confirmed"
-        )
     end
 
     def restart_affected_jobs(job_ids, run_counts_before_cleanup)
