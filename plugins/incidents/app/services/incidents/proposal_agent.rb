@@ -12,7 +12,7 @@ module Incidents
       @ids = context.allowed_repository_ids
       if COWORKERS.include?(context.role) || context.agent_actor
         grant = context.capability_scopes[grant_name]
-        raise Decisions::Forbidden unless grant && context.agent_actor
+        raise Decisions::Forbidden unless grant && context.agent_actor&.id.present?
 
         scoped = grant == "all" ? Policy.new(user).repositories.pluck(:id) : Array(grant).map(&:to_i)
         @ids = context.chat? && ids.empty? ? scoped : ids & scoped

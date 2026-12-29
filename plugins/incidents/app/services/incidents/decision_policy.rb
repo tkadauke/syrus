@@ -27,7 +27,11 @@ module Incidents
     # Hold the grants used by accessible_to and writable_by through the audit
     # insert. A role downgrade need not change the set of readers.
     def lock_access!(user, additional_ids: [])
-      ids = access_repository_ids | additional_ids
+      lock_grants!(access_repository_ids | additional_ids)
+      user.reload(lock: true)
+    end
+
+    def lock_grants!(ids)
       Syrus::Host::RepositoryRecord.where(id: ids).order(:id).lock.pluck(:id)
       Syrus::Host::RepositoryMembershipRecord.where(repository_id: ids).order(:id).lock.pluck(:id)
       teams = Syrus::Host::TeamRepositoryRecord.where(repository_id: ids).order(:id).lock.pluck(:team_id)
@@ -35,7 +39,6 @@ module Incidents
       # inserts for each granted team serialize on the team itself.
       Syrus::Host::TeamRecord.where(id: teams).lock.order(:id).pluck(:id)
       Syrus::Host::TeamMembershipRecord.where(team_id: teams).order(:id).lock.pluck(:id)
-      user.reload(lock: true)
     end
 
     def access_repository_ids = repository_ids
