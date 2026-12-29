@@ -70,7 +70,8 @@ module DataInvariants
           tool_name: credential_tool(context), target: { host: connection.host }) do |password, _|
           # EXPLAIN may fall outside the server SELECT timer. Bound socket waits too.
           read_timeout = timeout_ms.fdiv(1000).ceil
-          client = Mysql2::Client.new(**tls_options(connection), host: connection.host, port: connection.port, database: connection.default_database,
+          client = CredentialStore::DatabaseConnections::Mysql.connect(**tls_options(connection),
+            host: connection.host, port: connection.port, database: connection.default_database,
             username: connection.username, password: password, connect_timeout: [ 5, read_timeout ].min, read_timeout: read_timeout,
             reconnect: false, local_infile: false, encoding: "utf8mb4")
           yield client, resolved_source(connection)

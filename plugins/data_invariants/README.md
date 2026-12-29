@@ -19,7 +19,8 @@ migration.call(mappings: mapping, apply: true)
 Keep the returned IDs for rollback. For a replica, supply both IDs in primary,
 replica order. Each pair commits together. Repeating the command checks existing
 bindings without retargeting them. Dry runs can produce credential access audit
-events but change no targets or profiles.
+events but change no targets or profiles. A preview reads targets in batches.
+Applying the migration rechecks access and candidates under lock for each target.
 
 - For `ambiguous`, compare the saved profiles for that credential and supply
   an explicit mapping. For `missing` or `unavailable`, restore the matching

@@ -48,6 +48,7 @@ JSON scalars for positional parameters such as `$1::integer`. A JSON `null`
 binds SQL NULL without shifting subsequent parameters. The admin SQL
 endpoint accepts the same fields under `mysql_query`. Use binds for sensitive
 values because the audit records statement text.
+PostgreSQL query results sent to agents omit the SQL statement.
 
 Every PostgreSQL read runs in a database-enforced read-only transaction.
 Send a single SELECT, a read-only CTE or a non-executing EXPLAIN. Writes,

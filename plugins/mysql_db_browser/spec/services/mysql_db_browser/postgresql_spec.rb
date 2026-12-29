@@ -209,6 +209,23 @@ RSpec.describe "PostgreSQL browser", type: :request do
     expect(MysqlQueryAudit.last).to have_attributes(success: false, user: admin)
   end
 
+  it "keeps password-dependent statement redaction confined to the audit" do
+    allow_any_instance_of(CredentialStore::DatabaseConnections::Postgresql::BrowserSession)
+      .to receive(:read_isolated).and_return(fields: [ "id" ], rows: [ [ "1" ] ], truncated: false)
+    sql = "SELECT 1 AS id /* hidden-password */"
+    responses = [ "hidden-password", "other-password" ].map do |password|
+      credential.update!(payload: password)
+      result = tool.call(server_context: { chat_session: chat }, action: "query", profile_id: profile.id, sql:)
+      expect(result).not_to be_error
+      JSON.parse(result.content.first[:text]).except("generated_at", "duration_ms")
+    end
+
+    expect(responses.first).to include("rows" => [ [ "1" ] ])
+    expect(responses.first).not_to have_key("statement")
+    expect(responses.last).to eq(responses.first)
+    expect(MysqlQueryAudit.order(:id).last(2).map(&:statement)).to eq([ "SELECT 1 AS id /* [credential redacted] */", sql ])
+  end
+
   it "cancels unfinished streams, closes the lease and keeps duplicate field names" do
     use_driver_double
     sign_in_as(admin)

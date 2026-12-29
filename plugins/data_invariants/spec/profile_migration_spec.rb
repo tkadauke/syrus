@@ -74,6 +74,26 @@ RSpec.describe DataInvariants::ProfileMigration do
     expect(queries.size).to eq(1)
   end
 
+  it "batches preview lookups across targets and rechecks access on apply" do
+    others = 3.times.map do |index|
+      DataInvariants::Target.create!(name: "Other #{index}", adapter: "mysql", credential_id: credential.id)
+    end
+    rule = others.last.rules.create!(name: "Orders")
+    rule.versions.build(number: 1, sql: "SELECT id FROM orders", evaluation: { source_fingerprint: "old" }).save!(validate: false)
+    queries = []
+    capture = ->(*args) { queries << args.last[:sql] }
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      expect(migration.call.pluck(:status)).to eq(%w[would_bind would_bind would_bind reset_required])
+    end
+    expect(queries.grep(/FROM ["`]?mysql_connections\b/i).size).to eq(2)
+    expect(queries.grep(/FROM ["`]?credential_store_credentials\b/i).size).to eq(2)
+    expect(queries.grep(/FROM ["`]?data_invariants_rule_versions\b/i).size).to eq(1)
+
+    credential.update!(allowed_tools: [ "mysql_db_browser_execute_query" ])
+    expect(migration.call(apply: true).pluck(:status).uniq).to eq([ "unavailable" ])
+    expect(DataInvariants::Target.where.not(connection_id: nil)).to be_empty
+  end
+
   it "requires an explicit eligible ID for duplicate candidates and never falls back after deletion" do
     other = profile.dup
     other.save!
