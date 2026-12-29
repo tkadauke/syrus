@@ -352,18 +352,6 @@ class ChatProposalFiler
       )
     end
 
-    Array(proposal.depends_on_job_ids).each do |job_id|
-      dep_job = Job.visible_to(user).find_by(id: job_id)
-      next unless dep_job
-
-      validate_dependency_target!(dep_job)
-      EpicDependency.create!(
-        epic: epic,
-        depends_on_job: dep_job,
-        derived: false
-      )
-    end
-
     ChatEpicProposalDependencyWirer.new(user: user).wire_for!(proposal)
   end
 end

@@ -11,7 +11,7 @@ module ChatProposalDependencyHelpers
 
   # Lock external cards too. An upstream confirmation must either see the
   # pending row or finish before we decide which target to store.
-  def wire_job_prerequisites!(proposal, job)
+  def each_job_prerequisite(proposal)
     requirements = ProposalJobDependencyRequirements.for_proposal(proposal)
     by_slug = requirements.select { |entry| entry["proposal_slug"] }.index_by { |entry| entry["proposal_slug"] }
     cards = ChatProposal.where(id: proposal.dependency_edges.select(:depends_on_id)).lock
@@ -22,11 +22,11 @@ module ChatProposalDependencyHelpers
 
     seen = Set.new
     upstreams.each do |slug, upstream|
-      next if !by_slug.key?(slug) && !upstream.direct_job_proposal?
+      next if !by_slug.key?(slug) && (proposal.epic? || !upstream.direct_job_proposal?)
       raise ArgumentError, "unknown depends_on slug(s): #{slug}" unless upstream.chat_session_id == proposal.chat_session_id
 
       target = targets.proposal!(slug)
-      create_job_gate!(job, target, by_slug.fetch(slug, {}), seen)
+      yield target, job_requirement(target, by_slug.fetch(slug, {}), seen)
     end
 
     requirements.each do |entry|
@@ -35,23 +35,29 @@ module ChatProposalDependencyHelpers
       target = targets.jobs[entry["job_id"]]
       raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: entry["job_id"]) unless target
 
-      create_job_gate!(job, target, entry, seen)
+      yield target, job_requirement(target, entry, seen)
     end
   end
 
-  def create_job_gate!(job, target, requirement, seen)
+  def job_requirement(target, requirement, seen)
     raise ArgumentError, "duplicate dependency requirement for #{target.slug}" unless seen.add?(target)
 
-    attributes = {
+    {
       satisfaction_mode: requirement.fetch("satisfaction_mode", "success"),
       required_deployment_stage_name: requirement["required_deployment_stage_name"]
     }
-    validate_job_gate!(job, target, **attributes)
-    reference = target.is_a?(Job) ? { depends_on_job: target } : { unresolved_chat_proposal: target }
-    JobDependency.create!(job: job, source: "manual", created_by_user: user, **reference, **attributes)
+  end
+
+  def wire_job_prerequisites!(proposal, job)
+    each_job_prerequisite(proposal) do |target, attributes|
+      validate_job_gate!(job, target, **attributes)
+      reference = target.is_a?(Job) ? { depends_on_job: target } : { unresolved_chat_proposal: target }
+      JobDependency.create!(job: job, source: "manual", created_by_user: user, **reference, **attributes)
+    end
   end
 
   def resolve_pending_proposal_dependencies_for(proposal, job)
+    ChatEpicProposalDependencyWirer.new(user: user).resolve_confirmed_proposal!(proposal)
     pending = JobDependency.pending.where(unresolved_chat_proposal: proposal).lock.preload(job: :user)
     authorized_owners = Set.new
     pending.find_each do |dependency|

@@ -7563,6 +7563,25 @@ RSpec.describe WorkEngine::Reconciler, :ci_only do
     expect(plan(result, :clear_stale_start_block_and_start_workflow)).to have_attributes(auto_executable: true, target_id: workflow.id)
   end
 
+  it "keeps an Epic-blocked child waiting for production after merge and repairs a missed delivery event" do
+    epic = Factories.epic(user: job.user, repository: job.repository, state: "in_progress")
+    upstream = Factories.job_record(user: job.user, repository: job.repository, issue_number: 503, state: "closed", closure_reason: "pr_merged")
+    stage = SyrusYml::DeploymentStage.new(name: "production", label: "Production", tag: "prod", tag_pattern: nil)
+    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(job.repository).and_return(
+      RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
+    )
+    EpicDependency.create!(epic: epic, depends_on_job: upstream, satisfaction_mode: "deployment_stage",
+                           required_deployment_stage_name: "production")
+    child = Factories.job_record(user: job.user, repository: job.repository, epic: epic, issue_number: 504, state: "blocked_by_epic")
+    expect(kind(reconcile_and_execute(job_id: child.id), :releasable_epic_blocked_job)).to be_nil
+    expect(child.reload).to be_blocked_by_epic
+
+    # Bypass the delivery callback to simulate a missed wake-up.
+    JobDeploymentStageStatus.insert_all!([ { job_id: upstream.id, stage_name: "production", reached_at: Time.current } ])
+    expect(kind(reconcile_and_execute(job_id: child.id), :releasable_epic_blocked_job)).to be_present
+    expect(child.reload).to be_queued
+  end
+
   it "releases an Epic-blocked child job once the Epic is in progress and dependencies are satisfied" do
     epic = Factories.epic(user: job.user, repository: job.repository, state: "in_progress")
     parent = Factories.job_record(user: job.user, repository: job.repository, epic: epic, issue_number: 501, state: "approved", pr_number: 501)
