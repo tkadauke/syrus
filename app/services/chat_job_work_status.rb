@@ -3,7 +3,9 @@
 class ChatJobWorkStatus
   def initialize(jobs)
     queued_ids = jobs.select(&:queued?).map(&:id)
-    @failed_dependencies = JobDependency.where(job_id: queued_ids).includes(:depends_on_job, :depends_on_epic)
+    @failed_dependencies = JobDependency.where(job_id: queued_ids)
+      .where.not(depends_on_job_id: nil, depends_on_epic_id: nil)
+      .preload(:job, :depends_on_epic, depends_on_job: :deployment_stage_statuses)
       .select(&:dependency_terminal_unsuccessful_for_execution?).map(&:job_id).to_set
 
     landing_ids = jobs.select { |job| job.approved? || job.landing? }.map(&:id)
