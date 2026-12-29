@@ -100,13 +100,21 @@ module DataInvariants
     def file_identity_groups(scope)
       groups = filings.where(requested_outcome: outcome)
       active = groups.active.select(:group_key)
-      scope.where(fingerprint: active).each { |episode| file([ episode ], manual: false) }
+      recurrences = scope.where(fingerprint: active).to_a
+      if recurrences.any?
+        owners = groups.active.where(group_key: recurrences.map(&:fingerprint)).pluck(:group_key, :job_id).to_h
+        snapshots = visible_snapshots(owners.values)
+        recurrences.each do |episode|
+          id = owners.fetch(episode.fingerprint)
+          attach([ episode ], id, snapshots.fetch(id)) if snapshots.key?(id)
+        end
+      end
       capacity = settings.fetch("max_active_jobs") - filings.active.count
       return unless capacity.positive?
 
       cooling = groups.where("completed_at > ?", settings.fetch("cooldown_seconds").seconds.ago)
       scope.where.not(fingerprint: active).where.not(fingerprint: cooling.select(:group_key))
-        .order(:id).limit(capacity).each { |episode| file([ episode ], manual: false) }
+        .order(:id).limit(capacity).each { |episode| create_job([ episode ]) }
     end
 
     def candidates
@@ -119,25 +127,41 @@ module DataInvariants
 
     def file(episodes, manual:)
       group = history(group_key(episodes.first))
-      active = group.active.first
-      if active
-        job = Syrus::Host::Jobs.visible_to(@user).where(repository_id: repository.id).lock.find(active.job_id)
-        snapshot = JobLink.where(job_id: job.id).first!.instructions
-      else
-        return unless manual || can_create?(group)
+      id = group.active.pick(:job_id)
+      return create_job(episodes) if !id && (manual || can_create?(group))
+      return unless id
 
-        snapshot, = JobInstructions.new(@rule).render(episodes.map(&:id), completed_only: true)
-        result = Syrus::Host::DirectJobCreator.new(user: @user).call(repository: repository,
-          title: @rule.name, prompt_text: snapshot.fetch("rendered_prompt"))
-        raise Failed unless result.success?
+      # A Job may reopen after the destination changed. Never write to the
+      # old repository or let one inaccessible group abort unrelated work.
+      snapshot = visible_snapshots([ id ])[id]
+      raise Failed if manual && !snapshot
+      attach(episodes, id, snapshot) if snapshot
+    end
 
-        job = result.job
-        group.create!(job_id: job.id)
-      end
+    # Filing.refresh! already locked the Jobs. Read one immutable instruction
+    # snapshot per visible Job, regardless of the number of earlier links.
+    def visible_snapshots(ids)
+      visible = Syrus::Host::Jobs.visible_to(@user).where(repository_id: repository.id, id: ids).reselect(:id)
+      first_links = JobLink.where(job_id: visible).group(:job_id).select("MIN(id)")
+      JobLink.where(id: first_links).to_h { |link| [ link.job_id, link.instructions ] }
+    end
+
+    def create_job(episodes)
+      snapshot, = JobInstructions.new(@rule).render(episodes.map(&:id), completed_only: true)
+      result = Syrus::Host::DirectJobCreator.new(user: @user).call(repository: repository,
+        title: @rule.name, prompt_text: snapshot.fetch("rendered_prompt"))
+      raise Failed unless result.success?
+
+      id = result.job.id
+      history(group_key(episodes.first)).create!(job_id: id)
+      attach(episodes, id, snapshot)
+    end
+
+    def attach(episodes, id, snapshot)
       episodes.each do |episode|
-        JobLink.new(job_id: job.id, violation: episode, instructions: snapshot).save!(context: :link)
+        JobLink.new(job_id: id, violation: episode, instructions: snapshot).save!(context: :link)
       end
-      job.id
+      id
     end
 
     def can_create?(group)
