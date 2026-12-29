@@ -14,7 +14,9 @@ module DataInvariants
       latest_ids = RuleVersion.group(:rule_id).select("MAX(id)")
       versions = RuleVersion.where(id: latest_ids).or(RuleVersion.where(id: rules.filter_map(&:active_version_id)))
         .select(:id, :rule_id, :number, :evaluation).order(:number).group_by(&:rule_id)
-      render json: { rules: rules.map { |rule| rule_payload(rule, versions.fetch(rule.id, [])) } }
+      inventory = JobPolicyInventory.new(rules)
+      payload = rules.map { |rule| rule_payload(rule, versions.fetch(rule.id, []), eligible: inventory.eligible?(rule)) }
+      render json: { rules: payload }
     end
 
     def activate
@@ -45,12 +47,12 @@ module DataInvariants
       value.to_i
     end
 
-    def rule_payload(rule, versions = [ rule.active_version, rule.current_version ].compact.uniq)
+    def rule_payload(rule, versions = [ rule.active_version, rule.current_version ].compact.uniq, eligible: rule.automatic_job_filing_eligible?)
       reason = rule.invalid_reason
       fields = %w[id name target_id enabled severity interval_seconds timeout_ms max_rows max_bytes evidence_columns
         active_version_id invalid_reason]
       rule.attributes.slice(*fields).merge(job_policy: rule.job_mode, state: rule.state, observability: rule.observability,
-        automatic_job_filing_eligible: rule.automatic_job_filing_eligible?,
+        automatic_job_filing_eligible: eligible,
         recovery: reason && I18n.t("api.data_invariants.recovery.#{reason.fetch('code')}"),
         versions: versions.map do |version|
           { id: version.id, number: version.number, incremental: !!version.evaluation.dig("cursor", "strategy") }
