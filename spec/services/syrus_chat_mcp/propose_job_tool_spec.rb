@@ -129,22 +129,26 @@ RSpec.describe Mcp::Tools::ProposeJobTool, :full_chat_access do
     )
   end
 
-  it "rejects deployment-stage requirements for unresolved proposal dependencies" do
+  it "accepts an unfiled upstream in this chat even when another chat has the same slug" do
+    other = ChatSession.create!(user: user, repository: repository)
+    other.proposals.create!(slug: "upstream", title: "Collision", body: "Different card", kind: "epic")
     ChatProposal.create!(chat_session: chat_session, slug: "upstream", title: "Upstream", body: "Build it.", kind: "job", repository: repository)
     stub_deployment_stage("staging")
 
     response = call_tool(
       repo: repository.slug,
       title: "Wait for unresolved proposal",
-      description: "This cannot be validated yet.",
+      description: "Wait for staging.",
       dependency_requirements: [
         { proposal_slug: "upstream", satisfaction_mode: "deployment_stage", required_deployment_stage_name: "staging" }
       ]
     )
 
-    expect(response[:result][:isError]).to be_truthy
-    expect(response.dig(:result, :content, 0, :text)).to include("still only a proposal")
-    expect(chat_session.proposals.find_by(title: "Wait for unresolved proposal")).to be_nil
+    expect(response[:result][:isError]).to be_falsey
+    downstream = chat_session.proposals.find_by!(title: "Wait for unresolved proposal")
+    expect(downstream.dependencies.sole).to eq(chat_session.proposals.find_by!(slug: "upstream"))
+    expect(downstream.dependency_requirements.sole).to include("required_deployment_stage_name" => "staging")
+    expect(JobDependency.count).to eq(0)
   end
 
   it "tells agents to use real newlines in Markdown descriptions" do
@@ -632,6 +636,7 @@ RSpec.describe Mcp::Tools::ProposeJobTool, :full_chat_access do
     expect(response[:result][:isError]).to be_falsey
     expect(proposal.target_epic).to be_nil
     expect(proposal.dependencies).to contain_exactly(root)
+    expect(proposal.dependency_requirements.sole).to eq("proposal_slug" => "root", "satisfaction_mode" => "success")
   end
 
   it "rejects depends_on slugs that do not reference Job proposals" do
@@ -1034,5 +1039,39 @@ RSpec.describe Mcp::Tools::ProposeJobTool, :full_chat_access do
       expect(response[:result][:content].first[:text]).to include("unknown provider")
       expect(chat_session.proposals.find_by(title: "Unknown provider job")).to be_nil
     end
+  end
+
+  it "checks stage names against the unfiled upstream repository, even if the downstream has that stage" do
+    upstream_repo = Factories.repository(user: user, owner: "acme", name: "api")
+    chat_session.proposals.create!(repository: upstream_repo, slug: "release", title: "Release", body: "Ship.")
+    stub_deployment_stage("production")
+    stage = SyrusYml::DeploymentStage.new(name: "staging", label: "Staging", tag: "staging", tag_pattern: nil)
+    allow(RepoDeploymentStagesReader).to receive(:for_repository).with(upstream_repo).and_return(
+      RepoDeploymentStagesReader::Result.new(stages: [ stage ], source: ".syrus.yml", note: nil)
+    )
+
+    response = call_tool(
+      repo: repository.slug, title: "Consume", description: "Wait for production.",
+      dependency_requirements: [
+        { proposal_slug: "release", satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" }
+      ]
+    )
+
+    expect(response.dig(:result, :isError)).to be(true)
+    expect(response.dig(:result, :content, 0, :text)).to include("not configured for the upstream repository")
+    expect(chat_session.proposals.count).to eq(1)
+  end
+
+  it "accepts an already failed Job by slug only for cleanup" do
+    failed = Factories.job_record(user: user, repository: repository, state: "closed", closure_reason: "cancelled")
+    chat_session.proposals.create!(slug: "failed", title: "Build", body: "Build.", job: failed, state: "confirmed")
+    response = call_tool(
+      repo: repository.slug, title: "Cleanup", description: "Clean up.",
+      dependency_requirements: [ { proposal_slug: "failed", satisfaction_mode: "closed" } ]
+    )
+    expect(response.dig(:result, :isError)).to be_falsey
+    card = chat_session.proposals.find_by!(title: "Cleanup")
+    ChatProposalFiler.new(user: user, repository: repository).file!([ card ])
+    expect(card.reload.job.dependencies.sole).to be_execution_dependency_satisfied
   end
 end

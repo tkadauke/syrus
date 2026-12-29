@@ -54,8 +54,7 @@ class ChatEpicProposalMaterializer
         resolve_pending_proposal_dependencies_for(proposal, job)
       end
 
-      wire_sibling_dependencies(job_proposals, job_by_proposal_id)
-      wire_child_job_id_dependencies(job_proposals, job_by_proposal_id)
+      job_proposals.each { |proposal| wire_job_prerequisites!(proposal, job_by_proposal_id.fetch(proposal.id)) }
       apply_insertion!(epic_proposal, job_proposals, job_by_proposal_id)
       wire_epic_dependencies(epic_proposal, epic)
       wire_job_epic_dependencies(job_proposals, job_by_proposal_id)
@@ -212,67 +211,6 @@ class ChatEpicProposalMaterializer
 
   def attach_media_to_job!(proposal, job)
     ChatMediaAttacher.new(chat_session: proposal.chat_session, job: job).attach!(proposal.media_ids)
-  end
-
-  def wire_sibling_dependencies(job_proposals, job_by_proposal_id)
-    job_proposals.each do |proposal|
-      job = job_by_proposal_id.fetch(proposal.id)
-      proposal.dependencies.each do |dependency|
-        depends_on_job = job_by_proposal_id[dependency.id] || dependency.job
-        requirement = ProposalJobDependencyRequirements.for_proposal_slug(proposal, dependency.slug)
-        unless depends_on_job
-          create_pending_proposal_dependency!(job, dependency, requirement: requirement)
-          next
-        end
-
-        validate_dependency_target!(
-          depends_on_job,
-          satisfaction_mode: requirement&.fetch("satisfaction_mode", "success") || "success",
-          required_deployment_stage_name: requirement&.fetch("required_deployment_stage_name", nil),
-          dependent_job: job
-        )
-        JobDependency.find_or_create_by!(
-          job: job,
-          depends_on_job: depends_on_job
-        ) do |job_dependency|
-          job_dependency.source = "manual"
-          job_dependency.created_by_user = user
-          apply_dependency_requirement!(job_dependency, requirement)
-        end
-      end
-    end
-  end
-
-  # Distinct from wire_sibling_dependencies (which wires sibling/cross-card
-  # ChatProposalDependency edges): this wires each child Job proposal's
-  # depends_on_job_ids -- references to already-existing real Jobs, most
-  # importantly a target Epic's pre-existing children, so a newly proposed
-  # child can chain onto that Epic's existing tail instead of floating as
-  # a disconnected parallel branch.
-  def wire_child_job_id_dependencies(job_proposals, job_by_proposal_id)
-    job_proposals.each do |proposal|
-      job = job_by_proposal_id.fetch(proposal.id)
-      Array(proposal.depends_on_job_ids).each do |job_id|
-        depends_on_job = Job.visible_to(user).find_by(id: job_id)
-        next unless depends_on_job
-
-        requirement = ProposalJobDependencyRequirements.for_job_id(proposal, job_id)
-        validate_dependency_target!(
-          depends_on_job,
-          satisfaction_mode: requirement&.fetch("satisfaction_mode", "success") || "success",
-          required_deployment_stage_name: requirement&.fetch("required_deployment_stage_name", nil),
-          dependent_job: job
-        )
-        JobDependency.find_or_create_by!(
-          job: job,
-          depends_on_job: depends_on_job
-        ) do |job_dependency|
-          job_dependency.source = "manual"
-          job_dependency.created_by_user = user
-          apply_dependency_requirement!(job_dependency, requirement)
-        end
-      end
-    end
   end
 
   def create_job_epic_dependency!(job, epic)
