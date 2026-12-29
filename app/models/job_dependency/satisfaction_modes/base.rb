@@ -36,6 +36,11 @@ class JobDependency
       private
 
       attr_reader :dependency
+
+      def upstream_proposal
+        proposal = dependency.unresolved_chat_proposal
+        proposal if proposal&.proposed? && proposal.direct_job_proposal?
+      end
     end
   end
 end

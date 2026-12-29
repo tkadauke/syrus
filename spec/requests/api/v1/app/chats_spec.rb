@@ -5411,6 +5411,25 @@ RSpec.describe "API: /api/v1/app/chats", :ci_only, type: :request do
     expect(parse_body.dig("message")).to eq("Proposal updated.")
   end
 
+  it "edits an unfiled slug gate without changing runtime dependencies" do
+    sign_in_as(user)
+    chat = ChatSession.create!(user: user, repository: repository)
+    upstream = chat.proposals.create!(slug: "release", title: "Release", body: "Ship.")
+    proposal = chat.proposals.create!(slug: "consume", title: "Consume", body: "Use it.")
+    path = "/api/v1/app/chats/#{chat.id}/proposals/#{proposal.id}"
+    gate = { proposal_slug: upstream.slug, satisfaction_mode: "landed" }
+
+    expect {
+      patch path, params: { proposal: { title: "Use", body: "After landing.", dependency_requirements: [ gate ] } }, as: :json
+      expect(response).to have_http_status(:ok)
+      patch path, params: { proposal: { title: "Use API", body: "After landing." } }, as: :json
+      expect(response).to have_http_status(:ok)
+    }.not_to change(JobDependency, :count)
+    expect(proposal.reload.dependencies.sole).to eq(upstream)
+    expect(proposal.dependency_requirements).to eq([ gate.stringify_keys ])
+    expect(proposal.job_id).to be_nil
+  end
+
   it "preserves dependency requirements when editing a proposal without resubmitting them" do
     sign_in_as(user)
     chat = ChatSession.create!(user: user, repository: repository, last_message_at: Time.current)
