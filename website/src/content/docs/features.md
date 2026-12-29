@@ -16,6 +16,11 @@ an answer is kept under secondary recovery options and requires confirmation:
 it cancels the attempt, withdraws the question, and starts a fresh implementation
 attempt without added context, so the agent may ask the same question again.
 
+In Questions and mobile Activity, each question links to its repository and
+Job. Select the Job or Epic slug to preview it, or use the adjacent copy button
+to copy the slug. **Show job description** opens the description above the
+question without clearing your draft or selections.
+
 Question eagerness has five levels from Autonomous through Inquisitive. It can
 be set for a user or repository, overridden while filing a Job, and paired with
 an optional answer timeout in user and repository settings.
@@ -213,6 +218,9 @@ operator expands it, so large repositories are not cut off by a fixed file
 limit or loaded as one oversized recursive tree.
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.
+On Epic cards and in the table, a blue **Landing** badge means at least one
+child Job is landing. The blue segment of the progress bar shows the share
+of Jobs currently landing.
 The Jobs and Epics dashboards also include a desktop-only Dependencies graph
 view for dependency relationships.
 The Jobs list supports bulk lifecycle and ownership actions. During a bulk
@@ -2891,13 +2899,15 @@ The Capabilities tab lists every catalog grant with its plain-language
 description, current policy and scope, and the tools it unlocks. Owners can
 change policy or scope there; changes that widen access require a separate
 confirmation.
-When MySQL DB Browser is enabled, its `mysql.read` grant lets an owner select
+When DB Browser is enabled, its `mysql.read` grant lets an owner select
 one agentic-access connection for a coworker, or all of them; approving the
 coworker's request without choosing a connection grants every connection whose
 password is in the Credential Store. The coworker receives only the granted
 connections' discovery, schema, and query tools; queries stay read-only even
 if operators enabled writes on the connection. MySQL audit records retain the
-coworker's identity as well as the owning user.
+coworker's identity as well as the owning user. PostgreSQL profiles use a
+separate `postgresql.read` grant. Use `postgresql_read` with the `connections`
+action to discover authorized profiles and their database and schema settings.
 
 When Kubernetes Cluster Viewer is enabled, its `k8s.read` grant similarly lets
 an owner select one agentic-access cluster. The coworker can browse namespaces,
@@ -3001,7 +3011,7 @@ container, and a daemon that's up but not yet connected.
 
 The bundled `k8s_cluster` plugin lets admins register external
 Kubernetes/k3s clusters and browse them read-only from **Admin → K8s
-Clusters**. Like Tailscale and MySQL DB Browser, it ships installed but
+Clusters**. Like Tailscale and DB Browser, it ships installed but
 disabled by default from **Admin → Plugins**.
 
 Register a cluster by pasting its kubeconfig — Syrus resolves the

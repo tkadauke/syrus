@@ -34,8 +34,8 @@ module Api
             byte_size: file.size,
             content_type: file.content_type.to_s
           )
-          walkthrough.file.attach(io: file.tempfile, filename: file.original_filename.presence || "walkthrough.webm",
-                                  content_type: file.content_type.to_s)
+          walkthrough.file.attach(Syrus::Host::StoredUpload.blob!(io: file.tempfile, filename: file.original_filename.presence || "walkthrough.webm",
+                                  content_type: file.content_type.to_s))
 
           if walkthrough.save
             VideoWalkthroughs::AnalysisJob.perform_later(walkthrough.id)

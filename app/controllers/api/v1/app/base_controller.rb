@@ -29,6 +29,15 @@ module Api
           render_error("not_found", e.message, status: :not_found)
         end
 
+        # The database still lists the attachment but storage has no file for
+        # it (for example an upload lost in a storage outage). That is a
+        # missing resource, not a server fault.
+        rescue_from ActiveStorage::FileNotFoundError do
+          raise if response.committed?
+
+          render_error("file_missing", I18n.t("api.base.stored_file_missing"), status: :not_found)
+        end
+
         rescue_from ActionController::ParameterMissing do |e|
           render_error("bad_request", e.message, status: :bad_request)
         end

@@ -178,8 +178,9 @@ export function NeutralStatePill({ state }: { state: string }) {
 // Landing isn't a real Epic state (it's a Job-level AASM state), but while at
 // least one child Job is landing the Epic is effectively landing too, so the
 // dashboard shows "landing" in place of the Epic's underlying state pill.
-export function epicApparentState(epic: Pick<DashboardEpicItem, "landing" | "state">) {
-  return epic.landing ? "landing" : epic.state
+export function EpicStatePill({ epic }: { epic: Pick<DashboardEpicItem, "landing" | "state"> }) {
+  const { t } = useT()
+  return epic.landing ? <TonePill tone="blue">{t("status.landing")}</TonePill> : <NeutralStatePill state={epic.state} />
 }
 
 export function OwnerBadge({ badge, fallback = null }: { badge: { label: string; kind: string } | null; fallback?: string | null }) {
@@ -191,6 +192,7 @@ export function OwnerBadge({ badge, fallback = null }: { badge: { label: string;
 
 export const EPIC_PROGRESS_SEGMENTS = [
   { state: "merged", barColor: "bg-emerald-700" },
+  { state: "landing", barColor: "bg-info" },
   { state: "approved", barColor: "bg-green-500" },
   { state: "implemented", barColor: "bg-cyan-500" },
   { state: "blocked_by_epic", barColor: "bg-amber-400" }

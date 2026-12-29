@@ -10,6 +10,12 @@ module CredentialStore
     PURPOSE = "typed deploy credential".freeze
 
     class << self
+      def database_connections(context)
+        return if context.consumer.blank?
+
+        DatabaseConnections.new(context) if CredentialStore.enabled?
+      end
+
       def key = :credential_store
       def display_name = "Credential Store"
 

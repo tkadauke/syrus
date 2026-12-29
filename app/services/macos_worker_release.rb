@@ -65,7 +65,7 @@ class MacosWorkerRelease
     end
 
     ActiveStorage::Blob.find_by(key: key(git_sha))&.purge
-    ActiveStorage::Blob.create_and_upload!(
+    StoredUpload.blob!(
       io: StringIO.new(data),
       key: key(git_sha),
       filename: artifact_name.to_s,

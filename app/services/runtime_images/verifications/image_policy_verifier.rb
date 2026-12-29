@@ -69,8 +69,8 @@ module RuntimeImages
         record = attempt.create_policy_evidence!(image_digest: attempt.image_digest,
           safe_summary: { "finding_count" => findings.size, "codes" => findings.pluck("code").tally.sort.to_h },
           report_digest: "sha256:#{Digest::SHA256.hexdigest(payload)}", scanned_at: report.scanned_at)
-        record.report.attach(io: StringIO.new(payload), filename: "image-policy-#{attempt.image_digest.delete_prefix('sha256:')}.json",
-                             content_type: "application/json")
+        record.report.attach(StoredUpload.blob!(io: StringIO.new(payload), filename: "image-policy-#{attempt.image_digest.delete_prefix('sha256:')}.json",
+                             content_type: "application/json"))
         record
       end
     end

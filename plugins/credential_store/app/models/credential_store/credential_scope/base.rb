@@ -26,6 +26,12 @@ module CredentialStore
         visible_scope_ids(context).include?(normalized_scope_id(credential.scope_id))
       end
 
+      # Share membership lookups only within one discovery operation.
+      def visibility_check(context)
+        ids = visible_scope_ids(context).to_set
+        ->(credential) { ids.include?(normalized_scope_id(credential.scope_id)) }
+      end
+
       def visible_relation(relation, context)
         relation.where(scope_type: scope_type, scope_id: visible_scope_ids(context))
       end

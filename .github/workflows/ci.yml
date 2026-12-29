@@ -13,6 +13,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  database-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install database servers and native libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mysql-server postgresql libpq-dev libmysqlclient-dev libvips-dev
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+      - run: RAILS_ENV=test bin/rails db:test:prepare
+      - run: plugins/mysql_db_browser/spec/native-smoke
+
   rspec:
     name: rspec (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest

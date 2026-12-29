@@ -498,7 +498,7 @@ the provider invalidated the stored token, the credential state explicitly
 requires an operator to paste a replacement kubeconfig. These states never
 expose secret material.
 | Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Monitors, Team Directory, Theming Tools, Whiteboard |
-| Data and admin tools | Admin MySQL, MySQL DB Browser, Alertmanager Investigations, Syrus Dev, Whisper speech-to-text |
+| Data and admin tools | Admin MySQL, DB Browser, Alertmanager Investigations, Syrus Dev, Whisper speech-to-text |
 
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`
@@ -525,7 +525,62 @@ warning instead of presenting the recorder process's local zero as complete.
 Raw one-minute samples are retained for seven days—the longest window the
 dashboard plots—and a daily recurring task prunes older rows.
 
-MySQL DB Browser connections inherit access from their Credential Store scope:
+### DB Browser
+
+Enable Credential Store and DB Browser (`mysql_db_browser`), then open
+**Admin → DB Browser → Add**. Choose MySQL or PostgreSQL, enter a
+least-privileged account and choose a credential scope. You can paste a
+`mysql://`, `mysql2://`, `postgres://` or `postgresql://` URL for the selected
+engine. PostgreSQL uses port 5432 by default and ignores URL options.
+Enter the database and, optionally, a default schema and comma-separated
+search path. For a private CA, set `PGSSLROOTCERT` to a readable PEM trust
+bundle on the web and worker hosts. **Test** checks the draft without saving.
+For both MySQL and PostgreSQL, enter a password again when changing the
+host or port of a profile with a saved password.
+
+Run the standard Syrus migrations before adding PostgreSQL profiles. Existing
+MySQL IDs, credential references, write settings, grants and bookmarked
+table links remain valid. To verify an upgrade, open a saved MySQL link,
+test both connections and run `SELECT 1` in each Query tab. A downgrade
+cannot discard PostgreSQL profiles or new TLS and schema settings. Back up
+the database before upgrading.
+
+Syrus keeps saved database profiles when you disable or remove DB Browser. Purging the browser also preserves credentials referenced by those
+profiles and their access history. Reinstalling the browser restores access
+to the same MySQL connection IDs once you enable it. The existing MySQL tools remain MySQL-specific.
+
+In **Admin → DB Browser**, open an authorized saved PostgreSQL profile to
+browse schemas, preview and filter rows, build same-schema joins or run SQL.
+The browser qualifies table names by schema within the configured database.
+Wide rows can shorten a preview page. **Next** continues after the last
+displayed row. PostgreSQL checks the 1,000,000-byte result limit before
+shortening values for display. If the first row exceeds that limit, the read
+fails. Select fewer columns in the builder or shorten values in SQL.
+PostgreSQL runs each read in a read-only transaction. Use a SELECT, a
+read-only CTE or EXPLAIN without ANALYZE. Writes, locking reads and Live
+diagnostics are unavailable. Chat and workflow agents use `postgresql_read`
+with a separate `postgresql.read` grant and agent access enabled on the profile.
+
+With Credential Store enabled, integrations can list, test and read saved
+MySQL and PostgreSQL connections even when DB Browser is disabled.
+PostgreSQL requires a named database, a single allowed host and a trusted
+TLS certificate matching that host. The default schema comes first in the
+search path. A missing or inaccessible first schema fails the connection test.
+
+Agent access and browser writes remain separate opt-ins. Scheduled reads
+require their own explicit credential grant and run in a read-only transaction.
+Rotating a password takes effect on the next connection. Revoking it hides the
+profile from consumers and blocks further queries. MySQL schema grants permit
+only the requested catalog operations. Reading application rows requires a
+separate query grant. For queries rejected before execution, the audit log
+records the reason and omits the submitted SQL.
+
+Only chat planners, workflow implementers and explicitly granted coworkers
+can use agent connections. Shared read queries fail if they exceed 500 rows,
+1,000,000 bytes of column names and values, five seconds or the remaining
+lease time. Narrow the query and open a new session to retry.
+
+DB Browser connections inherit access from their Credential Store scope:
 user, repository, team, or instance. New connections default to the creating
 user, while existing instance-scoped connections remain shared until an admin
 narrows them. Legacy embedded passwords are admin-only until migrated by

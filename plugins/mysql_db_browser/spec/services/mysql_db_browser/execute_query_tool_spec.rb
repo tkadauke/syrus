@@ -142,7 +142,7 @@ RSpec.describe MysqlDbBrowser::ExecuteQueryTool do
 
     expect(response.error?).to be(false)
     expect(response.content.first[:text]).not_to include("s3cret")
-    expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
+    expect(CredentialStore::CredentialAccessEvent.where(action: "lease").last).to have_attributes(
       credential: MysqlDbBrowser::CredentialMaterial.credential_for(connection),
       user: user,
       repository: repository,

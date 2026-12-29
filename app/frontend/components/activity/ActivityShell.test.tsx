@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import * as permissionApi from "../../api/permissionRequests"
 import * as notificationApi from "../../api/notifications"
 import * as questionApi from "../../api/agentQuestions"
+import { setSlugReferenceRegistryForTests } from "../../lib/slugReferenceRegistry"
 import { Modal } from "../Modal"
 import { NotificationsBell } from "../Notifications"
 import { PermissionInboxDrawer } from "../PermissionInboxDrawer"
@@ -83,6 +84,8 @@ function mockData(approvals = [request(1, "Publish the release note"), request(2
         id: 8,
         job_id: 42,
         job_slug: "JOB-42",
+        repository_path: "/repositories/8",
+        epic: null,
         job_title: "Choose a path",
         repository_slug: "acme/widgets",
         asked_at: "2026-11-02T00:00:00Z",
@@ -118,7 +121,7 @@ describe("Activity shell", () => {
     listeners.clear()
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       get matches() {
-        return query.includes("max-width: 767px") ? mobile : false
+        return query.includes("max-width: 767px") ? mobile : query.includes("pointer: coarse")
       },
       addEventListener: (_: string, listener: Listener) => listeners.add(listener),
       removeEventListener: (_: string, listener: Listener) => listeners.delete(listener)
@@ -126,8 +129,68 @@ describe("Activity shell", () => {
     mockData()
   })
   afterEach(() => {
+    setSlugReferenceRegistryForTests(null)
+    vi.restoreAllMocks()
     document.body.style.overflow = ""
     window.history.replaceState(null, "")
+  })
+
+  it("keeps the draft when tapping a description slug and leaves server redirects to the browser", async () => {
+    setSlugReferenceRegistryForTests([
+      {
+        prefix: "JOB",
+        type: "job",
+        displayLabel: "Job",
+        copyable: true,
+        linkable: true,
+        previewAvailable: true,
+        linkifiesGeneratedText: true,
+        hrefTemplate: "/jobs/JOB-:id",
+        mobileInteractionHints: {},
+        pluginPreviewComponent: null
+      }
+    ])
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {})
+    const { client } = renderChrome()
+    client.setQueryData(["jobs", "42"], { job: { id: 42, issue_body: "See JOB-9 and [workflow](/s/WF-12)" } })
+    client.setQueryData(["jobs", "9"], { job: { id: 9, state: "open", issue_title: "Related work" } })
+    fireEvent.click(await screen.findByRole("button", { name: "Open questions: 1" }))
+    const shell = within(await screen.findByRole("dialog", { name: "Activity" }))
+    fireEvent.change(shell.getByRole("textbox"), { target: { value: "My draft" } })
+    fireEvent.click(shell.getByRole("button", { name: "Show job description" }))
+    fireEvent.click(await shell.findByRole("link", { name: "JOB-9" }))
+    const actions = await shell.findByRole("dialog", { name: "Actions for JOB-9" })
+    expect(within(actions).getByText("Related work")).toBeVisible()
+    expect(back).not.toHaveBeenCalled()
+    act(() => window.dispatchEvent(new PopStateEvent("popstate")))
+    await waitFor(() => expect(actions).not.toBeInTheDocument())
+    expect(shell.getByRole("textbox")).toHaveValue("My draft")
+
+    // Observe the native click before suppressing jsdom's document navigation.
+    const nativeClick = vi.fn((event: MouseEvent) => {
+      const handled = event.defaultPrevented
+      event.preventDefault()
+      return handled
+    })
+    document.addEventListener("click", nativeClick, { once: true })
+    fireEvent.click(shell.getByRole("link", { name: "workflow" }))
+    expect(nativeClick).toHaveReturnedWith(false)
+    expect(back).not.toHaveBeenCalled()
+  })
+
+  it("keeps question preview actions inside Activity and dismisses only the preview on Escape", async () => {
+    const { client } = renderChrome()
+    client.setQueryData(["jobs", "42"], { job: { id: 42, state: "open", issue_title: "Choose a path" } })
+    fireEvent.click(await screen.findByRole("button", { name: "Open questions: 1" }))
+    const shell = await screen.findByRole("dialog", { name: "Activity" })
+    const preview = await within(shell).findByRole("button", { name: "Preview JOB-42" })
+    fireEvent.keyDown(preview, { key: "Enter" })
+    const actions = await within(shell).findByRole("dialog", { name: "Actions for JOB-42" })
+    expect(actions.closest("[inert]")).toBeNull()
+    expect(within(actions).getByRole("link", { name: "Open JOB-42" })).toHaveAttribute("href", "/jobs/42")
+    fireEvent.keyDown(preview, { key: "Escape" })
+    await waitFor(() => expect(actions).not.toBeInTheDocument())
+    expect(shell).toBeVisible()
   })
 
   it("opens directly on Notifications from the bell and Approvals from the shield, with both badge counts", async () => {

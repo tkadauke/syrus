@@ -155,7 +155,7 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
       rotated_at = credential.last_rotated_at
 
       patch "/api/v1/app/admin/mysql_connections/#{connection.id}", params: {
-        mysql_connection: { label: "Renamed", host: "db2.example.com", port: 3307, username: "reporter" }
+        mysql_connection: { label: "Renamed", host: "db.example.com", port: 3306, username: "reporter" }
       }
 
       expect(response).to have_http_status(:ok)
@@ -163,16 +163,55 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
       credential.reload
       expect(credential.payload).to eq("keep-me")
       expect(credential.last_rotated_at.to_i).to eq(rotated_at.to_i)
-      expect(credential.safe_metadata).to include("host" => "db2.example.com", "port" => 3307, "username" => "reporter")
-      expect(credential.target_constraints).to include("allowed_hosts" => [ "db2.example.com" ])
+      expect(credential.safe_metadata).to include("host" => "db.example.com", "port" => 3306, "username" => "reporter")
+      expect(credential.target_constraints).to include("allowed_hosts" => [ "db.example.com" ])
 
-      allow(MysqlDbBrowser::ConnectionTester).to receive(:test_params)
-        .with(hash_including(host: "db2.example.com", port: 3307, username: "reporter", password: "keep-me"))
-        .and_return({ success: true })
+      expect(Mysql2::Client).to receive(:new).with(hash_including(host: "db.example.com", port: 3306, username: "reporter", password: "keep-me"))
+        .and_return(instance_double(Mysql2::Client, query: [], close: nil))
       post "/api/v1/app/admin/mysql_connections/#{connection.id}/test"
 
       expect(response).to have_http_status(:ok)
       expect(parse_body["success"]).to be(true)
+    end
+
+    %i[inline credential_store].each do |storage|
+      it "protects the #{storage} password when changing the MySQL host or port" do
+        connection = Factories.mysql_connection(host: "original.example.com", password: "old-pass")
+        if storage == :credential_store
+          credential = MysqlDbBrowser::CredentialMaterial.store!(connection, "old-pass", user: admin)
+        end
+        path = "/api/v1/app/admin/mysql_connections/#{connection.id}"
+
+        [ { host: "new.example.com" }, { port: 3307, password: "  " } ].each do |change|
+          patch path, params: { mysql_connection: change }, as: :json
+
+          expect(response).to have_http_status(:unprocessable_content)
+          expect(response.body).not_to include("old-pass")
+          expect(connection.reload).to have_attributes(host: "original.example.com", port: 3306,
+            credential_store_credential_id: credential&.id)
+          if credential
+            expect(credential.reload).to have_attributes(payload: "old-pass",
+              safe_metadata: include("host" => "original.example.com", "port" => 3306),
+              target_constraints: include("allowed_hosts" => [ "original.example.com" ]))
+          else
+            expect(connection.password).to eq("old-pass")
+          end
+        end
+
+        patch path, params: { mysql_connection: { host: "new.example.com", port: 3307, password: "new-pass" } }, as: :json
+        expect(response).to have_http_status(:ok)
+        expect(connection.reload).to have_attributes(host: "new.example.com", port: 3307, password: nil)
+        expect(MysqlDbBrowser::CredentialMaterial.credential_for(connection)).to have_attributes(payload: "new-pass",
+          target_constraints: include("allowed_hosts" => [ "new.example.com" ]))
+      end
+    end
+
+    it "allows a passwordless MySQL profile to change ports without adding a password" do
+      connection = Factories.mysql_connection
+      patch "/api/v1/app/admin/mysql_connections/#{connection.id}", params: { mysql_connection: { port: 3307 } }
+      expect(response).to have_http_status(:ok)
+      expect(connection.reload.port).to eq(3307)
+      expect(connection.has_password?).to be(false)
     end
 
     it "deletes a connection" do
@@ -209,14 +248,13 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
 
         expect(response).to have_http_status(:ok)
         expect(parse_body["success"]).to be(false)
-        expect(parse_body["error"]).to eq("Access denied")
+        expect(parse_body["error"]).to eq(I18n.t("mysql_db_browser.test_failed"))
       end
 
       it "tests an existing connection using its stored credentials" do
         connection = Factories.mysql_connection(password: "stored-pass")
-        allow(MysqlDbBrowser::ConnectionTester).to receive(:test_params)
-          .with(hash_including(password: "stored-pass"))
-          .and_return({ success: true })
+        expect(Mysql2::Client).to receive(:new).with(hash_including(password: "stored-pass"))
+          .and_return(instance_double(Mysql2::Client, query: [], close: nil))
 
         post "/api/v1/app/admin/mysql_connections/#{connection.id}/test"
 
@@ -229,15 +267,14 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
           mysql_connection: { label: "Prod", host: "db.example.com", port: 3306, username: "app", password: "stored-pass" }
         }
         connection = MysqlConnection.find(parse_body.dig("mysql_connection", "id"))
-        allow(MysqlDbBrowser::ConnectionTester).to receive(:test_params)
-          .with(hash_including(password: "stored-pass"))
-          .and_return({ success: true })
+        expect(Mysql2::Client).to receive(:new).with(hash_including(password: "stored-pass"))
+          .and_return(instance_double(Mysql2::Client, query: [], close: nil))
 
         post "/api/v1/app/admin/mysql_connections/#{connection.id}/test"
 
         expect(response).to have_http_status(:ok)
         expect(parse_body["success"]).to be(true)
-        expect(CredentialStore::CredentialAccessEvent.last).to have_attributes(
+        expect(CredentialStore::CredentialAccessEvent.where(action: "lease").last).to have_attributes(
           credential: MysqlDbBrowser::CredentialMaterial.credential_for(connection),
           user: admin,
           surface: "admin",

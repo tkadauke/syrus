@@ -1487,6 +1487,24 @@ Supported members:
 
 - `register`
 
+### `Syrus::Host::DatabaseProfiles`
+
+Since: `0.1.16`
+
+Lists and finds saved database metadata for admin contexts without secrets (list and find with context:). configured?(engine:) reports whether any profile exists for that engine without granting access. Admin contexts can save_postgresql! and delete_postgresql! with authorization for existing profiles. Credential Store checks managed_credential_type? and excluding_referenced_credentials during cleanup. Use connections(context:, consumer:) for scoped list, find, test and with_session. Returns nil without a provider. Sessions yield a read-only query(sql) handle for the block and raise Unavailable on denial. Only the listed members are supported.
+
+Supported members:
+
+- `Unavailable`
+- `configured?`
+- `connections`
+- `delete_postgresql!`
+- `excluding_referenced_credentials`
+- `find`
+- `list`
+- `managed_credential_type?`
+- `save_postgresql!`
+
 ### `Syrus::Host::DeliveryPolicy`
 
 Since: `0.1.16`
@@ -2990,11 +3008,12 @@ Supported members:
 
 Since: `0.1.16`
 
-Records an audit entry for a MySQL browser query (create!); audit columns are not promised. Only the listed members are supported.
+Records browser queries and authorized profile listings. Audit columns are not promised. Only the listed members are supported.
 
 Supported members:
 
 - `create!`
+- `record_listing!`
 
 ### `Syrus::Host::NotificationService`
 
@@ -4955,6 +4974,17 @@ Supported members:
 Since: `0.1.16`
 
 Core constant used by the main-branch health plugin; the value itself is the supported contract. Only the listed members are supported.
+
+### `Syrus::Host::StoredUpload`
+
+Since: `0.1.16`
+
+Uploads bytes to Active Storage before any row refers to them and returns the saved blob to attach, so a storage failure records nothing; the storage service is not promised. Only the listed members are supported.
+
+Supported members:
+
+- `blob!`
+- `from_upload!`
 
 ### `Syrus::Host::SyrusVersion`
 
