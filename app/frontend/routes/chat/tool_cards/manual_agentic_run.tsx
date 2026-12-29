@@ -50,6 +50,9 @@ function ManualAgenticRunDetails({ context }: { context: ToolCardContext }) {
           title={i18n.t("chat:manual_agentic_run.reason")}
         />
       ) : null}
+      {context.input?.state_mutations === true ? (
+        <div className="text-xs text-warning-text">{i18n.t("chat:manual_agentic_run.state_authority")}</div>
+      ) : null}
       {githubAccess ? <div className="text-xs text-warning-text">{i18n.t("chat:manual_agentic_run.break_glass_hint")}</div> : null}
       {expectedOutcomes ? (
         <MarkdownPreview
@@ -148,6 +151,7 @@ export const examples: ToolCardExample[] = [
       ...commonInput,
       push: true,
       github_access: true,
+      state_mutations: true,
       destructive_github_operations: true,
       expected_outcomes: {
         remote_branch: { name: "repair-ci", sha: "a".repeat(40) },
