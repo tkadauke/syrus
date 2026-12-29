@@ -305,7 +305,7 @@ class AutoRetryAttempt < ApplicationRecord
   end
 
   def same_attempt_retry?
-    retry_kind == "fresh_session" || retry_kind.in?(WorkUnits::AutoRetryBackoff::SAME_ATTEMPT_RETRY_KINDS)
+    WorkUnits::AutoRetryBackoff.same_attempt?(retry_kind)
   end
 
   def request_reconciliation

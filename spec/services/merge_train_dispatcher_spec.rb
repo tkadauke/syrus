@@ -28,6 +28,19 @@ RSpec.describe MergeTrainDispatcher do
     expect(StepDispatcher).not_to have_received(:start_workflow)
   end
 
+  it "holds ordinary dispatch after a member exhausts the landing repair ladder" do
+    member = approved_child(1)
+    approved_child(2)
+    2.times do
+      Workflow.create!(job: member, trigger_kind: "merge_train", state: "failed", problem_code: "required_commit_unavailable")
+    end
+
+    expect(described_class.blocker_reason(epic)).to include("landing_repair_exhausted")
+    expect(described_class.try_dispatch!(epic)).to be_nil
+    expect(described_class.blocker_reason(epic, bypass_cooldown: true)).to be_nil
+    expect(StepDispatcher).not_to have_received(:start_workflow)
+  end
+
   it "creates a train, locks members into :landing, and starts the workflow" do
     a = approved_child(1)
     b = approved_child(2)
