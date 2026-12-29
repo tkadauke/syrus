@@ -30,33 +30,33 @@ module StoredUpload
   private_class_method :store_blob!
 
   def save_document(document, upload)
-    save_document_io(document, io: upload.tempfile, filename: upload.original_filename, content_type: upload.content_type)
+    save_with_file(document, io: upload.tempfile, filename: upload.original_filename, content_type: upload.content_type)
   end
 
   def save_document!(document, io:, filename:, content_type:, identify: true)
-    return true if save_document_io(document, io:, filename:, content_type:, identify:)
+    return true if save_with_file(document, io:, filename:, content_type:, identify:)
 
     raise ActiveRecord::RecordInvalid, document
   end
 
-  # Validate a new document against the identified, unsaved blob. A later
-  # rejection (for example another attachment taking the last slot) must
-  # roll back only this file, even in a partially successful batch.
-  def save_document_io(document, io:, filename:, content_type:, identify: true)
-    blob = ActiveStorage::Blob.build_after_unfurling(io:, filename:, content_type:, identify:)
-    document.file = blob
-    return false unless document.valid?
+  # A new record with has_one_attached :file can validate the unsaved blob.
+  # Roll back only this upload on refusal, or delete it if a parent transaction
+  # later rolls back the entire batch.
+  def save_with_file(record, io:, filename:, content_type:, identify: true)
+    raise ArgumentError, "expected a new record" unless record.new_record?
 
-    Document.transaction(requires_new: true) do |transaction|
+    blob = ActiveStorage::Blob.build_after_unfurling(io:, filename:, content_type:, identify:)
+    record.file = blob
+    return false unless record.valid?
+
+    record.class.transaction(requires_new: true) do |transaction|
       transaction.after_rollback { blob.delete }
       store_blob!(blob, io)
-      raise ActiveRecord::Rollback unless document.save
+      raise ActiveRecord::Rollback unless record.save
 
       true
     end
   end
-
-  private_class_method :save_document_io
 
   # An uploaded request file (ActionDispatch::Http::UploadedFile).
   def from_upload!(upload, filename: nil, content_type: nil, **)
