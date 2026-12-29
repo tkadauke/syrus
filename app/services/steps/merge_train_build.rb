@@ -29,7 +29,7 @@ module Steps
 
     def call
       train = merge_train
-      members = train.member_jobs
+      members = train.members.preload(:job).to_a
       raise StepFailed, "merge_train: no members to build" if members.empty?
 
       workspace.setup
@@ -44,12 +44,13 @@ module Steps
       @git.run("checkout", "-B", @integration, "FETCH_HEAD", chdir: @chdir)
       log("merge_train: integration branch #{@integration} started at #{train.base_branch}@#{base_sha.first(9)}")
 
-      members.each do |member|
+      members.each do |row|
+        member = row.job
         branch = member.branch_name
         raise StepFailed, "merge_train: member #{member.slug} has no branch" if branch.blank?
 
         fetch_branch!(branch)
-        record_head!(train, member)
+        record_head!(row)
         integrate!(member, branch)
       end
 
@@ -142,12 +143,11 @@ module Steps
 
     # The fetched commit is authoritative even if polling lagged dispatch.
     # A repair must never silently substitute a new commit for the one confirmed.
-    def record_head!(train, job)
-      member = train.members.find_by!(job_id: job.id)
+    def record_head!(member)
       sha = @git.run("rev-parse", "FETCH_HEAD", chdir: @chdir).strip
       if workflow.artifact("rebuilt_from_train_id") && member.head_sha != sha
         fail_with!(:branch_diverged, "Merge train member head changed",
-          evidence: { member_job_id: job.id, expected_sha: member.head_sha, fetched_sha: sha })
+          evidence: { member_job_id: member.job_id, expected_sha: member.head_sha, fetched_sha: sha })
       end
       member.update!(head_sha: sha) unless member.head_sha == sha
     end

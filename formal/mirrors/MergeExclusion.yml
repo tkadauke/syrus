@@ -22,7 +22,8 @@ models:
       a writer''s step is marked finished as it releases, so the window where a finished
       lane''s still-running step keeps a later lane waiting (liveness only) is outside
       the cases; lock wait timeouts and stale-lock release by the reconciler are not
-      modelled.'
+      modelled. The train_repair fixture separately covers final reservation
+      with an active train, another lane, both or neither.'
   mirrors:
   - path: app/services/repairs/train.rb
     owner: Train
@@ -31,7 +32,7 @@ models:
   - path: app/services/repairs/train.rb
     owner: Train
     method: landing_locked?
-    sha: d35992b697555c84
+    sha: 87850a2dd6997939
   - path: app/services/repairs/train.rb
     owner: Train
     method: latest?
@@ -51,7 +52,7 @@ models:
   - path: app/services/merge_train_dispatcher.rb
     owner: MergeTrainDispatcher
     method: try_dispatch!
-    sha: c5b51211e3b9dc43
+    sha: 2a37fc567e200500
   - path: app/services/merge_train_dispatcher.rb
     owner: MergeTrainDispatcher
     method: blocker_reason
@@ -63,7 +64,7 @@ models:
   - path: app/services/job_bundle_dispatcher.rb
     owner: JobBundleDispatcher
     method: try_dispatch!
-    sha: 46ccbf02db03c0ac
+    sha: b8e6cd76e3a90fbd
   - path: app/services/job_bundle_dispatcher.rb
     owner: JobBundleDispatcher
     method: blocker_reason
@@ -84,3 +85,19 @@ models:
     owner: PromotionPublish
     method: with_target_merge_lock
     sha: 5701fc0d9f7a7b1f
+  - path: app/models/work_unit_lock.rb
+    owner: WorkUnitLock
+    method: self.serialize_landing!
+    sha: 9210e2dbf21d084d
+  - path: app/models/work_unit_lock.rb
+    owner: WorkUnitLock
+    method: self.landing_for
+    sha: 4c319b00322507c8
+  - path: app/models/work_unit_lock.rb
+    owner: WorkUnitLock
+    method: serialize_landing
+    sha: a43c1a1b023ebd9c
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: check_reservation!
+    sha: 95a4cab9c9e3bb95

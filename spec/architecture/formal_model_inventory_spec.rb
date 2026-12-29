@@ -16,7 +16,7 @@ RSpec.describe "Formal model inventory" do
   # Models whose conformance is still `pending`: they are watched for drift,
   # but nothing yet checks that they answer what the code answers. Building a
   # check lowers this; a new model starts with one instead.
-  pending_ceiling = 60
+  pending_ceiling = 59
 
   it "names every Lean model in a mirrors.yml, or declares it infrastructure" do
     missing = manifests.uniq(&:models_dir).flat_map do |manifest|
