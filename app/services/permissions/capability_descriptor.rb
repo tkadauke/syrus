@@ -61,14 +61,14 @@ module Permissions
       :capability_aliases, :operation_aliases, :constraint_fields,
       :fresh_authentication_window, :budget_dimensions, :benign_internal, :tool_set_bundle,
       :resource_scope_resolver, :essential, :deniable_reason, :breadth_ceilings
-    attr_reader :presentation
+    attr_reader :presentation, :reuse_completed_result
 
     def initialize(capability:, operation:, effects:, risk:, requestable_roles:, defaults:,
       maximum_autonomy:, authority_durations:, resource_scope:, classifier:,
       fingerprint_normalizer:, redactor:, maximum_duration: nil, presets: [],
       capability_aliases: [], operation_aliases: [], constraint_fields: {},
       fresh_authentication_window: nil, budget_dimensions: [], benign_internal: nil, tool_set_bundle: nil,
-      resource_scope_resolver: nil, presentation: nil, essential: false, deniable_reason: nil, breadth_ceilings: nil)
+      reuse_completed_result: true, resource_scope_resolver: nil, presentation: nil, essential: false, deniable_reason: nil, breadth_ceilings: nil)
       @capability = versioned_identifier(capability, :capability)
       @operation = versioned_identifier(operation, :operation)
       @presentation = if presentation.is_a?(CapabilityPresentation)
@@ -113,6 +113,7 @@ module Permissions
       @budget_dimensions = Array(budget_dimensions).map(&:to_sym).uniq.freeze
       @benign_internal = benign_internal&.to_sym
       @tool_set_bundle = (tool_set_bundle.presence || ToolSetBundles.classify(@effects)).to_s.freeze
+      @reuse_completed_result = reuse_completed_result == true
       @essential = essential == true
       @deniable_reason = deniable_reason&.to_sym
       @capability_aliases = aliases(capability_aliases, :capability_aliases)
@@ -198,6 +199,7 @@ module Permissions
         fingerprint_normalizer: fingerprint_normalizer,
         redactor: redactor,
         resource_scope_resolver: resource_scope_resolver,
+        reuse_completed_result: reuse_completed_result,
         presets: presets,
         capability_aliases: capability_aliases,
         operation_aliases: operation_aliases,
