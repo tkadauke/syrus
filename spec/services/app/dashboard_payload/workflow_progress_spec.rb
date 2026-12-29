@@ -83,6 +83,43 @@ RSpec.describe App::DashboardPayload::WorkflowProgress do
     expect(progress).to eq(step: "grade_loop", completed: 0, total: 1, repair_round: 1)
   end
 
+  it "counts only the replacement preflight grader and waits for its collector" do
+    add("preflight_grader_fanout", "succeeded", 0)
+    original = add("preflight_grader", "failed", 1, details: { "name" => "tests" })
+    add("preflight_grader_collect", "succeeded", 2)
+    retry_step = add("preflight_grader", "running", 3,
+      details: { "name" => "tests", "retry_of_step_id" => original.id, "infrastructure_retry_attempt" => 1 })
+    collector = add("preflight_grader_collect", "queued", 4)
+    add("implement", "queued", 5)
+
+    base = { step: "grade_loop", completed: 0, total: 2 }
+    expect(progress).to eq(base.merge(graders: { completed: 0, total: 1 }))
+    retry_step.update_columns(state: "succeeded")
+    expect(progress).to eq(base.merge(graders: { completed: 1, total: 1 }))
+    collector.update_columns(state: "succeeded")
+    expect(progress).to eq(step: "implement", completed: 1, total: 2)
+  end
+
+  it "keeps a transient check-only rerun inside grading without announcing a repair" do
+    add("generate", "succeeded", 0, loop_id: "landing")
+    add("grader_fanout", "succeeded", 1, loop_id: "landing")
+    add("grader", "failed", 2, loop_id: "landing")
+    add("grader_collect", "failed", 3, loop_id: "landing",
+      details: { Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY => true })
+    round = { loop_id: "landing", iteration: 2 }
+    generate = add("generate", "running", 4, **round)
+    fanout = add("grader_fanout", "queued", 5, **round)
+    add("grader_collect", "queued", 7, **round)
+    add("push", "queued", 8)
+
+    base = { step: "grade_loop", completed: 1, total: 3 }
+    expect(progress).to eq(base)
+    generate.update_columns(state: "succeeded")
+    fanout.update_columns(state: "succeeded")
+    add("grader", "running", 6, **round)
+    expect(progress).to eq(base.merge(graders: { completed: 0, total: 1 }))
+  end
+
   it "omits empty, terminal and inactive workflows" do
     expect(progress).to be_nil
     add("implement", "succeeded", 1)
