@@ -7,6 +7,15 @@ Use `it_behaves_like "a valid work_policy provider"` from `syrus/plugin/test_kit
 
 ## Capabilities
 
+### `invariant_reports`
+
+- Composition: `collect`
+- Absent result: `[]`
+- Provider decline: `[]`
+- Tier: `provisional`
+- Context: `Syrus::Plugin::Context::InvariantContext`
+- Return shape: `Array of invariant report hashes`
+
 ### `repair_classifier`
 
 - Composition: `first_claim`
