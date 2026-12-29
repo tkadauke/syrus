@@ -175,6 +175,8 @@ After fixing provider credentials, choose **Check credentials and retry**
 for the affected provider. Syrus checks that account on a worker. Only a
 successful check can start one retry of the same failed Run. If the check
 fails, refresh the Job to see the result and verify your credentials.
+Repeated requests share the same queued or running check. If it stalls for
+three minutes in either state, request another check to replace it.
 In chat, call `retry_job` with one `job_id` and `mode: "agent_retry"`
 to list choices. Repeat with the returned `choice` to request confirmation.
 
