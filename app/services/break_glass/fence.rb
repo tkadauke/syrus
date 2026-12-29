@@ -1,36 +1,75 @@
 module BreakGlass
   module Fence
+    def self.repairs
+      WorkUnit.where(kind: Workflows::BreakGlassRepair.trigger_kind, state: WorkUnits::Ownership::ACTIVE_STATES)
+    end
+
     def self.active_job_ids
-      repairs = WorkUnit.where(kind: Workflows::BreakGlassRepair.trigger_kind, state: WorkUnits::Ownership::ACTIVE_STATES)
       repairs.where(scope_type: "job").pluck(:scope_id).compact.to_set |
         WorkUnitMember.where(work_unit_id: repairs.select(:id)).pluck(:job_id).to_set
     end
 
-    def self.covers_plan?(plan)
-      fenced = active_job_ids
-      return false if fenced.empty?
-
-      target = "#{plan.target_type.underscore}_ids"
-      ids = plan.affected_ids.stringify_keys
-      covers?(ids.merge(target => Array(ids[target]) + [ plan.target_id ].compact), fenced:)
+    # Resolve each association once per batch. An aggregate intent can own
+    # several units, each with multiple member Jobs and no Job scope.
+    def self.job_sets(subjects)
+      rows = subjects.map { |ids| ids.symbolize_keys.transform_values { |values| Array(values).compact.map(&:to_i) } }
+      all = ->(key) { rows.flat_map { |row| row.fetch(key, []) }.uniq }
+      owners = Hash.new { |hash, key| hash[key] = Set.new }
+      Workflow.where(id: all.call(:workflow_ids)).pluck(:id, :job_id).each { |id, job| owners[[:workflow_ids, id]] << job }
+      Step.joins(:workflow).where(id: all.call(:step_ids)).pluck(:id, "workflows.job_id").each { |id, job| owners[[:step_ids, id]] << job }
+      Run.where(id: all.call(:run_ids)).pluck(:id, :job_id).each { |id, job| owners[[:run_ids, id]] << job }
+      intents = all.call(:work_intent_ids)
+      WorkIntent.where(id: intents, scope_type: "job").pluck(:id, :scope_id).each { |id, job| owners[[:work_intent_ids, id]] << job }
+      units = WorkUnit.where(id: all.call(:work_unit_ids)).or(WorkUnit.where(work_intent_id: intents))
+        .pluck(:id, :work_intent_id, :scope_type, :scope_id)
+      WorkUnitMember.where(work_unit_id: units.map(&:first)).pluck(:work_unit_id, :job_id).each do |id, job|
+        owners[[:work_unit_ids, id]] << job
+      end
+      units.each do |id, intent, scope, job|
+        members = owners[[:work_unit_ids, id]]
+        members << job if scope == "job"
+        owners[[:work_intent_ids, intent]].merge(members)
+      end
+      rows.map do |row|
+        jobs = row.fetch(:job_ids, []).to_set
+        row.each { |key, ids| ids.each { |id| jobs.merge(owners.fetch([key, id], [])) } }
+        jobs.delete(nil)
+      end
     end
 
-    def self.covers?(affected_ids, fenced: active_job_ids)
-      return false if fenced.empty?
+    def self.unfenced(issues)
+      active = active_job_ids
+      return issues if active.empty?
 
-      ids = affected_ids.symbolize_keys
-      return true if Array(ids[:job_ids]).any? { |id| fenced.include?(id.to_i) }
+      jobs = job_sets(issues.map(&:affected_ids))
+      issues.each_with_index.filter_map { |issue, index| issue if jobs[index].disjoint?(active) }
+    end
 
-      # Aggregate intents can have no Job scope of their own.
-      units = WorkUnit.where(id: ids[:work_unit_ids] || [])
-        .or(WorkUnit.where(work_intent_id: ids[:work_intent_ids] || []))
-      return true if units.exists?(scope_type: "job", scope_id: fenced)
-      return true if WorkUnitMember.where(job_id: fenced, work_unit_id: units.select(:id)).exists?
-      return true if WorkIntent.exists?(id: Array(ids[:work_intent_ids]), scope_type: "job", scope_id: fenced)
-      return true if Workflow.exists?(id: Array(ids[:workflow_ids]), job_id: fenced)
-      return true if Step.joins(:workflow).exists?(id: Array(ids[:step_ids]), workflows: { job_id: fenced })
+    def self.plan_jobs(plan)
+      target = "#{plan.target_type.underscore}_ids"
+      ids = plan.affected_ids.stringify_keys
+      ids[target] = Array(ids[target]) + [ plan.target_id ].compact
+      ids["workflow_ids"] = Array(ids["workflow_ids"]) + [ plan.preconditions["keeper_workflow_id"] ].compact
+      job_sets([ ids ]).sole
+    end
 
-      Run.exists?(id: Array(ids[:run_ids]), job_id: fenced)
+    # The Job lock serializes reservation and mutation. Under REPEATABLE
+    # READ, discovery before the lock may have pinned an older snapshot.
+    def self.synchronize(job_ids, workflow: nil)
+      return yield(false) if job_ids.empty?
+
+      ApplicationRecord.transaction do
+        jobs = Job.where(id: job_ids).order(:id).to_a
+        if (train_id = workflow&.artifact("merge_train_id")).present? && (train = MergeTrain.find_by(id: train_id))
+          train.epic&.lock!
+          jobs |= LandingRetrier.lock_targets_for(train)
+        end
+        job_ids = jobs.map(&:id) | Lineage.train_member_jobs(Array(workflow)).map(&:first)
+        Lineage.lock_all!([ *jobs, workflow ].compact)
+        active = repairs.where(scope_type: "job", scope_id: job_ids).lock.exists? ||
+          WorkUnitMember.joins(:work_unit).merge(repairs).where(job_id: job_ids).lock.exists?
+        yield active
+      end
     end
 
     # The caller holds the Job lineage through creation of the replacement
