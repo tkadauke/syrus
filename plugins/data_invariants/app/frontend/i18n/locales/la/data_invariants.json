@@ -155,6 +155,7 @@
   "savePolicy": "Serva consilium operum",
   "instructionLabel": "Mandatum curatoris pro versione {{version}} · {{outcome}}",
   "fileJob": "Job creare",
+  "newJobPrompt": "Mandata si novum Job creatur",
   "reviewJob": "Job in {{repository}} pro violatione #{{id}} creare vel iterum adhibere? Finis petitus — {{outcome}}.",
   "confirmJob": "Creationem confirma",
   "cancelJob": "Revoca",
