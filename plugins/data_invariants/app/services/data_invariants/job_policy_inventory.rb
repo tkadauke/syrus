@@ -9,8 +9,8 @@ module DataInvariants
 
       user_ids = candidates.map(&:job_policy_user_id).compact.uniq
       users = Syrus::Host::Users.where(id: user_ids).index_by(&:id)
-      managers = ActionGrant.where(action: "manage_job_policy", user_id: user_ids, target_id: candidates.map(&:target_id))
-        .pluck(:user_id, :target_id).to_set
+      managers = ActionGrant.where(action: %w[manage_job_policy file_job], user_id: user_ids, target_id: candidates.map(&:target_id))
+        .group(:user_id, :target_id).having("COUNT(DISTINCT action) = 2").pluck(:user_id, :target_id).to_set
       viewers = ViewGrant.where(resource: "rules", user_id: user_ids, rule_id: candidates.map(&:id))
         .pluck(:user_id, :rule_id).to_set
       repositories = candidates.map { |rule| rule.job_settings.fetch("repository_id") }.uniq

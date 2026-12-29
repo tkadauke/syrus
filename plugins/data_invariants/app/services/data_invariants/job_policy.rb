@@ -53,6 +53,11 @@ module DataInvariants
     class Automatic < Manual
       def automatic? = true
 
+      def operator
+        user = super
+        user if user && AppAccess.new(user).actions.allowed?(:file_job, target: @rule.target)
+      end
+
       def valid?
         super && %w[rule violation].include?(@settings["grouping_key"])
       end
