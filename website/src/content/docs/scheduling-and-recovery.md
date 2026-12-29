@@ -272,6 +272,8 @@ first. Exhausting either budget requires operator review.
 With `base: failed_workflow_workspace`, Syrus prefers a capable worker with
 access to the failed workspace. The repair gets a writable copy including
 staged, unstaged and untracked files. The original stays untouched.
+The agent must explicitly commit the intended repairs in this copy.
+Syrus skips the push if the snapshot HEAD is unchanged.
 If the workspace is gone, Syrus restores a published snapshot, checkpoint
 or recorded PR head and warns the agent that local edits are missing.
 The repair stops if copying fails or no verified source is available.
