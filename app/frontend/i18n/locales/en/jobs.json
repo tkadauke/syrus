@@ -404,6 +404,7 @@
   "admission_breakdown_dimension": "{{label}}: {{current}}% (threshold {{threshold}}%)",
   "blocked_on_one": "Blocked on:",
   "blocked_on_other": "Blocked on {{count}} dependencies:",
+  "blocked_orphaned_dependency": "This Job stays blocked until you remove all unavailable dependencies and the remaining requirements are satisfied.",
   "blocked_auto_start_one": "— this job will start automatically once that PR merges.",
   "blocked_auto_start_other": "— this job will start automatically once those PRs merge.",
   "blocked_auto_start_same_epic": "— this job is waiting on the Epic's dependency order; sibling Jobs land together through the Epic.",

@@ -397,6 +397,7 @@
   "admission_breakdown_dimension": "{{label}}: {{current}}% (Schwellenwert {{threshold}}%)",
   "blocked_on_one": "Blockiert durch:",
   "blocked_on_other": "Blockiert durch {{count}} Abhängigkeiten:",
+  "blocked_orphaned_dependency": "Dieser Job bleibt blockiert, bis du alle nicht verfügbaren Abhängigkeiten entfernt hast und die übrigen Anforderungen erfüllt sind.",
   "blocked_auto_start_one": "— dieser Job startet automatisch, sobald dieser PR gemergt ist.",
   "blocked_auto_start_other": "— dieser Job startet automatisch, sobald diese PRs gemergt sind.",
   "blocked_auto_start_same_epic": "— dieser Job wartet auf die Abhängigkeitsreihenfolge des Epics; Geschwister-Jobs landen gemeinsam über das Epic.",
