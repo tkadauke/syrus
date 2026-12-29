@@ -233,6 +233,13 @@ and omit the target from the dependency list. This also keeps a restricted
 sibling’s CI status private. On desktop, the **Blocked reason** column
 appears when you open **Blocked** and disappears when you return to **Queued**.
 
+In the Dashboard Jobs list, **Latest** shows the running Workflow’s current
+step and how many top-level steps are done. Skipped steps count as resolved.
+A grading loop counts once, even when it runs many graders or needs repairs.
+The line below the bar shows the current round’s grader count or repair round.
+The bar advances when the loop resolves. An approved Job can still show a
+running Workflow while it lands.
+
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.
 On Epic cards and in the table, a blue **Landing** badge means at least one
