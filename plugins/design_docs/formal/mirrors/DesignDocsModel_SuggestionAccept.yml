@@ -37,4 +37,4 @@ models:
   - path: app/services/design_docs/anchor_markers.rb
     owner: AnchorMarkers
     method: raw_offset_for_visible_offset
-    sha: d14e18ef525bd144
+    sha: a8ee8d1114116919
