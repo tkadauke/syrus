@@ -48,7 +48,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   const repairs = <RepairControls command={command} payload={payload} />
   if (!decision || !["failed", "blocked", "cancelled"].includes(payload.job.state)) return repairs
   const rerun = payload.actions.can_write ? payload.actions.rerun_graders_action : null
-  const choices = payload.actions.can_write ? payload.actions.agent_retries ?? [] : []
+  const choices = payload.actions.can_write ? (payload.actions.agent_retries ?? []) : []
   const closure = decision.mode === "closure"
   const operatorDirected = decision.recommended_action === "operator_only"
   const action =

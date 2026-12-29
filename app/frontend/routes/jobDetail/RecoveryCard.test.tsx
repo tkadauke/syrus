@@ -14,28 +14,28 @@ function payload(actions: Partial<JobDetailPayload["actions"]>, job: Record<stri
 }
 
 describe("RecoveryCard", () => {
-  it.each([
-    "Retry with codex",
-    "Last check failed (invalid_credentials). Verify your credentials. Check codex credentials and retry once"
-  ])("lets the full operator choice wrap and submits its bound retry — %s", (label) => {
-    const control = command()
-    const option = { path: "/retry?choice=bound", choice: "bound", label }
-    const data = payload({
-      recovery_decision: {
-        kind: "undeclared",
-        recommended_action: "operator_only",
-        mode: "operator_only",
-        explanation: "Turn limit reached",
-        evidence: { source_workflow_id: 2 }
-      },
-      agent_retries: [option]
-    })
-    render(<RecoveryCard command={control} payload={data} />)
-    const button = screen.getByRole("button", { name: option.label })
-    expect(button).toHaveClass("h-auto!", "min-h-[var(--control-height-md)]", "wrap-anywhere")
-    fireEvent.click(button)
-    expect(control.mutate).toHaveBeenCalledWith({ method: "post", path: option.path })
-  })
+  it.each(["Retry with codex", "Last check failed (invalid_credentials). Verify your credentials. Check codex credentials and retry once"])(
+    "lets the full operator choice wrap and submits its bound retry — %s",
+    (label) => {
+      const control = command()
+      const option = { path: "/retry?choice=bound", choice: "bound", label }
+      const data = payload({
+        recovery_decision: {
+          kind: "undeclared",
+          recommended_action: "operator_only",
+          mode: "operator_only",
+          explanation: "Turn limit reached",
+          evidence: { source_workflow_id: 2 }
+        },
+        agent_retries: [option]
+      })
+      render(<RecoveryCard command={control} payload={data} />)
+      const button = screen.getByRole("button", { name: option.label })
+      expect(button).toHaveClass("h-auto!", "min-h-[var(--control-height-md)]", "wrap-anywhere")
+      fireEvent.click(button)
+      expect(control.mutate).toHaveBeenCalledWith({ method: "post", path: option.path })
+    }
+  )
 
   it("confirms closure separately from retry and binds release to the offered holder", () => {
     const control = command()
