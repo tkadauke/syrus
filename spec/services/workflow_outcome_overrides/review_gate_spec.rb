@@ -25,13 +25,44 @@ RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
 
   it "skips an unavailable optional review once and keeps the failed evidence" do
     continuation = workflow.steps.create!(kind: "summarize", state: "cancelled", position: 3)
-    review.update!(next_step: continuation)
+    workflow.update!(chain_template: [ { "type" => "loop", "steps" => %w[implement adversarial_review], "max_iterations" => 3 } ])
+    review.update!(next_step: continuation, loop_id: "review")
     override = record
     2.times { WorkflowOutcomeOverrides::Resumer.call(override:) }
     expect(review.reload).to be_skipped
     expect(run.reload).to be_failed
     expect(override.reload).to be_consumed
     expect(continuation.reload.runs.count).to eq(1)
+    expect(workflow.steps.where(kind: "implement").count).to eq(1)
+    expect(workflow.reload.artifact("adversarial_review_iterations").sole).to include(
+      "verdict" => "skipped", "run_id" => run.id, "reviewed_head_sha" => head, "outcome_override_id" => override.id
+    )
+    expect(WorkflowOutcomeOverrides::CandidateResolver.for_job(job.reload)).to be_empty
+  end
+
+  it "allows an unavailable inline panel reviewer but excludes a fanout child" do
+    decision = { "members" => [ { "provider" => "claude" } ], "min_members" => 1,
+      "panel_id" => "inline", "on_unavailable" => "fail" }
+    review.update!(details: details.except("failure_code").merge("panel_execution" => decision))
+    handler = Steps::AdversarialReview.new(run.reload)
+    allow(handler).to receive(:review_config).and_return(nil)
+    allow(handler).to receive(:workspace).and_return(double(setup: true))
+    allow(handler).to receive(:capture_review_evidence!)
+    allow(handler).to receive(:materialize_reviewer_prompt).and_return("Review this commit")
+    allow(handler).to receive(:run_agent).and_raise(
+      Steps::Base::StepFailed.new("expired", problem_code: :provider_auth_expired)
+    )
+    expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+      expect(error.problem.code).to eq("review_execution_unavailable")
+      run.create_run_diagnostic!(error_class: error.class.name, problem_code: error.problem.code)
+    end
+    inline = review.reload.details
+    expect(inline["panel_member"]).to be(true)
+    review.update!(details: inline.except("panel_execution"))
+    expect(candidate).to be_nil
+    review.update!(details: inline)
+    WorkflowOutcomeOverrides::Resumer.call(override: record)
+    expect(review.reload).to be_skipped
   end
 
   it "rejects required, unclassified and stale review evidence" do
@@ -59,6 +90,31 @@ RSpec.describe WorkflowOutcomeOverrides::ReviewGate do
       repair = workflow.steps.create!(kind: "implement", position: 3, loop_id: "review", iteration: 2)
       review.update!(next_step: repair)
       workflow.set_artifact!("adversarial_review_iterations", [ vote, aggregate ])
+    end
+
+    it "reads the current implementation once across historical and current collectors" do
+      [ workflow, Workflow.create!(job:, trigger_kind: "initial", state: "running") ].each do |attempt|
+        3.times do |index|
+          attempt.steps.create!(kind: "review_panel_collect", position: 10 + index, state: "succeeded",
+            details: review.details.merge("panel_id" => "older-#{index}"))
+        end
+      end
+      expect(Workflows::ImmutableReviewHeadBarrier).to receive(:reviewed_head_sha).once.and_call_original
+      expect_any_instance_of(Workflow).not_to receive(:latest_for_job?)
+      expect(candidate).to be_nil
+    end
+
+    it "dispatches the grader continuation without releasing work that depends on collection" do
+      repair = review.next_step
+      collect = workflow.steps.create!(kind: "grader_collect", position: 4, depends_on_ids: [ repair.id ])
+      publish = workflow.steps.create!(kind: "summarize", position: 5, depends_on_ids: [ collect.id ])
+      repair.update!(next_step: collect)
+      collect.update!(next_step: publish)
+      WorkflowOutcomeOverrides::Resumer.call(override: record)
+      expect(repair.reload).to be_skipped
+      expect(collect.reload.depends_on_ids).to eq([ review.id ])
+      expect(collect.runs.count).to eq(1)
+      expect(publish.reload.runs).to be_empty
     end
 
     it "applies one panel decision without replacing any member vote" do
