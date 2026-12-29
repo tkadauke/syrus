@@ -35,6 +35,14 @@ class PluginRouteResolver
       end
     end
 
+    # Include disabled declarations so hard reloads fail closed even though
+    # the SPA wildcard also accepts unknown URLs.
+    def guarded_sidebar_route(path)
+      all_plugin_routes.find do |route|
+        route.controller == "spa#sidebar" && verb_matches?(route.verb, "GET") && path_params_for(route.path, path)
+      end
+    end
+
     def match?(request, controller_prefix:)
       find(request, controller_prefix: controller_prefix).present?
     end

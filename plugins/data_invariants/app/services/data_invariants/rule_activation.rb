@@ -55,7 +55,8 @@ module DataInvariants
         raise Invalid unless database.source_current?(source) && DataInvariants.enabled?
         raise Invalid unless [ @rule.current_version.id, @rule.active_version_id ].include?(version.id)
 
-        publisher = ActionPolicy.execution_context(target, user_id: config["author_id"], chat_id: config["author_chat_id"])
+        publisher = ActionPolicy.execution_context(target, user_id: config["author_id"], chat_id: config["author_chat_id"],
+          app: config["app_author"])
         raise Invalid unless publisher
 
         database.authorize_execution!(publisher)

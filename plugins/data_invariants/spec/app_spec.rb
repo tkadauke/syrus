@@ -1,0 +1,168 @@
+require "rails_helper"
+
+RSpec.describe "Data Invariants application", type: :request do
+  let!(:admin) { Factories.user(admin: true) }
+  let(:user) { Factories.user(admin: false) }
+  let(:plugin) { PluginRecord.find_by!(name: "data_invariants") }
+  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "syrus") }
+  let(:rule) { target.rules.create!(name: "Owners") }
+  let(:other) { target.rules.create!(name: "Hidden") }
+  let(:api) { "/api/v1/app/data_invariants" }
+  let(:path) { "/data_invariants/rules/#{rule.id}" }
+
+  before do
+    PluginRecord.find_by!(name: "credential_store").update!(enabled: true)
+    plugin.update!(enabled: true)
+    sign_in_as(user)
+  end
+
+  def grant(resource = "rules")
+    rule.view_grants.create!(resource: resource, user_id: user.id)
+  end
+
+  it "guards the shell, legacy links, sidebar and session API with current grants" do
+    [ path, "/admin#{path}", "#{api}/rules", "#{api}/targets" ].each do |url|
+      get url
+      expect(response).to have_http_status(:not_found)
+    end
+    grant
+    get "/api/v1/app/sidebar_pages"
+    expect(response.parsed_body.fetch("pages")).to include(hash_including("path" => "/data_invariants", "order" => 37))
+    get "/admin#{path}"
+    expect(response).to redirect_to(path)
+    get path
+    expect(response).to have_http_status(:ok)
+    get "#{api}/rules"
+    expect(response.parsed_body.fetch("rules").pluck("id")).to eq([ rule.id ])
+    get "#{api}/rules/#{other.id}"
+    expect(response).to have_http_status(:not_found)
+    get "/data_invariants/rules/#{other.id}"
+    expect(response).to have_http_status(:not_found)
+    get "#{api}/rules", headers: { "Authorization" => "Bearer #{user.generate_api_token!}" }
+    expect(response).to have_http_status(:not_found)
+    plugin.update!(enabled: false)
+    [ path, "/admin#{path}", "#{api}/rules" ].each do |url|
+      get url
+      expect(response).to have_http_status(:not_found)
+    end
+  end
+
+  it "separates read access from each mutation and from check history" do
+    grant
+    get "#{api}/rules/#{rule.id}"
+    expect(response.parsed_body.fetch("rule")).to include("actions" => [], "checks" => false)
+    get "#{api}/checks"
+    expect(response).to have_http_status(:not_found)
+    %w[test versions activate disable checks schedule].each do |action|
+      post "#{api}/rules/#{rule.id}/#{action}", params: { draft: { sql: "SELECT 1" }, expected_number: 1,
+        version_id: 1, operation: "full_reset", interval_seconds: 45 }, as: :json
+      expect(response).to have_http_status(:not_found)
+    end
+    post "#{api}/targets/#{target.id}", params: { name: "Changed" }, as: :json
+    expect(response).to have_http_status(:not_found)
+    %w[activate edit].each { |action| target.action_grants.create!(action: action, user_id: user.id) }
+    post "#{api}/rules/#{rule.id}/schedule", params: { interval_seconds: 45 }, as: :json
+    expect(rule.reload.interval_seconds).to eq(45)
+    expect(target.reload.name).to eq("Reports")
+  end
+
+  it "shows only authorized history with typed bounds and redacted failures" do
+    version = rule.versions.build(number: 1, sql: "SELECT private", evaluation: { parameters: [ { value: "private" } ] })
+    version.save!(validate: false) # Historical version, no live database.
+    check = rule.checks.create!(target: target, rule_version: version, trigger_kind: "manual", state: "failed",
+      scheduled_at: Time.current, started_at: 2.seconds.ago, finished_at: Time.current,
+      failure: { code: "limit_exceeded", message: "private" }, runtime_usage: { truncated: true, deferrals: 2 },
+      cursor_lower: [ 654321 ], cursor_upper: [ 654322 ], page_checkpoint: { key: [ "private" ] })
+    grant("checks")
+    get "#{api}/checks/#{check.id}"
+    expect(response.body).not_to match(/private|65432/)
+    expect(response.parsed_body.fetch("check")).to include("outcome" => "unknown", "version" => 1,
+      "failure" => { "code" => "limit_exceeded" }, "truncated" => true, "deferrals" => 2,
+      "duration_ms" => be_between(1999, 2100), "can_view_rule" => false)
+    get "#{api}/rules/#{rule.id}/versions/#{version.id}"
+    expect(response).to have_http_status(:not_found)
+    target.action_grants.create!(action: "cursor", user_id: user.id)
+    get "#{api}/checks/#{check.id}"
+    expect(response.parsed_body.fetch("check")).to include("lower" => [ "654321" ], "upper" => [ "654322" ])
+    grant
+    get "#{api}/rules/#{rule.id}/versions/#{version.id}"
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to match(/private|credential_id/)
+  end
+
+  it "accepts only compatible brokered handles when registering a target" do
+    sign_in_as(admin)
+    credential = CredentialStore::Credential.create!(name: "Reports", credential_type: "data_invariants.postgresql",
+      scope_type: "instance", created_by: admin, payload: "private")
+    args = { name: "Orders", adapter: "mysql", credential_id: credential.id }
+    post "#{api}/targets", params: args, as: :json
+    expect(response).to have_http_status(:not_found)
+    post "#{api}/targets", params: args.merge(adapter: "postgresql"), as: :json
+    expect(response.parsed_body.dig("target", "name")).to eq("Orders")
+    expect(response.body).not_to match(/private|credential_id/)
+  end
+
+  it "requires a separate grant for connection changes and never returns credential handles" do
+    target.action_grants.create!(action: "connections", user_id: user.id)
+    post "#{api}/targets/#{target.id}", params: { name: "Renamed" }, as: :json
+    expect(target.reload.name).to eq("Renamed")
+    expect(response.body).not_to include("credential_id")
+    post "#{api}/targets", params: { name: "New", adapter: "syrus" }, as: :json
+    expect(response).to have_http_status(:not_found)
+    get "#{api}/rules"
+    expect(response).to have_http_status(:not_found)
+  end
+
+  it "retests immutable definitions, checks the caller's credential and rechecks app authority in workers" do
+    credential = CredentialStore::Credential.create!(name: "External", credential_type: "database",
+      scope_type: "instance", created_by: admin, payload: "private", allowed_surfaces: [ "admin" ])
+    remote = DataInvariants::Target.create!(name: "External", adapter: "postgresql", credential_id: credential.id)
+    %w[edit activate cursor test run].each { |action| remote.action_grants.create!(user_id: user.id, action: action) }
+    draft = { sql: "SELECT id FROM users", identity_columns: [ "id" ], cursor: { strategy: "append_only", columns: [ "id" ] },
+      pagination: { columns: [ "id" ], page_size: 2 } }
+    post "#{api}/targets/#{remote.id}/test", params: { draft: draft }, as: :json
+    expect(response).to have_http_status(:not_found)
+    credential.update!(allowed_surfaces: [ "api" ])
+    source = DataInvariants::Database::Source.new("private", 1)
+    # Stand in for a read-only server at the driver boundary.
+    database = instance_double(DataInvariants::Database::Postgresql, source_current?: true)
+    allow(DataInvariants::Database).to receive(:for).with(remote, context: have_attributes(user: user, surface: :api)).and_return(database)
+    allow(database).to receive(:authorize_execution!).with(have_attributes(user: user, surface: :api))
+    allow(database).to receive(:preview) do |_, on_plan:, on_columns:, **|
+      on_plan.call("type" => "ALL", "key" => nil, "Extra" => "private")
+      2.times { |pass| on_columns.call([ "id" ], pass) }
+      source
+    end
+    allow(database).to receive(:verify) do |_, on_columns:, **|
+      2.times { |pass| on_columns.call([ "id" ], pass) }
+      source
+    end
+    post "#{api}/targets/#{remote.id}/rules", params: { name: "Users", draft: draft }, as: :json
+    expect(response.parsed_body.dig("test", "warnings")).to include("review_full_scan_filters", "check_indexes_on_filter_and_order_columns")
+    expect(response.body).not_to include("private")
+    saved = remote.rules.sole
+    url = "#{api}/rules/#{saved.id}"
+    post "#{url}/versions", params: { draft: draft, expected_number: 1 }, as: :json
+    expect(saved.versions.count).to eq(2)
+    activation = { version_id: saved.current_version.id, operation: "full_reset" }
+    allow(database).to receive(:preview).and_raise(DataInvariants::Database::Unavailable)
+    post "#{url}/activate", params: activation, as: :json
+    expect(response.parsed_body.fetch("status")).to eq("invalid_activation")
+    expect(saved.reload).not_to be_enabled
+    allow(database).to receive(:preview) do |_, on_columns:, **|
+      2.times { |pass| on_columns.call([ "id" ], pass) }
+      source
+    end
+    post "#{url}/activate", params: activation, as: :json
+    expect(saved.reload).to be_enabled
+    post "#{url}/checks", params: activation.slice(:version_id), as: :json
+    manual = saved.checks.sole
+    expect(manual.runtime_usage).to include("app" => true)
+    remote.action_grants.find_by!(action: "run").destroy!
+    expect(database).not_to receive(:scan)
+    DataInvariants::CheckJob.perform_now(manual.id)
+    expect(manual.reload.state).to eq("unavailable")
+    DataInvariants::Scheduler.due!(saved)
+    expect(saved.checks.last.runtime_usage).to include("app" => true)
+  end
+end

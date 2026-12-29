@@ -9,6 +9,20 @@ module App
       }
     end
 
+    def authorized?(route, path)
+      pattern = route.path.sub(%r{\A/admin/}, "/")
+      Syrus::Plugin::Surface.contributions(:sidebar_pages).any? do |provider|
+        Syrus::PluginInvocation.value(Syrus::PluginInvocation.call(
+          extension_point: :sidebar_page, provider:, operation: :sidebar_pages, on_decline: false
+        ) do
+          Array(provider.sidebar_pages).any? do |page|
+            page[:component].to_s.start_with?("#{route.plugin_name}/") &&
+              Array(page[:paths]).include?(pattern) && page[:authorize_path]&.call(path)
+          end
+        end)
+      end
+    end
+
     private
 
     def pages_for(provider)
