@@ -9,6 +9,20 @@ RSpec.describe Syrus::Host::PublicApis do
     Syrus::Host.apis.replace(original_apis)
   end
 
+  # Regression: a code reload (a developer saving a file, or db:prepare
+  # seeding after migrations) ran plugin to_prepare hooks before the host
+  # reinstalled its aliases, so a plugin registering a relay handler got the
+  # unloaded HandlerRegistry and crashed on its first constant lookup.
+  it "drops its aliases before a reload unloads their classes, so plugins resolve the fresh class" do
+    described_class.install!
+    expect(Syrus::Host.const_defined?(:RuntimeRelayHandlers, false)).to be(true)
+
+    Rails.application.reloader.new.class_unload! { }
+
+    expect(Syrus::Host.const_defined?(:RuntimeRelayHandlers, false)).to be(false)
+    expect(Syrus::Host::RuntimeRelayHandlers).to equal(RuntimeRelay::HandlerRegistry)
+  end
+
   it "keeps one boot-time alias fallback without loading the catalog early" do
     source = Rails.root.join("lib/syrus/host.rb").read
 
