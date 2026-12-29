@@ -112,7 +112,7 @@ module Api
         end
 
         def schedule
-          access.actions.authorize!(rule_record.target, :edit, :activate)
+          access.actions.authorize_schedule!(rule_record.target)
           rule_record.update!(interval_seconds: id(:interval_seconds))
           render json: { interval_seconds: rule_record.interval_seconds }
         end

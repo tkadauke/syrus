@@ -45,6 +45,15 @@ module DataInvariants
       authorize!(target, *actions)
     end
 
+    def authorize_schedule!(target)
+      authorize_target!(target, :edit, :activate)
+      return unless target.read_credential_id
+
+      target.database(context: @context).authorize_execution!(@context)
+    rescue Database::Rejected
+      raise ActiveRecord::RecordNotFound
+    end
+
     def authorize_target!(target, *actions)
       raise ActiveRecord::RecordNotFound unless actions.any? && actions.all? { |action| allowed?(action, target: target) }
     end
