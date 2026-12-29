@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "id": "plugin_credential_store",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "credential_store_credential_access_events",
+      "sql": "SELECT x.id AS row_id FROM credential_store_credential_access_events x WHERE x.completion_of_event_id = x.id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "credential_store_credentials",
+      "sql": "SELECT x.id AS row_id FROM credential_store_credentials x WHERE (x.scope_type = 'instance' AND x.scope_id IS NOT NULL) OR (x.scope_type <> 'instance' AND x.scope_id IS NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

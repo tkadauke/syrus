@@ -3,7 +3,10 @@ require "runtime_terminal/data_cleanup"
 module RuntimeTerminal
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "runtime_terminal" do
+    provides "data_invariants:rule_pack" => "RuntimeTerminal"
     requires_syrus nil
     experimental true
     display_name "Runtime Terminal"

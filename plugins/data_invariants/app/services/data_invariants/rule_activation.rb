@@ -33,6 +33,7 @@ module DataInvariants
     def activate!(version_id:, operation:, from_check_id: nil)
       version = RuleVersion.find_by(rule_id: @rule.id, id: version_id) || raise(Invalid)
       raise Invalid unless [ @rule.current_version.id, @rule.active_version_id ].include?(version.id)
+      raise Invalid unless version.pack_available?
       @original = @rule.attributes
       target = @rule.target
       config = version.evaluation
@@ -52,7 +53,7 @@ module DataInvariants
 
       @rule.with_lock do
         raise Invalid unless @rule.attributes == @original && Target.lock.find(target.id).attributes == target.attributes
-        raise Invalid unless database.source_current?(source) && DataInvariants.enabled?
+        raise Invalid unless database.source_current?(source) && DataInvariants.enabled? && version.pack_available?
         raise Invalid unless [ @rule.current_version.id, @rule.active_version_id ].include?(version.id)
 
         publisher = ActionPolicy.execution_context(target, user_id: config["author_id"], chat_id: config["author_chat_id"],

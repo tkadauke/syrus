@@ -17,7 +17,7 @@ module DataInvariants
         check.lock!
         next false unless check.state == "queued"
 
-        if !DataInvariants.enabled? || !check.rule.enabled?
+        if !DataInvariants.enabled? || !check.rule_version.pack_available? || !check.rule.enabled?
           check.stop!("disabled", "disabled")
           next false
         end
@@ -61,7 +61,7 @@ module DataInvariants
         next check.acknowledge_stop! if check.stopping?
         next unless check.state == "running"
 
-        if !DataInvariants.enabled? || !rule.enabled? || rule.active_version_id != check.rule_version_id
+        if !DataInvariants.enabled? || !check.rule_version.pack_available? || !rule.enabled? || rule.active_version_id != check.rule_version_id
           check.stop!("disabled", "disabled")
         elsif !pages.complete || !source || !database.source_current?(source) || check.pages_completed.zero?
           check.stop!("unavailable", "source_unavailable")
@@ -100,7 +100,7 @@ module DataInvariants
 
       Scheduler.retry_or_stop!(check, "unavailable", "database_unavailable")
     rescue Database::Rejected
-      if DataInvariants.enabled? && check.rule.reload.enabled?
+      if DataInvariants.enabled? && check.rule.reload.enabled? && check.rule_version.pack_available?
         check.stop!("failed", "rejected")
       else
         check.stop!("disabled", "disabled")

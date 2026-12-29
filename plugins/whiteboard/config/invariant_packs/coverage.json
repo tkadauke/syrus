@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "owner": "whiteboard",
+  "tables": {
+    "whiteboard_boards": "plugin_whiteboard/v1/whiteboard_boards",
+    "whiteboard_snapshots": "plugin_whiteboard/v1/whiteboard_snapshots"
+  }
+}

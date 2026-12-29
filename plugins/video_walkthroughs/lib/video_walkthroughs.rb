@@ -1,7 +1,10 @@
 module VideoWalkthroughs
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "video_walkthroughs" do
+    provides "data_invariants:rule_pack" => "VideoWalkthroughs"
     requires_syrus nil
     experimental true
     display_name "Walkthrough Videos"

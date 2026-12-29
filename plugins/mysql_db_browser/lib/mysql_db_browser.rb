@@ -9,7 +9,10 @@ module MysqlDbBrowser
     end
   end
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "mysql_db_browser" do
+    provides "data_invariants:rule_pack" => "MysqlDbBrowser"
     requires_syrus nil
     experimental true
     display_name "DB Browser"

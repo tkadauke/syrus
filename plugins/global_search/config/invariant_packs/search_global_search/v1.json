@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "id": "search_global_search",
+  "version": 1,
+  "adapter": "sqlite",
+  "rules": [
+    {
+      "id": "job_fts",
+      "sql": "SELECT x.rowid AS row_id FROM job_fts x WHERE x.job_id IS NULL OR CAST(x.job_id AS INTEGER) <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "epic_fts",
+      "sql": "SELECT x.rowid AS row_id FROM epic_fts x WHERE x.epic_id IS NULL OR CAST(x.epic_id AS INTEGER) <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

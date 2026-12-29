@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "owner": "monitors",
+  "tables": {
+    "monitors_artifacts": "plugin_monitors/v1/monitors_artifacts",
+    "monitors_deploy_events": "plugin_monitors/v1/monitors_deploy_events",
+    "monitors_incidents": "plugin_monitors/v1/monitors_incidents",
+    "monitors_investigations": "plugin_monitors/v1/monitors_investigations",
+    "monitors_monitor_versions": "plugin_monitors/v1/monitors_monitor_versions",
+    "monitors_monitors": "plugin_monitors/v1/monitors_monitors",
+    "monitors_runs": "plugin_monitors/v1/monitors_runs",
+    "monitors_shared_module_versions": "plugin_monitors/v1/monitors_shared_module_versions",
+    "monitors_shared_modules": "plugin_monitors/v1/monitors_shared_modules",
+    "monitors_step_results": "plugin_monitors/v1/monitors_step_results",
+    "monitors_targets": "plugin_monitors/v1/monitors_targets",
+    "monitors_template_versions": "plugin_monitors/v1/monitors_template_versions",
+    "monitors_templates": "plugin_monitors/v1/monitors_templates"
+  }
+}
