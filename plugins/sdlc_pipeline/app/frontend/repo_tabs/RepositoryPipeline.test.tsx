@@ -173,6 +173,49 @@ describe("RepositoryPipelineRoute", () => {
     expect(within(lane).queryByText("Merged")).toBeNull()
   })
 
+  it("shows effective landing and dependency failure on live cards while retaining their lane and links", async () => {
+    const items = [
+      { state: "approved", effective_state: "landing", active_work: "landing" },
+      { state: "queued", effective_state: "dependency_failed", blocker: "dependency_failed" }
+    ].map((work_status, id) => ({
+      id,
+      slug: `JOB-${id}`,
+      title: `Item ${id}`,
+      state: work_status.state,
+      work_status,
+      needs_attention: false,
+      age_seconds: 60,
+      paths: { job: `/jobs/${id}`, workflow: `/jobs/${id}?tab=workflows` },
+      evidence: { type: "job_state", state: work_status.state }
+    }))
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({
+        repository: { id: 1, slug: "acme/widgets" },
+        generated_at: "2026-10-31T12:00:00Z",
+        evidence: { status: "complete", incomplete_count: 0 },
+        groups: [],
+        stages: ["Landing", "Ready"].map((label, i) => ({
+          key: label.toLowerCase(), label, kind: "lifecycle", total: 1, attention_count: 0, highlighted_items: [items[i]]
+        }))
+      })
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <RepositoryPipelineRoute repositoryId="1" prefix="" />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const landing = await screen.findByRole("region", { name: "Landing, 1 items" })
+    expect(landing.querySelector('[data-work-tone="info"]')).toHaveTextContent("Landing")
+    expect(landing.querySelectorAll('[data-work-motion="fade"]')).toHaveLength(1)
+    expect(within(landing).getByRole("link", { name: "Workflow" })).toHaveAttribute("href", "/jobs/0?tab=workflows")
+    const ready = screen.getByRole("region", { name: "Ready, 1 items" })
+    expect(ready.querySelector('[data-work-tone="danger"]')).toHaveTextContent("Dependency failed")
+    expect(within(ready).queryByText("Queued")).toBeNull()
+  })
+
   it("opens an accessible drill-down and restores focus when Escape closes it", async () => {
     const overview = {
       repository: { id: 1, slug: "acme/widgets" },
