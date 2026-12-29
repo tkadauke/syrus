@@ -55,7 +55,7 @@ again to resume. A transient connection failure leaves the rule enabled.
 
 The scheduler looks for due rules about once a minute. The first tick after
 activation can schedule a check. Later ticks use the rule interval, skip
-overlapping scheduled runs and add up to 30 seconds of random delay. Scheduled
+overlapping scheduled runs and add up to 30 seconds of random delay by default. Scheduled
 checks use the administrator who published that version. Manual requests use
 the requesting administrator and leave the schedule unchanged.
 
@@ -67,11 +67,6 @@ Use an administrator bearer token with the following endpoints. Replace
 - `POST /api/v1/admin/data_invariants/checks/{id}/cancel` requests cancellation.
   A running statement may take until its timeout to stop.
 
-Each target defaults to one concurrent check and 20 pending checks.
-A check that encounters a full queue or a busy target is recorded as skipped.
-A pending limit of zero suspends new work on that target. Checks without
-progress for 15 minutes expire on a later tick unless eligible for a keyset retry.
-
 Disabling the plugin stops queued checks immediately. In-flight checks stay
 in `disabling` or `cancelling` with an unknown outcome and keep their target
 slots until the worker stops or the check expires. Re-enabling the plugin
@@ -82,6 +77,66 @@ Queued, running, skipped, disabled, cancelled, failed and unavailable checks
 all have an unknown outcome, even with zero violations. Counts cover completed
 pages. Limits apply across the whole check. Checks read pages in one snapshot per attempt. PostgreSQL reports replica status
 and the last replay time when available. The API omits cursor values and rows.
+
+## Runtime limits and metrics
+
+Each target defaults to one concurrent check, 20 queued checks and 60 new
+check starts per rolling minute. A full queue skips new work. Set the pending
+limit to zero to suspend admission. A busy target, a rate limit, workers
+waiting for a local database connection or a failed replica lag check
+defers the same check for 30–60 seconds. After three deferrals, continued
+pressure skips it. You can cancel during backoff. Checks without progress
+for 15 minutes expire on a later tick unless eligible for a keyset retry.
+
+Set overrides in the target's `runtime_limits` object. For example,
+`{"starts_per_minute":10,"pages":50,"check_ms":90000,"query_ms":2000}`
+allows ten starts per minute and limits each check to 50 page attempts
+and 90 seconds. Values are positive integers, except that `jitter_seconds`
+may be zero.
+
+| Setting | Default | Scope |
+| --- | ---: | --- |
+| `query_ms` | 60000 | One read, also capped by the rule timeout and remaining check time |
+| `query_rows` | 10001 | Rows streamed by one read |
+| `query_bytes` | 20971520 | JSON bytes streamed by one read |
+| `check_ms` | 600000 | Elapsed time since first start, including retries |
+| `statements` | 10010 | Read statements including clock, status, bounds and probes |
+| `pages` | 10000 | Candidate page attempts |
+| `rows` | 21000 | Streamed rows across reads, including probes and lookahead |
+| `bytes` | 67108864 | Streamed JSON bytes across reads |
+| `connections` | 2 | Connection attempts across the check |
+| `starts_per_minute` | 60 | New checks per target |
+| `jitter_seconds` | 30 | Maximum scheduling delay, capped at half the interval |
+| `max_lag_seconds` | Off | Defer if lag exceeds this threshold or cannot be observed |
+
+A single candidate query reads one page with one statement on one
+connection. Session setup and cleanup do not count as reads. Rule row
+and byte limits still apply separately to accepted candidates. Exceeding a
+budget leaves the outcome unknown and preserves the last completed cursor.
+Cancellation is checked between reads and during streaming. A blocked
+driver call may take until its timeout to return.
+
+To prefer a read replica, configure `replica_credential_id` on the target
+before publishing. Publication, tests and checks use that credential.
+An unavailable replica never redirects work to the primary. Changing the
+source requires a new version and identity reset. PostgreSQL reports the
+replay position and age of the last replayed transaction when available.
+An idle source can have an old replay timestamp even when caught up.
+MySQL uses the executed log position and seconds behind source when the
+login can read replica status. Avoid granting additional privileges solely
+for telemetry.
+
+The enabled plugin exports unlabeled gauges under `syrus_data_invariants_`
+on `/metrics`. `checks_due` counts ready queued checks, `checks_running`
+counts occupied slots and `checks_failed` counts failures and unavailable
+checks over five minutes. `scan_lag_seconds` measures the oldest queued
+delay and `cursor_age_seconds` measures the oldest last successful cursor
+update among active versions. `violations_open` includes tolerated episodes.
+`violations_recurring` counts open identities with a prior resolved episode.
+`pages`, `rows`, `bytes`, `query_ms` and `deferrals` sum work on checks updated
+in the last five minutes. Deferrals include queue pressure skips. These
+gauges can include the same check across successive samples. No query
+text, login, row values or cursor keys appear in metric labels.
 
 ## Violation history
 
