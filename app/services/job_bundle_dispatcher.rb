@@ -332,7 +332,8 @@ class JobBundleDispatcher
 
   # Same rule as MergeTrainDispatcher#runaway_hold_reason.
   def runaway_hold_reason(members)
-    MergeTrains::RunawayHold.reason_for(members)
+    MergeTrains::RunawayHold.reason_for(members) ||
+      WorkEngine::RelaunchCircuit.train_hold_reason(members, definition: BUNDLE_KIND, rebuild: @bypass_cooldown)
   end
 
   def active_member_work?(members)

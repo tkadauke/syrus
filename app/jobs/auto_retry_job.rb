@@ -401,9 +401,8 @@ class AutoRetryJob < ApplicationJob
   end
 
   def reschedule_if_active_work_owns_failed_step_retry(attempt)
-    return false unless attempt.retry_kind.in?(
-      [ "failed_step", "resume_failed_step", AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND ]
-    )
+    return false unless WorkUnits::AutoRetryBackoff.same_attempt?(attempt.retry_kind) ||
+      attempt.retry_kind == AutoRetryAttempt::PRESERVED_MERGE_TRAIN_RETRY_KIND
     return false unless attempt.job
 
     owner = WorkUnits::Ownership.active_unit_for_lock_key("job:#{attempt.job_id}")

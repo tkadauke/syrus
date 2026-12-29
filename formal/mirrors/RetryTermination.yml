@@ -85,11 +85,11 @@ models:
   - path: app/services/merge_train_dispatcher.rb
     owner: MergeTrainDispatcher
     method: runaway_hold_reason
-    sha: 3e12e7729360f1dc
+    sha: 54c8c4912031d362
   - path: app/services/job_bundle_dispatcher.rb
     owner: JobBundleDispatcher
     method: runaway_hold_reason
-    sha: 3e12e7729360f1dc
+    sha: e64037cb7a640c20
   - path: app/services/landing_failure_handler.rb
     owner: LandingFailureHandler
     method: runaway_retry_refused?

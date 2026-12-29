@@ -64,6 +64,22 @@ RSpec.describe JobBundleDispatcher do
     expect(StepDispatcher).not_to have_received(:start_workflow)
   end
 
+  it "holds ordinary dispatch after a member exhausts the landing repair ladder" do
+    member = approved_job(1)
+    approved_job(2)
+    2.times do
+      workflow = Workflow.create!(job: member, trigger_kind: "merge_train", state: "failed", problem_code: "required_commit_unavailable")
+      attach_work_unit(workflow, kind: "job_bundle")
+    end
+
+    # The shared trigger does not make a successful Epic train a bundle success.
+    Workflow.create!(job: member, trigger_kind: "merge_train", state: "succeeded")
+    expect(described_class.blocker_reason(repository)).to include("landing_repair_exhausted")
+    expect(described_class.try_dispatch!(repository)).to be_nil
+    expect(described_class.blocker_reason(repository, bypass_cooldown: true)).to be_nil
+    expect(StepDispatcher).not_to have_received(:start_workflow)
+  end
+
   it "creates a bundle-backed train, locks members into :landing, and starts the workflow" do
     a = approved_job(1)
     b = approved_job(2)
