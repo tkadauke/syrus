@@ -30,13 +30,55 @@ RSpec.describe "PostgreSQL browser", type: :request do
 
   it "rejects mutations, unsafe diagnostics, locks and stacked statements before connecting and audits each rejection" do
     expect(PG).not_to receive(:connect)
-    [ "DELETE FROM x", "SELECT 1 INTO x", "EXPLAIN UPDATE x SET a=1", "EXPLAIN (ANALYZE TRUE) SELECT 1",
+    [ "SELECT * FROM ts_stat($1)", "SELECT ts_rewrite('word'::tsquery, $1)",
+      "DELETE FROM x", "SELECT 1 INTO x", "EXPLAIN UPDATE x SET a=1", "EXPLAIN (ANALYZE TRUE) SELECT 1",
       "WITH d AS (DELETE FROM x RETURNING *) SELECT * FROM d", "SELECT 1; COMMIT", "SELECT * FROM x FOR KEY SHARE",
       'SELECT pg_catalog."pg_advisory_lock"(1)', "SELECT set_config('statement_timeout','0',false)", "COPY x TO STDOUT" ].each do |sql|
       expect { executor.execute(sql, user:) }.to raise_error(MysqlDbBrowser::QueryExecutor::WriteNotAllowed)
         .and change(MysqlQueryAudit, :count).by(1)
       expect(MysqlQueryAudit.last).to have_attributes(database_profile: profile, success: false, user:)
     end
+  end
+
+  it "rejects literal and bound SQL in XML query functions before connecting on all surfaces" do
+    expect(PG).not_to receive(:connect)
+    %w[query_to_xml query_to_xmlschema query_to_xml_and_xmlschema].each do |function|
+      [ [ "'SELECT 1'", [] ], [ "$1", [ "SELECT 1" ] ] ].each do |argument, binds|
+        sql = %(SELECT (SELECT pg_catalog."#{function}"(#{argument}, true, false, '')))
+        expect do
+          post "#{base}/query", params: { mysql_query: { sql:, binds: } }, as: :json
+          expect(response).to have_http_status(:forbidden)
+          [ [ MysqlDbBrowser::ChatToolSet, chat ], [ MysqlDbBrowser::WorkflowToolSet, run ] ].each do |set, server|
+            result = set.new.handle(tool, { operation: "query", profile_id: profile.id, sql:, binds: }, server)
+            expect(result.error?).to be(true)
+          end
+        end.to change { MysqlQueryAudit.where(mysql_connection_id: profile.id, user:, success: false).count }.by(3)
+      end
+    end
+  end
+
+  it "audits all visible profiles in one insert with no per-profile lookups" do
+    coworker = Coworkers::Coworker.create!(owner_user: user, name: "Maya", handle: "maya-pg",
+      workspace_repo: Factories.repository(user:).remote_url)
+    ids = [ profile.id ] + 3.times.map { |i| profile.dup.tap { |copy| copy.update!(label: "Reports #{i}") }.id }
+    profile.dup.update!(label: "Outside grant")
+    caller_context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user:, agent_actor: coworker,
+      permission_authorization: { tool_name: tool }, granted_capabilities: [ "postgresql.read" ],
+      capability_scopes: { "postgresql.read" => ids })
+    allow(McpToolContext).to receive(:from_server_context).and_return(caller_context)
+    queries = []
+    callback = lambda do |*args|
+      payload = args.last
+      queries << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached]
+    end
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      result = MysqlDbBrowser::PostgresqlReadTool.call(server_context: chat, operation: "profiles")
+      expect(JSON.parse(result.content.first[:text]).fetch("profiles").pluck("id")).to match_array(ids)
+    end
+    expect(queries.grep(/SELECT .*FROM .mysql_connections./i).size).to eq(1)
+    expect(queries.grep(/(?:INSERT INTO|UPDATE) .mysql_query_audits./i).size).to eq(1)
+    expect(MysqlQueryAudit.where(user:, agent_actor: coworker, statement: "/* MCP tool call: #{tool} */",
+      read_only: true, success: true, duration_ms: 0).pluck(:mysql_connection_id)).to match_array(ids)
   end
 
   it "separates profile discovery, permission descriptors and credential scopes from MySQL" do

@@ -2,6 +2,9 @@ require "pg_query"
 
 module CredentialStore
   class DatabaseConnections::Postgresql::BrowserSession < DatabaseConnections::Session
+    # These functions execute SQL supplied as data, outside the parsed tree.
+    SQL_WRAPPERS = %w[query_to_xml query_to_xmlschema query_to_xml_and_xmlschema ts_stat].freeze
+
     # The parser checks the entire tree, including writable CTEs and subqueries.
     # The server transaction remains authoritative for views and stored routines.
     def self.read?(sql)
@@ -23,7 +26,9 @@ module CredentialStore
         return false if node.insert_stmt || node.update_stmt || node.delete_stmt || node.merge_stmt
         return false if node.select_stmt&.into_clause || node.locking_clause
         if node.func_call
-          name = node.func_call.funcname.last.string.sval
+          name = node.func_call.funcname.last.string.sval.downcase
+          return false if SQL_WRAPPERS.include?(name)
+          return false if name == "ts_rewrite" && node.func_call.args.size == 2
           return false if name.match?(/\A(?:pg_|lo_|dblink|set_config\z|nextval\z|setval\z)/i)
         end
       end

@@ -3005,11 +3005,12 @@ Supported members:
 
 Since: `0.1.16`
 
-Records an audit entry for a MySQL browser query (create!); audit columns are not promised. Only the listed members are supported.
+Records a browser query (create!) or completed profile discovery (record_discovery! with profile_ids:, user:, actor: and tool_name:). Only the listed members are supported.
 
 Supported members:
 
 - `create!`
+- `record_discovery!`
 
 ### `Syrus::Host::NotificationService`
 

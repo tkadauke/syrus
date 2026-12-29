@@ -14,7 +14,8 @@ The builder joins tables in one schema. For cross-schema reads, qualify each
 relation in the Query tab, for example `SELECT * FROM "Sales"."Order Items"`.
 The default schema and search path apply to unqualified names. Live diagnostics,
 editing PostgreSQL profiles here, writes, locking reads, multiple statements,
-EXPLAIN options including ANALYZE, and administrative functions are unsupported.
+EXPLAIN options including ANALYZE, administrative functions and functions that
+execute SQL text such as `query_to_xml` are unsupported.
 
 A PostgreSQL credential must allow `postgresql.admin` for the admin surface or
 `postgresql.read` for the relevant chat or workflow surface. Agents also need

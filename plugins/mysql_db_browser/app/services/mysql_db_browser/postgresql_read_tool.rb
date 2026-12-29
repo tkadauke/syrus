@@ -43,9 +43,8 @@ module MysqlDbBrowser
 
         if operation == "profiles"
           profiles = service.list
-          profiles.each do |profile|
-            QueryAudit.record_tool_call!(connection: profile, user: context.user, actor: context.agent_actor, tool_name:, success: true)
-          end
+          Syrus::Host::MysqlQueryAudit.record_discovery!(profile_ids: profiles.map(&:id),
+            user: context.user, actor: context.agent_actor, tool_name:)
           payload = { profiles: profiles.map { |profile| profile.to_h.slice(:id, :label, :default_database, :default_schema, :search_path) } }
         else
           profile = authorized_profile!(service, context, profile_id)

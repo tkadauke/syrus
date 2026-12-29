@@ -542,8 +542,10 @@ inspect columns, indexes and foreign keys, filter and page through table rows,
 or build a query within one schema. Use quoted, schema-qualified names in SQL
 when two schemas contain the same table. PostgreSQL supports SELECT and plain
 EXPLAIN SELECT in verified read-only transactions. Writes, locking reads,
-EXPLAIN ANALYZE and MySQL Live diagnostics are unavailable. Use Cancel in the
-Query tab to stop a running query. Results are limited to 500 rows, 1 MB of
+EXPLAIN ANALYZE, functions that execute SQL text and MySQL Live diagnostics are
+unavailable. Restrict the database role to trusted routines without external
+side effects. Use Cancel in the Query tab to stop a running query.
+Results are limited to 500 rows, 1 MB of
 values and five seconds per query. For wide tables, the grid reduces the page
 size and may shorten individual values to fit a row within the byte limit.
 
