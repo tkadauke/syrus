@@ -47,6 +47,30 @@ RSpec.describe "Incidents", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it "keeps collision suffixes out of the canonical reference namespace" do
+    unrelated = file_incident(a, id: 2)
+    first = file_incident(a, title: "INC")
+    second = file_incident(a, title: "INC")
+    [ unrelated, first, second ].each do |record|
+      expect(read("incidents/#{record.reload.slug}").dig("incident", "id")).to eq(record.id)
+      record.update!(title: "Updated title")
+    end
+    expect(read("incidents/INC-2").dig("incident", "id")).to eq(unrelated.id)
+  end
+
+  it "normalizes underscores in technical titles" do
+    record = file_incident(a, title: "queue_worker stalled")
+    expect(record.slug).to eq("queue-worker-stalled")
+    expect(read("incidents/#{record.slug}").dig("incident", "id")).to eq(record.id)
+  end
+
+  it "prevents bulk removal of all repository links" do
+    expect { shared.incident_repositories.clear }.to raise_error(ActiveRecord::RecordNotDestroyed)
+    expect { shared.incident_repositories.delete_all }.to raise_error(ActiveRecord::RecordNotDestroyed)
+    expect(shared.reload.incident_repositories.pluck(:repository_id)).to contain_exactly(a.id, b.id)
+    expect(shared.destroy!).to be_destroyed
+  end
+
   it "requires a repository and impact or a planned objective, preserving the type" do
     expect { file_incident }.to raise_error(ActiveRecord::RecordInvalid)
     expect { file_incident(a, impact: nil) }.to raise_error(ActiveRecord::RecordInvalid)
