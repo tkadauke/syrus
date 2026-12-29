@@ -27,6 +27,16 @@ RSpec.describe ChatProposalFiler do
     )
   end
 
+  def count_selects(&block)
+    count = 0
+    record = lambda do |*args|
+      payload = args.last
+      count += 1 if payload[:name] != "SCHEMA" && payload[:sql].match?(/\ASELECT/i)
+    end
+    ActiveSupport::Notifications.subscribed(record, "sql.active_record", &block)
+    count
+  end
+
   describe "#file!" do
     it "copies a User proposer to a direct Job and preserves it after the proposal is discarded" do
       proposer = Factories.user(email_address: "job-proposer@example.com")
@@ -367,6 +377,53 @@ RSpec.describe ChatProposalFiler do
       expect(job_proposal.job.reload).to be_queued
     end
 
+    it "keeps cascade query counts constant as one upstream frontier widens" do
+      leaf = proposal(slug: "leaf", title: "Leaf")
+      other = Factories.repository(user: user, owner: "acme", name: "external")
+      query_count = lambda do |width|
+        count_selects do
+          expect(described_class.ordered_closure([ leaf ]).size).to eq(width + 1)
+        end
+      end
+
+      depends_on(leaf, proposal(slug: "root", title: "Root"))
+      depends_on(leaf, proposal(slug: "external", title: "External", repository: other))
+      baseline = query_count.call(1)
+      3.times do |index|
+        depends_on(leaf, proposal(slug: "root-#{index}", title: "Root #{index}"))
+        depends_on(leaf, proposal(slug: "external-#{index}", title: "External #{index}", repository: other))
+      end
+      expect(query_count.call(4)).to be <= baseline
+    end
+
+    it "refreshes stages once for pending gates and reads changes on each filing retry" do
+      upstream = proposal(slug: "release", title: "Release")
+      configure = lambda do |name|
+        stub_repository_content(repository, files: {
+          ".syrus.yml" => "deployment_stages:\n  - name: #{name}\n    label: Release\n    tag: #{name}\n"
+        })
+      end
+      configure.call("production")
+      RepoDeploymentStagesReader.clear_cache!(repository)
+      gates = 3.times.map do |index|
+        job = Factories.job_record(user: user, repository: repository, issue_number: index + 1)
+        JobDependency.create!(job: job, source: "manual", unresolved_chat_proposal: upstream,
+          satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production")
+      end
+      allow(RepoDeploymentStagesReader).to receive(:new).and_call_original
+      filer = described_class.new(user: user, repository: repository)
+      configure.call("staging")
+      expect { filer.file!([ upstream ]) }.to raise_error(ArgumentError, /production.*not configured/)
+      expect(gates.map(&:reload)).to all(be_pending)
+      expect(RepoDeploymentStagesReader.for_repository(repository).stages.map(&:name)).to eq([ "staging" ])
+      configure.call("production")
+      filer.file!([ upstream.reload ])
+      expect(gates.map { |gate| gate.reload.depends_on_job }).to all(eq(upstream.reload.job))
+      expect(RepoDeploymentStagesReader).to have_received(:new).with(repository: repository, user: user).twice
+    ensure
+      RepoDeploymentStagesReader.clear_cache!(repository)
+    end
+
     it "batches authorization for mixed confirmed and pending proposal slugs" do
       cards = 4.times.map do |index|
         card = proposal(slug: "upstream-#{index}", title: "Upstream #{index}")
@@ -378,15 +435,9 @@ RSpec.describe ChatProposalFiler do
       end
       query_count = lambda do |group|
         requirements = ProposalJobDependencyRequirements.normalize([], depends_on_slugs: group.map(&:slug))
-        queries = []
-        record = lambda do |*args|
-          payload = args.last
-          queries << payload[:sql] if payload[:name] != "SCHEMA" && payload[:sql].match?(/\ASELECT/i)
-        end
-        ActiveSupport::Notifications.subscribed(record, "sql.active_record") do
+        count_selects do
           ProposalJobDependencyRequirements.validate!(user: user, chat_session: session, requirements: requirements)
         end
-        queries.size
       end
 
       pair_count = query_count.call(cards.first(2))
