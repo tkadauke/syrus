@@ -9,6 +9,14 @@ models:
       accepted and refused state for the executable repair operations, compares the
       serialized offer with the real executor, and pins later-child operations hidden.
   mirrors:
+  - path: app/services/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: self.requires_fresh_confirmation?
+    sha: aeed55fa0bf110f5
+  - path: app/services/pending_actions/hold_job_relaunches.rb
+    owner: HoldJobRelaunches
+    method: repair_action_job_or_nil
+    sha: 5ed78ebf4fdce0f8
   - path: app/models/job.rb
     owner: Job
     method: has_pull_request?
@@ -112,7 +120,7 @@ models:
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: call
-    sha: a13df98807146eca
+    sha: 5bb945b4be3aa216
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: release_lock
@@ -152,7 +160,7 @@ models:
   - path: app/services/mcp/tools/hold_job_relaunches_tool.rb
     owner: HoldJobRelaunchesTool
     method: self.call
-    sha: 9e53bbf1bb9147c6
+    sha: 6f5a1d482d019b50
   - path: app/services/pending_actions/close_job.rb
     owner: CloseJob
     method: execute
@@ -168,7 +176,7 @@ models:
   - path: app/services/pending_actions/hold_job_relaunches.rb
     owner: HoldJobRelaunches
     method: execute
-    sha: da1ad8e7c629922b
+    sha: 9e38d2f681ca1a01
   - path: app/services/pending_actions/hold_job_relaunches.rb
     owner: HoldJobRelaunches
     method: validate_payload
@@ -188,11 +196,11 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_step
-    sha: a5a1967347a86d52
+    sha: 518a1b8f5f197613
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: resume_session
-    sha: cdc64d35d6350743
+    sha: da096598c37661ff
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: answer_question
@@ -232,7 +240,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call_with_locked_job
-    sha: ab4b94e3fe82aa6f
+    sha: ae8384f3371906d4
   - path: app/services/retry_jobs/modes/failed_step.rb
     owner: FailedStep
     method: execute
