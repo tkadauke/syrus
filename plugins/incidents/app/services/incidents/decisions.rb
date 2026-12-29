@@ -11,21 +11,31 @@ module Incidents
     end
 
     # Trusted workflow callers supply a Run, never an acting user or an approval.
-    def self.propose!(action:, proposal:, rationale:, evidence:, idempotency_key:, incident_id: nil, run: nil)
+    def self.propose!(action:, proposal:, rationale:, evidence:, idempotency_key:, incident_id: nil, run: nil, agent: nil, replaces: nil)
       raise Forbidden unless Incidents.enabled?
-      raise Invalid unless proposal.is_a?(Hash) && [ rationale, evidence, idempotency_key ].all? { |s| s.is_a?(String) && s.present? }
+      raise Invalid unless proposal.is_a?(Hash) && [ rationale, evidence, idempotency_key ].all? { |s| s.is_a?(String) && s.present? && s.bytesize <= 60_000 }
 
       run = Syrus::Host::RunRecord.find(run.id) if run
-      user = run ? run.user : human!
-      actor = { user_id: user.id, actor_kind: run ? "agent" : "human", run_id: run&.id }
+      user = agent&.user || run&.user || human!
+      actor = agent&.actor || { user_id: user.id, actor_kind: run ? "agent" : "human", run_id: run&.id }
       attrs = { action: action, proposal: proposal.stringify_keys, rationale: rationale, evidence: evidence,
-                idempotency_key: idempotency_key, incident_id: incident_id }
+                idempotency_key: idempotency_key, incident_id: incident_id, replaces_id: replaces&.id }
       DecisionRequest.transaction do
         incident = Incident.lock.find(incident_id) if incident_id
         policy = DecisionPolicy.for(action).new(incident, attrs[:proposal])
         raise Invalid unless policy.requires_incident? == incident.present?
         policy.validate_shape! unless incident
         raise Forbidden unless policy.visible?(user)
+        agent&.authorize!(policy)
+        if replaces
+          raise Invalid unless action == "file" && replaces.action == "file"
+          replaces.lock!
+          raise Forbidden unless replaces.policy.visible?(user)
+          agent&.find!(replaces.id)
+          if replaces.decision && !DecisionRequest.exists?(replaces_id: replaces.id, idempotency_key: idempotency_key)
+            raise Conflict
+          end
+        end
         raise Forbidden if run && !policy.workflow_scope?(run.job.repository_id)
 
         request = DecisionRequest.create_or_find_by!(idempotency_key: idempotency_key) do |row|
@@ -36,6 +46,9 @@ module Incidents
         end
         if request.previously_new_record?
           policy.validate!
+          if replaces
+            DecisionEvent.create!(**actor, decision_request: replaces, outcome: "superseded", terminal: true)
+          end
           DecisionEvent.create!(**actor, decision_request: request, outcome: "requested", terminal: false)
           if incident && policy.eligible?(user)
             supersede!(request, actor, policy.replacements(DecisionRequest.where(action: action)))

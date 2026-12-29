@@ -11,6 +11,18 @@ module Incidents
 
     scope :pending, -> { where.missing(:decision) }
 
+    # Operator edits create an immutable replacement in the filing transaction.
+    # Only show that replacement when the viewer can see its entire audience.
+    def filed_revision(user, scope: nil)
+      return self unless decision&.outcome == "superseded"
+
+      replacement = DecisionRequest.find_by(replaces_id: id)
+      return self unless replacement&.decision&.outcome == "accepted"
+      return self if scope && (replacement.policy.repository_ids - scope).any?
+
+      replacement.policy.visible?(user) ? replacement : self
+    end
+
     def policy
       DecisionPolicy.for(action).new(incident, proposal)
     end

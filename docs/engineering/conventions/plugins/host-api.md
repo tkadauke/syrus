@@ -5239,6 +5239,9 @@ Exposes immutable authorization and request scope to tool handlers; construction
 
 Supported members:
 
+- `agent_actor`
+- `allowed_repository_ids`
+- `capability_scopes`
 - `chat?`
 - `chat_session`
 - `from_run`
