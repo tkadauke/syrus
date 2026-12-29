@@ -17,7 +17,9 @@ class ChatJobSummary
     return {} if chat_ids.empty?
 
     read_at = participant_read_times
+    # Closed Jobs contribute to Epic totals only, even if a workflow or retry lingers.
     jobs = Job.visible_to(user).where(id: associations.values.flatten.uniq)
+      .where.not(state: "closed")
       .includes(:epic)
       .index_by(&:id)
     @statuses = ChatJobWorkStatus.new(jobs.values)
@@ -157,7 +159,7 @@ class ChatJobSummary
     end
 
     # Landing and CI work can supply a step without changing unread groups.
-    workflow = implementation || job_workflows.max_by { |item| [ item.created_at, item.id ] } unless job.closed?
+    workflow = implementation || job_workflows.max_by { |item| [ item.created_at, item.id ] }
     {
       id: job.id,
       epic_id: job.epic_id,
