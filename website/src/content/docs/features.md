@@ -1051,10 +1051,18 @@ backlog.
 
 ### Epic reconciliation
 
-Approved child Jobs always land through a merge train, atomically and only after
+Approved child Jobs normally land through a merge train, atomically and only after
 the Epic has released its children and all open siblings are approved. Children
 blocked by an upstream Epic dependency stay in the queue with a
 `waiting for Epic to release` reason instead of dispatching a train early.
+
+If a train fails, choose **Rebuild train** on the Epic or any member Job,
+even after workspace cleanup. Syrus checks approvals and the recorded pull
+request heads again before starting. When a build conflict identifies a
+specific Job, you can defer it and rebuild without it if no remaining Job
+depends on it. This withdraws its approval and leaves it open for later work.
+Chat offers the same repairs with confirmation.
+
 After Syrus builds the train's integration branch, it runs an agentic
 reconciliation pass on the recorded integrated SHA before prepare, graders,
 coverage, and landing. Older Epics with multiple approved leaves (predating

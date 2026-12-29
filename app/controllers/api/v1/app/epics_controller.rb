@@ -422,7 +422,7 @@ module Api
           payload = {
             message: message,
             merge_train_branch: active_train&.integration_branch,
-            merge_train_status: PerformanceLogging.phase("epic_detail.merge_train_status", epic_id: epic.id) { ::App::MergeTrainStatus.for_epic(epic) },
+            merge_train_status: PerformanceLogging.phase("epic_detail.merge_train_status", epic_id: epic.id) { ::App::MergeTrainStatus.for_epic(epic, user: Current.user) },
             origin_chat: PerformanceLogging.phase("epic_detail.origin_chat", epic_id: epic.id) { epic_origin_chat_json(epic) },
             epic: PerformanceLogging.phase("epic_detail.epic", epic_id: epic.id) { detail_epic_json(epic, jobs: jobs) },
             unland: unland_json(epic),

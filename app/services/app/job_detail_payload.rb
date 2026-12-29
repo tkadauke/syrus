@@ -102,7 +102,7 @@ module App
           job: PerformanceLogging.phase("job_detail.job", job_id: @job.id) { job_json },
           repository: PerformanceLogging.phase("job_detail.repository", job_id: @job.id) { repository_json(@job.repository) },
           epic: PerformanceLogging.phase("job_detail.epic", job_id: @job.id) { epic_json(@job.epic) },
-          merge_train_status: PerformanceLogging.phase("job_detail.merge_train_status", job_id: @job.id) { App::MergeTrainStatus.for_job(@job) },
+          merge_train_status: PerformanceLogging.phase("job_detail.merge_train_status", job_id: @job.id) { App::MergeTrainStatus.for_job(@job, user: @user) },
           origin_chat: PerformanceLogging.phase("job_detail.origin_chat", job_id: @job.id) { origin_chat_json },
           pinned: PerformanceLogging.phase("job_detail.pinned", job_id: @job.id) { @user.job_pins.exists?(job: @job) },
           tags: PerformanceLogging.phase("job_detail.tags", job_id: @job.id) { @job.tags.ordered.map { |tag| tag_json(tag) } },
