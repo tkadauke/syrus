@@ -1364,6 +1364,7 @@ de:
       train_conflict_missing: "Für diesen Job ist kein Konflikt im Merge Train belegt."
       train_approval_missing: "Alle verbleibenden Mitglieder brauchen eine gültige Freigabe."
       train_head_changed: "Ein Commit fehlt oder hat sich geändert."
+      train_credentials_unavailable: "Syrus kann die Pull Requests des Merge Trains nicht prüfen. Bitte die Ersteller der Jobs, ihre GitHub-Tokens unter Einstellungen → Zugangsdaten zu prüfen, oder bitte einen Admin, den Zugriff der GitHub App wiederherzustellen. Versuche es dann erneut."
       train_not_mergeable: "Offene Pull Requests und Zusammenführbarkeit der verbleibenden Mitglieder konnten nicht bestätigt werden."
       merge_train_dispatch_blocked: "Der Merge Train kann noch nicht gestartet werden."
       no_parked_question: "Es gibt keine aktive geparkte Frage zu beantworten."

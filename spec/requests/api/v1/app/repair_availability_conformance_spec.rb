@@ -277,6 +277,37 @@ RSpec.describe "Job repair availability conformance", type: :request do
     end
   end
 
+  it "blocks rebuild and ejection before confirmation when GitHub credentials are missing" do
+    epic = Factories.epic(user:, repository:, state: "in_progress")
+    train = MergeTrain.create!(epic:, repository:, base_branch: repository.default_branch, state: "failed")
+    jobs = [ 1, 2 ].map do |number|
+      job = Factories.job_record(user:, repository:, epic:, state: "approved", issue_number: number,
+        pr_number: number, branch_name: "feature-#{number}")
+      train.members.create!(job:, position: number, head_sha: number.to_s * 40)
+      job
+    end
+    workflow = Workflow.create!(job: jobs.last, trigger_kind: "merge_train", state: "failed", artifacts: { "merge_train_id" => train.id })
+    step = Step.create!(workflow:, kind: "merge_train_build", state: "failed", position: 1)
+    run = Run.create!(job: jobs.last, step:, trigger_kind: "merge_train", state: "failed")
+    RunDiagnostic.create!(run:, error_class: "Steps::Base::StepFailed", problem_code: "merge_train_rebase_conflict",
+      problem_evidence: { member_job_id: jobs.last.id })
+
+    expect(user.github_token).to be_blank
+    %w[rebuild_train eject_member].each do |operation|
+      [ true, false ].each do |preview|
+        repair(jobs.last, operation, train_id: train.id, preview:)
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body.fetch("error")).to eq(
+          "code" => "train_credentials_unavailable",
+          "message" => I18n.t!("repairs.availability.train_credentials_unavailable")
+        )
+      end
+    end
+    expect(train.members.reload.map(&:state)).to eq(%w[included included])
+    expect(jobs.map { |job| job.reload.state }).to eq(%w[approved approved])
+    expect(MergeTrain.where(epic:).count).to eq(1)
+  end
+
   it "checks a train before confirmation and refuses a changed PR on execution" do
     epic = Factories.epic(user:, repository:, state: "in_progress")
     job = Factories.job_record(user:, repository:, epic:, state: "approved", pr_number: 21, branch_name: "feature")

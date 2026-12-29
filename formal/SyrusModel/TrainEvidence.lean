@@ -69,7 +69,7 @@ theorem after_merged_has_evidence :
     SHA values are opaque equality tokens. The first build's poll/run
     fallback or fetched override supplies recordedHead. A missing head
     is none. A conflicting cached observation, identity change, access
-    failure, or failed membership gate aborts before this decision, so we
+    denial, or failed membership gate aborts before this decision, so we
     prove the stronger implication even allowing all those gates to pass.
     A failed fetch, dirty tree or failed rebase cannot reach merge. Conflict
     attribution affects which approvals survive for a future attempt, so
@@ -81,14 +81,20 @@ structure Rebuild where
   approved : Bool
   openPR : Bool
   mergeable : Bool
+  authenticated : Bool
 
 /-- For a deferred conflict the live PR still
     has to be open at the recorded head, but it is never integrated.
+    Authentication observes the result after normal App and PAT fallback.
     Missing responses and transport errors fail closed. Approval includes
     dispatch eligibility. The fetched SHA is read before rebase. -/
 def verified (r : Rebuild) (deferred : Bool) : Bool :=
-  (deferred || r.approved) && r.openPR && (deferred || r.mergeable) &&
+  r.authenticated && (deferred || r.approved) && r.openPR && (deferred || r.mergeable) &&
     r.recordedHead == some r.liveHead
+
+theorem missing_credentials_block_repair (r : Rebuild) (deferred : Bool)
+    (missing : r.authenticated = false) : verified r deferred = false := by
+  simp [verified, missing]
 
 def rebuildMerged (r : Rebuild) (sha : Bool) (m : Member) : Bool :=
   verified r false &&
@@ -97,10 +103,10 @@ def rebuildMerged (r : Rebuild) (sha : Bool) (m : Member) : Bool :=
 theorem rebuild_train_preserves_evidence (r : Rebuild) (sha : Bool) (m : Member)
     (h : rebuildMerged r sha m) :
     r.recordedHead = some r.fetchedHead ∧ r.liveHead = r.fetchedHead ∧
-    r.approved ∧ r.openPR ∧ r.mergeable ∧ sha ∧ evidence m := by
+    r.authenticated ∧ r.approved ∧ r.openPR ∧ r.mergeable ∧ sha ∧ evidence m := by
   simp [rebuildMerged, verified, mergedAfter] at h
-  obtain ⟨⟨⟨⟨⟨ha, ho⟩, hm⟩, hl⟩, hf⟩, hs, landedM⟩ := h
-  refine ⟨hf, Option.some.inj (hl.symm.trans hf), ha, ho, hm, hs, ?_⟩
+  obtain ⟨⟨⟨⟨⟨⟨auth, ha⟩, ho⟩, hm⟩, hl⟩, hf⟩, hs, landedM⟩ := h
+  refine ⟨hf, Option.some.inj (hl.symm.trans hf), auth, ha, ho, hm, hs, ?_⟩
   revert landedM
   cases m with
   | mk recorded anc recent patch rebased =>
