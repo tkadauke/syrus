@@ -973,10 +973,16 @@ the first eligible child automatically. The detail page continues to show the
 Epic as **In progress** and names the dependencies its children are waiting on;
 it does not relabel the Epic as Ready. Chat Epic proposal cards
 can still offer **Create Epic & Start Implementing** because those proposals
-include child Jobs up front. In linear Epics, children with same-Epic parents
-can keep implementing down the stack once the immediate parent has an
-implemented PR branch; approval and landing order still waits for the normal
-dependency gates.
+include child Jobs up front.
+
+With an ordinary Job dependency in the same repository, a queued child can
+start on the parent's branch once Syrus has the implemented PR's number,
+branch and head SHA. The child stays eligible through approval and landing,
+even when the Jobs are standalone or belong to different Epics. Outside the
+same Epic, the child still waits for successful parent closure before landing.
+Withdrawing approval blocks new starts until the parent is approved again or
+succeeds.
+
 Instances may also opt into the experimental, default-disabled **Early Epic
 dependency execution** feature. It lets a linear Epic start from the unique
 tail of one unfinished upstream Epic when both are in the same repository and
