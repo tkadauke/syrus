@@ -277,7 +277,7 @@ function ConnectionFormModal({
             }}
             passwordHint={targetChanged ? t("test_changes") : isEdit ? t("field_password_hint_edit") : undefined}
             engineLocked={isEdit}
-            passwordRequired={!isEdit || Boolean(serverChanged && values.engine === "postgresql")}
+            passwordRequired={!isEdit || Boolean(serverChanged && connection?.has_password)}
             values={values}
             scopeOptions={scopeOptions}
           />
