@@ -12,12 +12,20 @@ module DataInvariants
 
     attribute :evidence_columns, :json, default: -> { [] }
 
+    SENSITIVE_COLUMNS = %w[job_settings].freeze
+    include SensitiveWrites
+    serialize :job_settings, coder: JSON
+    encrypts :job_settings
+
     validates :name, presence: true, length: { maximum: 120 }, uniqueness: { scope: :target_id }
     validates :enabled, inclusion: { in: [ true, false ] }
     validates :severity, inclusion: { in: %w[info warning critical] }
     validates :interval_seconds, :timeout_ms, :max_rows, :max_bytes,
       numericality: { only_integer: true, greater_than: 0, less_than: 2**31 }
     validates :job_policy, inclusion: { in: %w[root_cause remediation] }, allow_nil: true
+    validate do
+      errors.add(:job_mode, :invalid) unless filing_policy.valid?
+    end
     validate :published_settings, on: :update
     validate :evidence_allowlist
     validate :version_required, if: :enabled?
@@ -33,7 +41,12 @@ module DataInvariants
     end
 
     def observability = enabled? ? "active" : "suspended"
-    def automatic_job_filing_eligible? = enabled? && job_policy.present? && DataInvariants.enabled?
+    def filing_policy = JobPolicy.for(self)
+
+    def automatic_job_filing_eligible?
+      enabled? && !invalid_reason && DataInvariants.enabled? && filing_policy.automatic? && filing_policy.operator.present?
+    end
+
     def active_version = active_version_id && versions.find_by(id: active_version_id)
     def current_version = versions.order(number: :desc).first
 

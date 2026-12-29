@@ -48,8 +48,8 @@ module DataInvariants
     def rule_payload(rule, versions = [ rule.active_version, rule.current_version ].compact.uniq)
       reason = rule.invalid_reason
       fields = %w[id name target_id enabled severity interval_seconds timeout_ms max_rows max_bytes evidence_columns
-        job_policy active_version_id invalid_reason]
-      rule.attributes.slice(*fields).merge(state: rule.state, observability: rule.observability,
+        active_version_id invalid_reason]
+      rule.attributes.slice(*fields).merge(job_policy: rule.job_mode, state: rule.state, observability: rule.observability,
         automatic_job_filing_eligible: rule.automatic_job_filing_eligible?,
         recovery: reason && I18n.t("api.data_invariants.recovery.#{reason.fetch('code')}"),
         versions: versions.map do |version|
