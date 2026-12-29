@@ -260,9 +260,14 @@ module App
       def column_options_json
         table = subject.pluralize
         {
-          required: required_columns_for(table).map { |column| column_json(table, column) },
+          required: required_columns_json,
           optional: User::DASHBOARD_OPTIONAL_COLUMNS.fetch(table).map { |column| column_json(table, column) }
         }
+      end
+
+      def required_columns_json
+        table = subject.pluralize
+        required_columns_for(table).map { |column| column_json(table, column) }
       end
 
       def required_columns_for(table)
