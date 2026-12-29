@@ -3,6 +3,8 @@ module App
   # for row details. Never call Epic#releases_jobs_for_execution? from a read:
   # early execution can persist a stack anchor.
   class DashboardDependencyGates
+    STACK_WAIT_REASONS = [ StepDispatcher::STACK_BLOCK_REASON, StepDispatcher::FAN_IN_BLOCK_REASON ].freeze
+
     def self.blocked_ids(scope)
       ids = []
       Job.where(id: scope.open_threads.reselect(:id).reorder(nil))
@@ -77,25 +79,40 @@ module App
       end
       return Set.new if candidates.empty?
 
-      recorded = WorkUnits::Ownership.blocked_unit_job_ids_scope(reasons: StepDispatcher::STACK_BLOCK_REASON)
-        .where(job_id: candidates.map(&:id)).pluck(:job_id, "work_units.blocked_details")
-        .filter_map { |id, details| id if details.to_h["kind"] == "fan_in_base_unavailable" }.to_set
+      recorded = WorkUnits::Ownership.blocked_unit_job_ids_scope(reasons: STACK_WAIT_REASONS)
+        .where(job_id: candidates.map(&:id)).pluck(:job_id, "work_units.blocked_reason", "work_units.blocked_details")
+        .filter_map do |id, reason, details|
+          id if reason == StepDispatcher::FAN_IN_BLOCK_REASON || details.to_h["kind"] == "fan_in_base_unavailable"
+        end.to_set
+      candidates.select! { |job| recorded.include?(job.id) }
+      targets = candidates.flat_map { |job| job.dependencies.filter_map(&:depends_on_job) }
+      preload_heads(targets.select { |parent| parent.open? && !parent.implemented? })
+
       parents = {}
       candidates.each do |job|
-        next unless recorded.include?(job.id)
-
-        targets = job.dependencies.filter_map(&:depends_on_job)
-        next if job.stack_base_main? && !(job.epic_id && targets.any? { |parent| parent.epic_id == job.epic_id })
-
-        ids = job.dependencies.filter_map do |edge|
-          parent = edge.depends_on_job
-          parent.id if parent&.implemented? && parent.repository_id == job.repository_id && !succeeded?(edge)
-        end.uniq
+        ids = stack_parent_ids(job)
         parents[job.id] = ids if ids.size > 1
       end
       return Set.new if parents.empty?
 
       independent_stacks(parents)
+    end
+
+    # The resolver stacks on unresolved edges first. When all edges have
+    # succeeded, open branches (including approved siblings) still need a base.
+    def stack_parent_ids(job)
+      edges = job.dependencies
+      internal = job.epic_id && edges.any? { |edge| edge.depends_on_job&.epic_id == job.epic_id }
+      return [] if job.stack_base_main? && !internal
+
+      unresolved = edges.reject { |edge| succeeded?(edge) }
+      (unresolved.presence || edges).filter_map do |edge|
+        parent = edge.depends_on_job
+        next unless parent&.open? && parent.repository_id == job.repository_id
+        next unless parent.pr_number.present? && parent.branch_name.present? && parent.head_sha.present?
+
+        parent.id
+      end.uniq
     end
 
     # Match JobStackResolver#stack_parent_for in one batched traversal. A
