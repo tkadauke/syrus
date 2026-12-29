@@ -1514,7 +1514,7 @@ function ProposalDependencyStrip({
       {dependencies.map((dependency) => (
         <ProposalDependencyLink
           dependency={dependency}
-          key={dependency.slug}
+          key={dependency.epic_id == null ? `proposal:${dependency.slug}` : `epic:${dependency.epic_id}`}
           prefix={prefix}
           requirement={requirementForDependency(dependency, requirements)}
         />
@@ -1610,6 +1610,7 @@ function ProposalDependencyLink({
 }
 
 function requirementForDependency(dependency: ChatProposalDependency, requirements: ChatProposalDependencyRequirement[]) {
+  if (dependency.epic_id != null) return undefined
   return requirements.find((requirement) => dependencyMatchesRequirement(dependency, requirement))
 }
 
@@ -1808,9 +1809,10 @@ function ProposalMeta({ proposal }: { proposal: ChatProposal }) {
 
 function proposalDependencyLabels(proposal: ChatProposal) {
   const requirementDetails = proposalDependencyRequirementLabels(proposal.dependency_requirements || [])
-  return [...(proposal.dependency_slugs || []), ...(proposal.depends_on_job_ids || []).map((id) => `JOB-${id}`)].map(
+  const labels = [...(proposal.dependency_slugs || []), ...(proposal.depends_on_job_ids || []).map((id) => `JOB-${id}`)].map(
     (target) => requirementDetails.get(target) || target
   )
+  return [...labels, ...(proposal.depends_on_epic_ids || []).map((id) => `EPIC-${id}`)]
 }
 
 function proposalDependencyRequirementLabels(requirements: ChatProposalDependencyRequirement[]) {
