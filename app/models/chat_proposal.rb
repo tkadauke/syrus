@@ -243,7 +243,8 @@ class ChatProposal < ApplicationRecord
 
   def self.transitive_upstream_closure(proposals)
     transitive_closure(proposals) do |frontier_ids|
-      ChatProposalDependency.where(proposal_id: frontier_ids).pluck(:depends_on_id)
+      ids = ChatProposalDependency.where(proposal_id: frontier_ids).pluck(:depends_on_id)
+      block_given? ? where(id: ids).select { |proposal| yield proposal }.map(&:id) : ids
     end
   end
 
@@ -297,7 +298,7 @@ class ChatProposal < ApplicationRecord
           "[JobDependency] resolved pending proposal dep on #{::App::Presentation.job_slug(dependency.job_id)}: " \
           "#{slug} -> #{job.slug}"
         )
-      else
+      elsif dependency.satisfaction_mode == "success"
         Rails.logger.info(
           "[JobDependency] removed orphaned pending proposal dep " \
           "job_id=#{dependency.job_id} unresolved_ref=#{slug}"
