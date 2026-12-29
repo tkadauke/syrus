@@ -130,6 +130,61 @@ RSpec.describe "Incident decisions", type: :request do
     expect(response.parsed_body.fetch("decisions").second.dig("proposal", "review_revision")).to eq("v2")
   end
 
+  it "keeps renewed impact actionable when another responder submits an old sign-off" do
+    [ user, peer ].each { |actor| Incidents::Responder.create!(user_id: actor.id, incident: incident) }
+    decide(propose(resolution))
+    review = propose(resolution.merge(operation: "sign_off", idempotency_key: "review",
+      proposal: { review_revision: "v1", review: "Recovered", follow_up: "Monitor" }))
+    sign_in_as(peer)
+    reopening = propose(resolution.merge(operation: "reopen", idempotency_key: "recurrence",
+      evidence: "New timeout", proposal: { impact: "Unavailable again" }))
+    sign_in_as(user)
+    decide(review)
+    expect(response).to have_http_status(:conflict)
+    expect(incident.decision_state).to eq("resolved")
+    expect(Incidents::DecisionRequest.pending.pluck(:id)).to eq([ reopening["id"] ])
+    decide(reopening)
+    expect(response).to be_successful
+    expect(incident.reload.impact).to eq("Unavailable again")
+  end
+
+  it "returns the same refusal for inaccessible and nonexistent filing targets" do
+    private_repo = Factories.repository(user: peer)
+    responses = [ private_repo.id, Repository.maximum(:id) + 1 ].map do |id|
+      post path, params: filing.merge(proposal: filing[:proposal].merge(repository_ids: [ id ])), as: :json
+      expect(response).to have_http_status(:forbidden)
+      response.parsed_body
+    end
+    expect(responses.first).to eq(responses.last)
+    expect(Incidents::DecisionRequest.count).to eq(0)
+  end
+
+  it "batches supersession of reader proposals and attributes each event to the responder" do
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    sign_in_as(peer)
+    propose(resolution)
+    sign_in_as(user)
+    baseline = capture_performance_budget { propose(resolution.merge(idempotency_key: "first")) }
+    sign_in_as(peer)
+    8.times { |i| propose(resolution.merge(idempotency_key: "reader-#{i}")) }
+    sign_in_as(user)
+    many = capture_performance_budget { propose(resolution.merge(idempotency_key: "last")) }
+    expect(many[:sql_count]).to be <= baseline[:sql_count]
+    events = Incidents::DecisionEvent.where(outcome: "superseded")
+    expect(events.count).to eq(10)
+    expect(events.distinct.pluck(:actor_kind, :user_id)).to eq([ [ "human", user.id ] ])
+  end
+
+  it "only replaces expansions for the same repository" do
+    Incidents::Responder.create!(user_id: user.id, incident: incident)
+    first, second = Array.new(2) { Factories.repository(user: user) }
+    rows = [ first, second, first ].each_with_index.map do |target, index|
+      propose(resolution.merge(operation: "expand_audience", idempotency_key: "expand-#{index}",
+        proposal: { repository_id: target.id }))
+    end
+    expect(Incidents::DecisionRequest.pending.pluck(:id)).to match_array(rows.drop(1).pluck("id"))
+  end
+
   it "supersedes an older revision and retains its evidence on a replacement" do
     Incidents::Responder.create!(user_id: user.id, incident: incident)
     first = propose(resolution)
