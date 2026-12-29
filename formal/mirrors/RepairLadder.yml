@@ -196,7 +196,7 @@ models:
   - path: app/services/rebase_attempt_guard.rb
     owner: RebaseAttemptGuard
     method: self.cap_reached?
-    sha: 3317c3bbfa56fb18
+    sha: 9dbc4917a4a56f0e
   - path: app/services/rebase_attempt_guard.rb
     owner: RebaseAttemptGuard
     method: self.permanently_blocked?
