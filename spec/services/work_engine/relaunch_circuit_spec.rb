@@ -22,7 +22,7 @@ RSpec.describe WorkEngine::RelaunchCircuit do
     first = fail_run("auto_merge", "auto_merge", "provider_usage_limit")
     expect(described_class.new(first.workflow, "provider_usage_limit")).not_to be_open
     last = fail_run("auto_merge", "auto_merge", "provider_usage_limit", provider: "codex")
-    expect(described_class.open?(job, kinds: WorkDefinitions.landing_workflow_kinds)).to be(true)
+    expect(described_class.open?(job, definition: "auto_merge")).to be(true)
     expect(described_class.new(last.workflow, "provider_auth_expired")).not_to be_open
     processor = LandingQueueProcessor.new
     allow(processor).to receive(:landing_approval_satisfied?).and_return(true)
@@ -34,19 +34,19 @@ RSpec.describe WorkEngine::RelaunchCircuit do
     jobs.each do |target|
       2.times { fail_run("auto_merge", "auto_merge", "provider_usage_limit", job: target) }
     end
-    kinds = WorkDefinitions.landing_workflow_kinds
+    definition = "auto_merge"
     queries = lambda do |ids|
       sql = []
       capture = ->(*args) { sql << args.last[:sql] unless args.last[:name] == "SCHEMA" }
       ActiveRecord::Base.uncached do
         ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
-          expect(described_class.open_job_ids(ids, kinds:)).to eq(ids.to_set)
+          expect(described_class.open_job_ids(ids, definition:)).to eq(ids.to_set)
         end
       end
       sql.size
     end
     # Warm the work-definition registry before comparing database reads.
-    described_class.open_job_ids([ jobs.first.id ], kinds:)
+    described_class.open_job_ids([ jobs.first.id ], definition:)
     expect(queries.call(jobs.map(&:id))).to be <= queries.call([ jobs.first.id ])
     jobs.each { |target| target.update_columns(state: "approved") }
     processor = LandingQueueProcessor.new
@@ -59,11 +59,64 @@ RSpec.describe WorkEngine::RelaunchCircuit do
 
   it "rechecks the circuit at dispatch and starts a new history after success" do
     2.times { fail_run("auto_merge", "auto_merge", "provider_usage_limit") }
-    kinds = WorkDefinitions.landing_workflow_kinds
-    expect(described_class.open_job_ids([ job.id ], kinds:)).to include(job.id)
+    definition = "auto_merge"
+    expect(described_class.open_job_ids([ job.id ], definition:)).to include(job.id)
     Workflow.create!(job:, trigger_kind: "auto_merge", state: "succeeded")
     fail_run("auto_merge", "auto_merge", "provider_usage_limit")
-    expect(described_class.open?(job, kinds:)).to be(false)
+    expect(described_class.open?(job, definition:)).to be(false)
+  end
+
+  it "allows solo landing after a bundle exhausts its own circuit" do
+    2.times do
+      run = fail_run("merge_train", "landing_fix", "required_commit_unavailable")
+      attach_work_unit(run.workflow, kind: "job_bundle").work_unit_locks.active.each(&:release!)
+    end
+    job.update_columns(state: "approved", approved_at: Time.current, approved_via: "operator",
+      auto_merge_enabled: true, pr_number: 12, github_mergeable_state: "clean", mergeability_checked_at: Time.current)
+    processor = LandingQueueProcessor.new
+    allow(StepDispatcher).to receive(:start_workflow)
+    expect(processor.entries(Job.where(id: job.id)).sole).to be_eligible
+    expect(processor.send(:land, job).work_unit.kind).to eq("auto_merge")
+  end
+
+  it "keeps solo landing exhausted after another definition succeeds" do
+    2.times { fail_run("auto_merge", "auto_merge", "provider_usage_limit") }
+    Workflow.create!(job:, trigger_kind: "merge_train", state: "succeeded")
+    job.update_columns(state: "approved")
+    processor = LandingQueueProcessor.new
+    allow(processor).to receive(:landing_approval_satisfied?).and_return(true)
+    expect(processor.entries(Job.where(id: job.id)).sole.blocked_reason).to eq(key: "landing_repair_exhausted")
+    expect(processor.send(:blockage_for, job, consume_override: true)[:blocked_reason]).to eq(key: "landing_repair_exhausted")
+  end
+
+  it "selects the external PR circuit alongside ordinary auto-merge in one listing" do
+    external = Job.create!(user: job.user, owner_user: job.user, repository: job.repository,
+      kind: "external_pr", external_pr_number: 7, state: "implemented")
+    external.approve!(via: "operator")
+    job.update_columns(state: "approved", approved_at: Time.current, approved_via: "operator")
+    [ [ job, "auto_merge" ], [ external, "external_pr_merge" ] ].each do |target, kind|
+      2.times { Workflow.create!(job: target, trigger_kind: kind, state: "failed", problem_code: "provider_usage_limit") }
+    end
+
+    entries = LandingQueueProcessor.entries(Job.where(id: [ job.id, external.id ]))
+    expect(entries.map(&:job_id)).to match_array([ job.id, external.id ])
+    expect(entries.map(&:blocked_reason)).to all(eq(key: "landing_repair_exhausted"))
+  end
+
+  it "uses the selected rebase definition even after an unrelated success" do
+    2.times { fail_run("rebase", "force_push", "handoff_fix_missing") }
+    Workflow.create!(job:, trigger_kind: "base_refresh_retry", state: "succeeded")
+    guards = %i[cap_reached? permanently_blocked? cooling_down?]
+    expect(guards.map { |guard| RebaseAttemptGuard.public_send(guard, job) }).to all(be(true))
+
+    fail_run("rebase", "force_push", "handoff_fix_missing")
+    parent = Factories.job_record(repository: job.repository, user: job.user, issue_number: 43, branch_name: "parent", state: "implemented")
+    job.update_columns(parent_job_id: parent.id)
+    expect(RebaseWorkflowSelector.stack_rebase?(job.reload)).to be(true)
+    expect(guards.map { |guard| RebaseAttemptGuard.public_send(guard, job) }).to all(be(false))
+    2.times { fail_run("stack_rebase", "force_push", "handoff_fix_missing") }
+    Workflow.create!(job:, trigger_kind: "rebase", state: "succeeded")
+    expect(guards.map { |guard| RebaseAttemptGuard.public_send(guard, job) }).to all(be(true))
   end
 
   it "advances past an unavailable resume after a refused whole-workflow fallback" do
@@ -90,7 +143,7 @@ RSpec.describe WorkEngine::RelaunchCircuit do
     fail_run("rebase", "force_push", "handoff_fix_missing")
     expect(RebaseAttemptGuard.cap_reached?(job)).to be(true)
     Workflow.create!(job:, trigger_kind: "rebase", state: "succeeded")
-    expect(described_class.open?(job, kinds: [ "rebase" ])).to be(false)
+    expect(described_class.open?(job, definition: "rebase")).to be(false)
   end
 
   it "shares a landing fix's preserved relaunch with the next queue and reconciler decision" do
@@ -98,7 +151,7 @@ RSpec.describe WorkEngine::RelaunchCircuit do
     attempt = AutoRetryAttempt.create!(job:, workflow: run.workflow, run:, agent_provider: "claude",
       failure_classification: "required_commit_unavailable", retry_kind: "preserved_merge_train",
       attempt_number: 1, scheduled_at: Time.current, performed_at: Time.current)
-    expect(described_class.open?(job, kinds: WorkDefinitions.landing_workflow_kinds)).to be(true)
+    expect(described_class.open?(job, definition: "merge_train")).to be(true)
     replacement = fail_run("merge_train", "landing_fix", attempt.failure_classification, provider: "codex")
     expect(described_class.new(replacement.workflow, attempt.failure_classification).used).to eq(1)
     expect(plan_for(replacement).preconditions).to include("operator_rung" => "rebuild_train")
