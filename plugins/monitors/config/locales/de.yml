@@ -6,13 +6,13 @@ de:
       acknowledging: "Monitorfehler wird quittiert…"
     alert:
       title:
-        one: "Ein Monitor hat einen offenen Vorfall."
-        other: "%{count} Monitore haben offene Vorfälle."
+        one: "Ein Monitor hat einen offenen Fehler."
+        other: "%{count} Monitorfehler sind offen."
       message:
         one: "Ein bestätigter Fehler von %{monitors} wurde nicht quittiert."
         other: "%{count} bestätigte Fehler (%{monitors}) wurden nicht quittiert."
-      action: "Öffne die Vorfälle, sieh dir die fehlgeschlagenen Läufe an und quittiere jeden Vorfall, den du bearbeitest."
-      cta: "Vorfälle öffnen"
+      action: "Sieh dir die fehlgeschlagenen Läufe an und quittiere jeden Fehler, den du bearbeitest."
+      cta: "Fehler anzeigen"
     alerts:
       incident_opened: "Monitor %{monitor} hat einen bestätigten Fehler bei Schritt %{step}: %{outcome}."
       teardown_failed: "Aufräumen fehlgeschlagen für Monitor %{monitor} (%{step}). Das Ergebnis des Laufs bleibt unverändert."

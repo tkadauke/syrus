@@ -410,7 +410,7 @@ then dropped.
   The text is in the administrator's language.
 - **Open failures show on the operator surface.** While an open failure has
   not been acknowledged, an alarm banner on the admin pages names the affected
-  monitors and links to the failures page, beside other alerts such as
+  monitors and links to `/monitors/failures`, beside other alerts such as
   invariant violations. Acknowledging the failure (or its closing) takes it
   off the banner.
 

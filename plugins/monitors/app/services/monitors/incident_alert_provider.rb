@@ -1,7 +1,7 @@
 module Monitors
-  # The operator surface: the open incidents nobody has acknowledged, as an
-  # admin banner beside the invariant violations. An acknowledged incident stays
-  # on the incidents page but no longer raises the banner.
+  # The operator surface: the open failures nobody has acknowledged, as an
+  # admin banner beside the invariant violations. An acknowledged failure stays
+  # on the failures page but no longer raises the banner.
   class IncidentAlertProvider
     include Syrus::Host::SystemAlertProvider
 
@@ -23,7 +23,7 @@ module Monitors
         title: I18n.t("monitors.alert.title", count: incidents.size),
         message: ERB::Util.html_escape(I18n.t("monitors.alert.message", count: incidents.size, monitors: names.first(5).join(", "))),
         action_steps: [ ERB::Util.html_escape(I18n.t("monitors.alert.action")) ],
-        cta: { text: I18n.t("monitors.alert.cta"), path: "/monitors/incidents" }
+        cta: { text: I18n.t("monitors.alert.cta"), path: Alerts::FAILURES_PATH }
       )
     end
   end
