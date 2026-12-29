@@ -254,6 +254,8 @@ Open **Data Invariants → Violations** at `/data_invariants/violations`.
 Filter by status or search by identity number, episode number, rule ID,
 visible rule name or decision reason. Bookmark the filtered URL to return
 to it. The identity number is the first episode number for those keys.
+A filter can contain up to 32 conditions, groups and negations combined,
+including at most four negations.
 Open an episode to compare masked snapshots, follow earlier or later
 episodes, and see which targeted check or complete scan closed it.
 Changes to hidden non-null values cannot be distinguished in these snapshots.
