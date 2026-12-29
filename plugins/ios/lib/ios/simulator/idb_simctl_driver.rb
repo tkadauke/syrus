@@ -44,6 +44,27 @@ module Ios
         Parsers.simctl_devices(simctl("list", "-j", "devices").stdout)
       end
 
+      # Use only the hardware and runtime identifiers. Cloning the template
+      # would also copy installed apps, credentials and user data.
+      def create_device(template, name:)
+        groups = Parsers.parse_json(simctl("list", "-j", "devices").stdout, "simctl list").fetch("devices")
+        groups.each do |runtime, entries|
+          entry = entries.find { |item| item["udid"] == template.udid }
+          next unless entry && entry["deviceTypeIdentifier"].present?
+
+          id = simctl("create", name, entry["deviceTypeIdentifier"], runtime).stdout.strip
+          raise InvalidOutput, "simctl create returned an invalid device ID" unless id.match?(/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/i)
+
+          return template.with(udid: id, name: name, state: "Shutdown")
+        end
+        raise DeviceNotFound, "cannot determine simulator type for an isolated review"
+      end
+
+      def delete_device(udid)
+        shutdown(udid)
+        simctl("delete", udid)
+      end
+
       def boot(udid)
         result = @runner.call([ @xcrun, "simctl", "boot", udid ], timeout: @command_timeout)
         # Booting a booted device is not an error for a caller who wants it up.

@@ -102,6 +102,40 @@ RSpec.describe Ios::Simulator::RelayHandler do
     end
   end
 
+  it "never falls back to a shared device when review creation fails" do
+    driver.boot(udid)
+    allow(driver).to receive(:create_device).and_raise(Ios::Simulator::CommandFailed, "creation failed")
+    expect(remote_error { handler.call("start_review_session", {}, context) }.message).to include("creation failed")
+    expect(driver.companions.running).to be_empty
+  end
+
+  it "removes the disposable device on failed review startup" do
+    driver.companions.fail_with = Ios::Simulator::CompanionNotRunning.new("failed to connect")
+    expect(remote_error { handler.call("start_review_session", {}, context) }.message).to include("failed to connect")
+    expect(driver.list_devices.size).to eq(3)
+    expect(driver.calls).not_to include([ :shutdown, udid ])
+  end
+
+  it "separates two reviews and preserves isolation across relay restarts" do
+    first = handler.call("start_review_session", {}, context).fetch("simulator_udid")
+    second = handler.call("start_review_session", {}, IosSimulatorFakes::FakeContext.new("78")).fetch("simulator_udid")
+    expect(first).not_to eq(second)
+    handler.reset!
+    expect(remote_error { handler.call("start_session", { udid: first }, context) }.code).to eq("device_not_found")
+    handler.call("stop_session", { simulator_udid: second, review: true }, context)
+    expect(driver.list_devices.map(&:udid)).to include(first, second)
+    handler.call("stop_session", { simulator_udid: first, review: true }, context)
+    expect(driver.list_devices.map(&:udid)).to include(second)
+    expect(driver.list_devices.map(&:udid)).not_to include(first)
+  end
+
+  it "rejects a project symlink that resolves outside the delivered tree" do
+    File.symlink(File.dirname(workspace), File.join(workspace, "App.xcodeproj"))
+    params = { workspace_path: workspace, simulator_udid: udid, project: "App.xcodeproj", scheme: "App" }
+    expect(remote_error { handler.call("build", params, context) }.message).to include("inside the delivered workspace")
+    expect(runner.streams).to be_empty
+  end
+
   describe "session_live" do
     it "is live when the device is booted and the companion answers" do
       driver.boot(udid)

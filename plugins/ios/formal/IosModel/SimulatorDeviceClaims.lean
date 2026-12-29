@@ -8,7 +8,7 @@ booted it) from the old per-session `bootedBySession` fact.
 
 The named `old_stop_shuts_down_under_another_session` example preserves the
 pre-fix bug: the first session booted the device, a second session then shared
-it, and stopping the first session shut it down. `stop` never shuts a device
+it, and stopping the first session shut it down. `stop` never shuts a shared device
 down because a separate grader Run is invisible to relay-local claims; the
 host-idle reaper owns shutdown and checks both active Runs and sessions.
 Companion teardown is permitted only when no session claims remain. The proofs
@@ -22,6 +22,27 @@ inductive User where
   | session (id : Nat)
   | run (id : Nat)
   deriving DecidableEq, Repr
+
+/-- A review uses a fresh simulator. Its reserved name identifies the
+owner even when the daemon loses its in-memory claims. -/
+inductive Pool where
+  | shared
+  | review (owner : Nat)
+
+def selectable : Pool → Bool
+  | .shared => true
+  | .review _ => false
+
+def disposable (pool : Pool) (session : Nat) (matchesUDID : Bool) : Bool :=
+  match pool with
+  | .shared => false
+  | .review owner => matchesUDID && owner == session
+
+theorem review_is_private (owner other : Nat) (different : owner ≠ other) (matchesUDID : Bool) :
+    selectable (.review owner) = false ∧
+    disposable (.review owner) other matchesUDID = false ∧
+    disposable (.review owner) owner true = true := by
+  simp [selectable, disposable, different]
 
 structure Device where
   booted : Bool
