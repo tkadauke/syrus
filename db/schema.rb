@@ -14,7 +14,7 @@
 # MySQL schema authority is the migration history; do not load this SQLite
 # snapshot into MySQL.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_002235) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_012807) do
   create_table "achievements_acknowledgments", force: :cascade do |t|
     t.bigint "unlock_id", null: false
     t.bigint "user_id", null: false
@@ -1680,6 +1680,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_002235) do
     t.index ["updated_at"], name: "index_data_invariants_checks_on_updated_at"
   end
 
+  create_table "data_invariants_job_links", force: :cascade do |t|
+    t.integer "violation_id", null: false
+    t.bigint "job_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["violation_id", "job_id"], name: "index_data_invariants_job_links_on_violation_id_and_job_id", unique: true
+  end
+
   create_table "data_invariants_occurrences", force: :cascade do |t|
     t.integer "violation_id", null: false
     t.integer "check_id", null: false
@@ -1736,6 +1744,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_002235) do
     t.bigint "replica_credential_id"
     t.index ["name"], name: "index_data_invariants_targets_on_name", unique: true
     t.check_constraint "(adapter = 'syrus' AND credential_id IS NULL) OR (adapter IN ('mysql', 'postgresql') AND credential_id IS NOT NULL AND credential_id > 0)", name: "data_invariants_target_connection"
+  end
+
+  create_table "data_invariants_view_grants", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.integer "rule_id", null: false
+    t.string "resource", limit: 32, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["rule_id"], name: "index_data_invariants_view_grants_on_rule_id"
+    t.index ["user_id", "resource", "rule_id"], name: "idx_on_user_id_resource_rule_id_4c77707099", unique: true
   end
 
   create_table "data_invariants_violations", force: :cascade do |t|

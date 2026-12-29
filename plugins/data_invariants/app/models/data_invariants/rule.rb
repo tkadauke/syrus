@@ -3,6 +3,7 @@ module DataInvariants
     self.table_name = "data_invariants_rules"
 
     belongs_to :target, inverse_of: :rules, optional: false
+    has_many :view_grants, dependent: :delete_all
     has_many :checks, dependent: :restrict_with_error
     has_many :violations, dependent: :restrict_with_error
     has_many :versions, class_name: "DataInvariants::RuleVersion", inverse_of: :rule, dependent: :restrict_with_error

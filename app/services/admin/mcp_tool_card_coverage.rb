@@ -18,6 +18,13 @@ module Admin
     TOOL_CARD_BOUND_FACTORY_PATTERN = /(?:const|let|var)\s+(\w+)\s*=\s*\w+\(["']([^"']+)["'](?:\s*,[^)]*)?\)[\s\S]*?export\s+default\s+\1\b/
     TOOL_CARD_SPREAD_FACTORY_PATTERN = /(?:const|let|var)\s+(\w+)(?:\s*:\s*[^=]+)?\s*=\s*\w+\(["']([^"']+)["'](?:\s*,[^)]*)?\)[\s\S]*?export\s+default\s*\{[\s\S]*?\.\.\.\1\b/
     EXPLICIT_CARD_STATUSES = {
+      "list_data_invariant_rules" => "generic",
+      "read_data_invariant_rule" => "generic",
+      "list_data_invariant_checks" => "generic",
+      "read_data_invariant_check" => "generic",
+      "list_data_invariant_violations" => "generic",
+      "read_data_invariant_violation" => "generic",
+      "list_data_invariant_job_links" => "generic",
       "dismiss_chat_event" => "hidden",
       "start_loop" => "generic",
       "pause_loop" => "generic",
