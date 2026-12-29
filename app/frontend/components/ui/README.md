@@ -126,6 +126,9 @@ landing or running). Never send raw blocker details through this field.
 
 Use `App::WorkStatus.job(job, workflow: workflow)` with already loaded
 evidence, or `App::WorkStatus.classify(state, reason)` for grouped counts.
+For a collection, pass visible records to `App::WorkStatus.jobs_by_id(records)`.
+It reads one ownership snapshot for blockers and shared activity. Supply
+`workflows:` keyed by Job ID when the records lack latest workflow columns.
 Only aggregate records visible to the viewer. Registry success takes
 precedence over category. A successful non-merge is completed or needs
 no change. Approval alone says nothing about delivery.

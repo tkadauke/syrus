@@ -1,8 +1,31 @@
 module App
-  # Presentation only. Never walk associations here: callers supply runtime
-  # evidence from their existing snapshots, or just a grouped state/reason.
+  # Only the collection adapter loads evidence. Single records and grouped
+  # state/reason tuples are classified without querying associations.
   module WorkStatus
     module_function
+
+    def jobs_by_id(records, workflows: {}, snapshot: nil)
+      snapshot ||= begin
+        ids = records.filter_map { |record| record.id unless record.state.in?(%w[closed restricted]) }
+        WorkUnits::Ownership.snapshot_for_job_ids(ids)
+      end
+      failed_dependencies = snapshot.blocked_job_ids(reasons: [ "dependency_failed" ], include_landing: true)
+      paused = snapshot.blocked_job_ids(reasons: WorkUnit::PAUSE_BLOCKED_REASONS, include_landing: true)
+      repairs = snapshot.active_repair_work_by_job_id
+      landings = snapshot.active_landing_work_by_job_id
+      running = snapshot.running_job_ids
+
+      records.to_h do |record|
+        id = record.id
+        status = job(
+          record, workflow: workflows[id],
+          blocked_reason: ("dependency_failed" if failed_dependencies.include?(id)),
+          paused: paused.include?(id), repairing: repairs.key?(id),
+          landing: landings.key?(id), running: running.include?(id)
+        )
+        [ id, status ]
+      end
+    end
 
     def job(record, workflow: nil, blocked_reason: nil, repairing: false, landing: false, running: false, paused: false)
       return classify(record.state, record.closure_reason) if record.state.in?(%w[closed restricted])
