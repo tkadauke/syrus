@@ -1,11 +1,5 @@
 class ChatJobSummary
   READY_STATES = %w[implemented approved landing].freeze
-  VISUAL_STATE_BY_JOB_STATE = {
-    "landing" => "approved",
-    "no_change_needed" => "implemented"
-  }.freeze
-  VISUAL_STATE_BY_CLOSURE_REASON = Epic::MERGED_JOB_CLOSURE_REASONS.index_with { "merged" }
-    .merge("not_needed" => "implemented").freeze
   # A chat owns Job visibility through either confirmed proposal lineage or the
   # Job attachment selected by Job#discussion_chat. Ordinary Job attachments
   # after the earliest one are context only and deliberately do not associate
@@ -23,9 +17,10 @@ class ChatJobSummary
     return {} if chat_ids.empty?
 
     read_at = participant_read_times
-    jobs = Job.where(id: associations.values.flatten.uniq)
+    jobs = Job.visible_to(user).where(id: associations.values.flatten.uniq)
       .includes(:epic)
       .index_by(&:id)
+    @statuses = ChatJobWorkStatus.new(jobs.values)
     @pending_retry_job_ids = pending_retry_job_ids(jobs.keys)
     workflows_by_job = summary_workflows_by_job(jobs.keys)
     steps_by_workflow = summary_steps_by_workflow(workflows_by_job.values.flatten.map(&:id))
@@ -115,8 +110,9 @@ class ChatJobSummary
   def epic_progress(epic_ids)
     return {} if epic_ids.empty?
 
-    grouped_counts = Job.where(epic_id: epic_ids).group(:epic_id, :state, :closure_reason).count
-    attention_counts = Job.where(epic_id: epic_ids, needs_attention: true).group(:epic_id).count
+    children = Job.visible_to(user).where(epic_id: epic_ids)
+    grouped_counts = children.group(:epic_id, :state, :closure_reason).count
+    attention_counts = children.where(needs_attention: true).group(:epic_id).count
     epic_ids.to_h do |id|
       counts = Hash.new(0)
       total = 0
@@ -124,8 +120,7 @@ class ChatJobSummary
         next unless epic_id == id
 
         total += count
-        visual_state = visual_state_for(state, closure_reason)
-        counts[visual_state] += count if visual_state
+        counts[App::WorkStatus.classify(state, closure_reason).fetch(:effective_state)] += count
       end
       [ id, { total: total, state_counts: counts.to_h, needs_attention: counts["failed"].positive? || attention_counts[id].to_i.positive? } ]
     end
@@ -142,12 +137,6 @@ class ChatJobSummary
     }
   end
 
-  def visual_state_for(state, closure_reason)
-    return VISUAL_STATE_BY_CLOSURE_REASON[closure_reason] if state == "closed"
-
-    VISUAL_STATE_BY_JOB_STATE.fetch(state, state)
-  end
-
   def active_step_kind(workflow, steps_by_workflow)
     return nil unless workflow
 
@@ -156,10 +145,10 @@ class ChatJobSummary
   end
 
   def row_for(job, read_at, transition_time, job_workflows, steps_by_workflow)
-    workflow = job_workflows.select { |item| Workflow::TriggerKind::ACTIVE_STATES.include?(item.state) }
+    implementation = job_workflows
       .reject { |item| item.landing_workflow? || item.trigger_kind == "ci_failure" }
       .max_by { |item| [ item.created_at, item.id ] }
-    group = if workflow || pending_retry?(job)
+    group = if implementation || pending_retry?(job)
       "running"
     elsif job.failed? && newer_than_read?(transition_time || job.updated_at, read_at)
       "failed"
@@ -167,11 +156,14 @@ class ChatJobSummary
       "ready"
     end
 
+    # Landing and CI work can supply a step without changing unread groups.
+    workflow = implementation || job_workflows.max_by { |item| [ item.created_at, item.id ] } unless job.closed?
     {
       id: job.id,
       epic_id: job.epic_id,
       slug: job.slug,
       state: job.state,
+      work_status: @statuses.for(job, workflow:),
       step: active_step_kind(workflow, steps_by_workflow) || workflow&.trigger_kind,
       group: group,
       started_at: workflow&.started_at&.iso8601,
