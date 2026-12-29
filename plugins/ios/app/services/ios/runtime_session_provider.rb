@@ -147,7 +147,7 @@ module Ios
       # result fence. A plain runtime_snapshot only lets the reviewer see it.
       if runtime_session.run_id && !runtime_session.chat_session_id
         unless content_type == "image/png" && decodable_png?(bytes)
-          return { error: "invalid_screenshot", message: "Simulator returned an invalid PNG screenshot" }
+          return { error: "invalid_screenshot", message: I18n.t("server.runtime_relay.invalid_screenshot") }
         end
 
         return { inline_image: true, content: [ { type: "image", data: result.fetch("png_base64"), mimeType: content_type } ] }
