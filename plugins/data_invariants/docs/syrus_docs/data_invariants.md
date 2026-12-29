@@ -296,7 +296,10 @@ If the same violation returns, a new episode starts without the earlier waiver o
 
 Have an administrator run the external target migration in the plugin README.
 The dry run reports target IDs and connection IDs. Ambiguous matches need
-an explicit selection. A missing, deleted or mismatched connection blocks reads.
+an explicit selection. For a legacy PostgreSQL login with no saved profile,
+use `"create"` in its mapping slot to approve profile creation. Keep the
+returned numeric ID for rollback. A missing, deleted or mismatched reader
+connection blocks reads.
 Migration keeps the original credential scope and does not enable agent access.
 If the database source changed, reset identity and activate the new version
 with a full cursor reset. Equivalent mappings preserve existing history and cursors.
@@ -638,6 +641,10 @@ of server extensions or stored code.
   database and a Credential Store password. Reference its saved connection ID. Use a server supporting `max_execution_time`. The browser's
   write option never enables writes for invariants. For chat, enable agent
   access on the connection and permit `mysql_db_browser_execute_query` on the credential.
+- For a saved DB Browser PostgreSQL connection, use verified TLS and only
+  the public schema. The credential must explicitly allow the connection host,
+  the `data_invariants` tool and the intended surface if surfaces are restricted.
+  Browser permissions alone do not grant access. Chat also requires agent access.
 - For existing PostgreSQL targets, the upgrade binds a saved connection
   to the original `data_invariants.postgresql` credential. The profile must
   match the original endpoint and use only the public schema. Set

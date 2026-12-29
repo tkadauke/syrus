@@ -25,7 +25,7 @@ module DataInvariants
           ids = mappings[target.id]
           if mappings.key?(target.id)
             raise ArgumentError unless Array === ids && ids.size == references.size &&
-              ids.all? { |id| Integer === id && id.positive? }
+              ids.all? { |id| (Integer === id && id.positive?) || (!rollback && id == "create") }
           end
           rollback ? unbind(ids, apply) : bind(ids, apply)
         end
@@ -58,10 +58,14 @@ module DataInvariants
 
       # Serialize creation across targets that share a credential. Plan both
       # sides before writing either profile, even for explicit mappings.
-      CredentialStore::Credential.where(id: references).order(:id).lock.load
-      profiles = references.map.with_index { |ref, i| plan(ref, ids&.fetch(i)) }
+      credentials = CredentialStore::Credential.active.where(id: references).order(:id).lock.index_by(&:id)
+      candidates = Profiles.list(context: @context, engine: @target.adapter, credential_ids: references)
+        .group_by(&:credential_store_credential_id)
+      profiles = references.map.with_index do |ref, i|
+        plan(credentials[ref], candidates.fetch(ref, []), ids&.fetch(i))
+      end
       changed = changed_source?(profiles.last)
-      return report("reset_required", profiles.map(&:id), true) if changed && !ids
+      return report("reset_required", profiles.map { |profile| profile.id || "create" }, true) if changed && !ids
       return report("bound", bindings, changed) if bindings.any?
 
       created = {}
@@ -80,15 +84,15 @@ module DataInvariants
       { target_id: @target.id, status:, connection_ids: ids, reset_required: reset }
     end
 
-    def plan(ref, explicit)
-      credential = CredentialStore::Credential.active.find_by(id: ref)
+    def plan(credential, candidates, explicit)
       raise Unresolved, "unavailable" unless credential && !credential.expired?
 
-      candidates = Profiles.list(context: @context).select do |profile|
-        profile.engine == @target.adapter && profile.credential_store_credential_id == ref
+      if explicit == "create"
+        raise Unresolved, "binding_changed" if candidates.any?
+      elsif explicit
+        candidates = candidates.select { |profile| profile.id == explicit }
+        raise Unresolved, "missing" if candidates.empty?
       end
-      candidates.select! { |profile| profile.id == explicit } if explicit
-      raise Unresolved, "missing" if explicit && candidates.empty?
       raise Unresolved, "ambiguous" if candidates.many?
 
       profile = candidates.first
@@ -100,11 +104,15 @@ module DataInvariants
 
     def changed_source?(profile)
       fingerprint = ProfileBinding::Endpoint.new(profile.host, profile.port, profile.default_database, profile.username).fingerprint
-      @target.rules.any? do |rule|
-        [ rule.current_version, rule.active_version ].compact.uniq.any? do |version|
-          version.evaluation.values_at("target_id", "credential_id", "adapter", "source_fingerprint") !=
-            [ @target.id, @target.read_credential_id, @target.adapter, fingerprint ]
-        end
+      expected = [ @target.id, @target.read_credential_id, @target.adapter, fingerprint ]
+      versions = RuleVersion.where(rule_id: @target.rules.select(:id))
+      latest = versions.where(<<~SQL)
+        number = (SELECT MAX(v.number) FROM data_invariants_rule_versions v
+                  WHERE v.rule_id = data_invariants_rule_versions.rule_id)
+      SQL
+      active = versions.where(id: @target.rules.select(:active_version_id))
+      latest.or(active).pluck(:evaluation).any? do |evaluation|
+        evaluation.values_at("target_id", "credential_id", "adapter", "source_fingerprint") != expected
       end
     end
   end

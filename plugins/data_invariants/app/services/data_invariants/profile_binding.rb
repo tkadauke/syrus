@@ -1,5 +1,6 @@
 module DataInvariants
   class ProfileBinding
+    SHARED_POSTGRESQL = CredentialStore::DatabaseConnections::Postgresql::TYPE
     Profiles = Syrus::Host::DatabaseProfiles
     Endpoint = Data.define(:host, :port, :default_database, :username) do
       def fingerprint = Digest::SHA256.hexdigest(JSON.generate(to_h.values))
@@ -13,6 +14,28 @@ module DataInvariants
     def self.public_schema?(profile)
       profile.engine == "postgresql" && profile.tls_mode == "verify_full" && !profile.allow_writes &&
         CredentialStore::DatabaseConnections::Postgresql.schemas(profile) == [ "public" ]
+    end
+
+    def self.with_password(context, profile)
+      id = profile.credential_store_credential_id
+      unless CredentialStore::Credential.where(id: id).pick(:credential_type) == SHARED_POSTGRESQL
+        return with_login(context, id) do |endpoint, password, revision|
+          raise Database::Unavailable unless endpoint.matches?(profile)
+
+          yield password, revision
+        end
+      end
+
+      revision = nil
+      validate = lambda do |credential|
+        revision = credential.updated_at
+        CredentialStore::DatabaseConnections.grant_denial(credential, "data_invariants", profile.host)
+      end
+      CredentialStore::Broker.with_credential_payload(context:, credential: id, type: SHARED_POSTGRESQL,
+        credential_validator: validate, purpose: "Read Data Invariants target", tool_name: "data_invariants",
+        target: { host: profile.host }) do |password, _|
+        yield password, revision
+      end
     end
 
     # Only the legacy credential broker can read this login. Never return

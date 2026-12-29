@@ -1,4 +1,6 @@
 require "rails_helper"
+require_relative "support/postgresql_commands"
+require "pg"
 
 RSpec.describe "Data Invariants application", type: :request do
   let!(:admin) { Factories.user(admin: true) }
@@ -185,6 +187,47 @@ RSpec.describe "Data Invariants application", type: :request do
     expect(response.parsed_body.fetch("target")).to include("name" => "Local", "adapter" => "syrus")
     expect(response.body).not_to match(/credential_id|private|db.example.org/)
     expect(DataInvariants::Target.find_by!(name: "Local").credential_id).to be_nil
+  end
+
+  context "with a DB Browser PostgreSQL profile" do
+    let(:client) { instance_double(PG::Connection) }
+    include_context "responsive PostgreSQL connection"
+
+    it "requires explicit tool and host grants at registration and read time" do
+      sign_in_as(admin)
+      PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: true)
+      context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: admin)
+      attributes = { label: "Sales", host: "sales.example.org", port: 5432, username: "reader",
+        default_database: "sales", default_schema: "public", search_path: [ "public" ] }
+      saved = MysqlDbBrowser::PostgresqlProfile.new(context).save(id: nil, attributes:, password: "browser-password") do
+        { scope_type: "user", scope_id: admin.id }
+      end
+      args = { name: "Sales", adapter: "postgresql", connection_id: saved.fetch(:id) }
+      credential = CredentialStore::Credential.find(DatabaseProfile.find(saved.fetch(:id)).credential_store_credential_id)
+      post "#{api}/targets", params: args, as: :json
+      expect(response).to have_http_status(:not_found)
+      credential.update!(allowed_tools: credential.allowed_tools + [ "data_invariants" ])
+      post "#{api}/targets", params: args, as: :json
+      expect(response).to have_http_status(:ok)
+      remote = DataInvariants::Target.find_by!(name: "Sales")
+      expect(remote.connection_id).to eq(saved.fetch(:id))
+      expect(DataInvariants::ProfileMigration.new(user: admin).call.sole[:status]).to eq("bound")
+
+      expect(PG).to receive(:connect).once.with(hash_including(host: "sales.example.org", dbname: "sales",
+        user: "reader", password: "browser-password", sslmode: "verify-full")).and_yield(client)
+      allow(client).to receive(:set_notice_processor)
+      allow(client).to receive(:type_map_for_results=)
+      allow(client).to receive(:send_query)
+      expect(client).to receive(:send_query_params).with("SELECT 1", [])
+      allow(client).to receive(:set_single_row_mode)
+      allow(client).to receive(:get_result).and_return(nil)
+      database = remote.database(context:)
+      expect(database.each_row("SELECT 1") { }).to eq(0)
+      credential.update!(target_constraints: {})
+      expect { database.server_time }.to raise_error(DataInvariants::Database::Unavailable)
+      credential.update!(target_constraints: { allowed_hosts: [ attributes[:host] ] }, allowed_tools: [])
+      expect { database.server_time }.to raise_error(DataInvariants::Database::Unavailable)
+    end
   end
 
   it "accepts only compatible brokered handles when registering a target" do

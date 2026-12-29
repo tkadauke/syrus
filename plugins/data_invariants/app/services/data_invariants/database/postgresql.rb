@@ -4,6 +4,11 @@ module DataInvariants
   class Database
     class Postgresql < Database
       def self.migration_profile(context, credential, profile)
+        if credential.credential_type == ProfileBinding::SHARED_POSTGRESQL
+          raise Unavailable unless profile && ProfileBinding.public_schema?(profile)
+
+          return profile
+        end
         raise Unavailable unless credential.credential_type == "data_invariants.postgresql"
 
         endpoint = nil
@@ -65,9 +70,7 @@ module DataInvariants
         raise Unavailable unless binding_current?
 
         profile = saved_profile
-        ProfileBinding.with_login(context, credential_id) do |endpoint, password, revision|
-          raise Unavailable unless endpoint.matches?(profile)
-
+        ProfileBinding.with_password(context, profile) do |password, revision|
           options = CredentialStore::DatabaseConnections::Postgresql.options(profile, password)
           options[:connect_timeout] = [ options.fetch(:connect_timeout), timeout_ms.fdiv(1000).ceil ].min
           options[:options] = "-c client_encoding=UTF8 -c search_path=public"
