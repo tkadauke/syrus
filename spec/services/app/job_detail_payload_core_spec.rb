@@ -337,6 +337,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
 
       payload = payload_for(job).fetch(:job)
       expect(payload[:summary_state]).to eq("paused")
+      expect(payload[:work_status]).to include(effective_state: "paused", blocker: "paused")
       expect(payload[:start_blocked_reason]).to eq("provider_availability")
       expect(payload[:start_blocked_next_check_at]).to eq(next_check.iso8601)
       expect(payload[:start_blocked_details]).to eq("reason" => "worker_host_pressure_high")
@@ -414,6 +415,7 @@ RSpec.describe App::JobDetailPayload, :ci_only do
       expect(payload).to include(
         state: "failed",
         summary_state: "repairing",
+        work_status: include(effective_state: "repairing", active_work: "repairing"),
         any_active_run: true
       )
       expect(payload[:active_repair_work]).to include(

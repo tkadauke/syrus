@@ -233,10 +233,10 @@ RSpec.describe App::Presentation do
   end
 
   describe ".job_summary_state" do
-    it "keeps external takeover closures in the preempted bucket" do
+    it "preserves closed for an external merge" do
       job = Factories.job_record(state: "closed", closure_reason: "external_pr_merged")
 
-      expect(described_class.job_summary_state(job)).to eq("preempted")
+      expect(described_class.job_summary_state(job)).to eq("closed")
     end
 
     it "returns the job state otherwise" do

@@ -38,7 +38,8 @@ module App
           id: job.id,
           kind: job.kind,
           state: job.state,
-          summary_state: dependency_job_summary_state(job),
+          summary_state: App::Presentation.job_summary_state(job),
+          work_status: App::WorkStatus.job(job),
           epic_id: job.epic_id,
           repository_slug: job.repository.slug,
           issue_number: job.issue_number,
@@ -49,14 +50,6 @@ module App
         }
         payload[:latest_deployment_stage] = App::DependencyGatePayload.for(dependency)[:latest_deployment_stage] if dependency
         payload
-      end
-
-      def dependency_job_summary_state(job)
-        return "preempted" if job.closure_reason == "preempted"
-        return "preempted" if job.closure_reason&.start_with?("external_pr_")
-        return job.state if job.closed? || job.landing?
-
-        job.state
       end
 
       def dependency_epic_json(epic)

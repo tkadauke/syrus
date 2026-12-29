@@ -73,6 +73,7 @@ describe("DesignSystemRoute", () => {
     expect(screen.getByLabelText("Enable notifications")).toBeInTheDocument()
     expect(screen.getByRole("switch", { name: "Auto-merge" })).toBeInTheDocument()
     expect(screen.getByText("Base card")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Job and Epic status" })).toBeInTheDocument()
     expect(screen.getByText("queued")).toBeInTheDocument()
     expect(screen.getByText("Semantic primitives")).toBeInTheDocument()
     expect(screen.getByRole("toolbar", { name: "Semantic primitive actions" })).toBeInTheDocument()

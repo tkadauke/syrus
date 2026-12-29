@@ -1,0 +1,20 @@
+.work-progress-labels { display: none }
+.work-progress[open] .work-progress-labels,
+.work-progress summary:is(:focus, :hover) .work-progress-labels { display: flex }
+
+@keyframes work-spin { to { transform: rotate(360deg) } }
+@keyframes work-fade { 50% { opacity: .5 } }
+@keyframes work-blink { 50% { opacity: .2 } }
+@keyframes work-dock {
+  0%, 100% { transform: translateY(-2px); opacity: .65 }
+  45%, 65% { transform: translateY(1px); opacity: 1 }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-work-motion="spin"] { transform-origin: center; animation: work-spin 1.2s linear infinite }
+  [data-work-motion="dock"] { animation: work-dock 2.6s ease-in-out infinite }
+  [data-work-motion="fade"] ~ * [data-work-motion="dock"] { animation: none }
+  [data-work-motion="fade"] { animation: work-fade 2.6s ease-in-out infinite }
+  [data-work-motion="pulse"] { animation: work-fade 2s ease-in-out infinite }
+  [data-work-motion="blink"] { animation: work-blink 1.6s ease-in-out infinite }
+}

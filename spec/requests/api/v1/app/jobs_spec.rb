@@ -32,6 +32,15 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
 
   def parse_body = JSON.parse(response.body)
 
+  it "shares external merge outcomes between compact and detail records" do
+    merged = Factories.job_record(repository: repo, state: "closed", closure_reason: "external_pr_merged")
+    get "/api/v1/app/jobs/#{merged.id}"
+    status = parse_body.fetch("job").fetch("work_status")
+    expect(status).to include("state" => "closed", "outcome" => "merged", "effective_state" => "merged")
+    get "/api/v1/app/jobs", params: { state: "all" }
+    expect(parse_body.fetch("jobs")).to include(include("id" => merged.id, "work_status" => status))
+  end
+
   describe "lock contention on job detail" do
     it "answers 503 with a retry hint instead of a 500 on header lock wait" do
       allow(App::JobDetailPayload).to receive(:header).and_raise(ActiveRecord::LockWaitTimeout)

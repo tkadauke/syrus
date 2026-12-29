@@ -217,6 +217,8 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     expect(response).to have_http_status(:ok)
     expect(parse_body.dig("epic", "jobs_count")).to eq(6)
     expect(parse_body.fetch("jobs").size).to eq(5)
+    expect(parse_body.dig("jobs", 0, "work_status", "effective_state")).to eq("failed")
+    expect(parse_body.fetch("work_status_counts").values.sum).to eq(6)
     expect(parse_body.fetch("jobs").first).to include("id" => failed.id, "state" => "failed")
     expect(parse_body.fetch("state_counts")).to include("failed" => 1, "closed" => 5)
   end
@@ -294,6 +296,8 @@ RSpec.describe "API: /api/v1/app/epics", :ci_only, type: :request do
     body = parse_body
     expect(body.dig("epic", "display_number")).to eq(epic.slug)
     expect(body.dig("epic", "description")).to eq("Build **columns**.")
+    expect(body.dig("epic", "work_status", "effective_state")).to eq("ready")
+    expect(body["jobs"]).to include(include("id" => job.id, "work_status" => include("outcome" => "merged")))
     expect(body.dig("epic", "stuck")).to eq(false)
     expect(body.dig("epic", "owner")).to be_nil
     expect(body.dig("epic", "owned_by_current_user")).to eq(true)

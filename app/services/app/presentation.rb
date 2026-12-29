@@ -71,8 +71,7 @@ module App
     end
 
     def job_summary_state(job)
-      return "preempted" if job.closure_reason == "preempted"
-      return "preempted" if job.closure_reason&.start_with?("external_pr_")
+      return "preempted" if job.state == "closed" && job.closure_reason == "preempted"
 
       job.state
     end
