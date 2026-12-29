@@ -102,11 +102,12 @@ RSpec.describe PendingActionGroup do
 
     it "reports a failing member without blocking the others from applying" do
       succeeding_job = closed_job
-      failing_job = open_job
+      failing_job = closed_job
       group = PendingActionGroup.create_with_members!(
         chat_session: chat_session,
         member_attributes: reopen_job_members(succeeding_job, failing_job)
       )
+      failing_job.destroy!
 
       result = group.confirm_all!(user: user)
 
@@ -114,10 +115,10 @@ RSpec.describe PendingActionGroup do
       expect(result.successes.size).to eq(1)
       expect(result.failures.size).to eq(1)
       expect(result.failures.first.pending_action.payload["job_id"]).to eq(failing_job.id)
-      expect(result.failures.first.error).to include("isn't closed")
+      expect(result.failures.first.error).to include("Couldn't find Job")
 
       expect(succeeding_job.reload).to be_open
-      expect(failing_job.reload.state).to eq("queued") # unchanged -- reopen never applied
+      expect(Job.exists?(failing_job.id)).to be(false)
 
       # The group itself always reaches "confirmed" -- per-item outcomes
       # live on the member results/pending actions, not on the group state.
@@ -126,7 +127,7 @@ RSpec.describe PendingActionGroup do
       by_job_id = group.chat_pending_actions.index_by { |pa| pa.payload["job_id"] }
       expect(by_job_id[succeeding_job.id]).to be_confirmed
       expect(by_job_id[failing_job.id]).to be_failed
-      expect(by_job_id[failing_job.id].execution_error).to include("isn't closed")
+      expect(by_job_id[failing_job.id].execution_error).to include("Couldn't find Job")
     end
 
     it "aggregates applied, skipped or ineligible, and failed members separately" do

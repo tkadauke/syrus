@@ -253,3 +253,11 @@ models:
     owner: DashboardController
     method: bulk_retry_jobs
     sha: 28423e37bf235281
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: active_retry_run?
+    sha: f1391b55cf4bfc71
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: resumable_run
+    sha: e320e1eb10e537c1

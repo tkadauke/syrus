@@ -23,3 +23,15 @@ models:
     owner: ChatPendingAction
     method: fail_confirmation!
     sha: 79e158af8eefa60f
+  - path: app/services/pending_actions/base.rb
+    owner: Base
+    method: repair_availability_entry
+    sha: c46b7fed6f7f19c3
+  - path: app/services/pending_actions/retry_job.rb
+    owner: RetryJob
+    method: repair_availability_entry
+    sha: 4679c1ab4a190e49
+  - path: app/services/pending_actions/admin_cleanup_workspace.rb
+    owner: AdminCleanupWorkspace
+    method: repair_availability_entry
+    sha: 53ab1377f238178e

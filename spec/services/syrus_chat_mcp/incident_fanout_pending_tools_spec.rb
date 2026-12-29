@@ -12,6 +12,7 @@ RSpec.describe "incident fan-out pending tools" do
   end
 
   def response_payload(response)
+    expect(response).not_to have_key(:error)
     JSON.parse(response.dig(:result, :content, 0, :text), symbolize_names: true)
   end
 
@@ -22,6 +23,11 @@ RSpec.describe "incident fan-out pending tools" do
   it "groups workspace cleanup and one shared state transition" do
     jobs = [ Factories.job(user: admin, repository: repository), Factories.job(user: admin, repository: repository) ]
     workflows = jobs.map { |job| job.initial_run.step.workflow }
+    workflows.each do |workflow|
+      workflow.runs.active.update_all(state: "failed", finished_at: Time.current)
+      workflow.steps.update_all(state: "failed")
+      workflow.update!(state: "failed", finished_at: Time.current)
+    end
 
     cleanup = group_for(call_tool(Mcp::Tools::AdminCleanupWorkspaceTool, workflow_ids: workflows.map(&:id), reason: "Clean abandoned workspaces."))
     transition = group_for(call_tool(Mcp::Tools::ForceStateTransitionTool, job_ids: jobs.map(&:id), event: "force_fail", reason: "Repair shared state drift."))

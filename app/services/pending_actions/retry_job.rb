@@ -84,13 +84,21 @@ module PendingActions
     private
 
     def repair_availability_entry
-      operation = case payload.fetch("mode", "auto")
-      when "failed_step", "auto" then "retry_step"
-      when "implementation" then "retry_from_source"
-      else "retry_from_source"
+      job = user.jobs.find_by(id: payload["job_id"])
+      return unless job
+
+      case payload.fetch("mode", "auto")
+      when "auto"
+        preflight = RetryJobs::Modes::Auto.new(job:).preflight
+        return if preflight.eligible?
+
+        Repairs::Availability::Entry.new(operation: "retry_from_source", status: "disabled",
+          reason_code: "retry_unavailable", message: preflight.message)
+      when "failed_step"
+        Repairs::Availability.new(job).retry_step
+      else
+        Repairs::Availability.new(job).retry_from_source
       end
-      job = repair_action_job_or_nil
-      Repairs::Availability.for(job).fetch(operation) if job
     end
 
     def recovery_presentation(member)
