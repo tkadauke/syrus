@@ -34,7 +34,8 @@ module Ios
     # Verification status: exercised only against fake drivers and runners.
     class RelayHandler
       HANDLER_KEY = "ios_simulator".freeze
-      METHODS = %w[start_session session_live build launch snapshot flush_logs stop_session inspect input watch_video stop_video].freeze
+      REVIEW_PREFIX = "Syrus-Review-".freeze
+      METHODS = %w[start_session start_review_session session_live build launch snapshot flush_logs stop_session inspect input watch_video stop_video].freeze
 
       LOG_BUFFER_LINES = 5_000
       BUILD_TAIL_LINES = 60
@@ -134,11 +135,24 @@ module Ios
 
       private
 
-      def handle_start_session(params, context)
+      def review_device_name(ref)
+        "#{REVIEW_PREFIX}#{safe_ref(ref)}"
+      end
+
+      def handle_start_review_session(params, context)
+        handle_start_session(params, context, review: true)
+      end
+
+      def handle_start_session(params, context, review: false)
         ref = session_ref(context, params)
+        private_device = nil
         device, booted_by_session, companion = @lock.synchronize do
           udid = params["udid"].presence
           selected = udid ? find_device!(udid) : pick_device(params)
+          if review
+            private_device = @driver.create_device(selected, name: review_device_name(ref))
+            selected = private_device
+          end
           booted_before = selected.booted?
           unless booted_before
             @driver.boot(selected.udid)
@@ -154,6 +168,12 @@ module Ios
           "simulator_udid" => device.udid, "device_name" => device.name, "os" => device.runtime,
           "booted_by_session" => booted_by_session, "companion_address" => companion
         }
+      rescue StandardError
+        if private_device
+          @lock.synchronize { release_device(ref, private_device.udid) }
+          @driver.delete_device(private_device.udid)
+        end
+        raise
       end
 
       def handle_session_live(params, _context)
@@ -262,6 +282,7 @@ module Ios
         ref = session_ref(context, params)
         state, shutdown = @lock.synchronize do
           state = @sessions.delete(ref)
+          udid ||= @claimed_devices[ref] if params["review"]
           release = release_device(ref, udid)
           begin
             @driver.companions.stop(udid) if release == :companion && @driver.respond_to?(:companions)
@@ -272,14 +293,19 @@ module Ios
         end
         state&.log_thread&.kill
         discard_video(ref)
-        return { "stopped" => true, "shutdown" => false } unless udid
+        # A lost start reply leaves a local claim. A daemon restart leaves
+        # the persisted UDID. Never delete by name alone.
+        if params["review"] && udid && @driver.list_devices.any? { |d| d.udid == udid && d.name == review_device_name(ref) }
+          @driver.delete_device(udid)
+          shutdown = true
+        end
 
         { "stopped" => true, "shutdown" => shutdown }
       end
 
       # Device claims live in the relay process, beside the device operations
       # they serialize. `managed` belongs to the device, not the session that
-      # happened to boot it. Session stop never shuts a device down: only the
+      # happened to boot it. Session stop never shuts a shared device down: only the
       # host-idle reaper can also prove that no separate Run is using it.
       def claim_device(ref, udid, managed:)
         previous = @claimed_devices[ref]
@@ -423,8 +449,13 @@ module Ios
 
       # -- devices --
 
+      # The reserved name survives daemon restarts, unlike in-memory claims.
+      def shared_devices
+        @driver.list_devices.reject { |device| device.name.start_with?(REVIEW_PREFIX) }
+      end
+
       def find_device!(udid)
-        @driver.list_devices.find { |d| d.udid == udid && d.available } or
+        shared_devices.find { |d| d.udid == udid && d.available } or
           raise DeviceNotFound.new("no available simulator with UDID #{udid}", udid: udid)
       end
 
@@ -432,7 +463,7 @@ module Ios
       # grader's tests likely use it); otherwise the newest matching runtime.
       def pick_device(params)
         plan = device_plan(params)
-        candidates = @driver.list_devices.select { |d| d.available && d.runtime.to_s.start_with?("iOS") }
+        candidates = shared_devices.select { |d| d.available && d.runtime.to_s.start_with?("iOS") }
         candidates = candidates.select { |d| d.name.casecmp?(plan[:name]) } if plan[:name]
         candidates = candidates.select { |d| d.runtime.to_s.delete_prefix("iOS").strip.start_with?(plan[:os]) } if plan[:os]
         if candidates.empty?
