@@ -1,21 +1,53 @@
 module Api
   module V1
     module App
-      # Acknowledging an incident of a monitor. One rule-service call.
+      # Both route spellings use the same monitor-scoped lookup and rules.
       class MonitorIncidentsController < MonitorsApiController
-          def index
-            render json: ::Monitors::IncidentList.new.call
-          end
+        before_action :load_failure, except: :index
 
-          def acknowledge
-            incident = ::Monitors::Incident.find_by(id: params[:id], monitor_id: params[:monitor_id])
-            return refuse(::Monitors::Refusal.new(:incident_unknown), status: :not_found) unless incident
+        def index
+          render json: ::Monitors::FailureList.new.call
+        end
 
-            result = rules.acknowledge_incident(incident, reason: body["reason"], actor: actor)
-            return refuse(result.refusals) unless result.ok?
+        def acknowledge
+          render_result rules.acknowledge_failure(@failure, reason: body["reason"], actor: actor)
+        end
 
-            render json: { incident: ::Monitors::MonitorIncidents.entry(result.value) }
-          end
+        def investigate
+          render_result ::Monitors::Investigations::Starter.new.start(@failure, started_by: "operator")
+        end
+
+        def accept
+          decide { |decision, investigation| decision.accept(investigation, actor: actor) }
+        end
+
+        def reject
+          decide { |decision, investigation| decision.reject(investigation, actor: actor) }
+        end
+
+        private
+
+        def load_failure
+          result = ::Monitors::FailureLookup.call(request.query_parameters, body, path_id: params[:id],
+            scope: ::Monitors::Failure.where(monitor_id: params[:monitor_id]))
+          return @failure = result.value if result.ok?
+
+          refuse(result.refusals, status: result.codes.include?(:incident_unknown) ? :not_found : :unprocessable_content)
+        end
+
+        def decide
+          investigation = @failure.investigation
+          return refuse_with(:investigation_unknown) unless investigation
+
+          render_result yield(::Monitors::Investigations::Decision.new, investigation)
+        end
+
+        def render_result(result)
+          return refuse(result.refusals) unless result.ok?
+
+          entry = ::Monitors::MonitorFailures.entry(@failure.reload)
+          render json: { failure_id: @failure.id, failure: entry, incident: entry }
+        end
       end
     end
   end
