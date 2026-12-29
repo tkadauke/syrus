@@ -339,10 +339,12 @@ function setupFetchMock(
           statement: "SELECT * FROM `app_staging`.`users` LIMIT 51 OFFSET 0",
           read_only: true,
           columns: ["id", "email"],
-          rows: oversized ? [] : [
-            [1, "grace@example.com"],
-            [2, "ada@example.com"]
-          ],
+          rows: oversized
+            ? []
+            : [
+                [1, "grace@example.com"],
+                [2, "ada@example.com"]
+              ],
           row_count: oversized ? 0 : 2,
           truncated: Boolean(options.widePreview),
           duration_ms: 3,
