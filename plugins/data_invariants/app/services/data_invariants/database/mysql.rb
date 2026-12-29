@@ -28,7 +28,7 @@ module DataInvariants
       private
 
       def credential_tool(actor)
-        return "mysql_db_browser_execute_query" if actor.chat?
+        return "mysql_db_browser_execute_query" if actor.chat? || actor.surface == :api
 
         material = "MysqlDbBrowser::CredentialMaterial".safe_constantize || raise(Rejected)
         material::ADMIN_TOOL_NAME

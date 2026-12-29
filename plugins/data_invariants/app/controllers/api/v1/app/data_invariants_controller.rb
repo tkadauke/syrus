@@ -1,0 +1,184 @@
+module Api
+  module V1
+    module App
+      class DataInvariantsController < Syrus::Host::AppController
+        DI = ::DataInvariants
+
+        before_action :require_access
+        rescue_from ActiveRecord::RecordNotFound, with: :unavailable
+        rescue_from ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique, ActionController::ParameterMissing do
+          render_error("invalid_record", I18n.t("api.data_invariants.read_unavailable"), status: :unprocessable_content)
+        end
+
+        def index
+          render json: { rules: views.allowed?("rules"), checks: views.allowed?("checks"),
+            targets: access.targets?, create_target: user.admin? }
+        end
+
+        def targets
+          deny! unless access.targets?
+          render json: { targets: access.targets.order(:name).select(:id, :name, :adapter) }
+        end
+
+        def target
+          record = access.targets.find(id(:target_id))
+          render json: { target: target_payload(record), rules: views.rules.where(target: record).select(:id, :name) }
+        end
+
+        def create_target
+          deny! unless user.admin?
+          record = DI::Target.new(name: params.require(:name), adapter: params.require(:adapter))
+          save_target(record)
+        end
+
+        def update_target
+          record = access.targets.find(id(:target_id))
+          access.actions.authorize_target!(record, :connections)
+          record.with_lock do
+            record.name = params.require(:name)
+            save_target(record)
+          end
+        end
+
+        def rules
+          deny! unless views.allowed?("rules")
+          render json: read.list_data_invariant_rules
+        end
+
+        def rule
+          result = read(rule_id: rule_record.id).read_data_invariant_rule
+          current = rule_record.current_version
+          choices = [ rule_record.active_version, current ].compact.uniq.sort_by(&:number)
+          reason = result[:rule][:invalid_reason]
+          can_check = user.admin? || rule_record.view_grants.exists?(user_id: user.id, resource: "checks")
+          result[:rule].merge!(actions: access.permissions(rule_record.target), checks: can_check,
+            recovery: reason && I18n.t("api.data_invariants.recovery.#{reason}"),
+            versions: choices.map do |version|
+              { id: version.id, number: version.number, incremental: !!version.evaluation.dig("cursor", "strategy") }
+            end)
+          if can_check
+            latest = views.checks.where(rule_id: rule_record.id, rule_version_id: rule_record.active_version_id,
+              state: "completed").where.not(trigger_kind: "reconciliation").last
+            result[:cursor_check] = history.check(latest) if latest
+          end
+          render json: result
+        end
+
+        def version
+          render json: { version: history.version(rule_record.versions.find(id(:version_id))) }
+        end
+
+        def checks
+          deny! unless views.allowed?("checks")
+          render json: read(rule_id: id(:rule_id)).list_data_invariant_checks
+        end
+
+        def check
+          render json: { check: history.check(views.checks.find(id(:check_id))) }
+        end
+
+        def preview
+          invoke("test", target_id: id(:target_id), draft: draft)
+        end
+
+        def create_rule
+          result = command("create", target_id: id(:target_id), name: params.require(:name), draft: draft)
+          if result[:rule_id] && !user.admin?
+            DI::ViewGrant.create!(rule_id: result[:rule_id], resource: "rules", user_id: user.id)
+          end
+          render json: result
+        end
+
+        def publish
+          invoke("update", **rule_args, expected_number: id(:expected_number), draft: draft,
+            confirm_same_identity: params[:confirm_same_identity] == true)
+        end
+
+        def test
+          invoke("test", **rule_args, **(params.key?(:draft) ? { draft: draft } : { version_id: id(:version_id) }))
+        end
+
+        def activate
+          invoke("enable", **rule_args, version_id: id(:version_id), operation: params[:operation],
+            from_check_id: id(:from_check_id))
+        end
+
+        def disable
+          invoke("disable", **rule_args, version_id: id(:version_id))
+        end
+
+        def run
+          invoke("run", **rule_args, version_id: id(:version_id))
+        end
+
+        def schedule
+          access.actions.authorize_target!(rule_record.target, :edit, :activate)
+          rule_record.update!(interval_seconds: id(:interval_seconds))
+          render json: { interval_seconds: rule_record.interval_seconds }
+        end
+
+        private
+
+        def user = Syrus::Host::Current.user
+        def access = @access ||= DI::AppAccess.new(user)
+        def views = access.views
+        def history = DI::AppHistory.new(access)
+        def read(**args) = DI::ReadQueries.new(views, args.merge(before_id: id(:before_id)).compact)
+        def rule_record = @rule_record ||= views.rules.find(id(:rule_id))
+        def rule_args = { target_id: rule_record.target_id, rule_id: rule_record.id }
+        def deny! = raise(ActiveRecord::RecordNotFound)
+
+        def require_access
+          response.headers["Cache-Control"] = "no-store"
+          deny! if request.authorization.present? || !access.available?
+        end
+
+        def unavailable
+          render_error("not_found", I18n.t("api.data_invariants.read_unavailable"), status: :not_found)
+        end
+
+        def id(key)
+          value = params[key]
+          return if value.nil?
+          deny! unless /\A[1-9]\d{0,18}\z/.match?(value.to_s) && value.to_i < 2**63
+
+          value.to_i
+        end
+
+        def draft
+          value = params.require(:draft)
+          deny! unless ActionController::Parameters === value
+
+          value.to_unsafe_h.to_h
+        end
+
+        def invoke(name, **args)
+          render json: command(name, **args)
+        end
+
+        def command(name, **args)
+          args[:confirm] = true unless name == "test"
+          DI::RuleTools.new(access.context, args.compact).call("#{name}_data_invariant_rule")
+        end
+
+        def target_payload(record)
+          actions = access.permissions(record)
+          record.attributes.slice("id", "name", "adapter", "max_concurrent_checks", "max_pending_checks")
+            .merge(actions: actions, in_use: actions.include?("connections") && (record.replica_credential_id.present? || record.rules.exists?))
+        end
+
+        def save_target(record)
+          if params[:credential_id].present?
+            deny! if record.replica_credential_id || (record.persisted? && record.rules.exists?)
+            record.credential_id = id(:credential_id)
+            credential = access.actions.authorize_credential!(record)
+            types = { "postgresql" => "data_invariants.postgresql", "mysql" => "mysql_db_browser.connection" }
+            deny! unless credential&.active? && credential.credential_type == types[record.adapter]
+          end
+          record.save!
+          render json: { target: target_payload(record) }
+        end
+      end
+    end
+  end
+end

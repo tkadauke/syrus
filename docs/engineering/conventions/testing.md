@@ -2,6 +2,9 @@
 
 Use these rules when writing tests, reviewing diffs, and managing test workspaces.
 
+- Plugin Playwright fixtures can live in `plugins/<name>/e2e/seed.rb`. The
+  `e2e:seed` task loads each file in isolation after seeding the demo users.
+  Keep fixtures idempotent and avoid changing unrelated users or settings.
 - **Three-dot diffs only** — `git diff <base>...HEAD`, never two-dot.
   Lesson learned the hard way (commit `67b2bf9`).
 - **Clones live outside the repo** — under `$SYRUS_DATA_ROOT` (default

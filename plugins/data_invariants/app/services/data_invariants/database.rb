@@ -112,7 +112,7 @@ module DataInvariants
       outcome = :rejected
       raise Rejected unless block_given? && Integer === timeout_ms && timeout_ms.between?(1, 60_000)
       raise Rejected unless DataInvariants.enabled? && CredentialStore.enabled? && credential_id&.positive?
-      if context.chat?
+      if context.chat? || context.surface == :api
         action = { preview: :test, verify: :edit, scan: :run }[operation]
         raise Rejected unless ActionPolicy.new(context).allowed?(action, target: @target)
       else
