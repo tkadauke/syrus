@@ -33,6 +33,7 @@ module Mcp::Tools
           results: scope
             .order(updated_at: :desc, id: :desc)
             .limit(normalize_limit(limit))
+            .with_latest_workflow_snapshot
             .preload(:repository)
             .map { |job| job_search_payload(job) }
         )

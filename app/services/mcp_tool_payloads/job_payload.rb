@@ -75,12 +75,13 @@ module McpToolPayloads
       workflow = job.latest_workflow
       cannot_proceed = workflow&.artifact("cannot_proceed")
       unless job.needs_attention_reason == "agent_cannot_proceed" && workflow&.blocked? && cannot_proceed.is_a?(Hash)
-        return { state: job.state }
+        return { state: job.state, work_status: App::WorkStatus.job(job, workflow: workflow) }
       end
 
       {
         state: "blocked",
         underlying_state: job.state,
+        needs_attention: true,
         state_label: "blocked: agent cannot proceed",
         needs_attention_reason: job.needs_attention_reason,
         cannot_proceed_reason: cannot_proceed["reason"]
@@ -95,6 +96,7 @@ module McpToolPayloads
         kind: job.kind,
         issue_title: job.issue_title,
         state: job.state,
+        work_status: App::WorkStatus.job(job),
         goal_provenance: App::GoalProvenancePayload.for(job),
         pr_number: job.pr_number || job.external_pr_number,
         priority: job.priority,

@@ -37,8 +37,10 @@ module Mcp::Tools
 
         workflow = job.latest_workflow
         workflows_index = workflow_index_for(job)
+        detail = job_detail_payload(job, include_state_transitions: true)
+        McpToolPayloads::JobReferenceStatus.add!(detail[:dependencies], context: mcp_context)
         Mcp::Tools.success(
-          job: job_detail_payload(job, include_state_transitions: true),
+          job: detail,
           workflow_count: workflows_index.size,
           workflows_index: workflows_index,
           latest_workflow: workflow_summary_payload(workflow),

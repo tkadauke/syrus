@@ -24,6 +24,8 @@ module Mcp::Tools
 
         job = record.job
         workflow = record.workflow
+        job_payload = job && { id: job.id, slug: job.slug, state: job.state }
+        McpToolPayloads::JobReferenceStatus.add!([ job_payload ], context: context)
 
         Mcp::Tools.success(
           ref_movement_action_id: record.id,
@@ -39,7 +41,7 @@ module Mcp::Tools
           target_inferred: record.target_inferred,
           mode: record.mode,
           grade_phases: record.grade_phases,
-          job: job && { id: job.id, slug: job.slug, state: job.state },
+          job: job_payload,
           workflow: workflow && { id: workflow.id, state: workflow.state, trigger_kind: workflow.trigger_kind },
           pr_link: pr_link_payload(job)
         )

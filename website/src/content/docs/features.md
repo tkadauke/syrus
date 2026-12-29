@@ -1242,6 +1242,10 @@ zone. Paused, fired, and otherwise unscheduled tasks show **No upcoming run**.
 
 ## Chats
 
+Chat tool cards show Job and Epic status as recorded in the result. A successful
+action can leave a Job in a failed state. Older results that say only **Closed**
+stay neutral. **Merged** requires a recorded merge outcome.
+
 On touch devices, press and hold a live-chat message to open its timestamp,
 copy, and any applicable pin or bookmark actions. Run transcripts use the same gesture for a
 copy action on both rendered agent messages and compact log rows; tapping

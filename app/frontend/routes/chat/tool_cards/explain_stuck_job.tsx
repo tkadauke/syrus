@@ -1,3 +1,4 @@
+import { toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import type { ReactNode } from "react"
 import { isPlainObject, type ToolCardContext, type ToolCardExample, type ToolCardRenderer } from "@app/pluginToolCards"
 import { MarkdownPreview } from "../toolCardMarkdown"
@@ -14,7 +15,15 @@ type Diagnostic = {
   runId: string | null
   repair: string | null
 }
-type Dependency = { key: string; jobId: string | null; epicId: string | null; slug: string | null; state: string | null; unresolved: string | null }
+type Dependency = {
+  status: ToolStatus | null
+  key: string
+  jobId: string | null
+  epicId: string | null
+  slug: string | null
+  state: string | null
+  unresolved: string | null
+}
 type Action = {
   action: string
   reason: string | null
@@ -31,7 +40,7 @@ type Card = {
   jobId: string
   slug: string | null
   title: string | null
-  state: string
+  status: ToolStatus
   stuck: boolean
   branch: string | null
   prNumber: string | null
@@ -157,7 +166,17 @@ function dependencies(value: unknown): Dependency[] {
       epicId = displayValue(item.epic_id),
       unresolved = displayValue(item.unresolved_ref)
     const key = jobId ? `job-${jobId}` : epicId ? `epic-${epicId}` : unresolved ? `pending-${unresolved}` : `dependency-${index}`
-    return [{ key, jobId, epicId, unresolved, slug: displayValue(item.slug), state: displayValue(item.state) }]
+    return [
+      {
+        key,
+        jobId,
+        epicId,
+        unresolved,
+        status: item.state && (jobId || epicId) ? toolStatus(jobId ? "job" : "epic", item) : null,
+        slug: displayValue(item.slug),
+        state: displayValue(item.state)
+      }
+    ]
   })
   return [...new Map(parsed.map((item) => [item.key, item])).values()]
 }
@@ -186,7 +205,7 @@ function parse(context: ToolCardContext): Card | null {
   const stuckList = isPlainObject(parsed.stuck_list) ? parsed.stuck_list : null
   return {
     jobId,
-    state,
+    status: toolStatus("job", parsed.job),
     slug: displayValue(parsed.job.slug),
     title: displayValue(parsed.job.issue_title ?? parsed.job.title),
     stuck: parsed.stuck === true,
@@ -283,7 +302,7 @@ function renderExpanded(context: ToolCardContext) {
     <CardShell>
       <div className="flex flex-wrap items-center gap-2">
         <EntityReference id={card.jobId} kind="job" label={card.slug} slug={card.slug} />
-        <StatePill state={card.state} />
+        <ToolStatusPill status={card.status} />
         <StatePill state={card.stuck ? "stuck" : "not stuck"} tone={card.stuck ? "failure" : "success"} />
       </div>
       {card.title ? <div className="break-words text-sm font-medium text-text-primary">{card.title}</div> : null}
@@ -353,7 +372,7 @@ function renderExpanded(context: ToolCardContext) {
                 ) : (
                   <span className="break-words font-mono">{item.unresolved ?? "Unresolved dependency"}</span>
                 )}
-                {item.state ? <StatePill state={item.state} /> : null}
+                {item.status ? <ToolStatusPill status={item.status} /> : item.state ? <StatePill state={item.state} /> : null}
               </li>
             ))}
           </ul>
