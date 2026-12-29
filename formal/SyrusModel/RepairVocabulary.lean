@@ -189,6 +189,15 @@ theorem reassignment_blocks_closure (read current : State) (h : current.passes .
       executorAccepts .closeNoChange locked = false := by
   simp [ordinaryCloseAllowed, executorAccepts, gates, lockedObservation, h]
 
+/-- A session lookup can be absent for the entire observation, including
+    when there is no recovery workflow to search. -/
+theorem resume_requires_workflow_and_session (s : State)
+    (h : offered .resumeSession s = true) :
+    s.passes .workflowFailed = true ∧ s.passes .sessionPresent = true := by
+  rw [offered_iff_accepted] at h
+  simp [executorAccepts, gates] at h
+  grind
+
 theorem existing_pull_request_prevents_successful_closure (s : State)
     (pr : s.passes .noPullRequest = false) : offered .closeNoChange s = false := by
   rw [offered_iff_accepted]
