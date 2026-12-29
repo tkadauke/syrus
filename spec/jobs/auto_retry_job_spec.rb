@@ -10,7 +10,10 @@ RSpec.describe AutoRetryJob do
 
   it "defers a pending retry before stale evaluation while a repair owns the Job" do
     attempt = failed_attempt!(retry_kind: "failed_step")
-    attach_work_unit(Workflow.create!(job:, trigger_kind: "break_glass_repair", agent_provider: "claude"))
+    allow(BreakGlass::Fence).to receive(:synchronize).and_wrap_original do |original, ids, **options, &block|
+      attach_work_unit(Workflow.create!(job:, trigger_kind: "break_glass_repair", agent_provider: "claude"))
+      original.call(ids, **options, &block)
+    end
     expect_any_instance_of(AutoRetryAttempt).not_to receive(:stale_pending_reason)
     expect { described_class.perform_now(attempt.id) }.to have_enqueued_job(described_class).with(attempt.id)
     expect(attempt.reload).to have_attributes(skipped_reason: nil, performed_at: nil)

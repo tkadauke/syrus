@@ -23,6 +23,13 @@ module BreakGlass
       before, inverse = prepare(method, target, body)
       response = yield
       if response.success?
+        if (updates = inverse["restore_refs"])
+          accepted = accepted_refs(response.body)
+          updates.select! { |ref, _| accepted.include?(ref) }
+          return response if updates.empty?
+
+          before = before.slice(*updates.keys)
+        end
         if inverse["comment"]
           id = Integer(JSON.parse(response.body).fetch("id"))
           inverse = { "method" => "DELETE", "path" => "#{@root}/issues/comments/#{id}" }
@@ -76,21 +83,47 @@ module BreakGlass
       JSON.parse(response.body)
     end
 
-    def ref_updates(body)
-      # The receive-pack command list ends at the flush packet, before
-      # potentially large binary pack data. Each update includes both tips.
+    # Git reports per-ref outcomes inside HTTP 200. With side-band-64k,
+    # channel one carries a second packet stream split at arbitrary bytes.
+    def accepted_refs(body)
+      lines = packets(body).to_a
+      if lines.first&.start_with?("\x01", "\x02", "\x03")
+        stream = lines.filter_map { |line| line.byteslice(1..) if line.start_with?("\x01") }.join
+        lines = packets(stream).to_a
+      end
+      return Set.new unless lines.shift&.chomp == "unpack ok"
+
+      lines.filter_map { |line| line.chomp.delete_prefix("ok ") if line.start_with?("ok ") }.to_set
+    end
+
+    def packets(body)
+      return enum_for(__method__, body) unless block_given?
+
       offset = 0
-      updates = {}
       loop do
-        size = Integer(body.byteslice(offset, 4), 16)
+        header = body.byteslice(offset, 4)
+        raise NoInverse unless header&.match?(/\A\h{4}\z/)
+
+        size = header.hex
         break if size.zero?
-        raise NoInverse if size <= 4
-        command = body.byteslice(offset + 4, size - 4).partition("\0").first
+        raise NoInverse if size <= 4 || offset + size > body.bytesize
+
+        yield body.byteslice(offset + 4, size - 4)
+        offset += size
+      end
+    end
+
+    def ref_updates(body)
+      updates = {}
+      packets(body) do |packet|
+        command, _, capabilities = packet.partition("\0")
+        if updates.empty? && (capabilities.split & %w[report-status report-status-v2]).empty?
+          raise NoInverse
+        end
         old, tip, ref = command.split
         raise NoInverse unless ref&.start_with?("refs/") && [ old, tip ].all? { |sha| sha.match?(/\A\h{40}\z/) }
 
         updates[ref] = { "sha" => old, "expected" => tip }
-        offset += size
       end
       raise NoInverse if updates.empty?
       [ updates.transform_values { |update| update.fetch("sha") }, { "restore_refs" => updates } ]

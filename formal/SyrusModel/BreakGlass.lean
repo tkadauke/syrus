@@ -89,7 +89,7 @@ def mayAct (active : List Nat) (subjects : List Nat) : Bool :=
     units. A running owner prevents the transaction from committing. -/
 def keys {n : Nat} (job maintenance : Fin n) (held : List (Fin n)) := job :: maintenance :: held
 
-theorem exclusive {nI nU nK : Nat} {w : World nI nU nK}
+theorem reserved_world {nI nU nK : Nat} {w : World nI nU nK}
     (safe : w.HoldsOwnLocks) {repair other : Fin nU} {jobKey maintenance key : Fin nK}
     {held : List (Fin nK)} {active subjects : List Nat} {job : Nat}
     (live : job ∈ active) (affected : job ∈ subjects)
@@ -102,5 +102,63 @@ theorem exclusive {nI nU nK : Nat} {w : World nI nU nK}
   · simp [mayAct]
     exact ⟨job, affected, live⟩
   · exact World.reserved_exclusion safe (reserved key (by simpa [keys] using shared)) distinct enforced needs
+
+/- One projection per affected Job and competing enforced key. The list
+   represents key membership (duplicates do not matter). All waiting owners
+   are represented by their union. A running owner, another repair or a
+   failed unique insert prevents commit. SQL rollback and denied attempts
+   stutter. While transferring, the transaction holds the lineage and the
+   unique index serializes other contenders. Discovery may happen at any
+   point. A retry and an executor share the same locked decision. Mutation
+   is the interval between check and release, including skip bookkeeping
+   only for unfenced work. Terminal release ends the projection. -/
+inductive Phase where
+  | idle | transferring | active
+  deriving DecidableEq
+
+def observable (p : Phase) : List Nat := if p == .active then [0] else []
+
+def canTake (running repair : Bool) := !(running || repair)
+
+-- phase, reserved keys, competing runner, discovered plan, mutation in progress
+inductive Reach {n : Nat} (job maintenance key : Fin n) (held : List (Fin n)) :
+    Phase → List (Fin n) → Bool → Bool → Bool → Prop where
+  | initial : Reach job maintenance key held .idle [] false false false
+  | inspect {p ks r d m} : Reach job maintenance key held p ks r d m →
+      Reach job maintenance key held p ks r true m
+  | check {p ks r} : Reach job maintenance key held p ks r true false →
+      p ≠ .transferring → mayAct (observable p) [0] = true →
+      Reach job maintenance key held p ks r true true
+  | release {p ks r d} : Reach job maintenance key held p ks r d true →
+      Reach job maintenance key held p ks r false false
+  | take {r d} : Reach job maintenance key held .idle [] r d false →
+      canTake r false = true →
+      Reach job maintenance key held .transferring held r d false
+  | commit {r d} : Reach job maintenance key held .transferring held r d false →
+      Reach job maintenance key held .active (keys job maintenance held) r d false
+  | rollback {r d} : Reach job maintenance key held .transferring held r d false →
+      Reach job maintenance key held .idle [] r d false
+  | start {p ks d m} : Reach job maintenance key held p ks false d m →
+      p ≠ .transferring → key ∉ ks →
+      Reach job maintenance key held p ks true d m
+  | stop {p ks d m} : Reach job maintenance key held p ks true d m →
+      Reach job maintenance key held p ks false d m
+  | finish {ks r d m} : Reach job maintenance key held .active ks r d m →
+      Reach job maintenance key held .idle [] r d m
+
+/-- Every schedule, including inspection before a competing reservation.
+    No running competitor or permitted mutation overlaps transfer or repair. -/
+theorem exclusive {n : Nat} {job maintenance key : Fin n} {held ks : List (Fin n)}
+    {p : Phase} {r d m : Bool}
+    (trace : Reach job maintenance key held p ks r d m)
+    (shared : key ∈ keys job maintenance held) :
+    (p ≠ .idle → r = false ∧ m = false) ∧
+    (p = .active → ks = keys job maintenance held) := by
+  induction trace with
+  | check h unlocked permitted ih =>
+    cases ‹Phase› <;> simp_all [mayAct, observable]
+  | start h unlocked free ih =>
+    cases ‹Phase› <;> simp_all
+  | _ => simp_all [canTake]
 
 end SyrusModel.BreakGlass
