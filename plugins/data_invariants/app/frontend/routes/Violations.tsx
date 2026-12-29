@@ -40,7 +40,7 @@ export type ViolationPayload = {
   violation?: Detail
   occurrences?: { id: number; check_id: number | null; detected_at: string; evidence: Evidence; changed: boolean | null }[]
   episodes?: Episode[]
-  jobs?: { job_id: number; job_ref: string }[]
+  jobs?: { job_id: number; job_ref: string; operator_instructions?: { requested_outcome: string; version_number: number } }[]
   related_before?: number
   jobs_before?: number
 }
@@ -242,9 +242,12 @@ export function ViolationDetail({ data, record }: { data: ViolationPayload; reco
           </Section.Header>
           <div className="flex flex-wrap gap-4">
             {data.jobs.map((job) => (
-              <Link key={job.job_id} to={"/jobs/" + job.job_id}>
-                {job.job_ref}
-              </Link>
+              <div key={job.job_id}>
+                <Link to={"/jobs/" + job.job_id}>{job.job_ref}</Link>
+                {job.operator_instructions && (
+                  <Text muted>{t("instructionLabel", { outcome: t(job.operator_instructions.requested_outcome), version: job.operator_instructions.version_number })}</Text>
+                )}
+              </div>
             ))}
             {older("jobs_before", data.jobs_before)}
           </div>

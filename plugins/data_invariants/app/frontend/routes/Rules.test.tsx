@@ -30,6 +30,7 @@ it("shows suspended recovery and requires an explicit rewind checkpoint before a
   )
   expect(await screen.findByText(rule.recovery)).toBeInTheDocument()
   expect(screen.getByText("Observation suspended")).toBeInTheDocument()
+  expect(screen.queryByLabelText("Filing mode")).toBeNull()
   const button = screen.getByRole("button", { name: "Test and activate" })
   expect(button).toBeDisabled()
   fireEvent.change(screen.getByRole("combobox", { name: /Cursor/ }), { target: { value: "rewind" } })
@@ -285,12 +286,13 @@ it("links authorized resources and requests only the active version for recheck"
       basis: "complete",
       resolution_check: 12
     },
-    jobs: [{ job_id: 9, job_ref: "JOB-9" }]
+    jobs: [{ job_id: 9, job_ref: "JOB-9", operator_instructions: { requested_outcome: "prevent_and_repair", version_number: 2 } }]
   })
   fireEvent.click(await screen.findByRole("button", { name: "Recheck rule" }))
   expect(await screen.findByText("#17")).toHaveAttribute("href", "/data_invariants/checks/17")
   expect(screen.getByText("#12")).toHaveAttribute("href", "/data_invariants/checks/12")
   expect(screen.getByText("JOB-9")).toHaveAttribute("href", "/jobs/9")
+  expect(screen.getByText("Operator request for version 2 · Prevent and repair")).toBeInTheDocument()
   expect(screen.getByText("Rules #6")).toHaveAttribute("href", "/data_invariants/rules/6")
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
   expect(fetch).toHaveBeenCalledWith(
@@ -312,4 +314,38 @@ it("wraps the reason search within the results column and keeps the remove butto
   expect(edit).toHaveClass("min-w-0", "whitespace-normal", "break-words")
   expect(remove).toHaveClass("shrink-0")
   expect(edit.closest(".grid-cols-1")).toContainElement(screen.getByText("Detections · 2"))
+})
+
+it("saves explicit automatic Job instructions and limits from the rule editor", async () => {
+  const rule = {
+    id: 4, name: "Owners", state: "enabled", versions: [], actions: ["manage_job_policy"], job_policy: "disabled",
+    policy_editor: { repositories: [{ id: 6, slug: "acme/orders" }], settings: {} }
+  }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => jsonResponse(String(url).endsWith("invariants") ? { rules: true } : { rule }))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/data_invariants/rules/4"]}>
+        <Rules />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const mode = await screen.findByLabelText("Filing mode")
+  expect(mode).toHaveValue("disabled")
+  fireEvent.change(mode, { target: { value: "manual" } })
+  expect(screen.queryByLabelText("Required detections")).toBeNull()
+  fireEvent.change(mode, { target: { value: "automatic" } })
+  const settings = {
+    repository_id: 6, requested_outcome: "investigate", grouping_key: "rule", max_violations: 3, max_evidence_bytes: 512,
+    confirmations: 2, minimum_age_seconds: 300, cooldown_seconds: 600, max_active_jobs: 1, prompt_template: "Check {{rule}}"
+  }
+  const form = mode.closest("form")!
+  expect(form.checkValidity()).toBe(false)
+  for (const [key, value] of Object.entries(settings)) {
+    fireEvent.change(form.elements.namedItem(key) as HTMLElement, { target: { value } })
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Save Job policy" }))
+  await waitFor(() => {
+    const request = fetch.mock.calls.find(([url]) => String(url).endsWith("/rules/4/job_policy"))
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({ mode: "automatic", settings })
+  })
 })
