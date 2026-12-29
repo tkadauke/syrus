@@ -34,6 +34,7 @@ inductive Operation where
   deriving DecidableEq, Repr
 
 inductive Gate where
+  | latestFailedTrain | repositoryFree | orderedMembers | approvedHeads | namedConflict
   | immutableBatch
   | sourceNeeded | sourceResolves | eligibilityAllows | pinnedTarget
   | workflowFailed | latestWorkflow | workspacePresent | changeNeeded
@@ -57,6 +58,8 @@ def State.passes (s : State) : Gate → Bool
   | gate => s.observed gate
 
 def gates : Operation → List Gate
+  | .rebuildTrain => [.latestFailedTrain, .repositoryFree, .orderedMembers, .approvedHeads, .trainDispatchable]
+  | .ejectMember => [.latestFailedTrain, .repositoryFree, .namedConflict, .orderedMembers, .approvedHeads, .trainDispatchable]
   | .retryStep => [.openJob, .workflowFailed, .latestWorkflow, .workspacePresent, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows,
       .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
@@ -79,6 +82,10 @@ def gates : Operation → List Gate
   | .hold => [.openJob, .unpaused, .relaunchPending]
   | .releaseLock => [.boundLock, .inactiveOrStale, .noLiveRun]
   | _ => [.executorPresent]
+
+theorem train_repairs_independent_of_workspace :
+    Gate.workspacePresent ∉ gates .rebuildTrain ∧ Gate.workspacePresent ∉ gates .ejectMember ∧
+    Gate.namedConflict ∈ gates .ejectMember := by decide
 
 theorem rerun_independent_of_workspace : Gate.workspacePresent ∉ gates .rerunGraders := by decide
 
