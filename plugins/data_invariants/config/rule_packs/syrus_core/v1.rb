@@ -67,7 +67,7 @@ evidence = {
   "workflow_account" => %w[user_id agent_provider provider_account_id],
   "workflow_completion" => %w[state finished_at],
   "workflow_key" => %w[workflow_id],
-  "workflow_scope" => %w[workflow_id scope_id],
+  "workflow_scope" => %w[workflow_id scope_id]
 }
 
 rules = evidence.map do |id, columns|
