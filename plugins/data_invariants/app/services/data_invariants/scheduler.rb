@@ -57,18 +57,18 @@ module DataInvariants
         end
 
         submit!(rule, version, trigger, version.evaluation["author_id"], now, interval: interval,
-          chat_session_id: version.evaluation["author_chat_id"])
+          chat_session_id: version.evaluation["author_chat_id"], app: version.evaluation["app_author"])
       end
     end
 
-    def self.manual!(rule, user:, operation: nil, from_check_id: nil, chat_session_id: nil)
+    def self.manual!(rule, user:, operation: nil, from_check_id: nil, chat_session_id: nil, app: false)
       rule.with_lock do
         version = rule.active_version || rule.current_version || raise(ActiveRecord::RecordNotFound)
-        submit!(rule, version, "manual", user.id, Time.current, operation, from_check_id, chat_session_id: chat_session_id)
+        submit!(rule, version, "manual", user.id, Time.current, operation, from_check_id, chat_session_id: chat_session_id, app: app)
       end
     end
 
-    def self.submit!(rule, version, trigger, user_id, at, operation = nil, from = nil, interval: nil, chat_session_id: nil)
+    def self.submit!(rule, version, trigger, user_id, at, operation = nil, from = nil, interval: nil, chat_session_id: nil, app: false)
       target = Target.lock.find(rule.target_id)
       at += rand(0..[ target.limits.fetch("jitter_seconds"), interval / 2 ].min) if interval
       # Serialize insertion with the disable transaction's sweep of active checks.
@@ -80,6 +80,7 @@ module DataInvariants
       elsif !operation.nil? || !from.nil?
         raise CursorPlan::Invalid
       end
+      attrs[:runtime_usage] = { "app" => true } if app
       attrs[:runtime_usage] = { "chat_session_id" => chat_session_id } if chat_session_id
       check = rule.checks.create!(target: target, rule_version: version, user_id: user_id,
         trigger_kind: trigger, scheduled_at: at, **attrs)

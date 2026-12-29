@@ -124,7 +124,8 @@ module DataInvariants
     def run_data_invariant_rule
       check = with_active_version do
         deny! unless @rule.enabled? && @target.credential_available?
-        Scheduler.manual!(@rule, user: @context.user, chat_session_id: @context.chat_session.id)
+        Scheduler.manual!(@rule, user: @context.user, chat_session_id: @context.chat_session&.id,
+          app: @context.surface == :api)
       end
       { check_id: check.id, state: check.state, version_id: check.rule_version_id }
     end
