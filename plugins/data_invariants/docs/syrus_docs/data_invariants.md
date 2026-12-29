@@ -1,8 +1,7 @@
 # Data Invariants
 
 Data Invariants stores rules for finding inconsistent records. Each row returned
-by a rule's read-only SQL represents one violation. The plugin exposes a read-only
-inventory and supports internal read-only queries against external targets.
+by a rule's read-only SQL represents one violation. Use the sidebar to manage rules and inspect checks against external targets.
 Enabled rules run on a schedule. Checks do not create Jobs or accept arbitrary SQL.
 
 ## Enable and inspect
@@ -79,7 +78,40 @@ cursor changes or Jobs.
 
 ## Rule lifecycle
 
-Open **Admin → Data Invariants** to see the active and latest saved versions.
+Open **Data Invariants** beside **Monitors** in the sidebar. Old Admin
+bookmarks redirect after an access check. The app uses a signed-in browser
+session under `/api/v1/app/data_invariants`. The administrator APIs above
+retain their existing authentication.
+
+- **Database targets** lists targets for visible rules and explicit target
+  grants. Administrators can add an external target using a Credential Store
+  ID. Connection managers can rename their target or change its credential
+  before it has rules. Passwords and saved credential IDs are never shown.
+- Open a target to test a read-only SELECT. Enter comma-separated identity
+  columns. Use JSON for keyset pagination and the incremental cursor, or
+  `null` to omit either. For example, use `{"columns":["id"],"page_size":50}`
+  and `{"strategy":"append_only","columns":["id"]}` with a direct integer
+  projection. Put optional typed parameters, consistency and settings in
+  the remaining JSON object. Inspect EXPLAIN counts and scan warnings before
+  saving. Review indexes on filtering and ordering columns.
+- **Rules** links to immutable versions. Open the latest version to edit.
+  Rule view grants show settings. SQL and parameter values require edit
+  access too. Saving requires edit and test access and gives the creator
+  rule view access. Changing the schedule requires edit and activation access.
+- **Check history** requires separate check view access per rule. Open a
+  check to see its trigger, version, bounds, work, timing, deferrals and
+  failure code. Cursor permission reveals bound values. An incomplete check
+  has an unknown result even if it has already processed rows.
+
+Non-admin operators use separate target grants for edit, activation, test,
+run, cursor operations and connection management. Activation also requires
+test access, and reset or rewind requires cursor access. The publisher must
+retain run access for scheduled checks. App actions by non-admin users
+require a credential available to that user on the `api` surface. For MySQL
+it must also allow `mysql_db_browser_execute_query`. Admin-only credentials
+stay unavailable to those users. Workers recheck the original user's access.
+
+Open a rule to see the active and latest saved versions.
 A new rule is a draft. Publishing an edit leaves an enabled rule on its active
 version. Choose the version and cursor action, then **Test and activate**.
 Activation runs a fresh bounded draft test. An unsuccessful test of a different
@@ -427,7 +459,7 @@ of server extensions or stored code.
   `allowed_hosts` to that host. Store a JSON object with string fields
   `database`, `username` and `password` in the encrypted payload.
   Use a database name containing letters, digits, underscores or hyphens.
-  Allow the `data_invariants` tool for the surfaces you use, `admin` or `chat`. Configure a trusted libpq root certificate for full TLS hostname
+  Allow the `data_invariants` tool for the surfaces you use, `admin`, `api` or `chat`. Configure a trusted libpq root certificate for full TLS hostname
   verification. Schema inspection uses the public schema.
 
 The adapters accept one SELECT,

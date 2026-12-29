@@ -4,7 +4,7 @@ module DataInvariants
   class ActionPolicy
     # Scheduled checks use the publisher's original surface. Never fall back
     # to administrator credentials when a publishing chat is gone.
-    def self.execution_context(target, user_id:, chat_id:)
+    def self.execution_context(target, user_id:, chat_id:, app: false)
       if chat_id
         chat = Syrus::Host::ChatSessionRecord.find_by(id: chat_id, user_id: user_id)
         return unless chat
@@ -12,9 +12,9 @@ module DataInvariants
         context = Syrus::Host::ToolContext.from_server_context(chat_session: chat)
       else
         user = Syrus::Host::Users.where(id: user_id).first
-        return unless user&.admin?
+        return unless user && (app || user.admin?)
 
-        context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user)
+        context = Syrus::Host::ToolContext.new(surface: app ? :api : :admin, role: nil, user: user)
       end
       context if new(context).allowed?(:run, target: target)
     end
@@ -25,9 +25,10 @@ module DataInvariants
 
     def discoverable_actions
       return [] unless eligible?
-      return ActionGrant::ACTIONS if @context.user.admin?
+      actions = @context.chat? ? ActionGrant::ACTIONS.excluding("connections") : ActionGrant::ACTIONS
+      return actions if @context.user.admin?
 
-      ActionGrant.where(user_id: @context.user.id, action: ActionGrant::ACTIONS).distinct.pluck(:action)
+      ActionGrant.where(user_id: @context.user.id, action: actions).distinct.pluck(:action)
     end
 
     def allowed?(action, target: nil)
@@ -69,7 +70,7 @@ module DataInvariants
     def eligible?
       return false unless DataInvariants.enabled? && @context.user&.persisted? && !@context.agent_actor
 
-      @context.surface == :admin || (@context.chat? && PermissionProvider::ACTION_ROLES.include?(@context.role))
+      %i[admin api].include?(@context.surface) || (@context.chat? && PermissionProvider::ACTION_ROLES.include?(@context.role))
     end
   end
 end

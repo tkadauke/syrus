@@ -10,6 +10,12 @@ Use these rules for the Rails-hosted React application, shared interaction patte
   attachments, artifacts, and source. Repository-like pseudo-tabs are only
   warranted when they route to distinct subpages; otherwise prefer normal
   sections on the detail page.
+- For resource-specific authorization on hard reloads, declare each guarded
+  GET path with `to: "spa#sidebar"` and supply an `authorize_path:` callable
+  on the sidebar page. It receives the canonical path and stays server-side.
+  A matching guarded `/admin/` alias redirects to the app path only after
+  authorization. Disabled plugins and denied resources return 404. Keep the
+  same permission checks on each API operation.
 - **A plugin sidebar page's `paths` is still the whole contract on the React
   side.** `config/routes.rb`'s blanket `get "*path", to: "spa#show"` route
   (see below) makes Rails-side reachability unconditional, so a plugin no

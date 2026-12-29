@@ -229,6 +229,7 @@ namespace :e2e do
     # Persist the snapshot a running instance would already have, after every
     # fixture above has been put back.
     LandingQueueProcessor.refresh_snapshot!
+    Dir[Rails.root.join("plugins/*/e2e/seed.rb")].sort.each { |fixture| load fixture, true }
 
     invite_email = "invited-e2e@syrus.local"
     User.find_by(email_address: invite_email)&.destroy!

@@ -1186,7 +1186,7 @@ version until an operator approves it, exactly as in the UI.
 
 Data Invariants stores versioned SQL rules for checking Syrus or an external
 MySQL or PostgreSQL database. Each result row represents a violation. The
-plugin provides a read-only inventory. Its internal MySQL and PostgreSQL
+plugin provides a rule editor and check history. Its MySQL and PostgreSQL
 adapters stream results in read-only transactions with statement timeouts.
 Publishing a version checks the declared output columns even on empty results
 and compares violation identities across two reads of one snapshot. Each read
@@ -1221,11 +1221,26 @@ Use numeric target, rule and version IDs. Administrators have all actions.
 Other operators need separate target grants for editing, testing, activation,
 execution and cursor changes. Viewing and connection management confer no
 rule actions. Activation checks that the publisher can run scheduled checks
-with the original chat or admin credential access. Workers recheck access
+with the original chat, app or admin credential access. Workers recheck access
 before execution. Disabling a rule requires activation permission and works
 even when its credential is unavailable.
 
-In **Admin → Data Invariants**, a new rule starts as a draft. Saving an edit
+Open **Data Invariants** beside **Monitors** at `/data_invariants`.
+Legacy Admin links redirect after authorization. Under **Database targets**,
+administrators can register a database by Credential Store ID. Connection
+managers can rename targets and set credentials before adding rules.
+Non-admin operators need credentials scoped to them for the `api` surface.
+The session API lives under `/api/v1/app/data_invariants`.
+
+Open a target to test a SELECT, configure identity columns, pagination and
+incremental bounds, and inspect full scans and index warnings. Saving a
+version requires edit and test access. **Rules** shows immutable versions.
+Open the latest to edit it. Changing the schedule requires edit and
+activation access. **Check history** has its own per-rule view permission.
+Each check reports its trigger, version, work, duration, truncation, deferrals
+and any failure code. Cursor values require cursor access.
+
+A new rule starts as a draft. Saving an edit
 leaves the active version running. Select a version, choose a cursor action
 and use **Test and activate**. Every activation requires a successful bounded
 test. Reset for the first scan or a change to the source, identity generation
