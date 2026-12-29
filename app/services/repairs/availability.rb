@@ -283,18 +283,18 @@ module Repairs
 
       source = RetryFailedStepEnqueuer.resume_eligibility(workflow:, failed_step: step).source_step
       lower, upper = [ step.position, source.position ].minmax
-      Run.active.joins(:step).where(steps: { workflow_id: workflow.id, position: lower..upper }).exists?
+      workflow.steps.where(position: lower..upper).joins(:runs).merge(Run.active).exists?
     end
 
     def resumable_run
       return unless workflow
+
       return @resumable_run if defined?(@resumable_run)
 
-      @resumable_run = begin
-        run_ids = workflow.runs.where(state: %w[failed cancelled]).select(:id)
-        session_run_id = ProviderSession.where(run_id: run_ids).order(id: :desc).pick(:run_id)
-        workflow.runs.find_by(id: session_run_id) if session_run_id
-      end
+      session_run_id = ProviderSession.joins(run: :step)
+        .where(steps: { workflow_id: workflow.id }, runs: { state: %w[failed cancelled] })
+        .order(id: :desc).pick(:run_id)
+      @resumable_run = session_run_id && Run.find_by(id: session_run_id)
     end
 
     def active_question

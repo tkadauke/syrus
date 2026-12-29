@@ -163,10 +163,10 @@ module PendingActions
 
     def repair_availability_entry
       operation = self.class.availability_operation
-      job = repair_action_job_or_nil
-      return unless operation.present? && job
+      return unless operation.present?
 
-      Repairs::Availability.for(job).fetch(operation)
+      job = repair_action_job_or_nil
+      Repairs::Availability.new(job).public_send(operation) if job
     end
 
     def require_admin!

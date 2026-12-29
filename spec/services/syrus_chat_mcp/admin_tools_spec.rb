@@ -527,7 +527,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     }.not_to change(PendingActionGroup, :count)
 
     expect(@response.dig(:result, :isError)).to be(true)
-    expect(error_text(@response)).to include(ineligible_workflow.job.slug, "not active work")
+    expect(error_text(@response)).to include(ineligible_workflow.job.slug, "cannot transition to cancelled")
     expect(ChatPendingAction.count).to eq(0)
   end
 
