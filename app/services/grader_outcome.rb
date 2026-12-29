@@ -26,12 +26,26 @@ class GraderOutcome
   end
 
   class << self
-    def for_step(step)
+    def for_step(step, failed_run: step.runs.where(state: "failed").reorder(created_at: :desc, id: :desc).first)
       call(
         details: step.details.to_h,
         state: step.state,
-        run_outcome: latest_failed_run_outcome(step)
+        run_outcome: failed_run&.agent_outcome.presence || failed_run&.run_failure_classification&.classification
       )
+    end
+
+    # Rank only failed attempts, including when the newest retry was cancelled.
+    # Project ids first so the window sort never carries large Run payloads.
+    def for_failed_steps(steps)
+      return {} if steps.empty?
+
+      ActiveRecord::Associations::Preloader.new(records: steps, associations: :step_detail_values).call
+      ranked = Run.where(step_id: steps.map(&:id), state: "failed").reorder(nil)
+        .select("id, ROW_NUMBER() OVER (PARTITION BY step_id ORDER BY created_at DESC, id DESC) AS attempt_rank")
+      ids = Run.from(ranked, :ranked_runs).where("attempt_rank = 1").select("ranked_runs.id")
+      latest = Run.where(id: ids).select(:id, :step_id, :agent_outcome)
+        .preload(:run_failure_classification).index_by(&:step_id)
+      steps.to_h { |step| [ step.id, for_step(step, failed_run: latest[step.id]) ] }
     end
 
     # `entry` is a collector iteration entry or Step details.
@@ -111,13 +125,6 @@ class GraderOutcome
         "junit_output" => details["junit_output"],
         "json_output" => details["json_output"]
       }.compact
-    end
-
-    def latest_failed_run_outcome(step)
-      run = step.runs.where(state: "failed").reorder(created_at: :desc).first
-      return nil unless run
-
-      run.agent_outcome.presence || run.run_failure_classification&.classification
     end
   end
 end
