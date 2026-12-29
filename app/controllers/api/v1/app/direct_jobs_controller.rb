@@ -239,8 +239,7 @@ module Api
 
           Array(params.dig(:job_attachment, :files)).compact_blank.each do |file|
             attachment = job.job_attachments.build(attachment_type: "uploaded_file")
-            attachment.file.attach(StoredUpload.from_upload!(file))
-            errors.concat(attachment.errors.full_messages) unless attachment.save
+            errors.concat(attachment.errors.full_messages) unless StoredUpload.save_document(attachment, file)
           end
 
           errors
