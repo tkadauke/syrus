@@ -1,3 +1,5 @@
+require "timeout"
+
 module CredentialStore
   # Construct through Syrus::Host::DatabaseProfiles.connections. Never retain
   # resolved profiles, credentials or sockets between operations.
@@ -23,7 +25,7 @@ module CredentialStore
       private
 
       def authorize!
-        raise Unavailable, "Database connection unavailable" unless @check&.call
+        @check&.call || raise(Unavailable, "Database connection unavailable")
       end
     end
 
@@ -32,6 +34,10 @@ module CredentialStore
     SCHEDULED = "database.scheduled_read".freeze
     ENGINES = { "mysql" => Mysql, "postgresql" => Postgresql }.freeze
     TIMEOUT = 5
+    AGENT_ROLES = {
+      chat: [ Syrus::Host::AgentRole::CHAT_PLANNER, Syrus::Host::AgentRole::COWORKER_CHAT ].freeze,
+      run: [ Syrus::Host::AgentRole::WORKFLOW_IMPLEMENT, Syrus::Host::AgentRole::COWORKER ].freeze
+    }.freeze
 
     def initialize(request)
       @context = request.caller_context
@@ -114,6 +120,9 @@ module CredentialStore
     private :browser_session
 
     class Reader < Session
+      MAX_ROWS = 500
+      MAX_BYTES = 1_000_000
+
       def initialize(client, check, engine)
         super(client, check)
         @engine = engine
@@ -122,8 +131,28 @@ module CredentialStore
       def query(sql)
         raise Unavailable unless sql.is_a?(String) && sql.match?(/\ASELECT\b/i) && !sql.match?(/;|\x00|\bINTO\b|\/\*!/i)
 
-        authorize!
-        @engine.select(@client, sql)
+        budget = [ authorize!, TIMEOUT ].min
+        rows = []
+        bytes = 0
+        # Only interrupt driver I/O on this disposable connection. An incomplete
+        # stream cannot be reused even if the consumer catches the exception.
+        begin
+          Timeout.timeout(budget) do
+            @engine.each_row(@client, sql) do |row|
+              bytes += row.sum { |key, value| key.to_s.bytesize + value.to_s.bytesize }
+              raise Unavailable, "Database result limit exceeded" if rows.size >= MAX_ROWS || bytes > MAX_BYTES
+
+              rows << row
+            end
+          end
+          rows
+        rescue Timeout::Error
+          release
+          raise Unavailable, "Database query timed out", cause: nil
+        rescue StandardError
+          release
+          raise
+        end
       end
     end
 
@@ -159,11 +188,12 @@ module CredentialStore
 
       profiles = @profiles.call(id).select { |p| permitted_target?(p, check_enabled) }
       credentials = Credential.where(id: profiles.filter_map(&:credential_store_credential_id)).index_by(&:id)
+      visibility = {}
       profiles.select do |profile|
         ref = profile.credential_store_credential_id
         if ref
           credential = credentials[ref]
-          credential && broker(profile).permits?(credential)
+          credential && broker(profile).permits?(credential, visibility:)
         else
           profile.engine == "mysql" && context.user.admin? && !restricted? && consumer != SCHEDULED
         end
@@ -188,7 +218,8 @@ module CredentialStore
       return context.surface == :api && context.role.nil? && !context.agent_actor if consumer == SCHEDULED
       return context.surface == :admin && context.role.nil? && context.user.admin? && !restricted? if consumer == engine::ADMIN
 
-      (context.chat? || context.run?) && engine::TOOLS.include?(consumer) && (!check_enabled || profile.agentic_access_enabled)
+      AGENT_ROLES.fetch(context.surface, []).include?(context.role) && engine::TOOLS.include?(consumer) &&
+        (!check_enabled || profile.agentic_access_enabled)
     end
 
     def writable?(profile)
@@ -228,7 +259,12 @@ module CredentialStore
 
       engine = ENGINES.fetch(profile.engine)
       deadline = Time.current + Broker::DEFAULT_LEASE_TTL
-      check = -> { Time.current < deadline && resolve(profile.id) == profile }
+      check = lambda do
+        next unless resolve(profile.id) == profile
+
+        remaining = deadline - Time.current
+        remaining if remaining.positive?
+      end
       connect = lambda do |password|
         engine.with_client(profile, password) { |client| block.call(client, engine, profile, password, check) }
       end

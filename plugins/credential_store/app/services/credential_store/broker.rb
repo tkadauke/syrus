@@ -116,8 +116,9 @@ module CredentialStore
     end
 
     # Non-materializing discovery uses the same policy as an actual lease.
-    def permits?(credential)
-      credential.scope_policy.usable_by?(credential, context) && denial_reason_for(credential).nil?
+    def permits?(credential, visibility: {})
+      visible = visibility[credential.scope_type] ||= credential.scope_policy.visibility_check(context)
+      visible.call(credential) && denial_reason_for(credential).nil?
     end
 
     def with_file
