@@ -43,6 +43,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   }
   const repairs = <RepairControls command={command} payload={payload} />
   if (!decision || !["failed", "blocked", "cancelled"].includes(payload.job.state)) return repairs
+  const rerun = payload.actions.can_write ? payload.actions.rerun_graders_action : null
   const closure = decision.mode === "closure"
   const operatorDirected = decision.recommended_action === "operator_only"
   const action =
@@ -61,6 +62,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   const timeline = payload.actions.recovery_timeline ?? []
   const resumesCapturedSession = ["resume", "answer_question"].includes(decision.recommended_action)
   const nonActionable = decision.recommended_action === "wait"
+  const showRetry = !closure && !nonActionable && (action || (!operatorDirected && !rerun))
   const required = decision.guidance === "required" || decision.recommended_action === "answer_question"
   const prefill = [
     decision.guidance && decision.guidance !== "required" && decision.guidance !== "optional" ? decision.guidance : null,
@@ -72,15 +74,24 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   const blocker = decision.mode === "failed_step" ? payload.actions.retry_failed_step_blocker : null
   const workflowLabel = decision.evidence.source_workflow_id ? `WF-${decision.evidence.source_workflow_id}` : null
 
+  const headline = rerun
+    ? t("recovery_grader_snapshot_title")
+    : operatorDirected
+      ? t("recovery_operator_title")
+      : decision.headline || t(`recovery_title_${decision.kind}`)
+  const explanation = rerun
+    ? t(decision.kind === "cleaned_up" ? "recovery_grader_snapshot_cleaned" : "recovery_grader_snapshot")
+    : operatorDirected
+      ? t("recovery_operator_explanation")
+      : decision.explanation
+
   return (
     <Section.Root className="border-l-4 border-l-warning-border" data-testid="job-recovery-card">
       <div className="flex flex-col gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-warning-text">{t("recovery_eyebrow")}</p>
-          <h2 className="mt-1 text-lg font-semibold text-text-primary">
-            {operatorDirected ? t("recovery_operator_title") : decision.headline || t(`recovery_title_${decision.kind}`)}
-          </h2>
-          <p className="mt-2 text-sm text-text-secondary">{operatorDirected ? t("recovery_operator_explanation") : decision.explanation}</p>
+          <h2 className="mt-1 text-lg font-semibold text-text-primary">{headline}</h2>
+          <p className="mt-2 text-sm text-text-secondary">{explanation}</p>
           {operatorDirected && workflowLabel ? (
             <p className="mt-3 text-sm font-medium text-text-secondary">{t("recovery_affected_workflow", { workflow: workflowLabel })}</p>
           ) : null}
@@ -105,24 +116,34 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
             </ol>
           </div>
         ) : null}
-        <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <p className="text-sm font-medium text-text-primary">
-            {operatorDirected ? t("recovery_available_options") : t("recovery_next_step", { action: actionLabel })}
+            {operatorDirected && !rerun ? t("recovery_available_options") : t("recovery_next_step", { action: rerun?.label ?? actionLabel })}
           </p>
-          {closure ? null : operatorDirected && !action ? null : nonActionable ? (
-            <span className="text-sm font-medium text-text-secondary">{actionLabel}</span>
-          ) : (
-            <Button disabled={!payload.actions.can_write || !action || command.isPending} onClick={() => setDialogOpen(true)} variant="primary">
-              {actionLabel}
-            </Button>
-          )}
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            {rerun ? (
+              <Button disabled={command.isPending} onClick={() => command.mutate({ method: "post", path: rerun.path })}>
+                {rerun.label}
+              </Button>
+            ) : null}
+            {nonActionable && !rerun ? <span className="text-sm font-medium text-text-secondary">{actionLabel}</span> : null}
+            {showRetry ? (
+              <Button
+                disabled={!payload.actions.can_write || !action || command.isPending}
+                onClick={() => setDialogOpen(true)}
+                variant={rerun ? "secondary" : "primary"}
+              >
+                {actionLabel}
+              </Button>
+            ) : null}
+          </div>
         </div>
         {repairs}
         {blocker && payload.actions.can_write ? (
           <p className="text-xs text-text-muted">{blocker.message}</p>
         ) : !payload.actions.can_write ? (
           <p className="text-xs text-text-muted">{t("recovery_action_permission_disabled")}</p>
-        ) : !action && !closure ? (
+        ) : !action && !closure && !rerun ? (
           <p className="text-xs text-text-muted">{t(operatorDirected ? "recovery_operator_no_action" : "recovery_action_unavailable")}</p>
         ) : null}
         <details className="text-xs text-text-muted">
