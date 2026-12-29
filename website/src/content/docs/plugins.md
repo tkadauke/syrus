@@ -1336,8 +1336,8 @@ even when its credential is unavailable.
 
 Open **Data Invariants** beside **Monitors** at `/data_invariants`.
 Legacy Admin links redirect after authorization. Under **Database targets**,
-administrators can register a database by Credential Store ID. Connection
-managers can rename targets and set credentials before adding rules.
+administrators can register an external database by saved DB Browser connection ID.
+Connection managers can rename targets and change the connection before adding rules.
 Non-admin operators need credentials scoped to them for the `api` surface.
 The session API lives under `/api/v1/app/data_invariants`.
 
@@ -1529,7 +1529,7 @@ Lower limits can stop a check sooner. PostgreSQL checks also enforce
 deadlines and poll for cancellation while waiting for a server response.
 A budget failure leaves the outcome unknown.
 
-Configure `replica_credential_id` before publishing to use a read replica.
+Bind the saved replica connection before publishing to use a read replica.
 Checks never fall back to the primary. When available, check details show
 replication position and lag. Set `max_lag_seconds` in `runtime_limits` to
 defer checks on excessive or unknown lag. PostgreSQL measures time since
@@ -1563,11 +1563,16 @@ to continue within the original bounds. Check details show the operation and
 source check IDs without exposing cursor values.
 
 Enable instance beta mode, then enable Credential Store and Data Invariants
-under **Admin → Plugins**. External targets reference a Credential Store ID.
+under **Admin → Plugins**. External targets reference a saved connection ID.
+On upgrade, run the [external target migration](https://github.com/tkadauke/syrus/blob/main/plugins/data_invariants/README.md#upgrade-external-targets)
+as an administrator with access to the original credentials. Review the dry run
+and map any ambiguous IDs explicitly. Unbound targets cannot run. The dedicated
+Syrus target needs no migration.
 Use a dedicated login with SELECT access only to the required tables and
 no file or administrative privileges. MySQL reuses a MySQL DB Browser
-connection with a default database. PostgreSQL uses a
-`data_invariants.postgresql` credential and verifies the server certificate.
+connection with a default database. Migrated PostgreSQL profiles use the
+existing `data_invariants.postgresql` credential, the public schema and full
+TLS verification. Migration grants no additional database or agent access.
 Use an administrator bearer token to list targets at
 `GET /api/v1/admin/data_invariants/targets` and rule settings at
 `GET /api/v1/admin/data_invariants/rules`. Neither endpoint exposes SQL or
