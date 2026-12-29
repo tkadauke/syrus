@@ -336,16 +336,20 @@ module ProviderRouting
       end
     end
 
-    # NY36: the User row is the reservation's mutex, so two reservations for one
-    # user see each other's pins. It is taken with NOWAIT: the lock never waits,
-    # so it cannot be part of a deadlock whatever this transaction already holds
-    # or locks next (formal/SyrusModel/LockOrder.lean, `nowait_never_waits`).
-    # If another reservation holds the row, this one goes ahead without the
-    # mutex; at worst the two pick the same account, and only under contention.
+    # NY36: the user's ProviderReservationLock row is the reservation's mutex,
+    # so two reservations for one user see each other's pins. It is taken with
+    # NOWAIT: the lock never waits, so it cannot be part of a deadlock whatever
+    # this transaction already holds or locks next
+    # (formal/SyrusModel/LockOrder.lean, `nowait_never_waits`). If another
+    # reservation holds the row, this one goes ahead without the mutex; at
+    # worst the two pick the same account, and only under contention. It is a
+    # row of its own, never the user's: the lock is held until the caller's
+    # outermost transaction commits, and the user's row is what live-socket
+    # credential checks and app event sequencing wait on.
     NOWAIT_ERROR_NUMBER = 3572 # MySQL ER_LOCK_NOWAIT
 
     def reservation_mutex!
-      User.lock("FOR UPDATE NOWAIT").find(user.id)
+      ProviderReservationLock.lock("FOR UPDATE NOWAIT").find(ProviderReservationLock.row_for(user).id)
       true
     rescue ActiveRecord::LockWaitTimeout
       false
