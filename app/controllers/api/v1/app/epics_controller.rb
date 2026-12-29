@@ -40,6 +40,7 @@ module Api
             .distinct
             .pluck(:epic_id, :depends_on_epic_id)
 
+          landing_ids = ::App::GraphWorkStatus.landing_ids(policy_scope(Job), epic_attrs.map(&:first))
           nodes = epic_attrs.map do |id, title, state, number|
             {
               id: "epic_#{id}",
@@ -47,6 +48,7 @@ module Api
               number: number,
               title: title.to_s,
               state: state.to_s,
+              work_status: ::App::WorkStatus.epic(state, landing: landing_ids.include?(id)),
               epic_id: id,
               is_focal: false
             }
@@ -92,14 +94,15 @@ module Api
 
         def dependency_detail
           epic = find_epic
-          graph = EpicDependencyGraphRenderer.new(epic).render
+          visible_epics = policy_scope(Epic)
+          graph = EpicDependencyGraphRenderer.new(epic, jobs: policy_scope(Job), epics: visible_epics).render
           render json: {
             graph: graph_json(graph),
             dependencies: EpicDependency.effective(
-              epic.dependencies.where.not(depends_on_epic_id: nil).includes(depends_on_epic: :repository).to_a
+              epic.dependencies.where(depends_on_epic_id: visible_epics.select(:id)).includes(depends_on_epic: :repository).to_a
             ).sort_by(&:depends_on_epic_id).map { |dependency| dependency_epic_json(dependency.depends_on_epic) },
             dependents: EpicDependency.effective(
-              epic.dependent_links.includes(epic: :repository).to_a
+              epic.dependent_links.where(epic_id: visible_epics.select(:id)).includes(epic: :repository).to_a
             ).sort_by(&:epic_id).map { |dependency| dependency_epic_json(dependency.epic) }
           }
         end

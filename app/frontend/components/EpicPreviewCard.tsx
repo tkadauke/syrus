@@ -4,19 +4,13 @@ import { Link } from "react-router-dom"
 import type { EpicPreviewPayload } from "../api/epics"
 import { fetchEpicPreview } from "../api/epics"
 import { useT } from "../hooks/useT"
+import { resolveEpicStatus, resolveJobStatus, type EpicStage, type WorkStatusPayload } from "../lib/workStatus"
 import { renderLightMarkdown } from "../lib/Markdown"
 import { stripEpicMarker } from "../lib/stripEpicMarker"
 import { Card, Skeleton } from "./Card"
 import { CopyableSlug } from "./CopyableSlug"
 import { EpicDeploymentStagePipeline } from "./DeploymentStagePipeline"
-import { StatusPill } from "./StatusPill"
-
-const PROGRESS_SEGMENTS = [
-  { state: "merged", color: "bg-emerald-700" },
-  { state: "approved", color: "bg-green-500" },
-  { state: "implemented", color: "bg-cyan-500" },
-  { state: "blocked_by_epic", color: "bg-amber-400" }
-]
+import { WorkStatusPill, WorkStatusProgress } from "./WorkStatus"
 
 const ATTENTION_ORDER: Record<string, number> = {
   failed: 0,
@@ -55,40 +49,26 @@ export function EpicPreviewCard({ id, compact = false, slug }: { id: number; com
 
   return (
     <Card compact={compact} variant="preview">
-      <div className="mb-2 flex items-center gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2 [&_[data-work-tone]]:whitespace-normal">
         <CopyableSlug className="text-xs" slug={epic.display_number} />
-        <StatusPill state={epic.landing ? "landing" : epic.state} />
+        <WorkStatusPill status={resolveEpicStatus(epic)} />
       </div>
-      <Link
-        className={`mb-2 block text-sm font-medium text-gray-900 hover:underline dark:text-gray-100 ${compact ? "line-clamp-1" : "line-clamp-2"}`}
-        to={epicPath}
-      >
+      <Link className={`mb-2 text-sm font-medium text-text-primary hover:underline ${compact ? "line-clamp-1" : "line-clamp-2"}`} to={epicPath}>
         {epic.title}
       </Link>
       {!compact && data.deployment_stages?.length ? <EpicDeploymentStagePipeline stages={data.deployment_stages} /> : null}
       {!compact && totalCount > 0 && (
-        <div
-          aria-label={t("job_progress_label")}
-          className="mb-3 flex h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700"
-          role="progressbar"
-        >
-          {PROGRESS_SEGMENTS.map(({ state, color }) => {
-            const count = data.state_counts[state] ?? 0
-            const percent = (count / totalCount) * 100
-            return percent > 0 ? <div className={`h-1.5 transition-[width] ${color}`} key={state} style={{ width: `${percent}%` }} /> : null
-          })}
+        <div className="mb-3">
+          <WorkStatusProgress counts={data.work_status_counts ?? data.state_counts} total={totalCount} />
         </div>
       )}
-      {!compact && description && <p className="mb-3 line-clamp-4 break-words text-xs text-gray-600 dark:text-gray-400">{renderLightMarkdown(description)}</p>}
+      {!compact && description && <p className="mb-3 line-clamp-4 break-words text-xs text-text-secondary">{renderLightMarkdown(description)}</p>}
       {!compact && previewJobs.length > 0 && (
         <ul className="mb-3 space-y-1">
           {previewJobs.map((job: EpicPreviewPayload["jobs"][number]) => (
             <li key={job.id}>
-              <Link
-                className="flex min-w-0 items-center gap-2 rounded text-xs text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-800"
-                to={`/jobs/${job.id}`}
-              >
-                <StatusPill state={job.state} />
+              <Link className="flex min-w-0 items-center gap-2 rounded text-xs text-text-secondary hover:bg-surface-raised" to={`/jobs/${job.id}`}>
+                <WorkStatusPill status={resolveJobStatus(job)} />
                 <span className="truncate">{job.title}</span>
               </Link>
             </li>
@@ -108,8 +88,8 @@ export function EpicPreviewCard({ id, compact = false, slug }: { id: number; com
 // title and state badge only — no data fetching required.
 export const EpicCompactCard = forwardRef<
   HTMLDivElement,
-  { label: string; state: string; isFocal?: boolean; onClick?: () => void; renderSlug?: (slug: string) => ReactNode }
->(({ label, state, isFocal = false, onClick, renderSlug }, ref) => {
+  { label: string; state: string; workStatus?: WorkStatusPayload<EpicStage>; isFocal?: boolean; onClick?: () => void; renderSlug?: (slug: string) => ReactNode }
+>(({ label, state, workStatus, isFocal = false, onClick, renderSlug }, ref) => {
   const spaceIdx = label.indexOf(" ")
   const slug = spaceIdx === -1 ? label : label.slice(0, spaceIdx)
   const title = spaceIdx === -1 ? "" : label.slice(spaceIdx + 1)
@@ -131,19 +111,19 @@ export const EpicCompactCard = forwardRef<
   return (
     <div
       className={[
-        "w-48 cursor-pointer rounded-lg border bg-white p-3 text-left shadow-sm transition-shadow hover:shadow-md dark:bg-gray-900",
-        isFocal ? "border-gray-900 ring-2 ring-gray-900 dark:border-gray-100 dark:ring-gray-100" : "border-gray-200 dark:border-gray-700"
+        "w-48 cursor-pointer rounded-lg border bg-surface p-3 text-left shadow-sm transition-shadow hover:shadow-md",
+        isFocal ? "border-text-primary ring-2 ring-text-primary" : "border-border"
       ].join(" ")}
       data-testid="epic-compact-card"
       onClick={onClick}
       ref={ref}
       {...interactiveProps}
     >
-      <div className="mb-1 flex items-center gap-1.5 overflow-hidden">
-        {renderSlug ? renderSlug(slug) : <span className="shrink-0 font-mono text-xs text-gray-500 dark:text-gray-400">{slug}</span>}
-        <StatusPill state={state} />
+      <div className="mb-1 flex flex-wrap items-center gap-1.5 [&_[data-work-tone]]:whitespace-normal">
+        {renderSlug ? renderSlug(slug) : <span className="shrink-0 font-mono text-xs text-text-muted">{slug}</span>}
+        <WorkStatusPill status={resolveEpicStatus({ state, work_status: workStatus })} />
       </div>
-      {title && <p className="truncate text-xs text-gray-700 dark:text-gray-300">{title}</p>}
+      {title && <p className="truncate text-xs text-text-secondary">{title}</p>}
     </div>
   )
 })
