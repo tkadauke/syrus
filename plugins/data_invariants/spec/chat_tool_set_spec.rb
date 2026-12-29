@@ -238,6 +238,12 @@ RSpec.describe DataInvariants::ChatToolSet do
         .to eq("id" => profile.id, "engine" => engine)
     end
 
+    it "omits bare tokens from approved connection discovery" do
+      profile.update!(label: "sk-" + "a" * 32, default_database: "github_pat_" + "b" * 36)
+      result = approved_read("list_data_invariant_connections", target_id: target.id)
+      expect(result.fetch("connections").sole).to eq("id" => profile.id, "engine" => engine)
+    end
+
     it "preserves active rules and replica bindings when the two IDs coincide" do
       replica = profile.dup
       replica.update!(label: "Replica")

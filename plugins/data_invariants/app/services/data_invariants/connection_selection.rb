@@ -80,6 +80,8 @@ module DataInvariants
     def safe(value)
       return unless String === value && value.match?(/\A[\p{L}\p{N} ._()-]{1,100}\z/)
       return if value.match?(/(?:authorization|bearer|api[ _-]?key|password|token|secret|pwd|credential)/i)
+      return unless Syrus::Host::CommandRedactor.redact(value) == value
+      return unless Syrus::Host::ToolPayloadRedactor.redact_text(value) == value
 
       value
     end
