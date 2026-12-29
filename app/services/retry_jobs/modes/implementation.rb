@@ -36,7 +36,8 @@ module RetryJobs
         step = failed_step unless fresh_implementation_escape? || explicit_operator_intent?
         if step.present? &&
             !IMPLEMENTATION_FAILURE_STEP_KINDS.include?(step.kind) &&
-            !RetryFailedStepEnqueuer.fresh_workflow_required_for?(step)
+            !RetryFailedStepEnqueuer.fresh_workflow_required_for?(step) &&
+            RetryFailedStepEnqueuer.resumable?(workflow: latest_workflow, failed_step: step)
           return failure("The failed #{Step::Kind.label_for(step.kind)} step should be retried from that step.")
         end
 
