@@ -4,7 +4,7 @@ module PendingActions
     repairs_job!
 
     def execute
-      job = payload["operation"] ? execution_repair_job! : repair_action_job
+      job = accessible_action_job
       definition = Job::ClosureReason.fetch(Job::ClosureReason.normalize(payload.fetch("closure_reason")))
       references = Array(payload["references"])
       note = payload["note"].to_s.strip.presence
@@ -21,7 +21,7 @@ module PendingActions
       end
 
       StateTransition.with_source("operator", user:, reason: definition.reason, metadata:) do
-        ApplicationRecord.transaction do
+        Repairs::JobOperation.with_execution_lock(job, user) do
           job.cancel_active_execution!
           job.update!(canonical_job:) if canonical_job
           job.close_with_reason!(definition.reason, references:, note:)
@@ -48,9 +48,7 @@ module PendingActions
 
     private
 
-    def repair_action_job_or_nil
-      payload["operation"] ? execution_repair_job! : super
-    end
+    def repair_action_job_or_nil = accessible_action_job_or_nil
 
     def repair_availability_entry
       operation = payload["operation"]
