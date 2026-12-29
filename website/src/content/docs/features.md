@@ -1675,6 +1675,9 @@ deployment leaves the Epic blocked. Use `job_id` for an existing Job.
 A bare `epic.depends_on_job_ids` entry still requires successful closure.
 Use `epic.depends_on_proposal_slugs` for upstream Epics. Withdrawing an
 unfiled Job leaves its filed dependent Epic blocked.
+Epic details show a generic blocker if you cannot view the upstream Job.
+For pending proposals, you need access to both the original chat and the
+target repository to see the proposal details.
 
 Withdrawing or rejecting an upstream proposal leaves every filed Job that
 depends on it blocked, including Jobs waiting for default success. Use
