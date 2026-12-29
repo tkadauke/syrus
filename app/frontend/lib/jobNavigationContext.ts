@@ -1,3 +1,4 @@
+import { resolveJobStatus, type JobStatusInput } from "./workStatus"
 import { withRoutePrefix } from "./routing"
 
 export type JobNavigationOwnerBadge = {
@@ -30,23 +31,20 @@ export type JobNavigationContext = {
 const STORAGE_PREFIX = "syrus.jobNavigationContext."
 const MAX_ITEMS = 50
 
-type DashboardNavigationSource = {
+type DashboardNavigationSource = JobStatusInput & {
   id: number
   title: string
-  state?: string | null
-  summary_state?: string | null
   repository?: { slug?: string | null; multiple_members?: boolean } | null
   owner_badge?: JobNavigationOwnerBadge | null
   updated_at?: string | null
   paths: { job_path: string }
 }
 
-type EpicNavigationSource = {
+type EpicNavigationSource = JobStatusInput & {
   id: number
   slug: string
   title: string
   path: string
-  state?: string | null
   repository_slug?: string | null
 }
 
@@ -145,6 +143,10 @@ export function withUpdatedNavigationItemState(context: JobNavigationContext, jo
   return { ...context, items }
 }
 
+function navigationStage(job: JobStatusInput) {
+  return job.state || job.summary_state || job.work_status ? resolveJobStatus(job).key : null
+}
+
 function dashboardNavigationItem(job: DashboardNavigationSource): JobNavigationItem {
   return {
     id: job.id,
@@ -152,7 +154,7 @@ function dashboardNavigationItem(job: DashboardNavigationSource): JobNavigationI
     path: job.paths.job_path,
     title: job.title,
     repository: job.repository?.slug ?? null,
-    state: job.summary_state ?? job.state ?? null,
+    state: navigationStage(job),
     ownerBadge: job.repository?.multiple_members ? job.owner_badge ?? null : null,
     updatedAt: job.updated_at ?? null
   }
@@ -165,7 +167,7 @@ function epicNavigationItem(job: EpicNavigationSource): JobNavigationItem {
     path: job.path,
     title: job.title || job.slug,
     repository: job.repository_slug ?? null,
-    state: job.state ?? null
+    state: navigationStage(job)
   }
 }
 

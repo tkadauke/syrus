@@ -5,7 +5,8 @@ import type { FormEvent } from "react"
 import { CloseIcon } from "../../components/CloseIcon"
 import { CopyableSlug } from "../../components/CopyableSlug"
 import { SlugHoverCard } from "../../components/SlugHoverCard"
-import { StatusPill } from "../../components/StatusPill"
+import { WorkStatusPill } from "../../components/WorkStatus"
+import { resolveJobStatus } from "../../lib/workStatus"
 import { Button, buttonClasses } from "../../components/Button"
 import { Input } from "../../components/Input"
 import { Notice, Pill, Section, surfaceClasses, Text, Timeline, type NoticeTone } from "../../components/ui"
@@ -772,36 +773,6 @@ export function AttachmentCard({ attachment }: { attachment: JobAttachment }) {
   )
 }
 
-export function JobStateBadge({ state }: { state: string }) {
-  const normalized = state.toLowerCase()
-  const isFail = normalized.includes("fail") || normalized.includes("invalid") || normalized.includes("cancel")
-  const isSuccess = normalized.includes("success") || normalized.includes("approved") || normalized.includes("merged") || normalized.includes("closed")
-  const isActive = normalized.includes("running") || normalized.includes("queued")
-
-  const colors = isFail
-    ? "text-red-700 dark:text-red-300"
-    : isSuccess
-      ? "text-emerald-700 dark:text-emerald-300"
-      : isActive
-        ? "text-info"
-        : "text-gray-600 dark:text-gray-300"
-
-  const dotColors = isFail
-    ? "bg-red-500 dark:bg-red-400"
-    : isSuccess
-      ? "bg-emerald-500 dark:bg-emerald-400"
-      : isActive
-        ? "bg-info"
-        : "bg-gray-400 dark:bg-gray-500"
-
-  return (
-    <span className={`inline-flex items-center gap-1.5 text-sm font-semibold ${colors}`}>
-      <span aria-hidden="true" className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${dotColors} ${isActive ? "animate-pulse" : ""}`} />
-      <span className="capitalize">{state.replaceAll("_", " ")}</span>
-    </span>
-  )
-}
-
 export function PendingJobTitle({ pending, title }: { pending: boolean; title: string }) {
   const { t } = useT("jobs")
   if (!pending) return <>{title}</>
@@ -869,7 +840,7 @@ export function JobDependencyTargetReference({ target }: { target: JobDependency
       <SlugHoverCard id={target.id} kind="job">
         <CopyableSlug className="text-xs" slug={jobSlug(target.id)} />
       </SlugHoverCard>
-      <StatusPill state={target.summary_state} />
+      <WorkStatusPill status={resolveJobStatus(target)} />
     </span>
   )
 }
