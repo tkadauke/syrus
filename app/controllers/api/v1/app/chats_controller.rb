@@ -1219,26 +1219,8 @@ module Api
             proposal.lock!
             raise ArgumentError, t("api.chats.errors.proposal_inactive") unless proposal.proposed?
 
-            unless attrs.keys.intersect?(%w[dependency_requirements dependency_slugs depends_on_job_ids])
-              attrs[:dependency_slugs] = proposal.dependencies.pluck(:slug)
-              attrs[:depends_on_job_ids] = proposal.depends_on_job_ids
-            end
-            raw_dependency_requirements = if attrs.key?(:dependency_requirements)
-              attrs[:dependency_requirements]
-            else
-              preserved_dependency_requirements_for_edit(
-                proposal,
-                depends_on_job_ids: Array(attrs[:depends_on_job_ids]),
-                dependency_slugs: Array(attrs[:dependency_slugs])
-              )
-            end
-            dependency_requirements = ProposalJobDependencyRequirements.normalize(
-              raw_dependency_requirements,
-              depends_on_job_ids: Array(attrs[:depends_on_job_ids]),
-              depends_on_slugs: proposal.direct_job_proposal? ? Array(attrs[:dependency_slugs]) : []
-            )
-            depends_on_job_ids = dependency_requirements.filter_map { |requirement| requirement["job_id"] }
-            dependency_slugs = Array(attrs[:dependency_slugs]) | dependency_requirements.filter_map { |requirement| requirement["proposal_slug"] }
+            dependency_requirements, dependency_slugs, epic_tokens = edited_dependencies(chat_session, proposal, attrs)
+            depends_on_job_ids = dependency_requirements.filter_map { |entry| entry["job_id"] }
             depends_on_job_ids = dependency_ids!(Job.visible_to(Current.user), depends_on_job_ids, "depends_on_job_ids")
             depends_on_epic_ids = dependency_ids!(
               Current.user.epics, Array(attrs.fetch(:depends_on_epic_ids, proposal.depends_on_epic_ids)), "depends_on_epic_ids"
@@ -1252,12 +1234,13 @@ module Api
             )
             validate_proposal_dependency_targets!(Current.user.epics.where(id: depends_on_epic_ids))
             update_attrs = {
-              title: attrs[:title],
-              body: attrs[:body],
+              title: attrs.fetch(:title, proposal.title),
+              body: attrs.fetch(:body, proposal.body),
               depends_on_job_ids: depends_on_job_ids,
               dependency_requirements: dependency_requirements,
               depends_on_epic_ids: depends_on_epic_ids
             }
+            update_attrs[:epic_depends_on_tokens] = JSON.generate(epic_tokens) if proposal.epic?
             update_attrs[:media_ids] = Array(attrs[:media_ids]).reject(&:blank?) if attrs.key?(:media_ids)
             update_attrs[:target_epic_id] = attrs[:target_epic_id].presence if attrs.key?(:target_epic_id)
             update_attrs[:route_to_backlog] = route_to_backlog_update_value(proposal, attrs) if attrs.key?(:route_to_backlog)
@@ -1266,10 +1249,15 @@ module Api
             proposal.reset_to_proposed_after_edit!
           end
 
-          broadcast_proposal_updated(chat_session, proposal.reload)
-          render json: chat_mutation_payload(chat_session, message: "Proposal updated.").merge(
-            proposal: ::App::ChatMessagePayload.proposal(proposal, chat_session: chat_session, repository: chat_session.repository)
-          )
+          proposal.reload
+          card = proposal.parent_proposal || proposal
+          broadcast_proposal_updated(chat_session, card)
+          payload = chat_mutation_payload(chat_session, message: "Proposal updated.")
+          payload[:proposal] = ::App::ChatMessagePayload.proposal(proposal, chat_session: chat_session, repository: chat_session.repository)
+          if proposal.parent_proposal_id
+            payload[:parent_proposal] = ::App::ChatMessagePayload.proposal(card, chat_session: chat_session, repository: chat_session.repository)
+          end
+          render json: payload
         rescue ActiveRecord::RecordInvalid => e
           render_error("validation_failed", e.record.errors.full_messages.to_sentence, status: :unprocessable_content)
         rescue ArgumentError => e
@@ -2062,22 +2050,6 @@ module Api
         end
 
 
-        def proposal_update_params
-          params.require(:proposal).permit(:title, :body, :target_epic_id, :route_to_backlog, dependency_slugs: [], depends_on_job_ids: [], depends_on_epic_ids: [], media_ids: [], dependency_requirements: [ :job_id, :depends_on_job_id, :proposal_slug, :depends_on, :slug, :satisfaction_mode, :required_deployment_stage_name ])
-        end
-
-        def preserved_dependency_requirements_for_edit(proposal, depends_on_job_ids:, dependency_slugs:)
-          job_ids = Array(depends_on_job_ids).filter_map { |id| Integer(id, exception: false) }
-          slugs = Array(dependency_slugs).map(&:to_s)
-
-          Array(proposal.dependency_requirements).select do |requirement|
-            source = requirement.to_h
-            job_id = Integer(source["job_id"] || source[:job_id] || source["depends_on_job_id"] || source[:depends_on_job_id], exception: false)
-            proposal_slug = (source["proposal_slug"] || source[:proposal_slug] || source["depends_on"] || source[:depends_on] || source["slug"] || source[:slug]).to_s
-            (job_id && job_ids.include?(job_id)) || (proposal_slug.present? && slugs.include?(proposal_slug))
-          end
-        end
-
         def route_to_backlog_update_value(proposal, attrs)
           unless backlog_routable_proposal?(proposal)
             raise ArgumentError, "Backlog routing is only available for standalone Job and Epic proposals."
@@ -2096,36 +2068,6 @@ module Api
 
         def backlog_routable_proposal?(proposal)
           proposal.parent_proposal_id.nil? && (proposal.direct_job_proposal? || proposal.epic_bundle?)
-        end
-
-        def rebuild_proposal_dependencies!(chat_session, proposal, dependency_slugs)
-          slugs = dependency_slugs.map(&:to_s).map(&:strip).reject(&:blank?).uniq
-          dependencies = chat_session.proposals.where(slug: slugs).index_by(&:slug)
-          missing = slugs - dependencies.keys
-          raise ArgumentError, "Unknown proposal dependency: #{missing.first}" if missing.any?
-
-          proposal.dependency_edges.destroy_all
-          slugs.each do |slug|
-            proposal.dependency_edges.create!(depends_on: dependencies.fetch(slug))
-          end
-        end
-
-        def dependency_ids!(scope, raw_ids, name)
-          ids = raw_ids.map(&:to_i).select(&:positive?).uniq
-          found_ids = scope.where(id: ids).pluck(:id)
-          missing = ids - found_ids
-          raise ArgumentError, "Unknown #{name}: #{missing.first}" if missing.any?
-
-          ids
-        end
-
-        def proposal_search_json(proposal)
-          {
-            id: proposal.id,
-            slug: proposal.slug,
-            title: proposal.title,
-            state: proposal.state
-          }
         end
 
         def proposal_action_payload(chat_session, proposal, system_message, message:)
