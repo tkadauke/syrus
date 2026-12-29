@@ -394,11 +394,6 @@ class Step
       built_in: BUILT_IN_ENTRIES, entry_class: Entry, provider_method: :step_kinds
     )
 
-    UnavailableRecoveryHandler = Class.new(Steps::Base) do
-      def self.recovery_for(*) = Steps::Base::UNDECLARED
-    end
-    private_constant :UnavailableRecoveryHandler
-
     def self.entries = REGISTRY.entries
     def self.by_kind = REGISTRY.by_key
 
@@ -428,8 +423,21 @@ class Step
     def recovery_handler_for(kind)
       handler_for(kind)
     rescue ArgumentError, NameError
-      UnavailableRecoveryHandler
+      unavailable_recovery_handler
     end
+
+    # Built on first use, never while this file loads. Subclassing Steps::Base
+    # here at load time autoloaded Steps, whose first line reads
+    # Step::Kind.registry before this module had defined it. Whatever touched
+    # Step first then raised NoMethodError -- the worker's MCP daemon prewarm,
+    # which runs before eager loading, so every worker served its first agent
+    # Run a cold daemon that answered health checks too slowly to be used.
+    def unavailable_recovery_handler
+      @unavailable_recovery_handler ||= Class.new(Steps::Base) do
+        def self.recovery_for(*) = Steps::Base::UNDECLARED
+      end
+    end
+    private_class_method :unavailable_recovery_handler
 
     def registry
       by_kind.transform_values(&:handler).freeze
