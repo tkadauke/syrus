@@ -1235,6 +1235,27 @@ You can still inspect saved versions, checks and violations in Data Invariants.
 Previously enabled rules can run again when the contributor returns.
 The separate SQLite search indexes have offline checks only.
 
+The optional compatibility bridge is off by default. To show existing
+Data Invariants findings alongside the legacy monitor, set
+`SYRUS_INVARIANT_MONITOR_BRIDGE=1` on the web processes and restart them.
+It requires the enabled plugin and administrator access to violations.
+The admin banner links to Data Invariants at `/data_invariants/violations`.
+The unfiltered `GET /api/v1/admin/invariants` includes a `data_invariants`
+summary and up to 100 newest open episodes from enabled, valid rules on
+the local Syrus target. The count covers all matching episodes. Waived
+and accepted legacy findings are omitted. The compatibility API reports
+informational findings as warnings. Use each episode's `details.path` to
+inspect it with normal Data Invariants permissions.
+
+The bridge reads stored results. It does not register a target, activate
+checks, enable automatic Job filing or replace the legacy monitor. The
+`only` and `job_id` filters continue to query legacy checks, and
+`include_resolved=true` still returns legacy history. During comparison
+both monitors may report the same problem. Review overlap, missed findings,
+false positives and query load before deciding whether to change production
+monitoring. To roll back, unset the variable and restart the web processes.
+Both histories and the independent rule schedules remain intact.
+
 The optional MySQL pack `syrus_relational` version 1 checks approval records,
 unreleased locks, active work under terminal parents, idle Workflows,
 running Jobs without active Workflows, failed or abandoned dependencies
