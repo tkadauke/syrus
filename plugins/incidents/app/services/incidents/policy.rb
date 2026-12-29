@@ -1,0 +1,45 @@
+module Incidents
+  class Policy
+    attr_reader :repositories
+
+    def initialize(user, delegated_repository_ids: Syrus::Host::Current.delegated_repository_ids)
+      @repositories = Syrus::Host::RepositoryRecord.accessible_to(user)
+      @repositories = repositories.where(id: delegated_repository_ids) unless delegated_repository_ids.nil?
+    end
+
+    def scope
+      incidents_in(repositories)
+    end
+
+    def for_repository(id)
+      selected = repositories.where(id: id)
+      raise ActiveRecord::RecordNotFound unless selected.exists?
+
+      incidents_in(selected)
+    end
+
+    def find!(reference)
+      ref = reference.to_s.downcase
+      match = /\Ainc-(\d+)(?:-([a-z0-9]+(?:-[a-z0-9]+)*))?\z/.match(ref)
+      relation = scope
+      return relation.find(ref) if ref.match?(/\A\d+\z/)
+      if match
+        relation = relation.where(id: match[1])
+        ref = match[2]
+      end
+      relation = relation.where(id: IncidentSlug.where(slug: ref).select(:incident_id)) if ref
+      relation.first || raise(ActiveRecord::RecordNotFound)
+    end
+
+    def repositories_for(incident)
+      repositories.where(id: incident.incident_repositories.select(:repository_id))
+    end
+
+    private
+
+    def incidents_in(repos)
+      links = IncidentRepository.where(repository_id: repos.select(:id))
+      Incident.where(id: links.select(:incident_id))
+    end
+  end
+end

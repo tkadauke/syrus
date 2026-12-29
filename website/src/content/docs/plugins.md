@@ -522,8 +522,15 @@ fails. If a token response is lost or unreadable and Syrus cannot know whether
 the provider invalidated the stored token, the credential state explicitly
 requires an operator to paste a replacement kubeconfig. These states never
 expose secret material.
-| Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Mockups, Monitors, Team Directory, Theming Tools, Whiteboard |
+| Collaboration and UI | Agent Activity, Review Workspace, Review Notes, Credential Store, Discord, Incidents, Mockups, Monitors, Team Directory, Theming Tools, Whiteboard |
 | Data and admin tools | Admin MySQL, DB Browser, Alertmanager Investigations, Syrus Dev, Whisper speech-to-text |
+
+Enable **Incidents** to browse shared records in the sidebar or on a
+repository. Readers of any affected repository can open an `INC-42` reference
+and preview its title and level. The page lists only repositories the reader
+can access. L1–L3 describe impact, while L4 describes planned work such as a
+migration or drill. The reference and previous readable addresses survive
+renames. Disabling the plugin preserves these records.
 
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`
