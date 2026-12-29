@@ -261,7 +261,7 @@ models:
   - path: app/services/mcp/tools/retry_job_tool.rb
     owner: RetryJobTool
     method: call
-    sha: affe5fc6a10a2bd2
+    sha: ce530dfc8df18d0f
   - path: app/services/mcp/tools/retry_job_tool.rb
     owner: RetryJobTool
     constant: CONTEXT_MODES
@@ -273,7 +273,7 @@ models:
   - path: app/services/pending_actions/retry_job.rb
     owner: RetryJob
     method: repair_availability_entry
-    sha: 0c81456a9b3262a4
+    sha: 34e622d00680489d
   - path: app/services/retry_jobs/mode.rb
     owner: Mode
     constant: MODES
@@ -534,10 +534,6 @@ models:
     owner: Availability
     method: retry_step
     sha: 7488f9287d48c302
-  - path: app/services/repairs/availability.rb
-    owner: Availability
-    method: resumable_run
-    sha: 7926c9cb2b8cdd2c
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: resume_session
