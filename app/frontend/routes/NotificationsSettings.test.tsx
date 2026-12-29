@@ -15,12 +15,34 @@ const payload = {
     pr_merged: true,
     epic_completed: false,
     main_inconclusive: true,
+    monitor_incident_opened: false,
+    monitor_teardown_failed: true,
+    monitor_investigation_escalated: true,
     investigation_escalated: true
   }
 }
 
 describe("NotificationsSettingsRoute", () => {
   afterEach(() => vi.restoreAllMocks())
+
+  it("uses the saved opening alert preference independently of teardown alerts", async () => {
+    const fetch = vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(payload)))
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <NotificationsSettingsRoute />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const toggle = await screen.findByLabelText("Monitor failure alert")
+    expect(toggle).not.toBeChecked()
+    expect(screen.getByLabelText("Monitor teardown failed")).toBeChecked()
+    fireEvent.click(toggle)
+    await waitFor(() => expect(fetch.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(true))
+    const patch = fetch.mock.calls.find(([, init]) => init?.method === "PATCH")
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ notification_preferences: { monitor_incident_opened: true } })
+  })
 
   it("rolls an optimistic toggle back when saving fails", async () => {
     vi.spyOn(window, "fetch").mockImplementation((_input, init) =>

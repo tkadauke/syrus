@@ -1,7 +1,7 @@
 module Monitors
   module Investigations
     # Files the fix Job an investigation proposed, on the repository linked to
-    # the incident's target. An operator's accept and the alert policy's
+    # the failure's target. An operator's accept and the alert policy's
     # automatic filing both come here, so a fix Job is filed one way. The Job is
     # an ordinary implementation Job: only the investigation is a Job about the
     # monitor, and the monitor runs themselves never create one.
@@ -31,7 +31,7 @@ module Monitors
           #{proposal['description']}
 
           ---
-          Filed from the investigation of the incident of monitor "#{incident.monitor.name}" at step #{incident.step_id} (#{incident.outcome_code}), verdict #{investigation.verdict}.
+          Filed from the investigation of the confirmed failure of monitor "#{incident.monitor.name}" at step #{incident.step_id} (#{incident.outcome_code}), verdict #{investigation.verdict}.
         TEXT
       end
     end

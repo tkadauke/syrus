@@ -165,7 +165,8 @@ export type DeployEntry = {
   occurred_at: string
 }
 
-export type IncidentEntry = {
+export type FailureEntry = {
+  failure_id: number
   id: number
   state: "open" | "closed"
   step_id: string
@@ -213,16 +214,16 @@ export type InvestigationEntry = {
   can_decide: boolean
 }
 
-export type IncidentsPanel = { available: boolean; open: IncidentEntry[]; past: IncidentEntry[] }
+export type FailuresPanel = { available: boolean; open: FailureEntry[]; past: FailureEntry[] }
 
-export type IncidentStatus = "open" | "acknowledged" | "closed"
+export type FailureStatus = "open" | "acknowledged" | "closed"
 
-export type IncidentListEntry = IncidentEntry & { status: IncidentStatus; monitor: { id: number; name: string } }
+export type FailureListEntry = FailureEntry & { status: FailureStatus; monitor: { id: number; name: string } }
 
-export type IncidentsPagePayload = {
-  open: IncidentListEntry[]
-  acknowledged: IncidentListEntry[]
-  closed: IncidentListEntry[]
+export type FailuresPagePayload = {
+  open: FailureListEntry[]
+  acknowledged: FailureListEntry[]
+  closed: FailureListEntry[]
   closed_limit: number
 }
 
@@ -233,7 +234,7 @@ export type MonitorDetail = {
   pending_versions: number
   deploys: DeployEntry[]
   deploys_since_last_pass: DeployEntry[]
-  incidents: IncidentsPanel
+  failures: FailuresPanel
 }
 
 export type HistoryKind = "passed" | "flaked" | "failed" | "cancelled" | "interrupted" | "queued" | "running"
@@ -446,20 +447,20 @@ export function enableStep(monitorId: number | string, stepId: string) {
   return postJson<SaveOutcome>(`${BASE}/${monitorId}/steps/${stepId}/enable`)
 }
 
-export function fetchIncidents() {
-  return getJson<IncidentsPagePayload>(`${BASE}/incidents`)
+export function fetchFailures() {
+  return getJson<FailuresPagePayload>(`${BASE}/failures`)
 }
 
-export function acknowledgeIncident(monitorId: number | string, incidentId: number, reason: string) {
-  return postJson<{ incident: IncidentEntry }>(`${BASE}/${monitorId}/incidents/${incidentId}/acknowledge`, { reason })
+export function acknowledgeFailure(monitorId: number | string, failureId: number, reason: string) {
+  return postJson<{ failure: FailureEntry }>(`${BASE}/${monitorId}/failures/${failureId}/acknowledge`, { reason })
 }
 
-export function investigateIncident(monitorId: number | string, incidentId: number) {
-  return postJson<{ incident: IncidentEntry }>(`${BASE}/${monitorId}/incidents/${incidentId}/investigate`)
+export function investigateFailure(monitorId: number | string, failureId: number) {
+  return postJson<{ failure: FailureEntry }>(`${BASE}/${monitorId}/failures/${failureId}/investigate`)
 }
 
-export function decideInvestigation(monitorId: number | string, incidentId: number, decision: "accept" | "reject") {
-  return postJson<{ incident: IncidentEntry }>(`${BASE}/${monitorId}/incidents/${incidentId}/investigation/${decision}`)
+export function decideInvestigation(monitorId: number | string, failureId: number, decision: "accept" | "reject") {
+  return postJson<{ failure: FailureEntry }>(`${BASE}/${monitorId}/failures/${failureId}/investigation/${decision}`)
 }
 
 export function approveVersion(monitorId: number | string, number: number) {

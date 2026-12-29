@@ -1,15 +1,6 @@
 module Monitors
-  # Tells the operators about a confirmed failure (DOC-49 section 10 step 3):
-  # an incident that has just opened, and a teardown that failed. Each goes out
-  # once, through the host notification API, on the notification channels
-  # chosen in the monitor's alert policy, and the in-app notification is
-  # created beside them.
-  #
-  # A flake never reaches here: an incident only opens on a confirmed failure,
-  # and a failed run that was repeated and passed opens none. The claim is a
-  # stamp written before anything is sent, so a retried callback or a second
-  # process cannot send the same alert twice, and an alert that fails to send is
-  # not sent again.
+  # Opening and teardown alerts have independent claims. Stamp before sending
+  # so callback retries cannot deliver twice, even after a channel error.
   class Alerts
     FAILURES_PATH = "/monitors/failures".freeze
 
@@ -22,6 +13,7 @@ module Monitors
       return unless claim(Incident.where(id: incident.id, opened_alerted_at: nil), :opened_alerted_at)
 
       monitor = incident.monitor
+      # The persisted kind also indexes existing operator preferences.
       notify(monitor, kind: "monitor_incident_opened", path: FAILURES_PATH,
         key: "incident_opened", monitor: monitor.name, step: incident.step_id, outcome: incident.outcome_code)
     end
@@ -33,7 +25,7 @@ module Monitors
       return if failing.empty?
       return unless claim(Run.where(id: run.id, teardown_alerted_at: nil), :teardown_alerted_at)
 
-      notify(run.monitor, kind: "monitor_teardown_failed", path: "/admin/monitors/runs/#{run.id}",
+      notify(run.monitor, kind: "monitor_teardown_failed", path: "/monitors/runs/#{run.id}",
         key: "teardown_failed", monitor: run.monitor.name, step: failing.map(&:step_id).join(", "), outcome: nil)
     end
 

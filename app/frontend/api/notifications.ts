@@ -40,6 +40,9 @@ export type NotificationPreferenceKind =
   | "main_inconclusive"
   | "investigation_escalated"
   | "chat_mention"
+  | "monitor_incident_opened"
+  | "monitor_teardown_failed"
+  | "monitor_investigation_escalated"
   | "approval_request"
 
 export type NotificationPreferences = Record<NotificationPreferenceKind, boolean>

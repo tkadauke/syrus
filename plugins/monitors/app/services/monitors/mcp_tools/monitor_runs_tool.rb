@@ -8,7 +8,9 @@ module Monitors
       tool_name "monitor_runs"
 
       description <<~DESC
-        Read run history. With monitor_id: the monitor's recent runs, newest first, with the duration of each
+        Read run history. A failed run alone does not confirm a Monitor Failure.
+        Use monitor_show for grouped failures.
+        With monitor_id: the monitor's recent runs, newest first, with the duration of each
         step. With run_id: one run (a monitor run or a dry run) with every step's typed outcome, expected and
         actual values, timings, evidence references and teardown results. Read a dry run this way to learn
         whether it passed before saving the definition.

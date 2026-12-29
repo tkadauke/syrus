@@ -9,7 +9,8 @@ module Monitors
 
       description <<~DESC
         Read one monitor: its settings, current version and definition (steps, assertions, teardown),
-        confirmed failures, and the number of versions waiting for approval.
+        confirmed failures, and the number of versions waiting for approval. Use failure_id from
+        failures.open to acknowledge or investigate a group of matching confirmations.
       DESC
 
       input_schema(

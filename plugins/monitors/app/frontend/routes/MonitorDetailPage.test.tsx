@@ -96,7 +96,7 @@ describe("MonitorDetailPage", () => {
     expect(screen.queryByRole("button", { name: "Load older runs" })).toBeNull()
   })
 
-  it("shows an empty incidents panel until incidents exist", async () => {
+  it("shows an empty failures panel until failures exist", async () => {
     mockApi()
 
     renderAt("/monitors/1")

@@ -56,6 +56,8 @@ afterEach(() => {
 
 describe("nativeNotificationTitle", () => {
   it("maps known kinds to friendly labels", () => {
+    expect(nativeNotificationTitle("monitor_incident_opened")).toBe("Monitor failure alert")
+    expect(nativeNotificationTitle("monitor_teardown_failed")).toBe("Monitor teardown failed")
     expect(nativeNotificationTitle("job_failed")).toBe("Job failed")
     expect(nativeNotificationTitle("PR_MERGED")).toBe("PR merged")
   })
@@ -71,6 +73,7 @@ describe("nativeNotificationTitle", () => {
 
   it("uses the active locale for known and generic titles", async () => {
     await i18n.changeLanguage("de")
+    expect(nativeNotificationTitle("monitor_incident_opened")).toBe("Alarm bei bestätigtem Monitorfehler")
 
     expect(nativeNotificationTitle("job_needs_attention")).toBe("Job braucht deine Aufmerksamkeit")
     expect(nativeNotificationTitle("   ")).toBe("Syrus-Benachrichtigung")
@@ -78,6 +81,11 @@ describe("nativeNotificationTitle", () => {
 })
 
 describe("nativeNotificationClickUrl", () => {
+  it.each(["/monitors/failures", "/admin/monitors/incidents"])("opens monitor alerts at %s in the current shell", (targetPath) => {
+    vi.stubGlobal("location", { ...window.location, pathname: "/app-shell/dashboard" })
+    expect(nativeNotificationClickUrl({ jobId: null, prUrl: null, targetPath })).toBe(`/app-shell${targetPath}`)
+  })
+
   it("prefers the PR url when present", () => {
     expect(nativeNotificationClickUrl({ jobId: 7, prUrl: "https://github.com/o/r/pull/1", targetPath: null })).toBe("https://github.com/o/r/pull/1")
   })

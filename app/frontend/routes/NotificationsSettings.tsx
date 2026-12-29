@@ -29,6 +29,9 @@ const notificationPreferenceKinds: Array<{ kind: NotificationPreferenceKind; lab
   { kind: "pr_merged", labelKey: "notifications.pref_pr_merged" },
   { kind: "epic_completed", labelKey: "notifications.pref_epic_completed" },
   { kind: "main_inconclusive", labelKey: "notifications.pref_main_inconclusive" },
+  { kind: "monitor_incident_opened", labelKey: "common:native_notifications.monitor_incident_opened" },
+  { kind: "monitor_teardown_failed", labelKey: "common:native_notifications.monitor_teardown_failed" },
+  { kind: "monitor_investigation_escalated", labelKey: "common:native_notifications.monitor_investigation_escalated" },
   { kind: "investigation_escalated", labelKey: "notifications.pref_investigation_escalated" }
 ]
 

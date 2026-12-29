@@ -108,7 +108,16 @@ describe("monitor tool cards", () => {
     expect(monitorToolCard("monitor_show").collapsedSummary?.(context("monitor_show"))).toBeNull()
   })
 
-  it("shows the investigation confirmation for an incident, and refusals of a start", () => {
+  it.each([{ failure_id: 9 }, { failure: { id: 9 } }, { incident: { id: 9 } }, { incident_id: 9 }, { failure_id: 9, incident: { id: 9 } }])(
+    "shows one Failure for current and saved cards %j",
+    (parsedResult) => {
+      render(<>{monitorToolCard("monitor_acknowledge").renderExpanded(context("monitor_acknowledge", { parsedResult }))}</>)
+      expect(screen.getByText("Failure")).toBeInTheDocument()
+      expect(screen.getByText("9")).toBeInTheDocument()
+    }
+  )
+
+  it("shows the investigation confirmation for a saved card, and refusals of a start", () => {
     const parsedResult = { operation: "investigate", incident: { id: 9 }, repository: "acme/app", pending_action_id: 507, state: "pending" }
     const card = monitorToolCard("monitor_investigate")
 

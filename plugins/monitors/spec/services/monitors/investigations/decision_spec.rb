@@ -25,7 +25,7 @@ RSpec.describe Monitors::Investigations::Decision, :monitors do
       expect(result).to be_ok
       expect(investigation.reload).to have_attributes(decision: "accepted", decided_by_id: admin.id)
       expect(investigation.fix_job).to have_attributes(repository_id: investigation_repository.id, user_id: admin.id)
-      expect(investigation.fix_job.issue_body).to include("The endpoint returns 500.", "assertion_failed")
+      expect(investigation.fix_job.issue_body).to include("The endpoint returns 500.", "assertion_failed", "confirmed failure of monitor")
     end
 
     it "is filed on nothing when rejected" do

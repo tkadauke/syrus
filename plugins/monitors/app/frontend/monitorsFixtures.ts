@@ -4,8 +4,8 @@ import type {
   EditorState,
   TargetRecord,
   HistoryRun,
-  IncidentEntry,
-  IncidentListEntry,
+  FailureEntry,
+  FailureListEntry,
   InvestigationEntry,
   InFlightPayload,
   MonitorDetail,
@@ -218,13 +218,14 @@ export function monitorDetail(overrides: Partial<MonitorDetail> = {}): MonitorDe
     pending_versions: 1,
     deploys: [],
     deploys_since_last_pass: [],
-    incidents: { available: true, open: [], past: [] },
+    failures: { available: true, open: [], past: [] },
     ...overrides
   }
 }
 
-export function incidentEntry(overrides: Partial<IncidentEntry> = {}): IncidentEntry {
+export function failureEntry(overrides: Partial<FailureEntry> = {}): FailureEntry {
   return {
+    failure_id: overrides.id ?? 7,
     id: 7,
     state: "open",
     step_id: "health",
@@ -270,8 +271,8 @@ export function investigationEntry(overrides: Partial<InvestigationEntry> = {}):
   }
 }
 
-export function incidentListEntry(overrides: Partial<IncidentListEntry> = {}): IncidentListEntry {
-  return { ...incidentEntry(), status: "open", monitor: { id: 3, name: "Staging health" }, ...overrides }
+export function failureListEntry(overrides: Partial<FailureListEntry> = {}): FailureListEntry {
+  return { ...failureEntry({ id: overrides.id ?? 7 }), status: "open", monitor: { id: 3, name: "Staging health" }, ...overrides }
 }
 
 export function historyRun(overrides: Partial<HistoryRun> = {}): HistoryRun {

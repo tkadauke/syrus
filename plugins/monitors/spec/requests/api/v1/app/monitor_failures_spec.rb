@@ -16,6 +16,19 @@ RSpec.describe "Monitor failure compatibility", :monitors, type: :request do
     sign_in_as(admin)
   end
 
+  it "opens and reads a failure from saved alert links with Incidents disabled" do
+    PluginRecord.find_or_create_by!(name: "incidents").update!(enabled: false, disableable: true)
+    confirm_failure(monitor)
+    expect(Notification.where(kind: "monitor_incident_opened", user: admin).sole.target_path).to eq("/monitors/failures")
+
+    %w[/monitors/failures /monitors/incidents /admin/monitors/incidents].each do |link|
+      get link
+      expect(response).to have_http_status(:ok)
+    end
+    get "#{base}/failures"
+    expect(response.parsed_body.fetch("open").sole.fetch("id")).to eq(Monitors::Failure.sole.id)
+  end
+
   it "keeps both routes behind the plugin gate" do
     failure
     PluginRecord.find_by!(name: "monitors").update!(enabled: false)

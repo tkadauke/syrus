@@ -9,7 +9,7 @@ module Monitors
       tool_name "monitor_investigate"
 
       description <<~DESC
-        Start the investigation of an open confirmed failure: one investigation-only Job that reads the whole failing run
+        Start the investigation of an open confirmed failure: one investigation-only Job that reads the whole failed run
         and reports a typed verdict with one proposed fix for the operator to accept or reject. A failure is
         investigated once, and its target must link the repository fix Jobs are filed on. Refuses with a typed
         reason (incident_not_open, investigation_already_started, target_repository_unlinked) otherwise.
