@@ -41,14 +41,27 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
     end
   end
 
-  it "covers each contributed search index in its owning plugin" do
-    registry.providers_with_owner_for("global_search:source").each do |owner, source|
-      next unless source.respond_to?(:search_database_tables)
+  def check_search_coverage(manifests, providers)
+    advertised = providers.flat_map do |owner, source|
+      next [] unless source.respond_to?(:search_database_tables)
 
-      source.search_database_tables.each do |table|
-        expect(manifests.fetch(owner).fetch("tables").fetch(table)).to eq("search_#{owner}/v1/#{table}")
+      source.search_database_tables.map { |table| [ owner, table, "search_#{owner}/v1/#{table}" ] }
+    end
+    released = manifests.flat_map do |owner, manifest|
+      manifest.fetch("tables").filter_map do |table, ref|
+        [ owner, table, ref ] if ref.start_with?("search_")
       end
     end
+    expect(released).to match_array(advertised)
+  end
+
+  it "matches search releases to all registered indexes and their owners in both directions" do
+    check_search_coverage(manifests, registry.providers_with_owner_for("global_search:source"))
+  end
+
+  it "rejects an orphaned release after an owner's last search source disappears" do
+    stale = { "example" => { "tables" => { "old_fts" => "search_example/v1/old_fts" } } }
+    expect { check_search_coverage(stale, []) }.to raise_error(RSpec::Expectations::ExpectationNotMetError, /old_fts/)
   end
 
   it "withdraws all contributions when the hosting plugin is disabled" do
