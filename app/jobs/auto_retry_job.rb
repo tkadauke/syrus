@@ -14,6 +14,13 @@ class AutoRetryJob < ApplicationJob
     attempt = AutoRetryAttempt.includes(:job, :workflow, run: :provider_session).find(auto_retry_attempt_id)
     return if attempt.performed_at.present? || attempt.skipped_reason.present?
 
+    if BreakGlass::Fence.active_job_ids.include?(attempt.job_id)
+      retry_after = Time.current + MANUAL_PAUSE_RETRY_DELAY
+      attempt.update!(scheduled_at: retry_after)
+      attempt.enqueue_retry_job!(wait_until: retry_after)
+      return
+    end
+
     if (reason = attempt.stale_pending_reason)
       attempt.skip_stale_pending!(reason, reason_code: attempt.stale_pending_reason_code)
       log(attempt, "auto-retry skipped: #{reason}")

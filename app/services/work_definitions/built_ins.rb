@@ -620,6 +620,15 @@ module WorkDefinitions
   class BreakGlassRepair < ManualAgenticRun
     self.kind = "break_glass_repair"
     self.workflow_trigger_kind = "break_glass_repair"
+
+    def reserves_landing_locks? = true
+
+    def lock_keys_for(job:, member_jobs:, artifacts: {}, **options)
+      # Rebases use a separate maintenance key and can otherwise start even
+      # while the normal Job key is reserved.
+      maintenance = WorkDefinitions.for("rebase").lock_keys_for(job:, member_jobs:)
+      super | maintenance | Array(artifacts["break_glass_lock_keys"])
+    end
   end
 
   class ExternalPrIngest < Base

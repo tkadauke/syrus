@@ -123,6 +123,7 @@ module WorkDefinitions
     def blocks_ci_failure? = false
     def preempts_ci_failure? = false
     def active_repair_work? = false
+    def reserves_landing_locks? = false
     def retry_workflow_attempt? = false
     def recoverable_cancelled_workflow? = false
     def suppresses_layered_auto_repair? = false

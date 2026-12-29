@@ -56,7 +56,10 @@ module WorkEngine
     end
 
     def call
-      result.issues.map { |issue| policy_for(issue).plan }
+      fenced = BreakGlass::Fence.active_job_ids
+      result.issues.filter_map do |issue|
+        policy_for(issue).plan unless BreakGlass::Fence.covers?(issue.affected_ids, fenced:)
+      end
     end
 
     private

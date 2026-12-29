@@ -52,6 +52,15 @@ theorem mutual_exclusion (h : w.HoldsOwnLocks) {u v : Fin nU} {k : Fin nK}
   rw [h1] at h2
   exact Option.some.inj h2
 
+/-- A repair holds its keys from acquisition, including while queued or
+    blocked. The competing unit must wait even before the repair runs. -/
+theorem reserved_exclusion (h : w.HoldsOwnLocks) {repair other : Fin nU} {k : Fin nK}
+    (reserved : w.holder k = some repair) (distinct : other ≠ repair)
+    (enforced : (w.unit other).enforced = true) (needs : w.needsKey other k = true) :
+    (w.unit other).state ≠ .running := by
+  intro running
+  exact distinct (Option.some.inj ((h other k running enforced needs).symm.trans reserved))
+
 /-! ## A frame condition every operation satisfies -/
 
 /-- What an operation on unit `u` may change. -/
