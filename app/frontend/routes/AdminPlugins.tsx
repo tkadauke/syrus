@@ -269,12 +269,12 @@ function PluginInstallerPanel() {
         </Button>
       </form>
       {notice && (
-        <p role="alert" className="mt-2 text-sm text-danger">
+        <p role="alert" className="mt-2 text-sm text-danger [overflow-wrap:anywhere]">
           {notice}
         </p>
       )}
       {installer.isError && (
-        <p role="alert" className="mt-2 text-sm text-danger">
+        <p role="alert" className="mt-2 text-sm text-danger [overflow-wrap:anywhere]">
           {errorMessage(installer.error, t("plugins.error_load"))}
         </p>
       )}
