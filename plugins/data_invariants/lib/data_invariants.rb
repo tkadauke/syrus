@@ -3,7 +3,8 @@ module DataInvariants
 
   PATHS = %w[/data_invariants /data_invariants/targets /data_invariants/targets/:target_id
     /data_invariants/rules /data_invariants/rules/:rule_id /data_invariants/rules/:rule_id/versions/:version_id
-    /data_invariants/checks /data_invariants/checks/:check_id].freeze
+    /data_invariants/checks /data_invariants/checks/:check_id
+    /data_invariants/violations /data_invariants/violations/:violation_id].freeze
 
   syrus_plugin "data_invariants" do
     requires_syrus nil
@@ -43,6 +44,10 @@ module DataInvariants
     home_queue :plugin_data_invariants_maintenance
     lifecycle callback_providers: "DataInvariants::Callbacks"
 
+    surface filter_subjects: { invariant_violation: { model: "DataInvariants::Violation", chips: {
+      "search" => "DataInvariants::ViolationFilter::Search",
+      "status" => "DataInvariants::ViolationFilter::Status"
+    } } }
     provides sidebar_pages: "DataInvariants::SidebarPages"
     frontend routes: { "data_invariants/Rules" => "app/frontend/routes/Rules.tsx" },
       i18n: [ "app/frontend/i18n/locales/*/data_invariants.json" ]
@@ -62,6 +67,10 @@ module DataInvariants
     route :get, "/api/v1/app/data_invariants/rules", to: "api/v1/app/data_invariants#rules"
     route :get, "/api/v1/app/data_invariants/rules/:rule_id", to: "api/v1/app/data_invariants#rule"
     route :get, "/api/v1/app/data_invariants/rules/:rule_id/versions/:version_id", to: "api/v1/app/data_invariants#version"
+    route :get, "/api/v1/app/data_invariants/violations", to: "api/v1/app/data_invariants#violations"
+    route :get, "/api/v1/app/data_invariants/violations/:violation_id", to: "api/v1/app/data_invariants#violation"
+    route :post, "/api/v1/app/data_invariants/violations/:violation_id/disposition", to: "api/v1/app/data_invariants#disposition"
+    route :post, "/api/v1/app/data_invariants/violations/:violation_id/recheck", to: "api/v1/app/data_invariants#recheck"
     route :get, "/api/v1/app/data_invariants/checks", to: "api/v1/app/data_invariants#checks"
     route :get, "/api/v1/app/data_invariants/checks/:check_id", to: "api/v1/app/data_invariants#check"
     route :post, "/api/v1/app/data_invariants/targets", to: "api/v1/app/data_invariants#create_target"
