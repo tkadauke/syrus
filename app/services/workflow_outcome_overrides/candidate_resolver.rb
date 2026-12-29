@@ -59,14 +59,23 @@ module WorkflowOutcomeOverrides
         details = review_step.details.to_h
         review_kind = details["panel_review_kind"].presence || review_step.kind
         next unless Step::Kind.review_gate_for(review_kind)
-        next if details["panel_member"] && review_step.kind != "review_panel_collect"
+        next if details["panel_fanout"] || (details["panel_member"] && review_step.kind != "review_panel_collect")
 
         artifact_key = Step::Kind.fetch(review_kind).review_gate.fetch(:artifact_key)
-        votes = Array(workflow.artifact(artifact_key)).select do |vote|
+        entries = Array(workflow.artifact(artifact_key))
+        if review_step.kind == "review_panel_collect"
+          aggregate = entries.reverse.find do |entry|
+            entry["aggregate"] && entry["iteration"].to_i == review_step.iteration && entry["panel_id"] == details["panel_id"]
+          end
+          next if aggregate && aggregate["effective_verdict"] == "approved" && aggregate["outcome_override_id"]
+        end
+        votes = entries.select do |vote|
           vote["iteration"].to_i == review_step.iteration && !vote["aggregate"] &&
             (review_step.kind != "review_panel_collect" || vote["panel_id"] == details["panel_id"])
         end
-        votes.filter_map do |vote|
+        gate = ReviewGate.new(workflow, review_step).candidate
+        next [ gate ] if gate && gate.gate_failure[:gate_kind] == "optional_review"
+        members = votes.filter_map do |vote|
           next if vote["effective_verdict"] == "approved"
           next unless vote["verdict"].in?(%w[needs_work skipped]) && details["reviewed_head_sha"].present?
 
@@ -83,6 +92,7 @@ module WorkflowOutcomeOverrides
             label: identity,
             consequence: "This member's negative evidence remains visible, but it will count as approved for this exact review revision.")
         end
+        [ gate, *members ].compact
       end.flatten
     end
   end

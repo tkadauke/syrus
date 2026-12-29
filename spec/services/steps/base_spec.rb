@@ -301,6 +301,25 @@ RSpec.describe Steps::Base, :ci_only do
       )
     end
 
+    it "passes the operator turn limit through to the adapter for this Run" do
+      run.update!(artifacts: { "operator_retry" => { "max_turns" => 320 } })
+      adapter = instance_double(AgentProviders::Base, record_result!: fake_result)
+      allow(handler).to receive(:agent_adapter).and_return(adapter)
+      expect(adapter).to receive(:run).with(hash_including(max_turns: 320)).and_return(fake_result)
+
+      handler.send(:run_agent, prompt: "continue", max_turns: 160)
+    end
+
+    it "remembers the exhausted step limit when it differs from the user default" do
+      exhausted = AgentInvocation::Result.new(turns: 160, exit_status: 1, timed_out: false,
+        is_error: true, outcome: "error_max_turns", final_text: nil, session_id: nil)
+      adapter = instance_double(AgentProviders::Base, run: exhausted, record_result!: exhausted)
+      allow(handler).to receive(:agent_adapter).and_return(adapter)
+
+      expect { handler.send(:run_agent, prompt: "continue", max_turns: 160) }.to raise_error(Steps::Base::StepFailed)
+      expect(run.reload.artifacts).to include("exhausted_turn_budget" => 160)
+    end
+
     it "prepends the live environment snapshot to the adapter prompt" do
       fake_adapter = instance_double(AgentProviders::Base)
       received_prompt = nil

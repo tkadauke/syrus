@@ -2,7 +2,7 @@ module Repairs
   class Availability
     OPERATIONS = %w[
       retry_step retry_from_source resume_session answer_question rerun_graders repair_ci new_attempt rebase
-      resolve_divergence rebuild_train eject_member release_lock recheck_external switch_provider
+      resolve_divergence rebuild_train eject_member release_lock recheck_external switch_provider increase_budget
       override_placement override_gate hold close_no_change abandon reconcile fix_config deploy_fix wait break_glass
       approve reopen
     ].freeze
@@ -201,8 +201,37 @@ module Repairs
     # availability entry deliberately remains broad so a missing/stale id is
     # reported by the command that owns that distinction.
     def reconcile = available(:reconcile)
-    def recheck_external = available(:recheck_external)
     def break_glass = available(:break_glass)
+
+    def recheck_external = variant_entry(:recheck_external)
+    def switch_provider = variant_entry(:switch_provider)
+    def increase_budget = variant_entry(:increase_budget)
+
+    def agent_choices
+      return @agent_choices if defined?(@agent_choices)
+
+      @agent_choices = workflow&.failed? ? AgentRetry.new(failed_step).choices : []
+    end
+
+    def offered_choices
+      agent_choices.select { |choice| variant_entry(choice.operation).available? }
+    end
+
+    def variant_entry(operation)
+      return hidden(operation, :not_applicable) unless agent_choices.any? { |choice| choice.operation == operation.to_s }
+
+      @variant_entries ||= {}
+      @variant_entries[operation.to_s] ||= operator_retry(operation)
+    end
+
+    def operator_retry(operation)
+      entry = retry_gates(operation, operator: true)
+      return entry unless entry.available?
+      return disabled(operation, :active_work_lock) if WorkUnits::Ownership.active_for_job?(job)
+
+      eligibility = RetryWorkflowEligibility.call(job:, workflow:)
+      eligibility.eligible? ? entry : disabled(operation, eligibility.code)
+    end
 
     def resume_source_run = resumable_run
 
@@ -225,18 +254,22 @@ module Repairs
       blocker ? disabled(operation, blocker) : available(operation)
     end
 
-    def retry_gates(operation)
+    def retry_gates(operation, operator: false)
       return hidden(operation, :terminal_job) if job.closed?
       return hidden(operation, :no_failed_workflow) unless workflow&.failed?
       return disabled(operation, :not_latest_workflow) unless workflow.latest_for_job?
-      return disabled(operation, :workspace_lost) if operation == :retry_step && workspace_unusable?
+      return disabled(operation, :workspace_lost) if (operator || operation == :retry_step) && workspace_unusable?
       return disabled(operation, :no_change_needed) if job.no_change_needed?
       return hidden(operation, :infrastructure_workflow) if workflow.infrastructure_workflow?
       return hidden(operation, :divergence_resolved) if workflow.artifact("branch_divergence_recovery").present?
 
       step = failed_step
       return disabled(operation, :no_failed_step) unless step
-      refusal = RetryFailedStepEnqueuer.retry_refusal(workflow:, failed_step: step, from_source: operation == :retry_from_source)
+      refusal = if operator
+        :remediation_requires_new_attempt unless RetryFailedStepEnqueuer.operator_resumable?(workflow, step)
+      else
+        RetryFailedStepEnqueuer.retry_refusal(workflow:, failed_step: step, from_source: operation == :retry_from_source)
+      end
       return disabled(operation, refusal) if refusal
       return disabled(operation, :active_run) if active_retry_run?(step)
       return disabled(operation, retry_blocker.reason_code) if retry_blocker
