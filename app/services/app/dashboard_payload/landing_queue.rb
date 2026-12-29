@@ -71,16 +71,26 @@ module App
         merge_train_wait_reason_for(job)
       end
 
-      # Cached landing waits can name a stack parent even after the edge changes.
+      # CI checks can name a sibling, and a cached stack parent may no longer
+      # have a dependency edge. Check the identifier regardless of reason key.
       def cached_prerequisite_id(reason)
-        return unless reason.is_a?(Hash) && %w[waiting_to_merge waiting_for_landing waiting_for_deployment_stage].include?(reason["key"])
+        return unless reason.is_a?(Hash)
 
         reason.dig("params", "slug").to_s[/\AJOB-(\d+)\z/, 1]&.to_i
+      end
+
+      def cached_epic_number(reason)
+        return unless reason.is_a?(Hash) && reason["key"] == "waiting_epic_to_complete"
+
+        Integer(reason.dig("params", "number"), exception: false)
       end
 
       def visible_landing_reason(reason)
         id = cached_prerequisite_id(reason)
         return { key: "waiting_on_dependency" } if id && !@visible_prerequisite_job_ids.include?(id)
+
+        number = cached_epic_number(reason)
+        return { key: "waiting_epic_release" } if number && !@visible_cached_epic_numbers.include?(number)
 
         reason
       end

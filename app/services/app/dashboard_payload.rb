@@ -705,10 +705,13 @@ module App
 
     # Evaluate every gate, but only identify prerequisites the viewer can read.
     # A shared repository can contain Jobs restricted to their origin's owner.
-    def visible_prerequisite_job_ids(jobs)
+    def preload_prerequisite_visibility(jobs)
       ids = jobs.flat_map { |job| job.dependencies.filter_map(&:depends_on_job_id) }
       if blocked_folder_visible? || landing_queue_visible?
-        ids.concat(jobs.filter_map { |job| cached_prerequisite_id(job.landing_queue_blocked_reason) })
+        reasons = jobs.filter_map(&:landing_queue_blocked_reason)
+        ids.concat(reasons.filter_map { |reason| cached_prerequisite_id(reason) })
+        numbers = reasons.filter_map { |reason| cached_epic_number(reason) }.uniq
+        @visible_cached_epic_numbers = Epic.where(repository_id: active_repo_ids, number: numbers).pluck(:number).to_set
       end
       if blocked_folder_visible?
         ids.concat(@dependency_gates.epic_prerequisite_job_ids(jobs.filter_map(&:epic_id).uniq))
@@ -717,13 +720,11 @@ module App
           Array(job.landing_queue_dependency_edges).each { |edge| ids.concat(edge.values_at("from_job_id", "to_job_id")) }
         end
       end
-      return Set.new if ids.empty?
-
-      accessible_jobs_scope.where(repository_id: active_repo_ids, id: ids.uniq).pluck(:id).to_set
+      @visible_prerequisite_job_ids = accessible_jobs_scope.where(repository_id: active_repo_ids, id: ids.uniq).pluck(:id).to_set
     end
 
     def preload_job_runtime_state(jobs)
-      @visible_prerequisite_job_ids = visible_prerequisite_job_ids(jobs)
+      preload_prerequisite_visibility(jobs)
       job_ids = jobs.map(&:id)
       @job_runtime_workflow_counts_by_job_id = PerformanceLogging.phase("dashboard_jobs.preload.workflow_counts", count: job_ids.size) do
         job_ids.empty? ? {} : Workflow.where(job_id: job_ids).group(:job_id).count
