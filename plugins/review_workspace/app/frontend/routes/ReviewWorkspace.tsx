@@ -887,9 +887,13 @@ function BriefLine({ row }: { row: BriefRow }) {
 
 function DecisionShortcut({ combo, description, onAction }: { combo: string; description: string; onAction: () => void }) {
   const { t } = useT("review_workspace")
-  useShortcut(combo, (event) => {
-    if (!event.repeat) onAction()
-  }, { group: t("title"), description })
+  useShortcut(
+    combo,
+    (event) => {
+      if (!event.repeat) onAction()
+    },
+    { group: t("title"), description }
+  )
   return null
 }
 
