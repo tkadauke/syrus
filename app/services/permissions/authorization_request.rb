@@ -53,7 +53,8 @@ module Permissions
     def origin = context.run || context.chat_session || context.job
 
     def reusable_completed_request(decision)
-      return if force_request
+      # Some reads must recheck mutable resource grants in the handler.
+      return if force_request || !descriptor.reuse_completed_result
 
       candidate = ChatPendingAction.where(deduplication_key: deduplication_key(decision, fingerprint), state: "confirmed")
         .where(confirmed_at: RESULT_REUSE_WINDOW.ago..).order(confirmed_at: :desc).first

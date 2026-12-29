@@ -1201,7 +1201,8 @@ support publication.
 Chat agents can list and read rules, checks and violation histories, and
 list links to visible Jobs. Administrators have access across rules. Other
 users need separate grants per rule for rules, checks, violations and Job
-links. Each call asks for approval by default. Coworkers also need the matching
+links. Each read checks current grants and asks for approval by default.
+Large results are paginated to fit 64 KiB. Coworkers also need the matching
 capability. Tools report failure codes and cursor progress with masked evidence.
 They never run SQL or return credentials, raw cursor values or result rows.
 
