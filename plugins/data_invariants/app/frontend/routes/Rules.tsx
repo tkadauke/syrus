@@ -1,3 +1,4 @@
+import { JobLinks } from "./JobLinks"
 import { JobPolicyEditor, type PolicyEditor } from "./JobPolicyEditor"
 import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -393,6 +394,7 @@ function Content({ path, access }: { path: string; access: Access }) {
               <JobPolicyEditor key={rule.id + rule.job_policy} id={rule.id} initial={rule.job_policy} editor={rule.policy_editor} />
             </Panel>
           )}
+          <JobLinks data={resource.data} showEpisodes={rule.violations} />
           {cursor_check && (
             <Panel title={t("cursor")}>
               <Bounds check={cursor_check} />

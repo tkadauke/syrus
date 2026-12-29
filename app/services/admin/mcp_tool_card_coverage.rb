@@ -22,6 +22,7 @@ module Admin
       "hold_job_relaunches" => "generic",
       "eject_train_member" => "generic",
       "rebuild_merge_train" => "generic",
+      "file_data_invariant_job" => "generic",
       "create_data_invariant_rule" => "generic",
       "update_data_invariant_rule" => "generic",
       "enable_data_invariant_rule" => "generic",

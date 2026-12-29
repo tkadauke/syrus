@@ -133,7 +133,7 @@
   "policyTitle": "Consilium operum",
   "jobMode": "Modus creandi",
   "automatic": "Automaticus",
-  "policyHelp": "Consilium mandata curatoris servat. Probationes opera non creant. Si consilium exstinguis, optiones delentur.",
+  "policyHelp": "Job automatice creatum fines infra positos servat. Si consilium exstinguis, optiones delentur.",
   "policyRepo": "Repositorium destinatum",
   "choosePolicyValue": "Elige…",
   "requested_outcome": "Exitus petitus",
@@ -153,5 +153,16 @@
   "promptTemplate": "Formula mandati curatoris",
   "templateHelp": "Signa substituenda",
   "savePolicy": "Serva consilium operum",
-  "instructionLabel": "Mandatum curatoris pro versione {{version}} · {{outcome}}"
+  "instructionLabel": "Mandatum curatoris pro versione {{version}} · {{outcome}}",
+  "fileJob": "Job creare",
+  "reviewJob": "Job in {{repository}} pro violatione #{{id}} creare vel iterum adhibere? Finis petitus — {{outcome}}.",
+  "confirmJob": "Creationem confirma",
+  "cancelJob": "Revoca",
+  "filed": "Job conexum est.",
+  "filingFailed": "Creatio defecit. Consilium inspice et iterum conare.",
+  "verifiedResolution": "Probatio solutionem confirmavit die {{time}}",
+  "unverifiedResolution": "Nulla probatio solutionem confirmavit.",
+  "jobCompleted": "Job perfectum die {{time}}",
+  "newEpisode": "Novus casus observatus die {{time}}",
+  "noNewEpisode": "Nullus novus casus adhuc observatus est. Praeventio incerta manet."
 }
