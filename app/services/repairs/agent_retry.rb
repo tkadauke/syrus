@@ -11,6 +11,17 @@ module Repairs
           account&.credential_generation, model, effort, turns ]))
       end
 
+      # Registration and claim hold the same lineage until commit. The
+      # offer can come from a repeatable-read snapshot taken before the
+      # lock, so read both the latest attempt and its probe id for update.
+      def locked_probe_source
+        step = Lineage.lock!(source.step)
+        return unless step.workflow.failed? && step.failed?
+
+        latest = step.runs.lock.reorder(created_at: :desc, id: :desc).first
+        latest if latest == source && latest.failed?
+      end
+
       def attributes
         { agent_provider: provider, provider_account: account, model:, effort_level: effort,
           artifacts: { "operator_retry" => { "source_run_id" => source.id, "operation" => operation,

@@ -650,8 +650,12 @@ class RetryFailedStepEnqueuer
   end
 
   def passed_probe?
-    @selected.source.artifacts.to_h["retry_probe_id"] == @probe&.id && @probe&.completed? && @probe.result_code == "passed" && @probe.user_id == @selected.source.user_id &&
-      @probe.provider == @selected.provider && @probe.details.to_h["retry_choice"] == @choice
+    return false unless @probe&.completed? && @probe.result_code == "passed"
+    return false unless @probe.provider == @selected.provider && @probe.details.to_h["retry_choice"] == @choice
+
+    source = @selected.locked_probe_source
+    source && @probe.user_id == source.user_id && @probe.details.to_h["source_run_id"] == source.id &&
+      source.artifacts.to_h["retry_probe_id"] == @probe.id
   end
 
   def build_run_for!(step)

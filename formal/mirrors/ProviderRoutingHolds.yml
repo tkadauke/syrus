@@ -21,8 +21,14 @@ models:
       the domain. ProviderRoutingHold's ActiveRecord `active` scope is the
       unmirrorable macro premise that status `active` selects exactly the live
       rows; the mirrored `active?` predicate pins the same status definition for
-      the locked recheck.
+      the locked recheck. The retry protocol also serializes probe registration
+      and claim using a current locking read of the latest Run. The agent retry
+      service spec injects stale pre-lock evidence and an intervening retry.
   mirrors:
+  - path: app/services/repairs/agent_retry.rb
+    owner: Choice
+    method: locked_probe_source
+    sha: 25aa76aa595e4a4f
   - path: app/services/repairs/agent_retry.rb
     owner: AgentRetry
     constant: BUDGET
@@ -90,15 +96,15 @@ models:
   - path: app/services/retry_jobs/modes/agent_retry.rb
     owner: AgentRetry
     method: selection
-    sha: 61f09d3e1ea626d1
+    sha: 73143b63ecb68701
   - path: app/services/retry_jobs/modes/agent_retry.rb
     owner: AgentRetry
     method: probe?
-    sha: 78c1c7ef00159a58
+    sha: 4ad599ab06fa0ca3
   - path: app/services/retry_jobs/modes/agent_retry.rb
     owner: AgentRetry
     method: enqueue_probe
-    sha: f69f2f581970f14f
+    sha: cd10da23817a557d
   - path: app/services/retry_jobs/modes/agent_retry.rb
     owner: AgentRetry
     method: execute
@@ -106,15 +112,15 @@ models:
   - path: app/services/retry_jobs/modes/agent_retry.rb
     owner: AgentRetry
     method: recovery_action
-    sha: afc55c8b71f144c8
+    sha: 2b4d125eb8691db8
   - path: app/services/retry_jobs/modes/agent_retry.rb
     owner: AgentRetry
     method: preflight
-    sha: 1f2baebb94445381
+    sha: 0eb82176f969b634
   - path: app/jobs/recheck_agent_job.rb
     owner: RecheckAgentJob
     method: perform
-    sha: 89c7e40a9e5ec77c
+    sha: 413820ac7564f3fd
   - path: app/jobs/recheck_agent_job.rb
     owner: RecheckAgentJob
     method: finish
@@ -130,7 +136,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: passed_probe?
-    sha: 9780a4deff0f5111
+    sha: 2a1db84583d1bc41
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: build_run_for!

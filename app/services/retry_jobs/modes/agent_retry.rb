@@ -8,23 +8,37 @@ module RetryJobs
       end
 
       def preflight
-        return failure(I18n.t("repairs.choice_stale")) unless selection
+        @selection = selection
+        return failure(I18n.t("repairs.choice_stale")) unless @selection
 
-        success(selection.presentation.merge("source_workflow_id" => source_workflow.id,
-          "failed_step_id" => selection.source.step_id))
+        success(@selection.presentation.merge("source_workflow_id" => @selection.source.step.workflow_id,
+          "failed_step_id" => @selection.source.step_id))
       end
 
-      def recovery_action = selection.operation
-      def probe? = selection.operation == "recheck_external"
+      # Keep the preflight metadata stable across an external call. The
+      # executor independently rebuilds the choice under the workflow lock.
+      def recovery_action = @selection&.operation
+      def probe? = recovery_action == "recheck_external"
 
       def enqueue_probe(actor:, origin:)
-        source = selection.source
-        probe = ProviderProbe.create!(user: source.user, provider: selection.provider,
-          worker_os: source_workflow.planned_execution_requirement.capabilities.fetch("os").first,
-          state: "queued", details: { "retry_choice" => @choice, "source_run_id" => source.id })
-        source.with_lock do
-          source.update!(artifacts: source.artifacts.to_h.merge("retry_probe_id" => probe.id))
+        @selection ||= selection
+        return unless probe?
+
+        probe = Job.transaction do
+          source = @selection.locked_probe_source
+          next unless source
+
+          workflow = source.step.workflow
+          next unless JobPolicy.new(actor, workflow.job).manage_execution?
+
+          registered = ProviderProbe.create!(user: source.user, provider: @selection.provider,
+            worker_os: workflow.planned_execution_requirement.capabilities.fetch("os").first,
+            state: "queued", details: { "retry_choice" => @choice, "source_run_id" => source.id })
+          source.update!(artifacts: source.artifacts.to_h.merge("retry_probe_id" => registered.id))
+          registered
         end
+        return unless probe
+
         queue = WorkerCapabilities.queue_names_for("runs", capabilities: { "os" => [ probe.worker_os ] }).last
         RecheckAgentJob.set(queue:).perform_later(probe.id, actor.id, origin)
         probe
@@ -42,9 +56,10 @@ module RetryJobs
       private
 
       def selection
-        return unless source_workflow && @choice.present?
+        workflow = source_workflow
+        return unless workflow && @choice.present?
 
-        @selection ||= Repairs::Availability.new(job, workflow: source_workflow).offered_choices
+        Repairs::Availability.new(job, workflow:).offered_choices
           .find { |option| option.identity == @choice }
       end
     end
