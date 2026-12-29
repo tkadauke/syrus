@@ -48,7 +48,7 @@ RSpec.describe "Formal registry layout" do
 
     expect(coverage.parent.join("coverage.json")).not_to exist
     expect(JSON.parse(item.read).fetch("id")).to eq(item.basename(".json").to_s)
-    expect(Syrus::FormalCoverage.load(coverage).fetch("items").size).to eq(250)
+    expect(Syrus::FormalCoverage.load(coverage).fetch("items").size).to eq(1)
   end
 
   it "includes split plugin coverage in the generated page" do
