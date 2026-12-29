@@ -58,15 +58,25 @@ module Repairs
       return [] if resolution.held? || resolution.panel?
 
       candidates = resolution.candidates
-      options = candidates.filter_map do |candidate|
+      providers = candidates.map(&:provider).uniq
+      @accounts = user.provider_accounts.where(provider_key: providers).in_position_order.group_by(&:provider_key)
+      routed = candidates.filter_map { |candidate| account_for(candidate) }
+      routed << run.provider_account if run.provider_account
+      @batch = App::ProviderAvailability::Batch.new(user:, providers:, now: Time.current,
+        accounts: routed.uniq.group_by(&:provider_key))
+      @statuses = {}
+      options = {}
+      candidates.each do |candidate|
         next if candidate.provider == run.agent_provider || candidate.reviewer_target.present?
+        next if options.key?(candidate.provider)
+
         account = account_for(candidate)
         next if candidate.account_id.present? && !account
         next unless usable?(candidate.provider, account)
 
-        Choice.new("switch_provider", run, candidate.provider, account, candidate.model, candidate.effort_level, nil)
+        options[candidate.provider] = Choice.new("switch_provider", run, candidate.provider, account, candidate.model, candidate.effort_level, nil)
       end
-      options.uniq!(&:provider)
+      options = options.values
       current = current_choice if candidates.any? { |candidate| matches_source?(candidate) }
       options.unshift(current) if current
       options
@@ -93,9 +103,9 @@ module Repairs
     end
 
     def account_for(candidate)
-      return user.default_provider_account(candidate.provider) unless candidate.account_id.present?
-
-      user.enabled_provider_accounts(candidate.provider).find_by(public_id: candidate.account_id)
+      @accounts[candidate.provider]&.find do |account|
+        account.enabled? && (candidate.account_id.blank? || account.public_id == candidate.account_id)
+      end
     end
 
     def usable?(provider, account, probe: false)
@@ -104,11 +114,15 @@ module Repairs
         return false unless account.enabled? && account.user_id == user.id && account.provider_key == provider
         return false unless adapter.configured_for_account?(account, user:)
       else
-        return false if user.id != job.user_id || user.provider_accounts.exists?(provider_key: provider)
+        return false if user.id != job.user_id || @accounts.key?(provider)
         return false unless adapter.configured_for_user?(user)
       end
       return false if user.provider_availability_overridden?(provider, provider_account: account)
-      status = App::ProviderAvailability.for_user(user, provider, provider_account: account, cached: false)
+      key = [ provider, account&.id ]
+      status = @statuses.fetch(key) do
+        @statuses[key] = App::ProviderAvailability.for_user(user, provider, provider_account: account,
+          cached: false, resolve_default_account: false, batch: @batch)
+      end
       return false unless status
       return false if status[:usage_exhausted] || %w[rate_limited exhausted model_unsupported].include?(status[:state])
       return true if probe && status[:state] == "auth_error"
@@ -118,7 +132,7 @@ module Repairs
 
     def current_choice
       provider = run.agent_provider
-      account = run.provider_account || user.default_provider_account(provider)
+      account = run.provider_account || @accounts[provider]&.find(&:enabled?)
       probe = AUTH.include?(code)
       return unless usable?(provider, account, probe:)
       if probe
