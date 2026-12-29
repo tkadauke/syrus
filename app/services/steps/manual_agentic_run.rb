@@ -49,6 +49,7 @@ module Steps
         Selected base:
         #{workflow.artifact("manual_agentic_run_base")}
 
+        #{workspace_warning}
         Operator instructions:
         #{workflow.artifact("manual_agentic_run_instructions")}
 
@@ -56,6 +57,14 @@ module Steps
 
         #{github_access_guidance}
       PROMPT
+    end
+
+    def workspace_warning
+      source = workflow.artifact("break_glass_workspace")
+      return unless source && source["mode"] == "retry_from_source"
+
+      "The failed workspace was unavailable. Restored #{source.fetch('source')} at #{source.fetch('sha')}. " \
+        "Uncommitted and unpublished local changes were lost. Inspect the restored tree before repairing it."
     end
 
     def github_access_guidance

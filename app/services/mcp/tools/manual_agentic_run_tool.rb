@@ -64,7 +64,7 @@ module Mcp::Tools
 
         base_result = ManualAgenticRun::BaseSelection.for(base).new(
           job: job,
-          payload: { "failed_workflow_id" => failed_workflow_id }.compact
+          payload: { "failed_workflow_id" => failed_workflow_id, "github_access" => github_access }.compact
         ).resolve
         return structured_base_error(base_result) unless base_result.success?
         if push != false && base.to_s == "fresh_checkout"
@@ -90,7 +90,7 @@ module Mcp::Tools
             "base" => base.to_s,
             "instructions" => instructions,
             "push" => push != false,
-            "failed_workflow_id" => failed_workflow_id,
+            "failed_workflow_id" => base_result.artifacts["failed_workflow_id"],
             "github_access" => github_access == true,
             "state_mutations" => state_mutations == true,
             "publication_target" => (ManualAgenticRun.publication_target(job) if github_access && push != false),

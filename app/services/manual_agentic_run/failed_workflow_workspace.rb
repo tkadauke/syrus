@@ -4,6 +4,15 @@ module ManualAgenticRun
       workflow = selected_workflow
       return unavailable unless workflow
 
+      if payload["github_access"] == true
+        # The confirmation server cannot see worker-local files.
+        return Result.new(
+          artifacts: { "manual_agentic_run_base" => "failed_workflow_workspace", "failed_workflow_id" => workflow.id },
+          valid_bases: valid_bases, error: nil,
+          message: I18n.t("repairs.failed_tree", workflow: workflow.slug)
+        )
+      end
+
       path = WorkflowWorkspace.path_for(workflow)
       return unavailable unless path.directory? && workflow.cleaned_up_at.nil?
 
@@ -26,7 +35,9 @@ module ManualAgenticRun
       if payload["failed_workflow_id"].present?
         job.workflows.failed.find_by(id: payload["failed_workflow_id"])
       else
-        job.workflows.failed.where(cleaned_up_at: nil).reorder(created_at: :desc, id: :desc).first
+        failed = job.workflows.failed
+        failed = failed.where(cleaned_up_at: nil) unless payload["github_access"] == true
+        failed.reorder(created_at: :desc, id: :desc).first
       end
     end
 

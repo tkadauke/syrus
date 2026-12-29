@@ -1,0 +1,76 @@
+models:
+- model: RepairWorkspace.lean
+  conformance:
+    mode: fixture
+    oracle: repair_workspace
+    spec: spec/formal/workspace_checkout_source_conformance_spec.rb
+    domain: >-
+      The first setup of a confirmed failed-tree repair under its preparation
+      lock. Exhausts local presence, copy completion, durable availability and
+      SHA match. Worker eligibility, Git transport and file contents are
+      observations supplied by routing, recovery and the filesystem.
+  mirrors:
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: setup_locked
+    sha: a35ad9cd7204cfb2
+  - path: app/services/workflow_workspace.rb
+    owner: WorkflowWorkspace
+    method: checkout_repair_source
+    sha: 35ef691420ddc837
+  - path: app/services/break_glass/workspace.rb
+    owner: Workspace
+    method: initialize
+    sha: b77d8e41d43f7818
+  - path: app/services/break_glass/workspace.rb
+    owner: Workspace
+    method: prepare!
+    sha: bb4520bcb3e12c26
+  - path: app/services/break_glass/workspace.rb
+    owner: Workspace
+    method: snapshot
+    sha: a35fe8175de08951
+  - path: app/services/break_glass/workspace.rb
+    owner: Workspace
+    method: retry_from_source
+    sha: ae77b8365bd152d5
+  - path: app/services/break_glass/workspace.rb
+    owner: Workspace
+    method: refuse!
+    sha: 89187d1e7bd95735
+  - path: app/services/break_glass/workspace.rb
+    owner: Unavailable
+    method: initialize
+    sha: 9445d54805ac0e8d
+  - path: app/services/manual_agentic_run/failed_workflow_workspace.rb
+    owner: FailedWorkflowWorkspace
+    method: resolve
+    sha: f8e99a8ffffe9a4e
+  - path: app/services/manual_agentic_run/failed_workflow_workspace.rb
+    owner: FailedWorkflowWorkspace
+    method: selected_workflow
+    sha: 2702151fbd747c70
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: base_payload
+    sha: b0a321057a809f55
+  - path: app/services/manual_agentic_run/enqueuer.rb
+    owner: Enqueuer
+    method: reserve!
+    sha: 9d894e51667890c2
+  - path: app/services/mcp/tools/manual_agentic_run_tool.rb
+    owner: ManualAgenticRunTool
+    method: call
+    sha: c0a23be9ab966833
+  - path: app/services/steps/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: compose_prompt
+    sha: a8a2dbf7db0400cf
+  - path: app/services/steps/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: workspace_warning
+    sha: 381879890d210181
+  - path: app/services/run_queue_resolver.rb
+    owner: RunQueueResolver
+    method: compatible_resume_queue
+    sha: 232ec33f5bf5e0fc

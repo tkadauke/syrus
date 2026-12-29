@@ -124,6 +124,17 @@ RSpec.describe Mcp::Tools::ManualAgenticRunTool do
     expect(JSON.parse(response_text(response))).to include("error" => "destructive_access_requires_github_access")
   end
 
+  it "pins the failed workflow at confirmation request time without reading the worker filesystem" do
+    repository.update!(installation: Factories.installation(user: admin, account_login: repository.owner), github_repository_id: 12_345)
+    failed = Workflow.create!(job:, trigger_kind: "initial", state: "failed", last_workspace_hostname: "remote")
+    response = described_class.call(job_id: job.id, base: "failed_workflow_workspace", instructions: "Inspect.",
+      reason: "Repair.", github_access: true, expected_outcomes: { pull_request: { state: "open" } },
+      server_context: { chat_session: })
+    parsed = JSON.parse(response_text(response))
+    expect(parsed.fetch("message")).to include(failed.slug, "without local edits")
+    expect(ChatPendingAction.find(parsed.fetch("pending_action_id")).payload.fetch("failed_workflow_id")).to eq(failed.id)
+  end
+
   it "creates a distinct risk confirmation for scoped break-glass access" do
     installation = Factories.installation(user: admin, account_login: repository.owner)
     repository.update!(installation: installation, github_repository_id: 12_345)
