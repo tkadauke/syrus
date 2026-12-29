@@ -304,3 +304,12 @@ it("renders the violations list with a shared status filter and episode links", 
   expect(await screen.findByRole("link", { name: "Episode #8" })).toHaveAttribute("href", "/data_invariants/violations/8")
   expect(screen.getByText("Status")).toBeInTheDocument()
 })
+
+it("wraps the reason search within the results column and keeps the remove button separate", async () => {
+  violationsPage({ violations: [episode], filter: { and: [{ field: "search", op: "contains", value: "import" }] } }, "")
+  const edit = await screen.findByRole("button", { name: /Identity.*import/ })
+  const remove = screen.getByRole("button", { name: /Remove Identity.*filter/ })
+  expect(edit).toHaveClass("min-w-0", "whitespace-normal", "break-words")
+  expect(remove).toHaveClass("shrink-0")
+  expect(edit.closest(".grid-cols-1")).toContainElement(screen.getByText("Detections · 2"))
+})
