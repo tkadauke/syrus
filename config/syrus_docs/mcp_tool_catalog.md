@@ -180,6 +180,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `reconcile_job_state` | chat | essential | write | yes | - | - | - | - | gated (operational) |
 | `reenqueue_work` | chat | essential | write | yes | - | - | - | - | gated (operational) |
 | `refresh_pr_checks` | chat | essential | write | yes | - | - | - | - | gated (operational) |
+| `refresh_push_credentials` | chat | essential | write | no | `chat:coding` | - | - | `coding_mode` | gated (operational) |
 | `rename_chat` | chat | essential | write | no | - | - | - | - | essential |
 | `repair_provider_circuit_evidence` | chat | essential | write | yes | - | - | - | - | deniable (material control) |
 | `repair_queue_affinity` | chat | essential | write | yes | - | - | - | - | gated (operational) |
