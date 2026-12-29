@@ -1,6 +1,6 @@
 import { jsonResponse as buildJsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -1462,6 +1462,13 @@ describe("AdminPlugins", () => {
     expect(screen.getByRole("button", { name: "Update weather to 2.0.0" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Install weather 1.0.0" })).toBeInTheDocument()
     expect(screen.getByText("Loaded and healthy")).toBeVisible()
+
+    await act(async () => {
+      await i18n.changeLanguage("de")
+    })
+    expect(screen.getByText(/Aus der Registry · Offiziell/)).toBeVisible()
+    expect(screen.getByText(/weather 1\.0\.0 · Hochgeladen/)).toBeVisible()
+    expect(screen.getByRole("button", { name: "weather auf 2.0.0 aktualisieren" })).toBeVisible()
   })
 
   it("reloads after a committed removal fails to publish and shows the server error", async () => {

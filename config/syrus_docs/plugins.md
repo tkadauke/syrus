@@ -170,39 +170,32 @@ database, filesystem, network, and credential access. Install only reviewed
 plugin directories from trusted sources. Dropped-in plugins cannot add
 third-party Ruby gems; they may depend on Rails and use Syrus's plugin APIs.
 
-Administrators upload packages in **Admin → Plugins** or run `syrus plugin install PATH`.
-Syrus validates the package and signature, rejects revoked releases, and stages a
-capability manifest for review. It discloses capabilities without changing tool permissions.
-Installs, updates, and removals change desired state only after confirmation (CLI `--yes`).
-Staging leaves installed plugins unchanged.
+In **Admin → Plugins → External**, upload a package or choose **Install** under **Uploaded releases**.
+**Delete** permanently removes an unused copy. **Unsigned local** means the upload lacks a publisher signature.
+Syrus validates packages and signatures and rejects revoked releases. **Uninstall** starts a removal review.
+Review added and removed capabilities, then confirm or **Discard**. Only confirmation changes desired state.
+Declared access does not restrict plugin code. Normal tool permissions still apply.
 
-In **Admin → Plugins → External**, review added and removed access before
-confirming. **Discard** cancels a review. **Uninstall** starts a removal
-review. Under **Uploaded releases**, choose **Install** to reuse a saved
-package or **Delete** to permanently remove an unused copy. An **Unsigned
-local** upload has no publisher signature. Only install code you trust.
-
-If publication fails or the published list has a missing or invalid signature,
-choose **Retry publishing**. Restarting alone cannot load unpublished changes.
-Once published, **Apply changes** restarts all Syrus processes, including
-workers with active runs. If the restart request fails, correct the reported
-problem and choose **Apply changes** again. Check **Convergence** while waiting
-for restart. For degraded plugins, check load errors, dependencies and
-quarantine settings.
+If publication fails or the signature is missing or invalid, choose **Retry publishing** before restarting.
+**Apply changes** loads published changes by restarting all processes, including workers with active runs.
+If the request fails, fix the reported problem and retry. Check **Convergence** for restart progress.
+For degraded plugins, check load errors, dependencies and quarantine settings.
 
 Syrus retries failed manifest writes in the background. If the revision stays at zero or
 the manifest stays stale, restore storage access and run `bin/rails plugin_desired_state:publish`
 in the affected instance. It prints the revision and leaves it unchanged when the signed
 manifest is current. Then select **Admin → Plugins → Apply changes**.
 
-`syrus plugin list` reports versions, trust, sources, and health. `syrus plugin remove NAME`
-stages removal. Lockfiles preserve name, version, digest, source, and registry provenance
-for import/export. The database remains authoritative.
+The CLI stages changes with `syrus plugin install PATH` or `syrus plugin remove NAME`. Scripts confirm with `--yes`.
+`syrus plugin list` shows versions, trust, sources and health. Lockfiles record names, versions, digests,
+sources and registry provenance. The database remains authoritative.
+Importing a lockfile requires confirmation before changes take effect.
 
-`syrus plugin install NAME[@VERSION]` tries stored releases first for rollback, then checks
-`$SYRUS_DATA_ROOT/plugin-registry/index/NAME/VERSION.json` (highest semantic version by default).
-Entries specify `name`, `version`, HTTPS `artifact_url`, and `signature_url`. Downloads follow
-the same validation, trust, storage, and confirmation steps as uploads.
+`syrus plugin install NAME[@VERSION]` first reuses stored releases for rollback, then checks the registry.
+Entries at `$SYRUS_DATA_ROOT/plugin-registry/index/NAME/VERSION.json` specify `name`, `version`,
+`artifact_url` and `signature_url`. Omit the version for the highest indexed semantic version.
+Downloads require HTTPS and a detached signature
+and follow the same validation, trust, storage and confirmation steps as uploads.
 
 The built-in canonical registry is enabled by default and administrators can
 disable it or add additional HTTPS or git+https registries. The legacy
