@@ -1466,6 +1466,33 @@ def runtimeResultFence : Model :=
       operations.flatMap fun openedLease => operations.flatMap fun currentLease =>
         runtimeStateTable.map fun (state, _) => ⟨openedOperation, currentOperation, openedLease, currentLease, state⟩)
 
+def shardTable : List (RepairReuse.Shard × String) :=
+  [(.passed, "passed"), (.testFailed, "test_failed"), (.infrastructureFailed, "infrastructure_failed"),
+   (.inconclusive, "inconclusive"), (.cancelled, "cancelled")]
+instance : ToJson RepairReuse.Shard := ⟨enumToJson shardTable⟩
+instance : FromJson RepairReuse.Shard := ⟨enumFromJson "grader shard" shardTable⟩
+
+structure RerunInput where
+  outcomes : List RepairReuse.Shard
+  same_snapshot : Bool
+  deriving ToJson, FromJson
+
+structure RerunOutput where
+  eligible : Bool
+  reopened : List Bool
+  deriving ToJson, FromJson
+
+/-- All ordered pairs and one mismatching snapshot for each typed outcome. -/
+def graderRerun : Model :=
+  let shards := shardTable.map (·.1)
+  Model.ofFn "grader_rerun" .fixture
+    (fun (i : RerunInput) =>
+      let batch : List RepairReuse.Member := i.outcomes.zipIdx.map fun (s, n) =>
+        ⟨s, n == 0 || i.same_snapshot⟩
+      let ok := RepairReuse.accepts batch
+      ({ eligible := ok, reopened := batch.map fun m => ok && (RepairReuse.reset m).isNone } : RerunOutput))
+    (shards.flatMap fun a => (shards.map fun b => ⟨[a, b], true⟩) ++ [⟨[.testFailed, a], false⟩])
+
 /-! ## `grader_collect_evidence`: `Steps::GraderCollect` pass decision -/
 
 structure GraderCollectInput where
@@ -1998,12 +2025,12 @@ def legalPairs : Model :=
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
   [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, repairWorkspace, chatTurns, chatProviderPin, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, breakGlassFence, breakGlassEffects, breakGlass, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   sourceTransfer, sourceFingerprint, deploySecretRedaction, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety]
+   sourceTransfer, sourceFingerprint, deploySecretRedaction, runtimeResultFence, graderRerun, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 2304, 20, 16, 56, 64, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 32, 20, 12, 96, 2304, 20, 16, 56, 64, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
 
 end Oracle
 end SyrusModel
