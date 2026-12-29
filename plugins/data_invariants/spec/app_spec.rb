@@ -66,6 +66,33 @@ RSpec.describe "Data Invariants application", type: :request do
     expect(target.reload.name).to eq("Reports")
   end
 
+  it "checks the schedule editor's credential scope and surface independently of the publisher" do
+    credential = CredentialStore::Credential.create!(name: "Reports", credential_type: "data_invariants.postgresql",
+      scope_type: "instance", created_by: admin, payload: "private", allowed_surfaces: [ "admin" ])
+    remote = DataInvariants::Target.create!(name: "External", adapter: "postgresql", credential_id: credential.id)
+    scheduled = remote.rules.create!(name: "Orders", interval_seconds: 3600)
+    version = scheduled.versions.build(number: 1, sql: "SELECT id FROM orders", evaluation: { author_id: admin.id })
+    version.save!(validate: false) # Stand in for an already published version without connecting to a database.
+    scheduled.update_columns(enabled: true, active_version_id: version.id)
+    scheduled.view_grants.create!(user_id: user.id, resource: "rules")
+    %w[edit activate].each { |action| remote.action_grants.create!(user_id: user.id, action: action) }
+    url = "#{api}/rules/#{scheduled.id}/schedule"
+
+    post url, params: { interval_seconds: 1 }, as: :json
+    expect(response).to have_http_status(:not_found)
+    expect(scheduled.reload.interval_seconds).to eq(3600)
+
+    credential.update!(allowed_surfaces: %w[admin api], scope_type: "user", scope_id: admin.id)
+    post url, params: { interval_seconds: 1 }, as: :json
+    expect(response).to have_http_status(:not_found)
+    expect(scheduled.reload.interval_seconds).to eq(3600)
+
+    credential.update!(scope_type: "instance", scope_id: nil)
+    post url, params: { interval_seconds: 60 }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(scheduled.reload.interval_seconds).to eq(60)
+  end
+
   it "shows only authorized history with typed bounds and redacted failures" do
     version = rule.versions.build(number: 1, sql: "SELECT private", evaluation: { parameters: [ { value: "private" } ] })
     version.save!(validate: false) # Historical version, no live database.
