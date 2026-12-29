@@ -507,6 +507,14 @@ can access. L1–L3 describe impact, while L4 describes planned work such as a
 migration or drill. The reference and previous readable addresses survive
 renames. Disabling the plugin preserves these records.
 
+Review **Filing requests** in Incidents before a reference is assigned.
+A signed-in operator with read and write access to all proposed repositories
+can file once or deny with a reason. On the incident page, human responders
+can confirm resolution, review sign-off or reopening. Sharing history with
+another repository also requires write access there. Each decision records
+the actor and evidence. A changed audience or incident requires fresh
+confirmation. Agents and bearer tokens cannot approve requests.
+
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`
 targets, report documents that are already archived, and present one operator

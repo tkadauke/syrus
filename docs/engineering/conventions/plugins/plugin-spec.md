@@ -292,7 +292,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::CoverageParseResult` (since 0.1.16) — Carries a parsed coverage report (raw data and line percentage) returned by a coverage analyzer; the report parsers are not promised. Only the listed members are supported. Supported members: `lines_pct`, `new`, `raw`.
 - `Syrus::Host::CoverageParsers` (since 0.1.16) — Parses the shared lcov and Cobertura coverage report formats for the ecosystem coverage contract. Only the listed members are supported. Supported members: `for`.
 - `Syrus::Host::CredentialProbe` (since 0.1.16) — Carries the outcome of validating a saved credential (Result) and the probe timeout (TIMEOUT_SECONDS) that agent-provider credential probes share, and validates a saved credential through call; the individual probes are not promised. Only the listed members are supported. Supported members: `Result`, `TIMEOUT_SECONDS`, `call`.
-- `Syrus::Host::Current` (since 0.1.16) — Exposes the authenticated user and repository delegation (nil for an ordinary session, empty for no delegated repositories). Only the listed members are supported. Supported members: `api_user`, `delegated_repository_ids`, `user`.
+- `Syrus::Host::Current` (since 0.1.16) — Exposes the authenticated user and repository delegation (nil for an ordinary session, empty for no delegated repositories). interactive_user returns a user only for a live browser session without an API identity. Only the listed members are supported. Supported members: `api_user`, `delegated_repository_ids`, `interactive_user`, `user`.
 - `Syrus::Host::DataCleanup` (since 0.1.16) — Runs a plugin's data cleanup when it is disabled or removed; scheduling is not promised. Only the listed members are supported. Supported members: `register`.
 - `Syrus::Host::DeliveryPolicy` (since 0.1.16) — Main-branch health plugin access to a core workflow/landing internal; only the listed members are supported and everything else on it is internal. Only the listed members are supported. Supported members: `for`.
 - `Syrus::Host::DiffReviewAnnotationProvider` (since 0.1.16) — Declarative plugin point a plugin includes to contribute; the contribution hooks it documents are the contract and host dispatch is not promised. Only the listed members are supported.
@@ -688,4 +688,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 161619 bytes (UTF-8, including this line).
+Size: 161728 bytes (UTF-8, including this line).

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
 import { jsonResponse } from "@app/testSupport"
@@ -52,4 +52,38 @@ it("uses only the scoped preview endpoint and renders title markup as text", asy
   visit("/preview")
   expect(await screen.findByText(title)).toBeInTheDocument()
   expect(String(fetch.mock.calls[0][0])).toContain("/api/v1/app/incidents/7/preview")
+})
+
+it("shows evidence to readers and sends only the displayed revision and decision for eligible humans", async () => {
+  const row = {
+    id: 8,
+    action: "resolve",
+    revision: "checked",
+    rationale: "Fixed",
+    evidence: "Checks passed",
+    requester: { user_id: 4, run_id: 22, created_at: "2026-01-01T00:00:00Z" },
+    proposal: { verification: "Retested" },
+    can_decide: true,
+    can_withdraw: false,
+    decision: null
+  }
+  const fetch = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(async (url) =>
+      jsonResponse(
+        String(url).includes("incident_decisions")
+          ? { decisions: [row, { ...row, id: 9, can_decide: false, evidence: "Read only" }], state: "active" }
+          : { incident: { ...incident, repositories: [] } }
+      )
+    )
+  visit("/incidents/INC-7")
+  expect(await screen.findByText("Checks passed")).toBeInTheDocument()
+  expect(screen.getByText("Read only")).toBeInTheDocument()
+  expect(screen.getAllByRole("button", { name: /^(Accept|Deny)$/ })).toHaveLength(2)
+  expect(screen.getByRole("button", { name: "Deny" })).toBeDisabled()
+  fireEvent.click(screen.getByRole("button", { name: "Accept" }))
+  await waitFor(() => {
+    const call = fetch.mock.calls.find(([url]) => String(url).endsWith("/8/decide"))
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ outcome: "accepted", revision: "checked", reason: null })
+  })
 })

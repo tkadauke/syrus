@@ -27,6 +27,13 @@ class Current < ActiveSupport::CurrentAttributes
     context.allowed_repository_ids.presence || [ context.repository&.id ].compact
   end
 
+  # Only persisted browser sessions can supply a human signature.
+  def interactive_user
+    return if api_user || !session.is_a?(Session) || !session.persisted?
+
+    session.user if Session.exists?(id: session.id, user_id: session.user_id)
+  end
+
   def user
     api_user || session&.user
   end

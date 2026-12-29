@@ -1,3 +1,4 @@
+import { Decisions } from "./Decisions"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router-dom"
 import { getJson } from "@app/api/client"
@@ -65,6 +66,7 @@ export function IncidentList({ repositoryId }: { repositoryId?: string }) {
   return (
     <section className="mx-auto max-w-3xl space-y-4 p-4">
       <h1 className="text-xl font-semibold">{t("title")}</h1>
+      {!repositoryId && !before && <Decisions />}
       {data.incidents.length === 0 ? (
         <p>{t("empty")}</p>
       ) : (
@@ -113,6 +115,7 @@ export function IncidentDetail({ reference }: { reference: string }) {
           </li>
         ))}
       </ul>
+      <Decisions reference={record.display_id} />
     </article>
   )
 }
