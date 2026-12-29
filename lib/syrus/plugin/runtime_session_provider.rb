@@ -116,6 +116,10 @@ module Syrus
       end
 
       # Captures a point-in-time view of the session (e.g. a screenshot).
+      # For a visual-review Run, return MCP image blocks in :content for
+      # runtime_capture_artifact to persist after the result fence. Set
+      # :inline_image to true to show those blocks directly to the reviewer
+      # instead of serializing the provider result as JSON.
       def snapshot(_session_id, _options)
         raise NotImplementedError, "#{self.class}#snapshot is required"
       end

@@ -44,7 +44,7 @@ models:
   - path: app/services/mcp/tools/runtime_session_tool_support.rb
     owner: RuntimeSessionToolSupport
     method: with_provider_call
-    sha: 301faae78ec9957c
+    sha: 51a52dd04d540b33
   - path: app/services/mcp/tools/runtime_launch_tool.rb
     owner: RuntimeLaunchTool
     method: call
@@ -68,4 +68,4 @@ models:
   - path: app/services/mcp/tools/runtime_capture_artifact_tool.rb
     owner: RuntimeCaptureArtifactTool
     method: call
-    sha: 22ab71f1c86a2431
+    sha: ad581a17d7966b5a

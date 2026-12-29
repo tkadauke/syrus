@@ -148,7 +148,7 @@ module SyrusMcp
               content_type: mime_type,
               byte_size: image_data.bytesize,
               metadata: captured[:metadata]
-            ),
+            ).merge(server_context[:runtime_capture].to_h),
             **TypedArtifactProvenance.for_run(run)
           )
         end
