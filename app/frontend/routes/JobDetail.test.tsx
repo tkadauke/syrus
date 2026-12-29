@@ -1790,18 +1790,25 @@ describe("JobDetailView", () => {
     expect(menu).toHaveClass("fixed", "z-20")
   })
 
-  it("explains how to replace an orphaned proposal without releasing the Job", () => {
+  it.each([false, true])("explains how to replace an orphaned proposal with another blocker present: %s", (mixed) => {
     const orphan = {
       id: 13, source: "manual", manual: true, pending: true, succeeded: false,
-      unresolved_slug: "release", unresolved_ref_state: "orphaned" as const,
+      satisfaction_mode: "landed" as const, unresolved_slug: "release", unresolved_ref_state: "orphaned" as const,
       depends_on_epic: null, depends_on_job: null
     }
+    const rollout = {
+      ...orphan, id: 14, unresolved_slug: "api", unresolved_ref_state: "actionable" as const,
+      satisfaction_mode: "deployment_stage" as const, required_deployment_stage_name: "production"
+    }
+    const blockers = mixed ? [rollout, orphan] : [orphan]
     renderJobDetail(jobPayload({
       job: { ...baseJob(), state: "queued", summary_state: "queued" },
-      dependencies: [orphan], unsatisfied_dependencies: [orphan]
+      dependencies: blockers, unsatisfied_dependencies: blockers
     }))
 
     expect(screen.getAllByText(/Proposal release is unavailable. Add a replacement dependency/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/will start automatically/)).not.toBeInTheDocument()
+    expect(screen.getByText(/This Job stays blocked until you remove all unavailable dependencies and the remaining requirements are satisfied/)).toBeInTheDocument()
   })
 
   it("renders dependency blockers as copyable Job slugs with status pills", () => {
