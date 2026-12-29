@@ -50,6 +50,14 @@ RSpec.describe Syrus::Host::PublicApis do
     expect(Syrus::Host::Steps).to respond_to(:where, :joins)
   end
 
+  it "declares the host methods used for database profile discovery and listing audits" do
+    apis = Syrus::Host.apis.index_by(&:name)
+    expect(apis.fetch("Syrus::Host::DatabaseProfiles").members).to include("configured?", "connections")
+    expect(apis.fetch("Syrus::Host::MysqlQueryAudit").members).to include("create!", "record_listing!")
+    expect(Syrus::Host::DatabaseProfiles).to respond_to(:configured?, :connections)
+    expect(Syrus::Host::MysqlQueryAudit).to respond_to(:create!, :record_listing!)
+  end
+
   it "reads agent-runtime defaults from core without exposing the invocation engine" do
     runtime = Syrus::Host::AgentRuntime
 
