@@ -3,7 +3,7 @@ models:
   mirrors:
   - path: app/frontend/lib/entityStore.ts
     function: upsertEntity
-    sha: 2794b18f2371fdca
+    sha: edadbe894e6272bd
   - path: app/frontend/lib/entityStore.ts
     function: mergeFields
     sha: fff05df0af353a3b
@@ -18,6 +18,6 @@ models:
     oracle: entity_merge
     spec: app/frontend/lib/formalConformance.test.ts
     fixture: formal/fixtures/entity_merge.json
-    domain: The fixture covers revisioned writes with integer fields. Production callers
-      may supply additional JSON-compatible fields and string revisions, but field merging
-      is uniform by key and compareRevision separately mirrors revision ordering.
+    domain: Revisioned writes to independent integer fields and to the Job closure_reason
+      and work_status pair. Present values are integer tokens, omission is null.
+      String revisions and unrevisioned fill-only writes are outside the fixture.
