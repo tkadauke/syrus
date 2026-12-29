@@ -194,6 +194,96 @@ RSpec.describe DataInvariants::Violation do
       end
     end
 
+    it "reclaims the slot on reopen and starts cooldown and recurrence at the second closure" do
+      scan
+      original = rule.violations.sole
+      job = repo.jobs.sole
+      job.close!
+      scan
+      expect(DataInvariants::Filing.active).to be_empty
+      travel 11.minutes do
+        job.reopen!
+        expect(observations(original)).to include(completed_at: nil, recurrence_observed_at: nil)
+        rows << rows.first.merge("part" => 2)
+        expect { scan }.not_to change(Job, :count)
+        expect(DataInvariants::Filing.active.sole.job_id).to eq(job.id)
+        expect(rule.violations.last.job_links.sole.job_id).to eq(job.id)
+        travel 1.minute
+        job.close!
+        expect(observations(original)).to include(completed_at: job.finished_at, recurrence_observed_at: nil)
+        travel 1.minute
+        rows << rows.first.merge("part" => 3)
+        expect { scan }.not_to change(Job, :count)
+        expect(DataInvariants::Filing.sole.completed_at).to eq(job.finished_at)
+        expect(observations(original)[:recurrence_observed_at]).to be_present
+      end
+    end
+
+    it "keeps the current owner when an older Job reopens and reuses the older Job when the owner closes" do
+      scan
+      older = repo.jobs.sole
+      older.close!
+      travel 11.minutes do
+        rows << rows.first.merge("part" => 2)
+        scan
+        current = repo.jobs.where.not(id: older.id).sole
+        older.reopen!
+        rows << rows.first.merge("part" => 3)
+        scan
+        expect(rule.violations.last.job_links.sole.job_id).to eq(current.id)
+        current.close!
+        rows << rows.first.merge("part" => 4)
+        scan
+        expect(DataInvariants::Filing.active.sole.job_id).to eq(older.id)
+        expect(rule.violations.last.job_links.sole.job_id).to eq(older.id)
+        expect(repo.jobs.count).to eq(2)
+      end
+    end
+
+    it "reads active identity owners and instructions in constant queries across recurrences" do
+      rule.update!(job_settings: settings.merge("grouping_key" => "violation", "max_active_jobs" => 3))
+      samples = (1..3).map { |part| rows.first.merge("part" => part) }
+      rows.replace(samples)
+      scan
+      owners = DataInvariants::Filing.active.pluck(:group_key, :job_id).to_h
+      expect(owners.size).to eq(3)
+      reads = [ 1, 3 ].map do |count|
+        rows.clear
+        scan
+        rows.replace(samples.first(count))
+        queries = []
+        capture = lambda do |event|
+          sql = event.payload[:sql]
+          queries << sql if sql.match?(/\ASELECT .*FROM [`"](?:jobs|data_invariants_filings|data_invariants_job_links)[`"]/i)
+        end
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { scan }
+        expect(rule.reload.pending_filing_check_id).to be_nil
+        episodes = rule.violations.unresolved
+        expect(episodes.count).to eq(count)
+        episodes.each { |episode| expect(episode.job_links.sole.job_id).to eq(owners.fetch(episode.fingerprint)) }
+        queries.size
+      end
+      expect(reads.first).to be_positive
+      expect(reads.last).to eq(reads.first)
+    end
+
+    it "isolates a Job reopened in a previous destination from other identities" do
+      rule.update!(job_settings: settings.merge("grouping_key" => "violation", "max_active_jobs" => 2))
+      scan
+      job = repo.jobs.sole
+      job.close!
+      saved = rows.shift
+      scan
+      other = Factories.repository(user: user)
+      rule.update!(job_settings: rule.job_settings.merge("repository_id" => other.id))
+      job.reopen!
+      rows.push(saved, saved.merge("part" => 2))
+      expect { scan }.to change { other.jobs.count }.by(1)
+      expect(rule.reload.pending_filing_check_id).to be_nil
+      expect(rule.violations.unresolved.first.job_links).to be_empty
+      expect(rule.violations.unresolved.last.job_links.sole.job_id).to eq(other.jobs.sole.id)
+    end
+
     it "keeps completed evidence and rolls back a Job if the link fails, then retries once" do
       allow(DataInvariants::JobLink).to receive(:new).and_raise(DataInvariants::JobFiling::Failed)
       expect { expect(scan.state).to eq("completed") }.not_to change(Job, :count)
