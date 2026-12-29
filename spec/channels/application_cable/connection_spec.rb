@@ -85,7 +85,7 @@ RSpec.describe ApplicationCable::Connection, type: :channel do
 
     accepted = connection.with_current_credentials { lock_observations << :handoff }
 
-    expect(accepted).to be(true)
+    expect(accepted).to eq(:delivered)
     expect(lock_observations).to eq([ :user, :session, :handoff ])
   end
 
@@ -94,7 +94,27 @@ RSpec.describe ApplicationCable::Connection, type: :channel do
     connect "/cable", headers: { "Authorization" => "Bearer syrus_desktop_token" }
     allow(User).to receive(:lock).and_raise(ActiveRecord::ConnectionNotEstablished)
 
-    expect(connection.with_current_credentials { raise "must not hand off" }).to be(false)
+    expect(connection.with_current_credentials { raise "must not hand off" }).to eq(:unavailable)
+  end
+
+  it "reports a lock wait timeout on the user's row as unavailable, not revoked" do
+    Factories.user(api_token: "syrus_desktop_token")
+    connect "/cable", headers: { "Authorization" => "Bearer syrus_desktop_token" }
+    allow(User).to receive(:lock).and_raise(ActiveRecord::LockWaitTimeout)
+
+    expect(connection.with_current_credentials { raise "must not hand off" }).to eq(:unavailable)
+  end
+
+  it "refuses a revoked credential for good but asks the client to retry an unanswerable check" do
+    Factories.user(api_token: "syrus_desktop_token")
+    connect "/cable", headers: { "Authorization" => "Bearer syrus_desktop_token" }
+    allow(connection).to receive(:close)
+
+    connection.refuse_for_credentials(:unavailable)
+    connection.refuse_for_credentials(:revoked)
+
+    expect(connection).to have_received(:close).with(reason: "credentials_unavailable", reconnect: true).ordered
+    expect(connection).to have_received(:close).with(reason: "unauthorized", reconnect: false).ordered
   end
 
   it "fails closed when credential freshness cannot be read" do
@@ -103,6 +123,7 @@ RSpec.describe ApplicationCable::Connection, type: :channel do
     allow(User).to receive(:where).and_raise(ActiveRecord::ConnectionNotEstablished)
 
     expect(connection.credentials_current?).to be(false)
+    expect(connection.credential_status).to eq(:unavailable)
   end
 
   it "rejects an invalid API token in the Authorization header" do
