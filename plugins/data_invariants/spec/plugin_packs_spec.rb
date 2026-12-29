@@ -14,6 +14,7 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
 
   before do
     allow(registry).to receive(:all_plugins).and_return(installed)
+    PluginRecord.where(name: manifests.keys).update_all(enabled: true)
   end
 
   it "covers bundled schemas even when the original migrations predate plugin extraction" do
@@ -55,6 +56,13 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
     expect(registry.providers_with_owner_for("data_invariants:rule_pack")).to be_empty
   end
 
+  it "rejects a stale host manifest after persisted disablement" do
+    ids = manifests.values.flat_map { |manifest| manifest.fetch("tables").values.map { |ref| ref.split("/").first } }.uniq
+    expect(ids).to all(satisfy { |id| described_class.available?(id) })
+    PluginRecord.find_by!(name: "data_invariants").update_column(:enabled, false)
+    expect(ids.none? { |id| described_class.available?(id) }).to be(true)
+  end
+
   def insert(db, table, row)
     columns = row.keys.map { |key| "`#{key}`" }.join(", ")
     db.execute("INSERT INTO `#{table}` (#{columns}) VALUES (#{Array.new(row.size, '?').join(', ')})", row.values)
@@ -82,15 +90,16 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
       key = search ? "rowid" : "id"
       insert(db, table, data.fetch("valid").merge(key => 101))
       expect(db.execute(sql, binds)).to be_empty
-      insert(db, table, data.fetch("invalid").merge(key => 1))
-      expect(db.execute(sql, binds)).to eq([ [ 1 ] ])
-      db.execute("DELETE FROM #{table} WHERE #{key} = 1")
-      expect(db.execute(sql, binds)).to be_empty
+      [ data.fetch("invalid"), *data.fetch("additional_invalid", []) ].each do |row|
+        insert(db, table, row.merge(key => 1))
+        expect(db.execute(sql, binds)).to eq([ [ 1 ] ])
+        db.execute("DELETE FROM #{table} WHERE #{key} = 1")
+        expect(db.execute(sql, binds)).to be_empty
+      end
     end
   end
 
   it "keeps installed versions, checks and violations readable while blocking new work after owner removal" do
-    %w[credential_store data_invariants].each { |name| PluginRecord.find_by!(name: name).update!(enabled: true) }
     user = Factories.user(admin: true)
     context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user)
     target = DataInvariants::Target.create!(name: "Local", adapter: "syrus")
@@ -110,11 +119,13 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
         source
       end
     end
+    disable_during_scan = nil
     allow(database).to receive(:scan) do |pages|
       pages.observe!("epoch" => "123456")
       pages.each do |_, pass|
         pages.columns!([ "row_id" ], pass)
         pages.add!("row_id" => 7)
+        disable_during_scan&.update_column(:enabled, false)
       end
       source
     end
@@ -130,16 +141,26 @@ RSpec.describe DataInvariants::RulePack, "plugin contributions" do
     completed = DataInvariants::Scheduler.manual!(rule, user: user)
     DataInvariants::CheckJob.perform_now(completed.id)
     expect(completed.reload.outcome).to eq("violations")
+    interrupted = DataInvariants::Scheduler.manual!(rule, user: user)
     queued = DataInvariants::Scheduler.manual!(rule, user: user)
 
-    installed.map! { |plugin| plugin.name == owner ? plugin.with(enabled: false) : plugin }
+    # Another process disabled the contributor while this worker still
+    # has the enabled manifest. Bypass local lifecycle callbacks.
+    disable_during_scan = PluginRecord.find_by!(name: owner)
+    DataInvariants::CheckJob.perform_now(interrupted.id)
+    expect(interrupted.reload.state).to eq("disabled")
+    expect(interrupted.pages_completed).to eq(0)
+    expect(interrupted.occurrences).to be_empty
+    expect(registry.providers_with_owner_for("data_invariants:rule_pack").map(&:first)).to include(owner)
+    expect { described_class.load(pack.id, version: 1) }.to raise_error(described_class::Invalid)
+    expect { pack.install!(target: target, context: context) }.to raise_error(described_class::Invalid)
     expect(version.reload.pack_available?).to be(false)
     expect(DataInvariants::Scheduler.manual!(rule, user: user).state).to eq("disabled")
     expect { DataInvariants::Scheduler.schedule_due! }.not_to change(DataInvariants::Check, :count)
     expect { activation.activate!(version_id: version.id, operation: "full_reset") }.to raise_error(DataInvariants::RuleActivation::Invalid)
     DataInvariants::CheckJob.perform_now(queued.id)
     expect(queued.reload.state).to eq("disabled")
-    expect(database).to have_received(:scan).once
+    expect(database).to have_received(:scan).twice
     installed.reject! { |plugin| plugin.name == owner }
     expect(completed.reload.rule_version.evaluation.fetch("pack")).to include("id" => pack.id, "checksum" => pack.checksum)
     expect(completed.rule_version.sql).to eq(version.sql)
