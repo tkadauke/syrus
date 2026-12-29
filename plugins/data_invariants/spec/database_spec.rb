@@ -342,6 +342,22 @@ RSpec.describe DataInvariants::Database do
     let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "mysql", credential_id: credential.id, connection_id: connection.id) }
   end
 
+  describe "verified MySQL invariant reads" do
+    include_context "MySQL target"
+
+    [ nil, 1 ].each do |status|
+      it "refuses to connect when the native TLS setter returns #{status.inspect}" do
+        PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: true)
+        connection.update!(tls_mode: "verify_full")
+        stub_const("Mysql2::Client::SSL_MODE_VERIFY_IDENTITY", 5)
+        expect_any_instance_of(Mysql2::Client).to receive(:ssl_mode=).with(5).and_return(status)
+        expect_any_instance_of(Mysql2::Client).not_to receive(:connect)
+
+        expect { database.server_time }.to raise_error(described_class::Unavailable)
+      end
+    end
+  end
+
   describe "publishing against a mutable MySQL connection" do
     include_context "MySQL target"
     let(:rule) { target.rules.create!(name: "Accounts") }

@@ -44,7 +44,10 @@ module MysqlDbBrowser
             "schemas" => -> { inspector.databases },
             "tables" => -> { inspector.tables(schema) },
             "describe" => -> { inspector.table(schema, table) },
-            "query" => -> { PostgresqlExecutor.new(profile, **options).execute(sql, user: context.user, binds:, limit:) }
+            "query" => lambda {
+              # Audit redaction depends on the leased password. Never echo its matches to agents.
+              PostgresqlExecutor.new(profile, **options).execute(sql, user: context.user, binds:, limit:).except(:statement)
+            }
           }.fetch(action).call
         end
         MCP::Tool::Response.new([ { type: "text", text: JSON.pretty_generate(payload) } ])
