@@ -1,0 +1,3 @@
+en:
+  mysql_db_browser:
+    postgresql_read_only: "PostgreSQL accepts one read-only SELECT or non-executing EXPLAIN with scalar parameters. Writes, locks and EXPLAIN ANALYZE are unavailable."

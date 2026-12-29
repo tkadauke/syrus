@@ -1,6 +1,7 @@
 import { deleteJson, getJson, patchJson, postJson } from "@app/api/client"
 
 export type MysqlConnectionRow = {
+  engine?: "mysql" | "postgresql"
   id: number
   label: string
   host: string
@@ -45,8 +46,9 @@ export type MysqlConnectionTestResult = {
   error?: string
 }
 
-export function fetchMysqlConnections() {
-  return getJson<{ mysql_connections: MysqlConnectionRow[] }>("/api/v1/app/admin/mysql_connections")
+export async function fetchMysqlConnections() {
+  const data = await getJson<{ mysql_connections: MysqlConnectionRow[]; postgresql_connections?: MysqlConnectionRow[] }>("/api/v1/app/admin/mysql_connections")
+  return { mysql_connections: [...data.mysql_connections, ...(data.postgresql_connections ?? [])] }
 }
 
 export function fetchCredentialScopeOptions() {

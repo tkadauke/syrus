@@ -3,6 +3,8 @@ module Api
     module App
       module Admin
         class MysqlSchemaController < Syrus::Host::AppAdminController
+          include BrowserConnection
+
           before_action :require_mysql_db_browser_enabled
           before_action :set_connection
 
@@ -32,19 +34,8 @@ module Api
             @inspector ||= ::MysqlDbBrowser::SchemaInspector.new(
               @connection,
               context: admin_credential_context,
-              tool_name: ::MysqlDbBrowser::CredentialMaterial::ADMIN_TOOL_NAME
+              tool_name: @dialect.admin
             )
-          end
-
-          def admin_credential_context
-            Syrus::Host::ToolContext.new(
-              surface: Syrus::Host::MysqlConnection::ADMIN_SURFACE, role: nil, user: Syrus::Host::Current.user,
-              allowed_repository_ids: Syrus::Host::RepositoryRecord.ids
-            )
-          end
-
-          def set_connection
-            @connection = Syrus::Host::MysqlConnection.find(params[:id])
           end
 
           def require_mysql_db_browser_enabled

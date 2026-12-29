@@ -42,11 +42,33 @@ module MysqlDbBrowser
       }
     )
 
+    def self.postgresql? = Syrus::Host::DatabaseProfiles.configured?(engine: "postgresql")
+    def self.gated? = super || (MysqlDbBrowser.enabled? && postgresql?)
+    def self.tool_classes = postgresql? ? [ *super, PostgresqlReadTool ] : super
+
+    def self.postgresql_profiles(user)
+      context = Syrus::Host::ToolContext.new(surface: :chat, role: Syrus::Host::AgentRole::CHAT_PLANNER, user:)
+      Array(PostgresqlReadTool.service(context)&.list)
+    end
+
+    def self.coworker_grants
+      super + [ {
+        name: "postgresql.read", label: "Read PostgreSQL connections",
+        description: "Inspect schemas and run read-only PostgreSQL queries.",
+        default_policy: "confirm", maximum_policy: "auto", tools: [ PostgresqlReadTool.tool_name ],
+        scope_options_callback: ->(user:) { postgresql_profiles(user).map(&:id) },
+        scope_label_callback: ->(id) { "PostgreSQL #{id}" },
+        valid_scope_callback: ->(id, user:) { postgresql_profiles(user).any? { |profile| profile.id.to_s == id.to_s } },
+        unconfigured_remediation: "Enable agent access on a PostgreSQL profile with an authorized credential."
+      } ]
+    end
+
     def self.available_for?(_chat_session, tier:)
       %i[essential deferred].include?(tier.to_sym) && gated?
     end
 
     DESCRIPTORS = {
+      "postgresql_read" => "postgresql.query/read@v1",
       "mysql_db_browser_list_connections" => "mysql.connection/list@v1",
       "mysql_db_browser_list_databases" => "mysql.database/list@v1",
       "mysql_db_browser_list_tables" => "mysql.table/list@v1",
@@ -56,6 +78,7 @@ module MysqlDbBrowser
 
     def self.tool_definitions(tier: nil, context: nil)
       super.map do |definition|
+        definition = definition.merge(coworker_safe: true, capability: "postgresql.read") if definition[:name] == PostgresqlReadTool.tool_name
         definition.merge(capability_descriptor: PermissionProvider.capability_descriptor(DESCRIPTORS.fetch(definition.fetch(:name))))
       end
     end
