@@ -20,13 +20,16 @@ module DataInvariants
     validates :replica_credential_id, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
     validate :valid_limits
 
-    def read_credential_id = replica_credential_id || credential_id
+    def read_credential_id = Database.adapter_for(self).reader(self)
     def limits = RuntimeBudget::DEFAULTS.merge(runtime_limits || {})
 
     def database(context:) = Database.for(self, context: context)
 
     def credential_available?
-      credential = CredentialStore::Credential.active.select(:expires_at).find_by(id: read_credential_id)
+      reader = read_credential_id
+      return false unless reader
+
+      credential = CredentialStore::Credential.active.select(:expires_at).find_by(id: reader)
       credential && !credential.expired?
     end
 

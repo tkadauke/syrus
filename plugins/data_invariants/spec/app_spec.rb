@@ -162,6 +162,31 @@ RSpec.describe "Data Invariants application", type: :request do
     expect(response.body).not_to match(/private|credential_id/)
   end
 
+  it "offers explicit local registration only for an authorized, matching read-only connection" do
+    sign_in_as(admin)
+    args = { name: "Local", adapter: "syrus" }
+    post "#{api}/targets", params: args, as: :json
+    expect(response).to have_http_status(:not_found)
+
+    PluginRecord.find_by!(name: "mysql_db_browser").update!(enabled: true)
+    reader = Syrus::Host::MysqlConnection.new(label: "Reader", host: "db.example.org", port: 3306,
+      username: "reader", default_database: "primary", allow_writes: false).tap(&:save!)
+    credential = MysqlDbBrowser::CredentialMaterial.store!(reader, "private", user: admin)
+    allow(DataInvariants::Database::LocalMysql).to receive(:primary).and_return(
+      { adapter: "mysql2", host: reader.host, database: reader.default_database, username: "writer" })
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("SYRUS_INVARIANTS_READER_CREDENTIAL_ID").and_return(credential.id.to_s)
+
+    expect { get api }.not_to change(DataInvariants::Target, :count)
+    expect(response.parsed_body.fetch("local_target")).to be(true)
+    post "#{api}/targets", params: args.merge(credential_id: credential.id), as: :json
+    expect(response).to have_http_status(:not_found)
+    post "#{api}/targets", params: args, as: :json
+    expect(response.parsed_body.fetch("target")).to include("name" => "Local", "adapter" => "syrus")
+    expect(response.body).not_to match(/credential_id|private|db.example.org/)
+    expect(DataInvariants::Target.find_by!(name: "Local").credential_id).to be_nil
+  end
+
   it "accepts only compatible brokered handles when registering a target" do
     sign_in_as(admin)
     credential = CredentialStore::Credential.create!(name: "Reports", credential_type: "data_invariants.postgresql",
