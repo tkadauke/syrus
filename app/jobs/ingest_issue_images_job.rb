@@ -78,11 +78,11 @@ class IngestIssueImagesJob < ApplicationJob
         content_type: content_type,
         byte_size: byte_size
       )
-      attachment.file.attach(
+      attachment.file.attach(StoredUpload.blob!(
         io: file,
         filename: filename_for(url, content_type),
         content_type: content_type
-      )
+      ))
       attachment.save!
     end
   rescue ActiveRecord::RecordNotUnique

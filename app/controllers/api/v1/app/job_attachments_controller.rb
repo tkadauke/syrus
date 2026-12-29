@@ -74,7 +74,7 @@ module Api
 
           uploaded_files.each do |file|
             attachment = job.job_attachments.build(attachment_type: "uploaded_file")
-            attachment.file.attach(file)
+            attachment.file.attach(StoredUpload.from_upload!(file))
             if attachment.save
               created << attachment
             else

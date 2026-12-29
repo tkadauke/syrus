@@ -4956,6 +4956,17 @@ Since: `0.1.16`
 
 Core constant used by the main-branch health plugin; the value itself is the supported contract. Only the listed members are supported.
 
+### `Syrus::Host::StoredUpload`
+
+Since: `0.1.16`
+
+Uploads bytes to Active Storage before any row refers to them and returns the saved blob to attach, so a storage failure records nothing; the storage service is not promised. Only the listed members are supported.
+
+Supported members:
+
+- `blob!`
+- `from_upload!`
+
 ### `Syrus::Host::SyrusVersion`
 
 Since: `0.1.16`

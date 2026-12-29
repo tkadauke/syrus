@@ -70,11 +70,11 @@ class RetentionArchiver
       row_count: row_count,
       byte_size: File.size(path)
     )
-    archive.archive_file.attach(
+    archive.archive_file.attach(StoredUpload.blob!(
       io: File.open(path, "rb"),
       filename: "#{@definition.key}-#{@cutoff.utc.strftime('%Y%m%d%H%M%S')}.jsonl.gz",
       content_type: "application/gzip"
-    )
+    ))
     archive.save!
     archive
   end

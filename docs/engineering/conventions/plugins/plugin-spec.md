@@ -593,6 +593,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::StepWorkspace` (since 0.1.16) — Resolves the workspace of a workflow step; directory layout beyond the returned paths is not promised. Only the listed members are supported. Supported members: `for`.
 - `Syrus::Host::Steps` (since 0.1.16) — Queries steps; dispatch, lifecycle transitions, and persistence are not promised. Supported members: `joins`, `where`.
 - `Syrus::Host::StepsGraderFanoutTargetSelectionsArtifactKey` (since 0.1.16) — Core constant used by the main-branch health plugin; the value itself is the supported contract. Only the listed members are supported.
+- `Syrus::Host::StoredUpload` (since 0.1.16) — Uploads bytes to Active Storage before any row refers to them and returns the saved blob to attach, so a storage failure records nothing; the storage service is not promised. Only the listed members are supported. Supported members: `blob!`, `from_upload!`.
 - `Syrus::Host::SyrusVersion` (since 0.1.16) — Reads the running Syrus version, role, hostname and process kind (current, description, hostname, role, server_process?); formats are not promised. Only the listed members are supported. Supported members: `current`, `description`, `hostname`, `role`, `server_process?`.
 - `Syrus::Host::SyrusYml` (since 0.1.16) — Parses repository .syrus.yml text and raises ParseError; configuration keys beyond those documented are not promised. Only the listed members are supported. Supported members: `ParseError`, `load_repo`.
 - `Syrus::Host::SyrusYmlConfig` (since 0.1.16) — Loads a repository's .syrus.yml and exposes the config file name and the environment keys visual review forbids; parsing internals are not promised. Supported members: `CONFIG_FILE`, `VISUAL_REVIEW_FORBIDDEN_ENV`, `load_repo`.
@@ -687,4 +688,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 161263 bytes (UTF-8, including this line).
+Size: 161570 bytes (UTF-8, including this line).
