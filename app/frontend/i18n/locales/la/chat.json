@@ -1602,7 +1602,7 @@
   "full_description": "Descriptio plena {{kind}}",
   "description": "Descriptio",
   "repository": "Repositorium",
-  "proposal_remove_dependency": "Remove {{target}}",
+  "proposal_remove_dependency": "Aufer {{target}}",
   "proposal_mode": "Modus pro {{target}}",
   "proposal_upstream_stage": "Gradus instruendi in repositorio priore pro {{target}}",
   "proposal_mode_summary": "modus: {{mode}}",
