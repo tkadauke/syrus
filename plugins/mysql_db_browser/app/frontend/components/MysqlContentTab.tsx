@@ -55,13 +55,15 @@ export function MysqlContentTab({ connectionId, database, table }: { connectionI
       {content.data?.truncated && <p className="text-xs text-text-muted">{t("rows_truncated")}</p>}
       {content.data?.available ? (
         <>
-          <MysqlResultsGrid
-            columns={content.data.columns}
-            onSort={onSort}
-            rows={content.data.rows}
-            sort={sort}
-            storageKey={`syrus.mysql_db_browser.content.${connectionId}.${database}.${table}.columns`}
-          />
+          <div className="flex min-h-64 flex-1 flex-col">
+            <MysqlResultsGrid
+              columns={content.data.columns}
+              onSort={onSort}
+              rows={content.data.rows}
+              sort={sort}
+              storageKey={`syrus.mysql_db_browser.content.${connectionId}.${database}.${table}.columns`}
+            />
+          </div>
           <div className="flex shrink-0 items-center justify-between text-sm text-gray-600 dark:text-gray-400">
             <span>{t("content_page", { page })}</span>
             <div className="flex gap-2">

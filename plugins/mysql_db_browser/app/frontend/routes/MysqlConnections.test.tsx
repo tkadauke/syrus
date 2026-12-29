@@ -52,7 +52,14 @@ function stagingConnection(overrides: Record<string, unknown> = {}) {
 
 function setupFetchMock(
   initial = [stagingConnection()],
-  options: { schemasTruncated?: boolean; queryDelay?: Promise<void>; createDelay?: Promise<void>; createError?: boolean; statementSummariesUnavailable?: boolean } = {}
+  options: {
+    contentTruncated?: boolean
+    schemasTruncated?: boolean
+    queryDelay?: Promise<void>
+    createDelay?: Promise<void>
+    createError?: boolean
+    statementSummariesUnavailable?: boolean
+  } = {}
 ) {
   let connections = initial
   let nextId = Math.max(0, ...initial.map((connection) => connection.id)) + 1
@@ -344,7 +351,7 @@ function setupFetchMock(
             [2, "ada@example.com"]
           ],
           row_count: 2,
-          truncated: false,
+          truncated: options.contentTruncated ?? false,
           duration_ms: 3,
           generated_at: "2026-01-01T00:00:00Z",
           filter_schema: [
@@ -1073,6 +1080,22 @@ describe("MysqlConnections", () => {
 
       const schemaTree = await screen.findByRole("navigation", { name: "Databases and tables" })
       expect(schemaTree.className).not.toContain("px-4 sm:px-0")
+    })
+
+    it("keeps truncated PostgreSQL rows above the pager when the Content panel is short", async () => {
+      setupFetchMock([stagingConnection({ engine: "postgresql", port: 5432 })], { contentTruncated: true })
+      renderConnections()
+      fireEvent.click(await screen.findByRole("button", { name: "Connect" }))
+      fireEvent.click(await screen.findByText("app_staging"))
+      fireEvent.click(await screen.findByText("users"))
+
+      const panel = await screen.findByRole("region", { name: "Table content" })
+      const cell = await within(panel).findByRole("cell", { name: "grace@example.com" })
+      expect(within(panel).getByText(/Showing the first rows only/)).toBeInTheDocument()
+      expect(panel).toHaveClass("overflow-y-auto")
+      const grid = cell.closest(".min-h-64")
+      expect(grid).toHaveClass("flex", "flex-col", "flex-1")
+      expect(grid).not.toContainElement(within(panel).getByRole("button", { name: "Next" }))
     })
 
     it("constrains the content column so a wide results table scrolls instead of widening the page", async () => {
