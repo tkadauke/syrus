@@ -65,14 +65,18 @@ class PluginInstaller
         expected_name: package.name, expected_version: package.version, plugin_registry: package.registry,
         trust_store: @trust_store)
     end
-    raise Error, "plugin release has been revoked" if trust_store_for(release).revoked?(release)
-
-    manifest = capability_manifest(release)
-    stage!(release.name, PluginInstallation.exists?(plugin_name: release.name) ? "update" : "install", release, manifest)
+    stage_stored!(release)
   rescue PluginRegistrySearch::AmbiguousRelease => error
     raise AmbiguousRelease.new(error.message, registries: error.registries)
   rescue ArgumentError, PluginRegistryPackageFetcher::Error => error
     raise Error, error.message
+  end
+
+  def stage_stored!(release)
+    raise Error, "plugin release has been revoked" if trust_store_for(release).revoked?(release)
+
+    manifest = capability_manifest(release)
+    stage!(release.name, PluginInstallation.exists?(plugin_name: release.name) ? "update" : "install", release, manifest)
   end
 
   def stage_remove!(name)
@@ -130,7 +134,10 @@ class PluginInstaller
   end
 
   def capability_manifest(release)
-    PluginChange.where(plugin_release: release, status: "confirmed").where.not(action: "remove").order(:confirmed_at).last&.capability_manifest || {}
+    changes = PluginChange.where(plugin_release: release).where.not(action: "remove")
+    # A discarded first upload has no confirmed review to restore yet.
+    review = changes.where(status: "confirmed").order(:confirmed_at).last || changes.order(:id).last
+    review&.capability_manifest || {}
   end
 
   def stage!(name, action, release, manifest)

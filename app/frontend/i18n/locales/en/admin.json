@@ -678,20 +678,56 @@
     "installer": {
       "aria": "External plugin installer",
       "heading": "Install external plugins",
-      "body": "Upload a validated package, review its capabilities, then confirm the desired-state change.",
+      "body": "Choose a release or upload a package. Review what changes, then install, update or remove the plugin.",
       "archive": "Plugin archive",
       "stage": "Review package",
-      "staging": "Validating...",
-      "error": "Unable to stage or confirm the plugin change.",
-      "capabilities": "Capability changes",
-      "disclosure": "For in-process plugins this manifest is disclosure, not enforcement. Tool use still follows the normal permission system.",
-      "confirm": "Confirm desired-state change",
-      "restart_required": "The desired state changed. Apply changes to synchronize and restart the fleet.",
+      "error": "Could not verify the result. Check the refreshed list.",
+      "disclosure": "Plugins run inside Syrus. This list describes the access they declare. It does not limit what their code can do. Tools still require the usual permissions.",
+      "restart_required": "Apply changes to restart Syrus and load the published plugins. This restarts all processes, including workers with active runs.",
       "apply": "Apply changes",
-      "remove": "Remove",
-      "stored_releases": "Stored releases",
-      "restore": "Restore",
-      "actions": { "install": "Install", "update": "Update", "remove": "Remove" }
+      "remove": "Uninstall {{name}}",
+      "sources": { "upload": "Upload", "registry": "Registry", "bundled": "Bundled", "hand_placed": "Local directory" },
+      "stored_releases": "Uploaded releases",
+      "restore": "Install {{name}} {{version}}",
+      "actions": {
+        "install": "Install {{name}} {{version}}",
+        "update": "Update {{name}} to {{version}}",
+        "remove": "Remove {{name}}"
+      },
+      "trust": "Official, Verified and Community describe the publisher of a signed package. Unsigned local means the upload has no publisher signature. Only install code you trust.",
+      "saved": {
+        "install": "The installation of {{name}} {{version}} was saved",
+        "update": "The update to {{name}} {{version}} was saved",
+        "remove": "{{name}} was removed"
+      },
+      "publish_failed": "{{outcome}}, but publishing the plugin changes failed. {{message}}",
+      "saved_error": "{{outcome}}. The server reported an error. {{message}}",
+      "unpublished": "Saved changes are not yet published. Retry publishing before you restart Syrus.",
+      "publish": "Retry publishing",
+      "installed": "Installed plugins",
+      "health": {
+        "unpublished": "Not yet published",
+        "pending_restart": "Waiting for restart. Check Convergence after applying changes.",
+        "healthy": "Loaded and healthy",
+        "degraded": "Degraded. Check plugin errors and quarantine settings.",
+        "disabled": "Sync disabled",
+        "unknown": "Could not check publication. Check storage and reload this page."
+      },
+      "discard": "Discard change for {{name}}",
+      "delete": "Delete {{name}} {{version}}",
+      "confirm_delete": "Permanently delete {{name}} {{version}}",
+      "cancel": "Cancel",
+      "added": "Adds access to",
+      "removed": "Removes access to",
+      "unchanged": "No changes to declared access.",
+      "groups": {
+        "routes": "Routes",
+        "public_host_apis": "Public Syrus APIs",
+        "roles": "Process roles",
+        "extension_points": "Extension points",
+        "cli_commands": "CLI commands",
+        "credential_types": "Credential types"
+      }
     },
     "trust_labels": {
       "official": "Official",
