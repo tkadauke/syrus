@@ -3,10 +3,10 @@ module ApplicationCable
     before_subscribe :require_current_credentials
 
     def transmit(data, via: nil)
-      accepted = connection.with_current_credentials { super }
-      return if accepted
+      status = connection.with_current_credentials { super }
+      return if status == :delivered
 
-      reject_stale_credentials
+      reject_stale_credentials(status)
     end
 
     def perform_action(data)
@@ -17,16 +17,17 @@ module ApplicationCable
 
     private
       def require_current_credentials
-        return true if connection.credentials_current?
+        status = connection.credential_status
+        return true if status == :current
 
-        reject_stale_credentials
+        reject_stale_credentials(status)
         false
       end
 
-      def reject_stale_credentials
+      def reject_stale_credentials(status)
         stop_all_streams
         reject
-        connection.close(reason: "unauthorized", reconnect: false)
+        connection.refuse_for_credentials(status)
       end
   end
 end

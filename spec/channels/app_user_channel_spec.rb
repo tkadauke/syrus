@@ -14,7 +14,7 @@ RSpec.describe AppUserChannel, type: :channel do
   it "rejects a subscription whose connection predates a password change" do
     user = Factories.user
     stub_connection current_user: user
-    allow(connection).to receive(:credentials_current?).and_return(false)
+    allow(connection).to receive(:credential_status).and_return(:revoked)
     allow(connection).to receive(:close)
 
     subscribe
@@ -27,7 +27,7 @@ RSpec.describe AppUserChannel, type: :channel do
     user = Factories.user
     stub_connection current_user: user
     subscribe
-    connection.define_singleton_method(:with_current_credentials) { false }
+    connection.define_singleton_method(:with_current_credentials) { :revoked }
     allow(connection).to receive(:close)
 
     subscription.transmit({ type: "changed" })
