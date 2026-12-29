@@ -12,7 +12,7 @@ models:
       Compare the break_glass_effects fixture against the registered tools,
       Job event and column inventories and sampled AASM events. Exercise
       registered calls and count journal rows for scoped, foreign, shared,
-      unauthorized and stale-value inputs.
+      unauthorized, unconfirmed and stale-value inputs.
       Additional hashes track callers carrying the repair kind through launch,
       role selection and publication. Their side effects are outside the
       checkpoint properties as documented in BreakGlass.lean.
@@ -60,11 +60,11 @@ models:
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: self.call
-    sha: 8ba0b721b1194de6
+    sha: bb395978dcafef27
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: initialize
-    sha: 825e35350610e28e
+    sha: d09dea7bce15ea83
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: record_intervention!
@@ -88,7 +88,7 @@ models:
   - path: app/services/pending_actions/manual_agentic_run.rb
     owner: ManualAgenticRun
     method: execute
-    sha: 2bfa9178fec3e660
+    sha: 0b1a844b4e3feaac
   - path: app/services/pending_actions/retry_from_current_pr_branch.rb
     owner: RetryFromCurrentPrBranch
     method: perform
@@ -252,11 +252,11 @@ models:
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: validate!
-    sha: 759052cb681fbafe
+    sha: 0444e0035212f884
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: artifacts
-    sha: c334bcb4192dc976
+    sha: 617e3369433995c2
   - path: app/services/manual_agentic_run/enqueuer.rb
     owner: Enqueuer
     method: audit!
@@ -272,7 +272,7 @@ models:
   - path: app/services/steps/push.rb
     owner: Push
     method: call
-    sha: 5427ac7245a6a77e
+    sha: 82f74eb3c2cf2dbb
   - path: app/services/steps/push.rb
     owner: Push
     method: verify_manual_break_glass_outcomes!
@@ -340,7 +340,7 @@ models:
   - path: app/services/break_glass/state_tools.rb
     owner: Base
     method: authorize!
-    sha: fc5b9748618a1384
+    sha: 6c83bede1ba1e05a
   - path: app/services/break_glass/state_tools.rb
     owner: Base
     method: check_scope!
@@ -465,3 +465,27 @@ models:
     owner: Run
     method: enqueue_run_job
     sha: a1a8a5abfbe22773
+  - path: app/services/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: self.publication_target
+    sha: 8d008765396cf7b4
+  - path: app/services/steps/push.rb
+    owner: Push
+    method: verify_publication_target!
+    sha: 24555211bf81166a
+  - path: app/services/pending_actions/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: action_detail
+    sha: 74c7d96ad6d0e40d
+  - path: app/services/mcp/tools/manual_agentic_run_tool.rb
+    owner: ManualAgenticRunTool
+    method: call
+    sha: 5e3380e4f99c4969
+  - path: app/services/mcp/tools/manual_agentic_run_tool.rb
+    owner: ManualAgenticRunTool
+    method: confirmation_message
+    sha: 6098d18b99ebe703
+  - path: app/services/permissions/operational_actions.rb
+    owner: OperationalActions
+    constant: OPERATIONS
+    sha: c422119a7f4ace45

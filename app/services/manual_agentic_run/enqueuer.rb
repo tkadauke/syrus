@@ -3,7 +3,8 @@ module ManualAgenticRun
     Result = Data.define(:job, :workflow, :run, :base_result)
 
     def self.call(user:, job:, base:, instructions:, reason:, push: true, failed_workflow_id: nil, agent_provider: nil,
-                  github_access: false, destructive_github_operations: false, expected_outcomes: nil)
+                  github_access: false, destructive_github_operations: false, expected_outcomes: nil,
+                  state_mutations: false, publication_target: nil)
       new(
         user: user, job: job,
         base: base,
@@ -11,13 +12,14 @@ module ManualAgenticRun
         reason: reason,
         push: push,
         failed_workflow_id: failed_workflow_id,
-        agent_provider: agent_provider, github_access: github_access,
+        agent_provider: agent_provider, github_access: github_access, state_mutations:, publication_target:,
         destructive_github_operations: destructive_github_operations, expected_outcomes: expected_outcomes
       ).call
     end
 
     def initialize(user:, job:, base:, instructions:, reason:, push:, failed_workflow_id:, agent_provider:,
-                   github_access: false, destructive_github_operations: false, expected_outcomes: nil)
+                   github_access: false, destructive_github_operations: false, expected_outcomes: nil,
+                   state_mutations: false, publication_target: nil)
       @user = user
       @job = job
       @base = base.to_s
@@ -27,6 +29,8 @@ module ManualAgenticRun
       @failed_workflow_id = failed_workflow_id
       @agent_provider = agent_provider.to_s.strip.presence
       @github_access = github_access == true
+      @state_mutations = state_mutations == true
+      @publication_target = publication_target
       @destructive_github_operations = destructive_github_operations == true
       @expected_outcomes = expected_outcomes.to_h.deep_stringify_keys
     end
@@ -77,6 +81,10 @@ module ManualAgenticRun
       if REPAIR_KINDS.any? { |kind| WorkUnits::Ownership.active_for_job_kind?(@job, kind) }
         raise ArgumentError, "A manual agentic run is already active for this Job."
       end
+      raise ArgumentError, I18n.t("repairs.state_requires_access") if @state_mutations && !@github_access
+      if @github_access && @push && @publication_target != ManualAgenticRun.publication_target(@job)
+        raise PendingActions::PreconditionMoot.new(I18n.t("repairs.target_changed"), reason_code: "publication_target_changed")
+      end
       raise ArgumentError, "expected outcomes are required for GitHub access." if @github_access && @expected_outcomes.blank?
       raise ArgumentError, "destructive operations require GitHub access." if @destructive_github_operations && !@github_access
     end
@@ -94,6 +102,8 @@ module ManualAgenticRun
         "repair_action" => repair_kind,
         "repair_reason" => @reason,
         "manual_agentic_run_github_access" => @github_access,
+        "break_glass_state_mutations" => @state_mutations,
+        "break_glass_publication_target" => @publication_target,
         "manual_agentic_run_github_destructive" => @destructive_github_operations,
         "manual_agentic_run_expected_outcomes" => @expected_outcomes
       )
