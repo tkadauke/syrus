@@ -40,6 +40,10 @@ module ChatProposalMutation
         raise ArgumentError, I18n.t("services.proposal_dependencies.own_child")
       end
       tokens = cards.epic.pluck(:slug)
+      # Older Epic cards may have slugs that would be read as unchecked IDs.
+      if (reserved = tokens.grep(ChatProposal::EPIC_ID_TOKEN).first)
+        raise ArgumentError, I18n.t("services.proposal_dependencies.reserved_epic_slug", slug: reserved)
+      end
     end
 
     job_slugs = slugs - tokens
