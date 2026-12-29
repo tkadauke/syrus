@@ -1306,7 +1306,8 @@ management link when DB Browser is enabled. Syrus targets keep their dedicated r
 
 In chat, call `list_data_invariant_connections` with the target ID, then
 `bind_data_invariant_connection` with `target_id`, `connection_id` and
-`confirm: true`. For a replica pair include `replica_connection_id`.
+`confirm: true`. For a replica pair pass a distinct `replica_connection_id`.
+After remapping, test a draft and republish. Saved tests require the original read connection.
 If the target has rules, replacing the connection requires edit, test, activate
 and cursor access. Confirm the reset (`confirm_reset: true` in chat) to stop
 all rules on that target. History remains available. Review and republish

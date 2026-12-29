@@ -209,7 +209,9 @@ RSpec.describe DataInvariants::ChatToolSet do
       adapter = database
       allow(DataInvariants::Database).to receive(:for).with(target, context: satisfy(&:chat?)).and_return(adapter)
       allow(adapter).to receive(:source_current?).with(source).and_return(true)
+      @preview_count = 0
       allow(adapter).to receive(:preview) do |_, on_plan:, on_columns:, **|
+        @preview_count += 1
         on_plan.call("type" => "ALL", "key" => nil, "Extra" => "private plan")
         2.times { |pass| on_columns.call([ "id" ], pass) }
         source
@@ -228,6 +230,24 @@ RSpec.describe DataInvariants::ChatToolSet do
       item = pending_request("bind_data_invariant_connection", **args, confirm: true).authorization_items.sole
       expect(item.normalized_arguments).to eq(args.stringify_keys)
       expect(item.resource_scope).to eq(args.except(:confirm_reset).stringify_keys)
+    end
+
+    it "omits authorization headers, keys and bearer tokens from profile metadata" do
+      profile.update!(label: "Authorization: Bearer abc123", default_database: "api_key=abc123")
+      expect(read("list_data_invariant_connections", target_id: target.id).fetch("connections").sole)
+        .to eq("id" => profile.id, "engine" => engine)
+    end
+
+    it "preserves active rules and replica bindings when the two IDs coincide" do
+      replica = profile.dup
+      replica.update!(label: "Replica")
+      target.update!(replica_connection_id: replica.id, replica_credential_id: credential.id)
+      read("enable_data_invariant_rule", **refs, confirm: true, operation: "full_reset")
+      result = call_tool("bind_data_invariant_connection", target_id: target.id, connection_id: profile.id,
+        replica_connection_id: profile.id, confirm: true, confirm_reset: true)
+      expect(result.error?).to be(true)
+      expect(target.reload.attributes.values_at("connection_id", "replica_connection_id")).to eq([ profile.id, replica.id ])
+      expect(target.rules.find(refs[:rule_id])).to have_attributes(enabled: true, active_version_id: refs[:version_id])
     end
 
     it "remaps an unavailable profile only with reset confirmation and requires fresh publication and activation" do
@@ -249,12 +269,20 @@ RSpec.describe DataInvariants::ChatToolSet do
       expect(owner.reload).not_to be_enabled
       expect(owner.active_version_id).to be_nil
       expect(owner).to be_connection_changed
+      reject_saved_test = lambda do
+        expect do
+          expect(call_tool("test_data_invariant_rule", **refs).error?).to be(true)
+        end.not_to change { @preview_count }
+      end
+      reject_saved_test.call
       expect(read("enable_data_invariant_rule", **args, operation: "full_reset")).to include("status" => "invalid_activation")
       target.reload
       updated = read("update_data_invariant_rule", **args.except(:version_id), expected_number: 1, draft: draft)
       expect(updated.dig("test", "status")).to eq("ok")
       expect(owner.reload).not_to be_enabled
       expect(owner.current_version.evaluation).to include("identity_generation" => 2, "connection_id" => replacement.id)
+      expect(owner).not_to be_connection_changed
+      reject_saved_test.call
       expect(read("enable_data_invariant_rule", **args.merge(version_id: updated.fetch("version_id")),
         operation: "full_reset")).to include("state" => "enabled")
     end

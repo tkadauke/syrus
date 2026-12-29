@@ -549,3 +549,35 @@ it("allows scoped replacement in the version editor without browser management a
     )
   )
 })
+
+it("excludes the selected primary from replica choices and clears the replica when the primary changes", async () => {
+  const target = {
+    id: 3,
+    name: "Reports",
+    adapter: "postgresql",
+    actions: ["connections"],
+    replica: true,
+    connections: [...connections, { ...connections[0], id: 46, label: "Archive" }]
+  }
+  vi.spyOn(window, "fetch").mockImplementation(async (url) => jsonResponse(String(url).endsWith("invariants") ? { targets: true } : { target }))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/data_invariants/targets/3"]}>
+        <Rules />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  const primary = await screen.findByLabelText("Saved connection ID")
+  fireEvent.change(primary, { target: { value: "45" } })
+  const replica = screen.getByLabelText("Saved replica connection")
+  expect(replica).not.toHaveTextContent("Sales")
+  expect(replica).toHaveTextContent("Archive")
+  const save = screen.getByRole("button", { name: "Save target" })
+  expect(save).toBeDisabled()
+  fireEvent.change(replica, { target: { value: "46" } })
+  expect(save).toBeEnabled()
+  fireEvent.change(primary, { target: { value: "46" } })
+  expect(replica).toHaveValue("")
+  expect(replica).not.toHaveTextContent("Archive")
+  expect(save).toBeDisabled()
+})
