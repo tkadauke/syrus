@@ -1389,28 +1389,48 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
     )
   end
 
-  it "rejects deployment-stage requirements for same-card sibling proposals" do
-    stub_deployment_stage("staging")
-
+  it "resolves an explicit sibling in the submitted bundle alongside an external rollout and a failed cleanup target" do
+    stub_deployment_stage("production")
+    upstream = chat_session.proposals.create!(slug: "external", title: "Deploy", body: "Ship.", kind: "job")
+    failed = Factories.job_record(user: user, repository: repository, issue_number: 7, state: "closed", closure_reason: "cancelled")
     response = call_tool(
-      epic: { slug: "epic", title: "Epic", description: "Desc.", target_repo: repository.slug },
+      epic: { slug: "bundle", title: "Bundle", description: "Build." },
       jobs: [
-        { slug: "api", target_repo: repository.slug, title: "API", description: "Build API." },
-        {
-          slug: "ui",
-          target_repo: repository.slug,
-          title: "UI",
-          description: "Build UI.",
-          dependency_requirements: [
-            { proposal_slug: "api", satisfaction_mode: "deployment_stage", required_deployment_stage_name: "staging" }
-          ]
-        }
+        { slug: "api", title: "API", description: "Build API." },
+        { slug: "ui", title: "UI", description: "Build UI.", dependency_requirements: [
+          { proposal_slug: "api", satisfaction_mode: "success" },
+          { proposal_slug: upstream.slug, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" },
+          { job_id: failed.id, satisfaction_mode: "closed" }
+        ] }
       ]
     )
+    expect(response[:result][:isError]).to be_falsey
+    expect(JobDependency.count).to eq(0)
+    ChatEpicProposalMaterializer.new(user: user).file!(chat_session.proposals.find_by!(slug: "bundle"))
+    ui = chat_session.proposals.find_by!(slug: "ui").job
+    expect(ui.dependencies).to contain_exactly(
+      have_attributes(depends_on_job: chat_session.proposals.find_by!(slug: "api").job, satisfaction_mode: "success"),
+      have_attributes(unresolved_chat_proposal: upstream, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production"),
+      have_attributes(depends_on_job: failed, satisfaction_mode: "closed")
+    )
+  end
 
-    expect(response[:result][:isError]).to be(true)
-    expect(response[:result][:content].first[:text]).to include("cannot use deployment-stage gating for unresolved sibling proposal api")
-    expect(chat_session.proposals.count).to eq(0)
+  %w[deployment_stage landed closed].each do |mode|
+    it "explains why a #{mode} gate on an open sibling would deadlock the train" do
+      requirement = { proposal_slug: "api", satisfaction_mode: mode }
+      requirement[:required_deployment_stage_name] = "staging" if mode == "deployment_stage"
+      response = call_tool(
+        epic: { slug: "epic", title: "Epic", description: "Desc.", target_repo: repository.slug },
+        jobs: [
+          { slug: "api", title: "API", description: "Build API." },
+          { slug: "ui", title: "UI", description: "Build UI.", dependency_requirements: [ requirement ] }
+        ]
+      )
+
+      expect(response[:result][:isError]).to be(true)
+      expect(response[:result][:content].first[:text]).to include("api shares this Epic’s merge train", mode)
+      expect(chat_session.proposals.count).to eq(0)
+    end
   end
 
   it "rejects unknown job depends_on_job_ids without creating proposals" do

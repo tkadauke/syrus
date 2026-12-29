@@ -1645,10 +1645,15 @@ to close with durable evidence that its change reached the landing branch;
 An explicit successful `not_needed` close also satisfies this gate.
 Landed mode accepts Job targets only, because Epic completion is not used as
 proof that one individual repository change landed. A proposal may instead
-declare a cleanup-style wait-until-closed gate or a deployment-stage gate for an existing upstream Job
-whose repository declares that stage in `deployment_stages`. Syrus validates
-those stage names before the proposal is confirmed so a Job is not created with
-an impossible deployment gate.
+declare a cleanup-style wait-until-closed gate or wait for a deployment stage.
+In Chat, you can choose each prerequisite by Job ID or proposal slug before
+confirming either card. For example, a client Job can wait for an API proposal
+to reach production even when the two repositories have different stages.
+Syrus checks the upstream repository’s `deployment_stages` again when it
+connects the Jobs. If the stage disappeared, confirmation fails and the
+pending gate stays in place. Restore the stage or correct the dependency
+before retrying. Open children of one Epic land together, so use `success`
+between them and put work requiring a prior rollout in a separate Epic or Job.
 Manual dependency edits can also mark a cleanup or teardown gate as
 wait-until-closed. Those edges start once the target reaches any terminal close;
 normal implementation dependencies continue to require successful completion.
