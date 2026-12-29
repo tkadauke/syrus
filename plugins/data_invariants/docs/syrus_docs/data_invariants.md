@@ -509,6 +509,12 @@ preserve the original instructions. Automatic filing waits for the cooldown
 after completion and respects the rule’s active Job limit. A continuing
 episode alone never triggers another Job for that request.
 
+Close the rule’s open Jobs before switching destination repositories.
+Reopening a Job clears its displayed completion and recurrence. The next
+closure starts a fresh cooldown. If a Job reopens in a former destination,
+its group waits until that Job closes. Other groups can still file within
+the active Job limit.
+
 Use `list_data_invariant_job_links` with an optional `rule_id` or
 `violation_id`. Both the link grant and Job visibility are required.
 Closing or merging a prevention Job can leave historical data open.

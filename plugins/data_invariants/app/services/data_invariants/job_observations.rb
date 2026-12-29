@@ -9,7 +9,7 @@ module DataInvariants
       @filings = Filing.where(job_id: ids).index_by(&:job_id)
       @latest_rule = {}
       @latest_identity = {}
-      return if @completed.empty? && @filings.values.none?(&:completed_at)
+      return if @completed.empty?
 
       episodes = links.map(&:violation)
       history = Violation.where(rule_id: episodes.map(&:rule_id))
@@ -20,7 +20,7 @@ module DataInvariants
     def for(link)
       episode = link.violation
       filing = @filings[link.job_id]
-      finished = filing&.completed_at || @completed[link.job_id]
+      finished = @completed[link.job_id] || filing&.completed_at if @completed.key?(link.job_id)
       latest = if filing&.group_key == "rule"
         @latest_rule[[ episode.rule_id, episode.identity_generation ]]
       else
