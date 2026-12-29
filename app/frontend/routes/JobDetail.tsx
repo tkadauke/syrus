@@ -2543,11 +2543,7 @@ function UnsatisfiedDependencies({ payload, command }: { payload: JobDetailPaylo
               </li>
             ))}
           </ul>
-          {hasOrphan ? (
-            <p>{t("blocked_orphaned_dependency")}</p>
-          ) : (
-            <span className="ml-1">{dependencyBlockerMessage(t, blockers, payload.job.epic_id)}</span>
-          )}
+          {hasOrphan ? <p>{t("blocked_orphaned_dependency")}</p> : <span className="ml-1">{dependencyBlockerMessage(t, blockers, payload.job.epic_id)}</span>}
         </div>
         {payload.actions.can_override_dependencies ? (
           <CommandButton
