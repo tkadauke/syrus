@@ -1,11 +1,10 @@
 import {
-  epicApparentState,
+  EpicStatePill,
   EpicProgressBar,
   EpicExecutionBlockedHint,
   EpicStuckBadge,
   ExternalMetadataLink,
   ExternalPrBadge,
-  NeutralStatePill,
   OwnerBadge,
   PendingJobTitle,
   RepositorySlugLink,
@@ -330,7 +329,7 @@ function KanbanCard({
           {item.title}
         </Link>
         <div className="mt-2 flex flex-wrap gap-1 text-xs text-gray-500 dark:text-gray-400">
-          <NeutralStatePill state={epicApparentState(item)} />
+          <EpicStatePill epic={item} />
           <EpicStuckBadge stuck={item.stuck} />
           <OwnerBadge badge={item.owner_badge} />
         </div>
