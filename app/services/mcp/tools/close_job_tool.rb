@@ -51,12 +51,12 @@ module Mcp::Tools
         return Mcp::Tools.invalid("note is too long (maximum is 1000 characters)") if note.to_s.length > 1_000
 
         job = find_job!(job_id)
+        return Mcp::Tools.invalid(I18n.t("repairs.availability.execution_forbidden")) unless JobPolicy.new(current_user, job).manage_execution?
         return Mcp::Tools.invalid("#{job.slug} is already closed.") if job.closed?
         return Mcp::Tools.invalid("#{job.slug} cannot be closed from #{job.state}.") unless job.may_close?
 
         if operation
           return Mcp::Tools.invalid("operation and reason disagree") unless Repairs::JobOperation::CLOSURES[operation] == reason
-          return Mcp::Tools.invalid("Job unavailable") unless JobPolicy.new(current_user, job).manage_execution?
           entry = Repairs::Availability.new(job).public_send(operation)
           return Mcp::Tools.invalid(entry.message) unless entry.available?
         end
@@ -69,7 +69,7 @@ module Mcp::Tools
           StateTransition.with_source("operator", user: context.user, reason: definition.reason,
                                       metadata: { "actor_type" => "coworker", "actor_id" => context.agent_actor.id,
                                                   "chat_session_id" => context.chat_session.id, "via" => "tool" }) do
-            ApplicationRecord.transaction do
+            Repairs::JobOperation.with_execution_lock(job, context.user) do
               job.cancel_active_execution!
               job.close_with_reason!(definition.reason, references: normalized_references, note:)
             end

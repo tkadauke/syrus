@@ -21,7 +21,7 @@ module PendingActions
       end
 
       StateTransition.with_source("operator", user:, reason: definition.reason, metadata:) do
-        ApplicationRecord.transaction do
+        Repairs::JobOperation.with_execution_lock(job, user) do
           job.cancel_active_execution!
           job.update!(canonical_job:) if canonical_job
           job.close_with_reason!(definition.reason, references:, note:)
