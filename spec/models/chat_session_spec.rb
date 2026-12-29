@@ -914,16 +914,16 @@ RSpec.describe ChatSession do
       expect { ChatSessionCleanupJob.perform_now(id, nil) }.not_to raise_error
     end
 
-    it "removes pending JobDependency placeholders that reference its proposals before the proposals go" do
+    it "protects pending Job gates from permanent chat deletion" do
       session = described_class.create!(repository: repo, user: repo.user)
       proposal = session.proposals.create!(slug: "upstream-work", title: "Upstream work", body: "First.")
       dependent_job = Factories.job_record(user: repo.user, repository: repo)
       dependency = JobDependency.create!(job: dependent_job, unresolved_chat_proposal: proposal, source: "parsed")
 
-      expect { session.destroy! }.not_to raise_error
+      expect { session.destroy! }.to raise_error(ActiveRecord::RecordNotDestroyed)
 
-      expect(JobDependency.exists?(dependency.id)).to be(false)
-      expect(ChatProposal.exists?(proposal.id)).to be(false)
+      expect(dependency.reload.unresolved_chat_proposal).to eq(proposal)
+      expect(ChatProposal.exists?(proposal.id)).to be(true)
       expect(Job.exists?(dependent_job.id)).to be(true)
     end
   end
