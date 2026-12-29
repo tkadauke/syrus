@@ -10,7 +10,7 @@ class Coworkers::AvatarUpload
     # (the macOS workers) must boot and eager-load without libvips.
     require "image_processing/vips"
     resized = ImageProcessing::Vips.source(upload.tempfile).resize_to_limit(MAX_DIMENSION, MAX_DIMENSION).call
-    coworker.avatar.attach(io: resized, filename: upload.original_filename, content_type: upload.content_type)
+    coworker.avatar.attach(Syrus::Host::StoredUpload.blob!(io: resized, filename: upload.original_filename, content_type: upload.content_type))
   ensure
     resized&.close!
   end

@@ -45,7 +45,7 @@ class LandingValidationPrefetchSource
         source_ref: "#{SOURCE_REF_PREFIX}#{child_workflow.id}"
       )
       blob = File.open(file.path, "rb") do |bundle|
-        ActiveStorage::Blob.create_and_upload!(
+        StoredUpload.blob!(
           io: bundle,
           filename: "landing-validation-prefetch-#{child_workflow.id}.bundle",
           content_type: "application/x-git-bundle"
