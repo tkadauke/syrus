@@ -174,7 +174,19 @@ Administrators upload packages in **Admin → Plugins** or run `syrus plugin ins
 Syrus validates the package and signature, rejects revoked releases, and stages a
 capability manifest for review. It discloses capabilities without changing tool permissions.
 Installs, updates, and removals change desired state only after confirmation (CLI `--yes`).
-**Apply changes** synchronizes plugins and restarts the fleet.
+Staging leaves installed plugins unchanged.
+
+In **Admin → Plugins → External**, review added and removed access before
+confirming. **Discard** cancels a review. **Uninstall** starts a removal
+review. Under **Uploaded releases**, choose **Install** to reuse a saved
+package or **Delete** to permanently remove an unused copy. An **Unsigned
+local** upload has no publisher signature. Only install code you trust.
+
+If a change is saved but publication fails, choose **Retry publishing**.
+Restarting alone cannot load unpublished changes. Once published, **Apply
+changes** restarts all Syrus processes, including workers with active runs.
+Check **Convergence** while waiting for restart. If a plugin shows degraded
+health, check its errors and quarantine settings.
 
 Syrus retries failed manifest writes in the background. If the revision stays at zero or
 the manifest stays stale, restore storage access and run `bin/rails plugin_desired_state:publish`
