@@ -19,7 +19,7 @@ models:
   - path: app/services/pending_actions/close_job.rb
     owner: CloseJob
     method: repair_action_job_or_nil
-    sha: d04f17ae7d925d97
+    sha: 21acc42c003cb967
   - path: app/services/pending_actions/base.rb
     owner: Base
     method: accessible_action_job
@@ -127,11 +127,11 @@ models:
   - path: app/services/pending_actions/base.rb
     owner: Base
     method: execution_repair_job!
-    sha: 153932645cda6569
+    sha: be6fd3334b44a11a
   - path: app/services/pending_actions/hold_job_relaunches.rb
     owner: HoldJobRelaunches
     method: repair_action_job_or_nil
-    sha: d04f17ae7d925d97
+    sha: 21acc42c003cb967
   - path: app/services/repairs/train.rb
     owner: Train
     method: self.latest
@@ -303,7 +303,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: rerun_graders
-    sha: 4b9a61ce88f76761
+    sha: 9cc075aaf5a4d8eb
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: grader_rerun
@@ -419,7 +419,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_gates
-    sha: 5bb24e85de52cd48
+    sha: 353c243cbc2a9a18
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: workspace_unusable?
@@ -587,7 +587,7 @@ models:
   - path: app/services/pending_actions/close_job.rb
     owner: CloseJob
     method: execute
-    sha: 0e4b10317e41e71a
+    sha: 313e627b830eb050
   - path: app/services/pending_actions/close_job.rb
     owner: CloseJob
     method: validate_payload
@@ -623,7 +623,7 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: resume_session
-    sha: 0cb0af3adc0551c9
+    sha: a5bef9c5849e07d3
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: answer_question
@@ -663,7 +663,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call_with_locked_job
-    sha: 399effc1c7778ab1
+    sha: 0a76a32dfa6fb158
   - path: app/services/retry_jobs/modes/failed_step.rb
     owner: FailedStep
     method: execute

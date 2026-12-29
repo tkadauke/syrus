@@ -214,9 +214,13 @@ module PendingActions
     # Resolve execution repairs before availability checks and audit snapshots.
     # The executor checks again on the locked Job.
     def execution_repair_job!
-      scope = user.admin? ? Job.all : Job.visible_to(user).effectively_owned_by(user)
-      scope.find_by(id: payload.fetch("job_id")) ||
+      job = accessible_action_job_or_nil ||
         raise(PreconditionMoot.new(I18n.t("repairs.availability.not_applicable"), reason_code: :not_applicable))
+      unless JobPolicy.new(user, job).manage_execution?
+        raise PreconditionMoot.new(I18n.t("repairs.availability.execution_forbidden"), reason_code: "execution_forbidden")
+      end
+
+      job
     end
 
     def repair_action_job
