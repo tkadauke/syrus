@@ -5,7 +5,7 @@ module DataInvariants
     class Mysql < Database
       def source_current?(source)
         connection = connections.lock.sole
-        resolved_source(connection) == source
+        compatible?(connection) && resolved_source(connection) == source
       rescue ActiveRecord::RecordNotFound, ActiveRecord::SoleRecordExceeded
         false
       end
@@ -33,6 +33,8 @@ module DataInvariants
         Syrus::Host::MysqlConnection.where(credential_store_credential_id: credential_id)
       end
 
+      def compatible?(_connection) = true
+
       def resolved_source(connection)
         fingerprint = source_fingerprint(connection.host, connection.port, connection.default_database, connection.username)
         Source.new(fingerprint, connection.id)
@@ -56,7 +58,7 @@ module DataInvariants
         raise Unavailable unless "MysqlDbBrowser".safe_constantize&.enabled?
 
         connection = connections.sole
-        raise Unavailable if connection.default_database.blank?
+        raise Unavailable unless compatible?(connection) && connection.default_database.present?
         raise Unavailable if context.chat? && !connection.agentic_access_enabled?
 
         material = "MysqlDbBrowser::CredentialMaterial".safe_constantize || raise(Unavailable)

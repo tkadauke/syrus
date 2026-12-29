@@ -28,6 +28,11 @@ module DataInvariants
     end
 
     def append!(reset:, confirm_same_identity: false)
+      prepare!(reset: reset, confirm_same_identity: confirm_same_identity).call
+    end
+
+    # A pack samples all its candidates before opening one write transaction.
+    def prepare!(reset:, confirm_same_identity: false, pack: nil)
       previous = check_current!(@rule)
       evaluation = @definition.evaluation
       prior = previous&.evaluation
@@ -58,6 +63,13 @@ module DataInvariants
         "identity_reset" => reset, "author_id" => @context.user.id)
       snapshot["app_author"] = true if @context.surface == :api
       snapshot["author_chat_id"] = @context.chat_session.id if @context.chat?
+      snapshot["pack"] = pack if pack
+      -> { persist!(database, source, number, snapshot) }
+    end
+
+    private
+
+    def persist!(database, source, number, snapshot)
       Rule.transaction do
         locked = @rule.new_record? ? @rule : Rule.lock.find(@rule.id)
         raise Stale unless locked.new_record? || locked.attributes == @original
@@ -71,8 +83,6 @@ module DataInvariants
         version
       end
     end
-
-    private
 
     def check_current!(rule)
       previous = rule.current_version

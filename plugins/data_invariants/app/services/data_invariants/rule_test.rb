@@ -35,7 +35,7 @@ module DataInvariants
         @report[:classification] = :read_only_select
         @report[:cursor] = :not_configured unless @config["cursor"]
         check_order_clause
-        unless Target::EXTERNAL_ADAPTERS.include?(copy.target.adapter)
+        unless Database.adapter_for(copy.target).supported?(copy.target)
           warn_once(:use_mysql_or_postgresql)
           stop!(:unsupported_adapter)
         end

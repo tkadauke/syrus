@@ -1,7 +1,7 @@
 # Data Invariants
 
 Data Invariants stores rules for finding inconsistent records. Each row returned
-by a rule's read-only SQL represents one violation. Use the sidebar to manage rules and inspect checks against external targets.
+by a rule's read-only SQL represents one violation. Use the sidebar to manage rules and inspect checks against the local MySQL primary or external targets.
 Enabled rules run on a schedule. Checks use saved SQL. Job filing is opt-in.
 
 ## Enable and inspect
@@ -292,10 +292,44 @@ A waiver or acceptance of legacy data requires a reason. Further detections
 still count and preserve that decision. Only verified absence ends the episode.
 If the same violation returns, a new episode starts without the earlier waiver or acceptance.
 
+## Register the local database after deployment
+
+Deployment registers no target and starts no checks. The local adapter supports
+a Rails MySQL primary over TCP. SQLite and socket-only configurations cannot
+use this adapter.
+
+1. Enable MySQL DB Browser alongside Credential Store and Data Invariants.
+   Create a dedicated MySQL account with SELECT only on the columns the rules
+   require. Use a different username from the Rails application. Check its
+   effective grants, including roles.
+2. Save one MySQL DB Browser connection for that reader. Match the Rails
+   primary host, port (default 3306) and default database exactly. Leave writes
+   disabled. Store the password in Credential Store and allow the registering
+   administrator to use it through the admin surface.
+3. Set `SYRUS_INVARIANTS_READER_CREDENTIAL_ID` to the numeric Credential Store
+   ID on the web, worker and console processes and restart them. Keep the
+   password out of this setting. The browser connection ID is a different number.
+4. As that administrator, open **Data Invariants → Database targets**. Choose
+   **Syrus**, enter a name and select **Save target**. If the option is absent,
+   check the adapter, reader configuration, plugin states and credential access.
+   No credential override is accepted on the target.
+5. Open the target to test a query. The reader is checked again when queries
+   run. A missing or mismatched reader blocks execution. Rails write credentials
+   are never a fallback.
+
+Bundled rule packs are opt-in. Each release has a positive version and a SHA-256
+checksum. Loading a release checks its file and definitions. Installing it
+samples the queries and stages saved versions as one transaction. A rule keeps
+its target-scoped name `pack_id/rule_id` across releases. Repeating the same
+release is safe. A changed checksum at the same version, a downgrade, removed
+rule, conflicting manual edit or failed sample prevents installation. Review
+the staged versions before activating each one. Existing active versions
+continue running until explicitly replaced.
+
 ## Definitions
 
-Choose the adapter explicitly. Use `syrus` for the local database without a
-credential. For `mysql` or `postgresql`, reference an active Credential Store
+Choose the adapter explicitly. Use `syrus` for the local MySQL primary with the
+instance reader described above. For `mysql` or `postgresql`, reference an active Credential Store
 record by numeric ID. Keep connection strings, usernames and passwords in
 Credential Store. Never put secrets in SQL or names.
 
@@ -307,7 +341,7 @@ The inventory endpoints remain read-only.
 ### Query contract
 
 Publication requires a working read-only adapter. MySQL and PostgreSQL support
-validation. A local target can be inventoried but cannot yet validate a query.
+validation, including the local MySQL reader.
 Use a unique output alias for each declared column. Return exactly the declared
 identity, evidence and cursor columns, including when no rows match.
 

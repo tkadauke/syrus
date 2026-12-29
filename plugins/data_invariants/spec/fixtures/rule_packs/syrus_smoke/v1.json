@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "syrus_smoke",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "invalid_job_id",
+      "sql": "SELECT id FROM jobs WHERE id < 0 ORDER BY id",
+      "identity_columns": ["id"],
+      "settings": {"timeout_ms": 1000, "max_rows": 10, "max_bytes": 4096}
+    }
+  ]
+}
