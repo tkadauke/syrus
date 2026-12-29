@@ -66,7 +66,8 @@ module Mcp::Tools
       landed, closed (any outcome), or deployment_stage with
       required_deployment_stage_name from the upstream repository. Open
       Jobs on one Epic merge train must use success because they land together.
-      Proposals cannot be updated after creation. To revise a proposal,
+      Omit the stage for other modes. Operators can edit each gate on
+      the proposal card before confirmation. To revise via tools,
       call delete_proposal with its slug, then call this tool again with a
       new slug. Reusing a withdrawn slug is an error.
       A proposal's future Epic and Job IDs are assigned only when the operator
