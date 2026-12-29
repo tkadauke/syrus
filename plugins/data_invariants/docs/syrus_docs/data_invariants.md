@@ -250,6 +250,28 @@ text, login, row values or cursor keys appear in metric labels.
 
 ## Violation history
 
+Open **Data Invariants → Violations** at `/data_invariants/violations`.
+Filter by status or search by identity number, episode number, rule ID,
+visible rule name or decision reason. Bookmark the filtered URL to return
+to it. The identity number is the first episode number for those keys.
+Open an episode to compare masked snapshots, follow earlier or later
+episodes, and see which targeted check or complete scan closed it.
+Changes to hidden non-null values cannot be distinguished in these snapshots.
+
+Viewing violations requires the rule's violation grant. Rule and check links
+require their own grants. Job links require both link access and visibility
+of the Job. The target's `acknowledge` grant lets you record one decision
+with a reason per open episode. You can acknowledge it, waive it, accept
+legacy data, or record a reported prevention change. A later episode for
+the same identity flags recurrence after that report. Linking or finishing
+a Job alone makes no claim about prevention.
+
+**Recheck rule** requires the target's `run` grant and access to the active
+credential. It requests a normal manual check of the enabled version.
+A bounded check may not reach this identity. An inconclusive check leaves
+the last known episode status intact. Disabling the rule or replacing its
+identity generation suspends observation of the old identity.
+
 Each committed page records one occurrence per detected violation for that
 check. An interrupted check keeps earlier committed pages. A retry skips those
 pages. An episode closes automatically only when a successful targeted read
@@ -265,10 +287,8 @@ columns are included. Nulls remain null and every other value becomes
 `[redacted]` before storage. Snapshots stop at 4,096 JSON bytes.
 
 A waiver or acceptance of legacy data requires a reason. Further detections
-still count and preserve that decision. Explicit resolution records its reason
-and ends the episode. If the same violation returns, a new episode starts
-without the earlier waiver or acceptance. These records are internal and
-the check endpoint continues to return counts only.
+still count and preserve that decision. Only verified absence ends the episode.
+If the same violation returns, a new episode starts without the earlier waiver or acceptance.
 
 ## Definitions
 
