@@ -36,9 +36,9 @@ module DataInvariants
     }.freeze
 
     def self.definitions(context)
-      policy = ActionPolicy.new(context) if context
+      actions = ActionPolicy.new(context).discoverable_actions if context
       INPUTS.filter_map do |name, (description, required, optional)|
-        next if policy && !policy.allowed?(PermissionProvider::ACTION_OPERATIONS.fetch(name).first)
+        next if actions && !actions.include?(PermissionProvider::ACTION_OPERATIONS.fetch(name).first.to_s)
 
         properties = FIELDS.slice(*(required + optional))
         properties[:operation] = { type: "string", enum: %w[rewind full_reset] } if name == "reset_data_invariant_cursor"
