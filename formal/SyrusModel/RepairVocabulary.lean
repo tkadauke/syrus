@@ -171,6 +171,15 @@ theorem closed_job_prevents_retry_and_resume (s : State) (h : s.passes .openJob 
     offered .retryStep s = false ∧ offered .resumeSession s = false := by
   simp [offered, gates, firstFailure, h]
 
+/-- A session lookup can be absent for the entire observation, including
+    when there is no recovery workflow to search. -/
+theorem resume_requires_workflow_and_session (s : State)
+    (h : offered .resumeSession s = true) :
+    s.passes .workflowFailed = true ∧ s.passes .sessionPresent = true := by
+  rw [offered_iff_accepted] at h
+  simp [executorAccepts, gates] at h
+  grind
+
 theorem existing_pull_request_prevents_successful_closure (s : State)
     (pr : s.passes .noPullRequest = false) : offered .closeNoChange s = false := by
   rw [offered_iff_accepted]
