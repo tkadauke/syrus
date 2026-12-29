@@ -521,6 +521,7 @@ check drafts within their repository scope. Review the editable chat card
 or open **Filing requests** in Incidents. Both show the same decision.
 Unattended proposals wait for an operator, even after the session ends.
 Open **Filing history** for completed requests or **Older requests** for the next page.
+History links attached evidence to the incident only if you can read that incident.
 A signed-in operator with read and write access to all proposed repositories
 can file once or dismiss with a reason. On the incident page, human responders
 can confirm resolution, review sign-off or reopening. Sharing history with

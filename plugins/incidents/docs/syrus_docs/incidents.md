@@ -82,6 +82,9 @@ operator a responder. Dismissing requires a reason and creates no incident.
 
 Use **Older requests** to page through requests. **Filing history** shows
 completed filings, including denials and withdrawals, separately from pending requests.
+When an operator attaches evidence, the original proposal keeps its requester
+and evidence. If you can read the target incident, you see **Evidence attached**
+and a link to it. Otherwise the proposal appears as **Superseded**.
 
 Open **Decisions** on an incident to see requests and previous outcomes.
 Any current human responder with access can confirm resolution, sign the
