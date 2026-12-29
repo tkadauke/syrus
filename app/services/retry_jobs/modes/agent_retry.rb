@@ -24,20 +24,30 @@ module RetryJobs
         @selection ||= selection
         return unless probe?
 
-        probe = Job.transaction do
+        probe, created = Job.transaction do
           source = @selection.locked_probe_source
           next unless source
 
           workflow = source.step.workflow
           next unless JobPolicy.new(actor, workflow.job).manage_execution?
 
+          # A worker may disappear without reporting completion. Allow
+          # replacement after the invocation timeout plus dispatch grace.
+          if (id = source.artifacts.to_h["retry_probe_id"])
+            current = ProviderProbe.lock.find_by(id:, user_id: source.user_id, provider: @selection.provider)
+            if current && !current.completed? && current.details["retry_choice"] == @choice &&
+                (current.started_at || current.created_at) > (ProviderProbes::Request::TIMEOUT + 1.minute).ago
+              next [ current, false ]
+            end
+          end
+
           registered = ProviderProbe.create!(user: source.user, provider: @selection.provider,
             worker_os: workflow.planned_execution_requirement.capabilities.fetch("os").first,
             state: "queued", details: { "retry_choice" => @choice, "source_run_id" => source.id })
           source.update!(artifacts: source.artifacts.to_h.merge("retry_probe_id" => registered.id))
-          registered
+          [ registered, true ]
         end
-        return unless probe
+        return probe unless created
 
         queue = WorkerCapabilities.queue_names_for("runs", capabilities: { "os" => [ probe.worker_os ] }).last
         RecheckAgentJob.set(queue:).perform_later(probe.id, actor.id, origin)

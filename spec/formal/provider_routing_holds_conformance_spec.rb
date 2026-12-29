@@ -123,7 +123,11 @@ RSpec.describe "Provider-routing holds model conformance", :ci_only do
       end,
       lambda do |sync|
         sync.wait(:probe_in_flight)
-        RecheckAgentJob.perform_now(register.call.id, user.id, "job_page")
+        expect(register.call).to eq(first)
+        first.reload.update!(started_at: 5.minutes.ago)
+        replacement = register.call
+        expect(replacement).not_to eq(first)
+        RecheckAgentJob.perform_now(replacement.id, user.id, "job_page")
         sync.wait(:replacement_committed)
       end
     ]
