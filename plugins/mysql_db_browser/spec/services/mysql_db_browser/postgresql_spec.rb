@@ -136,6 +136,27 @@ RSpec.describe "PostgreSQL browser", type: :request do
     expect(response.parsed_body.fetch("rows")).to eq([ [ nil, "42", "f", nil ] ])
   end
 
+  it "audits a coworker listing in one batch for exactly the authorized profiles" do
+    actor = Coworkers::Coworker.create!(owner_user: admin, name: "Sam", handle: "sam-list",
+      workspace_repo: "https://github.com/example/workspace.git")
+    ids = [ profile.id, *3.times.map { |i| profile.dup.tap { |p| p.update!(label: "Reports #{i}") }.id } ]
+    profile.dup.update!(label: "Outside scope")
+    context = McpToolContext.new(surface: :chat, role: AgentRole::COWORKER_CHAT, user: admin, agent_actor: actor,
+      granted_capabilities: [ "postgresql.read" ], capability_scopes: { "postgresql.read" => ids })
+    allow(McpToolContext).to receive(:from_server_context).and_return(context)
+    queries = []
+    capture = ->(*args) { queries << args.last[:sql] }
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      result = tool.call(server_context: {}, action: "connections")
+      expect(result).not_to be_error
+      expect(JSON.parse(result.content.first[:text]).fetch("connections").pluck("id")).to match_array(ids)
+    end
+    expect(queries.grep(/FROM ["`]?mysql_connections\b/i).size).to eq(1)
+    expect(queries.grep(/INSERT INTO ["`]?mysql_query_audits\b/i).size).to eq(1)
+    expect(MysqlQueryAudit.where(user: admin, agent_actor: actor, read_only: true, success: true,
+      statement: "/* MCP tool call: postgresql_read */").pluck(:mysql_connection_id)).to match_array(ids)
+  end
+
   it "audits out-of-scope coworker reads against the granted profile on both MCP surfaces" do
     expect(PG).not_to receive(:connect)
     other = profile.dup
