@@ -225,8 +225,9 @@ a merge. Explicit closure, landing, and deployment requirements keep their
 own conditions. If several prerequisite branches are ready but Syrus
 cannot find a branch containing all their changes, the Job stays in
 **Blocked** until a combined base is available. If you cannot view a
-prerequisite Job, the dashboard shows a generic wait and omits that Job
-from the dependency list.
+blocking Job or Epic, **Blocked** and **Landing Queue** show a generic wait
+and omit the target from the dependency list. This also keeps a restricted
+sibling’s CI status private.
 
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.
