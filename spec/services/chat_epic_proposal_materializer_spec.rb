@@ -46,6 +46,30 @@ RSpec.describe ChatEpicProposalMaterializer do
     )
   end
 
+  it "resolves a whole-Epic landed requirement on another bundle's child exactly once" do
+    publisher = chat_session.proposals.create!(slug: "publisher", title: "Publish", body: "Publish.", kind: "epic")
+    api = child_for(publisher, "api")
+    consumer = epic_proposal
+    consumer.update!(dependency_requirements: [ { proposal_slug: api.slug, satisfaction_mode: "landed" } ])
+    depend_on(consumer, api)
+    child_for(consumer, "client")
+    filer = described_class.new(user: user)
+    epic = filer.file!(consumer).epic
+    gate = epic.dependencies.sole
+    expect(gate).to be_pending
+
+    upstream = filer.file!(publisher).jobs.sole
+    wirer = ChatEpicProposalDependencyWirer.new(user: user)
+    wirer.resolve_confirmed_proposal!(api.reload)
+    wirer.wire_for!(consumer.reload)
+    expect(epic.dependencies.reload.sole).to eq(gate)
+    expect(gate.reload).to have_attributes(depends_on_job: upstream, satisfaction_mode: "landed")
+    upstream.update!(state: "closed", closure_reason: "pr_merged")
+    expect(gate.reload).not_to be_dependency_succeeded
+    upstream.update!(landed_sha: "a" * 40)
+    expect(gate.reload).to be_dependency_succeeded
+  end
+
   it "materializes the Epic, child Jobs, and sibling Job dependencies in one transaction" do
     proposal = epic_proposal
     prerequisite_epic = Factories.epic(user: user, repository: repository)

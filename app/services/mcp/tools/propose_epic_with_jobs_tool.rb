@@ -59,6 +59,8 @@ module Mcp::Tools
       the anchor is not in the Epic or when the Job that would be pushed back
       has already started (running, or past queued). Omit it to append at the
       tail.
+      Use epic.dependency_requirements for Job gates that apply to every child.
+      Use epic.depends_on and epic.depends_on_proposal_slugs only for Epics.
       Use jobs[].dependency_requirements to set each gate by job_id or
       proposal_slug, even before confirmation. Choose success (default),
       landed, closed (any outcome), or deployment_stage with
@@ -116,6 +118,19 @@ module Mcp::Tools
       quotes (`\\"`, `\\'`) into either field.
     DESC
 
+    JOB_REQUIREMENTS = {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          job_id: { type: "integer" },
+          proposal_slug: { type: "string" },
+          satisfaction_mode: { type: "string", enum: JobDependency::SATISFACTION_MODES },
+          required_deployment_stage_name: { type: "string" }
+        }
+      }
+    }.freeze
+
     input_schema(
       properties: {
         epic: {
@@ -127,6 +142,9 @@ module Mcp::Tools
             title: { type: "string", description: "Epic title." },
             description: { type: "string", description: "Markdown Epic description, stored and rendered as Markdown after JSON decoding. Use real newline characters for paragraphs, lists, and code fences, and plain `\"`/`'` quote characters for quoted text; do not include literal backslash-n sequences (`\\n`) or JSON-style escaped quotes (`\\\"`, `\\'`)." },
             target_repo: { type: "string", description: "Repository slug owner/name. Defaults to the chat repository." },
+            dependency_requirements: JOB_REQUIREMENTS.merge(
+              description: "Whole-Epic Job gates. Name one job_id or external Job proposal_slug per entry. Default success. For deployment_stage, specify required_deployment_stage_name from the upstream repository."
+            ),
             depends_on_job_ids: { type: "array", items: { type: "integer" }, description: "Existing Job IDs this Epic depends on." },
             depends_on_proposal_slugs: { type: "array", items: { type: "string" }, description: "Epic proposal slugs in this chat session that this Epic depends on. Declaring this here wires the epic-to-epic dependency automatically at confirmation time — preferred over calling add_epic_dependency afterward." },
             depends_on: { type: "array", items: { type: "string" }, description: "Proposal slugs or string-encoded Epic ids (e.g. `epic:42`) this Epic depends on. Blocks ALL child jobs from starting until these epics complete. Use this when the whole epic must wait for upstream work; use `jobs[].depends_on_epic_ids` only when individual jobs need to wait while siblings can proceed independently." }
@@ -144,19 +162,9 @@ module Mcp::Tools
               description: { type: "string", description: "Markdown child Job prompt/body for a reviewable, landable implementation Job. Do not use Epic children for spike, audit-only, discovery-only, or investigation-style work; propose a standalone investigation=true Job for read-only exploration. Documentation belongs here only when it directly supports the product/code/config change being landed, usually in the same child Job as that change. Stored and rendered as Markdown after JSON decoding. Use real newline characters for paragraphs, lists, and code fences, and plain `\"`/`'` quote characters for quoted text; do not include literal backslash-n sequences (`\\n`) or JSON-style escaped quotes (`\\\"`, `\\'`)." },
               depends_on_epic_ids: { type: "array", items: { type: "integer" }, description: "Existing Epic IDs this child Job (not the whole epic) depends on. Use when only this specific job must wait for an upstream epic while sibling jobs in the same epic can start sooner. For whole-epic sequencing, prefer `epic.depends_on`." },
               depends_on_job_ids: { type: "array", items: { type: "integer" }, description: "Existing Job IDs this child Job depends on. This is the ONLY way to chain a new child Job onto an existing Epic's already-materialized Jobs when epic.epic_id targets a non-empty Epic — depends_on (below) only reaches slugs proposed in this same session, not real Job IDs. Required on at least one new child whenever the target Epic already has Jobs, naming that Epic's current tail Job, or the proposal is rejected as a disconnected parallel branch." },
-              dependency_requirements: {
-                type: "array",
-                items: {
-                  type: "object",
-                  properties: {
-                    job_id: { type: "integer" },
-                    proposal_slug: { type: "string" },
-                    satisfaction_mode: { type: "string", enum: JobDependency::SATISFACTION_MODES },
-                    required_deployment_stage_name: { type: "string" }
-                  }
-                },
+              dependency_requirements: JOB_REQUIREMENTS.merge(
                 description: "Optional per-dependency requirements for this child. Bare depends_on_job_ids and depends_on slugs default to success. Use job_id or proposal_slug (including unfiled cards) with success, landed, closed or deployment_stage plus required_deployment_stage_name from the upstream repository. Open siblings land together and require success."
-              },
+              ),
               depends_on: { type: "array", items: { type: "string" }, description: "Sibling job slugs or job proposal slugs from other cards in this chat session. Child Jobs must form a single linear chain: no two children may share a dependency or a dependent, and a fan-in, fan-out, or otherwise unordered graph is rejected before the card is created. For a fresh Epic with a straight top-to-bottom chain, omit depends_on on each non-first job and Syrus defaults it to the immediately preceding job slug in the jobs array when no other dependencies or requirements are supplied. Explicit values are never overwritten. When epic.epic_id targets a non-empty existing Epic, use depends_on_job_ids to name the existing tail Job instead of relying on array-order inference across the persisted-Epic boundary." },
               provider: { type: "string", description: "Optional implementing-provider override for this child Job (e.g. \"muse\"). Omit or pass \"default\" to inherit the repository/user default provider at confirmation time." },
               priority: { type: "string", enum: Job::PRIORITIES, description: "Operator-only scheduling decision. Pass only when the operator explicitly specified urgent, high, medium, or low for this child; never infer it from severity, impact, recency, incident status, your own recommendation, or relative ordering among children. Otherwise omit this field and accept the system default (medium)." },
@@ -261,7 +269,8 @@ module Mcp::Tools
         ApplicationRecord.transaction do
           proposer = proposal_proposer(server_context)
           proposal = upsert_epic_proposal(chat_session, epic_repository, normalized_epic, target_epic, goal_attrs, proposer, response_chat)
-          replace_epic_dependency_edges(proposal, chat_session, normalized_epic[:depends_on])
+          job_slugs = normalized_epic[:dependency_requirements].filter_map { |entry| entry["proposal_slug"] }
+          replace_epic_dependency_edges(proposal, chat_session, normalized_epic[:depends_on] | job_slugs)
           child_by_slug = upsert_child_proposals(chat_session, proposal, job_repositories, normalized_jobs, goal_attrs, proposer, response_chat)
           replace_dependency_edges(chat_session, child_by_slug, normalized_jobs)
           chat_session.messages.create!(
@@ -303,6 +312,9 @@ module Mcp::Tools
       end
 
       def normalize_epic(epic)
+        requirements = ProposalJobDependencyRequirements.normalize(
+          epic["dependency_requirements"], depends_on_job_ids: normalize_integer_list(epic["depends_on_job_ids"])
+        )
         {
           slug: epic["slug"].to_s.strip,
           epic_id: Integer(epic["epic_id"], exception: false),
@@ -311,7 +323,8 @@ module Mcp::Tools
           title: epic["title"].to_s.strip,
           description: normalize_proposal_markdown(epic["description"]).strip,
           target_repo: epic["target_repo"].to_s.strip,
-          depends_on_job_ids: normalize_integer_list(epic["depends_on_job_ids"]),
+          depends_on_job_ids: requirements.filter_map { |entry| entry["job_id"] },
+          dependency_requirements: requirements,
           depends_on: normalize_string_list(epic["depends_on"]) | normalize_string_list(epic["depends_on_proposal_slugs"])
         }
       end
@@ -415,6 +428,9 @@ module Mcp::Tools
         return "epic slug must not duplicate a child job slug" if slugs.include?(epic[:slug])
 
         all_incoming_slugs = [ epic[:slug] ] + slugs
+        job_slugs = epic[:dependency_requirements].filter_map { |entry| entry["proposal_slug"] }
+        return "epic cannot depend on itself or its children" if job_slugs.intersect?(all_incoming_slugs)
+
         confirmed = chat_session.proposals.confirmed.where(slug: all_incoming_slugs).pick(:slug)
         return "proposal #{confirmed} is already confirmed" if confirmed
 
@@ -452,8 +468,9 @@ module Mcp::Tools
         visible_epics = epic_scope_for(user)
         unknown_job_ids = epic[:depends_on_job_ids] - visible_jobs.where(id: epic[:depends_on_job_ids]).pluck(:id)
         return "unknown epic depends_on_job_ids: #{unknown_job_ids.join(', ')}" if unknown_job_ids.any?
-        target_error = invalid_dependency_target_message(visible_jobs.where(id: epic[:depends_on_job_ids]))
-        return target_error if target_error
+        ProposalJobDependencyRequirements.validate!(
+          user: user, chat_session: chat_session, requirements: epic[:dependency_requirements], target_epic_id: target_epic&.id
+        )
         unknown_epic_ids = jobs.flat_map { |job| job[:depends_on_epic_ids] }.uniq
         unknown_epic_ids -= visible_epics.where(id: unknown_epic_ids).pluck(:id)
         return "unknown job depends_on_epic_ids: #{unknown_epic_ids.join(', ')}" if unknown_epic_ids.any?
@@ -610,6 +627,7 @@ module Mcp::Tools
           kind: "epic",
           labels: nil,
           depends_on_job_ids: epic[:depends_on_job_ids],
+          dependency_requirements: epic[:dependency_requirements],
           insert_after_job_id: epic[:insert_after_job_id],
           epic_depends_on_tokens: JSON.generate(epic[:depends_on]),
           state: "proposed",
@@ -694,6 +712,7 @@ module Mcp::Tools
           depends_on: proposal.epic_dependency_tokens,
           depends_on_proposal_slugs: proposal.epic_dependency_tokens.reject { |token| token.match?(/\Aepic:\d+\z/) },
           depends_on_job_ids: proposal.depends_on_job_ids || [],
+          dependency_requirements: ProposalJobDependencyRequirements.for_proposal(proposal),
           insertion: proposal.insertion_json,
           goal_provenance: App::GoalProvenancePayload.for(proposal),
           proposer: App::ChatMessagePayload.proposer_json(proposal),
