@@ -42,7 +42,7 @@ models:
   - path: app/services/work_engine/repair_executor.rb
     owner: ReopenCancelledRetryUntilBarrier
     method: perform
-    sha: d3193c75703ccd26
+    sha: 1171d57b974173cf
   - path: app/services/work_units/deferred_phase_resume.rb
     owner: DeferredPhaseResume
     method: terminal_workflow_cleanup_cancellation?

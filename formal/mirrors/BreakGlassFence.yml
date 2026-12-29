@@ -20,7 +20,7 @@ models:
   - path: app/services/break_glass/fence.rb
     owner: Fence
     method: self.synchronize
-    sha: d99c67285f6f26ba
+    sha: 3b53c8aa0a1b46e3
   - path: app/jobs/auto_retry_job.rb
     owner: AutoRetryJob
     method: with_pending_attempt
@@ -105,3 +105,15 @@ models:
     owner: MarkWorkerDiedAndRetryWorkflow
     method: retry_kind
     sha: 48d082bbba6ee0d2
+  - path: app/services/pending_actions/reconcile_job_state.rb
+    owner: ReconcileJobState
+    method: perform
+    sha: 8cd20024c622bc6d
+  - path: app/services/work_engine/repair_executor.rb
+    owner: RecoverMissingWorkspace
+    method: perform
+    sha: b44c15eabeb6b922
+  - path: app/services/work_engine/repair_executor.rb
+    owner: FinishWorkflowFromTerminalDescendants
+    method: perform
+    sha: 3bc68c4f7273e8af

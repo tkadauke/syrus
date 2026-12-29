@@ -16,6 +16,10 @@ That last condition is F197: a restart supersedes the whole old loop but
 leaves its cleanup-cancelled Steps cancelled, and every path but the barrier
 repair's classifier ignored the supersession.
 
+The barrier repair samples its Step after locking its lineage and checks
+for Runs with a locking read. The dispatcher reuses that lineage through
+the end of the fenced transaction. The guards below use those locked facts.
+
 This file proves, over every combination of the inputs the four guards read:
 
 1. `before_superseded_reopens`: before F197, three paths reopened a Step of a
