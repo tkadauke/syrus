@@ -1022,7 +1022,7 @@ class Job < ApplicationRecord
   after_update_commit :ensure_main_branch_repair_after_close, if: :saved_change_to_closed_main_branch_repair?
   after_update_commit :enqueue_urgent_job_closed, if: :saved_change_to_closed_urgent_job?
   after_update_commit :start_dependent_jobs_after_successful_close, if: :saved_change_to_successful_closed_dependency?
-  after_update_commit :refresh_dependent_epics_after_successful_close, if: :saved_change_to_successful_closed_dependency?
+  after_update_commit :refresh_dependent_epics_after_close, if: :closed_dependency_evidence_changed?
   after_update_commit :start_dependent_jobs_after_approval, if: :saved_change_to_approved?
   after_update_commit :cancel_queued_retry_workflows_after_approval, if: :saved_change_to_approved?
   after_update_commit :cancel_deferred_visual_diff_work_after_approval, if: :saved_change_to_approved?
@@ -2093,7 +2093,11 @@ class Job < ApplicationRecord
     start_dependent_jobs_if_ready
   end
 
-  def refresh_dependent_epics_after_successful_close
+  def closed_dependency_evidence_changed?
+    closed? && (state_changed_in_transaction? || saved_change_to_landed_sha? || saved_change_to_closure_reason?)
+  end
+
+  def refresh_dependent_epics_after_close
     EpicDependency.where(depends_on_job_id: id).includes(:epic).find_each do |dependency|
       dependency.epic&.refresh_auto_state!
     end
