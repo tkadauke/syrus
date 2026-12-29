@@ -52,7 +52,8 @@ RSpec.describe "Syrus operational rule packs v1" do
       expect(DataInvariants::RulePack.load(dialect.id, version: 1).adapter).to eq(dialect.adapter)
       expect(File.read(File.join(DataInvariants::RulePack::ROOT, dialect.id, "v1.json"))).to eq(OperationalPack.manifest(dialect))
     end
-    expect(OperationalPack::AGENTIC).to match_array(Step::Kind.entries.select(&:agentic).map(&:kind))
+    AgenticStepKind.refresh!
+    expect(AgenticStepKind.where(version: 1).pluck(:kind)).to match_array(Step::Kind.agentic_values)
     expect(OperationalPack::LANDING).to match_array(WorkDefinitions.landing_lock_kinds)
     expect(OperationalPack::OUTAGES).to match_array(AutoRetryAttempt::OUTAGE_CLASSIFICATIONS)
     lookup = {}
@@ -150,6 +151,36 @@ RSpec.describe "Syrus operational rule packs v1" do
     rows("provider_outages", Invariants::ProviderOutages.call.map { |v| [ v.discriminator ] })
     attempt(Time.current, state: "succeeded")
     rows("provider_outages", [ [ "muse" ] ])
+  end
+
+  it "reconsiders plugin failures and recovery when the agentic registry changes" do
+    provider = Class.new do
+      include Syrus::Plugin::WorkflowKinds
+
+      def self.step_kinds
+        [ { kind: "fixture_agent", handler: "Implement", label: "Fixture", style: "bg-gray-100", agentic: true } ]
+      end
+    end
+    Syrus::PluginRegistry.register(name: "outage_fixture", version: "1.0.0", default_enabled: false,
+      disableable: true, experimental: true, requires_syrus: nil, provides: { workflow_kinds: provider })
+    AppSetting.current.update!(beta_mode_enabled: true)
+    plugin = PluginRecord.find_by!(name: "outage_fixture")
+    plugin.update!(enabled: true)
+    2.times do
+      attempt(1.minute.ago, kind: "fixture_agent", code: "agent_start_failed")
+      attempt(1.minute.ago, provider: "muse", code: "agent_start_failed")
+    end
+    rows("provider_outages", [ [ "codex" ], [ "muse" ] ])
+    attempt(Time.current, kind: "fixture_agent", provider: "muse", state: "succeeded")
+    rows("provider_outages", [ [ "codex" ] ])
+    plugin.update!(enabled: false)
+    rows("provider_outages", [ [ "muse" ] ])
+    plugin.update!(enabled: true)
+    rows("provider_outages", [ [ "codex" ] ])
+    AppSetting.current.update!(beta_mode_enabled: false)
+    rows("provider_outages", [ [ "muse" ] ])
+    AppSetting.current.update!(beta_mode_enabled: true)
+    rows("provider_outages", [ [ "codex" ] ])
   end
 
   it "follows a paused member up and down its stack and excludes children without PRs" do
