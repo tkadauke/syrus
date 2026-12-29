@@ -13,9 +13,14 @@ module Incidents
         rows.pop
         @next_before = rows.last.id
       end
+      @attachments = history && !incident ? visible_attachments : {}
       @responder = incident && Responder.exists?(incident: incident, user_id: user.id)
       targets = rows.filter_map { |row| row.proposal["repository_id"] }
       @writable = writable.where(id: targets).pluck(:id).to_set
+    end
+
+    def decision_for(row)
+      @attachments.fetch(row.id) { row.decision }
     end
 
     def eligible?(row)
@@ -46,6 +51,19 @@ module Incidents
       end
       allowed = readable.where(id: writable.select(:id)).select(:id)
       scope.where("NOT EXISTS (SELECT 1 FROM #{entries} WHERE refs.value NOT IN (?))", allowed)
+    end
+
+    # Keep the proposal's requester, evidence and cursor. Only the outcome
+    # comes from the attachment, subject to current access to its target.
+    def visible_attachments
+      ids = rows.filter_map { |row| row.id if row.decision&.outcome == "superseded" }
+      return {} if ids.empty?
+
+      DecisionEvent.joins(:decision_request)
+        .where(outcome: "attached", result_incident_id: Policy.new(@user).scope.select(:id))
+        .where(incident_decision_requests: { replaces_id: ids, action: "attach_evidence" })
+        .select("incident_decision_events.*, incident_decision_requests.replaces_id AS source_id")
+        .index_by(&:source_id)
     end
 
     def incident_requests

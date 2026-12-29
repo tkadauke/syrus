@@ -215,6 +215,50 @@ RSpec.describe "Incident intake", type: :request do
       expect(response).to have_http_status(:conflict)
     end
 
+    it "shows the attachment in filing history only while the viewer can read the target" do
+      RepositoryMembership.create!(repository: other, user: peer, role: "write")
+      source = ChatSession.create!(user: user, repository: other)
+      attrs = draft.deep_merge(proposal: { repository_ids: [ other.id ] })
+      id = tool("propose_incident", attrs, chat_session: source).fetch("proposal_id")
+      excerpt = { incident_id: target.display_id, evidence: "Selected excerpt", replaces_id: id,
+        replaces_revision: Incidents::DecisionRequest.find(id).revision }
+      post "#{path}/preview_attachment", params: excerpt, as: :json
+      post "#{path}/attach", params: excerpt.merge(revision: response.parsed_body.fetch("revision"), idempotency_key: "link"), as: :json
+      expect(response).to be_successful
+
+      get path, params: { history: "1" }
+      row = response.parsed_body.fetch("decisions").find { |item| item["id"] == id }
+      expect(row.fetch("requester")).to include("actor_kind" => "agent", "user_id" => user.id)
+      expect(row.fetch("evidence")).to eq(draft[:evidence])
+      expect(row.fetch("decision")).to include("outcome" => "attached", "result_incident_id" => target.id, "user_id" => peer.id)
+
+      viewer = Factories.user(admin: false)
+      RepositoryMembership.create!(repository: other, user: viewer, role: "write")
+      sign_in_as(viewer)
+      get path, params: { history: "1" }
+      hidden = response.parsed_body.fetch("decisions").sole
+      expect(hidden.fetch("id")).to eq(id)
+      expect(hidden.fetch("decision")).to include("outcome" => "superseded", "result_incident_id" => nil)
+      expect(response.body).not_to include("Selected excerpt", target.display_id)
+    end
+
+    it "batches attachment outcomes across a history page" do
+      post "#{path}/attach", params: confirmed, as: :json
+      get path, params: { history: "1" }
+      baseline = capture_performance_budget { get path, params: { history: "1" } }
+      3.times do |index|
+        key = "extra-#{index}"
+        id = tool("propose_incident", draft.merge(idempotency_key: key)).fetch("proposal_id")
+        attrs = selection.merge(replaces_id: id, replaces_revision: Incidents::DecisionRequest.find(id).revision, idempotency_key: key)
+        post "#{path}/preview_attachment", params: attrs, as: :json
+        post "#{path}/attach", params: attrs.merge(revision: response.parsed_body.fetch("revision")), as: :json
+        expect(response).to be_successful
+      end
+      many = capture_performance_budget { get path, params: { history: "1" } }
+      expect(response.parsed_body.fetch("decisions").count { |item| item.dig("decision", "outcome") == "attached" }).to eq(4)
+      expect(many[:sql_count]).to be <= baseline[:sql_count]
+    end
+
     it "attaches a direct excerpt without a proposal and rejects generic requests for this action" do
       attrs = { incident_id: target.display_id, evidence: "Only this text" }
       post path, params: draft.merge(attrs).merge(operation: "attach_evidence"), as: :json
