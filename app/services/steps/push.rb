@@ -21,8 +21,8 @@ module Steps
     def call
       Generate.require_verified_landing!(workflow)
       workspace.setup
-      if ::ManualAgenticRun::REPAIR_KINDS.include?(workflow.trigger_kind) && workflow.artifact("manual_agentic_run_push") == false
-        log("push: skipped because manual_agentic_run requested push=false")
+      if Workflows.for(trigger_kind: workflow.trigger_kind).skip_push?(workflow)
+        log("push: skipped because publication was disabled or the repair snapshot has no changes")
         verify_manual_break_glass_outcomes!
         return
       end

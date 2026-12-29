@@ -490,9 +490,9 @@ class WorkflowWorkspace
 
   def prepare_checkout!(expected_sha: nil)
     refuse_exhausted_clone_checkout_recovery!
-    if @workflow.trigger_kind == Workflows::BreakGlassRepair.trigger_kind &&
-        @workflow.artifact("manual_agentic_run_base") == "failed_workflow_workspace"
-      BreakGlass::Workspace.new(@workflow, path).prepare! do |staged, ref|
+    initializer = Workflows.for(trigger_kind: @workflow.trigger_kind).workspace_initializer(@workflow, path)
+    if initializer
+      initializer.prepare! do |staged, ref|
         checkout_repair_source(staged, ref)
       end
       ensure_exclude_entry

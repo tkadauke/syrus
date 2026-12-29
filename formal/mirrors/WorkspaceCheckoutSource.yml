@@ -9,7 +9,7 @@ models:
       follow-ups, checkpoint resumes, prior mutation recovery, and merge-train
       integration branches. The fixture covers eleven precedence, overlap,
       and unavailable cases. The repair_workspace fixture additionally exhausts
-      local presence, copy completion, durable source availability and SHA match.
+      refusal, local presence, copy completion, durable source availability and SHA match.
       A repair may use a writable snapshot or a verified durable retry.
       Git/ref and database availability are abstracted to truthful
       booleans; source-identity premises mean that an existing workspace or
