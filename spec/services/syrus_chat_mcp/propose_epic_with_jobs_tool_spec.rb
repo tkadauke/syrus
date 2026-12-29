@@ -77,6 +77,36 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
       ChatEpicProposalMaterializer.new(user: user).file!(chat_session.proposals.find_by!(slug: "client"))
     end
 
+    it "loads upstream cards and existing gates in batches for multiple Job slugs" do
+      cards = [ upstream ] + %w[assets docs].map do |slug|
+        chat_session.proposals.create!(slug: slug, title: slug, body: "Build.", kind: "job", repository: upstream_repo)
+      end
+      requirements = cards.map { |card| { proposal_slug: card.slug } }
+      queries = []
+      collect = lambda do |event|
+        queries << event.payload if event.payload[:sql].match?(/SELECT/i)
+      end
+      ActiveSupport::Notifications.subscribed(collect, "sql.active_record") do
+        response = call_tool(epic: bundle.merge(dependency_requirements: requirements), jobs: children)
+        expect(response[:result][:isError]).to be_falsey
+      end
+      slugs = cards.map(&:slug)
+      upstream_reads = queries.select do |query|
+        query[:name] == "ChatProposal Load" && query[:binds].any? { |bind| slugs.include?(bind.value_for_database) }
+      end
+      # Validation and edge replacement each load the complete set.
+      expect(upstream_reads.size).to be_between(1, 2)
+
+      result = file_bundle
+      proposal = chat_session.proposals.find_by!(slug: "client")
+      queries.clear
+      ActiveSupport::Notifications.subscribed(collect, "sql.active_record") do
+        ChatEpicProposalDependencyWirer.new(user: user).wire_for!(proposal)
+      end
+      expect(queries.count { |query| query[:name] == "EpicDependency Load" }).to eq(1)
+      expect(result.epic.dependencies.reload.map(&:unresolved_chat_proposal)).to match_array(cards)
+    end
+
     it "retains a Job slug even when the same token also names an existing Epic" do
       platform = Factories.epic(user: user, repository: repository)
       upstream.update!(slug: "epic:#{platform.id}")
