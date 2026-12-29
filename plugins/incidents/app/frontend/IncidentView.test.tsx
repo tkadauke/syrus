@@ -15,6 +15,7 @@ function visit(path: string) {
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
+          <Route path="/incidents" element={<Incidents />} />
           <Route path="/incidents/:id" element={<Incidents />} />
           <Route path="/repositories/:repositoryId/plugin/incidents" element={<RepositoryIncidents />} />
           <Route path="/preview" element={<IncidentPreviewCard id={7} />} />
@@ -86,4 +87,18 @@ it("shows evidence to readers and sends only the displayed revision and decision
     const call = fetch.mock.calls.find(([url]) => String(url).endsWith("/8/decide"))
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ outcome: "accepted", revision: "checked", reason: null })
   })
+})
+
+it("pages through filing requests and resets the cursor for history", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    if (!String(url).includes("incident_decisions")) return jsonResponse({ incidents: [] })
+    return jsonResponse({ decisions: [], next_before: String(url).includes("?") ? null : 17 })
+  })
+  visit("/incidents")
+  fireEvent.click(await screen.findByRole("button", { name: "Older requests" }))
+  expect(await screen.findByRole("button", { name: "Latest" })).toBeInTheDocument()
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("incident_decisions?before=17"))).toBe(true)
+  fireEvent.click(screen.getByRole("button", { name: "Filing history" }))
+  expect(await screen.findByRole("heading", { name: "Filing history" })).toBeInTheDocument()
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("incident_decisions?history=1"))).toBe(true)
 })

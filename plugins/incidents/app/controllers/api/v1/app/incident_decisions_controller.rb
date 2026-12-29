@@ -15,18 +15,10 @@ module Api
         end
 
         def index
-          scope = ::Incidents::DecisionRequest
-          if params[:incident_id].present?
-            incident = ::Incidents::Policy.new(@human).find!(params[:incident_id])
-            scope = scope.where(incident_id: incident.id).or(scope.where(id: ::Incidents::DecisionEvent
-              .where(result_incident_id: incident.id).select(:decision_request_id)))
-          else
-            scope = scope.where(incident_id: nil)
-          end
-          rows = scope.includes(:requester, :decision, :incident).order(id: :desc).filter_map do |row|
-            serialize(row) if row.policy.visible?(@human)
-          end
-          render json: { decisions: rows, state: incident&.decision_state }
+          incident = ::Incidents::Policy.new(@human).find!(params[:incident_id]) if params[:incident_id].present?
+          page = ::Incidents::DecisionPage.new(@human, incident: incident, before: params[:before], history: params[:history] == "1")
+          rows = page.rows.map { |row| serialize(row, eligible: page.eligible?(row)) }
+          render json: { decisions: rows, state: incident&.decision_state, next_before: page.next_before }
         end
 
         def create
@@ -51,15 +43,14 @@ module Api
           @human = ::Incidents::Decisions.human!
         end
 
-        def serialize(row)
-          policy = row.policy
+        def serialize(row, eligible: row.policy.eligible?(@human))
           data = row.slice(:id, :action, :revision, :rationale, :evidence)
           preview = row.audience_preview || {}
           data[:proposal] = row.proposal.except("repository_ids", "repository_id").merge(preview.except("repositories"))
           data[:repositories] = preview["repositories"]
           data[:requester] = row.requester.attribution
           data[:decision] = row.decision&.attribution
-          data[:can_decide] = !row.decision && policy.eligible?(@human)
+          data[:can_decide] = !row.decision && eligible
           data[:can_withdraw] = !row.decision && row.requester.actor_kind == "human" && row.requester.user_id == @human.id
           data
         end
