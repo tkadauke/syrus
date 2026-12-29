@@ -223,7 +223,9 @@ function Dependencies({ proposals, epics, jobs, requirements = [] }: DependencyP
         <EntityReference id={id} kind="job" key={`j-${id}`} />
       ))}
       {requirements.map((label) => (
-        <Badge key={label} wrap>{label}</Badge>
+        <Badge key={label} wrap>
+          {label}
+        </Badge>
       ))}
     </div>
   )
@@ -291,7 +293,9 @@ function ChildCard({ child, index }: { child: Child; index: number }) {
                 <SectionLabel>{i18n.t("chat:tool_card_dependency_requirements")}</SectionLabel>
                 <div className="flex flex-wrap gap-1">
                   {child.requirements.map((label) => (
-                    <Badge key={label} wrap>{label}</Badge>
+                    <Badge key={label} wrap>
+                      {label}
+                    </Badge>
                   ))}
                 </div>
               </div>
