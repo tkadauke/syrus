@@ -447,3 +447,48 @@ it("registers an external target by saved connection ID", async () => {
     )
   )
 })
+
+it("shows the bound profile separately and omits the blank replacement ID when renaming", async () => {
+  const target = { id: 3, name: "Reports", adapter: "postgresql", connection_id: 45, actions: ["connections"], in_use: false }
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => jsonResponse(String(url).endsWith("invariants") ? { targets: true } : { target }))
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/data_invariants/targets/3"]}>
+        <Rules />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText("Current connection ID · 45")).toBeVisible()
+  expect(screen.getByLabelText("Saved connection ID")).toHaveAccessibleDescription("Leave this field blank to keep the current connection unchanged.")
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } })
+  fireEvent.click(screen.getByRole("button", { name: "Save target" }))
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/app/data_invariants/targets/3",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Renamed", adapter: "postgresql" }) })
+    )
+  )
+})
+
+it.each(["mysql", "postgresql"])("gives safe guidance for inaccessible %s connection IDs", async (adapter) => {
+  vi.spyOn(window, "fetch").mockImplementation(async (url, init) => {
+    if (init?.method === "POST") return jsonResponse({ error: { code: "not_found", message: "private diagnostic" } }, 404)
+    return jsonResponse(String(url).endsWith("invariants") ? { targets: true, create_target: true } : { targets: [] })
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/data_invariants/targets"]}>
+        <Rules />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Reports" } })
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: adapter } })
+  const input = screen.getByLabelText("Saved connection ID")
+  expect(input).toHaveAccessibleDescription("Copy the connection ID from the list in DB Browser.")
+  fireEvent.change(input, { target: { value: "45" } })
+  fireEvent.click(screen.getByRole("button", { name: "Save target" }))
+  expect(await screen.findByText(/Check the saved connection ID, database engine and your permissions/)).toBeVisible()
+  expect(screen.queryByText(/private diagnostic/)).toBeNull()
+  expect(input).toHaveValue(45)
+})

@@ -85,8 +85,12 @@ retain their existing authentication.
 
 - **Database targets** lists targets for visible rules and explicit target
   grants. Administrators can add an external target using a saved DB Browser
-  connection ID. Connection managers can rename their target or change its connection
-  before it has rules. Passwords and saved credential IDs are never shown.
+  connection ID. Copy **Connection ID** from the DB Browser list or **Edit**.
+  Under **Manage connection**, you can see the current and replica IDs if
+  you have access to those profiles. Leave **Saved connection ID** blank to
+  rename the target without changing its binding. You can change the connection
+  before the target has rules or a replica. If saving fails, check the ID,
+  engine and permissions. Passwords and saved credential IDs are never shown.
 - Open a target to test a read-only SELECT. Enter comma-separated identity
   columns. Use JSON for keyset pagination and the incremental cursor, or
   `null` to omit either. For example, use `{"columns":["id"],"page_size":50}`
