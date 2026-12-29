@@ -65,7 +65,9 @@ module PendingActions
       return unless record
       return record if record.is_a?(Hash)
 
-      { type: record.class.name, id: record.id }
+      # A handler may return a value object rather than a record (a domain
+      # event, say), which has no id to audit.
+      { type: record.class.name, id: (record.id if record.respond_to?(:id)) }.compact
     end
 
     def bounded_value(value)
