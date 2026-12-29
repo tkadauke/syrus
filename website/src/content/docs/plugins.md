@@ -984,20 +984,6 @@ only becomes current when an operator approves it. Re-enabling and shortening
 an expiry are immediate; an approved disable with an expiry turns itself back
 on once it has passed. Refusals carry a typed reason code and a translated message.
 
-The plugin also includes an importable **Syrus staging starter pack**. Import
-collects the target, staging API and GitHub credential names, and enabled
-provider/worker-OS pairs, then sends all seven definitions through the normal
-rule service and dry-run gate. It checks sign-in and the dashboard and engine
-health every 5 minutes, each provider/OS pair every 30 minutes, chat and issue
-intake hourly, direct Job-to-PR behavior every 2 hours and after deploys, and
-landing nightly. Direct-Job teardown closes its PR and deletes its branch on
-every exit path.
-
-Operators prepare staging provider accounts, install the staging GitHub App on
-the canary repository, and store a staging monitor API token in production
-before importing. The pack references those credentials; it never stores their
-secrets in a monitor definition.
-
 Each execution of a monitor is a **run**: `queued`, then `running`, then
 exactly one of `passed`, `failed`, `cancelled` or `interrupted`. Only `failed`
 counts as a failure; a run interrupted by a lost worker or runner never does.

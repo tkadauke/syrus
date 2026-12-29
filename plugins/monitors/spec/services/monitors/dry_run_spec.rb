@@ -127,6 +127,23 @@ RSpec.describe Monitors::RuleService, :monitors do
   end
 
   describe "saving a version" do
+    it "requires a passing dry run of the exact path rendered from a template" do
+      source = definition
+      source["steps"].first["config"]["path"] = "/{{endpoint}}"
+      template = rules.create_template(name: "Endpoint", definition: source, variable_names: [ "endpoint" ]).value.template
+      attributes = { name: "Health", target: target, template: template }
+
+      dry_run_in("passed", definition)
+
+      other = rules.create_monitor_from_template(**attributes, variables: { "endpoint" => "status" })
+      expect(other.codes).to eq([ :dry_run_required ])
+      expect(Monitors::Monitor.count).to eq(0)
+
+      result = rules.create_monitor_from_template(**attributes, variables: { "endpoint" => "health" })
+      expect(result).to be_ok
+      expect(result.value.version.definition).to eq(normalized(definition))
+    end
+
     it "is refused without a dry run" do
       result = save
 
