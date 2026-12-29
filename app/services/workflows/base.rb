@@ -337,25 +337,39 @@ module Workflows
       )
     end
 
-    def self.landing_grader_retry_loop(max_iterations: AppSetting.grade_max_iterations)
+    # `generate:` puts the repository's `generated:` commands in front of every
+    # grading pass. A landing combines branches -- a merge train's members, or
+    # a PR rebased onto a base that moved -- and generated files that were
+    # current on each branch go stale together, so without it a whole grading
+    # round fails only to rerun a generator.
+    def self.landing_grader_retry_loop(max_iterations: AppSetting.grade_max_iterations, generate: false)
+      check = [ :grader_fanout, :grader_collect ]
+      check = [ :generate, *check ] if generate
+
       Workflows::RetryUntil.new(
         max_iterations: max_iterations,
         repair_first: false,
         repair: [ :landing_fix ],
-        check: [ :grader_fanout, :grader_collect ]
+        check: check
       )
     end
 
-    def self.landing_grader_retry_loop_with_agent_rung
-      landing_grader_retry_loop.on_failure(
+    def self.landing_grader_retry_loop_with_agent_rung(generate: false)
+      landing_grader_retry_loop(generate: generate).on_failure(
         StepDispatcher::LOOP_EXHAUSTED_AFTER_GRADER_FAILURE,
         [
           :merge_train_agent,
           "prepare",
-          landing_grader_retry_loop,
-          Workflows::MergeTrain.merge_train_land_with_rebase_recovery
+          landing_grader_retry_loop(generate: generate),
+          Workflows::MergeTrain.merge_train_land_with_rebase_recovery(generate: generate)
         ]
       )
+    end
+
+    # Whether the repository's default-branch `.syrus.yml` configures
+    # `generated:` commands for a landing to run.
+    def self.landing_generate?(job)
+      RepoGradeLoopPlan.for_job(job).generate_configured
     end
 
     def self.grader_gate_steps
