@@ -378,22 +378,71 @@ RSpec.describe JobDependency do
       expect(dependency).not_to be_dependency_succeeded
     end
 
-    it "treats an implemented open-PR dependency as ready for execution without treating it as finally satisfied" do
-      prerequisite = Factories.job_record(
-        user: user,
-        repository: repository,
-        issue_number: 10,
-        state: "implemented",
-        branch_name: "syrus/parent",
-        pr_number: 10
-      )
-      prerequisite.runs.create!(trigger_kind: "initial", agent_provider: prerequisite.agent_provider, head_sha: "a" * 40)
-      dependent = Factories.job_record(user: user, repository: repository, issue_number: 11, state: "queued")
+    context "with an open PR on a prerequisite" do
+      let(:prerequisite) do
+        Factories.job_record(repository:, issue_number: 10, state: "implemented", branch_name: "syrus/parent", pr_number: 10)
+      end
+      let(:dependent) { Factories.job_record(repository:, issue_number: 11) }
+      let(:dependency) { described_class.create!(job: dependent, depends_on_job: prerequisite, source: "manual") }
 
-      dependency = described_class.create!(job: dependent, depends_on_job: prerequisite, source: "manual")
+      let!(:parent_run) do
+        prerequisite.runs.create!(trigger_kind: "initial", agent_provider: prerequisite.agent_provider, head_sha: "a" * 40)
+      end
 
-      expect(dependency).to be_execution_dependency_satisfied
-      expect(dependency).not_to be_dependency_succeeded
+      it "keeps execution ready through approval and landing while strict success waits for closure" do
+        %w[implemented approved landing].each do |state|
+          prerequisite.update_column(:state, state)
+          expect(dependency.reload).to be_execution_dependency_satisfied
+          expect(dependency).not_to be_dependency_succeeded
+        end
+
+        prerequisite.update_columns(state: "closed", closure_reason: "pr_merged")
+        expect(dependency.reload).to be_dependency_succeeded
+      end
+
+      it "keeps a cross-Epic Job edge ready without bypassing the derived Epic gate" do
+        prerequisite.update!(epic: Factories.epic(repository:, state: "in_progress"))
+        dependent.update!(epic: Factories.epic(repository:, state: "in_progress"))
+
+        %w[implemented approved landing].each do |state|
+          prerequisite.update_column(:state, state)
+          expect(dependency.reload).to be_execution_dependency_satisfied
+          expect(dependency).not_to be_dependency_succeeded
+          expect(dependent.reload).not_to be_dependencies_satisfied_for_execution
+          expect(dependent.effective_base_branch).to eq(prerequisite.branch_name)
+        end
+      end
+
+      %i[pr_number branch_name head_sha].each do |field|
+        it "blocks execution without #{field} throughout approval and landing" do
+          record = field == :head_sha ? parent_run : prerequisite
+          record.update_column(field, nil)
+
+          %w[implemented approved landing].each do |state|
+            prerequisite.update_column(:state, state)
+            expect(dependency.reload).not_to be_execution_dependency_satisfied
+          end
+        end
+      end
+
+      it "preserves the implemented-only shortcut across repositories" do
+        dependent.update_column(:repository_id, Factories.repository(user:).id)
+        expect(dependency).to be_execution_dependency_satisfied
+        %w[approved landing].each do |state|
+          prerequisite.update_column(:state, state)
+          expect(dependency.reload).not_to be_execution_dependency_satisfied
+        end
+      end
+
+      it "stops execution after withdrawal and fails permanently on unsuccessful closure" do
+        prerequisite.update_column(:approval_withdrawn_at, Time.current)
+        expect(dependency).not_to be_execution_dependency_satisfied
+        expect(dependency).not_to be_dependency_terminal_unsuccessful_for_execution
+
+        prerequisite.update_columns(state: "closed", closure_reason: "pr_closed")
+        expect(dependency.reload).not_to be_execution_dependency_satisfied
+        expect(dependency).to be_dependency_terminal_unsuccessful_for_execution
+      end
     end
 
     it "keeps landed dependencies blocked until a successful close has durable landing evidence" do
