@@ -770,6 +770,24 @@ describe("MysqlConnections", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Host can't be blank")
   })
 
+  it.each([true, false])("requires a password for MySQL endpoint changes with legacy_credentials=%s", async (legacy) => {
+    const { calls } = setupFetchMock([stagingConnection({ engine: "mysql", legacy_credentials: legacy })])
+    renderConnections()
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    const password = dialog.getByLabelText("Password")
+    const host = dialog.getByLabelText("Host")
+    expect(password).not.toBeRequired()
+    fireEvent.change(host, { target: { value: "new.example.com" } })
+    expect(password).toBeRequired()
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }))
+    expect(calls.some((call) => call.method === "PATCH")).toBe(false)
+    fireEvent.change(host, { target: { value: "db.staging.internal" } })
+    expect(password).not.toBeRequired()
+    fireEvent.change(dialog.getByLabelText("Port"), { target: { value: "3307" } })
+    expect(password).toBeRequired()
+  })
+
   it("edits a connection in a modal without pre-filling the stored password", async () => {
     setupFetchMock()
     renderConnections()
