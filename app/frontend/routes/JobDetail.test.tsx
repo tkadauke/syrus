@@ -1792,41 +1792,70 @@ describe("JobDetailView", () => {
 
   it.each([false, true])("explains how to replace an orphaned proposal with another blocker present: %s", (mixed) => {
     const orphan = {
-      id: 13, source: "manual", manual: true, pending: true, succeeded: false,
-      satisfaction_mode: "landed" as const, unresolved_slug: "release", unresolved_ref_state: "orphaned" as const,
-      depends_on_epic: null, depends_on_job: null
+      id: 13,
+      source: "manual",
+      manual: true,
+      pending: true,
+      succeeded: false,
+      satisfaction_mode: "landed" as const,
+      unresolved_slug: "release",
+      unresolved_ref_state: "orphaned" as const,
+      depends_on_epic: null,
+      depends_on_job: null
     }
     const rollout = {
-      ...orphan, id: 14, unresolved_slug: "api", unresolved_ref_state: "actionable" as const,
-      satisfaction_mode: "deployment_stage" as const, required_deployment_stage_name: "production"
+      ...orphan,
+      id: 14,
+      unresolved_slug: "api",
+      unresolved_ref_state: "actionable" as const,
+      satisfaction_mode: "deployment_stage" as const,
+      required_deployment_stage_name: "production"
     }
     const blockers = mixed ? [rollout, orphan] : [orphan]
-    renderJobDetail(jobPayload({
-      job: { ...baseJob(), state: "queued", summary_state: "queued" },
-      dependencies: blockers, unsatisfied_dependencies: blockers
-    }))
+    renderJobDetail(
+      jobPayload({
+        job: { ...baseJob(), state: "queued", summary_state: "queued" },
+        dependencies: blockers,
+        unsatisfied_dependencies: blockers
+      })
+    )
 
     expect(screen.getAllByText(/Proposal release is unavailable. Add a replacement dependency/).length).toBeGreaterThan(0)
     expect(screen.queryByText(/will start automatically/)).not.toBeInTheDocument()
-    expect(screen.getByText(/This Job stays blocked until you remove all unavailable dependencies and the remaining requirements are satisfied/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/This Job stays blocked until you remove all unavailable dependencies and the remaining requirements are satisfied/)
+    ).toBeInTheDocument()
   })
 
   it.each([true, false])("explains pending cleanup gates with an orphan first: %s", (withOrphan) => {
     const cleanup = {
-      id: 14, source: "manual", manual: true, pending: true, succeeded: false,
-      unresolved_ref_kind: "proposal" as const, unresolved_slug: "cleanup",
-      unresolved_ref_state: "actionable" as const, satisfaction_mode: "closed" as const,
-      depends_on_epic: null, depends_on_job: null
+      id: 14,
+      source: "manual",
+      manual: true,
+      pending: true,
+      succeeded: false,
+      unresolved_ref_kind: "proposal" as const,
+      unresolved_slug: "cleanup",
+      unresolved_ref_state: "actionable" as const,
+      satisfaction_mode: "closed" as const,
+      depends_on_epic: null,
+      depends_on_job: null
     }
     const orphan = {
-      ...cleanup, id: 13, unresolved_slug: "release-api",
-      unresolved_ref_state: "orphaned" as const, satisfaction_mode: "landed" as const
+      ...cleanup,
+      id: 13,
+      unresolved_slug: "release-api",
+      unresolved_ref_state: "orphaned" as const,
+      satisfaction_mode: "landed" as const
     }
     const blockers = withOrphan ? [orphan, cleanup] : [cleanup]
-    renderJobDetail(jobPayload({
-      job: { ...baseJob(), state: "queued", summary_state: "queued" },
-      dependencies: blockers, unsatisfied_dependencies: blockers
-    }))
+    renderJobDetail(
+      jobPayload({
+        job: { ...baseJob(), state: "queued", summary_state: "queued" },
+        dependencies: blockers,
+        unsatisfied_dependencies: blockers
+      })
+    )
 
     const banner = screen.getByText(withOrphan ? "Blocked on 2 dependencies:" : "Blocked on:").parentElement!
     expect(banner).not.toHaveTextContent(/will start automatically/)
