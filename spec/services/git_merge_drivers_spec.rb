@@ -9,6 +9,8 @@ RSpec.describe GitMergeDrivers do
 
   def attributes(value) = root.join(".gitattributes").write(value)
 
+  def path_prefix = "PATH=#{Shellwords.escape(ENV.fetch('PATH'))}"
+
   def script(name, executable: true)
     path = root.join("bin", name)
     path.dirname.mkpath
@@ -24,7 +26,45 @@ RSpec.describe GitMergeDrivers do
     result = described_class.register!(git: git, path: root)
 
     expect(result).to be_registered("ruby_schema")
-    expect(git).to have_received(:run).with("config", "merge.ruby_schema.driver", "#{path.expand_path} %O %A %B", chdir: root.to_s)
+    expect(git).to have_received(:run).with("config", "merge.ruby_schema.driver", "#{path_prefix} #{path.expand_path} %O %A %B", chdir: root.to_s)
+  end
+
+  # Regression: git runs with a cleared environment, so a driver whose
+  # interpreter is not on the default PATH failed and every schema merge on a
+  # worker surfaced as a conflict.
+  it "runs a driver whose interpreter is only on the worker's PATH" do
+    tools = Pathname.new(Dir.mktmpdir("merge-driver-tools"))
+    tool = tools.join("syrus-merge-probe-sh")
+    tool.write("#!/bin/sh\nexec /bin/sh \"$@\"\n")
+    FileUtils.chmod(0o755, tool)
+    runner = GitRunner.new
+    run = ->(*args) { runner.run(*args, chdir: root.to_s) }
+
+    run.call("init", "-q", "-b", "main")
+    run.call("config", "user.email", "spec@example.com")
+    run.call("config", "user.name", "Spec")
+    attributes("version.txt merge=probe\n")
+    driver = root.join("bin", "merge-probe")
+    driver.dirname.mkpath
+    driver.write("#!/usr/bin/env syrus-merge-probe-sh\nprintf 'merged\\n' > \"$2\"\n")
+    FileUtils.chmod(0o755, driver)
+    root.join("version.txt").write("base\n")
+    run.call("add", "-A")
+    run.call("commit", "-q", "-m", "base")
+    run.call("checkout", "-q", "-b", "theirs")
+    root.join("version.txt").write("theirs\n")
+    run.call("commit", "-q", "-am", "theirs")
+    run.call("checkout", "-q", "main")
+    root.join("version.txt").write("ours\n")
+    run.call("commit", "-q", "-am", "ours")
+
+    stub_const("ENV", ENV.to_h.merge("PATH" => "#{tools}:#{ENV.fetch('PATH')}"))
+    described_class.register!(git: runner, path: root)
+    run.call("merge", "-q", "--no-edit", "theirs")
+
+    expect(root.join("version.txt").read).to eq("merged\n")
+  ensure
+    FileUtils.rm_rf(tools) if tools
   end
 
   it "prefers an exact-name executable" do
@@ -34,7 +74,7 @@ RSpec.describe GitMergeDrivers do
 
     described_class.register!(git: git, path: root)
 
-    expect(git).to have_received(:run).with("config", "merge.custom_name.driver", "#{exact.expand_path} %O %A %B", chdir: root.to_s)
+    expect(git).to have_received(:run).with("config", "merge.custom_name.driver", "#{path_prefix} #{exact.expand_path} %O %A %B", chdir: root.to_s)
   end
 
   it "warns with the attribute and candidate paths when the executable is missing" do
