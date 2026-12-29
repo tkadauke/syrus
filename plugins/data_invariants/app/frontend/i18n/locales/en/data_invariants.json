@@ -30,7 +30,7 @@
   "newTarget": "Add a database target",
   "connection": "Manage connection",
   "adapter": "Database engine",
-  "reference": "Credential Store ID",
+  "reference": "Saved connection ID",
   "capacity": "Up to {{max_concurrent_checks}} concurrent and {{max_pending_checks}} queued checks",
   "name": "Name",
   "save": "Save target",

@@ -3,10 +3,14 @@ require "mysql2"
 module DataInvariants
   class Database
     class Mysql < Database
+      def self.migration_profile(_context, _credential, profile)
+        profile || raise(ProfileMigration::Unresolved, "missing")
+      end
+
       def source_current?(source)
-        connection = connections.lock.sole
+        connection = saved_profile(lock: true)
         compatible?(connection) && resolved_source(connection) == source
-      rescue ActiveRecord::RecordNotFound, ActiveRecord::SoleRecordExceeded
+      rescue ActiveRecord::RecordNotFound, ActiveRecord::SoleRecordExceeded, Unavailable
         false
       end
 
@@ -14,9 +18,9 @@ module DataInvariants
         super
         return if actor.surface == context.surface
 
-        connection = connections.sole
-        raise Rejected if actor.chat? && !connection.agentic_access_enabled?
-      rescue ActiveRecord::SoleRecordExceeded
+        connection = saved_profile
+        raise Rejected if actor.chat? && !connection.agentic_access_enabled
+      rescue ActiveRecord::SoleRecordExceeded, Unavailable
         raise Rejected
       end
 
@@ -29,9 +33,7 @@ module DataInvariants
         material::ADMIN_TOOL_NAME
       end
 
-      def connections
-        Syrus::Host::MysqlConnection.where(credential_store_credential_id: credential_id)
-      end
+      def tls_options(connection) = CredentialStore::DatabaseConnections::Mysql.tls(connection.tls_mode)
 
       def compatible?(_connection) = true
 
@@ -55,11 +57,12 @@ module DataInvariants
       def clock_sql = "SELECT UNIX_TIMESTAMP(CURRENT_TIMESTAMP(6)) AS epoch"
 
       def with_client(timeout_ms)
+        raise Unavailable unless binding_current?
         raise Unavailable unless "MysqlDbBrowser".safe_constantize&.enabled?
 
-        connection = connections.sole
+        connection = saved_profile
         raise Unavailable unless compatible?(connection) && connection.default_database.present?
-        raise Unavailable if context.chat? && !connection.agentic_access_enabled?
+        raise Unavailable if context.chat? && !connection.agentic_access_enabled
 
         material = "MysqlDbBrowser::CredentialMaterial".safe_constantize || raise(Unavailable)
         CredentialStore::Broker.with_credential_payload(context: context, credential: credential_id,
@@ -67,7 +70,7 @@ module DataInvariants
           tool_name: credential_tool(context), target: { host: connection.host }) do |password, _|
           # EXPLAIN may fall outside the server SELECT timer. Bound socket waits too.
           read_timeout = timeout_ms.fdiv(1000).ceil
-          client = Mysql2::Client.new(host: connection.host, port: connection.port, database: connection.default_database,
+          client = Mysql2::Client.new(**tls_options(connection), host: connection.host, port: connection.port, database: connection.default_database,
             username: connection.username, password: password, connect_timeout: [ 5, read_timeout ].min, read_timeout: read_timeout,
             reconnect: false, local_infile: false, encoding: "utf8mb4")
           yield client, resolved_source(connection)

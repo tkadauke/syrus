@@ -646,7 +646,7 @@ optional_attributes:
   - monitors_shared_modules description(varchar)
   - monitors_step_results started_at(datetime(6))
   - monitors_targets observed_revision(varchar) observed_revision_at(datetime(6)) revision_source(json)
-  - mysql_connections credentials(TEXT) default_database(varchar)
+  - mysql_connections credentials(TEXT) default_database(varchar) default_schema(varchar) search_path(json)
   - mysql_query_audits duration_ms(INTEGER) error_message(TEXT) row_count(INTEGER)
   - notifications pr_url(varchar) read_at(datetime(6)) target_path(varchar)
   - observability_event_filings issue_url(TEXT)

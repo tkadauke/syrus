@@ -265,13 +265,16 @@ module Api
         end
 
         def save_target(record)
-          if params[:credential_id].present?
+          deny! if params[:credential_id].present?
+          if params[:connection_id].present?
             deny! if record.adapter == "syrus" || record.replica_credential_id || (record.persisted? && record.rules.exists?)
-            record.credential_id = id(:credential_id)
-            credential = access.actions.authorize_credential!(record)
-            types = { "postgresql" => "data_invariants.postgresql", "mysql" => "mysql_db_browser.connection" }
-            deny! unless credential&.active? && credential.credential_type == types[record.adapter]
+            profile = DI::ProfileBinding.resolve(access.context, id(:connection_id))
+            deny! unless profile && profile.engine == record.adapter
+            deny! if profile.engine == "postgresql" && !DI::ProfileBinding.public_schema?(profile)
+            record.connection_id = profile.id
+            record.credential_id = profile.credential_store_credential_id
           end
+          deny! if record.new_record? && record.adapter != "syrus" && !record.connection_id
           record.save!
           render json: { target: target_payload(record) }
         end

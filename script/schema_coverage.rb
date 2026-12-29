@@ -69,11 +69,23 @@ class SchemaCoverage
     end
     @models.each { |model| inspect_model(model) }
     declared_references
+    saved_connections if @tables.dig("data_invariants_targets", "connection_id")
     registries
     render
   end
 
   private
+
+  def saved_connections
+    table = "data_invariants_targets"
+    source = "Data Invariants saved database profiles"
+    { "connection_id" => "credential_id", "replica_connection_id" => "replica_credential_id" }.each do |column, credential|
+      @rules.orphan(table, column, "mysql_connections", "id", source)
+      @rules.add(table, "binding", column, "(s.#{column} IS NULL) <> (s.#{credential} IS NULL) OR " \
+        "EXISTS (SELECT 1 FROM mysql_connections p WHERE p.id = s.#{column} AND " \
+        "(p.engine <> s.adapter OR p.credential_store_credential_id IS NULL OR p.credential_store_credential_id <> s.#{credential}))", source)
+    end
+  end
 
   def declared_references
     associations = @rules.entries.values.filter_map do |rule|
@@ -138,6 +150,9 @@ class SchemaCoverage
       next unless values.is_a?(Array) && values.any? && values.all?(String)
       validator.attributes.map(&:to_s).each do |column|
         next unless columns.key?(column) && !model.defined_enums.key?(column)
+        # The MySQL compatibility subclass restricts only its own scoped rows.
+        next if model.name == "MysqlConnection" && column == "engine"
+
         @rules.domain(table, column, values, "#{model.name}.inclusion", allow_blank: validator.options[:allow_blank])
       end
     end

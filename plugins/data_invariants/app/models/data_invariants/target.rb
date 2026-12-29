@@ -18,7 +18,11 @@ module DataInvariants
 
     validates :replica_credential_id, absence: true, if: -> { adapter == "syrus" }
     validates :replica_credential_id, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
+    validates :connection_id, :replica_connection_id, absence: true, if: -> { adapter == "syrus" }
+    validates :connection_id, :replica_connection_id, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
     validate :valid_limits
+
+    def read_connection_id = replica_credential_id ? replica_connection_id : connection_id
 
     def read_credential_id = Database.adapter_for(self).reader(self)
     def limits = RuntimeBudget::DEFAULTS.merge(runtime_limits || {})

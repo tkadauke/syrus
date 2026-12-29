@@ -25,12 +25,20 @@ module DataInvariants
         return false unless "MysqlDbBrowser".safe_constantize&.enabled?
 
         authorize_execution!(context)
-        compatible?(connections.sole)
+        compatible?(saved_profile)
       rescue ActiveRecord::RecordNotFound, ActiveRecord::SoleRecordExceeded, Rejected
         false
       end
 
       private
+
+      def binding_current? = true
+
+      def tls_options(_connection) = {}
+
+      def saved_profile(lock: false)
+        Syrus::Host::MysqlConnection.where(credential_store_credential_id: credential_id).lock(lock).sole
+      end
 
       def compatible?(connection)
         config = self.class.primary

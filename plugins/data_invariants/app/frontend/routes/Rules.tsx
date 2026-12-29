@@ -114,7 +114,7 @@ function TargetForm({ target, local }: { target?: Target; local?: boolean }) {
         disabled={!name || (!target && adapter !== "syrus" && !ref) || action.isPending}
         onClick={() =>
           action.mutate(
-            { path: target ? "/targets/" + target.id : "/targets", body: { name, adapter, credential_id: adapter === "syrus" ? undefined : ref || undefined } },
+            { path: target ? "/targets/" + target.id : "/targets", body: { name, adapter, connection_id: adapter === "syrus" ? undefined : ref || undefined } },
             {
               onSuccess: (result) => {
                 setRef("")

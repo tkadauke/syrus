@@ -191,7 +191,10 @@ RSpec.describe "Data Invariants application", type: :request do
     sign_in_as(admin)
     credential = CredentialStore::Credential.create!(name: "Reports", credential_type: "data_invariants.postgresql",
       scope_type: "instance", created_by: admin, payload: "private")
-    args = { name: "Orders", adapter: "mysql", credential_id: credential.id }
+    profile = DatabaseProfile.create!(label: "Reports", engine: "postgresql", host: "reports.example.org", port: 5432,
+      username: "reader", default_database: "reports", default_schema: "public", tls_mode: "verify_full",
+      credential_store_credential_id: credential.id)
+    args = { name: "Orders", adapter: "mysql", connection_id: profile.id }
     post "#{api}/targets", params: args, as: :json
     expect(response).to have_http_status(:not_found)
     post "#{api}/targets", params: args.merge(adapter: "postgresql"), as: :json

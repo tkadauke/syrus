@@ -30,7 +30,7 @@
   "newTarget": "Adde destinationem",
   "connection": "Conexum cura",
   "adapter": "Genus datorum",
-  "reference": "Numerus in Credential Store",
+  "reference": "Numerus conexionis servatae",
   "capacity": "Ad {{max_concurrent_checks}} probationes simul et {{max_pending_checks}} exspectantes",
   "name": "Nomen",
   "save": "Serva destinationem",

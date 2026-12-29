@@ -1,5 +1,44 @@
 # Bundled Data Invariants rules
 
+## Upgrade external targets
+
+Run the schema migrations and retire workers using the previous code before
+binding targets. With Credential Store and Data Invariants enabled, use
+`bin/rails console` as an administrator authorized for the original credentials.
+The dedicated Syrus reader is excluded. No rule is activated by the upgrade.
+
+```ruby
+migration = DataInvariants::ProfileMigration.new(user: Syrus::Host::Users.find(ADMIN_ID))
+migration.call                         # Dry run
+migration.call(apply: true)            # Bind unique matches
+mapping = { TARGET_ID => [CONNECTION_ID] }
+migration.call(mappings: mapping)      # Preview one explicit selection
+migration.call(mappings: mapping, apply: true)
+```
+
+Keep the returned IDs for rollback. For a replica, supply both IDs in primary,
+replica order. Each pair commits together. Repeating the command checks existing
+bindings without retargeting them. Dry runs can produce credential access audit
+events but change no targets or profiles.
+
+- For `ambiguous`, compare the saved profiles for that credential and supply
+  an explicit mapping. For `missing` or `unavailable`, restore the matching
+  connection or use an administrator already in scope. Never broaden a grant
+  to run the migration.
+- For an eligible PostgreSQL login with no saved profile, `create` means
+  the migration will save only connection metadata and the original credential
+  reference. It uses verified TLS and the public schema, with writes and agent
+  access off. The browser's own tool permissions remain separate.
+- For `reset_required`, review the changed source before explicitly selecting
+  its connection. Publish a new version with identity reset and activate with
+  a full cursor reset. No historical version or violation is rewritten.
+
+To undo a binding, preview `migration.call(mappings: mapping, rollback: true)`,
+then add `apply: true`. Rollback checks the exact IDs, clears only the bindings
+and leaves shared profiles intact for reuse. Unbound targets cannot execute
+on this release. For a code rollback, stop the new workers first. The previous
+credential references remain available even after reverting the schema migration.
+
 ## Operator walkthrough
 
 Follow [local registration](docs/syrus_docs/data_invariants.md#register-the-local-database-after-deployment)

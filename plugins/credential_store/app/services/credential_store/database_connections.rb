@@ -54,6 +54,30 @@ module CredentialStore
       summary(profile) if profile
     end
 
+    # Legacy invariant readers have their own streaming drivers and tool grants.
+    # Only return metadata after checking the original consumer's broker policy.
+    def invariant_profile(id, lock: false)
+      return unless consumer == "data_invariants" && CredentialStore.enabled? && context&.user && !restricted?
+      return unless id.is_a?(Integer) && id.positive?
+      interactive = context.role.nil? && (context.surface == :api || (context.surface == :admin && context.user.admin?))
+      return unless interactive || (context.chat? && AGENT_ROLES.fetch(:chat).include?(context.role))
+
+      profile = @profiles.call(id, lock:).first
+      return unless profile
+      return unless profile.default_database.present? && ENGINES[profile.engine]&.valid?(profile)
+      return if context.chat? && !profile.agentic_access_enabled
+
+      type, tool = {
+        "mysql" => [ Mysql::TYPE, context.surface == :admin ? Mysql::ADMIN : Mysql::QUERY ],
+        "postgresql" => [ "data_invariants.postgresql", consumer ]
+      }.fetch(profile.engine)
+      credential = Credential.find_by(id: profile.credential_store_credential_id)
+      policy = Broker.new(context:, credential_ref: profile.credential_store_credential_id, type:,
+        purpose: "Read Data Invariants target", tool_name: tool, target: { host: profile.host },
+        expires_in: Broker::DEFAULT_LEASE_TTL, credential_validator: nil, attempt_metadata: {})
+      profile if credential && policy.permits?(credential)
+    end
+
     # Preserve the browser's setup hint only after all scope checks pass.
     def find_for_agent!(id)
       return unless id.to_s.match?(/\A[1-9]\d*\z/) && context && (context.chat? || context.run?)

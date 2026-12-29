@@ -12,7 +12,12 @@ RSpec.describe DataInvariants::Database do
       target_constraints: { allowed_hosts: [ "reports.example.org" ] }, allowed_tools: [ "data_invariants" ],
       payload: { database: "reports", username: "reader", password: "private-login" }.to_json)
   end
-  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "postgresql", credential_id: credential.id) }
+  let(:profile) do
+    DatabaseProfile.create!(label: "Reports", engine: "postgresql", host: "reports.example.org", port: 5432,
+      username: "reader", default_database: "reports", default_schema: "public", tls_mode: "verify_full",
+      credential_store_credential_id: credential.id)
+  end
+  let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "postgresql", credential_id: credential.id, connection_id: profile.id) }
   let(:database) { target.database(context: context) }
   let(:bind) { described_class::Bind.new(type: :integer, value: 42) }
   let(:audits) { [] }
@@ -334,7 +339,7 @@ RSpec.describe DataInvariants::Database do
         username: "reader", default_database: "reports", allow_writes: true).tap(&:save!)
     end
     let(:credential) { MysqlDbBrowser::CredentialMaterial.store!(connection, "private-login", user: user) }
-    let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "mysql", credential_id: credential.id) }
+    let(:target) { DataInvariants::Target.create!(name: "Reports", adapter: "mysql", credential_id: credential.id, connection_id: connection.id) }
   end
 
   describe "publishing against a mutable MySQL connection" do
@@ -419,7 +424,10 @@ RSpec.describe DataInvariants::Database do
     it "uses the configured replica for publication and checks and retains only numeric replication metadata" do
       primary = CredentialStore::Credential.create!(name: "Primary", credential_type: "database",
         scope_type: "instance", created_by: user, payload: "private primary")
-      target.update!(credential_id: primary.id, replica_credential_id: credential.id)
+      primary_profile = connection.dup
+      primary_profile.update!(credential_store_credential_id: primary.id)
+      target.update!(credential_id: primary.id, connection_id: primary_profile.id,
+        replica_credential_id: credential.id, replica_connection_id: connection.id)
       version = DataInvariants::RuleVersions.publish!(**options)
       expect(version.evaluation["credential_id"]).to eq(credential.id)
       DataInvariants::RuleActivation.new(rule, context).activate!(version_id: version.id, operation: "full_reset")
@@ -436,6 +444,28 @@ RSpec.describe DataInvariants::Database do
       expect(check.reload.observations).to eq("available" => true, "replica" => true, "lag_seconds" => 4, "position" => "123")
       expect(check.runtime_usage).to include("statements" => 3)
       expect(audits.to_json).not_to include("private")
+    end
+
+    it "preserves identity through an equivalent explicit mapping and fences a changed endpoint" do
+      original = DataInvariants::RuleVersions.publish!(**options)
+      replacement = connection.dup
+      replacement.save!
+      target.update_columns(connection_id: nil)
+      migration = DataInvariants::ProfileMigration.new(user:)
+      migration.call(apply: true, mappings: { target.id => [ replacement.id ] })
+      second = DataInvariants::RuleVersions.publish!(**options.merge(expected_number: 1))
+      expect(second.evaluation["connection_id"]).to eq(replacement.id)
+      expect(second.evaluation.values_at("source_fingerprint", "identity_generation"))
+        .to eq(original.evaluation.values_at("source_fingerprint", "identity_generation"))
+      target.update_columns(connection_id: nil)
+      connection.destroy!
+      replacement.update!(default_database: "another")
+      expect(migration.call(apply: true).sole[:status]).to eq("reset_required")
+      expect(target.reload.connection_id).to be_nil
+      expect(migration.call(apply: true, mappings: { target.id => [ replacement.id ] }).sole[:reset_required]).to be(true)
+      edit = options.merge(expected_number: 2)
+      expect { DataInvariants::RuleVersions.publish!(**edit) }.to raise_error(DataInvariants::RuleVersions::ResetRequired)
+      expect(DataInvariants::RuleVersions.reset_identity!(**edit).evaluation["identity_generation"]).to eq(3)
     end
 
     it "requires a reset when the same credential points at another database" do

@@ -119,7 +119,21 @@ module DataInvariants
     end
 
     def source_fingerprint(host, port, database, username)
-      Digest::SHA256.hexdigest(JSON.generate([ host, port, database, username ]))
+      ProfileBinding::Endpoint.new(host, port, database, username).fingerprint
+    end
+
+    def saved_profile(lock: false)
+      profile = ProfileBinding.resolve(context, @target.read_connection_id, lock:)
+      raise Unavailable unless profile && profile.engine == @target.adapter && profile.credential_store_credential_id == credential_id
+
+      profile
+    end
+
+    def binding_current?
+      return false unless @target.connection_id && @target.replica_credential_id.nil? == @target.replica_connection_id.nil?
+
+      fields = %w[adapter connection_id credential_id replica_connection_id replica_credential_id]
+      Target.uncached { Target.exists?(@target.attributes.slice(*fields).merge(id: @target_id)) }
     end
 
     def run(operation, sql, binds, timeout_ms, on_columns: nil, on_plan: nil, before_dispatch: nil, pages: nil)
