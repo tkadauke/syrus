@@ -2,6 +2,11 @@ module Mcp::Tools
   module EpicToolSupport
     private
 
+    # An upstream Epic can contain Jobs from forks the viewer cannot read.
+    def epic_job_scope(user, admin: user.admin?)
+      admin ? Job.all : Job.visible_to(user)
+    end
+
     def normalize_epic_id(value)
       Integer(value, exception: false)
     end
