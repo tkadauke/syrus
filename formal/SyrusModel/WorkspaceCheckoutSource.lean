@@ -27,8 +27,9 @@ inductive RepairSource where
   | snapshot | retryFromSource | unavailable
   deriving DecidableEq, Repr
 
-def repair (localTree snapshotComplete durableAvailable durableMatches : Bool) : RepairSource :=
-  if localTree then
+def repair (blocked localTree snapshotComplete durableAvailable durableMatches : Bool) : RepairSource :=
+  if blocked then .unavailable
+  else if localTree then
     if snapshotComplete then .snapshot else .unavailable
   else if durableAvailable && durableMatches then .retryFromSource
   else .unavailable
