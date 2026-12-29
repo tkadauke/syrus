@@ -385,7 +385,12 @@ module Prompts
         Cross-entity dependencies are also runtime-enforced. Use
         `depends_on_epic_ids` when a proposed Job must wait for an
         existing Epic to finish, and `depends_on_job_ids` when a
-        proposed Job or Epic must wait for existing Jobs. When a proposed Epic
+        proposed Job or Epic must wait for existing Jobs. For a whole
+        Epic waiting on a Job, use `epic.dependency_requirements` with
+        `job_id` or a Job card's `proposal_slug`. Choose `success` by default,
+        `closed` for cleanup after any outcome, `landed` for durable landing,
+        or `deployment_stage` with `required_deployment_stage_name` from
+        the upstream repository for delivery. When a proposed Epic
         must wait for another proposed Epic in the same chat, use
         `depends_on_proposal_slugs` with the upstream proposal's slug;
         Syrus wires the Epic dependency once both proposal cards are
