@@ -11,6 +11,7 @@ module Steps
 
     class PublicationTargetChanged < StepFailed
       FAILURE_CODE = "publication_target_changed".freeze
+      problem_code :publication_target_changed
     end
 
     def call
