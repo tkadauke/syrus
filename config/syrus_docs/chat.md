@@ -1020,6 +1020,16 @@ blocked, or running, automatic reconciliation skips the Job and retries wait.
 If a repair with GitHub access fails, start a new repair and confirm its
 permissions again. Retry and Resume cannot reuse the original grant.
 
+Only the active break-glass repair Step gets state tools for its Job.
+`job_transition` uses the same 13 events as `force_state_transition`.
+`workflow_transition`, `step_transition`, and `run_transition` require an event
+permitted in the current state. The agent can use `release_lock` for a stale
+or terminal holder, `retire_work_unit` for terminal cleanup, `cancel_stale_work`
+for one stale Workflow, and `reenqueue_work` for one queued Run.
+`set_column` accepts only the Job's `branch_name` or `pr_number` and requires
+both the expected old value and the new value. Each successful operation
+records one journal entry under the confirming administrator's identity.
+
 Syrus records who confirmed manual and break-glass runs. For break-glass
 writes, it also records how to undo each change. The GitHub broker supports
 issue and PR edits, labels, new comments, branch updates, and Git pushes.
