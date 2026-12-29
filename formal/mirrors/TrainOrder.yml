@@ -1,6 +1,46 @@
 models:
 - model: TrainOrder.lean
   mirrors:
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: assembly
+    sha: 2443f542f5cb691c
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: ordered?
+    sha: ebb7073d82b9718f
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: valid_membership?
+    sha: c00d2fdb6b239e02
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: excluded_ids
+    sha: eecbef62545a6660
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: artifacts
+    sha: 792a962736923699
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: conflict_id
+    sha: 7c2b5e5df2f5571f
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: source_workflow
+    sha: 7f59a0517bc99aaf
+  - path: app/models/merge_train_member.rb
+    owner: MergeTrainMember
+    constant: STATES
+    sha: 71a26f5d3b49f06b
+  - path: app/services/steps/merge_train_assemble.rb
+    owner: MergeTrainAssemble
+    method: validate_epic_siblings!
+    sha: b08a41b85376de5b
+  - path: app/services/merge_train_dispatcher.rb
+    owner: MergeTrainDispatcher
+    method: landing_unit_blockers_for
+    sha: 8726cc7b2b759380
   - path: app/services/landing_queue_processor.rb
     owner: LandingQueueProcessor
     method: dependency_order

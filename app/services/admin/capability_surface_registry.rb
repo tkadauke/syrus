@@ -167,6 +167,8 @@ module Admin
       grant_permission
       hold_job
       hold_job_relaunches
+      eject_train_member
+      rebuild_merge_train
       local_tool_call
       manual_agentic_run
       mark_ci_repair_noop

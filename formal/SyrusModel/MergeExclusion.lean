@@ -86,5 +86,16 @@ theorem unlocked_emergency_land_breaks_it :
     valid (fun w => w != 3) none t = true ∧ intruded 0 t = true := by
   decide
 
+/-- Admission is stricter than ordinary parallel landing. The replacement
+    still takes the normal landing lane and branch merge lock. -/
+def admitRepair (latestFailed activeTrain landingLock paused dispatchable : Bool) : Bool :=
+  latestFailed && !activeTrain && !landingLock && !paused && dispatchable
+
+theorem repair_excludes_active_landing (latest active held paused ready : Bool)
+    (h : admitRepair latest active held paused ready) :
+    latest ∧ active = false ∧ held = false ∧ paused = false ∧ ready := by
+  simp [admitRepair] at h
+  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
+
 end MergeExclusion
 end SyrusModel
