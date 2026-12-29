@@ -3098,6 +3098,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
 
   create_table "merge_train_members", force: :cascade do |t|
     t.datetime "created_at", null: false
+    t.string "head_sha"
     t.integer "job_id", null: false
     t.integer "merge_train_id", null: false
     t.integer "position", default: 0, null: false
