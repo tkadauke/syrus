@@ -91,7 +91,13 @@ export function Editor({ path, initial, number, save }: { path: string; initial?
     try {
       const settings = parseOptions(extra)
       if (!settings || Array.isArray(settings) || typeof settings !== "object") throw new SyntaxError()
-      const draft = { ...settings, sql, identity_columns: keys.split(",").map((key) => key.trim()), pagination: JSON.parse(page), cursor: JSON.parse(bounds) }
+      const draft = {
+        ...settings,
+        sql,
+        identity_columns: keys.split(",").map((key) => key.trim()),
+        pagination: parseOptions(page),
+        cursor: parseOptions(bounds)
+      }
       setInvalid(null)
       action.mutate(
         {

@@ -111,6 +111,7 @@ it("stages a full definition against the immutable version that was opened", asy
     sql: "SELECT id FROM owners WHERE id > ?",
     parameters: [{ name: "minimum", type: "integer", value: "9007199254740993" }],
     identity_columns: ["id"],
+    cursor: { strategy: "append_only", columns: ["id"], overlap: "9007199254740993", reconcile_interval_seconds: "9223372036854775807" },
     settings: { max_rows: 50 }
   }
   const version = { id: 5, number: 3, editable: true, draft }
@@ -130,13 +131,12 @@ it("stages a full definition against the immutable version that was opened", asy
   expect(await screen.findByLabelText("Read-only SQL query")).toHaveValue(draft.sql)
   expect(screen.getByLabelText(/Parameters, consistency/)).toHaveValue(JSON.stringify({ parameters: draft.parameters, settings: draft.settings }, null, 2))
   const pagination = { columns: ["id"], page_size: 25 }
-  const cursor = { strategy: "append_only", columns: ["id"] }
+  expect(screen.getByLabelText(/Incremental cursor/)).toHaveValue(JSON.stringify(draft.cursor, null, 2))
   fireEvent.change(screen.getByLabelText(/Keyset pagination/), { target: { value: JSON.stringify(pagination) } })
-  fireEvent.change(screen.getByLabelText(/Incremental cursor/), { target: { value: JSON.stringify(cursor) } })
   fireEvent.click(screen.getByRole("button", { name: "Test and save version" }))
   expect(await screen.findByText(/stale_version/)).toBeVisible()
   const request = fetch.mock.calls.find(([url]) => String(url) === "/api/v1/app/data_invariants/rules/4/versions")
-  expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ expected_number: 3, draft: { ...draft, pagination, cursor } })
+  expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ expected_number: 3, draft: { ...draft, pagination } })
 })
 
 it("prevents rounding new integer binds and keeps the saved version's plan warnings on the rule page", async () => {
@@ -176,4 +176,35 @@ it("prevents rounding new integer binds and keeps the saved version's plan warni
   expect(screen.getByText(/1 full scans/)).toBeVisible()
   expect(screen.getByText(/Full scan detected/)).toBeVisible()
   expect(screen.getByText(/Check indexes/)).toBeVisible()
+})
+
+it("blocks unsafe cursor numbers before preview and sends quoted values exactly", async () => {
+  const fetch = vi.spyOn(window, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith("/test")) return jsonResponse({ status: "ok" })
+    return jsonResponse(
+      String(url).endsWith("invariants") ? { targets: true } : { target: { id: 3, name: "Reports", adapter: "postgresql", actions: ["test"] } }
+    )
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/data_invariants/targets/3"]}>
+        <Rules />
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+  fireEvent.change(await screen.findByLabelText("Read-only SQL query"), { target: { value: "SELECT id FROM owners" } })
+  const input = screen.getByLabelText(/Incremental cursor/)
+  const preview = screen.getByRole("button", { name: "Test query" })
+  const cursor = { strategy: "append_only", columns: ["id"], overlap: "9007199254740993", reconcile_interval_seconds: "9223372036854775807" }
+  for (const value of [cursor.overlap, cursor.reconcile_interval_seconds]) {
+    fireEvent.change(input, { target: { value: JSON.stringify(cursor).replace(JSON.stringify(value), value) } })
+    fireEvent.click(preview)
+    expect(screen.getByText(/double quotes/)).toBeVisible()
+    expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false)
+  }
+  fireEvent.change(input, { target: { value: JSON.stringify(cursor) } })
+  fireEvent.click(preview)
+  expect(await screen.findByText(/Result · ok/)).toBeVisible()
+  const request = fetch.mock.calls.find(([url]) => String(url).endsWith("/targets/3/test"))
+  expect(JSON.parse(String(request?.[1]?.body)).draft.cursor).toEqual(cursor)
 })
