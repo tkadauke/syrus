@@ -20,6 +20,7 @@ module DataInvariants
         lower upper length char_length concat substring trim date date_trunc
         date_add date_sub datediff extract cast now current_timestamp database
         current_schema unix_timestamp row_number rank dense_rank lag lead
+        char utc_timestamp timestampadd timezone json_extract json_unquote json_extract_path_text
       ].to_set.freeze
 
       def self.compile(sql, binds, top_level: nil, tokens: nil)
