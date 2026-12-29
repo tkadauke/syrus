@@ -156,7 +156,7 @@ models:
     sha: d242744228379f62
   - path: app/frontend/components/TrainRepairs.tsx
     function: TrainRepairs
-    sha: abad756554724753
+    sha: ec473d01663007f0
   - path: app/frontend/routes/JobDetail.tsx
     function: JobMergeTrainPanel
     sha: 279b25e352685cf9
