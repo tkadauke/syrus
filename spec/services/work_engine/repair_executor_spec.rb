@@ -99,6 +99,22 @@ RSpec.describe WorkEngine::RepairExecutor do
       expect(barrier.runs).to be_empty
     end
 
+    it "rechecks cancellation after waiting for the barrier lineage" do
+      barrier = cancelled_barrier(superseded: false)
+      plan = repair_plan(action: "reopen_cancelled_retry_until_barrier", target: barrier)
+      allow(Lineage).to receive(:lock!).and_wrap_original do |original, record|
+        # Another dispatcher finished the Step while this repair waited.
+        Step.where(id: barrier.id).update_all(state: "succeeded") if record == barrier
+        original.call(record)
+      end
+
+      execution = described_class.call(result: RepairResult.new([ plan ])).sole
+
+      expect(execution.status).to eq("skipped")
+      expect(barrier.reload).to be_succeeded
+      expect(barrier.runs).to be_empty
+    end
+
     it "still reopens a barrier nothing superseded" do
       barrier = cancelled_barrier(superseded: false)
 
