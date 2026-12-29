@@ -85,7 +85,7 @@ class PluginInstaller
   end
 
   def confirm!(change)
-    PluginChange.transaction do
+    installation = PluginChange.transaction do
       change.lock!
       raise Error, "plugin change has already been confirmed" unless change.status == "pending"
       if change.plugin_release && trust_store_for(change.plugin_release).revoked?(change.plugin_release)
@@ -98,10 +98,12 @@ class PluginInstaller
       elsif installation
         installation.update!(plugin_release: change.plugin_release, desired_since: Time.current)
       else
-        PluginInstallation.create!(plugin_name: change.plugin_name, plugin_release: change.plugin_release, roles: [])
+        installation = PluginInstallation.create!(plugin_name: change.plugin_name, plugin_release: change.plugin_release, roles: [])
       end
       change.update!(status: "confirmed", confirmed_by: @actor, confirmed_at: Time.current)
+      installation
     end
+    yield installation.publication_error if block_given? && installation&.publication_error
     change
   end
 

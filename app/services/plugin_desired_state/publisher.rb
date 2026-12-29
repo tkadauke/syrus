@@ -14,6 +14,7 @@ class PluginDesiredState::Publisher
   rescue StandardError => error
     Rails.logger.error("Plugin change saved but manifest publication failed (#{error.class}). Retrying in the background.")
     enqueue_retry
+    yield error if block_given?
   end
 
   def self.enqueue_retry

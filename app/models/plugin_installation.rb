@@ -18,6 +18,7 @@ class PluginInstallation < ApplicationRecord
 
   before_validation :set_desired_since, on: :create
   after_commit :publish_desired_state
+  attr_reader :publication_error
 
   private
 
@@ -54,6 +55,7 @@ class PluginInstallation < ApplicationRecord
   end
 
   def publish_desired_state
-    PluginDesiredState::Publisher.publish_after_commit
+    @publication_error = nil
+    PluginDesiredState::Publisher.publish_after_commit { |error| @publication_error = error }
   end
 end

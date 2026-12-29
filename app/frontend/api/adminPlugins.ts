@@ -237,7 +237,12 @@ export function stageStoredPluginRelease(name: string, version: string, registry
 }
 
 export function confirmPluginChange(id: number) {
-  return postJson<{ change: PluginInstallerChange; restart_required: boolean; apply_path: string }>(`/api/v1/app/admin/plugin_installer/changes/${id}/confirm`)
+  return postJson<{
+    change: PluginInstallerChange
+    restart_required: boolean
+    apply_path: string
+    error?: { code: "plugin_change_saved"; message: string }
+  }>(`/api/v1/app/admin/plugin_installer/changes/${id}/confirm`)
 }
 
 export function discardPluginChange(id: number) {
