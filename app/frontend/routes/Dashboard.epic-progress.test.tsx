@@ -1,9 +1,11 @@
 import { render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { I18nextProvider } from "react-i18next"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it } from "vitest"
 import type { DashboardEpicItem } from "../api/dashboard"
-import { EpicProgressBar } from "./dashboard/components"
+import i18n from "../i18n"
+import { EpicProgressBar, EpicStatePill } from "./dashboard/components"
 import { EpicsTable } from "./dashboard/EpicWorkflowTables"
 import type { DashboardSortState } from "./dashboard/helpers"
 
@@ -94,6 +96,15 @@ describe("EpicProgressBar", () => {
 })
 
 describe("EpicsTable apparent landing status", () => {
+  it("uses the shared landing translation even under the dashboard namespace", () => {
+    render(
+      <I18nextProvider i18n={i18n} defaultNS="dashboard">
+        <EpicStatePill epic={epicItem({ landing: true })} />
+      </I18nextProvider>
+    )
+    expect(screen.getByText("landing")).toBeInTheDocument()
+  })
+
   afterEach(() => {
     if (originalMatchMedia) {
       Object.defineProperty(window, "matchMedia", originalMatchMedia)
