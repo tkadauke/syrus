@@ -5,6 +5,7 @@ RSpec.describe MysqlDbBrowser::SchemaInspector do
     client = instance_double(Mysql2::Client, close: nil)
     allow(client).to receive(:escape) { |value| value.to_s.gsub("'", "\\\\'") }
     allow(client).to receive(:query) do |sql|
+      next if sql == "START TRANSACTION READ ONLY"
       match = rows_by_sql.keys.find { |pattern| sql.match?(pattern) }
       raise "no stubbed rows for query: #{sql}" unless match
 
@@ -20,7 +21,7 @@ RSpec.describe MysqlDbBrowser::SchemaInspector do
   end
 
   let(:connection) { Factories.mysql_connection(host: "db.internal", port: 3307, username: "app", password: "s3cret", default_database: "app_prod") }
-  let(:user) { Factories.user }
+  let(:user) { Factories.user(admin: true) }
 
   before { Current.api_user = user }
 
