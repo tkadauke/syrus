@@ -25,9 +25,9 @@ module DataInvariants
 
         settings = rule.job_settings
         Syrus::Host::Jobs.visible_to(operator).where(repository_id: settings.fetch("repository_id")).find(job_id)
-        snapshot = JobInstructions.new(rule).render(violation_ids)
+        snapshot, locked = JobInstructions.new(rule).render(violation_ids)
         snapshot.fetch("violations").map do |row|
-          link = new(job_id: job_id, violation_id: row.fetch("id"), instructions: snapshot)
+          link = new(job_id: job_id, violation: locked.fetch(row.fetch("id")), instructions: snapshot)
           link.save!(context: :link)
           link
         end
