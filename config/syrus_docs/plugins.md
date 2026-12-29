@@ -182,6 +182,19 @@ sources, and health; `syrus plugin remove NAME` stages removal. Import/export
 lockfiles record name, version, digest, source, and registry provenance while
 the database remains canonical.
 
+If Syrus saves a plugin change but cannot publish the signed manifest, it
+retries in the background. If the revision stays at zero after installation
+or the manifest remains stale, restore storage access and run this command
+in the affected Syrus application environment.
+
+```sh
+bin/rails plugin_desired_state:publish
+```
+
+The command publishes the current selection and prints its revision. You can
+run it again safely. If the manifest and signature are already current, the
+revision stays the same. Then use **Apply changes** in **Admin → Plugins**.
+
 `syrus plugin install NAME[@VERSION]` first reuses a stored release, which
 supports rollback, then consults the synchronized git registry index at
 `$SYRUS_DATA_ROOT/plugin-registry/index/NAME/VERSION.json`. Each entry contains
