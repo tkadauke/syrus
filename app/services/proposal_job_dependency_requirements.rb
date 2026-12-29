@@ -40,8 +40,8 @@ class ProposalJobDependencyRequirements
 
   def self.validate!(user:, requirements:, chat_session: nil, sibling_slugs: [], target_epic_id: nil)
     external_slugs = requirements.filter_map { |entry| entry["proposal_slug"] } - sibling_slugs
-    jobs = Job.visible_to(user).where(id: requirements.filter_map { |entry| entry["job_id"] }).index_by(&:id)
-    proposals = chat_session ? chat_session.proposals.where(slug: external_slugs).index_by(&:slug) : {}
+    cards = chat_session ? chat_session.proposals.where(slug: external_slugs) : ChatProposal.none
+    targets = Targets.new(user, cards, requirements)
     seen = Set.new
 
     requirements.each do |entry|
@@ -53,9 +53,9 @@ class ProposalJobDependencyRequirements
       end
 
       target = if slug
-        proposal_target!(user, proposals[slug], slug)
+        targets.proposal!(slug)
       else
-        jobs.fetch(entry.fetch("job_id")) { |id| raise ArgumentError, "unknown job depends_on_job_ids: #{id}" }
+        targets.jobs.fetch(entry.fetch("job_id")) { |id| raise ArgumentError, "unknown job depends_on_job_ids: #{id}" }
       end
       raise ArgumentError, "duplicate dependency requirement for #{target.slug}" unless seen.add?(target)
 
@@ -75,20 +75,33 @@ class ProposalJobDependencyRequirements
     validate_train!(mode, target.slug) if upstream_id == epic_id
   end
 
-  def self.proposal_target!(user, proposal, slug)
-    raise ArgumentError, "unknown depends_on slug(s): #{slug}" unless proposal
-    unless proposal.direct_job_proposal?
-      raise ArgumentError, "depends_on slug must reference a Job proposal: #{slug}"
+  # Scope both forms of a target together so a confirmed slug and its
+  # numeric Job ID share the same visibility check and duplicate detection.
+  class Targets
+    attr_reader :jobs, :proposals
+
+    def initialize(user, cards, requirements)
+      @proposals = cards.preload(:repository, :parent_proposal, :chat_session).index_by(&:slug)
+      ids = requirements.filter_map { |entry| entry["job_id"] } | proposals.values.filter_map(&:job_id)
+      @jobs = Job.visible_to(user).where(id: ids).preload(:repository, :deployment_stage_statuses).index_by(&:id)
+      repositories = proposals.values.reject(&:job_id).filter_map { |card| card.effective_repository&.id }
+      @accessible_ids = Repository.accessible_to(user).active.where(id: repositories).pluck(:id).to_set
     end
 
-    if proposal.job_id
-      target = Job.visible_to(user).find_by(id: proposal.job_id)
-      return target if target
-    elsif proposal.proposed? && Repository.accessible_to(user).active.exists?(id: proposal.effective_repository&.id)
-      return proposal
-    end
+    def proposal!(slug)
+      proposal = proposals.fetch(slug) { raise ArgumentError, "unknown depends_on slug(s): #{slug}" }
+      unless proposal.direct_job_proposal?
+        raise ArgumentError, "depends_on slug must reference a Job proposal: #{slug}"
+      end
 
-    raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: slug)
+      if proposal.job_id
+        return jobs[proposal.job_id] if jobs.key?(proposal.job_id)
+      elsif proposal.proposed? && @accessible_ids.include?(proposal.effective_repository&.id)
+        return proposal
+      end
+
+      raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: slug)
+    end
   end
 
   private
