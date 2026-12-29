@@ -537,7 +537,10 @@ describe("Epic progress and member statuses", () => {
     renderDetail(payload)
 
     const progress = screen.getByLabelText(/Merged · 2 of 8/)
-    expect(progress).toHaveAttribute("aria-label", "Merged · 2 of 8, Closed · 1 of 8, Gave up · 1 of 8, Queued · 1 of 8, Running · 1 of 8, Landing · 1 of 8, Blocked by Epic · 1 of 8")
+    expect(progress).toHaveAttribute(
+      "aria-label",
+      "Merged · 2 of 8, Closed · 1 of 8, Gave up · 1 of 8, Queued · 1 of 8, Running · 1 of 8, Landing · 1 of 8, Blocked by Epic · 1 of 8"
+    )
     expect(progress.firstElementChild?.children).toHaveLength(7)
     expect(progress.firstElementChild?.firstElementChild).toHaveStyle({ width: "25%" })
     fireEvent.click(progress)
@@ -548,7 +551,14 @@ describe("Epic progress and member statuses", () => {
     fireEvent.click(screen.getByRole("button", { name: "Jobs (8)" }))
     const rows = screen.getAllByRole("link", { name: /^Task / }).map((link) => link.closest("li")!)
     expect(rows.map((row) => row.querySelector("[data-work-tone]")?.textContent)).toEqual([
-      "Merged", "Merged", "Closed", "Gave up", "Queued", "Running", "Landing", "Blocked by Epic"
+      "Merged",
+      "Merged",
+      "Closed",
+      "Gave up",
+      "Queued",
+      "Running",
+      "Landing",
+      "Blocked by Epic"
     ])
     expect(rows[4].querySelector("[data-work-motion]")).toBeNull()
     expect(rows[5].querySelectorAll('[data-work-motion="spin"]')).toHaveLength(1)
