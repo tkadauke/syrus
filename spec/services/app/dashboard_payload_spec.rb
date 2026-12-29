@@ -1597,13 +1597,13 @@ RSpec.describe App::DashboardPayload, :ci_only do
       job = Factories.job_record(user: user, repository: repo, state: "running")
       job.update_columns(
         pr_mergeable: false,
-        landing_queue_blocked_reason: { key: "pr_checks_failing", params: { slug: "JOB-99" } }
+        landing_queue_blocked_reason: { key: "pr_checks_failing", params: { slug: job.slug } }
       )
 
       result = call(subject: "job", smart_folder_id: blocked_folder.id)
       item = result[:items].find { |i| i[:id] == job.id }
 
-      expect(item[:blocked_reason]).to eq({ "key" => "pr_checks_failing", "params" => { "slug" => "JOB-99" } })
+      expect(item[:blocked_reason]).to eq({ "key" => "pr_checks_failing", "params" => { "slug" => job.slug } })
     end
 
     def expect_blocked(expected)
@@ -1671,6 +1671,49 @@ RSpec.describe App::DashboardPayload, :ci_only do
         entry = dashboard.call(owner, queue.id).dig(:landing_queue, :entries).sole
         expect(entry[:blocker_jobs].sole[:id]).to eq(parent.id)
         expect(entry[:dependency_edges].sole["from_job_id"]).to eq(parent.id)
+      end
+    end
+
+    it "authorizes cached sibling checks and cross-repository Epic waits in both dashboard folders" do
+      Factories.user(admin: true) # Keep both viewers non-admins.
+      owner = Factories.user
+      member = Factories.user
+      shared = Factories.repository(user: owner)
+      shared.repository_memberships.create!(user: member, role: "read")
+      epic = Factories.epic(repository: shared, state: "in_progress")
+      sibling = Factories.job_record(repository: shared, epic: epic, origin: "private_tasks", origin_id: "42")
+      upstream = Factories.epic(repository: Factories.repository(user: owner), state: "in_progress")
+
+      cached = %w[ci_failure_in_progress ci_repair_no_effective_change pr_checks_failing pr_checks_pending].map do |key|
+        { "key" => key, "params" => { "slug" => sibling.slug } }
+      end
+      cached << { "key" => "waiting_epic_to_complete", "params" => { "number" => upstream.number } }
+      jobs = cached.map do |reason|
+        Factories.job_record(repository: shared, epic: epic, state: "approved", pr_mergeable: false,
+          landing_queue_cached_at: Time.current, landing_queue_blocked_reason: reason)
+      end
+      own = Factories.job_record(repository: shared, state: "approved", pr_mergeable: false, landing_queue_cached_at: Time.current)
+      own_check = { "key" => "pr_checks_pending", "params" => { "slug" => own.slug } }
+      own.update_columns(landing_queue_blocked_reason: own_check)
+
+      allowed = ->(viewer) { viewer == owner ? [ sibling.origin_id ] : [] }
+      with_job_visibility_restriction(origin: sibling.origin, visible_origin_ids: allowed) do
+        { "blocked" => :blocked_reason, "landing_queue" => :landing_queue_blocked_reason }.each do |preset, field|
+          [ member, owner ].each do |viewer|
+            folder = SmartFolder.create!(user: viewer, subject_type: "job", kind: "user_defined", name: "Team #{preset}",
+              filter: SmartFolder.attention_preset_filter(preset))
+            params = ActionController::Parameters.new(subject: "job", scope: "team", view: "list", smart_folder_id: folder.id)
+            items = described_class.call(user: viewer, params: params)[:items].index_by { |item| item[:id] }
+            expect(items.fetch(own.id)[field]).to eq(own_check)
+            reasons = jobs.map { |job| items.fetch(job.id)[field] }
+            if viewer == owner
+              expect(reasons).to eq(cached)
+            else
+              expect(reasons.first(4)).to all(eq({ key: "waiting_on_dependency" }))
+              expect(reasons.last).to eq(key: "waiting_epic_release")
+            end
+          end
+        end
       end
     end
 
