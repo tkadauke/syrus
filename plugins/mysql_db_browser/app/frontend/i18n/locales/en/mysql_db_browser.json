@@ -1,7 +1,9 @@
 {
   "nav_db_browser": "DB Browser",
   "heading": "DB Browser",
-  "description": "Register and manage connections to external MySQL databases.",
+  "description": "Manage MySQL connections and browse saved PostgreSQL databases.",
+  "postgresql_browse": "PostgreSQL · Browse schemas in the saved database. Writes and live diagnostics are unavailable.",
+  "postgresql_hint": "PostgreSQL · Browse schemas in the saved database. Only SELECT and non-executing EXPLAIN are supported. Writes, locks, EXPLAIN ANALYZE and live diagnostics are unavailable.",
   "aria_page": "MySQL DB Browser",
   "loading": "Loading connections…",
   "error_loading": "Unable to load connections.",

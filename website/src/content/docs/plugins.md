@@ -528,8 +528,16 @@ dashboard plots—and a daily recurring task prunes older rows.
 Syrus keeps saved database profiles when you disable or remove MySQL DB
 Browser. Purging the browser also preserves credentials referenced by those
 profiles and their access history. Reinstalling the browser restores access
-to the same MySQL connection IDs once you enable it. The browser's existing
-routes and agent tools only accept MySQL profiles.
+to the same MySQL connection IDs once you enable it. The existing MySQL
+tools and connection editor remain MySQL-specific.
+
+In **Admin → DB Browser**, open an authorized saved PostgreSQL profile to
+browse schemas, preview and filter rows, build same-schema joins or run SQL.
+The browser qualifies table names by schema within the configured database.
+PostgreSQL runs each read in a read-only transaction. Use a SELECT, a
+read-only CTE or EXPLAIN without ANALYZE. Writes, locking reads and Live
+diagnostics are unavailable. Chat and workflow agents use `postgresql_read`
+with a separate `postgresql.read` grant and agent access enabled on the profile.
 
 With Credential Store enabled, integrations can list, test and read saved
 MySQL and PostgreSQL connections even when DB Browser is disabled.
