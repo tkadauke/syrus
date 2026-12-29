@@ -27,9 +27,10 @@ the pull request can merge.
 
 An active Epic shows **Landing** while a visible member Job is landing. In the
 full Epic preview, hover over, focus, or tap the progress bar to see counts by
-status for all visible Jobs, including those omitted from the short list. Merged includes
-external PR merges. Other successful closures, cancellations, and failed Jobs
-do not count as merges.
+status for all visible Jobs, including those omitted from the short list.
+Merged includes
+external PR merges. Cancelled Jobs are counted separately from external PRs closed
+without merging. Neither counts as a merge.
 
 The Inbox includes work actionable by the current user, including Jobs where
 the user is an eligible approver. Proposed direct Jobs can be reviewed and
