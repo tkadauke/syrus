@@ -42,7 +42,7 @@
   "incremental": "Inkrementeller Cursor (JSON oder null)",
   "options": "Parameter, Konsistenz und Grenzen (JSON)",
   "confirm": "Ich bestätige, dass dieselben Schlüssel weiterhin dieselben Verstöße kennzeichnen.",
-  "unsafeInteger": "Setze große ganzzahlige Parameterwerte in doppelte Anführungszeichen, damit alle Ziffern erhalten bleiben.",
+  "unsafeInteger": "Setze große Ganzzahlen in Parametern und Cursor-Einstellungen in doppelte Anführungszeichen, damit alle Ziffern erhalten bleiben.",
   "badJson": "Prüfe die JSON-Konfiguration.",
   "test": "Abfrage testen",
   "publish": "Testen und Version speichern",
