@@ -25,8 +25,11 @@ full key and evidence even when a long ID needs a digest suffix.
 Use `script/schema_coverage/classifications.yml` for semantic coverage,
 framework internals, external data or explicit exclusions. Supply an owner
 and reason for each entry. For semantic coverage, identify the reviewed
-rule in the reason. Unknown tables, missing classifications and incomplete
-exceptions stop generation.
+rule in the reason using `pack/vN/rule — rationale`. A semantic table keeps
+its generated structural candidates and unresolved identifiers. The rule
+reference identifies the separately versioned SQL that checks relationships
+or lifecycle conditions the generator cannot infer. Unknown tables, missing
+classifications and incomplete exceptions stop generation.
 
 ## Limits of inference
 
