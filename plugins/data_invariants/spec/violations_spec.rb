@@ -240,6 +240,36 @@ RSpec.describe DataInvariants::Violation do
       end
     end
 
+    %w[violation rule].each do |grouping|
+      it "counts both open Jobs for one identity toward the limit when grouping by #{grouping}" do
+        policy = settings.merge("grouping_key" => "violation", "max_active_jobs" => 2)
+        rule.update!(job_settings: policy)
+        scan
+        older = repo.jobs.sole
+        older.close!
+        saved = rows.shift
+        scan
+        travel 11.minutes do
+          rows << saved
+          scan
+          current = repo.jobs.where.not(id: older.id).sole
+          older.reopen!
+          rule.update!(job_settings: policy.merge("grouping_key" => grouping))
+          rows << saved.merge("part" => 2)
+          expect { scan }.not_to change(Job, :count)
+          waiting = rule.violations.last
+          expect(waiting.job_links).to be_empty
+          expect(rule.reload.pending_filing_check_id).to be_nil
+          expect(DataInvariants::Filing.active.sole.job_id).to eq(current.id)
+
+          current.close!
+          expect { scan }.to change(Job, :count).by(1)
+          expect(waiting.reload.job_links.sole.job_id).to eq(repo.jobs.where.not(id: [ older.id, current.id ]).sole.id)
+          expect(repo.jobs.open_threads.count).to eq(2)
+        end
+      end
+    end
+
     it "reads active identity owners and instructions in constant queries across recurrences" do
       rule.update!(job_settings: settings.merge("grouping_key" => "violation", "max_active_jobs" => 3))
       samples = (1..3).map { |part| rows.first.merge("part" => part) }
