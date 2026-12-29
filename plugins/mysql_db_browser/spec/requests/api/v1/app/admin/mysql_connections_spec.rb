@@ -208,7 +208,7 @@ RSpec.describe "API: /api/v1/app/admin/mysql_connections", type: :request do
 
         expect(response).to have_http_status(:ok)
         expect(parse_body["success"]).to be(false)
-        expect(parse_body["error"]).to eq("Access denied")
+        expect(parse_body["error"]).to eq(I18n.t("mysql_db_browser.test_failed"))
       end
 
       it "tests an existing connection using its stored credentials" do

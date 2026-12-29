@@ -52,7 +52,7 @@ RSpec.describe Syrus::Host::PublicApis do
 
   it "declares the host methods used for database profile discovery and listing audits" do
     apis = Syrus::Host.apis.index_by(&:name)
-    expect(apis.fetch("Syrus::Host::DatabaseProfiles").members).to include("configured?", "connections")
+    expect(apis.fetch("Syrus::Host::DatabaseProfiles").members).to include("configured?", "connections", "save_postgresql!", "delete_postgresql!")
     expect(apis.fetch("Syrus::Host::MysqlQueryAudit").members).to include("create!", "record_listing!")
     expect(Syrus::Host::DatabaseProfiles).to respond_to(:configured?, :connections)
     expect(Syrus::Host::MysqlQueryAudit).to respond_to(:create!, :record_listing!)
