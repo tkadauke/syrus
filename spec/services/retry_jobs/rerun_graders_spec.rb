@@ -99,24 +99,67 @@ RSpec.describe RetryJobs::Modes::RerunGraders do
     [ green, cancelled, earlier ].each { |step| expect(step.runs.count).to eq(1) }
   end
 
-  def selection_queries
+  def availability_queries
     queries = []
     record = lambda do |event|
       payload = event.payload
       queries << payload[:sql] unless payload[:cached] || payload[:name] == "SCHEMA"
     end
     ActiveSupport::Notifications.subscribed(record, "sql.active_record") do
-      ActiveRecord::Base.uncached { Repairs::GraderRerun.for(workflow, @collector) }
+      ActiveRecord::Base.uncached do
+        expect(Repairs::Availability.new(job, workflow:).rerun_graders).to be_available
+      end
     end
     queries
   end
 
-  it "loads failed shard evidence in a constant number of queries" do
-    selection_queries # Warm association metadata before measuring.
-    single = selection_queries
-    (3..7).each { |position| shard(position, exit_code: 1, output: "failed") }
-    expect(Repairs::GraderRerun.for(workflow, @collector).shards.size).to eq(6)
-    expect(selection_queries.size).to eq(single.size)
+  context "with a live worker" do
+    def live_worker(hostname, queue, capabilities)
+      ensure_solid_queue_test_tables!
+      SolidQueue::Process.create!(hostname:, name: "#{hostname}:1", kind: "Worker", pid: 123,
+        last_heartbeat_at: Time.current, metadata: { "queues" => [ queue ], "worker_storage_key" => "disk-#{hostname}" })
+      InstanceVersion.create!(hostname:, role: "worker", version: "abc1234", capabilities:,
+        started_at: 1.hour.ago, last_heartbeat_at: Time.current)
+    end
+
+    before do
+      live_worker("grader-host", "runs", { "os" => [ "linux" ] })
+      timeout_shard.update!(details: timeout_shard.details.merge("required_capabilities" => { "os" => [ "linux" ] }))
+    end
+
+    def record_gap(target)
+      WorkerEnvironmentGap.record!(hostname: "grader-host", repository_id: repository.id,
+        missing_kind: "executable", missing_name: "node", evidence: { "prepare_target" => target })
+    end
+
+    it "checks worker availability and failed shard evidence in a constant number of queries" do
+      live_worker("mac", "runs-macos-arm64", { "os" => [ "macos" ], "arch" => [ "arm64" ] })
+      record_gap("//other:prepare")
+      availability_queries # Warm association metadata before measuring.
+      single = availability_queries
+      (3..7).each do |position|
+        shard(position, exit_code: 1, output: "failed", prepare_targets: [ { "target_label" => "//a#{position}:prepare" } ])
+      end
+      expect(Repairs::GraderRerun.for(workflow, @collector).shards.size).to eq(6)
+      expect(availability_queries.size).to eq(single.size)
+    end
+
+    it "refreshes macOS drain state between the offer and execution" do
+      live_worker("mac", "runs-macos-arm64", { "os" => [ "macos" ], "arch" => [ "arm64" ] })
+      shard(3, timed_out: true, required_capabilities: { "os" => [ "macos" ], "arch" => [ "arm64" ] })
+      expect(mode.preflight).to be_eligible
+      MacosWorkerDrain.create!(worker_storage_key: "disk-mac")
+      expect(mode.execute.reason_code).to eq("no_capable_worker")
+      expect(publisher).not_to have_received(:ensure!)
+    end
+
+    it "rechecks target-specific gaps under the lock after publishing" do
+      shard(3, timed_out: true, prepare_targets: [ { "target_label" => "//web:prepare" } ])
+      expect(mode.preflight).to be_eligible
+      allow(publisher).to receive(:ensure!) { record_gap("//web:prepare") }
+      expect(mode.execute.reason_code).to eq("no_capable_worker")
+      expect(workflow.reload).to be_failed
+    end
   end
 
   it "uses the latest failed attempt and external output just like single-step classification" do

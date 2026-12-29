@@ -86,6 +86,26 @@ theorem blocked_iff_no_live_capable (requested : Bool) (workers : List Worker) :
     cases hb : anyEligible workers .base <;>
     simp [resolve, hr, hb]
 
+/-- Grader rerun candidates use immutable checkouts without affinity.
+    Each row projects the shared inventory to one target, with its own queue,
+    capabilities and applicable prepare gaps. As for single routing, version
+    skew and blocking drains (by host or storage) exclude a worker. The gap
+    query observes unexpired, uncleared gaps for this repository, excluding
+    restarts, later passing probes and unrelated targets. A read error supplies
+    no gaps, as for a single candidate. These facts and missing process feeds
+    are observation inputs because this decision only consumes eligibility.
+    Diagnostics and caching do not feed the decision. The result concerns
+    explicit requirements only, with no claim of capacity reservation. -/
+def allPlaceable (targets : List (List Worker)) : Bool :=
+  targets.all fun workers => resolve false workers != .blocked
+
+theorem batch_requires_eligible_worker (targets : List (List Worker)) :
+    allPlaceable targets = true ↔ ∀ workers ∈ targets, anyEligible workers .base = true := by
+  simp only [allPlaceable, List.all_eq_true]
+  apply forall_congr'
+  intro workers
+  cases h : anyEligible workers .base <;> simp [resolve, h]
+
 /-- The pre-fix legacy payload admitted a draining heartbeat as eligible. -/
 def legacyEligibleBefore (queue : Queue) (worker : Worker) : Bool :=
   worker.live && serves queue worker && worker.capable
