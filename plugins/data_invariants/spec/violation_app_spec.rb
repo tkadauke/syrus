@@ -120,7 +120,8 @@ RSpec.describe "Violation history", type: :request do
   it "shows only authorized Jobs and checks, comparing masked snapshots" do
     grant
     job = Factories.job(repository: Factories.repository(user: user))
-    episode.job_links.create!(job_id: job.id)
+    # Historical links predate instruction snapshots.
+    episode.job_links.insert_all!([ { job_id: job.id } ])
     [ nil, "private_value" ].each do |note|
       check = rule.checks.create!(rule_version: version, target: target, trigger_kind: "manual", scheduled_at: Time.current)
       episode.occurrences.create!(check: check, fingerprint: episode.fingerprint, detected_at: Time.current, evidence: { note: note })

@@ -83,6 +83,7 @@ module DataInvariants
     route :post, "/api/v1/app/data_invariants/rules/:rule_id/disable", to: "api/v1/app/data_invariants#disable"
     route :post, "/api/v1/app/data_invariants/rules/:rule_id/checks", to: "api/v1/app/data_invariants#run"
     route :post, "/api/v1/app/data_invariants/rules/:rule_id/schedule", to: "api/v1/app/data_invariants#schedule"
+    route :post, "/api/v1/app/data_invariants/rules/:rule_id/job_policy", to: "api/v1/app/data_invariants#job_policy"
     toolkit chat_tools: "DataInvariants::ChatToolSet", permissions: "DataInvariants::PermissionProvider"
     route :get, "/api/v1/admin/data_invariants/targets", to: "api/v1/admin/data_invariants#targets"
     route :get, "/api/v1/admin/data_invariants/rules", to: "api/v1/admin/data_invariants#rules"

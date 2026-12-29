@@ -56,7 +56,8 @@ module DataInvariants
     def list_data_invariant_job_links
       page(:job_links, @policy.job_links.where(@args.slice(:violation_id))) do |link|
         { id: link.id, violation_id: link.violation_id, job_id: link.job_id,
-          job_ref: Syrus::Host::AppPresentation.job_slug(link.job_id), created_at: link.created_at }
+          job_ref: Syrus::Host::AppPresentation.job_slug(link.job_id), created_at: link.created_at,
+          operator_instructions: link.instructions&.slice("requested_outcome", "rule_version_id", "version_number") }.compact
       end
     end
 
@@ -88,7 +89,7 @@ module DataInvariants
 
     def rule_summary(rule)
       { id: rule.id, name: rule.name, target_id: rule.target_id, state: rule.state, severity: rule.severity,
-        active_version_id: rule.active_version_id, interval_seconds: rule.interval_seconds, job_policy: rule.job_policy }
+        active_version_id: rule.active_version_id, interval_seconds: rule.interval_seconds, job_policy: rule.job_mode }
     end
 
     def check_summary(check)
