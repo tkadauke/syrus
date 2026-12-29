@@ -88,11 +88,13 @@ def State.passes (s : State) : Gate → Bool
 /-- The stored mode selects the workspace gate after MCP resolves a recommendation.
     A stored auto action launches a new workflow. -/
 inductive RetryMode where
-  | auto | failedStep | implementation | refreshBase
+  | auto | failedStep | implementation | refreshBase | fromSource | rerunGraders
 
 def retryOperation : RetryMode → Operation
   | .failedStep => .retryStep
-  | _ => .retryFromSource
+  | .fromSource => .retryFromSource
+  | .rerunGraders => .rerunGraders
+  | _ => .newAttempt
 
 def gates : Operation → List Gate
   | .rebuildTrain => [.latestFailedTrain, .repositoryFree, .orderedMembers, .approvedHeads, .trainDispatchable]
