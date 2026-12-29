@@ -57,6 +57,13 @@ module Api
             versions: choices.map do |version|
               { id: version.id, number: version.number, incremental: !!version.evaluation.dig("cursor", "strategy") }
             end)
+          if access.actions.allowed?(:manage_job_policy, target: rule_record.target)
+            repositories = writable_repositories.active.order(:owner, :name).map { |repo| { id: repo.id, slug: repo.slug } }
+            current_repo = rule_record.job_settings&.dig("repository_id")
+            if !current_repo || writable_repositories.exists?(id: current_repo)
+              result[:rule][:policy_editor] = { repositories: repositories, settings: rule_record.job_settings || {} }
+            end
+          end
           if can_check
             latest = views.checks.where(rule_id: rule_record.id, rule_version_id: rule_record.active_version_id,
               state: "completed").where.not(trigger_kind: "reconciliation").last
@@ -147,6 +154,23 @@ module Api
           invoke("run", **rule_args, version_id: id(:version_id))
         end
 
+        def job_policy
+          rule_record.with_lock do
+            access.actions.authorize_target!(rule_record.target, :manage_job_policy)
+            previous = rule_record.job_settings&.dig("repository_id")
+            writable_repositories.find(previous) if previous
+            settings = params[:settings]
+            deny! unless ActionController::Parameters === settings
+            rule_record.assign_attributes(job_mode: params.require(:mode), job_settings: settings.to_unsafe_h.to_h,
+              job_policy_user_id: user.id)
+            raise ActiveRecord::RecordInvalid.new(rule_record) unless rule_record.valid?
+            repository_id = rule_record.job_settings["repository_id"]
+            writable_repositories.active.find(repository_id) if repository_id
+            rule_record.save!
+          end
+          render json: { job_policy: rule_record.job_mode }
+        end
+
         def schedule
           access.actions.authorize_schedule!(rule_record.target)
           rule_record.update!(interval_seconds: id(:interval_seconds))
@@ -155,6 +179,7 @@ module Api
 
         private
 
+        def writable_repositories = Syrus::Host::Repositories.writable_by(user)
         def user = Syrus::Host::Current.user
         def access = @access ||= DI::AppAccess.new(user)
         def views = access.views

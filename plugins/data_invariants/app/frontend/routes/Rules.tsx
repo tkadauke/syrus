@@ -1,3 +1,4 @@
+import { JobPolicyEditor, type PolicyEditor } from "./JobPolicyEditor"
 import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
@@ -13,6 +14,8 @@ type Named = { id: number; name: string }
 type Target = Named & { adapter: string; actions: string[]; in_use: boolean; max_concurrent_checks: number; max_pending_checks: number }
 type Version = { id: number; number: number; incremental: boolean; strategy: string; created_at: string; definition: object; editable: boolean; draft?: Draft }
 type Rule = Named & {
+  job_policy: string
+  policy_editor?: PolicyEditor
   state: string
   target_id: number
   interval_seconds: number
@@ -385,6 +388,11 @@ function Content({ path, access }: { path: string; access: Access }) {
       {rule && (
         <>
           <RuleControls key={rule.id + "-" + rule.versions.at(-1)?.id} rule={rule} />
+          {rule.policy_editor && (
+            <Panel title={t("policyTitle")}>
+              <JobPolicyEditor key={rule.id + rule.job_policy} id={rule.id} initial={rule.job_policy} editor={rule.policy_editor} />
+            </Panel>
+          )}
           {cursor_check && (
             <Panel title={t("cursor")}>
               <Bounds check={cursor_check} />
