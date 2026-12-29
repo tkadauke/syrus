@@ -42,6 +42,9 @@ module Api
           unless picker_fields?
             preload_compact_latest_workflows(page_jobs)
             preload_compact_latest_runs(page_jobs)
+            snapshot = WorkUnits::Ownership.snapshot_for_job_ids(page_jobs.map(&:id))
+            @compact_statuses = ::App::WorkStatus.jobs_by_id(page_jobs, workflows: @compact_latest_workflow_by_job_id, snapshot:)
+            @compact_running_workflows = snapshot.running_workflows_by_job_id
           end
 
           payload = { jobs: page_jobs.map { |job| picker_fields? ? picker_job_json(job) : compact_job_json(job) } }
@@ -664,7 +667,7 @@ module Api
             epic_title: job.epic&.title,
             state: job.state,
             summary_state: ::App::Presentation.job_summary_state(job),
-            work_status: ::App::WorkStatus.job(job, workflow: workflow),
+            work_status: @compact_statuses.fetch(job.id),
             title: job.issue_title.to_s,
             issue_title: job.issue_title.to_s,
             agent_provider: job.workflow_agent_provider,
@@ -682,7 +685,7 @@ module Api
             updated_at: job.updated_at&.iso8601,
             started_at: job.started_at&.iso8601,
             finished_at: job.finished_at&.iso8601,
-            current_step: ::App::Presentation.current_step_caption(job),
+            current_step: ::App::Presentation.workflow_step_caption(@compact_running_workflows[job.id]),
             latest_run_id: latest_run_for_job(job)&.id,
             needs_attention: job.needs_attention?,
             needs_attention_reason: job.needs_attention_reason,
