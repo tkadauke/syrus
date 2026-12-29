@@ -16,6 +16,12 @@ RSpec.describe Repairs::Availability do
     allow(RunQueueResolver).to receive(:resolve_candidate).and_return(decision)
   end
 
+  it "has no resume source when all workflows succeeded" do
+    job = Factories.job_record(user:, repository:, state: "implemented")
+    Workflow.create!(job:, trigger_kind: "initial", state: "succeeded")
+    expect(described_class.new(job).resume_source_run).to be_nil
+  end
+
   it "holds a pending automatic retry without consuming the attempt" do
     job, workflow, step = failed_job
     run = step.runs.create!(job:, trigger_kind: "initial", agent_provider: job.agent_provider, state: "failed")

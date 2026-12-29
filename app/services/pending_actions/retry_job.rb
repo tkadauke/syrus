@@ -84,13 +84,13 @@ module PendingActions
     private
 
     def repair_availability_entry
-      operation = case payload.fetch("mode", "auto")
-      when "failed_step", "auto" then "retry_step"
-      when "implementation" then "retry_from_source"
-      else "retry_from_source"
-      end
+      # Stored auto actions enqueue a new workflow. Only failed_step
+      # reuses the failed workflow and needs its workspace.
       job = repair_action_job_or_nil
-      Repairs::Availability.for(job).fetch(operation) if job
+      return unless job
+
+      availability = Repairs::Availability.new(job)
+      payload["mode"] == "failed_step" ? availability.retry_step : availability.retry_from_source
     end
 
     def recovery_presentation(member)
