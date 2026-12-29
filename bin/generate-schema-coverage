@@ -1,0 +1,27 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+abort "Usage: bin/generate-schema-coverage [--check]" unless [ [], [ "--check" ] ].include?(ARGV)
+ENV.update("RAILS_ENV" => "test", "DATABASE_URL" => "sqlite3::memory:",
+  "PRIMARY_DATABASE_URL" => "sqlite3::memory:", "SEARCH_DATABASE_URL" => "sqlite3::memory:",
+  "SEARCH_DATABASE_PATH" => "")
+require_relative "../config/environment"
+require_relative "../script/schema_coverage"
+
+Dir.chdir(Rails.root) do
+  db = ActiveRecord::Base.connection
+  abort "Expected isolated SQLite" unless db.adapter_name == "SQLite" && db.pool.db_config.database == ":memory:"
+
+  ActiveRecord::Migration.verbose = false
+  load "db/schema.rb"
+  Rails.application.eager_load!
+  files = SchemaCoverage.build(db)
+  files.each do |name, bytes|
+    path = Rails.root.join("db/invariant_candidates", name)
+    if ARGV.include?("--check")
+      abort "Stale #{path.basename}. Run bin/generate-schema-coverage" unless path.file? && path.read == bytes
+    else
+      path.write(bytes)
+    end
+  end
+end
