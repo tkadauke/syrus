@@ -28,7 +28,7 @@ class JobDependency
       private
 
       def validate_target!
-        return if dependency.depends_on_job_id.present?
+        return if dependency.depends_on_job_id.present? || upstream_proposal&.effective_repository
 
         dependency.errors.add(:depends_on_job, "must be a Job for deployment-stage dependencies")
       end
@@ -39,9 +39,10 @@ class JobDependency
           dependency.errors.add(:required_deployment_stage_name, "can't be blank for deployment-stage dependencies")
           return
         end
-        return unless dependency.depends_on_job
+        repository = dependency.depends_on_job&.repository || upstream_proposal&.effective_repository
+        return unless repository
 
-        plan = RepoDeploymentStagesReader.for_repository(dependency.depends_on_job.repository)
+        plan = RepoDeploymentStagesReader.for_repository(repository)
         unless plan.enabled?
           dependency.errors.add(:required_deployment_stage_name, "requires deployment_stages to be configured for the upstream repository")
           return

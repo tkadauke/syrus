@@ -29,7 +29,7 @@ class JobDependency
 
       def validate!
         super
-        return if dependency.depends_on_job_id.present?
+        return if dependency.depends_on_job_id.present? || upstream_proposal
 
         dependency.errors.add(:depends_on_job, "must be a Job for landed dependencies")
       end
