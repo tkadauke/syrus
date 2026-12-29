@@ -54,7 +54,7 @@ describe("list_epics tool card", () => {
     expect(screen.getByText("Tier 1 Custom Tool Cards That Wrap Instead Of Truncating")).toHaveClass("break-words")
     expect(screen.getByText("rich descriptions", { exact: false })).toBeInTheDocument()
     expect(screen.queryByText(/syrus-epic/)).not.toBeInTheDocument()
-    expect(screen.getByText("3/4 done")).toBeInTheDocument()
+    expect(screen.getByText("3/4 closed")).toBeInTheDocument()
     expect(screen.getAllByText("Created")).toHaveLength(2)
     expect(screen.getByText(/2026/)).toBeInTheDocument()
     expect(screen.getAllByText("running")).toHaveLength(2)

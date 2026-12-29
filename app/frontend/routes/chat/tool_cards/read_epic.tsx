@@ -1,19 +1,21 @@
+import { recordedState, toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import { isPlainObject, type ToolCardContext, type ToolCardExample, type ToolCardRenderer } from "@app/pluginToolCards"
 import i18n from "../../../i18n"
 import { stripEpicMarker } from "../../../lib/stripEpicMarker"
+import { WorkStatusStripe } from "../../../components/WorkStatus"
 import { StatusCard } from "../chatHelperToolCard"
 import { MarkdownPreview } from "../toolCardMarkdown"
-import { Badge, CardShell, displayValue, EmptyState, EntityReference, InternalLink, Row, SectionLabel, StatePill } from "../toolCardUi"
+import { Badge, CardShell, displayValue, EmptyState, EntityReference, InternalLink, Row, SectionLabel } from "../toolCardUi"
 
 type TruncatedText = { text: string; truncated: boolean; bytes: number | null; omittedBytes: number | null }
-type DependencyBadge = { key: string; id: string; label: string; state: string | null; title: string | null }
-type JobDependency = { key: string; id: string | null; label: string; detail: string | null }
+type DependencyBadge = { key: string; id: string; label: string; status: ToolStatus | null; title: string | null }
+type JobDependency = { status: ToolStatus | null; key: string; id: string | null; label: string; detail: string | null }
 type ChildJobRow = {
   key: string
   id: string
   jobId: string
   title: string
-  state: string
+  status: ToolStatus
   repository: string | null
   prNumber: string | null
   branch: string | null
@@ -29,7 +31,7 @@ type EpicCard = {
   id: string
   displayNumber: string
   title: string
-  state: string
+  status: ToolStatus
   repository: string | null
   githubIssueUrl: string | null
   description: TruncatedText | null
@@ -43,10 +45,9 @@ type EpicCard = {
   childJobs: ChildJobRow[]
 }
 
-const WAIT_PILL_CLASS = [
-  "inline-flex max-w-full flex-wrap items-center gap-1 rounded-full px-2 py-0.5 text-2xs",
-  "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-].join(" ")
+const WAIT_PILL_CLASS = ["inline-flex max-w-full flex-wrap items-center gap-1 rounded-full px-2 py-0.5 text-2xs", "bg-warning-surface text-warning-text"].join(
+  " "
+)
 
 function safeHttpUrl(value: unknown) {
   const url = displayValue(value)
@@ -85,7 +86,15 @@ function epicDependencyBadges(value: unknown): DependencyBadge[] {
     if (!isPlainObject(item)) return []
     const id = displayValue(item.id)
     if (!id) return []
-    return [{ key: id, id, label: displayValue(item.display_number) || `EPIC-${id}`, state: displayValue(item.state), title: displayValue(item.title) }]
+    return [
+      {
+        key: id,
+        id,
+        label: displayValue(item.display_number) || `EPIC-${id}`,
+        status: item.state ? toolStatus("epic", item) : null,
+        title: displayValue(item.title)
+      }
+    ]
   })
 }
 
@@ -103,7 +112,7 @@ function jobDependencies(value: unknown): JobDependency[] {
       ? displayValue(item.latest_deployment_stage.label) || displayValue(item.latest_deployment_stage.name)
       : null
     const detail = mode === "deployment_stage" ? `stage ${stage || "unspecified"}${latest ? ` · latest ${latest}` : ""}` : mode
-    return [{ key: `${id || unresolved}-${index}`, id, label, detail }]
+    return [{ key: `${id || unresolved}-${index}`, id, label, status: id && item.state ? toolStatus("job", item) : null, detail }]
   })
 }
 
@@ -112,22 +121,23 @@ function childJobRows(value: unknown): ChildJobRow[] {
   return value.flatMap((item) => {
     if (!isPlainObject(item)) return []
     const id = displayValue(item.id)
-    const state = displayValue(item.state)
+    const state = recordedState(item)
     if (!id || !state) return []
+    const status = toolStatus("job", item)
     return [
       {
         key: id,
         id,
         jobId: `JOB-${id}`,
         title: displayValue(item.issue_title) || `JOB-${id}`,
-        state,
+        status,
         repository: displayValue(item.repository),
         prNumber: displayValue(item.pr_number),
         branch: displayValue(item.branch_name),
         priority: displayValue(item.priority),
         provider: displayValue(item.agent_provider),
         providerSetting: displayValue(item.job_provider_setting),
-        closureReason: displayValue(item.closure_reason),
+        closureReason: status.key === "restricted" ? null : displayValue(item.closure_reason),
         landedSha: displayValue(item.landed_sha),
         issueBody: truncatedText(item.issue_body),
         dependencies: jobDependencies(item.depends_on_jobs)
@@ -141,7 +151,7 @@ function parseEpic(context: ToolCardContext): EpicCard | null {
   if (!isPlainObject(parsed) || !isPlainObject(parsed.epic)) return null
   const epic = parsed.epic
   const id = displayValue(epic.id)
-  const state = displayValue(epic.state)
+  const state = recordedState(epic)
   if (!id || !state) return null
   const provenance = isPlainObject(epic.goal_provenance) ? epic.goal_provenance : null
   const promptSnapshot = provenance && isPlainObject(provenance.prompt_snapshot) ? provenance.prompt_snapshot : null
@@ -151,7 +161,7 @@ function parseEpic(context: ToolCardContext): EpicCard | null {
     id,
     displayNumber: displayValue(epic.display_number) || `EPIC-${id}`,
     title: displayValue(epic.title) || `EPIC-${id}`,
-    state,
+    status: toolStatus("epic", epic),
     repository: displayValue(epic.repository),
     githubIssueUrl: safeHttpUrl(epic.github_issue_url),
     description: epicDescription(epic.description),
@@ -181,10 +191,6 @@ function collapsedSummary(context: ToolCardContext) {
   return `${epic.displayNumber}: ${epic.title}`
 }
 
-function isDoneState(state: string) {
-  return ["merged", "closed", "approved", "landing"].includes(state)
-}
-
 function TextTruncationNote({ value }: { value: TruncatedText }) {
   if (!value.truncated) return null
   const detail =
@@ -200,7 +206,7 @@ function renderExpanded(context: ToolCardContext) {
     return (
       <StatusCard title={i18n.t("chat:tool_card_epic_attempt")} status="failed">
         {requestedId ? <EntityReference id={requestedId} kind="epic" /> : null}
-        <div className="rounded border border-red-200 bg-red-50 px-2 py-1 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+        <div className="rounded border border-danger-border bg-danger-surface px-2 py-1 text-danger-text">
           {displayValue(context.resultBody) || i18n.t("chat:tool_card_epic_error")}
         </div>
       </StatusCard>
@@ -213,18 +219,18 @@ function renderExpanded(context: ToolCardContext) {
         <EmptyState>{i18n.t("chat:tool_card_epic_waiting")}</EmptyState>
       </StatusCard>
     )
-  const doneCount = epic.childJobs.filter((job) => isDoneState(job.state)).length
+  const doneCount = epic.childJobs.filter((job) => ["merged", "completed", "no_change_needed"].includes(job.status.key)).length
   return (
     <CardShell>
       <div className="flex flex-wrap items-center gap-2">
         <EntityReference id={epic.id} kind="epic" label={epic.displayNumber} slug={epic.displayNumber} />
-        <StatePill state={epic.state} />
+        <ToolStatusPill status={epic.status} />
         {epic.repository ? (
           <EntityReference href={githubRepositoryUrl(epic.repository)} kind="repository" label={epic.repository} repositorySlug={epic.repository} />
         ) : null}
         {epic.githubIssueUrl ? <InternalLink href={epic.githubIssueUrl}>{i18n.t("chat:tool_card_github_issue")}</InternalLink> : null}
       </div>
-      <div className="break-words text-sm font-medium text-gray-900 dark:text-gray-100">{epic.title}</div>
+      <div className="break-words text-sm font-medium text-text-primary">{epic.title}</div>
       {epic.description?.text.trim() ? (
         <div>
           <MarkdownPreview text={epic.description.text} title={i18n.t("chat:tool_card_description")} />
@@ -277,14 +283,19 @@ function renderExpanded(context: ToolCardContext) {
 function ChildJob({ job }: { job: ChildJobRow }) {
   const prUrl = job.prNumber && job.repository ? `${githubRepositoryUrl(job.repository)}/pull/${encodeURIComponent(job.prNumber)}` : null
   return (
-    <li className="min-w-0 rounded border border-border bg-surface-raised p-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <EntityReference id={job.id} kind="job" label={job.jobId} />
-        <span className="min-w-0 break-words font-medium text-text-primary">{job.title}</span>
-        <StatePill state={job.state} />
-        {job.priority ? <Badge>{job.priority}</Badge> : null}
+    <li className="relative min-w-0 overflow-hidden rounded border border-border bg-surface-raised p-2 ps-3">
+      <WorkStatusStripe status={job.status} />
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="break-words font-medium text-text-primary">{job.title}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <EntityReference id={job.id} kind="job" label={job.jobId} />
+            {job.priority ? <Badge>{job.priority}</Badge> : null}
+          </div>
+        </div>
+        <ToolStatusPill status={job.status} striped />
       </div>
-      <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-2 grid gap-2 empty:hidden sm:grid-cols-2 lg:grid-cols-3">
         {prUrl ? (
           <div>
             <SectionLabel>{i18n.t("chat:tool_card_pull_request")}</SectionLabel>
@@ -317,6 +328,7 @@ function ChildJob({ job }: { job: ChildJobRow }) {
                 ) : (
                   <span className="break-all font-mono font-medium">{dependency.label}</span>
                 )}
+                {dependency.status && <ToolStatusPill status={dependency.status} />}
                 {dependency.detail ? <span className="break-words">· {dependency.detail}</span> : null}
               </span>
             ))}
@@ -339,7 +351,7 @@ function DependencyGroup({ label, badges }: { label: string; badges: DependencyB
           >
             <EntityReference id={badge.id} kind="epic" label={badge.label} slug={badge.label} />
             {badge.title ? <span className="break-words">{badge.title}</span> : null}
-            {badge.state ? <span>· {badge.state}</span> : null}
+            {badge.status && <ToolStatusPill status={badge.status} />}
           </span>
         ))}
       </div>
@@ -359,7 +371,7 @@ export const examples: ToolCardExample[] = [
         id: 42,
         display_number: "EPIC-42",
         title: i18n.t("chat:tool_card_epic_example_title"),
-        state: "running",
+        state: "in_progress",
         repository: "acme/widgets",
         description: { text: "Ship **clear** Epic cards.", truncated: false, bytes: 27 },
         auto_approve_mode: "after_review"
@@ -384,7 +396,7 @@ export const examples: ToolCardExample[] = [
     id: "empty_epic",
     label: i18n.t("chat:tool_card_epic_example_empty"),
     sourceType: "generic",
-    parsedResult: { epic: { id: 43, state: "queued", description: { text: "", truncated: false, bytes: 0 } }, child_jobs: [] }
+    parsedResult: { epic: { id: 43, state: "ready", description: { text: "", truncated: false, bytes: 0 } }, child_jobs: [] }
   },
   { id: "read_error", label: i18n.t("chat:tool_card_epic_example_error"), sourceType: "generic", resultBody: "Epic was not found.", resultError: true }
 ]

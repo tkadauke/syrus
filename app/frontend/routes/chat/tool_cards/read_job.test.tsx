@@ -22,7 +22,7 @@ describe("read_job tool card", () => {
 
   it("summarizes the collapsed row with the canonical JOB id and state", () => {
     const parsedResult = { job: { id: 4048, state: "running" } }
-    expect(readJobToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("JOB-4048 (running)")
+    expect(readJobToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("JOB-4048 (Running)")
   })
 
   it("renders the canonical JOB id, title, state, PR, branch, priority, and agent provider", () => {
@@ -43,7 +43,7 @@ describe("read_job tool card", () => {
 
     expect(screen.getByText("JOB-4048")).toBeInTheDocument()
     expect(screen.getByText("Add plugin-aware tool cards")).toBeInTheDocument()
-    expect(screen.getByText("running")).toBeInTheDocument()
+    expect(screen.getByText("Running")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "PR #12" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/12")
     expect(screen.getByText("syrus/direct-148")).toBeInTheDocument()
     expect(screen.getByText("high priority")).toBeInTheDocument()
@@ -111,10 +111,10 @@ describe("read_job tool card", () => {
         },
         latest_workflow: { id: 900, state: "succeeded", trigger_kind: "initial" }
       }
-      expect(readJobToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("JOB-4048 (geschlossen)")
+      expect(readJobToolCard.collapsedSummary?.(context({ parsedResult }))).toBe("JOB-4048 (Geschlossen)")
       render(<>{readJobToolCard.renderExpanded(context({ parsedResult }))}</>)
 
-      expect(screen.getByText("geschlossen")).toBeInTheDocument()
+      expect(screen.getByText("Geschlossen")).toBeInTheDocument()
       expect(screen.getByText("Priorität: mittel")).toBeInTheDocument()
       expect(screen.getByText("Schließungsgrund")).toBeInTheDocument()
       expect(screen.getByText("Gelandete SHA")).toBeInTheDocument()
@@ -157,7 +157,7 @@ describe("read_job tool card", () => {
     expect(screen.getByRole("link", { name: "JOB-4041" })).toHaveAttribute("href", "/jobs/4041")
     expect(screen.getByText(/stage production .* latest Staging/)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "the Tier 1 tool-card work" })).toHaveAttribute("href", "/epics/291")
-    expect(screen.getByText(/approved/)).toBeInTheDocument()
+    expect(screen.getByText(/Approved/)).toBeInTheDocument()
     expect(screen.getByText("owner/repo#123 · open")).toBeInTheDocument()
   })
 
@@ -221,7 +221,7 @@ describe("read_job tool card", () => {
     JSON.stringify({ job: { id: 4048, state: "running" } })
   ])("renders normalized provider payloads", (payload) => {
     expect(readJobToolCard.collapsedSummary?.(context({ toolName: "mcp__server__read_job", parsedResult: normalizedToolCardParsedResult(payload) }))).toBe(
-      "JOB-4048 (running)"
+      "JOB-4048 (Running)"
     )
   })
 

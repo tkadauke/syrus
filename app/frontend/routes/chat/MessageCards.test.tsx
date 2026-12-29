@@ -2350,7 +2350,7 @@ describe("tool result rendering", () => {
     expect(screen.getByText("topic")).toBeInTheDocument()
     expect(screen.getByText("JOB-4048")).toBeInTheDocument()
     expect(screen.getByText("Typed renderers")).toBeInTheDocument()
-    expect(screen.getByText("running")).toBeInTheDocument()
+    expect(screen.getByText("Running")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "PR #12" })).toHaveAttribute("href", "https://github.com/tkadauke/syrus/pull/12")
     expect(screen.getByText("syrus/direct-148")).toBeInTheDocument()
     expect(screen.queryByText(/"kind": "topic"/)).not.toBeInTheDocument()

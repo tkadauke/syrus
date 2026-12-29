@@ -1,3 +1,4 @@
+import { toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import type { ToolCardContext, ToolCardExample, ToolCardRenderer } from "@app/pluginToolCards"
 import i18n from "@app/i18n"
 import { workerCapabilitiesText } from "@app/lib/workerCapabilities"
@@ -15,7 +16,7 @@ import {
 } from "../toolFailureSummaryCard"
 
 type Execution = { project: string | null; target: string | null; capabilities: string | null; source: string | null }
-type MaterializedJob = { id: string; title: string | null; state: string | null }
+type MaterializedJob = { id: string; title: string | null; status: ToolStatus | null }
 type Media = { ref: string; title: string; subtitle: string | null; src: string | null; badge: string }
 type Child = {
   slug: string
@@ -92,7 +93,7 @@ function proposer(value: unknown) {
 function materialized(value: unknown): MaterializedJob | null {
   if (!object(value) || displayValue(value.kind) !== "job") return null
   const id = displayValue(value.job_id)
-  return id ? { id, title: displayValue(value.job_title), state: displayValue(value.job_state) } : null
+  return id ? { id, title: displayValue(value.job_title), status: value.job_state ? toolStatus("job", value, value.job_state) : null } : null
 }
 
 function requirements(value: unknown) {
@@ -314,7 +315,7 @@ function ChildCard({ child, index }: { child: Child; index: number }) {
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span>{i18n.t("chat:tool_card_materialized_as")}</span>
               <EntityReference id={child.materialized.id} kind="job" label={child.materialized.title || undefined} />
-              {child.materialized.state ? <StatePill state={child.materialized.state} /> : null}
+              {child.materialized.status && <ToolStatusPill status={child.materialized.status} />}
             </div>
           ) : null}
         </div>

@@ -1,6 +1,7 @@
+import { toolStatus, type ToolStatus, ToolStatusPill, toolStatusLabel } from "./toolWorkStatus"
 import { isPlainObject, type ToolCardContext } from "@app/pluginToolCards"
 import { MarkdownPreview } from "./toolCardMarkdown"
-import { CardShell, displayValue, EmptyState, EntityReference, Row, StatePill } from "./toolCardUi"
+import { CardShell, displayValue, EmptyState, EntityReference, Row } from "./toolCardUi"
 import { useT } from "../../hooks/useT"
 import i18n from "../../i18n"
 
@@ -13,7 +14,7 @@ import i18n from "../../i18n"
 // toolCardUi.tsx / pendingActionToolCard.tsx.
 export type LocalModeJobOutcome = {
   jobId: string
-  jobState: string
+  status: ToolStatus
   message: string | null
   branchName: string | null
   checkoutBranch: string | null
@@ -41,7 +42,7 @@ export type CancelCodingCheckoutOutcome = {
   releasedJob: {
     id: string
     slug: string | null
-    state: string
+    status: ToolStatus
     branchName: string | null
   } | null
   before: CodingCheckoutSnapshot | null
@@ -59,7 +60,7 @@ export function parseLocalModeJobOutcome(value: unknown): LocalModeJobOutcome | 
 
   return {
     jobId,
-    jobState,
+    status: toolStatus("job", value.job_state ? value : (releasedJob ?? value), jobState),
     message: displayValue(value.message),
     branchName: displayValue(value.branch_name) || displayValue(releasedJob?.branch_name),
     checkoutBranch: displayValue(value.checkout_branch),
@@ -81,7 +82,7 @@ export function parseCancelCodingCheckoutOutcome(value: unknown): CancelCodingCh
       ? {
           id: releasedJobId,
           slug: displayValue(releasedJobValue?.slug),
-          state: releasedJobState,
+          status: toolStatus("job", releasedJobValue!, releasedJobState),
           branchName: displayValue(releasedJobValue?.branch_name)
         }
       : null
@@ -98,7 +99,7 @@ export function parseCancelCodingCheckoutOutcome(value: unknown): CancelCodingCh
 }
 
 export function localModeJobOutcomeSummary(result: LocalModeJobOutcome): string {
-  return result.message || `JOB-${result.jobId} (${result.jobState})`
+  return result.message || `JOB-${result.jobId} (${toolStatusLabel(result.status)})`
 }
 
 export function localModeJobOutcomeModel(context: ToolCardContext): LocalModeJobOutcomeModel {
@@ -141,7 +142,7 @@ function LocalModeJobOutcomeDetails({ result, showRepository = true }: { result:
     <>
       <div className="flex flex-wrap items-center gap-2">
         <EntityReference id={result.jobId} kind="job" />
-        <StatePill state={result.jobState} />
+        <ToolStatusPill status={result.status} />
         {showRepository && result.repositorySlug ? (
           <EntityReference
             href={`https://github.com/${result.repositorySlug}`}

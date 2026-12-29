@@ -197,7 +197,7 @@ describe("propose_job tool card", () => {
     const jobLink = screen.getByRole("link", { name: "JOB-4222" })
     expect(jobLink).toHaveAttribute("href", "/jobs/4222")
     expect(jobLink.closest("span")?.parentElement?.parentElement).toHaveTextContent("Fix output")
-    expect(screen.getByText("running")).toBeInTheDocument()
+    expect(screen.getByText("Running")).toBeInTheDocument()
   })
 
   it("renders a withdrawn proposal without a materialized result", () => {
