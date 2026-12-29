@@ -1271,6 +1271,8 @@ for activation. Include `from_check_id` for a rewind.
 
 Open **Data Invariants → Violations** at `/data_invariants/violations` to
 filter episodes by status or search by identity, episode, rule or reason.
+A filter can contain up to 32 conditions, groups and negations combined,
+including at most four negations.
 Open an episode to compare masked evidence and follow recurrences.
 Viewing violations, rules, checks and Job links requires separate access.
 Only Jobs you can see appear. With the target's `acknowledge` grant you
