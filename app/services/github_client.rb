@@ -68,7 +68,7 @@ class GithubClient
   end
 
   def self.for_user(user, repository: nil)
-    raise ArgumentError, "user must have a github_token" if user.blank? || user.github_token.blank?
+    raise GithubCredentialsUnavailable, "user must have a github_token" if user.blank? || user.github_token.blank?
 
     new(repository: repository, user: user, access_token: user.github_token, auth_source: :pat)
   end
@@ -87,11 +87,11 @@ class GithubClient
   def initialize(user_arg = nil, user: nil, repository: nil, access_token: nil, installation: nil, auth_source: nil)
     user ||= user_arg
     if user && access_token.nil?
-      raise ArgumentError, "user must have a github_token" if user.github_token.blank?
+      raise GithubCredentialsUnavailable, "user must have a github_token" if user.github_token.blank?
       access_token = user.github_token
       auth_source = :pat
     end
-    raise ArgumentError, "GitHub token is required" if access_token.blank?
+    raise GithubCredentialsUnavailable, "GitHub token is required" if access_token.blank?
 
     @user = user
     @repository = repository

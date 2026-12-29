@@ -40,6 +40,28 @@ RSpec.describe Repairs::Train do
     LandingRetrier.repair!(train:, user:, origin: "UI", eject:)
   end
 
+  it "batches manual approvals for preflight and queue checks and respects withdrawn votes" do
+    jobs.first.job_approvals.create!(user:, approved_at: 1.hour.ago)
+    queries = []
+    collect = ->(event) { queries << event.payload[:sql] if event.payload[:sql].match?(/FROM ["`]?job_approvals/i) }
+    ActiveSupport::Notifications.subscribed(collect, "sql.active_record") do
+      expect(described_class.new(train).blocker).to be_nil
+    end
+    # The repair and the dispatcher independently evaluate the queue.
+    expect(queries.size).to eq(2)
+    jobs.first.update!(approval_withdrawn_at: Time.current)
+    expect(described_class.new(train).blocker).to eq(:train_approval_missing)
+  end
+
+  it "distinguishes rejected GitHub credentials from unrelated argument errors" do
+    allow(client).to receive(:pull_request).and_raise(Octokit::Unauthorized)
+    expect { repair }.to raise_error(PendingActions::PreconditionMoot) do |error|
+      expect(error.reason_code).to eq("train_credentials_unavailable")
+    end
+    allow(client).to receive(:pull_request).and_raise(ArgumentError, "unexpected input")
+    expect { repair }.to raise_error(ArgumentError, "unexpected input")
+  end
+
   it "rebuilds a cleaned-up train from a non-anchor member without reapproval" do
     expect(Repairs::Availability.new(jobs.first).rebuild_train).to be_available
     workflow = repair

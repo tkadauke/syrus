@@ -1063,6 +1063,11 @@ specific Job, you can defer it and rebuild without it if no remaining Job
 depends on it. This withdraws its approval and leaves it open for later work.
 Chat offers the same repairs with confirmation.
 
+If Syrus cannot authenticate with GitHub, it stops before confirmation.
+Ask the affected Job creators to check their GitHub tokens in **Settings →
+Credentials**, or ask an administrator to restore GitHub App access to the
+repository. Then retry the repair.
+
 After Syrus builds the train's integration branch, it runs an agentic
 reconciliation pass on the recorded integrated SHA before prepare, graders,
 coverage, and landing. Older Epics with multiple approved leaves (predating

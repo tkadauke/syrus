@@ -33,6 +33,15 @@ RSpec.describe Installation do
     expect(installation.account_id).to eq(8_765_432_109)
   end
 
+  it "reports unavailable credentials if the App was unconfigured before refresh" do
+    installation = Factories.installation
+    settings = AppSetting.current
+    allow(AppSetting).to receive(:current).and_return(settings)
+    allow(settings).to receive(:github_app_id).and_return(nil)
+
+    expect { installation.fresh_token }.to raise_error(GithubCredentialsUnavailable)
+  end
+
   it "mints an uncached token restricted to one repository and requested permissions" do
     user = Factories.user
     installation = Factories.installation(user: user, github_installation_id: 987, account_login: "acme")

@@ -16,7 +16,7 @@ models:
   - path: app/services/landing_queue_processor.rb
     owner: LandingQueueProcessor
     method: entries
-    sha: de59f64cca736b0f
+    sha: 17b1c400e3359812
   - path: app/services/landing_queue_processor.rb
     owner: LandingQueueProcessor
     method: ordered_queue
