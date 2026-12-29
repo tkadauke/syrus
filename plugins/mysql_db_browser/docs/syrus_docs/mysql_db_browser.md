@@ -17,6 +17,9 @@ For either engine, if a password is saved, enter a password again before
 changing the host or port. This also applies to legacy MySQL passwords.
 Choose the narrowest credential scope. Enable agent access only when needed.
 
+Select the number beside **Connection ID** in the list or **Edit** dialog to
+copy it for use in Data Invariants. Copying the ID grants no database access.
+
 The upgrade keeps MySQL bookmarks, including `connection_id`, `database`,
 `table` and `tab`. Open an existing bookmark and test the saved connection.
 You can move an inline password to Credential Store by entering it again

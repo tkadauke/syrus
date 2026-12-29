@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { UnderlineTabs } from "@app/components/Tabs"
-import { getJson } from "@app/api/client"
+import { ApiError, getJson } from "@app/api/client"
 import { Button, Input, Notice, Page, Section, Select, Text } from "@app/components/ui"
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
@@ -12,7 +12,15 @@ import { ViolationList, ViolationDetail, type ViolationPayload } from "./Violati
 import { api, root, Editor, Feedback, TestReport, useAction, type Draft, type Report } from "./Editor"
 
 type Named = { id: number; name: string }
-type Target = Named & { adapter: string; actions: string[]; in_use: boolean; max_concurrent_checks: number; max_pending_checks: number }
+type Target = Named & {
+  adapter: string
+  actions: string[]
+  in_use: boolean
+  connection_id?: number
+  replica_connection_id?: number
+  max_concurrent_checks: number
+  max_pending_checks: number
+}
 type Version = { id: number; number: number; incremental: boolean; strategy: string; created_at: string; definition: object; editable: boolean; draft?: Draft }
 type Rule = Named & {
   job_policy: string
@@ -103,11 +111,22 @@ function TargetForm({ target, local }: { target?: Target; local?: boolean }) {
           </Select>
         </label>
       )}
+      {target && adapter !== "syrus" && (
+        <div>
+          <Text>{target.connection_id ? t("currentConnection", { id: target.connection_id }) : t("connectionUnavailable")}</Text>
+          {target.replica_connection_id && <Text>{t("replicaConnection", { id: target.replica_connection_id })}</Text>}
+        </div>
+      )}
       {!target?.in_use && adapter !== "syrus" && (
-        <label>
-          {t("reference")}
-          <Input type="number" min="1" value={ref} onChange={(e) => setRef(e.target.value)} />
-        </label>
+        <div className="grid gap-1">
+          <label>
+            {t("reference")}
+            <Input type="number" min="1" value={ref} aria-describedby="connection-hint" onChange={(e) => setRef(e.target.value)} />
+          </label>
+          <Text muted id="connection-hint">
+            {t(target ? "keepConnection" : "findConnection")}
+          </Text>
+        </div>
       )}
       <Button
         variant="primary"
@@ -126,7 +145,11 @@ function TargetForm({ target, local }: { target?: Target; local?: boolean }) {
       >
         {t("save")}
       </Button>
-      <Feedback action={action} />
+      {adapter !== "syrus" && action.error instanceof ApiError && action.error.status === 404 ? (
+        <Notice tone="danger">{t("connectionError")}</Notice>
+      ) : (
+        <Feedback action={action} />
+      )}
     </Panel>
   )
 }

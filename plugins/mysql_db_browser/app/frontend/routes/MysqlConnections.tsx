@@ -6,6 +6,7 @@ import { useT } from "@app/hooks/useT"
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useConfirm } from "@app/hooks/useConfirm"
 import { NoticeToast } from "@app/components/NoticeToast"
+import { CopyableSlug } from "@app/components/CopyableSlug"
 import { CloseIcon } from "@app/components/CloseIcon"
 import { Modal } from "@app/components/Modal"
 import { AdminEventLogTable, type AdminEventLogTableColumn } from "@app/components/AdminEventLogPanel"
@@ -269,6 +270,7 @@ function ConnectionFormModal({
           </Button>
         </div>
         <div className="mt-3 space-y-3">
+          {connection && <ConnectionId id={connection.id} />}
           <ConnectionFieldsGrid
             idPrefix={idPrefix}
             onChange={(next) => {
@@ -468,6 +470,16 @@ function connectionSearchText(connection: MysqlConnectionRow, t: ReturnType<type
     .toLowerCase()
 }
 
+function ConnectionId({ id }: { id: number }) {
+  const { t } = useT("mysql_db_browser")
+  return (
+    <div className="flex flex-wrap items-center gap-1 text-xs text-text-muted">
+      {t("tool_connection_id_label")}
+      <CopyableSlug slug={String(id)} />
+    </div>
+  )
+}
+
 function connectionColumns({
   onBrowse,
   onEdit,
@@ -492,6 +504,7 @@ function connectionColumns({
           <p className="mt-1 break-all font-mono text-xs text-gray-500 dark:text-gray-400">
             {connection.host}:{connection.port}
           </p>
+          <ConnectionId id={connection.id} />
         </div>
       ),
       sort: "label",
@@ -647,6 +660,7 @@ function MobileConnectionCard({
         <p className="font-mono text-xs text-gray-500 dark:text-gray-400">
           {connection.host}:{connection.port}
         </p>
+        <ConnectionId id={connection.id} />
       </div>
       <DescriptionList.Root className="grid-cols-2 text-xs sm:grid-cols-2" density="compact">
         <MobileField label={t("col_username")} value={connection.username} />
