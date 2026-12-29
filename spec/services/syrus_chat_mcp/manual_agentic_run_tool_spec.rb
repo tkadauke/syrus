@@ -78,6 +78,9 @@ RSpec.describe Mcp::Tools::ManualAgenticRunTool do
 
     workflow = action.reload.result
     expect(workflow).to have_attributes(job: job, trigger_kind: "manual_agentic_run")
+    expect(RecoveryIntervention.find_by!(resulting_workflow: workflow)).to have_attributes(
+      actor_type: "operator", actor_id: admin.id, action: "manual_agentic_run", reason: action.reason
+    )
     expect(workflow.artifact("manual_agentic_run_instructions")).to eq("Inspect the failing rspec check.")
     expect(action.before_snapshot).to include("jobs")
     expect(action.after_snapshot).to include("jobs")
