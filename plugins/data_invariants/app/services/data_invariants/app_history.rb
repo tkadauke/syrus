@@ -10,6 +10,10 @@ module DataInvariants
       result = { id: record.id, number: record.number, created_at: record.created_at, definition: config }
       if @access.actions.allowed?(:edit, target: record.rule.target)
         result[:draft] = RuleDefinition.published_options(record).except(:adapter)
+        # JavaScript numbers cannot round-trip every database integer.
+        result[:draft][:parameters] = Array(result[:draft][:parameters]).map do |bind|
+          bind["type"] == "integer" && Integer === bind["value"] ? bind.merge("value" => bind["value"].to_s) : bind
+        end
         result[:editable] = config[:identity_columns].present? && record.rule.current_version == record &&
           @access.actions.allowed?(:test, target: record.rule.target)
       end
