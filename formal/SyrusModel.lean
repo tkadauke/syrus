@@ -179,6 +179,7 @@ import SyrusModel.RelaySessionBinding
 import SyrusModel.ReopenedStepLiveness
 import SyrusModel.RepairLadder
 import SyrusModel.RepairReuse
+import SyrusModel.RepairSelection
 import SyrusModel.RepairVocabulary
 import SyrusModel.RepositoryAccess
 import SyrusModel.RepositoryContentChain
