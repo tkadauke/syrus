@@ -149,7 +149,17 @@ module Api
           value = params.require(:draft)
           deny! unless ActionController::Parameters === value
 
-          value.to_unsafe_h.to_h
+          options = value.to_unsafe_h.to_h
+          binds = options["parameters"]
+          if Array === binds
+            binds.each do |bind|
+              next unless Hash === bind && bind["type"] == "integer" && String === bind["value"]
+              next unless /\A-?(?:0|[1-9]\d{0,19})\z/.match?(bind["value"])
+
+              bind["value"] = Integer(bind["value"], 10)
+            end
+          end
+          options
         end
 
         def invoke(name, **args)
