@@ -90,3 +90,34 @@ RSpec.describe "Break-glass worker and budget conformance" do
       .to include("runs_gh_broker")
   end
 end
+
+RSpec.describe "Break-glass reservation conformance" do
+  it "matches aggregate membership, the locked recheck, transfer refusal and key union" do
+    rows = FormalConformance.cases("break_glass_fence")
+    expect(rows.size).to eq(16)
+    unrelated = Factories.job_record
+    rows.each do |row|
+      job = Factories.job_record
+      kind = row.fetch("repair") ? "break_glass_repair" : "initial"
+      source = Workflow.create!(job:, trigger_kind: kind, agent_provider: "claude")
+      owner = attach_work_unit(source, state: row.fetch("running") ? "running" : "queued")
+      keys = [ "job:#{job.id}", "maintenance:rebase:job:#{job.id}", "repository:#{job.repository_id}" ]
+      owner.work_unit_locks.create!(lock_key: keys.last) if row.fetch("extra")
+      ids = [ unrelated.id ]
+      ids << job.id if row.fetch("affected")
+      issue = double(affected_ids: { job_ids: ids })
+      expect(BreakGlass::Fence.unfenced([ issue ]).any?).to eq(row.fetch("allowMutation"))
+      expect(BreakGlass::Fence.synchronize(ids) { |active| !active }).to eq(row.fetch("allowMutation"))
+
+      unless row.fetch("allowTransfer")
+        expect { BreakGlass::Fence.take_keys!(job) }.to raise_error(WorkUnits::Launcher::LockConflict)
+        next
+      end
+
+      held = BreakGlass::Fence.take_keys!(job)
+      actual = WorkDefinitions.for("break_glass_repair").lock_keys_for(job:, member_jobs: [ job ],
+        artifacts: { "break_glass_lock_keys" => held })
+      expect(actual).to match_array(keys.values_at(*row.fetch("reservedKeys")))
+    end
+  end
+end
