@@ -521,20 +521,56 @@
     "installer": {
       "aria": "Installer pluginorum externorum",
       "heading": "Plugina externa institue",
-      "body": "Fasciculum probatum mitte, facultates inspice, deinde mutationem status desiderati confirma.",
+      "body": "Versionem elige aut fasciculum impone. Mutationes inspice, deinde additamentum institue, renova aut remove.",
       "archive": "Archivum plugini",
       "stage": "Fasciculum inspice",
-      "staging": "Probatur...",
-      "error": "Mutatio plugini parari aut confirmari non potuit.",
-      "capabilities": "Mutationes facultatum",
-      "disclosure": "Pluginis intra processum hoc manifestum indicium est, non coercitio. Instrumenta communi permissionum ratione adhuc reguntur.",
-      "confirm": "Mutationem status desiderati confirma",
-      "restart_required": "Status desideratus mutatus est. Mutationes applica ut classis congruat et denuo incipiat.",
+      "error": "Exitus verificari non potuit. Indicem renovatum inspice.",
+      "disclosure": "Plugina intra Syrum agunt. Hic index aditus declaratos ostendit. Potestatem codicis non coercet. Instrumenta solitis permissionibus egent.",
+      "restart_required": "Mutationes adhibe ut Syrus denuo incipiat et additamenta publicata oneret. Omnes processus etiam operarii occupati restituentur.",
       "apply": "Mutationes applica",
-      "remove": "Remove pluginum",
-      "stored_releases": "Emissiones servatae",
-      "restore": "Restitue",
-      "actions": { "install": "Institue", "update": "Renova", "remove": "Remove pluginum" }
+      "remove": "{{name}} amove",
+      "sources": { "upload": "Impositum", "registry": "Registrum", "bundled": "Inclusum", "hand_placed": "Directorium locale" },
+      "stored_releases": "Versiones impositae",
+      "restore": "{{name}} {{version}} institue",
+      "actions": {
+        "install": "{{name}} {{version}} institue",
+        "update": "{{name}} ad {{version}} renova",
+        "remove": "{{name}} remove"
+      },
+      "trust": "Publicum, Comprobatum et Communitatis auctorem fasciculi signati indicant. Fasciculus localis sine signo subscriptione auctoris caret. Tantum codicem cui confidis institue.",
+      "saved": {
+        "install": "Institutio {{name}} {{version}} servata est",
+        "update": "Renovatio {{name}} {{version}} servata est",
+        "remove": "{{name}} remotum est"
+      },
+      "publish_failed": "{{outcome}}, sed publicatio defecit. {{message}}",
+      "saved_error": "{{outcome}}. Minister errorem nuntiavit. {{message}}",
+      "unpublished": "Mutationes servatae nondum publicatae sunt. Iterum publica antequam Syrus denuo incipiat.",
+      "publish": "Iterum publica",
+      "installed": "Additamenta instituta",
+      "health": {
+        "unpublished": "Nondum publicatum",
+        "pending_restart": "Restitutio exspectatur. Post mutationes adhibitas convenientiam inspice.",
+        "healthy": "Oneratum et sanum",
+        "degraded": "Imminutum. Errores et segregationem inspice.",
+        "disabled": "Synchronizatio inactiva",
+        "unknown": "Publicatio verificari non potuit. Repositorium inspice et paginam renova."
+      },
+      "discard": "Mutationem pro {{name}} abice",
+      "delete": "{{name}} {{version}} dele",
+      "confirm_delete": "{{name}} {{version}} in perpetuum dele",
+      "cancel": "Revoca",
+      "added": "Aditum dat ad",
+      "removed": "Aditum aufert ad",
+      "unchanged": "Nulla mutatio aditus declarati.",
+      "groups": {
+        "routes": "Viae",
+        "public_host_apis": "API publicae Syri",
+        "roles": "Munera processuum",
+        "extension_points": "Puncta extensionis",
+        "cli_commands": "Mandata CLI",
+        "credential_types": "Genera testimoniorum"
+      }
     },
     "trust_labels": {
       "official": "Publicum",
