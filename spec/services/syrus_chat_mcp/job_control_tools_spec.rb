@@ -1342,9 +1342,10 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
       retryable: false, confidence: 0.9, reason: "summarize could not read the implementation HEAD"
     )
 
-    conservative = RetryJobs::Modes::Implementation.new(job: job).preflight
-    expect(conservative).not_to be_eligible
-    expect(conservative.message).to include("should be retried from that step")
+    # The failed Summarize step cannot resume in place, so even the
+    # conservative preflight accepts an implementation retry rather than
+    # pointing at a step retry that would be refused.
+    expect(RetryJobs::Modes::Implementation.new(job: job).preflight).to be_eligible
 
     response = call_tool("retry_job", job_id: job.id, mode: "implementation")
     pending = chat_session.pending_actions.find(payload(response).fetch(:pending_action_id))

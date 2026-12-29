@@ -181,6 +181,24 @@ RSpec.describe App::JobRetryActions do
     end
   end
 
+  # Regression: a summarize step failed with an escalate-remediation problem.
+  # The step could not resume in place, and the implementation retry refused
+  # with "should be retried from that step", so neither the Job page nor the
+  # API had any retry that would run.
+  describe "when a post-implementation step fails and cannot resume in place" do
+    it "offers an implementation retry instead of a dead end" do
+      job = Factories.job_record(user: user, repository: repo, state: "failed")
+      workflow, step = build_failed_workflow(job, failed_step_kind: "summarize")
+      classify_failure(step, classification: "application_error")
+
+      expect(RetryFailedStepEnqueuer.resume_eligibility(workflow:, failed_step: step)).not_to be_eligible
+      expect(RetryJobs::Modes::Implementation.new(job: job).preflight).to be_eligible
+      actions = actions_for(job)
+      expect(actions[:failed_step]).to be_nil
+      expect(actions[:implementation]).to include(key: "retry_implementation", path: "/api/v1/app/jobs/#{job.id}/retry_implementation")
+    end
+  end
+
   describe "when a post-implementation step fails with no failure classification recorded" do
     it "keeps today's behavior: no implementation retry, retry-in-place is offered" do
       job = Factories.job_record(user: user, repository: repo, state: "failed")
