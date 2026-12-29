@@ -1,0 +1,1414 @@
+{
+  "format": 1,
+  "id": "syrus_core",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "action_history",
+      "sql": "SELECT x.id AS row_id, x.chat_pending_action_id, x.pending_action_item_id\nFROM pending_action_transitions x\nJOIN pending_action_items i ON i.id = x.pending_action_item_id\nWHERE x.chat_pending_action_id <> i.chat_pending_action_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "chat_pending_action_id",
+          "pending_action_item_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "activity_lineage",
+      "sql": "SELECT x.id AS row_id, x.job_id, x.workflow_id, x.step_id, x.run_id\nFROM workflow_activity_events x\nLEFT JOIN runs r ON r.id = x.run_id\nLEFT JOIN steps s ON s.id = x.step_id\nLEFT JOIN workflows w ON w.id = x.workflow_id\nWHERE r.step_id <> x.step_id OR s.workflow_id <> x.workflow_id OR w.job_id <> x.job_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "job_id",
+          "workflow_id",
+          "step_id",
+          "run_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "approval_pair",
+      "sql": "SELECT x.id AS row_id, x.state, x.approved_at, x.approved_via\nFROM jobs x\nWHERE (x.approved_at IS NULL) <> (x.approved_via IS NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "approved_at",
+          "approved_via"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "approval_provider_delegations_revocation",
+      "sql": "SELECT x.id AS row_id, x.revoked_by_user_id, x.revoked_at\nFROM approval_provider_delegations x\nWHERE (x.revoked_at IS NULL) <> (x.revoked_by_user_id IS NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "revoked_by_user_id",
+          "revoked_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "archive_totals",
+      "sql": "SELECT x.id AS row_id, x.row_count, x.byte_size\nFROM retention_archives x\nWHERE x.row_count < 0 OR x.byte_size < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "row_count",
+          "byte_size"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "attempt_owner",
+      "sql": "SELECT x.id AS row_id, x.work_intent_id, x.parent_work_unit_id, x.preempted_by_work_unit_id\nFROM work_units x\nJOIN work_intents i ON i.id = x.work_intent_id\nWHERE x.kind <> i.kind OR x.parent_work_unit_id = x.id OR x.preempted_by_work_unit_id = x.id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "work_intent_id",
+          "parent_work_unit_id",
+          "preempted_by_work_unit_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "bridge_identity",
+      "sql": "SELECT x.id AS row_id, x.chat_session_id, x.user_id\nFROM mcp_bridge_tokens x\nJOIN chat_sessions c ON c.id = x.chat_session_id\nWHERE x.user_id <> c.user_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "chat_session_id",
+          "user_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "bridge_owner",
+      "sql": "SELECT x.id AS row_id, x.origin_chat_session_id, x.target_chat_session_id\nFROM chat_bridge_threads x\nJOIN chat_sessions a ON a.id = x.origin_chat_session_id\nJOIN chat_sessions b ON b.id = x.target_chat_session_id\nWHERE a.user_id <> b.user_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "origin_chat_session_id",
+          "target_chat_session_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "build_request",
+      "sql": "SELECT x.id AS row_id, x.runtime_image_build_request_id, x.runtime_image_build_attempt_id\nFROM runtime_image_build_evidences x\nJOIN runtime_image_build_attempts a ON a.id = x.runtime_image_build_attempt_id\nWHERE a.runtime_image_build_request_id <> x.runtime_image_build_request_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "runtime_image_build_request_id",
+          "runtime_image_build_attempt_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "capture_lineage",
+      "sql": "SELECT x.id AS row_id, x.run_id, x.step_id, x.workflow_id\nFROM workflow_visual_evidences x\nJOIN runs r ON r.id = x.run_id\nJOIN steps s ON s.id = r.step_id\nWHERE x.step_id <> r.step_id OR x.workflow_id <> s.workflow_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "run_id",
+          "step_id",
+          "workflow_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "checkpoint_lineage",
+      "sql": "SELECT x.id AS row_id, x.run_id, x.step_id, x.workflow_id, x.job_id\nFROM run_checkpoints x\nJOIN runs r ON r.id = x.run_id\nJOIN steps s ON s.id = r.step_id\nWHERE x.step_id <> r.step_id OR x.workflow_id <> s.workflow_id OR x.job_id <> r.job_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "run_id",
+          "step_id",
+          "workflow_id",
+          "job_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "cluster_endpoint",
+      "sql": "SELECT x.id AS row_id, x.agentic_access_enabled\nFROM kubernetes_clusters x\nWHERE NULLIF(TRIM(x.api_server_url), '') IS NULL OR NULLIF(TRIM(x.label), '') IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "agentic_access_enabled"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "compaction_boundary",
+      "sql": "SELECT x.id AS row_id, x.chat_session_id, x.compacted_through_message_id\nFROM chat_context_checkpoints x\nJOIN chat_messages m ON m.id = x.compacted_through_message_id\nWHERE x.chat_session_id <> m.chat_session_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "chat_session_id",
+          "compacted_through_message_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "connection_port",
+      "sql": "SELECT x.id AS row_id, x.port\nFROM mysql_connections x\nWHERE x.port NOT BETWEEN 1 AND 65535",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "port"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "control_slot",
+      "sql": "SELECT x.id AS row_id, x.runtime_session_id, x.state, x.mode\nFROM runtime_control_leases x\nWHERE (x.state = 'active' AND x.mode IN ('input','build','lifecycle')) <> (x.active_group_key IS NOT NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "runtime_session_id",
+          "state",
+          "mode"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "credential_generation",
+      "sql": "SELECT x.id AS row_id, x.credential_generation, x.recovered_credential_generation\nFROM provider_accounts x\nWHERE x.credential_generation < 1 OR x.recovered_credential_generation < 0\n   OR x.recovered_credential_generation > x.credential_generation",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "credential_generation",
+          "recovered_credential_generation"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "deployment_gate",
+      "sql": "SELECT x.id AS row_id, x.job_id, x.depends_on_job_id, x.satisfaction_mode\nFROM job_dependencies x\nWHERE (x.satisfaction_mode = 'deployment_stage' AND\n  (x.depends_on_job_id IS NULL OR NULLIF(TRIM(x.required_deployment_stage_name), '') IS NULL))\n   OR (x.satisfaction_mode <> 'deployment_stage' AND NULLIF(TRIM(x.required_deployment_stage_name), '') IS NOT NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "job_id",
+          "depends_on_job_id",
+          "satisfaction_mode"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "duration_percentiles",
+      "sql": "SELECT x.id AS row_id, x.sample_count, x.p50_duration_seconds, x.p90_duration_seconds, x.p99_duration_seconds\nFROM workflow_step_resource_profiles x\nWHERE x.sample_count < 0 OR x.p50_duration_seconds > x.p90_duration_seconds\n   OR x.p90_duration_seconds > x.p99_duration_seconds OR x.p50_duration_seconds > x.p99_duration_seconds",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "sample_count",
+          "p50_duration_seconds",
+          "p90_duration_seconds",
+          "p99_duration_seconds"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "epic_completion",
+      "sql": "SELECT x.id AS row_id, x.state, x.done_at\nFROM epics x\nWHERE x.state = 'done' AND x.done_at IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "done_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "epic_scope",
+      "sql": "SELECT x.id AS row_id, x.epic_id, x.repository_id, x.user_id\nFROM jobs x\nJOIN epics e ON e.id = x.epic_id\nJOIN repositories r ON r.id = x.repository_id\nWHERE x.user_id <> e.user_id OR (x.repository_id <> e.repository_id\n  AND (r.upstream_repository_id IS NULL OR r.upstream_repository_id <> e.repository_id))",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "epic_id",
+          "repository_id",
+          "user_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "epic_target",
+      "sql": "SELECT x.id AS row_id, x.epic_id, x.depends_on_job_id, x.depends_on_epic_id, x.unresolved_chat_proposal_id\nFROM epic_dependencies x\nWHERE x.epic_id = x.depends_on_epic_id\n   OR (x.depends_on_job_id IS NOT NULL)\n    + (x.depends_on_epic_id IS NOT NULL)\n    + (x.unresolved_chat_proposal_id IS NOT NULL) <> 1",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "epic_id",
+          "depends_on_job_id",
+          "depends_on_epic_id",
+          "unresolved_chat_proposal_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "folder_ownership",
+      "sql": "SELECT x.id AS row_id, x.kind, x.user_id\nFROM smart_folders x\nWHERE (x.kind = 'builtin') <> (x.user_id IS NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "kind",
+          "user_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "goal_owner",
+      "sql": "SELECT x.id AS row_id, x.chat_session_id, x.user_id\nFROM chat_goals x\nJOIN chat_sessions c ON c.id = x.chat_session_id\nWHERE x.user_id <> c.user_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "chat_session_id",
+          "user_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "goal_slot",
+      "sql": "SELECT x.id AS row_id, x.chat_session_id, x.status\nFROM chat_goals x\nWHERE (x.status IN ('active','paused') AND COALESCE(x.active_slot, '') <> 'active')\n   OR (x.status NOT IN ('active','paused') AND x.active_slot IS NOT NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "chat_session_id",
+          "status"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "grader_origin",
+      "sql": "SELECT x.id AS row_id, x.run_id, x.step_id, x.workflow_id\nFROM grader_conclusions x\nLEFT JOIN runs r ON r.id = x.run_id\nLEFT JOIN steps s ON s.id = x.step_id\nWHERE r.step_id <> x.step_id OR s.workflow_id <> x.workflow_id OR r.job_id <> x.job_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "run_id",
+          "step_id",
+          "workflow_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "intent_completion",
+      "sql": "SELECT x.id AS row_id, x.state, x.satisfied_at, x.cancelled_at\nFROM work_intents x\nWHERE (x.state = 'satisfied' AND x.satisfied_at IS NULL)\n   OR (x.state = 'cancelled' AND x.cancelled_at IS NULL)\n   OR x.superseded_by_work_intent_id = x.id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "satisfied_at",
+          "cancelled_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "invocation_result",
+      "sql": "SELECT x.id AS row_id, x.pending_action_item_id, x.state, x.result_status, x.executed_at\nFROM authorized_invocations x\nWHERE x.state IN ('succeeded','failed')\n  AND (x.executed_at IS NULL OR x.result_status IS NULL OR x.result_status <> x.state)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "pending_action_item_id",
+          "state",
+          "result_status",
+          "executed_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "job_lifecycle",
+      "sql": "SELECT x.id AS row_id, x.state, x.parent_job_id, x.finished_at\nFROM jobs x\nWHERE (x.state = 'closed' AND x.finished_at IS NULL) OR x.parent_job_id = x.id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "parent_job_id",
+          "finished_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "job_target",
+      "sql": "SELECT x.id AS row_id, x.job_id, x.depends_on_job_id, x.depends_on_epic_id, x.unresolved_chat_proposal_id\nFROM job_dependencies x\nWHERE x.job_id = x.depends_on_job_id\n   OR (x.depends_on_job_id IS NOT NULL)\n    + (x.depends_on_epic_id IS NOT NULL)\n    + (x.unresolved_chat_proposal_id IS NOT NULL)\n    + (x.unresolved_number IS NOT NULL OR NULLIF(TRIM(x.unresolved_owner), '') IS NOT NULL OR NULLIF(TRIM(x.unresolved_repo), '') IS NOT NULL) <> 1\n   OR (x.unresolved_number IS NOT NULL AND (NULLIF(TRIM(x.unresolved_owner), '') IS NULL OR NULLIF(TRIM(x.unresolved_repo), '') IS NULL))\n   OR (x.unresolved_number IS NULL AND (NULLIF(TRIM(x.unresolved_owner), '') IS NOT NULL OR NULLIF(TRIM(x.unresolved_repo), '') IS NOT NULL))",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "job_id",
+          "depends_on_job_id",
+          "depends_on_epic_id",
+          "unresolved_chat_proposal_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "landing_cache",
+      "sql": "SELECT x.id AS row_id, x.landing_queue_position, x.landing_queue_entry_position, x.landing_queue_cached_at\nFROM jobs x\nWHERE x.landing_queue_position IS NOT NULL\n  AND (x.landing_queue_position < 1 OR x.landing_queue_entry_position IS NULL\n    OR x.landing_queue_cached_at IS NULL OR x.landing_queue_entry_key IS NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "landing_queue_position",
+          "landing_queue_entry_position",
+          "landing_queue_cached_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "landing_capacity",
+      "sql": "SELECT x.id AS row_id, x.landing_concurrency\nFROM repositories x\nWHERE x.landing_concurrency NOT BETWEEN 1 AND 5",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "landing_concurrency"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "lease_budget",
+      "sql": "SELECT x.id AS row_id, x.used_count, x.max_uses\nFROM permission_leases x\nWHERE x.used_count < 0 OR x.max_uses <= 0 OR x.used_count > x.max_uses",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "used_count",
+          "max_uses"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "loop_owner",
+      "sql": "SELECT x.id AS row_id, x.chat_session_id, x.user_id\nFROM chat_loops x\nJOIN chat_sessions c ON c.id = x.chat_session_id\nWHERE x.user_id <> c.user_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "chat_session_id",
+          "user_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "loop_slot",
+      "sql": "SELECT x.id AS row_id, x.chat_session_id, x.status\nFROM chat_loops x\nWHERE (x.status IN ('active','paused') AND COALESCE(x.active_slot, '') <> 'active')\n   OR (x.status NOT IN ('active','paused') AND x.active_slot IS NOT NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "chat_session_id",
+          "status"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "mutex_projection",
+      "sql": "SELECT x.id AS row_id, x.work_unit_id, x.released_at\nFROM work_unit_locks x\nWHERE (x.released_at IS NULL AND (x.active_lock_key IS NULL OR x.active_lock_key <> x.lock_key))\n   OR (x.released_at IS NOT NULL AND x.active_lock_key IS NOT NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "work_unit_id",
+          "released_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "override_binding",
+      "sql": "SELECT x.id AS row_id, x.job_id, x.workflow_id, x.step_id\nFROM workflow_outcome_overrides x\nLEFT JOIN workflows w ON w.id = x.workflow_id\nLEFT JOIN steps s ON s.id = x.step_id\nWHERE w.job_id <> x.job_id OR (x.step_id IS NOT NULL AND (w.id IS NULL OR s.workflow_id <> w.id))\n   OR NULLIF(TRIM(x.evidence_digest), '') IS NULL\n   OR NULLIF(TRIM(x.candidate_head_sha), '') IS NULL\n   OR (NULLIF(TRIM(x.plan_version), '') IS NULL AND NULLIF(TRIM(x.prompt_version), '') IS NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "job_id",
+          "workflow_id",
+          "step_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "permission_leases_revocation",
+      "sql": "SELECT x.id AS row_id, x.revoked_by_user_id, x.revoked_at\nFROM permission_leases x\nWHERE (x.revoked_at IS NULL) <> (x.revoked_by_user_id IS NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "revoked_by_user_id",
+          "revoked_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "primary_member",
+      "sql": "SELECT x.id AS row_id, x.work_unit_id, x.job_id\nFROM work_unit_members x\nJOIN work_unit_members m ON m.work_unit_id = x.work_unit_id AND m.id < x.id\nWHERE x.role = 'primary' AND m.role = 'primary'\nGROUP BY x.id, x.work_unit_id, x.job_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "work_unit_id",
+          "job_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "probe_slot",
+      "sql": "SELECT x.id AS row_id, x.repository_id, x.status, x.in_flight\nFROM repository_execution_probes x\nWHERE (x.status IN ('queued','running') AND COALESCE(x.in_flight, 0) <> 1)\n   OR (x.status NOT IN ('queued','running') AND x.in_flight IS NOT NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "repository_id",
+          "status",
+          "in_flight"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "query_counts",
+      "sql": "SELECT x.id AS row_id, x.sql_count, x.slow_sql_count\nFROM performance_log_events x\nWHERE x.sql_count < 0 OR x.slow_sql_count < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "sql_count",
+          "slow_sql_count"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "question_owner",
+      "sql": "SELECT x.id AS row_id, x.chat_session_id, x.run_id\nFROM chat_agent_questions x\nWHERE (x.chat_session_id IS NULL) = (x.run_id IS NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "chat_session_id",
+          "run_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "queue_reachability",
+      "sql": "SELECT x.id AS row_id, x.state, x.step_id\nFROM runs x\nJOIN steps s ON s.id = x.step_id\nJOIN workflows w ON w.id = s.workflow_id\nWHERE x.state = 'queued' AND (s.state IN ('failed','cancelled','succeeded','skipped')\n  OR w.state IN ('failed','cancelled','succeeded'))",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "step_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "recovery_history",
+      "sql": "SELECT x.id AS row_id, x.source_step_id, x.source_workflow_id, x.resulting_step_id, x.resulting_workflow_id\nFROM recovery_interventions x\nLEFT JOIN steps a ON a.id = x.source_step_id\nLEFT JOIN steps b ON b.id = x.resulting_step_id\nWHERE a.workflow_id <> x.source_workflow_id OR b.workflow_id <> x.resulting_workflow_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "source_step_id",
+          "source_workflow_id",
+          "resulting_step_id",
+          "resulting_workflow_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "retention_window",
+      "sql": "SELECT x.id AS row_id, x.retention_seconds\nFROM retention_policy_settings x\nWHERE x.retention_seconds <= 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "retention_seconds"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "retry_messages",
+      "sql": "SELECT x.id AS row_id, x.chat_session_id, x.root_user_message_id, x.user_message_id, x.retry_message_id\nFROM chat_turn_auto_retry_attempts x\nJOIN chat_messages a ON a.id = x.root_user_message_id\nJOIN chat_messages b ON b.id = x.user_message_id\nLEFT JOIN chat_messages c ON c.id = x.retry_message_id\nWHERE x.chat_session_id <> a.chat_session_id OR x.chat_session_id <> b.chat_session_id\n   OR x.chat_session_id <> c.chat_session_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "chat_session_id",
+          "root_user_message_id",
+          "user_message_id",
+          "retry_message_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "review_binding",
+      "sql": "SELECT x.id AS row_id, x.state, x.run_id, x.submitted_at, x.stale_at, x.failed_at\nFROM review_evidences x\nWHERE NULLIF(TRIM(x.reviewed_head_sha), '') IS NULL OR NULLIF(TRIM(x.reviewed_base_sha), '') IS NULL\n   OR NULLIF(TRIM(x.canonical_diff_sha256), '') IS NULL\n   OR (x.state = 'submitted' AND x.submitted_at IS NULL)\n   OR (x.state = 'stale' AND x.stale_at IS NULL)\n   OR (x.state = 'failed' AND x.failed_at IS NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "run_id",
+          "submitted_at",
+          "stale_at",
+          "failed_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "review_lineage",
+      "sql": "SELECT x.id AS row_id, x.run_id, x.step_id, x.workflow_id\nFROM review_evidences x\nJOIN runs r ON r.id = x.run_id\nJOIN steps s ON s.id = r.step_id\nWHERE x.step_id <> r.step_id OR x.workflow_id <> s.workflow_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "run_id",
+          "step_id",
+          "workflow_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "run_owner",
+      "sql": "SELECT x.id AS row_id, x.job_id, x.step_id\nFROM runs x\nJOIN steps s ON s.id = x.step_id\nJOIN workflows w ON w.id = s.workflow_id\nWHERE x.job_id <> w.job_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "job_id",
+          "step_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "snapshot_creator",
+      "sql": "SELECT x.id AS row_id, x.workflow_id, x.creator_step_id\nFROM workflow_source_snapshots x\nJOIN steps s ON s.id = x.creator_step_id\nWHERE s.workflow_id <> x.workflow_id OR NULLIF(TRIM(x.source_sha), '') IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "workflow_id",
+          "creator_step_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "step_key",
+      "sql": "SELECT x.id AS row_id, x.step_id\nFROM step_detail_values x\nWHERE NULLIF(TRIM(x.key), '') IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "step_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "step_successor",
+      "sql": "SELECT x.id AS row_id, x.workflow_id, x.next_step_id\nFROM steps x\nLEFT JOIN steps s ON s.id = x.next_step_id\nWHERE x.next_step_id IS NOT NULL AND (s.id IS NULL OR s.id = x.id OR s.workflow_id <> x.workflow_id)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "workflow_id",
+          "next_step_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "train_backing",
+      "sql": "SELECT x.id AS row_id, x.epic_id, x.priority, x.state\nFROM merge_trains x\nWHERE (x.epic_id IS NULL) = (NULLIF(TRIM(x.priority), '') IS NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "epic_id",
+          "priority",
+          "state"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "train_completion",
+      "sql": "SELECT x.id AS row_id, x.state, x.finished_at\nFROM merge_trains x\nWHERE (x.state IN ('succeeded','failed','cancelled') AND x.finished_at IS NULL)\n   OR (x.state = 'landing' AND NULLIF(TRIM(x.integration_sha), '') IS NULL)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "finished_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "train_repository",
+      "sql": "SELECT x.id AS row_id, x.job_id, x.merge_train_id\nFROM merge_train_members x\nJOIN merge_trains t ON t.id = x.merge_train_id\nJOIN jobs j ON j.id = x.job_id\nJOIN repositories r ON r.id = j.repository_id\nWHERE j.repository_id <> t.repository_id\n  AND (r.upstream_repository_id IS NULL OR r.upstream_repository_id <> t.repository_id)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "job_id",
+          "merge_train_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "turn_anchor",
+      "sql": "SELECT x.id AS row_id, x.current_turn_message_id, x.turn_in_flight\nFROM chat_sessions x\nLEFT JOIN chat_messages m ON m.id = x.current_turn_message_id\nWHERE x.current_turn_message_id IS NOT NULL\n  AND (m.id IS NULL OR m.chat_session_id <> x.id OR COALESCE(x.turn_in_flight, 0) <> 1)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "current_turn_message_id",
+          "turn_in_flight"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "turn_budget",
+      "sql": "SELECT x.id AS row_id, x.agent_max_turns\nFROM users x\nWHERE x.agent_max_turns NOT BETWEEN 0 AND 1000",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "agent_max_turns"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "turn_message",
+      "sql": "SELECT x.id AS row_id, x.chat_session_id, x.chat_turn_message_id\nFROM chat_messages x\nJOIN chat_messages m ON m.id = x.chat_turn_message_id\nWHERE m.chat_session_id <> x.chat_session_id OR m.id = x.id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "chat_session_id",
+          "chat_turn_message_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "workflow_completion",
+      "sql": "SELECT x.id AS row_id, x.state, x.finished_at\nFROM workflows x\nWHERE x.state IN ('failed','cancelled','succeeded') AND x.finished_at IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "finished_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "workflow_key",
+      "sql": "SELECT x.id AS row_id, x.workflow_id\nFROM workflow_artifact_values x\nWHERE NULLIF(TRIM(x.key), '') IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "workflow_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "workflow_scope",
+      "sql": "SELECT x.id AS row_id, x.workflow_id, x.scope_id\nFROM work_units x\nJOIN workflows w ON w.id = x.workflow_id\nWHERE x.scope_type = 'job' AND x.scope_id <> w.job_id",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [
+          "workflow_id",
+          "scope_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}
