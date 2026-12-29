@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { type ReactNode, useState } from "react"
+import { type MouseEvent, type ReactNode, useState } from "react"
 import { patchPluginConfig, type AdminPlugin, type AdminPluginConfigChange, type AdminPluginCredentialOption } from "../api/adminPlugins"
 import { ApiError } from "../api/client"
 import { Button } from "../components/Button"
@@ -51,7 +51,9 @@ export function PluginConfigSection({ plugin }: { plugin: AdminPlugin }) {
 
   if (schema.length === 0) return <p className="text-sm text-text-secondary">{t("plugins.no_config")}</p>
 
-  const startEditing = () => {
+  const startEditing = (event: MouseEvent<HTMLButtonElement>) => {
+    // The browser finishes activating Edit after React renders Save.
+    event.preventDefault()
     const initial: Draft = {}
     for (const entry of schema.filter(isEditable)) {
       const value = plugin.config?.[entryKey(entry)]
@@ -105,7 +107,7 @@ export function PluginConfigSection({ plugin }: { plugin: AdminPlugin }) {
         <div className="flex gap-2">
           {editing ? (
             <>
-              <Button disabled={save.isPending} type="submit">
+              <Button key="save" disabled={save.isPending} type="submit">
                 {save.isPending ? t("plugins.config_saving") : t("plugins.config_save")}
               </Button>
               <Button disabled={save.isPending} onClick={cancel} type="button" variant="secondary">
@@ -113,7 +115,7 @@ export function PluginConfigSection({ plugin }: { plugin: AdminPlugin }) {
               </Button>
             </>
           ) : (
-            <Button onClick={startEditing} type="button" variant="secondary">
+            <Button key="edit" onClick={startEditing} type="button" variant="secondary">
               {t("plugins.config_edit")}
             </Button>
           )}
