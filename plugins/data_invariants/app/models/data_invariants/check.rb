@@ -2,6 +2,8 @@ module DataInvariants
   class Check < Syrus::Host::Record
     self.table_name = "data_invariants_checks"
 
+    self.filter_attributes += %i[cursor_lower cursor_upper page_checkpoint]
+
     belongs_to :target, optional: false
     belongs_to :rule, optional: false
     belongs_to :rule_version, optional: false
@@ -36,7 +38,8 @@ module DataInvariants
 
     # Fence a worker that returns after the scheduler recovered its slot.
     def start!
-      update!(state: "running", started_at: Time.current)
+      now = Time.current
+      update!(state: "running", started_at: now, first_started_at: first_started_at || now, failure: nil)
       @claimed_at = started_at
     end
 

@@ -26,7 +26,7 @@ module DataInvariants
       def schema_expression = "CURRENT_SCHEMA()"
       def clock_sql = "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) AS epoch"
 
-      def with_client(_preview_timeout_ms)
+      def with_client(timeout_ms)
         host = CredentialStore::Credential.where(id: credential_id).pick(:safe_metadata).fetch("host")
         raise Unavailable unless /\A[a-zA-Z0-9.:-]+\z/.match?(host)
 
@@ -52,7 +52,7 @@ module DataInvariants
           raise Unavailable unless port.between?(1, 65_535)
 
           PG.connect(host: host, port: port, dbname: database, user: login.fetch("username"),
-            password: login.fetch("password"), connect_timeout: 5, sslmode: "verify-full",
+            password: login.fetch("password"), connect_timeout: [ 5, timeout_ms.fdiv(1000).ceil ].min, sslmode: "verify-full",
             options: "-c client_encoding=UTF8 -c search_path=public") do |client|
             client.set_notice_processor { |_| nil }
             yield client, Source.new(source_fingerprint(host, port, database, login.fetch("username")), revision)
@@ -72,25 +72,32 @@ module DataInvariants
         map
       end
 
-      def observe(client, timeout_ms)
-        client.exec("SET statement_timeout = #{timeout_ms}")
-        client.exec(<<~SQL).first
-          SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) AS epoch,
-                 pg_is_in_recovery() AS replica,
-                 EXTRACT(EPOCH FROM pg_last_xact_replay_timestamp()) AS replay_epoch
-        SQL
+      def observe(client, budget, timeout_ms)
+        budget.query(timeout_ms) do |ms|
+          client.exec("SET statement_timeout = #{ms}")
+          client.exec(<<~SQL).first
+            SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) AS epoch,
+                   pg_is_in_recovery() AS replica,
+                   EXTRACT(EPOCH FROM pg_last_xact_replay_timestamp()) AS replay_epoch,
+                   pg_last_wal_replay_lsn() AS position
+          SQL
+        end
       rescue PG::InsufficientPrivilege, PG::UndefinedFunction
-        client.exec(clock_sql).first
+        budget.query(timeout_ms) do |ms|
+          client.exec("SET statement_timeout = #{ms}")
+          client.exec(clock_sql).first
+        end
       end
 
-      def stream(client, sql, binds, timeout_ms, on_columns, before_dispatch, pages = nil)
+      def stream(client, budget, sql, binds, timeout_ms, on_columns, before_dispatch, pages = nil)
         before_dispatch&.call
         client.exec(on_columns ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN READ ONLY")
         client.exec("SET LOCAL statement_timeout = #{timeout_ms}")
         client.exec("SET LOCAL TIME ZONE 'UTC'") if pages&.definition&.incremental
         client.type_map_for_results = result_types
-        each_pass(binds, on_columns, pages) do |parameters, pass, targeted|
+        each_pass(binds, on_columns, pages, budget, timeout_ms) do |parameters, pass, targeted, duration|
           before_dispatch&.call
+          client.exec("SET LOCAL statement_timeout = #{duration}") if duration < timeout_ms
           client.send_query_params(targeted || sql, parameters.map(&:pg_param))
           client.set_single_row_mode
           first = true
@@ -99,7 +106,10 @@ module DataInvariants
               result.check
               on_columns&.call(result.fields, pass) if first
               first = false
-              result.each { |row| yield row, pass }
+              result.each do |row|
+                budget.row!(row)
+                yield row, pass
+              end
             ensure
               result.clear
             end

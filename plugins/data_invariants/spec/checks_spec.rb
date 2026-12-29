@@ -155,10 +155,115 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     expect(record.reload).to have_attributes(outcome: "violations", pages_completed: 2, rows_processed: 2,
       violation_count: 2, bytes_processed: rows.sum { |row| row.to_json.bytesize }, cursor_lower: [ 3 ], cursor_upper: [ 9 ],
       started_at: be_present, finished_at: be_present, server_time: Time.at(123456),
-      observations: { "available" => true, "replica" => true, "replay_epoch" => "123450" })
+      observations: { "available" => true, "replica" => true, "replay_epoch" => "123450", "lag_seconds" => 6.0 })
     get "#{path}/checks/#{record.id}", headers: headers
     expect(response.parsed_body.fetch("check")).to include("outcome" => "violations")
     expect(response.body).not_to include("cursor", "page_checkpoint", "SELECT", "private")
+  end
+
+  it "bounds physical reads including lookahead and stops before a page past the budget" do
+    target.update!(runtime_limits: { pages: 1, query_ms: 1500 })
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(state: "failed", pages_completed: 1, outcome: "unknown",
+      failure: { "code" => "limit_exceeded" })
+    expect(check.runtime_usage).to include("connections" => 1, "rows" => 2, "pages" => 1, "statements" => 2)
+    expect(client).to have_received(:exec).with("SET LOCAL statement_timeout = 1500")
+    expect(seeks).to eq([ nil ])
+    expect(rule.reload).to be_enabled
+  end
+
+  it "does not grant a new connection or elapsed budget on retry" do
+    target.update!(runtime_limits: { connections: 1 })
+    check.update!(runtime_usage: { connections: 1 })
+    expired = DataInvariants::Scheduler.manual!(rule, user: admin)
+    expired.update!(first_started_at: 11.minutes.ago)
+    [ check, expired ].each do |record|
+      described_class.perform_now(record.id)
+      expect(record.reload.failure).to eq("code" => "limit_exceeded")
+    end
+    expect(client).not_to have_received(:exec)
+  end
+
+  it "defers excess starts without consuming a connection or duplicating delivery" do
+    target.update!(runtime_limits: { starts_per_minute: 1 })
+    described_class.perform_now(check.id)
+    other = DataInvariants::Scheduler.manual!(rule, user: admin)
+    expect { 2.times { described_class.perform_now(other.id) } }.to have_enqueued_job(described_class).with(other.id).once
+    expect(other.reload).to have_attributes(state: "queued", runtime_usage: { "deferrals" => 1 },
+      failure: { "code" => "rate_limited" })
+    expect(other.scheduled_at).to be_between(29.seconds.from_now, 61.seconds.from_now)
+    other.cancel!
+    expect(other.reload.state).to eq("cancelled")
+  end
+
+  it "backs off under pool pressure and eventually releases the reservation" do
+    allow(DataInvariants::Check.connection_pool).to receive(:stat).and_return(waiting: 1)
+    4.times do
+      check.update!(scheduled_at: 1.second.ago)
+      described_class.perform_now(check.id)
+      check.reload
+    end
+    expect(check).to have_attributes(state: "skipped", failure: { "code" => "pool_pressure" })
+    expect(seeks).to be_empty
+  end
+
+  it "defers lagging replicas before reading candidates and filters status fields" do
+    target.update!(runtime_limits: { max_lag_seconds: 5 })
+    allow(client).to receive(:exec).and_return([ { "epoch" => "123456", "replica" => "t",
+      "replay_epoch" => "123450", "position" => "A/FF", "extra" => "private" } ])
+    described_class.perform_now(check.id)
+    expect(check.reload).to have_attributes(state: "queued", failure: { "code" => "replica_pressure" })
+    expect(check.observations).to include("lag_seconds" => 6, "position" => "A/FF")
+    expect(check.observations.to_json).not_to include("private")
+    expect(seeks).to be_empty
+  end
+
+  it "samples aggregate work and recurrence without exporting row or credential labels" do
+    described_class.perform_now(check.id)
+    rule.violations.first.resolve!(reason: "confirmed")
+    described_class.perform_now(DataInvariants::Scheduler.manual!(rule, user: admin).id)
+    pending = DataInvariants::Scheduler.manual!(rule, user: admin)
+    pending.update!(scheduled_at: 1.minute.ago)
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    sampler = DataInvariants::MetricsSampler
+    sampler.sample!
+    values = Rails.cache.read(sampler::CACHE_KEY)
+    expect(values).to include(checks_due: 1, checks_running: 0, checks_failed: 0, violations_open: 2,
+      violations_recurring: 1, scan_lag_seconds: be >= 60, cursor_age_seconds: be >= 0,
+      "pages" => 4, "rows" => 6, "bytes" => be_positive, "query_ms" => be_positive, "deferrals" => 0)
+    expect(values.values).to all(be_a(Numeric))
+    Syrus::Host::Installer.sync!
+    expect(Syrus::Metrics.samplers).to include(sampler)
+    sampler.refresh_gauges!
+    rendered = Syrus::Metrics.render.lines.grep(/^syrus_data_invariants_/)
+    expect(rendered.size).to eq(values.size)
+    expect(rendered.join).not_to include("{", "private", "Reports", "Owners")
+    Rails.cache.delete(sampler::CACHE_KEY)
+    sampler.refresh_gauges!
+    expect(Syrus::Metrics.render.lines.grep(/^syrus_data_invariants_/)).to be_empty
+  end
+
+  it "stops a long stream on cancellation before delivering the next row" do
+    check.start!
+    budget = DataInvariants::RuntimeBudget.new(target, check)
+    time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    allow(budget).to receive(:now) { time }
+    expect do
+      budget.query(5000) do
+        budget.row!(rows.first)
+        DataInvariants::Check.find(check.id).cancel!
+        time += 0.3
+        budget.row!(rows.last)
+      end
+    end.to raise_error(DataInvariants::Database::Rejected)
+    expect(budget.usage["rows"]).to eq(1)
+    expect(check.reload.pages_completed).to eq(0)
+  end
+
+  it "keeps SQL, bind values and seek keys out of record inspection" do
+    check.update!(cursor_lower: [ 928374 ], cursor_upper: [ 928375 ], page_checkpoint: { "key" => [ 928376 ] })
+    expect(check.inspect).not_to match(/92837[456]/)
+    expect(check.rule_version.inspect).not_to include("SELECT", "parameters")
   end
 
   it "only passes after a complete empty result" do
@@ -283,6 +388,16 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(state: "failed", outcome: "unknown")
     expect(seeks).to be_empty
+  end
+
+  it "keeps a jittered check queued until its scheduled time" do
+    target.update!(runtime_limits: { jitter_seconds: 1800 })
+    rule.update!(interval_seconds: 3600)
+    allow(DataInvariants::Scheduler).to receive(:rand).with(0..1800).and_return(1800)
+    scheduled = DataInvariants::Scheduler.due!(rule)
+    scheduled.update_columns(updated_at: 16.minutes.ago)
+    DataInvariants::Callbacks.on_tick
+    expect(scheduled.reload).to have_attributes(state: "queued", scheduled_at: be > 29.minutes.from_now)
   end
 
   it "expires abandoned work and ignores late delivery" do
