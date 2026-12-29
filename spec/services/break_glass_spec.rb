@@ -38,6 +38,20 @@ RSpec.describe BreakGlass::Fence do
     expect(execution.message).to eq("break-glass repair active")
   end
 
+  it "holds every affected Job lock through executor mutation" do
+    other = Factories.job_record
+    result = double(issues: [ issue(job_ids: [ other.id ], workflow_ids: [ workflow.id ]) ])
+    plan = WorkEngine::RepairPlanner.call(result:).sole.with(auto_executable: true)
+    policy = WorkEngine::RepairExecutor::Policies::Base.new(plan:, now: Time.current)
+    held = []
+    allow(policy).to receive(:perform).and_wrap_original do |original|
+      held = [ job, other ].map { |record| Syrus::LockOrder::Checker.holds?(record) }
+      original.call
+    end
+    policy.execute
+    expect(held).to eq([ true, true ])
+  end
+
   it "batches indirect owners across the planning pass" do
     unit
     other = Factories.job_record
@@ -97,6 +111,9 @@ RSpec.describe BreakGlass::Fence do
     packet = ->(line) { format("%04x", line.bytesize + 4) + line }
     body = packet.call(command) + packet.call("#{old} #{tip} refs/heads/other\n") + "0000PACK"
     path = "/#{job.repository.slug}.git/git-receive-pack"
+    expect do
+      journal.call(method: "POST", path:, body: packet.call(command.delete_suffix("report-status\n")) + "0000") { raise "sent" }
+    end.to raise_error(BreakGlass::GithubWrite::NoInverse)
     rejected = packet.call("unpack ok\n") + packet.call("ng refs/heads/main denied\n") + packet.call("ng refs/heads/other denied\n") + "0000"
     expect do
       journal.call(method: "POST", path:, body:) { double(success?: true, status: 200, body: rejected) }
@@ -107,7 +124,7 @@ RSpec.describe BreakGlass::Fence do
     effect = BreakGlassEffect.where(run:).order(:id).last
     expect(effect.before_value).to eq("refs/heads/main" => old)
     expect(effect.after_value.fetch("refs")).to eq("refs/heads/main" => tip)
-    expect(BreakGlassEffect.where(run:).order(:id).last.inverse).to eq(
+    expect(effect.inverse).to eq(
       "restore_refs" => { "refs/heads/main" => { "sha" => old, "expected" => tip } }
     )
   end
