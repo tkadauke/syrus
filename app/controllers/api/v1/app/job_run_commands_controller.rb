@@ -194,8 +194,8 @@ module Api
             render_error("validation_failed", t("api.job_run_commands.errors.workflow_not_failed"), status: :unprocessable_content)
             return
           end
-          mode_name = params[:mode] == "retry_from_source" ? "retry_from_source" : "failed_step"
-          unless mode_name == "retry_from_source" || workflow.retry_available?
+          mode_name = params[:mode].presence_in(%w[retry_from_source rerun_graders]) || "failed_step"
+          if mode_name == "failed_step" && !workflow.retry_available?
             render_error("validation_failed", t("api.job_run_commands.errors.workspace_cleaned_up"), status: :unprocessable_content)
             return
           end
@@ -206,10 +206,11 @@ module Api
             return
           end
 
-          mode = RetryJobs::Mode.for(mode_name).new(
-            job:, source_workflow_id: workflow.id, retry_context: params[:retry_context],
-            recovery_action: params[:recovery_action]
-          )
+          arguments = { job:, source_workflow_id: workflow.id }
+          unless mode_name == "rerun_graders"
+            arguments.merge!(retry_context: params[:retry_context], recovery_action: params[:recovery_action])
+          end
+          mode = RetryJobs::Mode.for(mode_name).new(**arguments)
           preflight = mode.preflight
           unless preflight.eligible?
             blocker = RetryFailedStepEnqueuer.preflight(workflow: workflow)
