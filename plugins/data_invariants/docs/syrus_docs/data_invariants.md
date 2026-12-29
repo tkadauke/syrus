@@ -94,7 +94,9 @@ retain their existing authentication.
   projection. Put optional typed parameters, consistency and settings in
   the remaining JSON object. Quote large integer parameter values, for example
   `{"name":"minimum","type":"integer","value":"9007199254740993"}`, to keep
-  every digit. The editor rejects unquoted integers outside the safe range.
+  every digit. Also quote large cursor settings such as `"overlap":"9007199254740993"`
+  or `"reconcile_interval_seconds":"9007199254740993"`. The editor rejects
+  unquoted integers outside the safe range.
   Inspect EXPLAIN counts and scan warnings before saving. The rule page also
   shows the plan and warnings after saving. Review indexes on filtering and
   ordering columns.
