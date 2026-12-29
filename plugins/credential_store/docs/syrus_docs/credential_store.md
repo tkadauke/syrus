@@ -480,3 +480,9 @@ first selected schema must exist and be accessible. A scheduled reader needs
 an explicit `database.scheduled_read` grant on the API surface. It cannot use
 a legacy embedded password or inherit browser writes or agent access. Use a
 database account with only the privileges required for the intended reads.
+
+Only chat planners, workflow implementers and explicitly granted coworkers
+can use agent connections. Reviewers cannot use them. Shared read queries
+fail if they exceed 500 rows, 1,000,000 bytes of column names and values,
+five seconds or the remaining lease time. Narrow the selection and retry
+in a fresh session if a query exceeds a limit.

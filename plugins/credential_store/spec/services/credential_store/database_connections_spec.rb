@@ -97,8 +97,13 @@ RSpec.describe CredentialStore::DatabaseConnections do
     credential.update!(allowed_tools: [ "database.scheduled_read" ])
     expect(scheduled.find(profile.id).allow_writes).to be(false)
     expect(PG).to receive(:connect).and_return(client)
+    expect(client).to receive(:send_query_params).with("SELECT 1", []).ordered
+    expect(client).to receive(:set_single_row_mode).ordered
+    row = instance_double(PG::Result, check: nil, clear: nil)
+    expect(row).to receive(:each).and_yield({ "value" => "1" })
+    expect(client).to receive(:get_result).twice.ordered.and_return(row, nil)
     scheduled.with_session(profile.id) do |session|
-      expect(session.query("SELECT 1")).to eq([])
+      expect(session.query("SELECT 1")).to eq([ { "value" => "1" } ])
       expect { session.query("SELECT 1; COMMIT") }.to raise_error(described_class::Unavailable)
       expect { session.query("DELETE FROM reports") }.to raise_error(described_class::Unavailable)
     end
@@ -128,6 +133,7 @@ RSpec.describe CredentialStore::DatabaseConnections do
 
   it "invalidates a live reader on revocation and clears the handle on block exit" do
     allow(PG).to receive(:connect).and_return(client)
+    expect(client).not_to receive(:send_query_params)
     held = nil
     service.with_session(profile.id) do |reader|
       held = reader
@@ -137,7 +143,6 @@ RSpec.describe CredentialStore::DatabaseConnections do
     end
     credential.update!(revoked_at: nil)
     expect { held.query("SELECT 42") }.to raise_error(described_class::Unavailable)
-    expect(client).not_to have_received(:exec_params).with("SELECT 42", [])
     expect(client).to have_received(:finish)
   end
 
@@ -220,5 +225,96 @@ RSpec.describe CredentialStore::DatabaseConnections do
     expect { session.with_session(mysql.id) { raise "first-password" } }.to raise_error(described_class::Unavailable, /redacted/)
     expect(driver).to have_received(:close)
     expect(credential.access_events.last.action).to eq("revoke")
+  end
+
+  it "rejects reviewers, missing roles and mismatched surfaces before discovery or dialing" do
+    credential.update!(credential_type: "mysql_db_browser.connection", allowed_surfaces: %w[workflow chat],
+      allowed_tools: [ "mysql_db_browser_execute_query" ])
+    mysql = Factories.mysql_connection(host: profile.host, credential_store_credential_id: credential.id,
+      agentic_access_enabled: true, allow_writes: true)
+    expect(Mysql2::Client).not_to receive(:new)
+    [ [ :run, AgentRole::WORKFLOW_SECURITY_REVIEWER ], [ :chat, AgentRole::CHAT_EVALUATOR ],
+      [ :chat, nil ], [ :run, AgentRole::CHAT_PLANNER ], [ :chat, AgentRole::WORKFLOW_IMPLEMENT ] ].each do |surface, role|
+      access = connections("mysql_db_browser_execute_query", McpToolContext.new(surface:, role:, user:))
+      expect(access.list).to be_empty
+      expect(access.find(mysql.id)).to be_nil
+      expect(access.test(mysql.id)).to include(success: false)
+      expect { access.with_mysql_client(mysql.id) { raise "unexpected" } }.to raise_error(described_class::Unavailable)
+    end
+    implementer = McpToolContext.new(surface: :run, role: AgentRole::WORKFLOW_IMPLEMENT, user:)
+    expect(connections("mysql_db_browser_execute_query", implementer).find(mysql.id).allow_writes).to be(true)
+  end
+
+  it "loads team and repository memberships once per listing and sees membership removal" do
+    member = Factories.user(admin: false)
+    team = Team.create!(name: "Reporting")
+    membership = team.team_memberships.create!(user: member, role: "member")
+    repository = Factories.repository(user:)
+    team.team_repositories.create!(repository:, role: "read")
+    credential.update!(scope_type: "team", scope_id: team.id)
+    profile.update!(agentic_access_enabled: true)
+    repo_credential = credential.dup
+    repo_credential.update!(scope_type: "repository", scope_id: repository.id)
+    3.times do |i|
+      profile.dup.update!(label: "Team #{i}")
+      profile.dup.update!(label: "Repository #{i}", credential_store_credential_id: repo_credential.id)
+    end
+    access = connections("postgresql.read", McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER,
+      user: member, allowed_repository_ids: [ repository.id ]))
+    queries = []
+    capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].match?(/FROM ["`]?\b(team_memberships|repository_memberships|team_repositories)\b/i) }
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      expect(access.list.size).to eq(7)
+    end
+    expect(queries.size).to eq(3)
+    membership.destroy!
+    expect(access.list).to be_empty
+  end
+
+  it "streams PostgreSQL results, clears oversized rows and releases the connection" do
+    allow(PG).to receive(:connect).and_return(client)
+    result = instance_double(PG::Result, check: nil, clear: nil)
+    expect(client).to receive(:send_query_params).with("SELECT data", []).ordered
+    expect(client).to receive(:set_single_row_mode).ordered
+    expect(client).to receive(:get_result).ordered.and_return(result)
+    expect(result).to receive(:each).and_yield({ "data" => "x" * described_class::Reader::MAX_BYTES })
+    expect { service.with_session(profile.id) { |reader| reader.query("SELECT data") } }.to raise_error(described_class::Unavailable)
+    expect(result).to have_received(:clear)
+    expect(client).to have_received(:finish)
+    expect(credential.access_events.last.action).to eq("revoke")
+  end
+
+  it "stops a MySQL stream at the row limit and invalidates the interrupted handle" do
+    credential.update!(credential_type: "mysql_db_browser.connection", allowed_tools: [ "database.scheduled_read" ])
+    mysql = Factories.mysql_connection(host: profile.host, credential_store_credential_id: credential.id)
+    access = connections("database.scheduled_read", McpToolContext.new(surface: :api, role: nil, user:))
+    driver = instance_double(Mysql2::Client, close: nil)
+    allow(Mysql2::Client).to receive(:new).and_return(driver)
+    expect(driver).to receive(:query).with("START TRANSACTION READ ONLY")
+    stream = Enumerator.new do |output|
+      (described_class::Reader::MAX_ROWS + 1).times { output << { "id" => 1 } }
+      raise "read beyond limit"
+    end
+    expect(driver).to receive(:query).with("SELECT id", stream: true, cache_rows: false).and_return(stream)
+    access.with_session(mysql.id) do |reader|
+      expect { reader.query("SELECT id") }.to raise_error(described_class::Unavailable, /limit/)
+      expect { reader.query("SELECT id") }.to raise_error(described_class::Unavailable)
+    end
+    expect(driver).to have_received(:close)
+    expect(credential.access_events.last.action).to eq("revoke")
+  end
+
+  it "bounds a stalled stream by the remaining lease and closes the socket" do
+    allow(PG).to receive(:connect).and_return(client)
+    allow(client).to receive(:send_query_params)
+    allow(client).to receive(:set_single_row_mode)
+    expect(client).to receive(:get_result) { sleep 1 }
+    started = Time.current
+    allow(Time).to receive(:current).and_return(started)
+    service.with_session(profile.id) do |reader|
+      allow(Time).to receive(:current).and_return(started + CredentialStore::Broker::DEFAULT_LEASE_TTL - 0.1.seconds)
+      expect { reader.query("SELECT 1") }.to raise_error(described_class::Unavailable, /timed out/)
+    end
+    expect(client).to have_received(:finish)
   end
 end

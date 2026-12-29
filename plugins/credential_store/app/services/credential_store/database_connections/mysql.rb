@@ -105,7 +105,11 @@ module CredentialStore
     end
 
     def self.read_only(client) = client.query("START TRANSACTION READ ONLY")
-    def self.select(client, sql) = client.query(sql).to_a
+
+    def self.each_row(client, sql, &block)
+      client.query(sql, stream: true, cache_rows: false).each(&block)
+    end
+
     def self.probe(client) = client.query("SELECT 1")
   end
 end

@@ -545,6 +545,11 @@ only the requested catalog operations. Reading application rows requires a
 separate query grant. For queries rejected before execution, the audit log
 records the reason and omits the submitted SQL.
 
+Only chat planners, workflow implementers and explicitly granted coworkers
+can use agent connections. Shared read queries fail if they exceed 500 rows,
+1,000,000 bytes of column names and values, five seconds or the remaining
+lease time. Narrow the query and open a new session to retry.
+
 MySQL DB Browser connections inherit access from their Credential Store scope:
 user, repository, team, or instance. New connections default to the creating
 user, while existing instance-scoped connections remain shared until an admin

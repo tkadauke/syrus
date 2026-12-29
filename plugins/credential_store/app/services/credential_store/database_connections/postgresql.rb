@@ -46,7 +46,20 @@ module CredentialStore
     end
 
     def self.read_only(client) = client.exec("BEGIN READ ONLY")
-    def self.select(client, sql) = client.exec_params(sql, []).to_a
+
+    def self.each_row(client, sql, &block)
+      client.send_query_params(sql, [])
+      client.set_single_row_mode
+      while (result = client.get_result)
+        begin
+          result.check
+          result.each(&block)
+        ensure
+          result.clear
+        end
+      end
+    end
+
     def self.probe(client) = client.exec("SELECT 1")
   end
 end

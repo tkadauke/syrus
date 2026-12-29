@@ -93,7 +93,8 @@ RSpec.describe "ReadOnly model conformance" do
   def contexts(coworker)
     if coworker
       [ AgentRole::COWORKER, AgentRole::COWORKER_CHAT ].map do |role|
-        McpToolContext.new(surface: :run, role:, user:, granted_capabilities: [ "mysql.read" ],
+        surface = role == AgentRole::COWORKER_CHAT ? :chat : :run
+        McpToolContext.new(surface:, role:, user:, granted_capabilities: [ "mysql.read" ],
           capability_scopes: { "mysql.read" => nil })
       end
     else
