@@ -538,6 +538,8 @@ RSpec.describe App::JobDetailPayload, :ci_only do
   end
 
   describe "#actions_json can_approve" do
+    let(:repo) { Factories.repository(user:, auto_merge_enabled: true) }
+
     def implemented_job
       Factories.job_record(user: user, repository: repo, state: "implemented")
     end
