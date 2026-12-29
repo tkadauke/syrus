@@ -14,20 +14,22 @@ export function TrainRepairs({ status }: { status: MergeTrainStatus }) {
       const path = `/api/v1/app/jobs/${job_id}/repair`
       const body = { operation, train_id: status.id }
       await postJson(path, { ...body, preview: true })
-      if (await confirm({
-        message: t(`${operation}_confirm`, { id: job_id }),
-        confirmLabel: t(operation, { id: job_id }),
-        destructive: operation === "eject_member",
-      })) {
+      if (
+        await confirm({
+          message: t(`${operation}_confirm`, { id: job_id }),
+          confirmLabel: t(operation, { id: job_id }),
+          destructive: operation === "eject_member"
+        })
+      ) {
         await postJson(path, body)
-        await Promise.all(["jobs", "epics"].map(key => client.invalidateQueries({ queryKey: [key] })))
+        await Promise.all(["jobs", "epics"].map((key) => client.invalidateQueries({ queryKey: [key] })))
       }
-    },
+    }
   })
 
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
-      {status.repairs?.map(action => (
+      {status.repairs?.map((action) => (
         <Button key={action.operation} variant="secondary" disabled={repair.isPending} onClick={() => repair.mutate(action)}>
           {t(action.operation, { id: action.job_id })}
         </Button>
