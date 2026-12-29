@@ -51,7 +51,7 @@ module CredentialStore
         AND REFERENCED_TABLE_NAME IS NOT NULL
         ORDER BY CONSTRAINT_NAME, ORDINAL_POSITION
       SQL
-      incoming: <<~SQL.squish,
+      incoming: <<~SQL.squish
         SELECT CONSTRAINT_NAME, TABLE_NAME, COLUMN_NAME, REFERENCED_COLUMN_NAME
         FROM information_schema.KEY_COLUMN_USAGE
         WHERE REFERENCED_TABLE_SCHEMA = %{database} AND REFERENCED_TABLE_NAME = %{table}
