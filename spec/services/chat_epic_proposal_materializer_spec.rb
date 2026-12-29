@@ -46,6 +46,19 @@ RSpec.describe ChatEpicProposalMaterializer do
     )
   end
 
+  it "keeps filed Epic IDs intact when a legacy Epic slug matches a numeric token" do
+    token = "epic:#{Factories.epic(user: user, repository: repository).id}"
+    legacy = epic_proposal
+    legacy.update_column(:slug, token)
+    child_for(legacy, "publish")
+    downstream = chat_session.proposals.create!(kind: "epic", slug: "client", title: "Client", body: "Build.",
+      epic_depends_on_tokens: JSON.generate([ token ]))
+
+    described_class.new(user: user).file!(legacy)
+
+    expect(downstream.reload.epic_dependency_tokens).to eq([ token ])
+  end
+
   it "checks visibility once per owner and loads existing Job edges together across waiting Epics" do
     card = child_for(epic_proposal, "api")
     epics = Array.new(3) { Factories.epic(user: user, repository: repository) }

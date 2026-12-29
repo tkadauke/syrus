@@ -212,6 +212,7 @@ en:
     proposal_dependencies:
       tracking_disabled: "requires deployment_stages to be configured for the upstream repository"
       unknown_stage: "is not configured for the upstream repository"
+      reserved_epic_slug: "%{slug} is reserved for a filed Epic. Choose another Epic proposal slug."
       own_child: "An Epic cannot depend on its own child Jobs."
       mode_invalid: "%{target} satisfaction_mode must be one of: %{modes}"
       stage_required: "%{target} required_deployment_stage_name is required for deployment-stage dependencies"

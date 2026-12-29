@@ -182,6 +182,7 @@ la:
     proposal_dependencies:
       tracking_disabled: "requirit ut deployment_stages in repositorio priore definiantur"
       unknown_stage: "in repositorio priore definitus non est"
+      reserved_epic_slug: "%{slug} Epico iam condito reservatur. Aliud nomen breve pro Epico proposito elige."
       own_child: "Epicum a suis ipsius operibus pendere non potest."
       mode_invalid: "Pro %{target} satisfaction_mode unum ex his esse debet: %{modes}"
       stage_required: "Pro %{target} nomen gradus instruendi (required_deployment_stage_name) requiritur."
