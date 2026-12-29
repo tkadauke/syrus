@@ -44,25 +44,27 @@ RSpec.describe WorkUnits::AutoRetryBackoff do
     )
   end
 
-  it "blocks the same work unit while a same-attempt retry is sleeping" do
-    workflow.update!(work_unit: unit)
-    unit.work_intent.update!(state: "failed")
-    attempt = attempt!(retry_kind: "failed_step")
+  %w[failed_step fresh_session].each do |kind|
+    it "blocks the same work unit while a #{kind} retry is sleeping" do
+      workflow.update!(work_unit: unit)
+      unit.work_intent.update!(state: "failed")
+      attempt = attempt!(retry_kind: kind)
 
-    described_class.record!(attempt)
+      described_class.record!(attempt)
 
-    expect(unit.reload).to have_attributes(
-      state: "blocked",
-      blocked_reason: "auto_retry_backoff"
-    )
-    expect(unit.blocked_until.to_i).to eq(attempt.scheduled_at.to_i)
-    expect(unit.blocked_details).to include(
-      "auto_retry_attempt_id" => attempt.id,
-      "retry_kind" => "failed_step",
-      "failure_classification" => "timeout"
-    )
-    expect(unit.work_intent.reload).to be_requested
-    expect(unit.work_unit_locks.active.pluck(:lock_key)).to include("job:#{job.id}")
+      expect(unit.reload).to have_attributes(
+        state: "blocked",
+        blocked_reason: "auto_retry_backoff"
+      )
+      expect(unit.blocked_until.to_i).to eq(attempt.scheduled_at.to_i)
+      expect(unit.blocked_details).to include(
+        "auto_retry_attempt_id" => attempt.id,
+        "retry_kind" => kind,
+        "failure_classification" => "timeout"
+      )
+      expect(unit.work_intent.reload).to be_requested
+      expect(unit.work_unit_locks.active.pluck(:lock_key)).to include("job:#{job.id}")
+    end
   end
 
   it "does not block the old unit for retry workflows that create a new attempt" do

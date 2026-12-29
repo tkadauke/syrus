@@ -78,6 +78,18 @@ class RepairLadder
 
   def operations = rungs.map(&:operation)
 
+  # A temporary blocker returns a waiting plan. Only an infeasible operation
+  # returns nil, allowing selection to continue to the next rung.
+  def select_rung(start)
+    rungs.each_with_index.drop(start).each do |rung, index|
+      return [ rung, index, nil ] unless rung.reconciler_may_run?
+
+      candidate = yield rung
+      return [ rung, index, candidate ] if candidate
+    end
+    nil
+  end
+
   # `index` rungs are used and no rung is left to try.
   def exhausted?(index) = index >= length
 
