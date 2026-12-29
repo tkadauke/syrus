@@ -21,6 +21,11 @@ class Installation < ApplicationRecord
     removed_at.blank?
   end
 
+  def renew_push_token!
+    refresh_token!
+    true
+  end
+
   def fresh_token
     return cached_token if cached_token.present? && cached_token_expires_at.present? && cached_token_expires_at > TOKEN_REFRESH_WINDOW.from_now
 
@@ -94,7 +99,7 @@ class Installation < ApplicationRecord
 
   def refresh_token!
     settings = AppSetting.current
-    raise ArgumentError, "GitHub App is not configured" if settings.github_app_id.blank? || settings.github_app_private_key_pem.blank?
+    raise GithubCredentialsUnavailable, "GitHub App is not configured" if settings.github_app_id.blank? || settings.github_app_private_key_pem.blank?
 
     response = Faraday.post(
       "#{GithubAppClient::API_ROOT}#{format(ACCESS_TOKENS_PATH, id: github_installation_id)}"

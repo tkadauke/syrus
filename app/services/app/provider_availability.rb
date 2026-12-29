@@ -13,9 +13,9 @@ module App
     @cache_mutex = Mutex.new
     @process_cache = {}
 
-    def self.for_user(user, provider, provider_account: nil, now: Time.current, cached: true, resolve_default_account: true)
+    def self.for_user(user, provider, provider_account: nil, now: Time.current, cached: true, resolve_default_account: true, batch: nil)
       provider_account ||= user&.default_provider_account(provider) if resolve_default_account
-      return PerformanceLogging.phase("provider_availability.status", provider: provider, cached: false) { new(user: user, provider: provider, provider_account: provider_account, now: now).status } unless cached
+      return PerformanceLogging.phase("provider_availability.status", provider: provider, cached: false) { new(user: user, provider: provider, provider_account: provider_account, now: now, batch: batch).status } unless cached
 
       key = cache_key(user, provider, provider_account: provider_account)
       return nil unless key
@@ -148,9 +148,10 @@ module App
       return rate_limited_status(latest_signal) if latest_signal
 
       circuit = PerformanceLogging.phase("provider_availability.circuit_breaker", provider: provider) do
-        account = provider_account || user.default_provider_account(provider)
+        account = provider_account || (batch ? batch.provider_account_for(provider) : user.default_provider_account(provider))
         options = { now: now, include_logs: false }
         options.merge!(user: user, provider_account: account) if account
+        options[:batch] = batch if account && batch&.account_scoped?
         ProviderCircuitBreaker.call(provider, **options)
       end
       return open_status(circuit) if circuit.open? && !circuit.usage_limit?
@@ -187,17 +188,21 @@ module App
       Run.connection.select_value(sql)&.to_i
     end
 
-    def self.latest_terminal_run_ids(scopes_by_provider)
+    def self.latest_terminal_run_ids(scopes_by_provider, by_account: false)
       state_queries = scopes_by_provider.flat_map do |_provider, scope|
         terminal_run_state_queries(
           provider_run_scope_for_latest(scope),
-          columns: [ :id, :agent_provider, :finished_at, :updated_at ]
+          columns: [ :id, :agent_provider, :provider_account_id, :finished_at, :updated_at ]
         )
       end
       return {} if state_queries.empty?
 
-      rows = Run.connection.select_all(state_queries.join(" UNION ALL ")).to_a
-      rows.group_by { |row| row.fetch("agent_provider") }.transform_values do |candidates|
+      # Bound compound statements even for a large set of named accounts.
+      rows = state_queries.each_slice(400).flat_map { |queries| Run.connection.select_all(queries.join(" UNION ALL ")).to_a }
+      grouped = rows.group_by do |row|
+        by_account ? row.values_at("agent_provider", "provider_account_id") : row.fetch("agent_provider")
+      end
+      grouped.transform_values do |candidates|
         candidates.max_by do |row|
           [ row.fetch("finished_at"), row.fetch("updated_at"), row.fetch("id").to_i ]
         end.fetch("id").to_i
@@ -230,14 +235,27 @@ module App
     # The individual inspectors still own all interpretation and payload logic;
     # this object only replaces their repeated, identical database reads.
     class Batch
-      def initialize(user:, providers:, now:)
+      def initialize(user:, providers:, now:, accounts: nil)
         @user = user
         @providers = providers.map(&:to_s)
         @now = now
-        @provider_accounts_by_provider = user.enabled_provider_accounts
-          .where(provider_key: @providers)
-          .in_position_order
-          .each_with_object({}) { |account, accounts| accounts[account.provider_key] ||= account }
+        @accounts = accounts
+        @provider_accounts_by_provider = if accounts
+          accounts.transform_values { |rows| rows.find(&:enabled?) }
+        else
+          user.enabled_provider_accounts.where(provider_key: @providers).in_position_order
+            .each_with_object({}) { |account, defaults| defaults[account.provider_key] ||= account }
+        end
+      end
+
+      def account_scoped? = !@accounts.nil?
+
+      def recent_failures_for(account)
+        @failures ||= Run.where(user_id: user.id, state: "failed", provider_account_id: @accounts.values.flatten.map(&:id))
+          .where("finished_at >= ?", now - ProviderCircuitBreaker::WINDOW)
+          .select(:id, :job_id, :user_id, :provider_account_id, :step_id, :agent_provider, :agent_outcome, :state, :finished_at, :updated_at, :model, :artifacts)
+          .includes(:run_diagnostic, :run_failure_classification).group_by(&:provider_account_id)
+        @failures.fetch(account.id, EMPTY)
       end
 
       def provider_account_for(provider)
@@ -267,11 +285,13 @@ module App
 
       def evidence_by_provider
         @evidence_by_provider ||= begin
+          # Repaired rows must not crowd an unrepaired failure out of the retry gate.
+          partition = account_scoped? ? "provider, account_id, status, (repair_status IS NULL)" : "provider, account_id, status"
           ranked = ProviderAvailabilityEvidence
             .where(user: user, provider: providers)
             .select(
               "provider_availability_evidences.id, " \
-              "ROW_NUMBER() OVER (PARTITION BY provider, account_id, status ORDER BY observed_at DESC, id DESC) AS evidence_rank"
+              "ROW_NUMBER() OVER (PARTITION BY #{partition} ORDER BY observed_at DESC, id DESC) AS evidence_rank"
             )
           evidence_ids = ProviderAvailabilityEvidence
             .from(ranked, :ranked_evidence)
@@ -307,7 +327,7 @@ module App
           run_ids = Run.from(ranked, :ranked_runs).where("provider_rank <= 50").pluck("ranked_runs.id")
           Run
             .where(id: run_ids)
-            .includes(:run_diagnostic, :run_failure_classification, :step)
+            .includes(:run_diagnostic, :run_failure_classification, :step, :provider_account, :user)
             .to_a
             .sort_by { |run| [ run.finished_at.to_f, run.updated_at.to_f ] }
             .reverse
@@ -317,16 +337,18 @@ module App
 
       def terminal_runs_by_provider
         @terminal_runs_by_provider ||= begin
-          scopes_by_provider = providers.to_h do |provider|
-            account = provider_account_for(provider)
-            scope = Run.where(user_id: user.id, agent_provider: provider)
-            scope = scope.where(provider_account_id: account.id) if account
-            [ provider, scope ]
+          scopes = {}
+          providers.each do |provider|
+            accounts = account_scoped? ? Array(@accounts[provider]).select(&:enabled?) : [ provider_account_for(provider) ]
+            accounts = [ nil ] if accounts.empty?
+            accounts.each do |account|
+              scope = Run.where(user_id: user.id, agent_provider: provider)
+              scopes[[ provider, account&.id ]] = account ? scope.where(provider_account_id: account.id) : scope
+            end
           end
-          run_ids_by_provider = ProviderAvailability.latest_terminal_run_ids(scopes_by_provider)
-
-          Run.where(id: run_ids_by_provider.values.compact)
-            .includes(:run_diagnostic, :run_failure_classification)
+          ids = ProviderAvailability.latest_terminal_run_ids(scopes, by_account: account_scoped?)
+          Run.where(id: ids.values.compact)
+            .includes(:run_diagnostic, :run_failure_classification, :step)
             .group_by(&:agent_provider)
         end
       end

@@ -39,6 +39,8 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
         Mcp::Tools::CancelJobTool,
         Mcp::Tools::CloseJobTool,
         Mcp::Tools::HoldJobRelaunchesTool,
+        Mcp::Tools::RebuildMergeTrainTool,
+        Mcp::Tools::EjectTrainMemberTool,
         Mcp::Tools::CloseJobSuccessfullyTool,
         Mcp::Tools::RetryJobTool,
         Mcp::Tools::BaseRefreshRetryJobTool,
@@ -132,6 +134,49 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(job.reload).to be_open
   end
 
+  {
+    "hold_job_relaunches" => { reason: "Investigate repeated launches" },
+    "close_job" => { operation: "abandon", reason: "cancelled" }
+  }.each do |tool, args|
+    it "denies #{tool} to a creator after execution ownership moved" do
+      job = Factories.job_record(repository:, owner_user: Factories.user, state: "failed", runaway_protection: "failed_workflows")
+      response = call_tool(tool, **args, job_id: job.id)
+      expect(response.dig(:result, :isError)).to be(true)
+      expect(ChatPendingAction.where(chat_session:)).to be_empty
+    end
+
+    it "allows the visible execution owner to confirm #{tool} on another creator's Job" do
+      job = Factories.job_record(repository:, user: Factories.user, owner_user: user, state: "failed", runaway_protection: "failed_workflows")
+      response = call_tool(tool, **args, job_id: job.id)
+      pending = ChatPendingAction.find(payload(response).fetch(:pending_action_id))
+      pending.confirm!(user:)
+      expect(job.reload).to (args[:operation] ? be_closed : be_manual_paused)
+    end
+
+    it "refuses #{tool} before capturing a snapshot if repository access was revoked" do
+      job = Factories.job_record(repository:, state: "failed", runaway_protection: "failed_workflows")
+      response = call_tool(tool, **args, job_id: job.id)
+      pending = ChatPendingAction.find(payload(response).fetch(:pending_action_id))
+      RepositoryMembership.where(repository:, user:).delete_all
+      expect(PendingActions::RepairAuditSnapshot).not_to receive(:capture)
+      expect { pending.confirm!(user:) }.to raise_error(PendingActions::PreconditionMoot)
+      expect(job.reload).to be_failed
+      expect(job).not_to be_manual_paused
+    end
+  end
+
+  it "rechecks execution ownership under the Job lock" do
+    job = Factories.job_record(repository:, state: "failed", runaway_protection: "failed_workflows")
+    owner = Factories.user
+    allow(Lineage).to receive(:lock_active_work!).and_wrap_original do |original, record|
+      Job.where(id: record.id).update_all(owner_user_id: owner.id)
+      original.call(record)
+    end
+    expect { Repairs::JobOperation.call(job:, user:, origin: "tool", operation: "hold") }
+      .to raise_error(PendingActions::PreconditionMoot)
+    expect(job.reload).not_to be_manual_paused
+  end
+
   it "checks typed closure evidence before the card and cancels a moot abandon" do
     job = Factories.job_record(repository:, state: "failed")
     response = call_tool("close_job", job_id: job.id, operation: "close_no_change", reason: "not_needed")
@@ -167,6 +212,44 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     response = call_tool("close_job", job_id: job.id, operation: "close_no_change", reason: "not_needed")
     ChatPendingAction.find(payload(response).fetch(:pending_action_id)).confirm!(user:)
     expect(job.reload).to have_attributes(state: "closed", closure_reason: "not_needed")
+  end
+
+  it "rejects a train with a member outside the invocation scope before checking GitHub" do
+    train = MergeTrain.create!(repository:, priority: "medium", base_branch: "main", state: "failed")
+    jobs = 2.times.map do |index|
+      job = Factories.job_record(repository:, issue_number: index + 1, state: "approved")
+      train.members.create!(job:, position: index, head_sha: "a" * 40)
+      job
+    end
+    tool = Mcp::Tools::RebuildMergeTrainTool
+    context = McpToolContext.new(surface: :chat, role: AgentRole::CHAT_PLANNER, user:, allowed_job_ids: [ jobs.first.id ])
+    allow(tool).to receive(:mcp_context).and_return(context)
+    expect(tool).to receive(:find_job!).once.and_call_original
+    expect(GithubClient).not_to receive(:for)
+    response = call_tool("rebuild_merge_train", job_id: jobs.first.id, reason: "Retry")
+    expect(payload(response)).to eq(error: "not_authorized")
+    expect(ChatPendingAction.where(chat_session:)).to be_empty
+  end
+
+  it "preflights before proposing a train repair and rechecks on confirmation" do
+    epic = Factories.epic(user:, repository:, state: "in_progress")
+    job = Factories.job_record(user:, repository:, epic:, state: "approved", pr_number: 21, branch_name: "feature")
+    train = MergeTrain.create!(epic:, repository:, base_branch: repository.default_branch, state: "failed")
+    train.members.create!(job:, position: 0, head_sha: "a" * 40)
+    client = instance_double(GithubClient)
+    allow(GithubClient).to receive(:for).and_return(client)
+    pr = OpenStruct.new(state: "open", mergeable: false, head: OpenStruct.new(sha: "a" * 40))
+    allow(client).to receive(:pull_request).and_return(pr)
+    args = { job_id: job.id, reason: "Retry verified work" }
+    expect { call_tool("rebuild_merge_train", args) }.not_to change(ChatPendingAction, :count)
+    expect { call_tool("eject_train_member", args) }.not_to change(ChatPendingAction, :count)
+    pr.mergeable = true
+    response = call_tool("rebuild_merge_train", args)
+    expect(response.dig(:result, :isError)).to be_falsey, response.inspect
+    pending = ChatPendingAction.find(payload(response).fetch(:pending_action_id))
+    expect(pending.payload["train_id"]).to eq(train.id)
+    allow(StepDispatcher).to receive(:start_workflow)
+    expect { pending.confirm!(user:) }.to change(MergeTrain, :count).by(1)
   end
 
   it "holds relaunches without requiring a dependency edit" do
@@ -879,6 +962,103 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(response.dig(:result, :content, 0, :text)).to include("job not found")
   end
 
+  it "requires guidance for retry_from_source after cleanup and never substitutes a missing source id" do
+    job = make_retryable_job(state: "failed")
+    classify_retryable_timeout(job)
+    workflow = job.latest_workflow
+    workflow.update!(cleaned_up_at: Time.current, failure_reason: GraderLoopProgress::NO_PROGRESS_REASON)
+    WorkflowSourceSnapshots.record!(workflow:, creator_step: workflow.steps.first, source_ref: "refs/syrus/snapshot",
+      source_sha: "a" * 40, tree_sha: "b" * 40)
+    allow_any_instance_of(WorkflowWorkspaceRecovery).to receive(:remote_sha).and_return("a" * 40)
+    args = { job_id: job.id, mode: "retry_from_source" }
+    expect(payload(call_tool("retry_job", **args))).to include(status: "guidance_required")
+    expect(call_tool("retry_job", **args, source_workflow_id: -1, context: "Fix the race").dig(:result, :isError)).to be(true)
+    expect(chat_session.pending_actions).to be_empty
+    response = call_tool("retry_job", **args, context: "Fix the race")
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    expect(PendingActions::RetryJob.new(pending).execute).to eq(workflow)
+    expect(workflow.reload.artifact("replay_context")).to include("Fix the race")
+  end
+
+  it "treats a credential check as moot if the source changes during confirmation" do
+    job = make_retryable_job(state: "failed")
+    step = job.latest_workflow.steps.first
+    step.update!(state: "failed", details: { "failure_code" => "provider_auth_expired" })
+    provider = AgentProviders.for(step.latest_run.agent_provider)
+    allow(provider).to receive(:configured_for_user?).and_return(true)
+    allow(provider).to receive(:configured_for_account?).and_return(true)
+    allow(App::ProviderAvailability).to receive(:for_user).and_return({ open: false })
+    args = { job_id: job.id, mode: "agent_retry" }
+    choices = payload(call_tool("retry_job", **args))[:choices]
+    choice = choices.find { |option| option[:operation] == "recheck_external" }
+    response = call_tool("retry_job", **args, choice: choice.fetch(:choice))
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    allow_any_instance_of(RetryJobs::Modes::AgentRetry).to receive(:enqueue_probe).and_wrap_original do |original, **args|
+      step.runs.create!(job:, trigger_kind: "initial", state: "failed")
+      original.call(**args)
+    end
+
+    expect { PendingActions::RetryJob.new(pending).execute }.to raise_error(PendingActions::PreconditionMoot)
+  end
+
+  it "lists agent choices before confirmation and binds the selected turn limit" do
+    job = make_retryable_job(state: "failed")
+    step = job.latest_workflow.steps.first
+    step.update!(state: "failed", details: { "failure_code" => "agent_max_turns" })
+    step.latest_run.update!(agent_turns: 30)
+    provider = AgentProviders.for(step.latest_run.agent_provider)
+    allow(provider).to receive(:configured_for_user?).and_return(true)
+    allow(provider).to receive(:configured_for_account?).and_return(true)
+    allow(App::ProviderAvailability).to receive(:for_user).and_return({ open: false })
+    args = { job_id: job.id, mode: "agent_retry" }
+    choices = payload(call_tool("retry_job", **args))[:choices]
+    expect(chat_session.pending_actions).to be_empty
+    choice = choices.find { |option| option[:operation] == "increase_budget" }
+    expect(choice[:max_turns]).to eq(60)
+    response = call_tool("retry_job", **args, choice: choice[:choice])
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    expect(pending).to be_pending
+    PendingActions::RetryJob.new(pending).execute
+    expect(step.reload.latest_run.artifacts.dig("operator_retry", "max_turns")).to eq(60)
+  end
+
+  it "confirms a snapshot grader rerun after cleanup" do
+    job = make_retryable_job(state: "failed")
+    workflow = job.latest_workflow
+    workflow.update!(cleaned_up_at: Time.current)
+    allow(Feature).to receive(:distributed_workflow_dag_enabled?).and_return(true)
+    allow(WorkflowSourceSnapshots::RerunPublisher).to receive(:ensure!)
+    step = workflow.steps.first
+    snapshot = WorkflowSourceSnapshots.record!(workflow:, creator_step: step, source_ref: "refs/syrus/snapshot",
+      source_sha: "a" * 40, tree_sha: "b" * 40)
+    step.update!(kind: "grader", state: "failed", placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+      details: { "source_snapshot_id" => snapshot.id, "timed_out" => true })
+    workflow.steps.create!(kind: "grader_collect", position: 2, state: "failed")
+    response = call_tool("retry_job", job_id: job.id, mode: "rerun_graders")
+    expect(response.dig(:result, :isError)).not_to be(true), response.dig(:result, :content, 0, :text)
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    expect(PendingActions::RetryJob.new(pending).execute).to eq(workflow)
+    expect(job.recovery_interventions.last.recovery_mode).to eq("rerun_graders")
+  end
+
+  it "offers retry_from_source only while the failed attempt has a verified source" do
+    job = make_retryable_job(state: "failed")
+    classify_retryable_timeout(job)
+    workflow = job.latest_workflow
+    workflow.update!(cleaned_up_at: Time.current)
+    allow_any_instance_of(WorkflowWorkspaceRecovery).to receive(:remote_sha).and_return("a" * 40)
+    expect(call_tool("retry_job", job_id: job.id, mode: "retry_from_source").dig(:result, :isError)).to be(true)
+    expect(chat_session.pending_actions).to be_empty
+
+    WorkflowSourceSnapshots.record!(workflow:, creator_step: workflow.steps.first, source_ref: "refs/syrus/snapshot",
+      source_sha: "a" * 40, tree_sha: "b" * 40)
+    response = call_tool("retry_job", job_id: job.id, mode: "retry_from_source")
+    expect(response.dig(:result, :isError)).not_to be(true), response.dig(:result, :content, 0, :text)
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    expect(PendingActions::RetryJob.new(pending).execute).to eq(workflow)
+    expect(job.recovery_interventions.last.recovery_mode).to eq("retry_from_source")
+  end
+
   it "creates a pending retry_job confirmation without executing it" do
     job = make_retryable_job
     classify_retryable_timeout(job)
@@ -1398,6 +1578,8 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
           Mcp::Tools::SetJobPriorityTool,
           Mcp::Tools::CloseJobTool,
         Mcp::Tools::HoldJobRelaunchesTool,
+        Mcp::Tools::RebuildMergeTrainTool,
+        Mcp::Tools::EjectTrainMemberTool,
           Mcp::Tools::RetryJobTool,
           Mcp::Tools::ForceFailJobTool,
           Mcp::Tools::RebaseJobTool

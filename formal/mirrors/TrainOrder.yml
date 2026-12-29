@@ -1,6 +1,46 @@
 models:
 - model: TrainOrder.lean
   mirrors:
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: assembly
+    sha: 2443f542f5cb691c
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: ordered?
+    sha: ddc003483e9effb2
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: valid_membership?
+    sha: c00d2fdb6b239e02
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: excluded_ids
+    sha: eecbef62545a6660
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: artifacts
+    sha: 792a962736923699
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: conflict_id
+    sha: 7c2b5e5df2f5571f
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: source_workflow
+    sha: 7f59a0517bc99aaf
+  - path: app/models/merge_train_member.rb
+    owner: MergeTrainMember
+    constant: STATES
+    sha: 71a26f5d3b49f06b
+  - path: app/services/steps/merge_train_assemble.rb
+    owner: MergeTrainAssemble
+    method: validate_epic_siblings!
+    sha: b08a41b85376de5b
+  - path: app/services/merge_train_dispatcher.rb
+    owner: MergeTrainDispatcher
+    method: landing_unit_blockers_for
+    sha: 8726cc7b2b759380
   - path: app/services/landing_queue_processor.rb
     owner: LandingQueueProcessor
     method: dependency_order
@@ -13,8 +53,24 @@ models:
     owner: LandingQueueProcessor
     method: landing_queue_prerequisite_ids
     sha: e99bc9983429ff57
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: initialize
+    sha: 956404129691a378
+  - path: app/models/job_dependency.rb
+    owner: JobDependency
+    method: lock_dependency_jobs
+    sha: 3df523caf5d35cb3
   conformance:
-    mode: pending
-    note: A pure function from member order and prerequisite edges to an ordering.
-      A fixture over every graph on up to four members could compare order with dependency_ordered
-      exactly (the existing spec checks only the two properties).
+    mode: fixture
+    oracle: train_repair
+    spec: spec/formal/train_repair_conformance_spec.rb
+    domain: >-
+      Failed membership positions [3, 1, 2], with optional ejection of 2.
+      Job 1 has a parent or explicit edge to an earlier, later, ejected or
+      external Job, or a pending edge. Dependency policy is an input.
+      Also checks the admission and head predicates from MergeExclusion
+      and TrainEvidence. Initial Kahn ordering is tested separately in
+      landing_queue_processor_dependency_order_spec.rb. The repair and
+      dependency specs exercise an edit before acquisition and the writer
+      locks for creation, update and removal.

@@ -436,6 +436,44 @@ class WorkflowWorkspace
   end
 
   def setup_locked
+    # Another setup may have consumed the pin while we waited for the lock.
+    pending = @workflow.workflow_artifact_values.find_by(key: "pending_source_retry")&.value
+    return restore_source_retry!(pending) if pending
+
+    prepare_checkout!
+  end
+
+  class RetrySourceUnavailable < WorkflowProgressUnavailable
+    def declared_problem = FailureProblems.declare(:workspace_recovery_failed, {})
+  end
+
+  # The Run can already be terminal while its subprocess still holds a
+  # shared lock. Never move that process's working directory out from under it.
+  def self.quarantine_for_retry!(workflow, path)
+    lock = acquire_exclusive_lock(workflow)
+    unless lock
+      raise PreparationLockUnavailable.new(lock_path: lock_path_for(workflow), error: Errno::EWOULDBLOCK.new)
+    end
+
+    root = scratch_path_for(workflow).join("replaced-workspaces")
+    FileUtils.mkdir_p(root)
+    File.rename(path, root.join(SecureRandom.uuid))
+  ensure
+    lock&.close
+  end
+
+  # Under the preparation lock, preserve the old directory for diagnostics.
+  # Keep the request pending on any error, including a ref moving after preflight.
+  def restore_source_retry!(pending)
+    self.class.quarantine_for_retry!(@workflow, path) if path.exist? || path.symlink?
+    @recovery_checkpoint_ref = pending.fetch("ref")
+    prepare_checkout!(expected_sha: pending.fetch("sha"))
+    @workflow.delete_artifacts!("pending_source_retry")
+  ensure
+    @recovery_checkpoint_ref = nil
+  end
+
+  def prepare_checkout!(expected_sha: nil)
     refuse_exhausted_clone_checkout_recovery!
     if path.exist?
       recover_invalid_checkout_if_safe!
@@ -444,13 +482,20 @@ class WorkflowWorkspace
     else
       sweep_sibling_workspaces!
       clone_and_checkout
-      WorkflowWorkspaceLifecycle.created!(@workflow)
+      WorkflowWorkspaceLifecycle.created!(@workflow) unless expected_sha
       ensure_exclude_entry
       record_stack_base_preparation!
     end
     configure_git_author
     verify_required_branch!
+    return unless expected_sha
+
+    raise RetrySourceUnavailable, "Retry checkout does not match the recorded source revision" unless head_sha == expected_sha
+
+    WorkflowWorkspaceLifecycle.created!(@workflow)
   end
+
+  private :prepare_checkout!, :restore_source_retry!
 
   # Rebuild a missing checkout from a ref whose object identity was already
   # verified by the recovery state machine. Keeping this override in memory

@@ -1,18 +1,85 @@
 models:
 - model: RepairVocabulary.lean
   conformance:
-    mode: none
-    reason: side_effect
-    note: The Ruby decision is inseparable from database state and mutating HTTP
-      executors, so it has no pure Lean fixture. The generated request matrix in
-      spec/requests/api/v1/app/repair_availability_conformance_spec.rb creates an
-      accepted and refused state for the executable repair operations, compares the
-      serialized offer with the real executor, and pins later-child operations hidden.
+    mode: fixture
+    oracle: operator_repairs
+    spec: spec/formal/operator_repairs_conformance_spec.rb
+    domain: >-
+      A failed latest implementation with a healthy configured source, an allowed
+      alternate and all other retry gates open. Vary its alternate circuit and
+      sample doubling, clamping and cap refusal. Review examples fix the current
+      revision and vary explicit requiredness and typed outage. The full HTTP
+      matrix in spec/requests/api/v1/app/repair_availability_conformance_spec.rb
+      separately checks the other operations and persistence boundaries.
   mirrors:
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    constant: OPERATIONS
+    sha: cc37c6478aef01ce
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: agent_choices
+    sha: 92ad3f5cb11d1a3e
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: offered_choices
+    sha: 4e34451be59c0052
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: variant_entry
+    sha: e49548330fedd2c3
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: operator_retry
+    sha: cb7b7c73130e0fab
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: increase_budget
+    sha: fb85ab38c52c014e
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: switch_provider
+    sha: b09b6cc69fe9f9ac
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: recheck_external
+    sha: dfd9dcd194e44d67
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: self.operator_resumable?
+    sha: e144895c2b68d205
   - path: app/services/pending_actions/retry_job.rb
     owner: RetryJob
+    method: presentation_label
+    sha: 8a15a65fec2faf32
+  - path: app/services/pending_actions/admin_cleanup_workspace.rb
+    owner: AdminCleanupWorkspace
     method: repair_availability_entry
-    sha: a90757ef16c72556
+    sha: c9f03b90439bd535
+  - path: app/services/mcp/tools/refresh_push_credentials_tool.rb
+    owner: RefreshPushCredentialsTool
+    method: self.call
+    sha: 6efb1af4ca0eb814
+  - path: app/services/chat_workspace.rb
+    owner: ChatWorkspace
+    method: self.refresh_push_credentials!
+    sha: 5a6a23c04fe8be16
+  - path: app/models/installation.rb
+    owner: Installation
+    method: renew_push_token!
+    sha: f04fb40d4b859ca0
+  - path: app/services/mcp_tool_registry.rb
+    owner: McpToolRegistry
+    method: chat_entries
+    sha: 430abbf434762162
+  - path: app/services/permissions/chat_mutation_actions.rb
+    owner: ChatMutationActions
+    constant: OPERATIONS
+    sha: 7ab90eb7e093aacb
+  - path: app/services/admin/mcp_tool_card_coverage.rb
+    owner: McpToolCardCoverage
+    constant: EXPLICIT_CARD_STATUSES
+    sha: 826b956ab69574a5
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: resumable_run
@@ -21,6 +88,342 @@ models:
     owner: Availability
     method: active_retry_run?
     sha: f1391b55cf4bfc71
+  - path: app/policies/job_policy.rb
+    owner: JobPolicy
+    method: manage_execution?
+    sha: 2455ea5e1effa7fa
+  - path: app/policies/job_policy.rb
+    owner: JobPolicy
+    method: self.manage_all_executions?
+    sha: dcb911e755c3c80a
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: accessible_jobs_scope
+    sha: fffb12a1dc601571
+  - path: app/services/mcp/tools/authorization_support.rb
+    owner: AuthorizationSupport
+    method: find_job!
+    sha: e8affbb7f47f9e19
+  - path: app/services/pending_actions/base.rb
+    owner: Base
+    method: execution_repair_job!
+    sha: 153932645cda6569
+  - path: app/services/pending_actions/hold_job_relaunches.rb
+    owner: HoldJobRelaunches
+    method: repair_action_job_or_nil
+    sha: 21acc42c003cb967
+  - path: app/services/pending_actions/close_job.rb
+    owner: CloseJob
+    method: repair_action_job_or_nil
+    sha: a72f54b474a0541f
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: self.latest
+    sha: 56204febe3bcd5d8
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: initialize
+    sha: 956404129691a378
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: authorized?
+    sha: aae99ecc53cf7fd5
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: refuse!
+    sha: fcaeb0192ccd0da5
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: rebuild_train
+    sha: ce99548ee7a4f657
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: eject_member
+    sha: 9b955cd43d9ae406
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: train_entry
+    sha: 28c36b05b756f3df
+  - path: app/services/mcp/tools/train_repair_support.rb
+    owner: TrainRepairSupport
+    method: propose_repair
+    sha: eb4cf8527569f68a
+  - path: app/services/mcp/tools/eject_train_member_tool.rb
+    owner: EjectTrainMemberTool
+    method: self.call
+    sha: 8131229af83142e7
+  - path: app/services/mcp/tools/rebuild_merge_train_tool.rb
+    owner: RebuildMergeTrainTool
+    method: self.call
+    sha: 2e954bd24c0127aa
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: repair_action?
+    sha: 3e874997f47ed501
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: repair_snapshot_targets
+    sha: 30af99487ba24df6
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: execute
+    sha: d12537fcf99a990a
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: validate_payload
+    sha: caa606e205bce539
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: presentation_label
+    sha: 47dcb0055dfa7997
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: presentation_detail
+    sha: 963350212041ada0
+  - path: app/services/pending_actions/train_repair.rb
+    owner: TrainRepair
+    method: train
+    sha: a80e9115a2875b6a
+  - path: app/services/pending_actions/rebuild_merge_train.rb
+    owner: RebuildMergeTrain
+    method: ejected_id
+    sha: a099c9fe7462281a
+  - path: app/services/pending_actions/eject_train_member.rb
+    owner: EjectTrainMember
+    method: ejected_id
+    sha: b28c774a627be80d
+  - path: app/services/app/merge_train_status.rb
+    owner: MergeTrainStatus
+    method: self.for_epic
+    sha: 8cc3679afcde857f
+  - path: app/services/app/merge_train_status.rb
+    owner: MergeTrainStatus
+    method: self.for_job
+    sha: 00a0c51c024ecf29
+  - path: app/services/app/merge_train_status.rb
+    owner: MergeTrainStatus
+    method: initialize
+    sha: 1c6d046354035885
+  - path: app/services/app/merge_train_status.rb
+    owner: MergeTrainStatus
+    method: payload
+    sha: 2283a28a3a7019b1
+  - path: app/services/app/merge_train_status.rb
+    owner: MergeTrainStatus
+    method: repairs
+    sha: d20a97e6bc0b3083
+  - path: app/services/app/merge_train_status.rb
+    owner: MergeTrainStatus
+    method: current_train
+    sha: 0a670130809b44b3
+  - path: app/services/app/job_detail_payload.rb
+    owner: JobDetailPayload
+    method: header_payload
+    sha: 580ffabb3883a137
+  - path: app/controllers/api/v1/app/epics_controller.rb
+    owner: EpicsController
+    method: detail_payload
+    sha: d242744228379f62
+  - path: app/frontend/components/TrainRepairs.tsx
+    function: TrainRepairs
+    sha: ec473d01663007f0
+  - path: app/frontend/routes/JobDetail.tsx
+    function: JobMergeTrainPanel
+    sha: 279b25e352685cf9
+  - path: app/frontend/routes/EpicDetail.tsx
+    function: MergeTrainStatusBanner
+    sha: 24020e6476d51447
+  - path: app/frontend/routes/jobDetail/RecoveryCard.tsx
+    function: RecoveryCard
+    sha: 021f046364a3d5e1
+  - path: app/services/mcp/tools/retry_job_tool.rb
+    owner: RetryJobTool
+    method: retry_payload
+    sha: 1478eee83d234de9
+  - path: app/services/workflow_source_snapshots/ref_publisher.rb
+    owner: RefPublisher
+    method: publish!
+    sha: 8824c00b866d8d05
+  - path: app/services/workflow_source_snapshots/ref_publisher.rb
+    owner: RefPublisher
+    method: matching_remote_ref?
+    sha: de5ced976bf43c50
+  - path: app/services/workflow_source_snapshots/ref_publisher.rb
+    owner: RefPublisher
+    method: remote_ref_sha
+    sha: d1b722b0c86a0899
+  - path: app/services/workflow_source_snapshots/rerun_publisher.rb
+    owner: RerunPublisher
+    method: self.ensure!
+    sha: 0a85ef1df3bf6d15
+  - path: app/services/workflow_source_snapshots/rerun_publisher.rb
+    owner: RerunPublisher
+    method: initialize
+    sha: 28bbd098007d8cb2
+  - path: app/services/workflow_source_snapshots/rerun_publisher.rb
+    owner: RerunPublisher
+    method: push_ref!
+    sha: 7523cbdf8a98a493
+  - path: app/services/retry_jobs/modes/rerun_graders.rb
+    owner: RerunGraders
+    method: recovery_action
+    sha: fac5c45491496872
+  - path: app/services/retry_jobs/modes/rerun_graders.rb
+    owner: RerunGraders
+    method: preflight
+    sha: d1d94843aa3bfb3a
+  - path: app/services/retry_jobs/modes/rerun_graders.rb
+    owner: RerunGraders
+    method: execute
+    sha: 27632c1f234d93f2
+  - path: app/services/retry_jobs/modes/rerun_graders.rb
+    owner: RerunGraders
+    method: refused
+    sha: 02c6ec184e2bed5b
+  - path: app/services/app/job_retry_actions.rb
+    owner: JobRetryActions
+    method: grader_action
+    sha: 4de8eac2267b5291
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: rerun_graders
+    sha: 4b9a61ce88f76761
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: grader_rerun
+    sha: f476f8f4ca822abf
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: initialize
+    sha: a2d2be0361cdd097
+  - path: app/frontend/routes/jobDetail/JobHeader.tsx
+    function: HeaderActions
+    sha: 8e70dbb5791694b9
+  - path: app/frontend/routes/jobDetail/JobHeader.tsx
+    function: RetryFeedbackDialog
+    sha: 4e0483a50d0c9b38
+  - path: app/services/retry_jobs/modes/failed_step.rb
+    owner: FailedStep
+    method: self.guidance_required?
+    sha: 86e84b390a219ac3
+  - path: app/services/retry_jobs/modes/retry_from_source.rb
+    owner: RetryFromSource
+    method: self.guidance_required?
+    sha: e3f3477b733048d5
+  - path: app/services/recovery/shapes.rb
+    owner: NoProgress
+    method: self.match?
+    sha: c69bfe192f6266fd
+  - path: app/frontend/routes/jobDetail/JobHeader.tsx
+    function: headerActions
+    sha: 586590bf7657f684
+  - path: app/frontend/routes/jobDetail/JobHeader.tsx
+    function: primaryHeaderActionKeys
+    sha: 7e554579f86ddeb2
+  - path: app/services/app/job_retry_actions.rb
+    owner: JobRetryActions
+    method: source_action
+    sha: 280e2c43fcb4fa22
+  - path: app/services/agent_environment_snapshot.rb
+    owner: AgentEnvironmentSnapshot
+    method: run_lines
+    sha: 1c137a52c1da557f
+  - path: app/services/mcp/tools/retry_job_tool.rb
+    owner: RetryJobTool
+    method: call
+    sha: 4ef724d8f8529c01
+  - path: app/services/mcp/tools/retry_job_tool.rb
+    owner: RetryJobTool
+    constant: CONTEXT_MODES
+    sha: e0e0bd7c9749a6df
+  - path: app/services/pending_actions/retry_job.rb
+    owner: RetryJob
+    method: execute
+    sha: a765d00be6859f4b
+  - path: app/services/pending_actions/retry_job.rb
+    owner: RetryJob
+    method: repair_availability_entry
+    sha: 34e622d00680489d
+  - path: app/services/retry_jobs/mode.rb
+    owner: Mode
+    constant: MODES
+    sha: 0da6aa4ddbe0919c
+  - path: app/services/retry_jobs/modes/retry_from_source.rb
+    owner: RetryFromSource
+    method: recovery_action
+    sha: 194e3dadb314234c
+  - path: app/services/retry_jobs/modes/retry_from_source.rb
+    owner: RetryFromSource
+    method: availability_operation
+    sha: 5ed014a9a89ca3e6
+  - path: app/services/retry_jobs/modes/retry_from_source.rb
+    owner: RetryFromSource
+    method: workspace_refusal
+    sha: 07613dd56c676395
+  - path: app/services/retry_jobs/modes/failed_step.rb
+    owner: FailedStep
+    method: preflight
+    sha: 4fb92b9cd2708346
+  - path: app/services/retry_jobs/modes/failed_step.rb
+    owner: FailedStep
+    method: workspace_refusal
+    sha: fe92c997ffb86efe
+  - path: app/services/retry_jobs/modes/failed_step.rb
+    owner: FailedStep
+    method: availability_operation
+    sha: c07272d7c5692b8e
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    constant: WORKSPACE_FAILURES
+    sha: 05c73d08af56094d
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: self.resumable?
+    sha: 10a01c71eb3c036d
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: self.retry_refusal
+    sha: b84ebeaf52fdf847
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: ResumeEligibility
+    method: source_refusal
+    sha: fb2da651612e0a23
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: from_source?
+    sha: 489444996a628686
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: stage_source_retry!
+    sha: 0d9192e4f7754c05
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: remediation_for
+    sha: d54c955af07b0888
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: retry_gates
+    sha: 5bb24e85de52cd48
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: workspace_unusable?
+    sha: 2d4643243c2b2fb5
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: source_retry_needed?
+    sha: 6169306518983efd
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: failure_code
+    sha: e844821878844c92
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: retry_from_source
+    sha: f8e4971b9f7407ae
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: retry_point
+    sha: 4a3a65c6e900e389
   - path: app/models/job.rb
     owner: Job
     method: has_pull_request?
@@ -124,7 +527,7 @@ models:
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: call
-    sha: a13df98807146eca
+    sha: 306be2764807ba51
   - path: app/services/repairs/job_operation.rb
     owner: JobOperation
     method: release_lock
@@ -148,7 +551,7 @@ models:
   - path: app/services/app/job_retry_actions.rb
     owner: JobRetryActions
     method: as_json
-    sha: ee0c20c78e52f2f0
+    sha: cfee9382f7846eb1
   - path: app/services/app/job_retry_actions.rb
     owner: JobRetryActions
     method: recovery_action
@@ -156,19 +559,19 @@ models:
   - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
     owner: JobLifecycleController
     method: repair
-    sha: 37aa3818ccffb83d
+    sha: 9b780b46be086a4d
   - path: app/services/mcp/tools/close_job_tool.rb
     owner: CloseJobTool
     method: call
-    sha: 2f6caf2f8f735977
+    sha: e23a3b28c26f7f16
   - path: app/services/mcp/tools/hold_job_relaunches_tool.rb
     owner: HoldJobRelaunchesTool
     method: self.call
-    sha: 9e53bbf1bb9147c6
+    sha: 6f5a1d482d019b50
   - path: app/services/pending_actions/close_job.rb
     owner: CloseJob
     method: execute
-    sha: 8fcfd7fb303392c8
+    sha: de1727797c4c0d32
   - path: app/services/pending_actions/close_job.rb
     owner: CloseJob
     method: validate_payload
@@ -180,7 +583,7 @@ models:
   - path: app/services/pending_actions/hold_job_relaunches.rb
     owner: HoldJobRelaunches
     method: execute
-    sha: da1ad8e7c629922b
+    sha: 15dccb4b4a0b0a41
   - path: app/services/pending_actions/hold_job_relaunches.rb
     owner: HoldJobRelaunches
     method: validate_payload
@@ -200,11 +603,11 @@ models:
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: retry_step
-    sha: a5a1967347a86d52
+    sha: 7488f9287d48c302
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: resume_session
-    sha: cdc64d35d6350743
+    sha: 0cb0af3adc0551c9
   - path: app/services/repairs/availability.rb
     owner: Availability
     method: answer_question
@@ -244,11 +647,11 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call_with_locked_job
-    sha: ab4b94e3fe82aa6f
+    sha: 399effc1c7778ab1
   - path: app/services/retry_jobs/modes/failed_step.rb
     owner: FailedStep
     method: execute
-    sha: 0427767b354bd74e
+    sha: b3d57877923ed65c
   - path: app/services/resume_workflow_enqueuer.rb
     owner: ResumeWorkflowEnqueuer
     method: call
@@ -256,7 +659,7 @@ models:
   - path: app/controllers/api/v1/app/job_run_commands_controller.rb
     owner: JobRunCommandsController
     method: retry_step
-    sha: 926b2962ba57f184
+    sha: 46a623383ddff293
   - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
     owner: JobLifecycleController
     method: run_again

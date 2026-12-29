@@ -136,6 +136,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `detach_repository` | chat | essential | write | no | - | - | - | - | essential |
 | `diagnose_run_queue` | chat | essential | read | yes | - | - | - | - | deniable (instance wide observability) |
 | `dismiss_chat_event` | chat | essential | write | no | - | - | - | - | essential |
+| `eject_train_member` | chat | essential | write | no | - | - | - | - | gated (operational) |
 | `emergency_land` | chat | essential | write | no | `chat:coding` | - | - | `emergency_land` | gated (operational, external_write, destructive, irreversible) |
 | `force_fail_job` | chat | essential | write | yes | - | - | - | - | gated (operational, destructive) |
 | `force_landing_recheck` | chat | essential | write | yes | - | - | - | - | gated (operational) |
@@ -175,9 +176,11 @@ surface (see [Permission authority](permission_authority.md)):
 | `read_worker_occupancy` | chat | essential | read | yes | - | - | - | - | deniable (instance wide observability) |
 | `read_workflow_timeline` | chat | essential | read | yes | - | - | - | - | deniable (instance wide observability) |
 | `read_workflow_waterfall` | chat | essential | read | yes | - | - | - | - | deniable (instance wide observability) |
+| `rebuild_merge_train` | chat | essential | write | no | - | - | - | - | gated (operational) |
 | `reconcile_job_state` | chat | essential | write | yes | - | - | - | - | gated (operational) |
 | `reenqueue_work` | chat | essential | write | yes | - | - | - | - | gated (operational) |
 | `refresh_pr_checks` | chat | essential | write | yes | - | - | - | - | gated (operational) |
+| `refresh_push_credentials` | chat | essential | write | no | `chat:coding` | - | - | `coding_mode` | gated (operational) |
 | `rename_chat` | chat | essential | write | no | - | - | - | - | essential |
 | `repair_provider_circuit_evidence` | chat | essential | write | yes | - | - | - | - | deniable (material control) |
 | `repair_queue_affinity` | chat | essential | write | yes | - | - | - | - | gated (operational) |
@@ -326,6 +329,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `detach_repository` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `code.read` | - | essential |
 | `diagnose_run_queue` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `ops.read_logs` | - | deniable (instance wide observability) |
 | `dismiss_chat_event` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.chat_events` | - | essential |
+| `eject_train_member` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.jobs` | - | gated (operational) |
 | `force_fail_job` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational, destructive) |
 | `force_landing_recheck` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.landing_queue` | - | gated (operational) |
 | `force_rebase` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational, external_write) |
@@ -365,6 +369,7 @@ surface (see [Permission authority](permission_authority.md)):
 | `read_worker_occupancy` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `ops.read_logs` | - | deniable (instance wide observability) |
 | `read_workflow_timeline` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `ops.read_logs` | - | deniable (instance wide observability) |
 | `read_workflow_waterfall` | coworker | essential | read | no | `chat:coworker`, `agent:coworker` | - | `ops.read_logs` | - | deniable (instance wide observability) |
+| `rebuild_merge_train` | coworker | essential | write | no | `chat:coworker`, `agent:coworker` | - | `syrus.jobs` | - | gated (operational) |
 | `reconcile_job_state` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational) |
 | `reenqueue_work` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational) |
 | `refresh_pr_checks` | coworker | essential | write | yes | `chat:coworker`, `agent:coworker` | - | `syrus.admin_repair` | - | gated (operational) |

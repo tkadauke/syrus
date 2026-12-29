@@ -14,6 +14,29 @@ function payload(actions: Partial<JobDetailPayload["actions"]>, job: Record<stri
 }
 
 describe("RecoveryCard", () => {
+  it.each(["Retry with codex", "Last check failed (invalid_credentials). Verify your credentials. Check codex credentials and retry once"])(
+    "lets the full operator choice wrap and submits its bound retry — %s",
+    (label) => {
+      const control = command()
+      const option = { path: "/retry?choice=bound", choice: "bound", label }
+      const data = payload({
+        recovery_decision: {
+          kind: "undeclared",
+          recommended_action: "operator_only",
+          mode: "operator_only",
+          explanation: "Turn limit reached",
+          evidence: { source_workflow_id: 2 }
+        },
+        agent_retries: [option]
+      })
+      render(<RecoveryCard command={control} payload={data} />)
+      const button = screen.getByRole("button", { name: option.label })
+      expect(button).toHaveClass("h-auto!", "min-h-[var(--control-height-md)]", "wrap-anywhere")
+      fireEvent.click(button)
+      expect(control.mutate).toHaveBeenCalledWith({ method: "post", path: option.path })
+    }
+  )
+
   it("confirms closure separately from retry and binds release to the offered holder", () => {
     const control = command()
     const operations = ["close_no_change", "abandon", "hold", "release_lock"]
@@ -434,6 +457,58 @@ describe("RecoveryCard", () => {
     expect(screen.getByText("spec/services/retry_spec.rb")).toBeVisible()
     expect(screen.getByRole("button", { name: "Repair with guidance" })).toBeDisabled()
     expect(screen.getByText("Available after WF-987 finishes.")).toBeVisible()
+  })
+
+  it("recommends a direct snapshot rerun after cleanup and keeps restart behind its dialog", () => {
+    const control = command()
+    const path = "/api/v1/app/jobs/1/workflows/2/retry_step?mode=rerun_graders"
+    const restart = { key: "retry_implementation", label: "Retry", path: "/restart" }
+    const data = payload({
+      recovery_decision: {
+        kind: "cleaned_up",
+        recommended_action: "fresh_implementation",
+        mode: "implementation",
+        headline: "The workflow workspace was cleaned up",
+        explanation: "Start a fresh workflow because this attempt can no longer be resumed in place.",
+        evidence: { source_workflow_id: 2 }
+      },
+      recovery_action: restart,
+      retry_implementation_action: restart,
+      rerun_graders_action: { key: "rerun_graders", label: "Rerun failed graders", path }
+    })
+    render(<RecoveryCard command={control} payload={data} />)
+
+    expect(screen.getByText("Recommended next step: Rerun failed graders")).toBeVisible()
+    expect(screen.getByText(/Only the workspace was removed/)).toBeVisible()
+    expect(screen.queryByText(/Start a fresh workflow/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Rerun failed graders" }))
+    expect(control.mutate).toHaveBeenCalledWith({ method: "post", path })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Restart implementation" }))
+    expect(screen.getByRole("dialog")).toBeVisible()
+    expect(control.mutate).toHaveBeenCalledTimes(1)
+  })
+
+  it("offers the snapshot rerun alone without claiming a retained workspace was removed", () => {
+    const data = payload({
+      recovery_decision: {
+        kind: "no_progress",
+        recommended_action: "operator_only",
+        mode: "operator_only",
+        explanation: "The grade loop stopped.",
+        evidence: {}
+      },
+      recovery_action: null,
+      retry_implementation_action: null,
+      rerun_graders_action: { key: "rerun_graders", label: "Rerun failed graders", path: "/rerun" }
+    })
+    render(<RecoveryCard command={command()} payload={data} />)
+
+    expect(screen.getByText(/same snapshot and keep passing results/)).toBeVisible()
+    expect(screen.queryByText(/workspace was removed/)).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Rerun failed graders" })).toBeEnabled()
+    expect(screen.queryByRole("button", { name: "Restart implementation" })).not.toBeInTheDocument()
   })
 
   it("uses the restart action when the workspace is unavailable", () => {

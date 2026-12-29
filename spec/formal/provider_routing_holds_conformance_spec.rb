@@ -88,6 +88,56 @@ RSpec.describe "Provider-routing holds model conformance", :ci_only do
     end
   end
 
+  it "withdraws a pending claim when another connection registers and completes a replacement" do
+    user = Factories.user
+    job = Factories.job_record(user:, repository: Factories.repository(user:), state: "failed")
+    workflow = Workflow.create!(job:, trigger_kind: "initial", state: "failed", started_at: 1.minute.ago)
+    step = workflow.steps.create!(kind: "implement", state: "failed", position: 1,
+      details: { "failure_code" => "provider_auth_expired" })
+    step.runs.create!(job:, trigger_kind: "initial", agent_provider: "claude", state: "failed")
+    adapter = AgentProviders.for("claude")
+    allow(adapter).to receive(:configured_for_user?).and_return(true)
+    allow(adapter).to receive(:configured_for_account?).and_return(true)
+    allow(App::ProviderAvailability).to receive(:for_user).and_return({ open: false })
+    choice = Repairs::Availability.new(job).offered_choices.find { |option| option.operation == "recheck_external" }
+    register = lambda do
+      mode = RetryJobs::Modes::AgentRetry.new(job: Job.find(job.id), actor: user,
+        source_workflow_id: workflow.id, choice: choice.identity)
+      mode.enqueue_probe(actor: user, origin: "job_page")
+    end
+    first = register.call
+    barrier = nil
+    probing = nil
+    allow(adapter).to receive(:probe) do
+      if probing == Thread.current
+        barrier.wait(:probe_in_flight)
+        barrier.wait(:replacement_committed)
+      end
+      ProviderProbes::ResultMapper::Result.new("passed", nil, {})
+    end
+    writers = [
+      lambda do |sync|
+        probing = Thread.current
+        barrier = sync
+        RecheckAgentJob.perform_now(first.id, user.id, "job_page")
+      end,
+      lambda do |sync|
+        sync.wait(:probe_in_flight)
+        expect(register.call).to eq(first)
+        first.reload.update!(started_at: 5.minutes.ago)
+        replacement = register.call
+        expect(replacement).not_to eq(first)
+        RecheckAgentJob.perform_now(replacement.id, user.id, "job_page")
+        sync.wait(:replacement_committed)
+      end
+    ]
+    run_concurrent_writers(writers, timeout: 30, barrier_timeout: 10, cleanup: cleanup_for(job)) do
+      expect(first.reload.result_code).to eq("passed")
+      expect(step.runs.count).to eq(2)
+      expect(job.recovery_interventions.count).to eq(1)
+    end
+  end
+
   it "terminates admission after the second uniqueness conflict" do
     job, workflow, decision = held_workflow
     calls = 0

@@ -220,5 +220,60 @@ theorem substitute_carries_what_old_rule_reran :
     carried g c = true ∧ keepBefore c = false := by
   decide
 
+inductive Shard where
+  | passed | testFailed | infrastructureFailed | inconclusive | cancelled
+  deriving DecidableEq
+
+def selected : Shard → Bool
+  | .testFailed | .infrastructureFailed | .inconclusive => true
+  | _ => false
+
+/-- A terminal immutable grader, classified by GraderOutcome. A failed step
+    marked stopped is cancelled. Non-failed terminal steps (including skips)
+    never enter selection and share the retained branch. sameSnapshot combines
+    placement, snapshot id and equality of all recorded identity fields.
+    We condition on the stopping iteration, distributed execution, an eligible
+    unsuperseded collector, published ref, matching mutation HEAD, a first Run
+    for authentication, placement and job gates, verified publication and
+    unchanged locked batch identity. Each failed guard aborts before reset,
+    so none can add a retained member to an executed batch. -/
+structure Member where
+  outcome : Shard
+  sameSnapshot : Bool
+
+def accepts (batch : List Member) : Bool :=
+  batch.all (·.sameSnapshot) && batch.any (fun m => selected m.outcome)
+
+/-- The specification depends on the typed failure, independently of the filter. -/
+def red (s : Shard) : Prop :=
+  s = .testFailed ∨ s = .infrastructureFailed ∨ s = .inconclusive
+
+/-- None is a queued shard with the previous attempt's result cleared.
+    The Run history stays available for audit. -/
+def reset (m : Member) : Option Shard :=
+  if selected m.outcome then none else some m.outcome
+
+theorem rerun_partition (batch : List Member) :
+    (batch.filter fun m => selected m.outcome).length +
+    (batch.filter fun m => !(selected m.outcome)).length = batch.length := by
+  induction batch with
+  | nil => rfl
+  | cons m ms ih =>
+    cases h : selected m.outcome <;> simp [List.filter, h] <;> omega
+
+theorem rerun_graders_never_carries_red_forward (m : Member) :
+    reset m = none ↔ red m.outcome := by
+  rcases m with ⟨s, same⟩
+  cases s <;> simp [reset, selected, red]
+
+theorem rerun_kept_nothing_read_changed {batch : List Member} (ok : accepts batch)
+    {m : Member} (member : m ∈ batch) {old : Shard} (kept : reset m = some old) :
+    m.sameSnapshot ∧ old = m.outcome ∧ ¬ red old := by
+  simp only [accepts, Bool.and_eq_true] at ok
+  have same := List.all_eq_true.mp ok.1 m member
+  refine ⟨same, ?_⟩
+  rcases m with ⟨s, same⟩
+  cases s <;> simp [reset, selected] at kept <;> subst old <;> simp [red]
+
 end RepairReuse
 end SyrusModel

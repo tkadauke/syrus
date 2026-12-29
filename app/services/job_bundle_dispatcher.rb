@@ -20,7 +20,8 @@ class JobBundleDispatcher
   def self.try_dispatch!(repository, bypass_cooldown: false) = new(repository, bypass_cooldown: bypass_cooldown).try_dispatch!
   def self.blocker_reason(repository, bypass_cooldown: false) = new(repository, bypass_cooldown: bypass_cooldown).blocker_reason
 
-  def initialize(repository, bypass_cooldown: false)
+  def initialize(repository, bypass_cooldown: false, repair: nil)
+    @repair = repair
     @repository = repository
     @bypass_cooldown = bypass_cooldown
   end
@@ -29,7 +30,7 @@ class JobBundleDispatcher
     cancel_obsolete_automatic_visual_diffs!
     return if blocker_reason
 
-    result = LandingBundleAssembler.for_repository(@repository)
+    result = @repair&.assembly || LandingBundleAssembler.for_repository(@repository)
     return unless result.ready?
 
     # Drain an in-flight deletion before taking the member locks. The locked
@@ -65,6 +66,8 @@ class JobBundleDispatcher
       raise ActiveRecord::Rollback if base_branch.blank?
       landing_lane = WorkDefinitions.free_landing_lane_for(members.last, policy: delivery_policy)
 
+      WorkUnitLock.serialize_landing!(members.last.repository_id)
+      @repair&.check_reservation!
       train = MergeTrain.create!(
         repository: @repository,
         base_branch: base_branch,
@@ -76,7 +79,8 @@ class JobBundleDispatcher
         job.landing_failure_code = nil
         job.start_landing!
         job.save!
-        MergeTrainMember.create!(merge_train: train, job: job, position: index)
+        MergeTrainMember.create!(merge_train: train, job: job, position: index,
+          head_sha: @repair&.heads&.fetch(job.id) || MergeTrainMember.head_for(job))
       end
 
       workflow = WorkUnits::Launcher.instantiate(
@@ -84,6 +88,7 @@ class JobBundleDispatcher
         job: members.last,
         artifacts: {
           "merge_train_id" => train.id,
+          **(@repair ? @repair.artifacts : {}),
           # Pin the train's target. Without it the workspace base falls back to
           # the anchor Job's open stack parent, and landing_fix diffs the whole
           # integration branch against that member branch instead of the base.
@@ -142,7 +147,7 @@ class JobBundleDispatcher
     # bundle that already cannot form -- never to prevent one that can. Naming
     # the work that removed a candidate is far more actionable than the
     # assembler's "fewer than N same-tier Jobs".
-    readiness = LandingBundleAssembler.for_repository(@repository)
+    readiness = @repair&.assembly || LandingBundleAssembler.for_repository(@repository)
     return candidate_exclusion_reason || readiness.reason unless readiness.ready?
 
     return "landing queue is paused" if landing_queue_paused?(readiness.members)

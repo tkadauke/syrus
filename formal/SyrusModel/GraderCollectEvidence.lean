@@ -1,3 +1,5 @@
+import SyrusModel.RepairReuse
+
 /-!
 # A successful grader collect is backed by evidence for every required grader
 
@@ -125,6 +127,106 @@ theorem before_ci_advisory_counterexample :
 theorem fixed_ci_advisory_rejected :
     (collect true [.passed, .infrastructureFailed]).passes = false := by
   decide
+
+/-- One position per required member in collector order. The old and fresh
+    categories are observations after adjudication inputs have been gathered.
+    A queued member contributes only its replacement Run's evidence once the
+    barrier fires. Unselected members keep their original evidence. The job
+    transaction, Run completion, and barrier scheduling are assumed here. -/
+structure RerunEntry where
+  member : RepairReuse.Member
+  old : Evidence
+  fresh : Evidence
+
+def replacement (entry : RerunEntry) : Evidence :=
+  match RepairReuse.reset entry.member with
+  | none => entry.fresh
+  | some _ => entry.old
+
+theorem rerun_pass_only_on_evidence {ci : Bool} (batch : List RerunEntry)
+    (ok : RepairReuse.accepts (batch.map (·.member)))
+    (h : (collect ci (batch.map replacement)).passes = true) :
+    (∀ e ∈ batch, e.member.sameSnapshot ∧
+      (RepairReuse.red e.member.outcome → replacement e = e.fresh) ∧
+      (¬ RepairReuse.red e.member.outcome → replacement e = e.old)) ∧
+    ∀ result ∈ (applyOverrides (batch.map replacement)).1, accepted result = true := by
+  refine ⟨?_, pass_only_on_evidence h⟩
+  intro e he
+  simp only [RepairReuse.accepts, Bool.and_eq_true] at ok
+  have same := List.all_eq_true.mp ok.1 e.member (List.mem_map.mpr ⟨e, he, rfl⟩)
+  refine ⟨same, ?_, ?_⟩
+  · intro red
+    simp [replacement, (RepairReuse.rerun_graders_never_carries_red_forward e.member).mpr red]
+  · intro kept
+    unfold replacement
+    split
+    · rename_i hreset
+      exact False.elim (kept ((RepairReuse.rerun_graders_never_carries_red_forward e.member).mp hreset))
+    · rfl
+
+/-- One immutable required plan downstream of a review. A committed skip
+or panel override makes the continuation runnable. Only collection writes
+grader results. Dispatch must observe a successful collect before advancing.
+Other steps, failed transactions and repeated requests stutter. -/
+inductive GateEvent where
+  | skip | panel | collectPlan | dispatch
+  deriving DecidableEq
+
+structure GateState where
+  released : Bool := false
+  result : Option Verdict := none
+  advanced : Bool := false
+
+def gateStep (input : List Evidence) (s : GateState) : GateEvent → GateState
+  | .skip | .panel => { s with released := true }
+  | .collectPlan =>
+    if s.released && s.result.isNone then { s with result := some (collect false input) } else s
+  | .dispatch =>
+    if s.result.any (·.passes) then { s with advanced := true } else s
+
+def GateState.safe (input : List Evidence) (s : GateState) : Prop :=
+  (∀ v, s.result = some v → s.released = true ∧ v = collect false input) ∧
+  (s.advanced = true → s.result = some (collect false input) ∧ (collect false input).passes = true)
+
+theorem gate_preserves (input : List Evidence) (s : GateState) (e : GateEvent)
+    (h : s.safe input) : (gateStep input s e).safe input := by
+  cases e with
+  | skip | panel => exact ⟨fun v hv => ⟨rfl, (h.1 v hv).2⟩, h.2⟩
+  | collectPlan =>
+    simp only [gateStep]
+    split
+    · rename_i guard
+      simp at guard
+      exact ⟨fun v hv => ⟨guard.1, (Option.some.inj hv).symm⟩, fun ha => ⟨rfl, (h.2 ha).2⟩⟩
+    · exact h
+  | dispatch =>
+    simp only [gateStep]
+    split
+    · rename_i guard
+      cases hr : s.result with
+      | none => simp [hr] at guard
+      | some v =>
+        have eq := (h.1 v hr).2
+        simp [hr, eq] at guard
+        exact ⟨fun w hw => h.1 w (hr.trans hw), fun _ => ⟨congrArg some eq, guard⟩⟩
+    · exact h
+
+theorem review_schedule_safe (input : List Evidence) (events : List GateEvent)
+    (s : GateState) (h : s.safe input) : (events.foldl (gateStep input) s).safe input := by
+  induction events generalizing s with
+  | nil => exact h
+  | cons e rest ih => exact ih _ (gate_preserves input s e h)
+
+theorem review_preserves_grader_gate (input : List Evidence) (events : List GateEvent) :
+    let final := events.foldl (gateStep input) ({} : GateState)
+    final.advanced = true ∨ (∃ v, final.result = some v ∧ v.overridesConsumed > 0) →
+      final.released = true ∧ (applyOverrides input).1.all accepted = true := by
+  have h := review_schedule_safe input events {} (by simp [GateState.safe])
+  intro final action
+  rcases action with advanced | ⟨v, result, consumed⟩
+  · exact ⟨(h.1 _ (h.2 advanced).1).1, (h.2 advanced).2⟩
+  · obtain ⟨released, rfl⟩ := h.1 v result
+    exact ⟨released, override_consumed_only_when_gate_can_advance consumed⟩
 
 end GraderCollectEvidence
 end SyrusModel

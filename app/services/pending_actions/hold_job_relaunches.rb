@@ -5,7 +5,7 @@ module PendingActions
     repairs_job!
 
     def execute
-      Repairs::JobOperation.call(job: repair_action_job, operation: "hold", user:, origin: "tool")
+      Repairs::JobOperation.call(job: execution_repair_job!, operation: "hold", user:, origin: "tool")
     end
 
     def validate_payload(errors)
@@ -15,5 +15,9 @@ module PendingActions
 
     def presentation_label = I18n.t("repairs.hold.label", job: presentation_job_slug)
     def presentation_detail = I18n.t("repairs.hold.detail")
+
+    private
+
+    def repair_action_job_or_nil = execution_repair_job!
   end
 end

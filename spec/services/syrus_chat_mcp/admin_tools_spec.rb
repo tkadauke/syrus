@@ -509,6 +509,7 @@ RSpec.describe "Mcp::Tools admin tools" do
   it "rejects a cancel_stale_work group as a whole when one target is ineligible" do
     eligible_workflow = Factories.job(user: admin, repository: repository).initial_run.step.workflow
     ineligible_workflow = Factories.job(user: admin, repository: repository).initial_run.step.workflow
+    ineligible_workflow.runs.update_all(state: "succeeded", finished_at: Time.current)
     ineligible_workflow.update!(state: "succeeded", finished_at: Time.current)
 
     expect {
@@ -526,7 +527,7 @@ RSpec.describe "Mcp::Tools admin tools" do
     }.not_to change(PendingActionGroup, :count)
 
     expect(@response.dig(:result, :isError)).to be(true)
-    expect(error_text(@response)).to include(ineligible_workflow.job.slug, "cannot transition to cancelled")
+    expect(error_text(@response)).to include("Workflow ids are not active work for #{ineligible_workflow.job.slug}: #{ineligible_workflow.id}")
     expect(ChatPendingAction.count).to eq(0)
   end
 

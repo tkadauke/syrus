@@ -27,7 +27,8 @@ class MergeTrainDispatcher
   def self.try_dispatch!(epic, bypass_cooldown: false) = new(epic, bypass_cooldown: bypass_cooldown).try_dispatch!
   def self.blocker_reason(epic, bypass_cooldown: false) = new(epic, bypass_cooldown: bypass_cooldown).blocker_reason
 
-  def initialize(epic, bypass_cooldown: false)
+  def initialize(epic, bypass_cooldown: false, repair: nil)
+    @repair = repair
     @epic = epic
     @bypass_cooldown = bypass_cooldown
   end
@@ -35,7 +36,7 @@ class MergeTrainDispatcher
   def try_dispatch!
     return if blocker_reason
 
-    result = LandingBundleAssembler.for_epic(@epic)
+    result = @repair&.assembly || LandingBundleAssembler.for_epic(@epic)
     return unless result.ready?
 
     # Do not wait on a deletion claim while retaining the Epic/member locks:
@@ -65,6 +66,8 @@ class MergeTrainDispatcher
       raise ActiveRecord::Rollback if base_branch.blank?
       landing_lane = WorkDefinitions.free_landing_lane_for(members.last, policy: delivery_policy)
 
+      WorkUnitLock.serialize_landing!(members.last.repository_id)
+      @repair&.check_reservation!
       train = MergeTrain.create!(
         epic: @epic,
         repository: @epic.repository,
@@ -76,7 +79,8 @@ class MergeTrainDispatcher
         job.landing_failure_code = nil
         job.start_landing!
         job.save!
-        MergeTrainMember.create!(merge_train: train, job: job, position: index)
+        MergeTrainMember.create!(merge_train: train, job: job, position: index,
+          head_sha: @repair&.heads&.fetch(job.id) || MergeTrainMember.head_for(job))
       end
 
       workflow = WorkUnits::Launcher.instantiate(
@@ -84,6 +88,7 @@ class MergeTrainDispatcher
         job: members.last,
         artifacts: {
           "merge_train_id" => train.id,
+          **(@repair ? @repair.artifacts : {}),
           # Pin the train's target. Without it the workspace base falls back to
           # the anchor Job's open stack parent, and landing_fix diffs the whole
           # integration branch against that member branch instead of the base.
@@ -120,7 +125,7 @@ class MergeTrainDispatcher
       return cooldown_reason(failed_train)
     end
 
-    readiness = LandingBundleAssembler.for_epic(@epic)
+    readiness = @repair&.assembly || LandingBundleAssembler.for_epic(@epic)
     return readiness.reason unless readiness.ready?
     if (entry = blocked_member_entry(readiness.members))
       return "#{entry.job.slug} is blocked: #{entry.blocked_reason.fetch(:key)}"
@@ -251,7 +256,7 @@ class MergeTrainDispatcher
     unit = LandingQueueProcessor.landing_units(Job.where(id: members.map(&:id))).first
     return [] unless unit
 
-    unit.blocker_jobs
+    unit.blocker_jobs.reject { |job| @repair&.excluded_ids&.include?(job.id) }
   end
 
   def landing_branch_result_for(members)

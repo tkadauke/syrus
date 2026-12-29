@@ -1402,6 +1402,66 @@ describe("JobDetailView", () => {
     expect(screen.getByRole("menuitem", { name: "Give feedback" })).toBeInTheDocument()
   })
 
+  it("submits the exact failed Run choice from the Job menu", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Retrying." }))
+    const path = "/api/v1/app/jobs/1/workflows/2/retry_step?mode=agent_retry&choice=bound"
+    const payload = jobPayload({ job: { ...baseJob(), state: "failed", summary_state: "failed" } })
+    const option = { path, choice: "bound", label: "Retry with up to 80 turns (claude)" }
+    renderJobDetail({ ...payload, actions: { ...payload.actions, agent_retries: [option] } })
+    openOverflowMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: option.label }))
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(path, expect.objectContaining({ method: "POST" })))
+  })
+
+  it("reruns failed graders on their snapshot without a repair dialog", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Retrying." }))
+    const path = "/api/v1/app/jobs/1/workflows/2/retry_step?mode=rerun_graders"
+    const payload = jobPayload({ job: { ...baseJob(), state: "failed", summary_state: "failed" } })
+    renderJobDetail({
+      ...payload,
+      actions: {
+        ...payload.actions,
+        retry_failed_step_action: null,
+        rerun_graders_action: { key: "rerun_graders", label: "Rerun failed graders", path }
+      }
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Rerun failed graders" }))
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(path, expect.objectContaining({ method: "POST" })))
+  })
+
+  it.each([true, false])("collects source retry feedback after cleanup (required %s)", async (required) => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Retrying." }))
+    const path = "/api/v1/app/jobs/1/workflows/2/retry_step?mode=retry_from_source"
+    const payload = jobPayload({ job: { ...baseJob(), state: "failed", summary_state: "failed" } })
+    renderJobDetail({
+      ...payload,
+      actions: {
+        ...payload.actions,
+        retry_failed_step_action: null,
+        retry_from_source_action: { key: "retry_from_source", label: "Retry from source", path, guidance_required: required }
+      }
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Retry from source" }))
+    const dialog = within(screen.getByRole("dialog"))
+    expect(dialog.getByText(/without unpublished commits/)).toBeInTheDocument()
+    expect(dialog.queryByLabelText("Provider")).not.toBeInTheDocument()
+    const submit = dialog.getByRole("button", { name: "Retry from source" })
+    if (required) {
+      expect(submit).toBeDisabled()
+      fireEvent.change(dialog.getByLabelText("Feedback"), { target: { value: "Repair the flaky check" } })
+    }
+    fireEvent.click(submit)
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith(
+        path,
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify(required ? { retry_context: "Repair the flaky check" } : {})
+        })
+      )
+    )
+  })
+
   it("combines retry implementation provider and feedback variants into one modal action", async () => {
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(jsonResponse({ message: "Retrying." }))
     const payload = jobPayload({ job: { ...baseJob(), state: "failed", summary_state: "failed" } })

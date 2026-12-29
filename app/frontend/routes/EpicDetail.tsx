@@ -1,3 +1,4 @@
+import { TrainRepairs } from "../components/TrainRepairs"
 import { RelativeTimestamp } from "../components/RelativeTimestamp"
 import { PageHeading, SectionHeading } from "../components/Heading"
 import { formatRelativeDate } from "../lib/relativeTime"
@@ -405,6 +406,7 @@ function MergeTrainStatusBanner({ status }: { status: MergeTrainStatus }) {
         {status.branch ? <code className="break-all rounded bg-white/60 px-1.5 py-0.5 font-mono text-xs dark:bg-black/20">{status.branch}</code> : null}
       </div>
       <p className="mt-1 text-xs opacity-90">{mergeTrainDetail(status, t)}</p>
+      {status.repairs?.length ? <TrainRepairs status={status} /> : null}
     </div>
   )
 }

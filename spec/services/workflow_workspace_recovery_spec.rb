@@ -22,6 +22,15 @@ RSpec.describe WorkflowWorkspaceRecovery do
     allow(WorkflowWorkspaceLifecycle).to receive(:record_identity!)
   end
 
+  it "resolves a recorded PR head without a workspace parent directory" do
+    job.update!(pr_number: 17, mergeability_head_sha: candidate.sha)
+    ref = "refs/pull/17/head"
+    allow(GithubAuthenticatedGit).to receive(:run).and_yield("remote")
+    expect(git).to receive(:run).with("ls-remote", "remote", ref, chdir: Dir.tmpdir,
+      env: { "GIT_TERMINAL_PROMPT" => "0" }).and_return("#{candidate.sha}\t#{ref}\n")
+    expect(described_class.new(workflow:, workspace:, git:).retry_point).to have_attributes(source: "pr_head", sha: candidate.sha)
+  end
+
   def pending_run_job(run, queue_name:)
     ensure_solid_queue_test_tables!
     job = SolidQueue::Job.create!(

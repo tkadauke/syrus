@@ -154,6 +154,59 @@ RSpec.describe "Job repair availability conformance", type: :request do
     [ job, workflow, run ]
   end
 
+  it "reports a stale credential check if registration loses the failed source" do
+    job, workflow, run = failed_attempt
+    provider = AgentProviders.for(run.agent_provider)
+    allow(provider).to receive(:configured_for_user?).and_return(true)
+    allow(provider).to receive(:configured_for_account?).and_return(true)
+    allow(App::ProviderAvailability).to receive(:for_user).and_return({ open: false })
+    run.step.update!(details: { "failure_code" => "provider_auth_expired" })
+    option = payload(job).dig("actions", "agent_retries").find { |entry| entry["operation"] == "recheck_external" }
+    allow_any_instance_of(RetryJobs::Modes::AgentRetry).to receive(:enqueue_probe).and_wrap_original do |original, **args|
+      run.step.runs.create!(job:, trigger_kind: "initial", state: "failed")
+      original.call(**args)
+    end
+
+    expect { post option.fetch("path"), as: :json }.not_to change(ProviderProbe, :count)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body.dig("error", "code")).to eq("repair_unavailable")
+    expect(workflow.reload).to be_failed
+  end
+
+  it "offers only the bound budget retry and rechecks it on submission" do
+    job, workflow, run = failed_attempt
+    provider = AgentProviders.for(run.agent_provider)
+    allow(provider).to receive(:configured_for_user?).and_return(true)
+    allow(provider).to receive(:configured_for_account?).and_return(true)
+    allow(App::ProviderAvailability).to receive(:for_user).and_return({ open: false })
+    run.update!(agent_outcome: "error_max_turns", artifacts: { "exhausted_turn_budget" => 42 })
+    option = payload(job).dig("actions", "agent_retries").sole
+    expect(option).to include("operation" => "increase_budget", "max_turns" => 84)
+    post option.fetch("path").sub(option.fetch("choice"), "stale"), as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(workflow.reload).to be_failed
+    post option.fetch("path"), as: :json
+    expect(response).to have_http_status(:ok)
+    expect(workflow.reload.latest_run.artifacts.dig("operator_retry", "max_turns")).to eq(84)
+    expect(job.recovery_interventions.last.action).to eq("increase_budget")
+  end
+
+  it "preserves a no-progress guidance requirement after workspace cleanup" do
+    job, workflow, run = failed_attempt(cleaned_up: true)
+    workflow.update!(failure_reason: GraderLoopProgress::NO_PROGRESS_REASON)
+    WorkflowSourceSnapshots.record!(workflow:, creator_step: run.step, source_ref: "refs/syrus/snapshot",
+      source_sha: "a" * 40, tree_sha: "b" * 40)
+    allow_any_instance_of(WorkflowWorkspaceRecovery).to receive(:remote_sha).and_return("a" * 40)
+    action = payload(job).dig("actions", "retry_from_source_action")
+    expect(action.fetch("guidance_required")).to be(true)
+    post action.fetch("path"), as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(workflow.reload).to be_failed
+    post action.fetch("path"), params: { retry_context: "Fix the clock dependency" }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(workflow.reload.artifact("replay_context")).to include("Fix the clock dependency")
+  end
+
   def implementation_retry_job
     job = Factories.job(repository:, user:)
     job.update!(state: "failed")
@@ -167,6 +220,34 @@ RSpec.describe "Job repair availability conformance", type: :request do
   # executor and one state it refuses. Compare that result with the operation
   # entry serialized by the Job-detail request in the same state.
   {
+    "rerun_graders" => {
+      available: -> {
+        job, workflow, run = failed_attempt(cleaned_up: true)
+        allow(Feature).to receive(:distributed_workflow_dag_enabled?).and_return(true)
+        allow(WorkflowSourceSnapshots::RerunPublisher).to receive(:ensure!)
+        snapshot = WorkflowSourceSnapshots.record!(workflow:, creator_step: run.step, source_ref: "refs/syrus/snapshot",
+          source_sha: "a" * 40, tree_sha: "b" * 40)
+        run.step.update!(kind: "grader", placement_policy: Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+          details: { "source_snapshot_id" => snapshot.id, "timed_out" => true })
+        workflow.steps.create!(kind: "grader_collect", position: 2, state: "failed")
+        expect(payload(job).dig("actions", "rerun_graders_action", "label")).to eq("Rerun failed graders")
+        [ job, workflow ]
+      },
+      unavailable: -> { failed_attempt(cleaned_up: true) },
+      request: ->(records) { post "/api/v1/app/jobs/#{records[0].id}/workflows/#{records[1].id}/retry_step?mode=rerun_graders", as: :json }
+    },
+    "retry_from_source" => {
+      available: -> {
+        job, workflow, run = failed_attempt(cleaned_up: true)
+        WorkflowSourceSnapshots.record!(workflow:, creator_step: run.step, source_ref: "refs/syrus/snapshot",
+          source_sha: "a" * 40, tree_sha: "b" * 40)
+        allow_any_instance_of(WorkflowWorkspaceRecovery).to receive(:remote_sha).and_return("a" * 40)
+        expect(payload(job).dig("actions", "retry_from_source_action", "label")).to eq("Retry from source")
+        [ job, workflow ]
+      },
+      unavailable: -> { failed_attempt(cleaned_up: true) },
+      request: ->(records) { post "/api/v1/app/jobs/#{records[0].id}/workflows/#{records[1].id}/retry_step?mode=retry_from_source", as: :json }
+    },
     "retry_step" => {
       available: -> { failed_attempt },
       unavailable: -> { failed_attempt(cleaned_up: true) },
@@ -233,12 +314,62 @@ RSpec.describe "Job repair availability conformance", type: :request do
     end
   end
 
+  it "blocks rebuild and ejection before confirmation when GitHub credentials are missing" do
+    epic = Factories.epic(user:, repository:, state: "in_progress")
+    train = MergeTrain.create!(epic:, repository:, base_branch: repository.default_branch, state: "failed")
+    jobs = [ 1, 2 ].map do |number|
+      job = Factories.job_record(user:, repository:, epic:, state: "approved", issue_number: number,
+        pr_number: number, branch_name: "feature-#{number}")
+      train.members.create!(job:, position: number, head_sha: number.to_s * 40)
+      job
+    end
+    workflow = Workflow.create!(job: jobs.last, trigger_kind: "merge_train", state: "failed", artifacts: { "merge_train_id" => train.id })
+    step = Step.create!(workflow:, kind: "merge_train_build", state: "failed", position: 1)
+    run = Run.create!(job: jobs.last, step:, trigger_kind: "merge_train", state: "failed")
+    RunDiagnostic.create!(run:, error_class: "Steps::Base::StepFailed", problem_code: "merge_train_rebase_conflict",
+      problem_evidence: { member_job_id: jobs.last.id })
+
+    expect(user.github_token).to be_blank
+    %w[rebuild_train eject_member].each do |operation|
+      [ true, false ].each do |preview|
+        repair(jobs.last, operation, train_id: train.id, preview:)
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body.fetch("error")).to eq(
+          "code" => "train_credentials_unavailable",
+          "message" => I18n.t!("repairs.availability.train_credentials_unavailable")
+        )
+      end
+    end
+    expect(train.members.reload.map(&:state)).to eq(%w[included included])
+    expect(jobs.map { |job| job.reload.state }).to eq(%w[approved approved])
+    expect(MergeTrain.where(epic:).count).to eq(1)
+  end
+
+  it "checks a train before confirmation and refuses a changed PR on execution" do
+    epic = Factories.epic(user:, repository:, state: "in_progress")
+    job = Factories.job_record(user:, repository:, epic:, state: "approved", pr_number: 21, branch_name: "feature")
+    train = MergeTrain.create!(epic:, repository:, base_branch: repository.default_branch, state: "failed")
+    train.members.create!(job:, position: 0, head_sha: "a" * 40)
+    client = instance_double(GithubClient)
+    allow(GithubClient).to receive(:for).and_return(client)
+    pr = Struct.new(:state, :mergeable, :head).new("open", true, Struct.new(:sha).new("a" * 40))
+    allow(client).to receive(:pull_request).and_return(pr)
+    expect(offered?(job, "rebuild_train")).to be(true)
+    repair(job, "rebuild_train", train_id: train.id, preview: true)
+    expect(response).to have_http_status(:ok)
+    expect(job.reload).to be_approved
+    pr.state = "closed"
+    repair(job, "rebuild_train", train_id: train.id)
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(job.reload).to be_approved
+  end
+
   it "keeps every reserved operation hidden while it has no executor" do
     job = Factories.job_record(user:, repository:)
     entries = payload(job).dig("actions", "repair_availability")
     executable = %w[
-      retry_step retry_from_source resume_session answer_question repair_ci new_attempt rebase
-      hold close_no_change abandon release_lock recheck_external reconcile break_glass approve reopen
+      retry_step retry_from_source rerun_graders resume_session answer_question repair_ci new_attempt rebase
+      rebuild_train eject_member hold close_no_change abandon release_lock recheck_external increase_budget switch_provider reconcile break_glass approve reopen
     ]
     reserved = Repairs::Availability::OPERATIONS - executable
 

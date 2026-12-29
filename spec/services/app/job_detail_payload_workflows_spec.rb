@@ -1819,6 +1819,35 @@ RSpec.describe App::JobDetailPayload, :ci_only do
         run
       end
 
+      it "is false when the only workflow is running" do
+        job = Factories.job_record(repository: repo, state: "running")
+        workflow = Workflow.create!(job:, trigger_kind: "initial", state: "running")
+        step = Step.create!(workflow:, kind: "implement", position: 1, state: "running")
+        Run.create!(job:, step:, trigger_kind: "initial", state: "running", started_at: Time.current)
+
+        expect(workflows_payload_for(job).dig(:workflows, 0, :steps, 0, :runs, 0, :can_resume)).to be(false)
+      end
+
+      it "keeps session queries constant across failed runs without a captured session" do
+        job = Factories.job_record(repository: repo)
+        workflow = Workflow.create!(job:, trigger_kind: "initial", state: "failed")
+        step = Step.create!(workflow:, kind: "implement", position: 1, state: "failed")
+        counts = [ 1, 4 ].map do |count|
+          (count - step.runs.count).times do
+            Run.create!(job:, step:, trigger_kind: "initial", state: "failed", finished_at: 5.minutes.ago)
+          end
+          queries = ActiveRecord::Base.uncached do
+            capture_sql do
+              runs = workflows_payload_for(job).dig(:workflows, 0, :steps, 0, :runs)
+              expect(runs.pluck(:can_resume)).to eq(Array.new(count, false))
+            end
+          end
+          queries.grep(/FROM [`"]?provider_sessions[`"]?/i).size
+        end
+
+        expect(counts.last).to eq(counts.first)
+      end
+
       it "is true for a failed run with a captured session when no other run is active" do
         job = Factories.job_record(repository: repo)
         workflow = Workflow.create!(job: job, trigger_kind: "initial", state: "failed")

@@ -56,5 +56,15 @@ theorem after_newest (attempts : List Attempt) (id : Nat) (h : after attempts = 
     · simp only [hc, if_true, Option.some.injEq] at h; simp [h]
     · simp [hc] at h
 
+/-- A requested Workflow and the evidence it owns must still be newest
+when the retry takes the Job lock. -/
+def retryFromSource (attempts : List Attempt) (requested : Nat) : Bool :=
+  after attempts == some requested
+
+theorem retry_from_source_newest (attempts : List Attempt) (requested : Nat)
+    (accepted : retryFromSource attempts requested = true) :
+    attempts.getLast?.map (·.id) = some requested :=
+  after_newest attempts requested (by simpa [retryFromSource] using accepted)
+
 end CheckpointLineage
 end SyrusModel

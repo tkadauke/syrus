@@ -29,6 +29,11 @@ module App
         recovery_timeline: recovery_timeline,
         recovery: recovery_action,
         failed_step: failed_step_action,
+        agent_retries: repair_availability.offered_choices.map do |choice|
+          choice.presentation.merge("path" => "/api/v1/app/jobs/#{job.id}/workflows/#{latest_workflow.id}/retry_step?mode=agent_retry&choice=#{choice.identity}")
+        end,
+        rerun_graders: grader_action,
+        retry_from_source: source_action,
         failed_step_blocker: failed_step_blocker&.as_json,
         implementation: implementation_action,
         availability: repair_availability.entries.transform_values(&:as_json),
@@ -76,6 +81,28 @@ module App
         step_kind: failed_step.kind,
         step_label: Step::Kind.label_for(failed_step.kind),
         path: "/api/v1/app/jobs/#{job.id}/workflows/#{latest_workflow.id}/retry_step"
+      }
+    end
+
+    def grader_action
+      return unless repair_availability.rerun_graders.available?
+
+      {
+        key: "rerun_graders", label: I18n.t("repairs.rerun_graders"),
+        workflow_id: latest_workflow.id,
+        path: "/api/v1/app/jobs/#{job.id}/workflows/#{latest_workflow.id}/retry_step?mode=rerun_graders"
+      }
+    end
+
+    def source_action
+      return unless repair_availability.retry_from_source.available?
+
+      {
+        guidance_required: RetryJobs::Modes::RetryFromSource.guidance_required?(recovery_decision, workflow: latest_workflow),
+        key: "retry_from_source", label: I18n.t("repairs.retry_from_source"),
+        workflow_id: latest_workflow.id, step_id: failed_step.id, step_kind: failed_step.kind,
+        step_label: Step::Kind.label_for(failed_step.kind),
+        path: "/api/v1/app/jobs/#{job.id}/workflows/#{latest_workflow.id}/retry_step?mode=retry_from_source"
       }
     end
 

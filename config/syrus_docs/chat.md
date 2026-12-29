@@ -139,15 +139,60 @@ pending-confirmation path where applicable, since batching several
 approvals/unapprovals behind one operator confirmation is exactly the
 higher-risk case this infrastructure exists for.
 
+### Retry an agent or resolve a review
+
+After an agent reaches its turn limit, the Job recovery card can offer
+twice the previous limit, up to 1,000 turns. The change applies to one Run.
+You can also select a healthy alternate provider allowed by the routing
+rule for that step. Both options start a fresh session.
+
+After fixing provider credentials, choose **Check credentials and retry**
+for the affected provider. Syrus checks that account on a worker. Only a
+successful check can start one retry of the same failed Run. If the check
+fails, refresh the Job to see the result and verify your credentials.
+Repeated requests share the same queued or running check. If it stalls for
+three minutes in either state, request another check to replace it.
+In chat, call `retry_job` with one `job_id` and `mode: "agent_retry"`
+to list choices. Repeat with the returned `choice` to request confirmation.
+
+In the Workflow graph, an authorized operator can skip an optional review
+that could not run, or override an entire panel that requested changes
+before its repair starts. Inspect the evidence and try to fix the cause
+first. Give a reason for the override. It applies once to that Job and
+commit. Member votes remain visible and required reviews cannot be skipped.
+In chat, use `inspect_workflow_outcome_overrides` and
+`request_workflow_outcome_override` with the exact fingerprint.
+
+In Coding Mode, `refresh_push_credentials` renews the GitHub App token or
+reads the current personal access token for the attached checkout. It
+checks repository access without pushing changes or exposing the token.
+
+### Rerun failed graders
+
+Choose **Rerun failed graders** on the Job or use `retry_job` with
+`mode: "rerun_graders"` to retry failed, timed-out and infrastructure-failed
+distributed shards at the same commit. Passing shards keep their results.
+This works after workspace cleanup and after the grade loop exhausts its
+attempts. Syrus checks the snapshot ref and restores a missing ref from the
+exact commit when available. A conflicting ref or an unavailable commit
+stops the rerun.
+
 `retry_job` accepts an explicit retry mode for both single and grouped calls.
 Use `auto` (the default) to select the canonical recovery operation without
 changing the base, `failed_step` to resume, rerun, or repair the failed step or
-grader loop against the same
-immutable source snapshot, `implementation` to begin a fresh implementation
-attempt from the Job's current effective base, and `refresh_base` to restore a
-published mutation checkpoint onto the current effective base. Base refresh
-requires an audit `reason`. `failed_step` and `implementation` also accept a
-`context`: operator guidance for the retrying agent. With `failed_step` it joins
+grader loop against the same immutable source snapshot, and `retry_from_source`
+to retry that step after workspace loss or corruption or when the worker
+holding it is gone. If a timeout leaves the workspace usable on a live worker,
+use `failed_step`. A source retry uses a verified snapshot, checkpoint,
+published mutation or recorded PR head. Local edits and
+session state are unavailable in the fresh checkout. Only steps using the
+pinned Workflow workspace qualify. Distributed graders keep their own immutable
+snapshot. Supply `context` if a repair loop stopped for lack of progress, even
+after cleanup. Use `implementation` for a fresh attempt from the Job's
+current effective base and `refresh_base` to restore a published mutation
+checkpoint onto that base. Base refresh requires an audit `reason`.
+`failed_step`, `retry_from_source` and `implementation` also accept operator
+guidance in `context`. With either step retry it joins
 the existing attempt's operator context, so the next repair round sees it on
 the current branch -- the way to steer a Job that has not reached implemented,
 where `submit_chat_feedback` does not apply yet. With `implementation` it is the
@@ -159,8 +204,8 @@ succeeds; an upstream failure fails that dependent without launching it.
 Members still report outcomes independently, and a later failure does not
 roll back an earlier successful refresh.
 
-Recovery operations are intentionally distinct. A measured failure or a
-no-progress grader loop requires specific `context`; without it `retry_job`
+Agent repairs after a measured failure or a no-progress grader loop require
+specific `context`. Without it `retry_job`
 returns `guidance_required`, the persistent failures, and editable suggested
 guidance without creating a pending action. Recovery recommendations come from
 the failed Step handler's declaration after workflow-shape and retry-policy

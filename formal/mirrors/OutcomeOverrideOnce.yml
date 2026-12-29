@@ -14,6 +14,94 @@ models:
       timestamps, telemetry, permissions, failure classification, database
       errors and transaction rollback are outside the safety property.
   mirrors:
+  - path: app/services/workflow_outcome_overrides/candidate_resolver.rb
+    owner: CandidateResolver
+    method: candidates
+    sha: ae070bc9f8a26448
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    method: record_skip!
+    sha: 7c76c56a8cdc32f8
+  - path: app/services/workflow_outcome_overrides/candidate_resolver.rb
+    owner: CandidateResolver
+    method: review_candidates
+    sha: 349046ead06f4d21
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    constant: UNAVAILABLE
+    sha: d8855bc74a8bf0c3
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    method: initialize
+    sha: bc664795707b96b2
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    method: candidate
+    sha: 3326bb5e8d10c217
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    method: consume!
+    sha: 3cb134ea9be3bd82
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    method: details
+    sha: cca05e8cacda9d99
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    method: kind
+    sha: 3bc92e9cb918d8ff
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    method: head
+    sha: 402f3b996a101580
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    method: skip_candidate
+    sha: e8183a17ec2cb8a4
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    method: panel_candidate
+    sha: 147760ea24e0998e
+  - path: app/services/workflow_outcome_overrides/review_gate.rb
+    owner: ReviewGate
+    method: build
+    sha: 0fb92e7032e2915b
+  - path: app/services/workflow_outcome_overrides/gate_registry.rb
+    owner: GateRegistry
+    method: default
+    sha: 7c1f2d4c16ad89b1
+  - path: app/services/workflow_outcome_overrides/resumers/optional_review.rb
+    owner: OptionalReview
+    method: self.call
+    sha: 34fe72f12889cc3d
+  - path: app/services/workflow_outcome_overrides/resumers/panel.rb
+    owner: Panel
+    method: call
+    sha: f754594fc31ae759
+  - path: app/services/workflow_outcome_overrides/resumers/panel.rb
+    owner: Panel
+    method: apply_evidence
+    sha: 4dfdd574e29a33d6
+  - path: app/services/workflow_outcome_overrides/resumers/review.rb
+    owner: Review
+    method: apply_evidence
+    sha: 10c16ad97f7ba391
+  - path: app/services/workflow_outcome_overrides/resumers/review.rb
+    owner: Review
+    method: locked_loop_segment
+    sha: d18d000bd00632ab
+  - path: app/services/workflow_outcome_overrides/resumers/review.rb
+    owner: Review
+    method: ensure_loop_can_be_superseded!
+    sha: 23b63f87c918ea5f
+  - path: app/services/workflow_outcome_overrides/resumers/review.rb
+    owner: Review
+    method: supersede_repair_continuation!
+    sha: 0569fb41255426db
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: call_with_locked_job
+    sha: 399effc1c7778ab1
   - path: app/models/workflow_outcome_override.rb
     owner: WorkflowOutcomeOverride
     method: consume!
@@ -37,4 +125,4 @@ models:
   - path: app/services/workflow_outcome_overrides/resumers/review.rb
     owner: Review
     method: reconcile_active_loop!
-    sha: 6cf39323269cdd49
+    sha: e42b48335c735f37

@@ -20,14 +20,21 @@ module Mcp::Tools
       or job_ids for multiple Jobs, which creates one grouped pending action
       the operator confirms or rejects together. The call creates pending
       action(s), not Jobs, Workflows, or WorkUnits. On
-      confirmation, it creates a retry Workflow/WorkUnit and submits it through
+      confirmation, it reopens the failed step or creates a new attempt through
       normal admission control and worker-queue routing.
-      Modes are: auto (selects the canonical recovery operation), failed_step
-      (resume/rerun/repair on the same source snapshot), implementation (an
+      For a failed agent call mode agent_retry without choice to list available
+      one-run options, then repeat with the returned choice to request confirmation.
+      Recheck probes the same credentials and retries once only on success.
+      Other modes are: auto (selects the canonical recovery operation), failed_step
+      (resume/rerun/repair on the same source snapshot), retry_from_source
+      (rebuild a lost or corrupt checkout at a verified revision and retry the
+      failed step without local edits or session state), rerun_graders (rerun failed,
+      timed-out and infrastructure-failed shards on the same snapshot even after
+      cleanup or loop exhaustion, without an agent repair), implementation (an
       explicit fresh implementation attempt from the
       effective base), and refresh_base (checkpoint-aware base refresh).
-      Measured failures and no-progress stops require context with specific
-      repair guidance; without it the tool returns guidance_required and does
+      For agent repairs, measured failures and no-progress stops require specific
+      guidance in context. Without it the tool returns guidance_required and does
       not create a pending action. Infrastructure-only no-verdict outcomes may
       rerun unchanged, interrupted work resumes, and a fresh implementation
       restart must be explicitly requested. An explicitly requested implementation mode is an operator-confirmed
@@ -43,20 +50,21 @@ module Mcp::Tools
           items: { type: "integer" },
           description: "Multiple Syrus Job ids to retry as one grouped pending action."
         },
+        choice: { type: "string", description: "Exact agent_retry option from the current failed Run." },
         mode: { type: "string", enum: RetryJobs::Mode::MODES.keys, description: "Retry mode (defaults to auto)." },
-        source_workflow_id: { type: "integer", description: "Optional failed Workflow to use for failed_step, or failed/strictly eligible blocked Workflow for refresh_base." },
+        source_workflow_id: { type: "integer", description: "Optional failed Workflow to use for failed_step, rerun_graders or retry_from_source, or failed/strictly eligible blocked Workflow for refresh_base." },
         reason: { type: "string", description: "Required operator-facing audit reason for refresh_base." },
         context: {
           type: "string",
-          description: "Operator guidance for the retrying agent (failed_step and implementation modes). failed_step adds it to the existing Workflow, so the next repair round on the current branch sees it; implementation gives it to the fresh attempt from the base."
+          description: "Operator guidance for the retrying agent (failed_step, retry_from_source and implementation modes). failed_step adds it to the existing Workflow, so the next repair round on the current branch sees it; implementation gives it to the fresh attempt from the base."
         }
       }
     )
 
     class << self
-      CONTEXT_MODES = %w[failed_step implementation].freeze
+      CONTEXT_MODES = %w[failed_step implementation retry_from_source].freeze
 
-      def call(job_id: nil, job_ids: nil, mode: "auto", source_workflow_id: nil, reason: nil, context: nil, server_context:)
+      def call(choice: nil, job_id: nil, job_ids: nil, mode: "auto", source_workflow_id: nil, reason: nil, context: nil, server_context:)
         context = context.to_s.strip.presence
         if context && !CONTEXT_MODES.include?(mode.to_s)
           return Mcp::Tools.invalid("context is supported only for the #{CONTEXT_MODES.join(' and ')} modes")
@@ -67,6 +75,14 @@ module Mcp::Tools
         return error if error
 
         jobs = ids.map { |id| find_job!(id) }
+        if mode.to_s == "agent_retry"
+          return Mcp::Tools.invalid("Choose a single Job for agent_retry.") if bulk
+          return Mcp::Tools.invalid("Job execution permission required.") unless JobPolicy.new(current_user, jobs.first).manage_execution?
+          if choice.blank?
+            options = Repairs::Availability.new(jobs.first).offered_choices.map(&:presentation)
+            return Mcp::Tools.success(choices: options, pending_action_created: false)
+          end
+        end
         selection = RetryJobs::Selection.call(jobs)
         return Mcp::Tools.invalid(selection.error) unless selection.success?
         jobs = selection.jobs
@@ -105,9 +121,9 @@ module Mcp::Tools
         end
 
         guidance_needed = recoveries.values.select do |recovery|
-          recovery[:decision].recommended_action == "repair_with_guidance" &&
-            recovery[:effective_mode] == "failed_step" &&
-            context.blank?
+          next false if context.present? || !recovery[:effective_mode].in?(%w[failed_step retry_from_source])
+
+          RetryJobs::Mode.for(recovery[:effective_mode]).guidance_required?(recovery[:decision], workflow: recovery[:source])
         end
         if guidance_needed.any?
           return Mcp::Tools.success(
@@ -122,8 +138,10 @@ module Mcp::Tools
         preflights = jobs.to_h do |job|
           recovery = recoveries.fetch(job.id)
           mode_class = RetryJobs::Mode.for(recovery[:effective_mode])
-          mode_arguments = { job: job, source_workflow_id: recovery[:source]&.id, reason: reason }
+          mode_arguments = { job: job, source_workflow_id: source_workflow_id.presence || recovery[:source]&.id, reason: reason }
+          mode_arguments[:choice] = choice if recovery[:effective_mode] == "agent_retry"
           mode_arguments[:explicit_operator_intent] = true if recovery[:effective_mode] == "implementation"
+          mode_arguments[:retry_context] = context if CONTEXT_MODES.include?(recovery[:effective_mode])
           [ job.id, mode_class.new(**mode_arguments).preflight ]
         end
         selected_job_ids = jobs.map(&:id)
@@ -143,7 +161,7 @@ module Mcp::Tools
             requested_by: "agent"
           )
 
-          autonomous = AuthorizationSupport.complete_autonomous_pending_action!(pending_action, server_context, job:)
+          autonomous = mode.to_s != "agent_retry" && AuthorizationSupport.complete_autonomous_pending_action!(pending_action, server_context, job:)
 
           return Mcp::Tools.success(
             pending_action_id: pending_action.id,
@@ -186,7 +204,7 @@ module Mcp::Tools
           "job_id" => job.id,
           "mode" => mode,
           "recovery_kind" => decision.kind,
-          "recovery_action" => decision.recommended_action,
+          "recovery_action" => preflight.details["operation"] || (mode == "rerun_graders" ? mode : decision.recommended_action),
           "source_failure_classification" => decision.evidence[:failure_classification]
         }.compact
         payload["context"] = context if context.present?

@@ -1,7 +1,10 @@
 module RetryJobs
   class Mode
     MODES = {
+      "agent_retry" => "RetryJobs::Modes::AgentRetry",
+      "rerun_graders" => "RetryJobs::Modes::RerunGraders",
       "auto" => "RetryJobs::Modes::Auto",
+      "retry_from_source" => "RetryJobs::Modes::RetryFromSource",
       "failed_step" => "RetryJobs::Modes::FailedStep",
       "implementation" => "RetryJobs::Modes::Implementation",
       "refresh_base" => "RetryJobs::Modes::RefreshBase"

@@ -86,5 +86,54 @@ theorem unlocked_emergency_land_breaks_it :
     valid (fun w => w != 3) none t = true ∧ intruded 0 t = true := by
   decide
 
+/-- Admission is stricter than ordinary parallel landing. The replacement
+    still takes the normal landing lane and branch merge lock.
+    latestFailed includes newer attempts for either scope or member.
+    dispatchable combines authorization, unchanged locked identity,
+    membership, branch, dependency, approval, placement, cooldown policy,
+    rebase, holds and other dispatcher vetoes. Each veto stops dispatch
+    before insertion, so we allow arbitrary success of these gates when
+    proving exclusion. Lock conflicts and transaction failures abort. -/
+def admitRepair (latestFailed activeTrain landingLock paused dispatchable : Bool) : Bool :=
+  latestFailed && !activeTrain && !landingLock && !paused && dispatchable
+
+theorem repair_excludes_active_landing (latest active held paused ready : Bool)
+    (h : admitRepair latest active held paused ready) :
+    latest ∧ active = false ∧ held = false ∧ paused = false ∧ ready := by
+  simp [admitRepair] at h
+  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
+
+/-- One repository. Each turn is a row lock, current read, reservation,
+    commit/rollback or release. Other lanes and active trains are projected
+    onto occupancy because any one blocks admission. Preview may occur at
+    any point and confers no rights. Unsuccessful attempts can only abort.
+    The row mutex lasts through commit, including across the two current
+    reads (releases can only decrease occupancy). Ordinary parallel starts
+    remain allowed after the repair commits. -/
+inductive Gate where
+  | free | ordinary | laneInserted | checking | verified | inserted
+  deriving DecidableEq
+
+inductive Reach : Gate → Bool → Prop where
+  | initial (busy) : Reach .free busy
+  | startLane {b} : Reach .free b → Reach .ordinary b
+  | insertLane {b} : Reach .ordinary b → Reach .laneInserted b
+  | publishLane {b} : Reach .laneInserted b → Reach .free true
+  | startRepair {b} : Reach .free b → Reach .checking b
+  | check {b} : Reach .checking b → admitRepair true false b false true → Reach .verified b
+  | reserve {b} : Reach .verified b → Reach .inserted b
+  | commit {b} : Reach .inserted b → Reach .free true
+  | abort {g b} : Reach g b → Reach .free b
+  | release {g b} : Reach g b → Reach g false
+
+/-- Every finite interleaving, including a lane winning after preview.
+    At insertion the flag measures other reservations only. -/
+theorem reservation_excludes_other_lanes {g b} (h : Reach g b) :
+    g = .verified ∨ g = .inserted → b = false := by
+  induction h with
+  | check _ ok => exact fun _ => (repair_excludes_active_landing _ _ _ _ _ ok).2.2.1
+  | reserve _ ih => exact fun _ => ih (.inl rfl)
+  | _ => simp
+
 end MergeExclusion
 end SyrusModel

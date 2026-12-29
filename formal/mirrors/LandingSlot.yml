@@ -16,11 +16,11 @@ models:
   - path: app/services/landing_queue_processor.rb
     owner: LandingQueueProcessor
     method: blockage_for
-    sha: c88416c9b388b811
+    sha: 8bdce156d3016fbb
   - path: app/services/merge_train_dispatcher.rb
     owner: MergeTrainDispatcher
     method: blocker_reason
-    sha: fde3fd3946426b5c
+    sha: 2ae379c46f973790
   conformance:
     mode: pending
     note: A stateful protocol over landings and the repository slot (launch, cannot-place,

@@ -91,6 +91,9 @@ class AgentEnvironmentSnapshot
       "- MCP/tools: #{mcp_tool_summary(step)}"
     ]
 
+    if workflow && (warning = workflow.workflow_warnings.pending.where(kind: "retry_from_source").order(id: :desc).first)
+      lines << "- Workspace recovery: #{warning.redacted_title}"
+    end
     lines.concat(run_design_doc_lines)
     lines.concat(admin_links(job, workflow, run))
     lines.concat(workspace_lines)

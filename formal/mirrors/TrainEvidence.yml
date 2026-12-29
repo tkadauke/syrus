@@ -9,8 +9,62 @@ models:
       `ancestry` is the three symbols `ancestor_of_integration` returns. The other
       three inputs are the Booleans of their git predicates. The leaves are git queries
       the spec stubs, so this checks how they combine, not the git queries themselves.
-      No Ruby input falls outside the model."
+      The train_repair fixture separately exercises live PR and fetched head
+      checks for retained and deferred Jobs, including unavailable credentials.
+      Approval is observed after applying the current policy to fresh votes."
   mirrors:
+  - path: app/services/landing_approval_gate.rb
+    owner: LandingApprovalGate
+    method: self.all_satisfied?
+    sha: 5f5b95ea552e5057
+  - path: app/services/landing_approval_gate.rb
+    owner: LandingApprovalGate
+    method: self.satisfied?
+    sha: d7e44d3cb38b55e5
+  - path: app/services/landing_queue_processor.rb
+    owner: LandingQueueProcessor
+    method: landing_approval_satisfied?
+    sha: d9145f9989c05718
+  - path: app/models/merge_train_member.rb
+    owner: MergeTrainMember
+    method: self.head_for
+    sha: 0e26379f09e2cc26
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: verify!
+    sha: e18a13ef03fa3af7
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: recorded_head?
+    sha: 9e40bd3e6321398f
+  - path: app/services/steps/merge_train_build.rb
+    owner: MergeTrainBuild
+    method: call
+    sha: 844a5b1ca6524e12
+  - path: app/services/steps/merge_train_build.rb
+    owner: MergeTrainBuild
+    method: record_head!
+    sha: 2912037096916a71
+  - path: app/services/steps/merge_train_build.rb
+    owner: MergeTrainBuild
+    method: integrate!
+    sha: f478e239cf18e0f3
+  - path: app/services/steps/merge_train_build.rb
+    owner: MergeTrainBuild
+    method: verify_rebased!
+    sha: 3fd778cf463b44e7
+  - path: app/services/repairs/train.rb
+    owner: Train
+    method: identity
+    sha: 9879d066a7c213f9
+  - path: app/services/merge_train_failure_handler.rb
+    owner: MergeTrainFailureHandler
+    method: call
+    sha: 2417143ba13c8d2f
+  - path: app/services/merge_train_failure_handler.rb
+    owner: MergeTrainFailureHandler
+    method: unaffected_by_conflict?
+    sha: c26862ffa394899d
   - path: app/services/steps/merge_train_land.rb
     owner: MergeTrainLand
     method: member_landed?

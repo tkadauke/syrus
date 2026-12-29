@@ -128,12 +128,8 @@ Syrus checks the holder again and refuses release if any Run is live.
 
 Syrus prefers the smallest safe retry:
 
-- Retry failed step: continue the current attempt when the workspace and
-  branch are still trustworthy. A chat agent's `retry_job` (mode
-  `failed_step`) can carry operator guidance with it: the guidance joins the
-  attempt's operator context, so the next repair round works on the current
-  branch with it. Before a Job reaches implemented, when chat feedback is not
-  yet available, this is how to steer it without discarding its branch.
+- **Retry from source** reopens the failed step in the latest Workflow if its workspace was cleaned up, lost or corrupted, or its worker is unavailable. Syrus verifies a published snapshot, checkpoint, branch at the last successful mutation, or recorded PR head and checks the revision again after fetching. The agent starts a fresh session with a warning that the checkout excludes local edits and unpublished commits. Distributed graders use their own snapshot and cannot use this option. If the previous repair loop stopped for lack of progress, enter guidance in the confirmation dialog.
+- **Retry failed step** continues the current attempt when the workspace and branch are still trustworthy. If the previous worker is gone, the retry can move to another capable worker. A chat agent can use `retry_job` in `failed_step` mode to add guidance to the attempt’s operator context. This lets you steer the next repair round before chat feedback is available without discarding the branch.
 - Resume: continue after a pause or transient failure.
 - Retry workflow: start a new workflow for the same desired work.
 - Retry implementation: start a new implementation attempt when the previous
@@ -158,12 +154,53 @@ question is resumed in its captured session with the operator's answer included
 in the prompt. If no recovery is declared or the work definition rejects it,
 automatic selection asks for an operator decision instead of silently starting
 over from the base. `failed_step` keeps the failed workflow's immutable source,
+`retry_from_source` rebuilds the checkout and retries the failed step,
 `implementation` starts fresh from the current effective base, and
 `refresh_base` restores a published checkpoint onto that base and requires an
 audit reason. A multi-Job request is preflighted as a whole, confirmed once,
 and launched in dependency order. A selected dependent waits for its upstream
 refresh workflow to succeed and is not launched if that upstream refresh
 fails. Each Job keeps its own success or failure outcome.
+
+### Retry an agent or resolve a review
+
+After an agent reaches its turn limit, the Job recovery card can offer
+twice the previous limit, up to 1,000 turns. The change applies to one Run.
+You can also select a healthy alternate provider allowed by the routing
+rule for that step. Both options start a fresh session.
+
+After fixing provider credentials, choose **Check credentials and retry**
+for the affected provider. Syrus checks that account on a worker. Only a
+successful check can start one retry of the same failed Run. If the check
+fails, refresh the Job to see the result and verify your credentials.
+Repeated requests share the same queued or running check. If it stalls for
+three minutes in either state, request another check to replace it.
+In chat, call `retry_job` with one `job_id` and `mode: "agent_retry"`
+to list choices. Repeat with the returned `choice` to request confirmation.
+
+In the Workflow graph, an authorized operator can skip an optional review
+that could not run, or override an entire panel that requested changes
+before its repair starts. Inspect the evidence and try to fix the cause
+first. Give a reason for the override. It applies once to that Job and
+commit. Member votes remain visible and required reviews cannot be skipped.
+In chat, use `inspect_workflow_outcome_overrides` and
+`request_workflow_outcome_override` with the exact fingerprint.
+
+In Coding Mode, `refresh_push_credentials` renews the GitHub App token or
+reads the current personal access token for the attached checkout. It
+checks repository access without pushing changes or exposing the token.
+
+### Rerun failed graders
+
+Choose **Rerun failed graders** on the Job or use `retry_job` with
+`mode: "rerun_graders"` to retry failed, timed-out and infrastructure-failed
+distributed shards at the same commit. Passing shards keep their results.
+This works after workspace cleanup and after the grade loop exhausts its
+attempts. After cleanup, the Summary tab recommends this rerun first when
+available. Choose **Restart implementation** if you need a fresh attempt.
+Syrus checks the snapshot ref and restores a missing ref from the
+exact commit when available. A conflicting ref or an unavailable commit
+stops the rerun.
 
 Syrus may initially recommend the narrower failed-step recovery after a
 post-implementation failure. If that is insufficient, an operator can

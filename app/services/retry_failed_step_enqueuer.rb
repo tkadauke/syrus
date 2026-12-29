@@ -1,8 +1,7 @@
 class RetryFailedStepEnqueuer
   Error = Class.new(StandardError)
 
-  # Genuine last-resort case: the workflow workspace is gone, so there is no
-  # in-place recovery left and Start Over really is the only path forward.
+  WORKSPACE_FAILURES = %w[git_state_corrupt workspace_checkout_invalid workspace_lost workspace_recovery_failed].freeze
   WORKSPACE_CLEANED_UP_MESSAGE = "Workspace already cleaned up - use Start over.".freeze
   ACTIVE_WORK_LOCK_ERROR = "active_work_lock".freeze
 
@@ -33,6 +32,13 @@ class RetryFailedStepEnqueuer
   end
 
   ResumeEligibility = Data.define(:step, :source_step, :remediation) do
+    # Immutable graders read their own snapshot. Only the pinned workspace
+    # consumes the retry pin before the step uses its checkout.
+    def source_refusal
+      return :remediation_requires_new_attempt unless remediation.resume_step?
+      :source_requires_workspace unless step.placement_policy == Step::PlacementPolicy::PINNED_WORKFLOW_WORKSPACE
+    end
+
     def eligible?
       remediation.resume_step? || remediation.rebuild_unit?
     end
@@ -60,8 +66,24 @@ class RetryFailedStepEnqueuer
   # Retry from this answer, so it must be the same check the retry itself
   # makes: offering a retry that resume_eligibility then refuses leaves the
   # operator with a button that only ever fails.
-  def self.resumable?(workflow:, failed_step:)
-    new(workflow:).resume_eligibility(failed_step).eligible?
+  def self.resumable?(workflow:, failed_step:, from_source: false)
+    retry_refusal(workflow:, failed_step:, from_source:).nil?
+  end
+
+  def self.retry_refusal(workflow:, failed_step:, from_source: false)
+    eligibility = new(workflow:, availability_operation: (:retry_from_source if from_source)).resume_eligibility(failed_step)
+    return eligibility.source_refusal if from_source
+
+    :remediation_requires_new_attempt unless eligibility.eligible?
+  end
+
+  def self.operator_resumable?(workflow, step)
+    eligibility = resume_eligibility(workflow:, failed_step: step)
+    return false unless eligibility.source_step == step && eligibility.step == step && step.failed?
+    return false if grade_loop_failure?(step) || eligibility.remediation.rebuild_unit?
+    return false if !eligibility.eligible? && !eligibility.remediation.source.in?(%i[step_declaration problem_default work_definition])
+
+    WorkDefinitions.for(workflow.work_unit&.kind || workflow.trigger_kind).retry_policy.allows_recovery?(:resume_step, step)
   end
 
   def self.fresh_workflow_required_for?(step)
@@ -280,7 +302,8 @@ class RetryFailedStepEnqueuer
   end
 
   def initialize(workflow:, parent_session_id: nil, prompt: nil, agent_provider: nil, disable_session_resume: false,
-                 restart_grade_loop: true, failed_step: nil, rebuild_unit: false, availability_operation: nil)
+                 restart_grade_loop: true, failed_step: nil, rebuild_unit: false, availability_operation: nil, verified_batch: nil,
+                 choice: nil, probe: nil, skip_override: nil, operator: nil)
     @workflow = workflow
     @parent_session_id = parent_session_id
     @prompt = prompt
@@ -293,6 +316,11 @@ class RetryFailedStepEnqueuer
     # failed Step, and the failed-step lookup may find none (only superseded
     # loop iterations failed).
     @rebuild_unit = rebuild_unit
+    @operator = operator
+    @choice = choice
+    @probe = probe
+    @skip_override = skip_override
+    @verified_batch = verified_batch
     @availability_operation = availability_operation
   end
 
@@ -322,18 +350,39 @@ class RetryFailedStepEnqueuer
     :restart_grade_loop, :failed_step
 
   def call_with_locked_job
-    if @availability_operation
-      availability = Repairs::Availability.new(workflow.job).public_send(@availability_operation)
+    if @choice || @skip_override
+      checks = Repairs::Availability.new(workflow.job, workflow:)
+      if @choice
+        unless @operator && JobPolicy.new(@operator, workflow.job).manage_execution?
+          return failure(I18n.t("repairs.choice_stale"))
+        end
+        @selected = checks.offered_choices.find { |option| option.identity == @choice }
+        unless @selected && (@selected.operation != "recheck_external" || passed_probe?)
+          return failure(I18n.t("repairs.choice_stale"))
+        end
+      else
+        entry = checks.operator_retry(:override_gate)
+        return failure(entry.message) unless entry.available?
+      end
+      @failed_step = self.class.failed_step_for(workflow)
+      @disable_session_resume = true
+    elsif @availability_operation
+      checks = Repairs::Availability.new(workflow.job, workflow:)
+      availability = checks.public_send(@availability_operation)
       return failure(availability.message, reason_code: availability.reason_code) unless availability.available?
+      return rerun_graders!(checks.grader_rerun) if @availability_operation == :rerun_graders
     end
 
     return failure("Workflow is not in a failed state.") unless workflow.failed?
-    return failure(WORKSPACE_CLEANED_UP_MESSAGE) unless workflow.retry_available?
+    return failure(WORKSPACE_CLEANED_UP_MESSAGE) unless workflow.retry_available? || from_source?
     return rebuild_merge_train if @rebuild_unit && workflow.trigger_kind == "merge_train"
 
     failed_step = targeted_failed_step || self.class.failed_step_for(workflow)
     return failure("No failed step to retry.") unless failed_step
     eligibility = resume_eligibility(failed_step)
+    if from_source? && (reason = eligibility.source_refusal)
+      return failure(I18n.t("repairs.availability.#{reason}"), reason_code: reason.to_s)
+    end
     failed_step = eligibility.step
     recovery_source_step = eligibility.source_step
     recovery_branch = if recovery_source_step != failed_step
@@ -345,7 +394,7 @@ class RetryFailedStepEnqueuer
 
     remediation = eligibility.remediation
     return rebuild_merge_train if remediation.rebuild_unit?
-    return failure(eligibility.message) unless eligibility.eligible?
+    return failure(eligibility.message) unless eligibility.eligible? || @selected || @skip_override
     if (blocker = active_work_blocker)
       return failure("#{ACTIVE_WORK_LOCK_ERROR}: #{blocker.message}", reason_code: blocker.reason_code)
     end
@@ -360,6 +409,13 @@ class RetryFailedStepEnqueuer
       return failure("Step ##{active_step_id} still has an active Run; wait for it to finish before retrying.")
     end
 
+    if from_source?
+      stage_source_retry!(checks.retry_point, failed_step)
+    elsif parent_session_id.blank? && WorkflowWorkspaceRecovery.holder_gone?(workflow)
+      WorkflowWorkspaceLifecycle.clear_routing_affinity!(workflow, actor: "retry_step", reason: "workspace holder unavailable")
+      @disable_session_resume = true
+    end
+    WorkflowOutcomeOverrides::ReviewGate.new(workflow, failed_step).consume!(@skip_override) if @skip_override
     consume_step_remediation_override!(recovery_source_step)
     reopen_workflow_for_retry!
     if grade_loop_restart_retry?(failed_step)
@@ -396,11 +452,42 @@ class RetryFailedStepEnqueuer
       job.update_columns(landing_failure_reason: nil, landing_failure_code: nil) if job.landing_failure_reason.present? || job.landing_failure_code.present?
     end
 
+    if @skip_override
+      unless failed_step.skip_with_reason!("operator_review_skip")
+        raise WorkflowOutcomeOverrides::Resumer::ResumeFailed, I18n.t("repairs.choice_stale")
+      end
+      StepDispatcher.advance_from(failed_step.reload)
+      return Result.new(run: @skip_override.step.latest_run, workflow:, step: failed_step, error: nil)
+    end
+
     run = create_run_for!(failed_step)
     rewound_branch.drop(1).each { |step| create_run_for!(step) }
     sibling_graders.each { |sibling| create_run_for!(sibling) }
 
     Result.new(run: run, workflow: workflow, step: failed_step, error: nil, reason_code: nil)
+  end
+
+  def rerun_graders!(batch)
+    unless batch.identity == @verified_batch
+      return failure(I18n.t("repairs.availability.source_unavailable"), reason_code: "source_unavailable")
+    end
+
+    reopen_workflow_for_retry!
+    batch.shards.each do |step|
+      # A setup failure on the new Run must not inherit the old exit status.
+      step.details = step.details.to_h.except(*%w[
+        outcome outcome_reason exit_code output log_bytes log_path timed_out silent_timed_out
+        stopped operator_killed process_outcome duration_s failure_code cancelled repeated_timeout accepted_failure
+      ])
+      reopen_step!(step)
+    end
+    batch.collector.details = batch.collector.details.to_h.except(
+      Steps::GraderCollect::TRANSIENT_ONLY_FAILURE_DETAIL_KEY, "failure_code"
+    )
+    revive_terminal_step!(batch.collector)
+    revive_cancelled_downstream_steps_after(batch.collector)
+    runs = batch.shards.map { |step| create_run_for!(step) }
+    Result.new(run: runs.first, workflow:, step: batch.shards.first, error: nil)
   end
 
   def targeted_failed_step
@@ -437,6 +524,21 @@ class RetryFailedStepEnqueuer
 
   private
 
+  def from_source? = @availability_operation == :retry_from_source
+
+  def stage_source_retry!(point, step)
+    @disable_session_resume = true
+    WorkflowWorkspaceLifecycle.clear_routing_affinity!(workflow, actor: "retry_from_source", reason: "fresh checkout", storage_lost: false)
+    workflow.delete_artifacts!(WorkflowWorkspace::CLONE_CHECKOUT_RECOVERY_ARTIFACT)
+    evidence = { "source" => point.source, "ref" => point.ref, "sha" => point.sha,
+      "excluded_from_checkout" => %w[unpublished_commits uncommitted_changes local_session] }
+    workflow.set_artifact!("pending_source_retry", evidence)
+    workflow.workflow_warnings.create!(
+      job: workflow.job, step:, kind: "retry_from_source", severity: "medium", evidence:,
+      title: I18n.t("repairs.source_warning", source: point.source, sha: point.sha)
+    )
+  end
+
   def declared_recovery_target?(step)
     step.succeeded? && recovery_source_step_for(step) != step
   end
@@ -463,11 +565,19 @@ class RetryFailedStepEnqueuer
   def remediation_for(failed_step)
     return Remediation[:resume_step, source: :step_override] if parent_session_id.present?
 
+    problem = problem_for(failed_step)
     remediation = Remediation::Resolver.call(
-      problem: problem_for(failed_step),
+      problem:,
       step: failed_step,
       workflow: workflow
     )
+    # Replacing the workspace resolves the reason these declarations normally
+    # require a restart. Explicit overrides and WorkDefinition vetoes still win.
+    if from_source? && remediation.source == :step_declaration && remediation.restart_workflow? &&
+        problem&.code.in?(WORKSPACE_FAILURES)
+      policy = WorkDefinitions.for(workflow.work_unit&.kind || workflow.trigger_kind).retry_policy
+      return Remediation[:resume_step, source: :step_declaration] if policy.allows_recovery?(:resume_step, failed_step)
+    end
     self.class.normalize_declared_remediation(remediation)
   end
 
@@ -539,7 +649,21 @@ class RetryFailedStepEnqueuer
     end
   end
 
+  def passed_probe?
+    return false unless @probe&.completed? && @probe.result_code == "passed"
+    return false unless @probe.provider == @selected.provider && @probe.details.to_h["retry_choice"] == @choice
+
+    source = @selected.locked_probe_source
+    source && @probe.user_id == source.user_id && @probe.details.to_h["source_run_id"] == source.id &&
+      source.artifacts.to_h["retry_probe_id"] == @probe.id
+  end
+
   def build_run_for!(step)
+    if @selected
+      return step.runs.create!(job: workflow.job, trigger_kind: workflow.trigger_kind,
+        iteration: step.iteration, parent_session_id: retry_parent_session_id, **@selected.attributes)
+    end
+
     selected_provider = agent_provider || workflow.agent_provider
     same_provider = selected_provider == workflow.agent_provider
     step.runs.create!(

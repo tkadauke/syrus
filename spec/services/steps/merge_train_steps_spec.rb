@@ -302,6 +302,20 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       end
     end
 
+    it "refuses a changed fetched head on a confirmed repair" do
+      job = member_job(issue_number: 1)
+      train = build_train([ job ])
+      train.members.first.update!(head_sha: "verified")
+      handler = step_handler(described_class, "merge_train_build", train, job)
+      handler.workflow.set_artifact!("rebuilt_from_train_id", 99)
+      stub_git(handler, base: "changed")
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
+        expect(error.problem.code).to eq("branch_diverged")
+        expect(error.problem.evidence).to include(member_job_id: job.id, expected_sha: "verified", fetched_sha: "changed")
+      end
+      expect(train.members.first.head_sha).to eq("verified")
+    end
+
     it "discards an unmerged index before starting the integration branch" do
       a = member_job(issue_number: 1)
       train = build_train([ a ])
@@ -332,6 +346,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
 
       handler.call
 
+      expect(train.members.first.head_sha).to eq("basesha123")
       expect(git).not_to have_received(:run).with("reset", "--hard", chdir: "/tmp/ws")
       expect(git).not_to have_received(:run).with("merge", "--abort", chdir: "/tmp/ws")
     end
@@ -344,7 +359,11 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
       git = stub_git(handler)
       allow(handler).to receive(:run_agent)
 
-      handler.call
+      loads = 0
+      count_memberships = ->(event) { loads += 1 if event.payload[:name] == "MergeTrainMember Load" }
+      ActiveSupport::Notifications.subscribed(count_memberships, "sql.active_record") { handler.call }
+      expect(loads).to eq(1)
+      expect(train.members.pluck(:head_sha)).to eq(%w[basesha123 basesha123])
 
       expect(git).to have_received(:run).with("fetch", authenticated_fetch_url, "refs/heads/master", chdir: "/tmp/ws")
       expect(git).to have_received(:run).with("fetch", authenticated_fetch_url, "refs/heads/syrus/issue-1", chdir: "/tmp/ws")
@@ -886,7 +905,10 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         .and_raise(GitRunner::GitError.new([ "checkout" ], 1, "rebase in progress"))
       allow(handler).to receive(:run_agent)
 
-      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /was not completed/)
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /was not completed/) do |error|
+        expect(error.problem.code).to eq("merge_train_rebase_conflict")
+        expect(error.problem.evidence).to include(member_job_id: a.id, branch: a.branch_name)
+      end
       expect(git).to have_received(:run).with("rebase", "--abort", chdir: "/tmp/ws")
       expect(train.reload.state).not_to eq("grading")
     end
@@ -1484,7 +1506,7 @@ RSpec.describe "Steps::MergeTrain*", :ci_only do
         a = member_job(issue_number: 44)
         train = build_train([ a ])
         handler = step_handler(described_class, "merge_train_land", train, a)
-        handler.send(:workflow).set_artifact!("merge_train_rebase_new_base_sha", "newbase222")
+        handler.workflow.set_artifact!("merge_train_rebase_new_base_sha", "newbase222")
         record_landed_commit!(a, sha: "a-prerebase-1")
         allow(handler).to receive(:repository).and_return(repository)
         git = stub_git(handler)

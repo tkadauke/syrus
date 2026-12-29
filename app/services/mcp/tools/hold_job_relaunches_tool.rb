@@ -20,7 +20,7 @@ module Mcp::Tools
       chat_session = server_context.fetch(:chat_session)
       user = chat_session.user
       job = find_job!(job_id)
-      return Mcp::Tools.invalid("Job unavailable") unless user.admin? || job.user_id == user.id
+      return Mcp::Tools.invalid("Job unavailable") unless JobPolicy.new(user, job).manage_execution?
 
       availability = Repairs::Availability.new(job)
       entry = availability.hold

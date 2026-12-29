@@ -1,0 +1,17 @@
+{
+  "id": "rerun-graders",
+  "area": "recovery",
+  "title": "Grader reruns replace every failed result on the same snapshot",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "Repairs::GraderRerun, RetryFailedStepEnqueuer, Steps::GraderCollect",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "done_by": "RepairReuse.lean",
+  "notes": "RepairReuse.rerun_graders_never_carries_red_forward characterizes reset independently of selection. GraderCollectEvidence.rerun_pass_only_on_evidence proves replacement and accepted evidence for arbitrary required plans. Assumes truthful typed outcomes and snapshot metadata, eligible stopping iteration, successful verified publication, unchanged batch under the job lock, atomic reset, and a collector that waits for fresh results in member order. RunQueueRouting.batch_requires_eligible_worker covers explicit immutable targets assuming an atomic inventory and accurate per-target exclusion observations. Shared-queue defaults and gap query failures remain external observations. The fixture exercises selection and persisted reset for pairs. It does not prove Git transport, scheduling, concurrency, classification or the persistence of new results."
+}

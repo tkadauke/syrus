@@ -6,6 +6,8 @@ import SyrusModel.BuildEgress
 import SyrusModel.ChatTurns
 import SyrusModel.ChatProviderPin
 import SyrusModel.TrainEvidence
+import SyrusModel.TrainOrder
+import SyrusModel.MergeExclusion
 import SyrusModel.LandingGradeRetirement
 import SyrusModel.EpicTurn
 import SyrusModel.EpicTransitions
@@ -24,6 +26,9 @@ import SyrusModel.ExecutionOwnership
 import SyrusModel.LocalModeConfirmation
 import SyrusModel.GraderFailureAcceptance
 import SyrusModel.GraderCollectEvidence
+import SyrusModel.ProviderRoutingHolds
+import SyrusModel.OutcomeOverrideOnce
+import SyrusModel.RepairVocabulary
 import SyrusModel.GithubStandingApprovals
 import SyrusModel.ForcePushLease
 import SyrusModel.GitFailureClassification
@@ -884,6 +889,64 @@ def trainEvidence : Model :=
     (TrainEvidence.allMembers.map fun m =>
       ⟨m.recorded, m.anc, m.recentBuild, m.patchEquivalent, m.rebasedIntoIntegration⟩)
 
+/-! ## Repair of a recorded train in order [3, 1, 2]. The observations
+    vary independently around a successful repair. Job 1 owns the edge,
+    Job 2 is the optional conflict and Job 4 is outside the train. -/
+structure TrainRepairInput where
+  eject : Bool := false
+  parent : Option Nat := none
+  merged : Bool := false
+  target : Option Nat := none
+  pending : Bool := false
+  succeeded : Bool := false
+  overridden : Bool := false
+  approved : Bool := true
+  recorded : Option Nat := some 1
+  live : Nat := 1
+  fetched : Nat := 1
+  openPR : Bool := true
+  mergeable : Bool := true
+  authenticated : Bool := true
+  active : Bool := false
+  occupied : Bool := false
+  deriving ToJson, FromJson
+
+structure TrainRepairOutput where
+  retained : List Nat
+  ordered : Bool
+  verified : Bool
+  built : Bool
+  reserved : Bool
+  deriving ToJson, FromJson
+
+def trainRepair : Model :=
+  Model.ofFn "train_repair" .fixture
+    (fun (i : TrainRepairInput) =>
+      let xs := [3, 1, 2]
+      let kept := if i.eject then TrainOrder.eject xs 2 else xs
+      let edges := if i.target.isSome || i.pending then
+          [TrainOrder.Edge.mk i.target i.pending i.succeeded] else []
+      let req := fun j => if j == 1 then
+          TrainOrder.Requirements.mk i.parent i.merged i.overridden edges else
+          TrainOrder.Requirements.mk none false false []
+      let r : TrainEvidence.Rebuild := ⟨i.recorded, i.live, i.fetched, i.approved, i.openPR, i.mergeable, i.authenticated⟩
+      ({ retained := kept
+         ordered := TrainOrder.recordedOrder kept (if i.eject then [2] else []) req
+         verified := TrainEvidence.verified r i.eject
+         built := r.recordedHead == some r.fetchedHead
+         reserved := MergeExclusion.admitRepair true i.active i.occupied false true } : TrainRepairOutput))
+    [ {}, { eject := true }, { parent := some 3 }, { parent := some 2 },
+      { parent := some 4, merged := true }, { eject := true, parent := some 2, overridden := true },
+      { target := some 3 }, { target := some 2, succeeded := true },
+      { eject := true, target := some 2, succeeded := true },
+      { eject := true, target := some 2, overridden := true },
+      { pending := true }, { target := some 4 }, { target := some 4, succeeded := true },
+      { approved := false }, { recorded := none }, { live := 2 }, { fetched := 2 },
+      { openPR := false }, { mergeable := false }, { eject := true, mergeable := false, approved := false },
+      { authenticated := false }, { authenticated := false, eject := true },
+      { eject := true, openPR := false }, { eject := true, live := 2 },
+      { active := true }, { occupied := true }, { active := true, occupied := true } ]
+
 /-! ## `landing_grade_retirement`: retiring stale grader Step chains -/
 
 inductive LandingRetirementShape where
@@ -1342,6 +1405,33 @@ def runtimeResultFence : Model :=
     (operations.flatMap fun openedOperation => operations.flatMap fun currentOperation =>
       operations.flatMap fun openedLease => operations.flatMap fun currentLease =>
         runtimeStateTable.map fun (state, _) => ⟨openedOperation, currentOperation, openedLease, currentLease, state⟩)
+
+def shardTable : List (RepairReuse.Shard × String) :=
+  [(.passed, "passed"), (.testFailed, "test_failed"), (.infrastructureFailed, "infrastructure_failed"),
+   (.inconclusive, "inconclusive"), (.cancelled, "cancelled")]
+instance : ToJson RepairReuse.Shard := ⟨enumToJson shardTable⟩
+instance : FromJson RepairReuse.Shard := ⟨enumFromJson "grader shard" shardTable⟩
+
+structure RerunInput where
+  outcomes : List RepairReuse.Shard
+  same_snapshot : Bool
+  deriving ToJson, FromJson
+
+structure RerunOutput where
+  eligible : Bool
+  reopened : List Bool
+  deriving ToJson, FromJson
+
+/-- All ordered pairs and one mismatching snapshot for each typed outcome. -/
+def graderRerun : Model :=
+  let shards := shardTable.map (·.1)
+  Model.ofFn "grader_rerun" .fixture
+    (fun (i : RerunInput) =>
+      let batch : List RepairReuse.Member := i.outcomes.zipIdx.map fun (s, n) =>
+        ⟨s, n == 0 || i.same_snapshot⟩
+      let ok := RepairReuse.accepts batch
+      ({ eligible := ok, reopened := batch.map fun m => ok && (RepairReuse.reset m).isNone } : RerunOutput))
+    (shards.flatMap fun a => (shards.map fun b => ⟨[a, b], true⟩) ++ [⟨[.testFailed, a], false⟩])
 
 /-! ## `grader_collect_evidence`: `Steps::GraderCollect` pass decision -/
 
@@ -1872,15 +1962,43 @@ def legalPairs : Model :=
       (⟨state, reportsDrift true state i.kind⟩ : PairOutput))
     (kinds.flatMap fun k => (launchedFrom k).map fun s => (⟨s, k⟩ : PairInput))
 
+structure OperatorInput where
+  previous : Nat
+  closed_circuit : Bool
+  optional : Bool
+  unavailable : Bool
+  deriving ToJson, FromJson
+
+structure OperatorOutput where
+  budget : Option Nat
+  alternate : Bool
+  skip : Bool
+  deriving ToJson
+
+/-- Healthy source and authorized operator, with an allowed alternative.
+Exercise doubling, clamping and exhaustion at the ceiling and all combinations
+of review requiredness, typed failure, and alternate circuit state. -/
+def operatorRepairs : Model :=
+  open ProviderRoutingHolds RepairVocabulary OutcomeOverrideOnce in
+  let flags := [false, true]
+  Model.ofFn "operator_repairs" .fixture
+    (fun (i : OperatorInput) =>
+      let route := variantAllows (.alternate true true i.closed_circuit)
+      let snapshot : RepairVocabulary.State := ⟨fun g => g != .operatorChoice || route, false⟩
+      ({ budget := budgetOffer i.previous, alternate := offered .switchProvider snapshot,
+         skip := reviewAllows (.skip i.optional i.unavailable) } : OperatorOutput))
+    ([40, 600, 1000].flatMap fun n => flags.flatMap fun c => flags.flatMap fun o =>
+      flags.map fun u => ⟨n, c, o, u⟩)
+
 /-- The core decision models, in fixture order. -/
 def decisionModels : List Model :=
-  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
-   sourceTransfer, sourceFingerprint, deploySecretRedaction, runtimeResultFence, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety]
+  [legalPairs, repositoryAccess, branchCleanup, buildEgress, pendingActionMoot, localModeConfirmation, workspaceCheckoutSource, chatTurns, chatProviderPin, wakeupDelivery, recoveryEffectSafety, recoveryRetryability, branchTruthPublication, graderFailureAcceptance, platformIdentityLinking, executionOwnership, emergencyLand, autoApproval, trainEvidence, trainRepair, landingGradeRetirement, epicTurn, epicTransitions, orphanedQueueJob, reviewBarrier, readySet, pluginDeletion, pluginRemoval, signerPrefix,
+   sourceTransfer, sourceFingerprint, deploySecretRedaction, runtimeResultFence, graderRerun, graderCollectEvidence, githubStandingApprovals, forcePushLease, repositoryRoles, roleEscalation, retryOffer, landingLaneRecipients, pushProtectionRecovery, pushOwnership, runQueueRouting, gitFailureClassification, relaySessionBinding, previewBrokerSafety, operatorRepairs]
 
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 180, 8, 12, 16, 160, 16, 48, 27, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 30, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16, 24]
 
 end Oracle
 end SyrusModel

@@ -194,7 +194,8 @@ module Api
             render_error("validation_failed", t("api.job_run_commands.errors.workflow_not_failed"), status: :unprocessable_content)
             return
           end
-          unless workflow.retry_available?
+          mode_name = params[:mode].presence_in(%w[retry_from_source rerun_graders agent_retry]) || "failed_step"
+          if mode_name == "failed_step" && !workflow.retry_available?
             render_error("validation_failed", t("api.job_run_commands.errors.workspace_cleaned_up"), status: :unprocessable_content)
             return
           end
@@ -205,10 +206,13 @@ module Api
             return
           end
 
-          mode = RetryJobs::Modes::FailedStep.new(
-            job:, source_workflow_id: workflow.id, retry_context: params[:retry_context],
-            recovery_action: params[:recovery_action]
-          )
+          arguments = { job:, source_workflow_id: workflow.id }
+          if mode_name == "agent_retry"
+            arguments.merge!(choice: params[:choice], actor: Current.user)
+          elsif mode_name != "rerun_graders"
+            arguments.merge!(retry_context: params[:retry_context], recovery_action: params[:recovery_action])
+          end
+          mode = RetryJobs::Mode.for(mode_name).new(**arguments)
           preflight = mode.preflight
           unless preflight.eligible?
             blocker = RetryFailedStepEnqueuer.preflight(workflow: workflow)
@@ -225,10 +229,16 @@ module Api
             render_error("repair_unavailable", preflight.message, status: :unprocessable_content)
             return
           end
+          if mode_name == "agent_retry" && mode.probe?
+            unless mode.enqueue_probe(actor: Current.user, origin: "job_page")
+              return render_error("repair_unavailable", t("repairs.choice_stale"), status: :unprocessable_content)
+            end
+            return render_job(job.reload, message: t("repairs.probing"), changed: [ "workflows" ])
+          end
           result = RecoveryInterventions::Perform.call(
             job:, source_workflow: workflow,
             action: mode.recovery_action,
-            mode: "failed_step", actor_type: "operator", actor: Current.user,
+            mode: mode_name, actor_type: "operator", actor: Current.user,
             origin: "job_page", reason: params[:reason], guidance: params[:retry_context]
           ) do |plan|
             mode.execute(plan:)
