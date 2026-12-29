@@ -1,0 +1,17 @@
+{
+  "area": "retries",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "liveness",
+  "producer": "WorkEngine::RelaunchCircuit and WorkEngine::RepairPlanner",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "partial",
+  "id": "repair-selection",
+  "title": "Terminal repair selection advances past charged rungs and surfaces only the first operator decision",
+  "done_by": "RepairLadder.surface_only_at_decision, auto_rungs_precede_operator_rungs, relaunch_decreases, skipped_prefix_spent",
+  "notes": "For an ordered history of charges, each append advances the position at least once and past the charged operation. Selection stops on an available automatic candidate, including a wait, or the first operator. Assumes a validated automatic prefix, correct starting offset, and one ordered charge per attempt or unmatched queue failure for the same Job, definition and Problem after success. SQL grouping, dispatch races, lock ownership, operation mapping and availability policies are outside this pure decision proof. Ruby replay specs exercise these inputs. The fixture covers up to two charges and three automatic rungs."
+}
