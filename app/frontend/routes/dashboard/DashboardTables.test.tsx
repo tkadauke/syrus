@@ -583,6 +583,8 @@ describe("dashboard DataTable migrations", () => {
     const approved = job({
       state: "approved",
       summary_state: "landing",
+      start_blocked_reason: "provider_availability",
+      work_status: { state: "approved", effective_state: "landing", active_work: "landing", outcome: null },
       epic: { display_number: "EPIC-1", id: 1, jobs_count: 2, landed_jobs_count: 0, number: 1, path: "/epics/1" },
       landing_queue_entry_key: "epic:1",
       landing_queue_position: 1
