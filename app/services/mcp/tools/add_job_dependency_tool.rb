@@ -91,7 +91,7 @@ module Mcp::Tools
         dependency.required_deployment_stage_name = required_deployment_stage_name
         dependency.save!
 
-        success_payload(job.reload)
+        success_payload(job.reload, user)
       end
 
       def add_epic_target(job, depends_on_epic_id, user, satisfaction_mode, required_deployment_stage_name)
@@ -108,24 +108,24 @@ module Mcp::Tools
         dependency.required_deployment_stage_name = required_deployment_stage_name
         dependency.save!
 
-        success_payload(job.reload)
+        success_payload(job.reload, user)
       end
 
-      def success_payload(job)
-        Mcp::Tools.success(
-          job_id: job.id,
-          depends_on_job_ids: depends_on_job_ids(job),
-          depends_on_epic_ids: depends_on_epic_ids(job),
-          dependencies: job.dependencies.order(:id).map { |dependency| dependency_payload(dependency) }
-        )
-      end
+      def success_payload(job, user)
+        rows = job.dependencies.order(:id).map { |dependency| dependency_payload(dependency) }
+        job_ids = rows.filter_map { |row| row[:depends_on_job_id] }.sort
+        epic_ids = rows.filter_map { |row| row[:depends_on_epic_id] }.sort
+        jobs = job_scope_for(user).where(id: job_ids).with_latest_workflow_snapshot.index_by(&:id)
+        epics = epic_scope_for(user).where(id: epic_ids).pluck(:id, :state).to_h
+        rows.each do |row|
+          if (target = jobs[row[:depends_on_job_id]])
+            row.merge!(state: target.state, work_status: App::WorkStatus.job(target))
+          elsif (state = epics[row[:depends_on_epic_id]])
+            row[:state] = state
+          end
+        end
 
-      def depends_on_job_ids(job)
-        job.dependencies.where.not(depends_on_job_id: nil).order(:depends_on_job_id).pluck(:depends_on_job_id)
-      end
-
-      def depends_on_epic_ids(job)
-        job.dependencies.where.not(depends_on_epic_id: nil).order(:depends_on_epic_id).pluck(:depends_on_epic_id)
+        Mcp::Tools.success(job_id: job.id, depends_on_job_ids: job_ids, depends_on_epic_ids: epic_ids, dependencies: rows)
       end
 
       def dependency_payload(dependency)

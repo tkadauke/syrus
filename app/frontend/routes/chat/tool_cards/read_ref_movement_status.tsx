@@ -1,4 +1,4 @@
-import { toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
+import { recordedState, toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import { isPlainObject, type ToolCardContext, type ToolCardRenderer } from "@app/pluginToolCards"
 import { MarkdownPreview } from "../toolCardMarkdown"
 import { Badge, CardShell, displayValue, EntityReference, Row, SectionLabel, StatePill } from "../toolCardUi"
@@ -21,7 +21,7 @@ function parseJob(value: unknown): JobSummary | null {
   if (!isPlainObject(value)) return null
   const id = displayValue(value.id)
   const slug = displayValue(value.slug)
-  const state = displayValue(value.state)
+  const state = recordedState(value)
   if (!id) return null
   return { id, slug, status: state ? toolStatus("job", value) : null }
 }

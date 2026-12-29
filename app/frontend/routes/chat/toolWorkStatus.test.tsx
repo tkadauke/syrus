@@ -41,6 +41,17 @@ describe("recorded tool statuses", () => {
     expect(screen.getByText("Merged").querySelector("[data-work-motion]")).toBeNull()
   })
 
+  it.each([
+    [listJobs, "jobs"],
+    [searchJobs, "results"]
+  ] as const)("shows blocked agents without a running spinner in $toolName", (card, key) => {
+    const ctx = context(card, { [key]: [{ id: 1, state: "blocked", needs_attention: true }] })
+    const { container } = render(<>{card.renderExpanded(ctx)}</>)
+    expect(screen.getByText(/^blocked$/i)).toBeVisible()
+    expect(screen.getByText("Needs attention")).toBeVisible()
+    expect(container.querySelector("[data-work-motion]")).toBeNull()
+  })
+
   it("counts only completed children and animates the landing stripe alone", () => {
     const { container } = render(<>{readEpic.renderExpanded(context(readEpic, { epic: { id: 7, state: "archived", landing: true }, child_jobs: jobs }))}</>)
     expect(screen.getByText("Child Jobs (1/6)")).toBeVisible()
@@ -70,11 +81,27 @@ describe("recorded tool statuses", () => {
     render(
       <>
         {addDependency.renderExpanded(
-          context(addDependency, { job_id: 2, dependencies: [{ depends_on_job_id: 1, state: "closed", closure_reason: "pr_merged" }] })
+          context(addDependency, {
+            job_id: 2,
+            depends_on_job_ids: [1, 3],
+            depends_on_epic_ids: [],
+            dependencies: [
+              { id: 30, depends_on_job_id: 1, satisfaction_mode: "success", state: "closed", work_status: jobs[3].work_status },
+              { id: 31, depends_on_job_id: 3, satisfaction_mode: "closed" }
+            ]
+          })
         )}
       </>
     )
     expect(screen.getByText("Merged").parentElement).toHaveAttribute("data-work-tone", "success")
+  })
+
+  it("keeps a structured-only dependency separate from the subject", () => {
+    const job = { id: 7, state: "queued", dependencies: [{ id: 8, work_status: jobs[3].work_status }] }
+    render(<>{readJob.renderExpanded(context(readJob, { job }))}</>)
+    expect(screen.getByText("Queued")).toBeVisible()
+    expect(screen.getByText("Merged")).toBeVisible()
+    expect(screen.getByRole("link", { name: "JOB-8" })).toHaveAttribute("href", "/jobs/8")
   })
 
   it("accepts structured-only results and hides closure details for restricted records", () => {
