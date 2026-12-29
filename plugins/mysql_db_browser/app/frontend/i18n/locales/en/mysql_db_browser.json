@@ -277,5 +277,5 @@
   "loading_schemas": "Loading schemas…",
   "error_schemas": "Unable to load schemas.",
   "no_schemas": "No visible schemas.",
-  "test_changes": "Enter a password to test changed settings. PostgreSQL also requires it to save a new server or port."
+  "test_changes": "Enter a password to test changed settings. If a password is saved, enter a password again to change the host or port."
 }

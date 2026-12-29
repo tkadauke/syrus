@@ -13,6 +13,8 @@ database account with minimal privileges. Enter the host and credentials
 separately or paste a URL for the selected engine. The URL field clears
 immediately. **Test** checks a draft without saving it. Leave the password
 blank on an unchanged saved connection to test the stored credential.
+For either engine, if a password is saved, enter a password again before
+changing the host or port. This also applies to legacy MySQL passwords.
 Choose the narrowest credential scope. Enable agent access only when needed.
 
 The upgrade keeps MySQL bookmarks, including `connection_id`, `database`,

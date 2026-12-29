@@ -535,7 +535,8 @@ engine. PostgreSQL uses port 5432 by default and ignores URL options.
 Enter the database and, optionally, a default schema and comma-separated
 search path. For a private CA, set `PGSSLROOTCERT` to a readable PEM trust
 bundle on the web and worker hosts. **Test** checks the draft without saving.
-Enter a new password when changing the PostgreSQL server or port.
+For both MySQL and PostgreSQL, enter a password again when changing the
+host or port of a profile with a saved password.
 
 Run the standard Syrus migrations before adding PostgreSQL profiles. Existing
 MySQL IDs, credential references, write settings, grants and bookmarked

@@ -277,5 +277,5 @@
   "loading_schemas": "Schemas werden geladen…",
   "error_schemas": "Schemas konnten nicht geladen werden.",
   "no_schemas": "Keine sichtbaren Schemas.",
-  "test_changes": "Gib zum Testen der Änderungen ein Passwort ein. PostgreSQL benötigt es auch zum Speichern eines neuen Servers oder Ports."
+  "test_changes": "Gib zum Testen der Änderungen ein Passwort ein. Wenn ein Passwort gespeichert ist und du Host oder Port änderst, gib das Passwort erneut oder ein neues ein."
 }
