@@ -1,8 +1,10 @@
 require "rails_helper"
+require_relative "support/postgresql_commands"
 require "pg"
 
 RSpec.describe DataInvariants::CheckJob, type: :request do
   include ActiveSupport::Testing::TimeHelpers
+  include_context "responsive PostgreSQL connection"
 
   let(:admin) { Factories.user(admin: true) }
   let(:context) { Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: admin) }
@@ -42,7 +44,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
 
     # Exercise the snapshot, bind and result paths without a live external server.
     allow(adapter).to receive(:with_client).and_yield(client, source)
-    allow(client).to receive(:exec).and_return([ { "epoch" => "123456", "replica" => "t", "replay_epoch" => "123450" } ])
+    allow(client).to receive(:send_query)
     allow(client).to receive(:type_map_for_results=)
     allow(client).to receive(:set_single_row_mode)
     allow(client).to receive(:send_query_params) do |_, binds|
@@ -103,7 +105,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
   end
 
   it "fences a running check even if the rule resumes before its statement finishes" do
-    allow(client).to receive(:exec).with("ROLLBACK") do
+    allow(client).to receive(:send_query).with("ROLLBACK") do
       DataInvariants::RuleActivation.disable!(rule)
       DataInvariants::RuleActivation.new(rule, context).activate!(version_id: rule.active_version_id, operation: "resume")
     end
@@ -124,6 +126,32 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     expect(rule.checks.count).to eq(2)
     scheduled.update_columns(created_at: 2.hours.ago)
     expect { DataInvariants::Callbacks.on_tick }.to change(rule.checks, :count).by(1)
+  end
+
+  it "uses only the locked target lookup for scheduling jitter" do
+    reads = []
+    capture = lambda do |*, payload|
+      reads << payload[:sql] if payload[:sql].match?(/SELECT .*FROM .*data_invariants_targets/i)
+    end
+    ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+      DataInvariants::Scheduler.schedule_due!
+    end
+    expect(reads.size).to eq(1)
+    expect(rule.checks.sole.trigger_kind).to eq("scheduled")
+  end
+
+  it "honors cancellation while waiting for replica observations" do
+    time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { time }
+    expect(client).to receive(:block).with(0.25).once do |seconds|
+      time += seconds
+      DataInvariants::Check.find(check.id).cancel!
+      false
+    end
+    described_class.perform_now(check.id)
+    expect(check.reload.state).to eq("cancelled")
+    expect(seeks).to be_empty
   end
 
   it "batches the latest scheduled checks for rules that are not due" do
@@ -153,7 +181,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     expect(record).to have_attributes(trigger_kind: "manual", outcome: "unknown", target: target)
     2.times { described_class.perform_now(record.id) }
     expect(seeks).to eq([ nil, 7 ])
-    expect(client).to have_received(:exec).with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").once
+    expect(client).to have_received(:send_query).with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").once
     expect(record.reload).to have_attributes(outcome: "violations", pages_completed: 2, rows_processed: 2,
       violation_count: 2, bytes_processed: rows.sum { |row| row.to_json.bytesize }, cursor_lower: [ 3 ], cursor_upper: [ 9 ],
       started_at: be_present, finished_at: be_present, server_time: Time.at(123456),
@@ -169,7 +197,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
     expect(check.reload).to have_attributes(state: "failed", pages_completed: 1, outcome: "unknown",
       failure: { "code" => "limit_exceeded" })
     expect(check.runtime_usage).to include("connections" => 1, "rows" => 2, "pages" => 1, "statements" => 2)
-    expect(client).to have_received(:exec).with("SET LOCAL statement_timeout = 1500")
+    expect(client).to have_received(:send_query).with("SET LOCAL statement_timeout = 1500")
     expect(seeks).to eq([ nil ])
     expect(rule.reload).to be_enabled
   end
@@ -183,7 +211,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
       described_class.perform_now(record.id)
       expect(record.reload.failure).to eq("code" => "limit_exceeded")
     end
-    expect(client).not_to have_received(:exec)
+    expect(client).not_to have_received(:send_query)
   end
 
   it "defers excess starts without consuming a connection or duplicating delivery" do
@@ -211,8 +239,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
 
   it "defers lagging replicas before reading candidates and filters status fields" do
     target.update!(runtime_limits: { max_lag_seconds: 5 })
-    allow(client).to receive(:exec).and_return([ { "epoch" => "123456", "replica" => "t",
-      "replay_epoch" => "123450", "position" => "A/FF", "extra" => "private" } ])
+    observation.merge!("position" => "A/FF", "extra" => "private")
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(state: "queued", failure: { "code" => "replica_pressure" })
     expect(check.observations).to include("lag_seconds" => 6, "position" => "A/FF")
@@ -230,9 +257,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
         travel_to(check.scheduled_at + 1.second)
       end
       expect(seeks).to be_empty
-      if recovered
-        allow(client).to receive(:exec).and_return([ { "epoch" => "123456", "replica" => "t", "replay_epoch" => "123455" } ])
-      end
+      observation["replay_epoch"] = "123455" if recovered
       described_class.perform_now(check.id)
       expect(check.reload.runtime_usage).to include("connections" => 4)
       expect(check.state).to eq(recovered ? "completed" : "skipped")
@@ -386,7 +411,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
   it "cannot pass an empty read spanning both toggles before lifecycle delivery" do
     plugin = PluginRecord.find_by!(name: "data_invariants")
     rows.clear
-    allow(client).to receive(:exec).with("ROLLBACK") do
+    allow(client).to receive(:send_query).with("ROLLBACK") do
       plugin.update!(enabled: false)
       plugin.update!(enabled: true)
       PluginLifecycleJob.perform_now(plugin.name, "on_disable")
@@ -417,7 +442,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
 
   it "acknowledges a disable request after the final empty page without passing" do
     rows.clear
-    allow(client).to receive(:exec).with("ROLLBACK") { DataInvariants::Check.disable_active! }
+    allow(client).to receive(:send_query).with("ROLLBACK") { DataInvariants::Check.disable_active! }
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(state: "disabled", pages_completed: 1, outcome: "unknown",
       finished_at: be_present, failure: { "code" => "plugin_disabled" })
@@ -480,7 +505,7 @@ RSpec.describe DataInvariants::CheckJob, type: :request do
   end
 
   it "does not pass disabled or unavailable checks and never persists diagnostics" do
-    allow(client).to receive(:exec).and_raise(PG::Error, "private diagnostic")
+    allow(client).to receive(:send_query).and_raise(PG::Error, "private diagnostic")
     described_class.perform_now(check.id)
     expect(check.reload).to have_attributes(state: "unavailable", outcome: "unknown")
     expect(check.failure.to_json).not_to include("private")
