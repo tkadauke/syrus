@@ -11,6 +11,8 @@ module DataInvariants
 
       private
 
+      def credential_tool(_actor) = "data_invariants"
+
       def driver_failure(error)
         return InvalidSql if PG::SyntaxError === error
         return InvalidSchema if PG::UndefinedTable === error || PG::UndefinedColumn === error
@@ -38,7 +40,7 @@ module DataInvariants
         CredentialStore::Broker.with_credential_payload(context: context, credential: credential_id,
           credential_validator: capture_revision,
           type: "data_invariants.postgresql", purpose: "Read Data Invariants target",
-          tool_name: "data_invariants", target: { host: host }) do |payload, metadata|
+          tool_name: credential_tool(context), target: { host: host }) do |payload, metadata|
           settings = metadata.fetch(:safe_metadata)
           raise Unavailable unless settings.fetch("host") == host
 
