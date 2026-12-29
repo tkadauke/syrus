@@ -1491,11 +1491,12 @@ Supported members:
 
 Since: `0.1.16`
 
-Lists and finds saved database metadata for admin contexts without secrets (list and find with context:). Credential Store checks managed_credential_type? and excluding_referenced_credentials during cleanup. Use connections(context:, consumer:) for scoped list, find, test and with_session. Returns nil without a provider. Sessions yield a read-only query(sql) handle for the block and raise Unavailable on denial. Only the listed members are supported.
+Lists and finds saved database metadata for admin contexts without secrets (list and find with context:). configured?(engine:) reports whether any profile exists for that engine without granting access. Credential Store checks managed_credential_type? and excluding_referenced_credentials during cleanup. Use connections(context:, consumer:) for scoped list, find, test and with_session. Returns nil without a provider. Sessions yield a read-only query(sql) handle for the block and raise Unavailable on denial. Only the listed members are supported.
 
 Supported members:
 
 - `Unavailable`
+- `configured?`
 - `connections`
 - `excluding_referenced_credentials`
 - `find`
@@ -3005,11 +3006,12 @@ Supported members:
 
 Since: `0.1.16`
 
-Records an audit entry for a MySQL browser query (create!); audit columns are not promised. Only the listed members are supported.
+Records browser queries and authorized profile listings. Audit columns are not promised. Only the listed members are supported.
 
 Supported members:
 
 - `create!`
+- `record_listing!`
 
 ### `Syrus::Host::NotificationService`
 
