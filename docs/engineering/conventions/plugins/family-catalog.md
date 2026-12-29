@@ -161,6 +161,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `alertmanager_investigations` | `AlertmanagerInvestigations::Lifecycle` | - | - | `callback_providers` |
 | `build_cache` | `BuildCache::Lifecycle` | - | - | `domain_subscribers` |
 | `coworkers` | `Coworkers::Lifecycle` | - | - | `callback_providers`, `domain_subscribers` |
+| `data_invariants` | `DataInvariants::Lifecycle` | - | - | `callback_providers` |
 | `design_docs` | `DesignDocs::Lifecycle` | - | - | `callback_providers`, `domain_subscribers` |
 | `git_mirror` | `GitMirror::Lifecycle` | - | - | `callback_providers` |
 | `global_search` | `GlobalSearch::Lifecycle` | - | - | `callback_providers`, `domain_subscribers` |
@@ -429,6 +430,7 @@ For keyed capabilities, absent behavior applies when no provider matches the req
 | `connected_accounts` | `ConnectedAccounts::Toolkit` | - | `permissions` | - |
 | `coworkers` | `Coworkers::Toolkit` | - | `workflow_tools`, `chat_tools` | `run_context` |
 | `credential_store` | `CredentialStore::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
+| `data_invariants` | `DataInvariants::Toolkit` | - | `permissions` | - |
 | `design_docs` | `DesignDocs::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `k8s_cluster` | `K8sCluster::Toolkit` | - | `workflow_tools`, `chat_tools`, `permissions` | - |
 | `main_branch_health` | `MainBranchHealth::Toolkit` | - | `workflow_tools`, `permissions` | - |

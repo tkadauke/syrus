@@ -10,6 +10,7 @@ module DataInvariants
     homepage "https://github.com/tkadauke/syrus"
     author "Thomas Kadauke"
     category "observability"
+    icon_url "/plugin-icons/data_invariants.svg"
     default_enabled false
     disableable true
     depends_on [ "credential_store" ]
