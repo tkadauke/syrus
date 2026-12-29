@@ -136,13 +136,14 @@ function mockMobileViewport() {
 }
 
 describe("mobile jobs list row", () => {
-  it("truncates long titles instead of letting them widen the viewport", () => {
+  it.each([null, 4])("clamps long titles to two lines without widening the row (latest workflow %s)", (latestId) => {
     mockMobileViewport()
     const longTitle = "main_grader:e7e0e7b265416479972bc0775728b307ee4ba88e"
-    renderTable([mobileJobItem({ title: longTitle })])
+    renderTable([mobileJobItem({ title: longTitle, latest_workflow_id: latestId, latest_workflow_state: "succeeded" })])
 
     const title = screen.getByRole("link", { name: longTitle })
-    expect(title).toHaveClass("block", "min-w-0", "max-w-full", "truncate")
+    expect(title).toHaveClass("line-clamp-2", "min-w-0", "max-w-full")
+    expect(title.closest("article")).toHaveClass("[overflow-wrap:anywhere]")
     expect(title).toHaveAttribute("title", longTitle)
   })
 
