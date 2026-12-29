@@ -483,9 +483,9 @@ database account with only the privileges required for the intended reads.
 
 In **Credential Store**, edit the credential for the saved connection and
 choose **Data Invariants access**. New browser connections start with access
-off. Choose **Validation and previews only** to test rules, or **Validation,
-previews and background checks** to activate and run them. Save changes.
-The latter adds the API surface to a restricted list and grants the shared
+off. Choose **Preview only** to validate and preview rules. Choose
+**Background checks** to also activate and run them. Save changes.
+Background checks add the API surface to a restricted list and grant the shared
 `database.scheduled_read` permission. Choosing **Off** removes both invariant
 read permissions, including the shared scheduled grant. Review allowed
 surfaces separately if you also want to remove API access. The setting
