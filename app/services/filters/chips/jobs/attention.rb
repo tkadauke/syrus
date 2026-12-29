@@ -231,10 +231,19 @@ module Filters
         end
 
         def apply_blocked
-          open = scope.open_threads.without_active_runtime_work
-          open.where(id: blocked_dependency_ids)
-              .or(open.where(pr_mergeable: false))
-              .or(scope.open_threads.where(id: stalled_blocked_work_unit_job_ids))
+          open = scope.open_threads
+          stalled = open.where(id: stalled_blocked_work_unit_job_ids)
+          candidates = open.without_active_runtime_work.or(stalled)
+          # A recorded dependency wait can outlive the gate until the next
+          # dispatcher check. Keep independent stalls (including fan-in waits).
+          other_stalls = WorkUnits::Ownership.blocked_unit_job_ids_scope
+            .where.not(work_units: { blocked_reason: [
+              StepDispatcher::STACK_BLOCK_REASON, StepDispatcher::DEPENDENCY_FAILED_BLOCK_REASON,
+              StepDispatcher::WITHDRAWN_APPROVAL_BLOCK_REASON
+            ] }).select(:job_id)
+          candidates.where(id: App::DashboardDependencyGates.blocked_ids(candidates))
+            .or(candidates.where(pr_mergeable: false))
+            .or(stalled.where(id: other_stalls))
         end
 
         def apply_merged_this_week
@@ -367,7 +376,7 @@ module Filters
         # contention like admission_control, is NOT a "Paused" reason: it
         # surfaces via the "Queued" folder's blocked badge (while the Job's
         # own state is still queued) and the "Blocked" smart folder
-        # (blocked_dependency_ids, stalled_blocked_work_unit_job_ids).
+        # (apply_blocked).
         # A Job whose WorkUnit is blocked for a non-pause reason is stalled,
         # not working — and until this branch existed it appeared in no
         # folder at all. "In progress" subtracts every blocked WorkUnit
@@ -495,15 +504,6 @@ module Filters
             policy = DeliveryPolicy.for(repository: repository)
             [ id, policy ] if policy.promotion_enabled? || policy.hotfix_sync_enabled?
           end.to_h
-        end
-
-        def blocked_dependency_ids
-          successful = Job.closed_threads.where(closure_reason: Job::SUCCESSFUL_CLOSURE_REASONS)
-          done_epics = Epic.where(state: "done")
-          JobDependency.pending
-                       .or(JobDependency.resolved.where.not(depends_on_job_id: successful.select(:id)))
-                       .or(JobDependency.where.not(depends_on_epic_id: nil).where.not(depends_on_epic_id: done_epics.select(:id)))
-                       .select(:job_id)
         end
       end
     end

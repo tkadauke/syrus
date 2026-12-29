@@ -79,48 +79,57 @@ module App
         end
         return { key: "pr_not_mergeable" } if job.pr_mergeable == false
 
-        dep = preloaded_blocked_deps_by_job_id[job.id]
-        return unless dep
+        gate = @dependency_gates.unmet(job).first
+        return unless gate
+        return { key: "waiting_for_epic_release", params: { slug: job.epic.slug } } if gate == job.epic
 
-        if dep.depends_on_epic_id.present?
-          { key: "waiting_epic_to_complete", params: { number: dep.depends_on_epic&.number } }
-        elsif dep.depends_on_job_id.present?
-          dependency_blocked_reason(dep, slug: dep.depends_on_job.slug)
-        else
-          slug = dep.unresolved_slug
-          { key: "waiting_to_merge", params: { slug: slug } } if slug.present?
+        if (epic = gate.depends_on_epic)
+          return { key: "waiting_epic_release" } unless active_repo_ids.include?(epic.repository_id)
+
+          return { key: "waiting_on_epic", params: { slug: epic.slug } }
         end
+        if gate.pending?
+          return { key: "waiting_epic_release" } unless gate.respond_to?(:unresolved_slug)
+
+          return { key: "waiting_for_resolution", params: { slug: gate.unresolved_slug } }
+        end
+
+        parent = gate.depends_on_job
+        return { key: "waiting_on_dependency" } unless active_repo_ids.include?(parent.repository_id)
+
+        slug = parent.slug
+        unless gate.respond_to?(:satisfaction_mode)
+          key = parent.failed? || parent.closed? ? "prerequisite_failed" : "waiting_to_merge"
+          return { key: key, params: { slug: slug } }
+        end
+        return deployment_blocked_reason(gate, slug) if gate.satisfaction_mode == "deployment_stage"
+        return { key: "waiting_for_landing", params: { slug: slug } } if gate.satisfaction_mode == "landed"
+        return { key: "waiting_for_closure", params: { slug: slug } } if gate.satisfaction_mode == "closed"
+
+        { key: success_blocked_reason(job, parent), params: { slug: slug } }
       end
 
-      def dependency_blocked_reason(dependency, slug:)
-        return { key: "waiting_for_landing", params: { slug: slug } } if dependency.satisfaction_mode == "landed"
-        return { key: "waiting_to_merge", params: { slug: slug } } unless dependency.satisfaction_mode == "deployment_stage"
+      def success_blocked_reason(job, parent)
+        return "prerequisite_failed" if parent.failed? || parent.closed?
+        if @dependency_gates.landing?(job)
+          return "waiting_for_approval" if job.epic_id && job.epic_id == parent.epic_id
 
-        params = {
-          slug: slug,
-          stage: dependency.required_deployment_stage_name
-        }
+          return "waiting_to_merge"
+        end
+        return "waiting_for_approval" if parent.approval_withdrawn?
+        return "waiting_to_merge" if parent.approved? || parent.landing?
+        return "waiting_for_implementation" unless parent.implemented?
+        return "dependency_missing_branch" if parent.branch_name.blank?
+        return "dependency_missing_pr" if parent.pr_number.blank?
+
+        "dependency_missing_head"
+      end
+
+      def deployment_blocked_reason(dependency, slug)
+        params = { slug: slug, stage: dependency.required_deployment_stage_name }
         latest = App::DependencyGatePayload.for(dependency)[:latest_deployment_stage]
         params[:latest_stage] = latest[:label] || latest[:name] if latest
         { key: "waiting_for_deployment_stage", params: params.compact }
-      end
-
-      def preloaded_blocked_deps_by_job_id
-        return {} unless blocked_folder_visible?
-
-        @preloaded_blocked_deps_by_job_id ||= load_blocked_deps_by_job_id
-      end
-
-      def load_blocked_deps_by_job_id
-        job_ids = (@current_jobs || []).map(&:id)
-        return {} if job_ids.empty?
-
-        JobDependency
-          .where(job_id: job_ids)
-          .includes({ depends_on_job: [ :repository, :deployment_stage_statuses ] }, :depends_on_epic, :unresolved_chat_proposal)
-          .order(:id)
-          .reject(&:dependency_succeeded?)
-          .each_with_object({}) { |dep, hash| hash[dep.job_id] ||= dep }
       end
 
       def landing_queue_entry_key_for(job)
