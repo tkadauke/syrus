@@ -83,6 +83,8 @@ function mockData(approvals = [request(1, "Publish the release note"), request(2
         id: 8,
         job_id: 42,
         job_slug: "JOB-42",
+        repository_path: "/repositories/8",
+        epic: null,
         job_title: "Choose a path",
         repository_slug: "acme/widgets",
         asked_at: "2026-11-02T00:00:00Z",
@@ -128,6 +130,21 @@ describe("Activity shell", () => {
   afterEach(() => {
     document.body.style.overflow = ""
     window.history.replaceState(null, "")
+  })
+
+  it("keeps question preview actions inside Activity and dismisses only the preview on Escape", async () => {
+    const { client } = renderChrome()
+    client.setQueryData(["jobs", "42"], { job: { id: 42, state: "open", issue_title: "Choose a path" } })
+    fireEvent.click(await screen.findByRole("button", { name: "Open questions: 1" }))
+    const shell = await screen.findByRole("dialog", { name: "Activity" })
+    const preview = await within(shell).findByRole("button", { name: "Preview JOB-42" })
+    fireEvent.keyDown(preview, { key: "Enter" })
+    const actions = await within(shell).findByRole("dialog", { name: "Actions for JOB-42" })
+    expect(actions.closest("[inert]")).toBeNull()
+    expect(within(actions).getByRole("link", { name: "Open JOB-42" })).toHaveAttribute("href", "/jobs/42")
+    fireEvent.keyDown(preview, { key: "Escape" })
+    await waitFor(() => expect(actions).not.toBeInTheDocument())
+    expect(shell).toBeVisible()
   })
 
   it("opens directly on Notifications from the bell and Approvals from the shield, with both badge counts", async () => {

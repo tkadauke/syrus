@@ -6,6 +6,8 @@ export type WorkflowAgentQuestion = ChatAgentQuestion & {
   job_slug: string
   job_title: string
   repository_slug: string
+  repository_path: string
+  epic: { number: number; slug: string; title: string; path: string } | null
   times_out_at: string | null
   job_path: string
 }

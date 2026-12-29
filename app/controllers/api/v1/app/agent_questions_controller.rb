@@ -5,7 +5,12 @@ module Api
         def index
           scope = visible_questions
           scope = scope.where(runs: { job_id: params[:job_id] }) if params[:job_id].present?
-          render json: { questions: scope.limit(100).map { |question| question_json(question) } }
+          questions = scope.limit(100).to_a
+          epic_ids = questions.filter_map { |question| question.run.job.epic_id }
+          epics = policy_scope(Epic).where(id: epic_ids).pluck(:id, :number, :title).to_h do |id, number, title|
+            [ id, { number:, slug: ::App::Presentation.epic_slug(number), title:, path: epic_path(id) } ]
+          end
+          render json: { questions: questions.map { |question| question_json(question, epics[question.run.job.epic_id]) } }
         end
 
         def answer
@@ -40,7 +45,7 @@ module Api
           AgentQuestion.active.where.not(run_id: nil).joins(run: :job).merge(Job.visible_to(Current.user)).preload(run: { job: :repository })
         end
 
-        def question_json(question)
+        def question_json(question, epic)
           job = question.run.job
           {
             id: question.id,
@@ -48,6 +53,8 @@ module Api
             job_slug: job.slug,
             job_title: job.issue_title,
             repository_slug: job.repository.slug,
+            repository_path: repository_path(job.repository),
+            epic:,
             asked_at: question.asked_at&.iso8601,
             times_out_at: question.times_out_at&.iso8601,
             questions: question.questions_payload,

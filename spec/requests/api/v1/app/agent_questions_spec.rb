@@ -18,8 +18,32 @@ RSpec.describe "workflow agent questions API", type: :request do
     expect(parse_body.fetch("questions")).to contain_exactly(include(
       "id" => question.id,
       "job_id" => job.id,
+      "repository_slug" => repository.slug,
+      "repository_path" => repository_path(repository),
+      "epic" => nil,
       "app_answer_path" => "/api/v1/app/agent_questions/#{question.id}/answer"
     ))
+  end
+
+  it "returns only visible Epic summaries and each question's own repository" do
+    epic = Factories.epic(repository:, user:, description: "Private details")
+    job.update_columns(epic_id: epic.id, issue_body: "Long description")
+    second = Factories.job(repository: Factories.repository(user:), user:)
+    hidden = Factories.epic
+    second.update_columns(epic_id: hidden.id)
+    [ job, second ].each do |item|
+      AgentQuestion.create!(run: item.initial_run, asked_at: Time.current, questions: [ { "question" => "Ready?", "options" => nil, "multiple" => false } ])
+    end
+
+    get "/api/v1/app/agent_questions"
+
+    expect(parse_body.fetch("questions")).to contain_exactly(
+      include("job_id" => job.id, "repository_path" => repository_path(repository),
+              "epic" => { "number" => epic.number, "slug" => epic.slug, "title" => epic.title, "path" => epic_path(epic) }),
+      include("job_id" => second.id, "repository_path" => repository_path(second.repository),
+              "repository_slug" => second.repository.slug, "epic" => nil)
+    )
+    expect(response.body).not_to match(/Long description|Private details|#{Regexp.escape(hidden.title)}/)
   end
 
   it "answers through AgentQuestion and resumes its workflow" do
