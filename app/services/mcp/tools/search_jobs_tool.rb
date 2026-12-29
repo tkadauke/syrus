@@ -28,14 +28,14 @@ module Mcp::Tools
         scope = apply_search(scope, query)
         total = scope.count
 
+        jobs = scope.order(updated_at: :desc, id: :desc).limit(normalize_limit(limit))
+          .with_latest_workflow_snapshot.preload(:repository).to_a
+        blocked_ids = jobs.filter_map { |job| job.latest_workflow_id if job.latest_workflow_state == "blocked" }
+        evidence = WorkflowArtifactValue.where(workflow_id: blocked_ids, key: "cannot_proceed").pluck(:workflow_id, :value).to_h
+
         Mcp::Tools.success(
           total: total,
-          results: scope
-            .order(updated_at: :desc, id: :desc)
-            .limit(normalize_limit(limit))
-            .with_latest_workflow_snapshot
-            .preload(:repository)
-            .map { |job| job_search_payload(job) }
+          results: jobs.map { |job| job_search_payload(job, cannot_proceed: evidence[job.latest_workflow_id]) }
         )
       end
 

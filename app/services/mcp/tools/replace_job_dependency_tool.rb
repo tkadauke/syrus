@@ -49,7 +49,7 @@ module Mcp::Tools
           JobDependencyEditGuard.enforce!(job)
         end
 
-        Mcp::Tools::AddJobDependencyTool.send(:success_payload, job.reload)
+        Mcp::Tools::AddJobDependencyTool.send(:success_payload, job.reload, user)
       rescue JobDependencyEditGuard::ActiveRunRejection => e
         return Mcp::Tools.invalid(e.message) unless hold_running == true
 
