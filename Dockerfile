@@ -759,6 +759,7 @@ COPY --chown=root:root --chmod=0555 bin/github-broker/gh /opt/syrus-github/gh
 COPY --chown=root:root --chmod=0555 bin/github-broker/gh /opt/syrus-github/git
 
 USER 1000:1000
+RUN /usr/bin/gh --version && /usr/bin/git --version
 RUN test ! -w /opt/syrus-github && test ! -w /opt/syrus-github/gh && test ! -w /opt/syrus-github/git
 
 RUN go version

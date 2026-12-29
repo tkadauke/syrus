@@ -216,7 +216,8 @@ worker’s GitHub tokens, saved CLI logins or access to another Run’s broker.
 Syrus mints a short-lived credential for that Run and repository only. The
 worker verifies that broker requests come from the confirmed agent or its
 child processes. Authenticated `gh api` and Git transport require the standard
-Linux worker’s protected wrappers and process verification.
+Linux worker’s protected wrappers and process verification. The broker uses
+root-owned `/usr/bin/gh` and `/usr/bin/git` and ignores worker PATH overrides.
 High-level GraphQL-backed `gh` commands are unavailable.
 Direct Git pushes require destructive authority. Ordinary committed output
 continues through Syrus's normal publication step. Syrus audits remote

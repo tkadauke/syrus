@@ -23,6 +23,7 @@ RSpec.describe "Dockerfile" do
 
   it "ships both GitHub clients outside the worker-writable Rails tree" do
     worker = dockerfile.split("FROM ${WORKER_DEPS_IMAGE} AS worker-dev").last
+    expect(worker).to include("RUN /usr/bin/gh --version && /usr/bin/git --version")
     %w[gh git].each do |client|
       expect(worker).to include("COPY --chown=root:root --chmod=0555 bin/github-broker/gh /opt/syrus-github/#{client}")
     end

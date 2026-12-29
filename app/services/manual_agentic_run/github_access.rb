@@ -105,13 +105,26 @@ module ManualAgenticRun
     end
 
     def real_command(name)
-      ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { |part| File.join(part, name) }.find { |path| File.file?(path) && File.executable?(path) } || raise(ArgumentError, "#{name} is unavailable on this worker")
+      # Standard workers put worker-owned toolchain shims ahead of /usr/bin.
+      path = "/usr/bin/#{name}"
+      raise ArgumentError, "#{name} is unavailable on this worker" unless protected_executable?(path)
+
+      path
+    end
+
+    def protected_executable?(path)
+      file = Pathname.new(path)
+      file.file? && file.ascend.all? do |entry|
+        stat = entry.lstat
+        !stat.symlink? && stat.uid.zero? && entry.executable? && !entry.writable?
+      end
+    rescue SystemCallError
+      false
     end
 
     def wrapper_directory(dir = "/opt/syrus-github")
-      paths = [ File.dirname(dir), dir, "#{dir}/gh", "#{dir}/git" ]
       unless Socket.const_defined?(:SO_PEERCRED) && File.readable?("/proc/self/stat") && File.readable?("/proc/net/tcp") &&
-             paths.all? { |path| File.executable?(path) && !File.writable?(path) && File.lstat(path).uid.zero? }
+             %w[gh git].all? { |name| protected_executable?(File.join(dir, name)) }
         raise ArgumentError, "GitHub broker isolation is unavailable on this worker"
       end
 
@@ -305,9 +318,9 @@ module ManualAgenticRun
       def repo_refs(args) = args.filter_map { |arg| arg[%r{(?:github\.com[:/]|repos/)([^/\s]+/[^/\s]+)}, 1] }
 
       def command_environment(name)
-        return @proxy.gh_environment.merge("GH_REPO" => @repository, "GH_CONFIG_DIR" => File.join(@proxy_dir, "provider-config")) if name == "gh"
+        return @proxy.gh_environment.merge("PATH" => "/usr/bin", "GH_REPO" => @repository, "GH_CONFIG_DIR" => File.join(@proxy_dir, "provider-config")) if name == "gh"
 
-        @proxy.git_environment.merge("GIT_TERMINAL_PROMPT" => "0")
+        @proxy.git_environment.merge("PATH" => "/usr/bin", "GIT_TERMINAL_PROMPT" => "0")
       end
 
       def record(name, args, stdout, status, started)
@@ -412,7 +425,10 @@ module ManualAgenticRun
         method = method.to_s.upcase
         raise "proxy request method is unsupported" unless PROXY_METHODS.include?(method)
         raise "destructive proxy request requires authority" if destructive_request?(method, path, body) && !@destructive
-        response = Faraday.public_send(method.downcase, "#{upstream}#{path}", body) do |request|
+        response = Faraday.public_send(method.downcase, "#{upstream}#{path}") do |request|
+          # Query parameters are already in the URL. Faraday treats a second
+          # positional argument as a parameter hash for GET and DELETE.
+          request.body = body unless body.empty?
           headers.each { |key, value| request.headers[key] = value unless %w[host authorization connection content-length].include?(key) }
           request.headers["Authorization"] = authorization
           request.headers["User-Agent"] = GithubClient::USER_AGENT

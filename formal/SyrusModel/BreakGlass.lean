@@ -13,10 +13,15 @@ The sampled candidates already satisfy standard placement, affinity, version
 and queue constraints. `healthy` covers all other required checks. `ghPassed`
 means no reported gh failure. Credential issuance is outside this model.
 
-Broker authorization abstracts the kernel peer and live process-tree checks
-as booleans. Socket names and copied environments confer no authority. The
-proxy separately checks the connecting provider process. OS identity lookup,
-client installation and resource cleanup are exercised in integration specs.
+Broker authorization is a decision at the two request gates. Confirmation
+means the repair kind and explicit artifact permit startup. We assume a
+successful installation, trusted system binaries and clients, successful
+smoke check, live grant, valid proxy credential and permitted request.
+These additional checks can only deny access. Agent and provider membership
+are observed separately at socket acceptance and proxy handling. We assume
+accurate kernel peer, ancestry, start time and socket ownership observations
+and a single live binding per tree. This decision does not prove OS identity,
+process lifetime, cleanup or isolation across concurrent changes to bindings.
 
 Elapsed time is whole seconds since the recorded start (or initialization
 when absent), since ceil(deadline - now) <= 0 exactly at expiry. Calls are

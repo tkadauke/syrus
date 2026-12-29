@@ -555,6 +555,9 @@ def recoveryEffectSafety : Model :=
           preservedMergeTrain⟩)
 
 structure BreakGlassInput where
+  confirmed : Bool
+  agentMember : Bool
+  providerMember : Bool
   distributed : Bool
   repair : Bool
   workflow : Bool
@@ -567,6 +570,7 @@ structure BreakGlassInput where
   deriving ToJson, FromJson
 
 structure BreakGlassOutput where
+  brokerAllowed : Bool
   stop : Bool
   failure : String
   eligible : Bool
@@ -574,20 +578,30 @@ structure BreakGlassOutput where
   deriving ToJson, FromJson
 
 def breakGlass : Model :=
+  let baseline : BreakGlassInput := {
+    confirmed := false, agentMember := false, providerMember := false,
+    distributed := false, repair := true, workflow := true, timedOut := false,
+    requested := false, ghPassed := true, healthy := true, elapsed := 0, calls := 0 }
   Model.ofFn "break_glass" .sampled
     (fun (i : BreakGlassInput) =>
-      ({ eligible := BreakGlass.eligible i.repair i.ghPassed i.healthy,
+      ({ brokerAllowed := BreakGlass.brokerAllowed i.confirmed i.agentMember i.providerMember,
+         eligible := BreakGlass.eligible i.repair i.ghPassed i.healthy,
          stop := BreakGlass.stop i.requested i.elapsed i.calls,
          failure := BreakGlass.failure i.timedOut i.elapsed i.calls,
          remaining := BreakGlass.remaining i.elapsed i.calls } : BreakGlassOutput))
-    ([false, true].flatMap fun ghPassed =>
+    (([false, true].flatMap fun ghPassed =>
       [false, true].flatMap fun healthy =>
         [899, 900].flatMap fun elapsed =>
           [99, 100].flatMap fun calls =>
-            [⟨false, true, true, false, false, ghPassed, healthy, elapsed, calls⟩,
-             ⟨false, true, false, true, true, ghPassed, healthy, elapsed, calls⟩,
-             ⟨false, false, true, false, true, ghPassed, healthy, elapsed, calls⟩,
-             ⟨true, false, true, true, false, ghPassed, healthy, elapsed, calls⟩])
+            let checkpoint := { baseline with ghPassed, healthy, elapsed, calls }
+            [checkpoint,
+             { checkpoint with workflow := false, timedOut := true, requested := true },
+             { checkpoint with repair := false, requested := true },
+             { checkpoint with distributed := true, repair := false, timedOut := true }]) ++
+    [false, true].flatMap fun confirmed =>
+      [false, true].flatMap fun agentMember =>
+        [false, true].map fun providerMember =>
+          { baseline with confirmed, agentMember, providerMember })
 
 /-! ## `recovery_retryability`: declaration safety -/
 
@@ -1916,7 +1930,7 @@ def decisionModels : List Model :=
 -- Every listed input of every model has an answer, and each fixture has the
 -- size its spec expects.
 #guard decisionModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
-#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 64, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
+#guard decisionModels.map (·.fixtureInputs.length) == [8, 8, 752, 800, 3, 32, 11, 20, 12, 96, 2304, 20, 72, 180, 8, 12, 16, 160, 16, 48, 48, 624, 125, 64, 32, 4000, 1024, 192, 24, 2, 2, 16, 405, 180, 211, 8, 32, 144, 2048, 32, 64, 32, 392, 192, 32, 16]
 
 end Oracle
 end SyrusModel

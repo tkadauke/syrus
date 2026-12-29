@@ -73,6 +73,26 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     expect { access.environment }.to raise_error(ArgumentError, /broker isolation is unavailable/)
   end
 
+  it "ignores writable PATH shims and never falls back to them when system gh is missing" do
+    %w[gh git].each { |name| FileUtils.cp(real_command, File.join(real_command_dir, name)) }
+    allow(ENV).to receive(:fetch).and_call_original
+    allow(ENV).to receive(:fetch).with("PATH", "").and_return("#{real_command_dir}:/usr/bin")
+    unstubbed = described_class.for(run)
+    expect(unstubbed.send(:real_command, "git")).to eq("/usr/bin/git")
+    expect(unstubbed.send(:protected_executable?, real_command)).to be(false)
+    allow(Pathname).to receive(:new).and_call_original
+    allow(Pathname).to receive(:new).with("/usr/bin/gh").and_return(Pathname.new(File.join(real_command_dir, "missing")))
+    expect_any_instance_of(Installation).not_to receive(:scoped_token)
+    expect { unstubbed.environment }.to raise_error(ArgumentError, /gh is unavailable/)
+  end
+
+  it "refuses an unprotected Git provider before requesting a grant" do
+    allow(access).to receive(:real_command).with("git").and_call_original
+    allow(access).to receive(:protected_executable?).with("/usr/bin/git").and_return(false)
+    expect_any_instance_of(Installation).not_to receive(:scoped_token)
+    expect { access.environment }.to raise_error(ArgumentError, /git is unavailable/)
+  end
+
   it "checks gh before requesting a grant even if the worker previously passed smoke" do
     allow(access).to receive(:real_command).with("gh").and_return(File.join(real_command_dir, "missing"))
     expect_any_instance_of(Installation).not_to receive(:scoped_token)
@@ -240,13 +260,13 @@ RSpec.describe ManualAgenticRun::GithubAccess do
     end
   end
 
-  it "forwards the authenticated REST request shape used by gh api" do
+  it "forwards authenticated REST query parameters and write bodies through Faraday" do
     Dir.mktmpdir do |dir|
       proxy = local_proxy(dir)
-      upstream = Struct.new(:status, :body, :headers).new(200, '{"id":123}', { "content-type" => "application/json" })
-      allow(Faraday).to receive(:get).and_return(upstream)
+      upstream = stub_request(:get, "https://api.github.com/repos/acme/widgets/issues?state=open")
+        .with(headers: { "Authorization" => "Bearer ghs_top_secret" }).to_return(body: '{"id":123}')
       env = proxy.gh_environment
-      uri = URI("https://#{env.fetch('GH_HOST')}/api/v3/repos/acme/widgets")
+      uri = URI("https://#{env.fetch('GH_HOST')}/api/v3/repos/acme/widgets/issues?state=open")
       request = Net::HTTP::Get.new(uri)
       request["Authorization"] = "token #{env.fetch('GH_ENTERPRISE_TOKEN')}"
       http = Net::HTTP.new(uri.host, uri.port)
@@ -256,7 +276,17 @@ RSpec.describe ManualAgenticRun::GithubAccess do
       response = VCR.turned_off { http.request(request) }
 
       expect(response).to have_attributes(code: "200", body: '{"id":123}')
-      expect(Faraday).to have_received(:get).with("https://api.github.com/repos/acme/widgets", "")
+      expect(upstream).to have_been_requested.once
+
+      body = '{"title":"Updated"}'
+      update = stub_request(:patch, "https://api.github.com/repos/acme/widgets/issues/9")
+        .with(body:, headers: { "Authorization" => "Bearer ghs_top_secret" }).to_return(status: 200)
+      patch = Net::HTTP::Patch.new("/api/v3/repos/acme/widgets/issues/9")
+      patch["Authorization"] = request["Authorization"]
+      patch["Content-Type"] = "application/json"
+      patch.body = body
+      expect(VCR.turned_off { http.request(patch) }.code).to eq("200")
+      expect(update).to have_been_requested.once
     ensure
       proxy&.stop
     end

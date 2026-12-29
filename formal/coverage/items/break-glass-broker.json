@@ -1,0 +1,17 @@
+{
+  "id": "break-glass-broker",
+  "area": "runs-queue",
+  "title": "A failed agent or provider membership check denies a confirmed broker request",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "ManualAgenticRun::GithubAccess",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "BreakGlass.sibling_denied",
+  "notes": "Decision only. Assume one live root per tree, correctly bound and cleared by the local runner, reliable Linux peer PID, ancestry, start time and socket ownership observations, and no identity reuse during an observation. Assume valid scoped credentials, protected binaries and an otherwise permitted request. Conformance exercises both gates and confirmation. The theorem does not model process lifetimes, concurrent rebinding, OS isolation or cleanup."
+}

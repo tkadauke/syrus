@@ -9,7 +9,8 @@ models:
       gh and git smoke failures for the repair,
       retry, prepare and distributed grader. Separately sample process polls,
       provider timeouts and budget classification at both boundaries.
-      Additional hashes track callers carrying the repair kind through launch,
+      Exercise all eight combinations of confirmation and agent and provider
+      membership against the broker and proxy. Track callers through launch,
       role selection and publication. Their side effects are outside the
       checkpoint properties as documented in BreakGlass.lean.
   mirrors:
@@ -184,7 +185,7 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: GithubAccess
     method: wrapper_directory
-    sha: f5d44151d197462e
+    sha: cecaf3c8e7f6dc55
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: initialize
@@ -196,7 +197,7 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: Broker
     method: command_environment
-    sha: d88d0afb2287fb48
+    sha: 8cdf897d40610a09
   - path: app/services/worker_environment_smoke/requirements.rb
     owner: Requirements
     method: for
@@ -268,4 +269,12 @@ models:
   - path: app/services/manual_agentic_run/github_access.rb
     owner: CredentialProxy
     method: handle
-    sha: 11118bb4da1af27e
+    sha: d86e64861edcd83b
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: GithubAccess
+    method: real_command
+    sha: 5020d9fd306e81c1
+  - path: app/services/manual_agentic_run/github_access.rb
+    owner: GithubAccess
+    method: protected_executable?
+    sha: 8ae6425da8bfe36e
