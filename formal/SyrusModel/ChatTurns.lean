@@ -181,8 +181,17 @@ def jobForTurn (s : ExecutionState) (turn : TurnId) : Prop :=
 def runningForTurn (s : ExecutionState) (turn : TurnId) : Prop :=
   ∃ execution ∈ s.running, execution.turn = turn
 
-def executionDead (s : ExecutionState) (turn : TurnId) : Prop :=
-  ¬jobForTurn s turn ∧ ¬runningForTurn s turn
+/-- A queue job for `turn` other than `execution`. -/
+def otherJobForTurn (s : ExecutionState) (turn : TurnId) (execution : Execution) : Prop :=
+  ∃ other ∈ s.jobs, other.turn = turn ∧ other ≠ execution
+
+/-- The liveness guard as `execution` evaluates it: the claimant's own queue
+execution is not evidence that the recorded turn is still owned, or a retry of
+that turn -- a new execution delivering the same message -- would always see
+itself and never claim. Any other execution for the turn, including a
+duplicate delivery of the same message, and any running agent still block. -/
+def claimableBy (s : ExecutionState) (turn : TurnId) (execution : Execution) : Prop :=
+  ¬otherJobForTurn s turn execution ∧ ¬runningForTurn s turn
 
 /-- The locked body of `begin_turn_for!`, including its liveness guard. The
 `owner` field is ghost state identifying which duplicate delivery acquired the
@@ -192,7 +201,7 @@ noncomputable def claim (s : ExecutionState) (execution : Execution) : Execution
   exact match s.slot with
     | none => { s with slot := some execution.turn, owner := some execution, admitted := [execution] }
     | some current =>
-        if executionDead s current then
+        if claimableBy s current execution then
           { s with slot := some execution.turn, owner := some execution, admitted := [execution] }
         else s
 
@@ -257,22 +266,18 @@ theorem active_empty_of_slot_none (s : ExecutionState) (safe : ExecutionSafe s)
         have owns := safe.2 execution (Or.inr (by simp [hrunning]))
         simp [hslot] at owns
 
-theorem active_empty_of_dead (s : ExecutionState) (safe : ExecutionSafe s)
-    (current : TurnId) (hslot : s.slot = some current)
-    (hdead : executionDead s current) : s.admitted = [] ∧ s.running = [] := by
-  constructor
-  · cases hadmitted : s.admitted with
-    | nil => rfl
-    | cons execution rest =>
-        have owns := safe.2 execution (Or.inl (by simp [hadmitted]))
-        have same : execution.turn = current := by simpa [hslot] using owns.2.1.symm
-        exact (hdead.1 ⟨execution, owns.2.2, same⟩).elim
-  · cases hrunning : s.running with
-    | nil => rfl
-    | cons execution rest =>
-        have owns := safe.2 execution (Or.inr (by simp [hrunning]))
-        have same : execution.turn = current := by simpa [hslot] using owns.2.1.symm
-        exact (hdead.2 ⟨execution, by simp [hrunning], same⟩).elim
+/-- A successful claim replaces `admitted` outright, so only the running list
+must be empty: every running execution owns the slot's turn, which the guard
+rules out. -/
+theorem running_empty_of_claimable (s : ExecutionState) (safe : ExecutionSafe s)
+    (current : TurnId) (claimant : Execution) (hslot : s.slot = some current)
+    (hclaimable : claimableBy s current claimant) : s.running = [] := by
+  cases hrunning : s.running with
+  | nil => rfl
+  | cons execution rest =>
+      have owns := safe.2 execution (Or.inr (by simp [hrunning]))
+      have same : execution.turn = current := by simpa [hslot] using owns.2.1.symm
+      exact (hclaimable.2 ⟨execution, by simp [hrunning], same⟩).elim
 
 theorem execution_claim_safe (s : ExecutionState) (execution : Execution)
     (safe : ExecutionSafe s) (job : execution ∈ s.jobs) : ExecutionSafe (claim s execution) := by
@@ -281,10 +286,10 @@ theorem execution_claim_safe (s : ExecutionState) (execution : Execution)
       obtain ⟨hadmitted, hrunning⟩ := active_empty_of_slot_none s safe hslot
       simp [claim, hslot, hrunning, ExecutionSafe, job]
   | some current =>
-      by_cases hdead : executionDead s current
-      · obtain ⟨hadmitted, hrunning⟩ := active_empty_of_dead s safe current hslot hdead
-        simp [claim, hslot, hdead, hrunning, ExecutionSafe, job]
-      · simpa [claim, hslot, hdead] using safe
+      by_cases hclaimable : claimableBy s current execution
+      · have hrunning := running_empty_of_claimable s safe current execution hslot hclaimable
+        simp [claim, hslot, hclaimable, hrunning, ExecutionSafe, job]
+      · simpa [claim, hslot, hclaimable] using safe
 
 theorem execution_start_safe (s : ExecutionState) (execution : Execution)
     (safe : ExecutionSafe s) : ExecutionSafe (startAgent s execution) := by
@@ -667,5 +672,19 @@ theorem every_fair_wakeup_schedule_eventually_terminal (initial : WakeupState)
       (wakeupStep (wakeupRun (wakeupStep before .sweep) beforeFire) .fire) afterFire fired
 
 end
+/-- Progress for a crash retry: the slot still records the crashed turn, and
+a new queue execution delivering the same message is its only job with no
+agent running. Its claim succeeds. -/
+theorem retry_claims_crashed_turn (retry : Execution) :
+    (executionStep ⟨some retry.turn, none, [retry], [], []⟩ (.claim retry)).admitted = [retry] := by
+  simp [executionStep, claim, claimableBy, otherJobForTurn, runningForTurn]
+
+/-- A duplicate delivery of the same message still cannot claim while the
+other execution's queue job is live. -/
+theorem duplicate_delivery_cannot_claim (first second : Execution)
+    (sameTurn : first.turn = second.turn) (distinct : first ≠ second) :
+    (executionStep ⟨some second.turn, none, [first, second], [], []⟩ (.claim second)).admitted = [] := by
+  simp [executionStep, claim, claimableBy, otherJobForTurn, runningForTurn, sameTurn, distinct]
+
 end ChatTurns
 end SyrusModel

@@ -444,14 +444,17 @@ class ChatSession < ApplicationRecord
   # it from the message log, because a turn can be started by a non-user
   # message (a proposal confirmation, for example) and system messages are
   # appended throughout a turn.
-  def begin_turn_for!(message)
+  #
+  # `job_id:` is the calling ChatTurnJob's own ActiveJob id, so its own queue
+  # execution is not mistaken for the recorded turn still being live.
+  def begin_turn_for!(message, job_id: nil)
     transaction do
       lock!
       return false if deleted?
 
       if current_turn_message_id.present?
         liveness = ChatTurnLiveness.new(self)
-        return false if liveness.live_agent_process? || liveness.pending_chat_turn_job?
+        return false if liveness.live_agent_process? || liveness.pending_chat_turn_job?(except_job_id: job_id)
       end
 
       update_columns(current_turn_message_id: message.id, turn_in_flight: true)
