@@ -3933,6 +3933,8 @@ describe("ReviewWorkspace", () => {
 
     await screen.findByText("Current version review note")
     const sidebar = screen.getByText("Review conversation").closest("section") as HTMLElement
+    // Human comments load independently of the diff's review notes.
+    await within(sidebar).findByText("Current version human comment.")
     const sidebarText = sidebar.textContent || ""
 
     expect(sidebarText.indexOf("Initial implementation")).toBeLessThan(sidebarText.indexOf("Repair"))
