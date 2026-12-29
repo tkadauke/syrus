@@ -461,6 +461,33 @@ RSpec.describe MergeTrainFailureHandler, :ci_only do
       expect(train.reload).to be_terminal
     end
 
+    it "does not rerun a preserved landing fix on an assembly missing its required revision" do
+      AppSetting.current.update!(merge_train_failure_policy: "keep_assembly")
+      member = member_job(issue_number: 1)
+      train = build_train([ member ])
+      workflow = build_workflow(train, member)
+      record_non_retryable_failure!(workflow, member, step_kind: "landing_fix", classification: "required_commit_unavailable")
+      allow_any_instance_of(described_class).to receive(:delete_integration_branch)
+
+      expect { described_class.call(workflow:) }.not_to change(AutoRetryAttempt, :count)
+      expect(train.reload).to be_terminal
+    end
+
+    it "stops preserving a landing fix when its provider-independent circuit is spent" do
+      member = member_job(issue_number: 1)
+      train = build_train([ member ])
+      workflow = build_workflow(train, member)
+      run = record_non_retryable_failure!(workflow, member, step_kind: "landing_fix", classification: "provider_auth_expired")
+      create_auto_retry_attempt!(workflow:, run:, classification: "provider_auth_expired",
+        attempt_number: 1, retry_kind: "preserved_merge_train").update!(performed_at: Time.current)
+      run.update_columns(agent_provider: "codex")
+      allow_any_instance_of(described_class).to receive(:delete_integration_branch)
+
+      expect { described_class.call(workflow:) }.not_to change(AutoRetryAttempt, :count)
+      expect(train.reload).to be_terminal
+      expect(run.step.reload.details.to_h).not_to have_key("remediation")
+    end
+
     it "records the rung it resolved and why, so the ladder can be tuned on evidence" do
       AppSetting.current.update!(merge_train_failure_policy: "keep_assembly")
       a = member_job(issue_number: 1)

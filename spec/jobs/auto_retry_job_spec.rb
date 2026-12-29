@@ -33,6 +33,13 @@ RSpec.describe AutoRetryJob do
     )).to be_nil
   end
 
+  it "never dispatches an automatic ladder operation on an operator-reviewed step" do
+    plan = instance_double(Recovery::Plan::Result, operator_review_step?: true)
+    described_class::LADDER_MODES.each_key do |retry_kind|
+      expect(described_class.dispatch_action(plan:, retry_kind:, fresh_workflow_required: true)).to be_nil
+    end
+  end
+
   def failed_attempt!(retry_kind:)
     run.update_columns(state: "failed", agent_outcome: "worker_died", agent_provider: "claude", finished_at: Time.current)
     step.update_columns(state: "failed", finished_at: Time.current)
