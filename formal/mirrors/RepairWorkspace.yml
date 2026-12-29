@@ -6,14 +6,14 @@ models:
     spec: spec/formal/workspace_checkout_source_conformance_spec.rb
     domain: >-
       The first setup of a confirmed failed-tree repair under its preparation
-      lock. Exhausts local presence, copy completion, durable availability and
+      lock. Exhausts precondition refusal, local presence, copy completion, durable availability and
       SHA match. Worker eligibility, Git transport and file contents are
       observations supplied by routing, recovery and the filesystem.
   mirrors:
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: setup_locked
-    sha: a35ad9cd7204cfb2
+    sha: 386989a600371be1
   - path: app/services/workflow_workspace.rb
     owner: WorkflowWorkspace
     method: checkout_repair_source
@@ -69,8 +69,44 @@ models:
   - path: app/services/steps/manual_agentic_run.rb
     owner: ManualAgenticRun
     method: workspace_warning
-    sha: 381879890d210181
+    sha: 9a3b4686aabe2442
   - path: app/services/run_queue_resolver.rb
     owner: RunQueueResolver
     method: compatible_resume_queue
-    sha: 232ec33f5bf5e0fc
+    sha: 09c8934797907284
+  - path: app/services/workflows/base.rb
+    owner: Base
+    method: self.host_affinity_queue
+    sha: 0081c51d4ba2df4d
+  - path: app/services/workflows/base.rb
+    owner: Base
+    method: self.workspace_initializer
+    sha: fbc1adf42cab6df9
+  - path: app/services/workflows/break_glass_repair.rb
+    owner: BreakGlassRepair
+    method: self.host_affinity_queue
+    sha: 64bb86f18b237845
+  - path: app/services/workflows/break_glass_repair.rb
+    owner: BreakGlassRepair
+    method: self.workspace_initializer
+    sha: 427e7954db9c8786
+  - path: app/services/steps/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: call
+    sha: 33fd4f698597b54b
+  - path: app/services/steps/push.rb
+    owner: Push
+    method: call
+    sha: 6fe7c71c5410857c
+  - path: app/services/workflows/base.rb
+    owner: Base
+    method: self.skip_push?
+    sha: a16fb52a0e2ea23e
+  - path: app/services/workflows/manual_agentic_run.rb
+    owner: ManualAgenticRun
+    method: self.skip_push?
+    sha: e686bff59827fac7
+  - path: app/services/workflows/break_glass_repair.rb
+    owner: BreakGlassRepair
+    method: self.skip_push?
+    sha: b0d1573422cb21aa

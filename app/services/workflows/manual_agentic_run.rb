@@ -8,6 +8,8 @@ module Workflows
   class ManualAgenticRun < Base
     def self.trigger_kind = "manual_agentic_run"
 
+    def self.skip_push?(workflow) = workflow.artifact("manual_agentic_run_push") == false
+
     def self.steps_for(job)
       chain = [
         "prepare",
