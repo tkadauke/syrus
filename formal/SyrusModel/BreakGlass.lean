@@ -74,9 +74,25 @@ theorem exhaustion_persists (t n dt dn : Nat) (h : remaining t n = false) :
   simp [remaining] at *
   omega
 
-/- The caller and owner facts come from the locked lineage. The primitive
-   guard abstracts may_event?, stale-holder eligibility, queue eligibility
-   or the typed old/new value check. Effects are direct tool targets. -/
+/-!
+## State tools
+
+Model one transaction at the locked decision point. The input owners are
+distinct Job IDs from subject lookup, Workflow, Runs, train and WorkUnit
+membership. Missing, unstable, non-Job or self-repair targets map to no
+owners. Authorization combines the running caller, Step, Workflow and unit
+bindings, live Job lock and confirming admin. These checks are conjunctive,
+so the reason for rejection cannot change the direct effect set.
+
+The ready bit combines well-formed arguments, AASM permission and successful
+transition (including expected Job state), stale lock or retirement preflight,
+cancellability, queued Run and active Workflow with successful routing, or
+typed column validation and old-value equality, as applicable. Any failed
+save, journal insert or transaction rollback also clears ready since none
+of its writes commit. Events are the target model's registered AASM names.
+We count direct journal entries only. Callback propagation and delivery of a
+committed queue intent are separate from the admission decision.
+-/
 def stateTools : List String :=
   ["job_transition", "workflow_transition", "step_transition", "run_transition",
    "release_lock", "retire_work_unit", "cancel_stale_work", "reenqueue_work", "set_column"]

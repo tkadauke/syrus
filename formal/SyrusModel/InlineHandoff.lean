@@ -8,6 +8,9 @@ had no queue job at all -- the reconciler re-enqueued ~15 a day, each about two
 minutes late -- and a driver yielding on SIGTERM left even its chosen successor
 "to be re-enqueued by the reaper".
 
+Only forced re-enqueue from the repair tool supplies a dispatch block.
+It bypasses inline holding and never participates in this driver protocol.
+
 The model: a driver step creates `held` Runs; the driver then picks at most one
 (`pick`) and may be shutting down. A Run is *owned* when it has a queue job or
 it is the Run this driver will run next.
