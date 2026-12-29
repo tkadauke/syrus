@@ -67,7 +67,8 @@ function setupFetchMock(
     if (url === "/api/v1/app/admin/mysql_connections" && method === "GET") {
       return Promise.resolve(
         jsonResponse({
-          mysql_connections: connections,
+          mysql_connections: connections.filter((row) => !("engine" in row)),
+          postgresql_connections: connections.filter((row) => "engine" in row),
           credential_scope_options: {
             scopes: [
               { value: "user", label: "User" },
@@ -1179,6 +1180,16 @@ describe("MysqlConnections", () => {
         expect(call).toBeTruthy()
       })
     })
+  })
+
+  it("opens saved PostgreSQL profiles with read-only guidance and no MySQL diagnostics", async () => {
+    setupFetchMock([stagingConnection({ engine: "postgresql" })])
+    renderConnections()
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }))
+    expect(await screen.findByText(/PostgreSQL · Browse schemas/)).toBeInTheDocument()
+    expect(screen.queryByRole("tab", { name: "Live" })).toBeNull()
+    fireEvent.click(screen.getByRole("tab", { name: "Query" }))
+    expect(screen.getByText(/EXPLAIN ANALYZE/)).toBeInTheDocument()
   })
 
   describe("Live tab", () => {

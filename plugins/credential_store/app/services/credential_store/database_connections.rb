@@ -94,6 +94,20 @@ module CredentialStore
       end
     end
 
+    def with_postgresql_browser(id)
+      raise Unavailable unless [ Postgresql::ADMIN, "postgresql.read" ].include?(consumer)
+
+      open_session(id) do |client, engine, _, password, check|
+        raise Unavailable unless engine == Postgresql
+
+        engine.read_only(client)
+        session = Postgresql::BrowserSession.new(client, check, password)
+        yield session
+      ensure
+        session&.release
+      end
+    end
+
     # Browser SQL classification and streaming live in its executor. Recheck
     # the current write flag before allowing a non-transactional query.
     def with_mysql_client(id, &block)
@@ -180,6 +194,7 @@ module CredentialStore
       return [] unless CredentialStore.enabled? && context&.user
 
       authorized_tool = context.permission_authorization["tool_name"]
+      authorized_tool = "postgresql.read" if authorized_tool == "postgresql_read"
       # Historical MySQL credentials grant schema discovery but do not name
       # the metadata-only list tool. That mapping never authorizes a session.
       if authorized_tool && authorized_tool != consumer

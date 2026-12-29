@@ -1,9 +1,36 @@
-# MySQL DB Browser
+# DB Browser
 
 Saved database profiles survive browser disablement, removal and purge.
 Credential Store retains referenced credentials and their access history.
 Existing MySQL IDs, agent grants and write settings stay in effect when
-you re-enable the browser. These routes and tools only accept MySQL profiles.
+you re-enable the browser. Legacy MySQL tools remain MySQL-specific.
+
+## PostgreSQL
+
+Open a saved PostgreSQL profile in **Admin → DB Browser**. The credential
+must permit `postgresql.admin` on the admin surface. Choose a schema within
+the configured database, then a table to preview, filter, sort or inspect.
+The builder supports joins within that schema. For raw SQL, double-quote
+each identifier separately, for example `SELECT * FROM "Sales"."Order Items"`.
+
+For chat or workflow access, enable agent access and grant the credential
+`postgresql.read` on the relevant surface. Call `postgresql_read` with
+`action: "connections"`, then use the returned `profile_id` with `schemas`,
+`tables` (add `schema`), `describe` (add `schema` and `table`) or `query`.
+A query takes `sql`, an optional `limit` and an optional `binds` array of
+JSON scalars for positional parameters such as `$1::integer`. The admin SQL
+endpoint accepts the same fields under `mysql_query`. Use binds for sensitive
+values because the audit records statement text.
+
+Every PostgreSQL read runs in a database-enforced read-only transaction.
+Send a single SELECT, a read-only CTE or a non-executing EXPLAIN. Writes,
+locking reads, EXPLAIN ANALYZE, switching databases and Live diagnostics
+are unavailable. Use a least-privileged role with trusted functions only.
+Reads default to 100 rows and stop at 500 rows or 1,000,000 retained bytes.
+The browser cancels unfinished streams and closes their connections after
+truncation or a timeout of at most five seconds.
+
+## MySQL
 
 The `mysql_db_browser` plugin (`plugins/mysql_db_browser/`) lets an operator
 register connections to arbitrary external MySQL databases and browse/query

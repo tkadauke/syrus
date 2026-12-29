@@ -71,7 +71,7 @@ module MysqlDbBrowser
         "is_unset" => :is_unset
       }.freeze
 
-      def self.matches?(column) = MYSQL_TYPES.include?(column[:data_type].to_s.downcase)
+      def self.matches?(column) = MYSQL_TYPES.include?(column[:data_type].to_s.downcase.split.first)
 
       private
 
@@ -96,12 +96,12 @@ module MysqlDbBrowser
         "is_false" => :is_false
       }.freeze
 
-      def self.matches?(column) = column[:column_type].to_s.downcase == "tinyint(1)"
+      def self.matches?(column) = column[:column_type].to_s.downcase.in?(%w[tinyint(1) boolean])
 
       private
 
-      def is_true(_value) = "#{column} = 1"
-      def is_false(_value) = "#{column} = 0"
+      def is_true(_value) = "#{column} = #{context.boolean(true)}"
+      def is_false(_value) = "#{column} = #{context.boolean(false)}"
     end
 
     class DateBucket < Base
@@ -117,7 +117,7 @@ module MysqlDbBrowser
         "is_unset" => :is_unset
       }.freeze
 
-      def self.matches?(column) = MYSQL_TYPES.include?(column[:data_type].to_s.downcase)
+      def self.matches?(column) = MYSQL_TYPES.include?(column[:data_type].to_s.downcase.split.first)
 
       private
 

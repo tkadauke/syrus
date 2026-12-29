@@ -1,10 +1,8 @@
 module MysqlDbBrowser
   # Compiles a FilterBar FilterTree (the same and/or/not/chip JSON shape
   # FilterBar posts everywhere else in Syrus - see Filters::Ast) into a raw
-  # SQL WHERE fragment for an arbitrary external MySQL table, using the
-  # filterSchema built by FilterSchemaBuilder to resolve each chip's field
-  # to a real column + bucket. Values are escaped through the same
-  # Mysql2::Client used to run the query, never interpolated raw.
+  # SQL WHERE fragment. Resolve fields against the introspected schema, then
+  # use the session to escape MySQL values or bind PostgreSQL parameters.
   class FilterTreeSqlCompiler
     class UnknownField < ArgumentError; end
     class UnsupportedOperator < ArgumentError; end
@@ -17,8 +15,9 @@ module MysqlDbBrowser
       "months" => 2_592_000
     }.freeze
 
-    def initialize(client:, filter_schema:, identifier_prefix: nil)
-      @context = CompilationContext.new(client)
+    def initialize(client:, filter_schema:, identifier_prefix: nil, dialect: Dialect::Mysql, resolve_column: nil)
+      @context = dialect.filters(client)
+      @resolve_column = resolve_column
       @fields = filter_schema.index_by { |field| field[:field].to_s }
       @identifier_prefix = identifier_prefix
     end
@@ -67,7 +66,8 @@ module MysqlDbBrowser
       bucket = bucket_for(field[:bucket])
       return nil if bucket.value_required?(chip.op) && blank_filter_value?(chip.value)
 
-      column = quote_identifier(field[:field])
+      parts = @resolve_column ? @resolve_column.call(field[:field]) : [ field[:field] ]
+      column = context.column([ @identifier_prefix.presence, *parts ].compact, field[:bucket])
       bucket.new(context: context, column: column).compile(chip.op, chip.value)
     end
 
@@ -88,11 +88,10 @@ module MysqlDbBrowser
       end
     end
 
-    def quote_identifier(name)
-      [ @identifier_prefix.presence, name ].compact.map { |part| SqlIdentifier.quote(part) }.join(".")
-    end
-
     class CompilationContext
+      def boolean(value) = value ? "1" : "0"
+      def column(parts, _bucket) = parts.map { |part| SqlIdentifier.quote(part) }.join(".")
+
       def initialize(client)
         @client = client
       end
