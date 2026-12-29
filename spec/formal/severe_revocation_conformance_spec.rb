@@ -17,11 +17,16 @@ RSpec.describe "SevereRevocation model conformance", :ci_only do
     ))
   end
 
+  # Non-transactional: whatever this leaves behind is seen by every later spec
+  # in the same worker. destroy_all, not delete_all, so an image's
+  # verification attempts, checks, and attestations go with it; leaked
+  # attempts made RuntimeImages::Health warn in an unrelated spec.
   after do
     SpawnedProcess.delete_all
-    RuntimeImage.delete_all
+    RuntimeImage.destroy_all
     RuntimeImageNamespace.delete_all
     AppSetting.current.update!(coworker_environment_policy: @original_policy) if @original_policy
+    expect(RuntimeImageVerificationAttempt.count).to eq(0)
   end
 
   def image
