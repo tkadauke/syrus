@@ -1516,6 +1516,12 @@ interaction for `WF-N` and preview their type, state, and key ordered steps.
 Plugin slugs such as `DOC-N` use
 their plugin-provided preview cards. The older chat search page remains
 available for chat-specific repository, Epic, Job, and attachment filters.
+Hover previews and dependency graphs distinguish a merged Job from a Job
+closed without a known outcome. A clock marks queued work, a spinning ring
+marks running work, and a downward arrow marks landing. These icons stay
+still with reduced motion enabled. In a full Epic preview, hover over, focus,
+or tap the progress bar to read the counts for all visible Jobs.
+
 Dashboard Job and Epic lists show who proposed each item beside its owner when
 that provenance is available. The shared FilterBar can narrow either list to a
 human or plugin-provided mentionable, and saved SmartFolder views preserve that

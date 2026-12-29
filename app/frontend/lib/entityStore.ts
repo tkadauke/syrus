@@ -85,13 +85,27 @@ export function upsertEntity(input: EntityInput<Record<string, unknown>>): Entit
 
   const fillOnly = current?.revision != null && incomingRevision == null
   const nextFields = fillOnly ? fillUnknownFields(current.fields, input.fields, current.knownFields) : mergeFields(current?.fields, input.fields)
+  // A partial Job update can correct the closure reason without changing state.
+  // Discard the old classification until a fresh normalized outcome arrives.
+  const knownFields = new Set([...Array.from(current?.knownFields ?? []), ...knownFieldNames(input.fields)])
+  if (
+    kind === "jobs" &&
+    current &&
+    !fillOnly &&
+    input.fields.work_status === undefined &&
+    input.fields.closure_reason !== undefined &&
+    input.fields.closure_reason !== current.fields.closure_reason
+  ) {
+    delete nextFields.work_status
+    knownFields.delete("work_status")
+  }
   const next: EntityRecord = {
     id,
     kind,
     revision: fillOnly ? current.revision : freshestRevision(current?.revision ?? null, incomingRevision),
     completeness: fillOnly ? current.completeness : freshestCompleteness(current?.completeness ?? "partial", input.completeness ?? "partial"),
     fields: nextFields,
-    knownFields: new Set([...Array.from(current?.knownFields ?? []), ...knownFieldNames(input.fields)]),
+    knownFields,
     sources: new Set([...Array.from(current?.sources ?? []), input.source ?? "unknown"]),
     fetchedAt: Date.now()
   }
