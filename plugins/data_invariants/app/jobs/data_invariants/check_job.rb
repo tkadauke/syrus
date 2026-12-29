@@ -42,7 +42,7 @@ module DataInvariants
 
     def execute(check)
       context = ActionPolicy.execution_context(check.target, user_id: check.user_id,
-        chat_id: check.runtime_usage&.fetch("chat_session_id", nil))
+        app: check.runtime_usage&.fetch("app", false), chat_id: check.runtime_usage&.fetch("chat_session_id", nil))
       return check.stop!("unavailable", "administrator_unavailable") unless context
       return invalidate(check, "missing_credentials") unless check.target.credential_available?
 
@@ -74,7 +74,12 @@ module DataInvariants
       end
     rescue RuntimeBudget::Pressure
       Scheduler.defer!(check, "replica_pressure")
-    rescue RuntimeBudget::Exhausted, RuleSample::Truncated
+    rescue RuleSample::Truncated
+      check.with_lock do
+        check.update!(runtime_usage: check.runtime_usage.to_h.merge("truncated" => true)) if check.running_attempt?
+        check.stop!("failed", "limit_exceeded")
+      end
+    rescue RuntimeBudget::Exhausted
       check.stop!("failed", "limit_exceeded")
     rescue Database::InvalidSql
       invalidate(check, "invalid_query")
