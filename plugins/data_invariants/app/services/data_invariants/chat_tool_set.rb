@@ -10,7 +10,7 @@ module DataInvariants
       "read_data_invariant_check" => [ "Read check progress, cursor status and failure code.", [ :check_id ], [] ],
       "list_data_invariant_violations" => [ "List violation episodes, optionally by rule.", [], PAGE + [ :rule_id ] ],
       "read_data_invariant_violation" => [ "Read an episode and page through masked occurrences.", [ :violation_id ], PAGE ],
-      "list_data_invariant_job_links" => [ "List visible Job references, optionally by violation.", [], PAGE + [ :violation_id ] ]
+      "list_data_invariant_job_links" => [ "List visible Job references, optionally by violation.", [], PAGE + %i[rule_id violation_id] ]
     }.freeze
 
     def self.available_for?(chat_session, tier:)

@@ -64,6 +64,9 @@ module Api
               result[:rule][:policy_editor] = { repositories: repositories, settings: rule_record.job_settings || {} }
             end
           end
+          links = DI::ReadQueries.new(views, rule_id: rule_record.id, before_id: id(:jobs_before)).list_data_invariant_job_links
+          result.merge!(jobs: links[:job_links], jobs_before: links[:next_before_id],
+            filing: DI::JobFiling.new(rule_record, access.context).preview)
           if can_check
             latest = views.checks.where(rule_id: rule_record.id, rule_version_id: rule_record.active_version_id,
               state: "completed").where.not(trigger_kind: "reconciliation").last
@@ -154,6 +157,12 @@ module Api
           invoke("run", **rule_args, version_id: id(:version_id))
         end
 
+        def file_job
+          deny! unless params[:confirm] == true && id(:violation_id)
+          render json: DI::JobFiling.new(rule_record, access.context).manual(violation_id: id(:violation_id),
+            confirm: true, confirmation: params[:confirmation])
+        end
+
         def job_policy
           rule_record.with_lock do
             access.actions.authorize_target!(rule_record.target, :manage_job_policy)
@@ -162,7 +171,7 @@ module Api
             settings = params[:settings]
             deny! unless ActionController::Parameters === settings
             rule_record.assign_attributes(job_mode: params.require(:mode), job_settings: settings.to_unsafe_h.to_h,
-              job_policy_user_id: user.id)
+              job_policy_user_id: user.id, pending_filing_check_id: nil)
             raise ActiveRecord::RecordInvalid.new(rule_record) unless rule_record.valid?
             repository_id = rule_record.job_settings["repository_id"]
             writable_repositories.active.find(repository_id) if repository_id

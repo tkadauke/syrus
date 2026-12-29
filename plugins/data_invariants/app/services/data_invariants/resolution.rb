@@ -72,7 +72,7 @@ module DataInvariants
         .where.not(id: @check.occurrences.select(:violation_id))
       now = Time.current
       absent.update_all(open_slot: nil, resolved_at: now, updated_at: now,
-        resolution_reason: "#{reason} check #{@check.id}")
+        resolution_check_id: @check.id, resolution_reason: "#{reason} check #{@check.id}")
     end
   end
 end
