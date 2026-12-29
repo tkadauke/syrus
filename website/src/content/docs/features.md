@@ -1625,9 +1625,9 @@ dependency list. The Job stays blocked until you remove all unavailable
 dependencies and the remaining requirements are satisfied. Remove all references
 to the unavailable proposal before permanently deleting it or its chat.
 
-Manual dependency edits can also mark a cleanup or teardown gate as
-wait-until-closed. Those edges start once the target reaches any terminal close;
-normal implementation dependencies continue to require successful completion.
+In the Job’s **Dependencies** list, you can see a `closed` requirement even
+before the upstream proposal becomes a Job. Use this mode for cleanup or
+teardown that can proceed after any closure, including failure or cancellation.
 Deployment-stage mode remains a stronger rollout gate after landing: it waits
 for the configured repository stage rather than merely for the landing SHA.
 Actions that need explicit approval, such as
