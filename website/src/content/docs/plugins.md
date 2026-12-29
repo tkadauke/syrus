@@ -556,6 +556,20 @@ confirmation. Agents and bearer tokens cannot approve requests.
 A request to reopen an incident invalidates earlier pending review sign-offs.
 Check the new impact evidence before requesting another sign-off.
 
+On an incident, **Subscribe** to follow updates or **Join as responder**
+to volunteer. Neither grants repository access. Responders can hand over
+the lead to another responder, including a coworker, with a recorded
+reason. A human must accept their own role. Keep at least one human
+responder with access. Coworkers need the separate **Participate in
+incidents** grant to join through chat.
+
+Under **Manage lead and repositories**, preview the reader counts before
+requesting a new repository. New readers can see earlier comments, reviews
+and uploads. A human responder with write access to that repository must
+confirm in **Decisions**. If the audience changes, preview it again.
+Removing a repository immediately cuts off readers who relied on that
+link alone. The last repository cannot be removed.
+
 The Design Docs plugin gives chat agents a grouped archive tool for
 multi-document cleanup. A single request can preview up to 100 `DOC-N`
 targets, report documents that are already archived, and present one operator

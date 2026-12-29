@@ -35,7 +35,7 @@ RSpec.describe "Incident intake", type: :request do
     response.parsed_body
   end
 
-  it "publishes only scoped proposal operations on chat and workflow surfaces" do
+  it "publishes scoped incident operations on chat and workflow surfaces" do
     definitions = Incidents::ChatToolSet.tool_definitions(tier: :deferred)
     expect(Incidents::WorkflowToolSet.tool_definitions).to eq(definitions)
     expect(definitions.pluck(:name)).to match_array(Incidents::PermissionProvider::TOOLS)
@@ -160,7 +160,7 @@ RSpec.describe "Incident intake", type: :request do
   end
 
   it "does not resolve a renamed repository from a revoked coworker grant" do
-    grant = Incidents::ChatToolSet.coworker_grants.sole
+    grant = Incidents::ChatToolSet.coworker_grants.find { |grant| grant[:name] == "incidents.propose" }
     scope = [ repo.id ]
     grant.fetch(:scope_options_callback).call(user: peer)
     expect(grant.fetch(:scope_label_callback).call(scope)).to eq(repo.slug)
@@ -170,12 +170,12 @@ RSpec.describe "Incident intake", type: :request do
     expect(grant.fetch(:scope_options_callback).call(user: peer)).not_to include(scope)
     expect(grant.fetch(:scope_label_callback).call(scope)).to eq("—")
     # Prompt rendering can receive a fresh descriptor without loading owner options.
-    fresh = Incidents::ChatToolSet.coworker_grants.sole
+    fresh = Incidents::ChatToolSet.coworker_grants.find { |grant| grant[:name] == "incidents.propose" }
     expect(fresh.fetch(:scope_label_callback).call(scope)).to eq("—")
   end
 
   it "loads coworker scope labels in one query regardless of repository count" do
-    grant = Incidents::ChatToolSet.coworker_grants.sole
+    grant = Incidents::ChatToolSet.coworker_grants.find { |grant| grant[:name] == "incidents.propose" }
     2.times do |index|
       repository = index.zero? ? repo : other
       queries = []

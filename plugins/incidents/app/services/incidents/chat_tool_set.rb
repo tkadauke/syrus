@@ -12,6 +12,12 @@ module Incidents
     }.freeze
     PREVIEW = { preview_only: { type: "boolean", description: "Check for similar active incidents without creating a request." } }.freeze
     ID = { proposal_id: { type: "integer" } }.freeze
+    PARTICIPANTS = "manage_incident_participants"
+    PARTICIPANT_FIELDS = {
+      incident: { type: "string" }, operation: { type: "string", enum: Participation::OPERATIONS.keys + %w[status preview request_expansion] },
+      revision: { type: "string" }, evidence: { type: "string" }, idempotency_key: { type: "string" },
+      target: { type: "string" }, handover_id: { type: "integer" }, repository_id: { type: "integer" }, reason: { type: "string" }
+    }.freeze
     OPERATIONS = {
       "propose_incident" => [ :propose, INPUT.merge(PREVIEW), "First check matches with preview_only=true. Omit it to request human filing for attached repositories. Reuse the key on retries. Supply L1–L3 impact or L4 objective, migration/exercise template, RFC3339 window_start/window_end, abort_conditions, rollback_plan and success_criteria. Review similar active matches." ],
       "revise_incident_proposal" => [ :revise, INPUT.merge(ID), "Replace your pending proposal with a complete new draft and a new retry key." ],
@@ -24,9 +30,14 @@ module Incidents
     end
 
     def self.coworker_grants
+      [ grant(ProposalAgent::GRANT, "Propose incidents", "Submit incident drafts for human review.", OPERATIONS.keys),
+        grant(Participation::GRANT, "Participate in incidents", "Join as a coworker and manage incident response.", [ PARTICIPANTS ]) ]
+    end
+
+    def self.grant(name, label, description, tools)
       labels = {}
-      [ { name: ProposalAgent::GRANT, label: "Propose incidents", description: "Submit incident drafts for human review.",
-        tools: OPERATIONS.keys, default_policy: "confirm", maximum_policy: "auto",
+      { name: name, label: label, description: description,
+        tools: tools, default_policy: "confirm", maximum_policy: "auto",
         scope_options_callback: ->(user:) {
           labels = Policy.new(user).repositories.order(:owner, :name).to_h { |repo| [ [ repo.id ], repo.slug ] }
           labels.keys
@@ -38,11 +49,17 @@ module Incidents
         valid_scope_callback: ->(value, user:) {
           ids = Array(value).map { |id| Integer(id, exception: false) }
           ids.present? && ids.all? && Policy.new(user).repositories.where(id: ids).count == ids.size
-        } } ]
+        } }
     end
 
     def self.tool_definitions(tier:)
-      OPERATIONS.map do |name, (_, fields, description)|
+      participant_tool = {
+        name: PARTICIPANTS, capability: Participation::GRANT, coworker_safe: true,
+        description: "Use status for responders and lead. Only coworkers can join or leave through tools. Subscribe/unsubscribe for your user. Responders can handover with target key, latest handover_id (0 initially) and reason, or remove_repository with repository_id and reason. Use preview with repository_id then request_expansion with that repository_id, revision, reason, evidence and idempotency_key for human approval. New readers see prior comments, reviews and uploads.",
+        input_schema: { type: "object", properties: PARTICIPANT_FIELDS, required: %w[incident operation], additionalProperties: false },
+        capability_descriptor: PermissionProvider.capability_descriptor("incidents.records/#{PARTICIPANTS}@v1")
+      }
+      [ participant_tool ] + OPERATIONS.map do |name, (_, fields, description)|
         { name: name, description: description, capability: ProposalAgent::GRANT, coworker_safe: true,
           input_schema: { type: "object", properties: fields, required: (fields.keys - PREVIEW.keys).map(&:to_s), additionalProperties: false },
           capability_descriptor: PermissionProvider.capability_descriptor("incidents.records/#{name}@v1") }
@@ -51,6 +68,23 @@ module Incidents
 
     def handle(name, params, server_context)
       context = Syrus::Host::ToolContext.from_server_context(server_context)
+      if name.to_s == PARTICIPANTS
+        agent = ProposalAgent.new(context, grant_name: Participation::GRANT)
+        args = params.to_h.deep_symbolize_keys
+        team = Participation.new(args.delete(:incident), agent: agent)
+        operation = args.delete(:operation)
+        return Syrus::Host::McpTools.success(team.roster) if operation == "status" && args.empty?
+        return Syrus::Host::McpTools.success(team.preview(**args)) if operation == "preview" && args.keys == [ :repository_id ]
+
+        if operation == "request_expansion"
+          raise Decisions::Invalid unless args.keys.sort == %i[evidence idempotency_key reason repository_id revision]
+
+          return Syrus::Host::McpTools.success(team.request_expansion!(**args))
+        end
+
+        return Syrus::Host::McpTools.success(team.change!(operation, **args))
+      end
+
       agent = ProposalAgent.new(context)
       operation, fields = OPERATIONS.fetch(name.to_s)
       args = params.to_h.deep_symbolize_keys

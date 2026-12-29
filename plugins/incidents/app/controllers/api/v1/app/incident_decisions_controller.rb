@@ -14,6 +14,24 @@ module Api
           render_error("invalid_request", I18n.t("incidents.invalid"), status: :unprocessable_content)
         end
 
+        def participants
+          team = ::Incidents::Participation.new(params[:id])
+          render json: team.roster.merge(team.options)
+        end
+
+        def participate
+          team = ::Incidents::Participation.new(params[:id])
+          args = request.request_parameters.symbolize_keys.except(:operation, :incident_decision)
+          operation = params.require(:operation)
+          if operation == "preview"
+            raise ::Incidents::Decisions::Invalid unless args.keys == [ :repository_id ]
+
+            render json: team.preview(**args)
+          else
+            render json: team.change!(operation, **args)
+          end
+        end
+
         def index
           incident = ::Incidents::Policy.new(@human).find!(params[:incident_id]) if params[:incident_id].present?
           page = ::Incidents::DecisionPage.new(@human, incident: incident, before: params[:before], history: params[:history] == "1")
@@ -58,7 +76,7 @@ module Api
           incident = ::Incidents::Policy.new(@human).find!(params[:incident_id]) if params[:incident_id].present?
           row = ::Incidents::Decisions.propose!(action: params.require(:operation), proposal: attrs,
             incident_id: incident&.id, rationale: params.require(:rationale), evidence: params.require(:evidence),
-            idempotency_key: params.require(:idempotency_key))
+            idempotency_key: params.require(:idempotency_key), preview_revision: params[:preview_revision])
           render json: { decision: serialize(row) }
         end
 
