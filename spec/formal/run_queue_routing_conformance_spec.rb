@@ -26,6 +26,23 @@ RSpec.describe "Run queue routing model conformance" do
     end
   end
 
+  it "checks every immutable candidate against the same worker observations" do
+    allow(Feature).to receive(:distributed_workflow_dag_enabled?).and_return(true)
+    workflow = Factories.job.latest_workflow
+    step = Struct.new(:placement_policy, :details, :kind, :id)
+    target = step.new(Step::PlacementPolicy::IMMUTABLE_SOURCE_CHECKOUT,
+      { "required_capabilities" => { "toolchain" => [ "x" ] } }, "grader", 1)
+    other = step.new(target.placement_policy, { "required_capabilities" => { "toolchain" => [ "y" ] } }, "grader", 2)
+    cases.reject { |row| row.fetch("resume_requested") }.each do |row|
+      workers = %w[first second].map { |key| Worker.new(row.fetch("#{key}_source"), row.fetch("#{key}_status")) }
+      resolver = RunQueueResolver.new(workflow:)
+      allow(resolver).to receive(:live_worker_payloads).and_return(workers.select(&:live?).map(&:payload))
+      allow(resolver).to receive(:worker_gaps).and_return(WorkerEnvironmentGap::Inventory.new({}, {}))
+      expect(resolver.all_candidates_placeable?([ target ])).to eq(row.fetch("route") == "base"), row.inspect
+      expect(resolver.all_candidates_placeable?([ target, other ])).to be(false), row.inspect
+    end
+  end
+
   it "matches all source, liveness, drain, queue and capability combinations" do
     expect(cases.size).to eq(392)
 
