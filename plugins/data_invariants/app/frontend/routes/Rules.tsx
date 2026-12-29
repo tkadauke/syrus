@@ -6,7 +6,7 @@ import { getJson } from "@app/api/client"
 import { Button, Input, Notice, Page, Section, Select, Text } from "@app/components/ui"
 import { usePageTitle } from "@app/hooks/usePageTitle"
 import { useT } from "@app/hooks/useT"
-import { api, root, Editor, Feedback, useAction, type Draft } from "./Editor"
+import { api, root, Editor, Feedback, TestReport, useAction, type Draft, type Report } from "./Editor"
 
 type Named = { id: number; name: string }
 type Target = Named & { adapter: string; actions: string[]; in_use: boolean; max_concurrent_checks: number; max_pending_checks: number }
@@ -127,6 +127,7 @@ function RuleControls({ rule }: { rule: Rule }) {
   const { t } = useT("data_invariants")
   const navigate = useNavigate()
   const action = useAction()
+  const publication = useLocation().state as { publishedVersion?: number; report?: Report } | null
   const [operation, setOperation] = useState("")
   const [from, setFrom] = useState("")
   const [interval, setIntervalValue] = useState(String(rule.interval_seconds))
@@ -240,6 +241,7 @@ function RuleControls({ rule }: { rule: Rule }) {
           )}
         </div>
       )}
+      {action.isIdle && publication?.report && publication.publishedVersion === versionId && <TestReport report={publication.report} />}
       <Feedback action={action} />
     </Panel>
   )
