@@ -138,7 +138,7 @@ group :development do
   gem "web-console"
 end
 
-group :production do
+group :production, :test do
   # S3-compatible object storage adapter for Active Storage. Production
   # uses an in-cluster MinIO (deployed by green_acres) as the storage
   # service for Job attachments — see config/storage.yml#minio.
