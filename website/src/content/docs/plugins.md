@@ -1545,7 +1545,11 @@ and map any ambiguous IDs explicitly. Unbound targets cannot run. The dedicated
 Syrus target needs no migration.
 Use a dedicated login with SELECT access only to the required tables and
 no file or administrative privileges. MySQL reuses a MySQL DB Browser
-connection with a default database. Migrated PostgreSQL profiles use the
+connection with a default database. A saved PostgreSQL connection needs verified
+TLS, only the public schema and explicit credential grants for its host and
+the `data_invariants` tool. For a legacy login without a saved profile, you can
+approve creation with `"create"` in the primary or replica mapping and keep
+the returned ID for rollback. Migrated PostgreSQL profiles use the
 existing `data_invariants.postgresql` credential, the public schema and full
 TLS verification. Migration grants no additional database or agent access.
 Use an administrator bearer token to list targets at
