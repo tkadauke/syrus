@@ -10,7 +10,7 @@ module Repairs
 
     def initialize(train, eject: nil, lock: false)
       @train = train
-      rows = train.members.preload(job: [ :parent_job, :repository, :user, { dependencies: [ :depends_on_job, :depends_on_epic ] } ])
+      rows = train.members.preload(job: [ :repository, :user ])
       @members = (lock ? rows.lock : rows).to_a
       @ejected = members.find { |member| member.job_id == eject }
       @requested = eject
@@ -130,6 +130,15 @@ module Repairs
 
     # A subsequence is safe only if every open prerequisite is still earlier.
     def ordered?
+      # At confirmation LandingRetrier holds every member Job lock.
+      # Read the graph here so an edit that won the lock during preflight
+      # is visible even when Rails cached the preview query.
+      Job.uncached do
+        ActiveRecord::Associations::Preloader.new(
+          records: assembly.members,
+          associations: [ :parent_job, { dependencies: [ :depends_on_epic, { depends_on_job: :deployment_stage_statuses } ] } ]
+        ).call
+      end
       earlier = Set.new
       retained = assembly.job_ids.to_set
       assembly.members.all? do |job|

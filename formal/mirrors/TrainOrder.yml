@@ -8,7 +8,7 @@ models:
   - path: app/services/repairs/train.rb
     owner: Train
     method: ordered?
-    sha: ebb7073d82b9718f
+    sha: ddc003483e9effb2
   - path: app/services/repairs/train.rb
     owner: Train
     method: valid_membership?
@@ -56,7 +56,11 @@ models:
   - path: app/services/repairs/train.rb
     owner: Train
     method: initialize
-    sha: e5b8650ed7c3f6ff
+    sha: 956404129691a378
+  - path: app/models/job_dependency.rb
+    owner: JobDependency
+    method: lock_dependency_jobs
+    sha: 3df523caf5d35cb3
   conformance:
     mode: fixture
     oracle: train_repair
@@ -67,4 +71,6 @@ models:
       external Job, or a pending edge. Dependency policy is an input.
       Also checks the admission and head predicates from MergeExclusion
       and TrainEvidence. Initial Kahn ordering is tested separately in
-      landing_queue_processor_dependency_order_spec.rb.
+      landing_queue_processor_dependency_order_spec.rb. The repair and
+      dependency specs exercise an edit before acquisition and the writer
+      locks for creation, update and removal.
