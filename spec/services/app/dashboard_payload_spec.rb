@@ -1570,6 +1570,19 @@ RSpec.describe App::DashboardPayload, :ci_only do
       expect(required_keys).not_to include("landing_queue_position")
     end
 
+    it "returns the selected folder's required columns with each page of rows" do
+      queued = SmartFolder.find_builtin_by_attention("queued")
+      landing = SmartFolder.find_builtin_by_attention("landing_queue")
+      columns = lambda do |folder|
+        call(subject: "job", section: "rows", smart_folder_id: folder.id).fetch(:required_columns).pluck(:key)
+      end
+
+      expect(columns.call(queued)).to eq(%w[checkbox issue])
+      expect(columns.call(blocked_folder)).to eq(%w[checkbox blocked_reason issue])
+      expect(columns.call(landing)).to eq(%w[checkbox landing_queue_position issue])
+      expect(columns.call(queued)).to eq(%w[checkbox issue])
+    end
+
     it "does not count ordinary Epic merge-train waits as blocked" do
       repo.update!(auto_merge_enabled: true)
       epic = Factories.epic(user: user, repository: repo, state: "in_progress")

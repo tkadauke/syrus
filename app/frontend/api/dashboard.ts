@@ -404,7 +404,7 @@ export type DashboardControlsPayload = Pick<DashboardPayload, "subject" | "contr
 export type DashboardRowsPayload = Pick<
   DashboardPayload,
   "subject" | "view" | "page" | "per_page" | "total" | "total_pages" | "total_estimated" | "items" | "lanes" | "kanban_limit"
->
+> & { required_columns?: DashboardColumnOption[] }
 
 export type DashboardPreferencesInput = {
   subject: DashboardSubject
@@ -584,7 +584,10 @@ export function mergeDashboardPayload(
     ...chrome,
     ...rows,
     counts: chrome.counts,
-    controls: controls.controls,
+    controls: {
+      ...controls.controls,
+      columns: { ...controls.controls.columns, required: rows.required_columns ?? controls.controls.columns.required }
+    },
     ownership_scope: chrome.ownership_scope,
     preferences: chrome.preferences,
     ownership: chrome.ownership,
