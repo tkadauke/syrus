@@ -13,7 +13,7 @@ module Incidents
       where(repository_id: repository.id).order(:incident_id).lock.each do |link|
         next if link.destroy
 
-        repository.errors.add(:base, I18n.t("incidents.last_repository"))
+        repository.errors.add(:base, link.errors.full_messages.to_sentence)
         throw :abort
       end
     rescue ActiveRecord::ActiveRecordError => error
@@ -36,9 +36,22 @@ module Incidents
 
     def keep_last_link
       incident.lock!
-      return if self.class.where(incident_id: incident_id).where.not(id: id).lock.first
+      remaining = self.class.where(incident_id: incident_id).where.not(id: id).lock.pluck(:repository_id)
+      if remaining.empty?
+        errors.add(:base, I18n.t("incidents.last_repository"))
+        throw :abort
+      end
 
-      errors.add(:base, I18n.t("incidents.last_repository"))
+      # Retirement also detaches links, even while the plugin is disabled.
+      # Records predating responder registration may have no roster yet.
+      humans = Responder.where(incident_id: incident_id)
+      return unless humans.exists?
+
+      policy = DecisionPolicy.new(incident, {})
+      policy.lock_grants!(remaining)
+      return if humans.exists?(user_id: policy.audience(remaining).last)
+
+      errors.add(:base, I18n.t("incidents.last_responder"))
       throw :abort
     end
   end

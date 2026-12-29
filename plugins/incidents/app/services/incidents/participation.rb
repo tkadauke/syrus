@@ -11,7 +11,9 @@ module Incidents
       @user = agent ? agent.user : Decisions.human!
       @actor = agent ? agent.actor : { actor_kind: "human", user_id: @user.id }
       @coworker = @actor[:coworker_id]
-      @scope = agent ? Policy.new(@user, delegated_repository_ids: agent.ids) : Policy.new(@user)
+      delegated = Syrus::Host::Current.delegated_repository_ids
+      delegated = delegated ? delegated & agent.ids : agent.ids if agent
+      @scope = Policy.new(@user, delegated_repository_ids: delegated)
       @incident = @scope.find!(reference)
       @policy = DecisionPolicy.new(@incident, {})
     end
@@ -150,8 +152,8 @@ module Incidents
         @scope.repositories_for(@incident).exists?(id: repository_id)
       raise Decisions::Conflict if @policy.repository_ids.one?
 
-      @incident.incident_repositories.find_by!(repository_id: repository_id).destroy!
-      require_human!
+      link = @incident.incident_repositories.find_by!(repository_id: repository_id)
+      raise Decisions::Conflict unless link.destroy
       @incident.touch
       { target: repository_id.to_s, reason: explanation(reason) }
     end
