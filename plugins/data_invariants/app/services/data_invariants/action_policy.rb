@@ -25,7 +25,7 @@ module DataInvariants
 
     def discoverable_actions
       return [] unless eligible?
-      actions = @context.chat? ? ActionGrant::ACTIONS.excluding("connections") : ActionGrant::ACTIONS
+      actions = @context.chat? ? ActionGrant::ACTIONS.excluding("connections", "acknowledge") : ActionGrant::ACTIONS
       return actions if @context.user.admin?
 
       ActionGrant.where(user_id: @context.user.id, action: actions).distinct.pluck(:action)

@@ -23,15 +23,15 @@ module DataInvariants
       JobLink.where(violation_id: episodes, job_id: Syrus::Host::Jobs.visible_to(@user).reselect(:id))
     end
 
-    private
-
-    def grants(resource) = ViewGrant.where(user_id: @user.id, resource: resource)
-
     def accessible_rules(resource)
       return Rule.none unless allowed?(resource)
       return Rule.all if @user.admin?
 
       Rule.where(id: grants(resource).select(:rule_id))
     end
+
+    private
+
+    def grants(resource) = ViewGrant.where(user_id: @user.id, resource: resource)
   end
 end
