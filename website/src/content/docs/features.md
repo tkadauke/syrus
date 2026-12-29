@@ -1376,11 +1376,12 @@ their own read/unread state. User messages record the sender so multi-person
 agent context can identify who spoke. A chat's group-ness is fixed at
 creation: the sidebar's **New group chat** picker starts a session with 2 or
 more humans from the outset, while an ordinary 1:1 chat can never gain a
-second participant later. In a group chat, the header lists every current
-participant and lets any of them add another (through the same picker,
-filtered to people not already in the chat). The owner may remove members;
-members may only remove themselves, which reads as "Leave" and takes them back
-out of the chat. The owner cannot be removed. The message list labels each
+second participant later. On desktop, the title stays on one line alongside
+the workspace tabs. Active goals and group participants appear below the
+title, above the messages. Any group participant can add another person
+through the same picker, filtered to people outside the chat. The owner can
+remove members. Members can remove only themselves by selecting "Leave"
+to exit the chat. The owner cannot be removed. The message list labels each
 human message with its sender's name so a multi-person transcript stays
 readable. Group-chat agent turns use the owner's selected provider and
 credentials, so other participants do not need to connect that provider.
