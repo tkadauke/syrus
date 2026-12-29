@@ -881,7 +881,7 @@ describe("ChatWorkspace split breakpoint", () => {
     expect(within(tabs).getByRole("button", { name: "Media" })).toHaveClass("text-brand")
     expect(screen.getByTestId("mobile-workspace-panel-shell")).toBeInTheDocument()
     expect(screen.queryByTestId("chat-message-stream")).not.toBeInTheDocument()
-    expect(screen.getByText("Checkout walkthrough").closest("article")).toHaveAttribute("id", "walkthrough-42")
+    expect((await screen.findByText("Checkout walkthrough")).closest("article")).toHaveAttribute("id", "walkthrough-42")
   })
 
   it("shows the mobile tab strip for an established paginated chat whose loaded tail is empty", async () => {
@@ -894,7 +894,7 @@ describe("ChatWorkspace split breakpoint", () => {
     expect(screen.getByRole("button", { name: "Whiteboard" })).toBeInTheDocument()
   })
 
-  it("removes the message-list frame on mobile while preserving the desktop split frame", async () => {
+  it("keeps the message-list frame off mobile and adds only side borders on desktop", async () => {
     mockMobileViewport()
     mockChatRouteFetch()
 
@@ -903,8 +903,10 @@ describe("ChatWorkspace split breakpoint", () => {
     const stream = await screen.findByTestId("chat-message-stream")
     const frame = stream.parentElement?.parentElement
     expect(frame).not.toBeNull()
-    expect(frame).toHaveClass("rounded-none", "border-0", "xl:rounded-t", "xl:border", "xl:border-b-0")
-    expect(frame).not.toHaveClass("rounded-t", "border", "border-b-0", "sm:rounded-t", "sm:border")
+    expect(frame).toHaveClass("rounded-none", "border-0", "xl:border-x")
+    for (const className of ["rounded-t", "border", "border-b-0", "sm:rounded-t", "sm:border", "xl:rounded-t", "xl:border", "xl:border-t", "xl:border-y"]) {
+      expect(frame).not.toHaveClass(className)
+    }
   })
 
   it("renders the mobile tab-strip layout between the 1024px app breakpoint and its own wider split breakpoint", async () => {
