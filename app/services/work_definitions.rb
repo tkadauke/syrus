@@ -108,11 +108,17 @@ module WorkDefinitions
     count.clamp(Repository::LANDING_CONCURRENCY_RANGE.begin, Repository::LANDING_CONCURRENCY_RANGE.end)
   end
 
-  # Every lane's lock key for the Job's landing branch, lane 1 first.
+  # Both the snapshot and active lock columns hold 255 characters. Never
+  # truncate a branch into another branch's lock. Lane prefixes only grow,
+  # so stopping at the first oversized key preserves lane numbering.
+  LANDING_LOCK_KEY_LIMIT = 255
+
   def landing_lane_keys_for(job, policy: nil)
     return [] unless job&.repository_id
 
-    (1..landing_lane_count(job.repository)).map { |lane| landing_lock_key_for(job, policy: policy, lane: lane) }
+    (1..landing_lane_count(job.repository)).map do |lane|
+      landing_lock_key_for(job, policy: policy, lane: lane)
+    end.take_while { |key| key.length <= LANDING_LOCK_KEY_LIMIT }
   end
 
   # Every lane key that could hold a unit for the Job's branch, including lanes
