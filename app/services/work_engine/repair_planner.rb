@@ -252,24 +252,20 @@ module WorkEngine
           used = circuit.used
           exhausted = used >= ladder.automatic_limit || !retry_budget_available?
           start = exhausted || recovery.operator_review_step? ? ladder.automatic_limit : used
-          ladder.rungs.each_with_index.drop(start).each do |rung, index|
-            facts = { classification: code, rung_index: index, operation: rung.operation, used: }
-            unless rung.reconciler_may_run?
-              facts[:operator_rung] = rung.operation
-              if exhausted
-                facts[:retry_budget_available] = false
-                facts[:identical_failures] = Runs::RepeatedFailure.identical_failures(run)
-              end
-              return operator_plan(exhausted ? "operator_review_retry_budget_exhausted" : "operator_review_retryable_failure",
-                "The next repair requires an operator decision (#{rung.operation}).", preconditions: facts)
-            end
-
-            candidate = send(:"plan_#{rung.operation}", recovery, code) { yield }
-            next unless candidate
-            next if candidate.preconditions["runaway_hold"]
-
-            return candidate.with(preconditions: candidate.preconditions.merge(facts.deep_stringify_keys))
+          rung, index, candidate = ladder.select_rung(start) do |option|
+            plan = send(:"plan_#{option.operation}", recovery, code) { yield }
+            plan unless plan&.preconditions&.fetch("runaway_hold", false)
           end
+          facts = { classification: code, rung_index: index, operation: rung.operation, used: }
+          return candidate.with(preconditions: candidate.preconditions.merge(facts.deep_stringify_keys)) if candidate
+
+          facts[:operator_rung] = rung.operation
+          if exhausted
+            facts[:retry_budget_available] = false
+            facts[:identical_failures] = Runs::RepeatedFailure.identical_failures(run)
+          end
+          operator_plan(exhausted ? "operator_review_retry_budget_exhausted" : "operator_review_retryable_failure",
+            "The next repair requires an operator decision (#{rung.operation}).", preconditions: facts)
         end
 
         def plan_resume_session(recovery, _code)

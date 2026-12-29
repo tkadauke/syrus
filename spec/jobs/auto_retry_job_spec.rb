@@ -672,20 +672,22 @@ RSpec.describe AutoRetryJob do
     expect(workflow.reload).to be_failed
   end
 
-  it "reschedules failed-step attempts before reopening when another active WorkUnit owns the job lock" do
-    attempt = failed_attempt!(retry_kind: "failed_step")
-    workflow.work_unit.mark_terminal!("failed")
-    owner_workflow = WorkUnits::Launcher.instantiate(kind: "manual_visual_review", job: job)
+  %w[failed_step fresh_session].each do |kind|
+    it "reschedules #{kind} attempts before reopening when another active WorkUnit owns the job lock" do
+      attempt = failed_attempt!(retry_kind: kind)
+      workflow.work_unit.mark_terminal!("failed")
+      owner_workflow = WorkUnits::Launcher.instantiate(kind: "manual_visual_review", job: job)
 
-    expect {
-      described_class.perform_now(attempt.id)
-    }.to have_enqueued_job(described_class).with(attempt.id)
+      expect {
+        described_class.perform_now(attempt.id)
+      }.to have_enqueued_job(described_class).with(attempt.id)
 
-    expect(attempt.reload.skipped_reason).to be_nil
-    expect(attempt.performed_at).to be_nil
-    expect(attempt.scheduled_at).to be > Time.current
-    expect(workflow.reload).to be_failed
-    expect(owner_workflow.work_unit.reload).to be_queued
+      expect(attempt.reload.skipped_reason).to be_nil
+      expect(attempt.performed_at).to be_nil
+      expect(attempt.scheduled_at).to be > Time.current
+      expect(workflow.reload).to be_failed
+      expect(owner_workflow.work_unit.reload).to be_queued
+    end
   end
 
   it "defers worker-died retries while the failed host still has critical pressure" do

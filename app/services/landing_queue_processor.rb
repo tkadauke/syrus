@@ -219,7 +219,9 @@ class LandingQueueProcessor
   def entries(scope = Job.all)
     reset_blockage_caches!
     position = 0
-    landing_units(scope.preload(:job_approvals)).flat_map do |unit|
+    units = landing_units(scope.preload(:job_approvals))
+    exhausted = WorkEngine::RelaunchCircuit.open_job_ids(units.flat_map(&:jobs).map(&:id), kinds: WorkDefinitions.landing_workflow_kinds)
+    units.flat_map do |unit|
       unit.jobs.map do |job|
         position += 1
         Entry.new(
@@ -228,7 +230,7 @@ class LandingQueueProcessor
           landing_unit_key: unit.key,
           blocker_jobs: unit.blocker_jobs,
           dependency_edges: unit.dependency_edges,
-          **blockage_for(job, approvals: job.job_approvals.to_a)
+          **blockage_for(job, approvals: job.job_approvals.to_a, exhausted: exhausted.include?(job.id))
         )
       end
     end
@@ -862,7 +864,7 @@ class LandingQueueProcessor
     LandingBundleAssembler.ready_for_job?(job)
   end
 
-  def blockage_for(job, consume_override: false, approvals: nil)
+  def blockage_for(job, consume_override: false, approvals: nil, exhausted: nil)
     if job.landing?
       return blocked({ key: "landing_paused" }) if job.user.landing_paused? || job.owner_user&.landing_paused?
 
@@ -896,7 +898,8 @@ class LandingQueueProcessor
     # Job in :approved with a clear reason instead of letting it try to
     # land solo — JobBundleDispatcher picks the group up atomically.
     check_blocker.call(epicless_bundle_wait_reason(job)) if bundle_eligible_epicless_job?(job)
-    if WorkEngine::RelaunchCircuit.open?(job, kinds: WorkDefinitions.landing_workflow_kinds)
+    exhausted = WorkEngine::RelaunchCircuit.open?(job, kinds: WorkDefinitions.landing_workflow_kinds) if exhausted.nil?
+    if exhausted
       return blocked({ key: "landing_repair_exhausted" })
     end
     if (retry_after = landing_start_blocker_retry_after(job) || transient_landing_retry_after(job))
