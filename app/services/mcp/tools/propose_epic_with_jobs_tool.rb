@@ -269,8 +269,7 @@ module Mcp::Tools
         ApplicationRecord.transaction do
           proposer = proposal_proposer(server_context)
           proposal = upsert_epic_proposal(chat_session, epic_repository, normalized_epic, target_epic, goal_attrs, proposer, response_chat)
-          job_slugs = normalized_epic[:dependency_requirements].filter_map { |entry| entry["proposal_slug"] }
-          replace_epic_dependency_edges(proposal, chat_session, normalized_epic[:depends_on] | job_slugs)
+          replace_epic_dependency_edges(proposal, chat_session, normalized_epic)
           child_by_slug = upsert_child_proposals(chat_session, proposal, job_repositories, normalized_jobs, goal_attrs, proposer, response_chat)
           replace_dependency_edges(chat_session, child_by_slug, normalized_jobs)
           chat_session.messages.create!(
@@ -690,9 +689,11 @@ module Mcp::Tools
         end
       end
 
-      def replace_epic_dependency_edges(proposal, chat_session, depends_on)
+      def replace_epic_dependency_edges(proposal, chat_session, epic)
+        epic_slugs = epic[:depends_on].reject { |token| token.match?(/\Aepic:\d+\z/) }
+        job_slugs = epic[:dependency_requirements].filter_map { |entry| entry["proposal_slug"] }
         proposal.dependency_edges.destroy_all
-        depends_on.reject { |token| token.match?(/\Aepic:\d+\z/) }.each do |slug|
+        (epic_slugs | job_slugs).each do |slug|
           ChatProposalDependency.create!(
             proposal: proposal,
             depends_on: chat_session.proposals.find_by!(slug: slug)

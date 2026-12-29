@@ -51,19 +51,24 @@ class ChatEpicProposalDependencyWirer
 
   def resolve_job!(proposal)
     job = proposal.job
-    EpicDependency.pending.where(unresolved_chat_proposal: proposal).lock.preload(epic: :user).find_each do |gate|
-      unless Job.visible_to(gate.epic.user).exists?(id: job.id)
-        raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: proposal.slug)
-      end
+    authorized_owners = Set.new
+    pending = EpicDependency.pending.where(unresolved_chat_proposal: proposal).lock.preload(:unresolved_chat_proposal, epic: :user)
+    pending.find_in_batches do |gates|
+      existing = EpicDependency.where(epic_id: gates.map(&:epic_id), depends_on_job: job).index_by(&:epic_id)
+      gates.each do |gate|
+        owner = gate.epic.user
+        if authorized_owners.add?(owner.id) && !Job.visible_to(owner).exists?(id: job.id)
+          raise ArgumentError, I18n.t("services.proposal_dependencies.unavailable", target: proposal.slug)
+        end
 
-      attributes = { satisfaction_mode: gate.satisfaction_mode, required_deployment_stage_name: gate.required_deployment_stage_name }
-      validate_dependency_target!(job, **attributes)
-      existing = EpicDependency.find_by(epic: gate.epic, depends_on_job: job)
-      if existing
-        verify_requirement!(existing, attributes)
-        gate.destroy!
-      else
-        gate.resolve!(depends_on_job: job)
+        attributes = { satisfaction_mode: gate.satisfaction_mode, required_deployment_stage_name: gate.required_deployment_stage_name }
+        validate_dependency_target!(job, **attributes)
+        if existing.key?(gate.epic_id)
+          verify_requirement!(existing.fetch(gate.epic_id), attributes)
+          gate.destroy!
+        else
+          gate.resolve!(depends_on_job: job)
+        end
       end
     end
   end

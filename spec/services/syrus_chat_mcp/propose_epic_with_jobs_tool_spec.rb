@@ -77,6 +77,19 @@ RSpec.describe Mcp::Tools::ProposeEpicWithJobsTool, :full_chat_access do
       ChatEpicProposalMaterializer.new(user: user).file!(chat_session.proposals.find_by!(slug: "client"))
     end
 
+    it "retains a Job slug even when the same token also names an existing Epic" do
+      platform = Factories.epic(user: user, repository: repository)
+      upstream.update!(slug: "epic:#{platform.id}")
+      response = call_tool(epic: bundle.merge(depends_on: [ upstream.slug ]), jobs: children)
+      expect(response[:result][:isError]).to be_falsey
+
+      job = file_upstream
+      expect(file_bundle.epic.dependencies.reload).to contain_exactly(
+        have_attributes(depends_on_epic: platform, satisfaction_mode: "success"),
+        have_attributes(depends_on_job: job, satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production")
+      )
+    end
+
     it "keeps Epic tokens separate from Job slugs and mixes cleanup, rollout and legacy gates" do
       other = chat_session.proposals.create!(slug: "platform", title: "Platform", body: "Build.", kind: "epic")
       failed = Factories.job_record(repository: repository, user: user, state: "closed", closure_reason: "cancelled")
