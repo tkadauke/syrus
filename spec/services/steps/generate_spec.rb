@@ -280,13 +280,48 @@ RSpec.describe Steps::Generate do
       expect { handler.call }.to raise_error(Steps::Base::StepFailed, /changed HEAD/)
     end
 
-    it "stops before grading if a commit hook adds an undeclared file" do
-      trusted_generator("echo updated > docs/api.md")
+    it "keeps a rejected hook commit out of retries, grading and publication" do
+      original = git("rev-parse", "HEAD")
+      trusted_generator("mkdir -p docs && echo updated > docs/api.md")
       hook = @ws_path.join(".git/hooks/pre-commit")
       hook.dirname.mkpath
       hook.write("#!/bin/sh\necho changed > app.rb && git add app.rb\n")
       hook.chmod(0o755)
       expect { handler.call }.to raise_error(Steps::Base::StepFailed, /differs from verified/)
+      expect(workflow.reload.artifact("pending_landing_generation")).to include("head" => original)
+      expect(git("show", "HEAD:app.rb")).to eq("changed")
+      expect(git("status", "--porcelain")).to be_empty
+      hook.unlink
+
+      retry_handler = described_class.new(run.reload)
+      allow(retry_handler.workflow).to receive(:trigger_kind).and_return("auto_merge")
+      allow(retry_handler).to receive(:workspace).and_return(instance_double(WorkflowWorkspace, setup: nil, path: @ws_path))
+      allow(retry_handler).to receive(:changed_files).and_return(%w[proto/sub/thing.proto])
+      expect { retry_handler.call }.to raise_error(Steps::Base::StepFailed, /baseline/)
+      allow(retry_handler).to receive(:changed_files).and_return([])
+      expect { retry_handler.call }.to raise_error(Steps::Base::StepFailed, /baseline/)
+
+      [ Steps::GraderFanout, Steps::Push, Steps::MergeTrainLand ].each do |downstream|
+        expect { downstream.new(run).call }.to raise_error(Steps::Base::StepFailed, /unverified/)
+      end
+
+      git("switch", "--detach", original)
+      allow(retry_handler).to receive(:changed_files).and_return(%w[proto/sub/thing.proto])
+      retry_handler.call
+      expect(git("diff", "--name-only", original, "HEAD")).to eq("docs/api.md")
+      expect(workflow.reload.artifact("pending_landing_generation")).to be_nil
+    end
+
+    it "retries pending generation before fanout even when the collector requests recovery" do
+      step.update!(loop_id: SecureRandom.uuid, iteration: 1)
+      loop_attributes = { workflow: handler.workflow, loop_id: step.loop_id, iteration: 1 }
+      fanout = Step.create!(**loop_attributes, kind: "grader_fanout", position: 101)
+      collector = Step.create!(**loop_attributes, kind: "grader_collect", position: 102)
+      expect(Steps::GraderCollect.recovery_target_for(collector, target: :iteration)).to eq(fanout)
+
+      trusted_generator("echo changed > extra.rb")
+      expect { handler.call }.to raise_error(Steps::Base::StepFailed, /undeclared/)
+      expect(Steps::GraderCollect.recovery_target_for(collector, target: :iteration)).to eq(step)
     end
 
     it "fails closed when the default branch cannot be read" do
