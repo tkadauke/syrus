@@ -10,7 +10,29 @@ module DataInvariants
         false
       end
 
+      # An admin preview and a scheduled chat scan use different MySQL tools.
+      # Check the publisher's access without leasing another password.
+      def authorize_execution!(publisher)
+        credential = super
+        return if publisher.surface == context.surface
+
+        connection = connections.sole
+        raise Rejected if publisher.chat? && !connection.agentic_access_enabled?
+
+        allowed = Array(credential.allowed_tools)
+        raise Rejected unless allowed.empty? || allowed.include?(credential_tool(publisher))
+      rescue ActiveRecord::SoleRecordExceeded
+        raise Rejected
+      end
+
       private
+
+      def credential_tool(actor)
+        return "mysql_db_browser_execute_query" if actor.chat?
+
+        material = "MysqlDbBrowser::CredentialMaterial".safe_constantize || raise(Rejected)
+        material::ADMIN_TOOL_NAME
+      end
 
       def connections
         Syrus::Host::MysqlConnection.where(credential_store_credential_id: credential_id)
@@ -43,10 +65,9 @@ module DataInvariants
         raise Unavailable if context.chat? && !connection.agentic_access_enabled?
 
         material = "MysqlDbBrowser::CredentialMaterial".safe_constantize || raise(Unavailable)
-        tool = context.chat? ? "mysql_db_browser_execute_query" : material::ADMIN_TOOL_NAME
         CredentialStore::Broker.with_credential_payload(context: context, credential: credential_id,
           type: material::CREDENTIAL_TYPE, purpose: "Read Data Invariants target",
-          tool_name: tool, target: { host: connection.host }) do |password, _|
+          tool_name: credential_tool(context), target: { host: connection.host }) do |password, _|
           # EXPLAIN may fall outside the server SELECT timer. Bound socket waits too.
           read_timeout = timeout_ms.fdiv(1000).ceil
           client = Mysql2::Client.new(host: connection.host, port: connection.port, database: connection.default_database,

@@ -27,7 +27,7 @@ module DataInvariants
 
     def disable
       rule = Rule.find(params[:id])
-      ActionPolicy.new(rule_context).authorize!(rule.target, :activate)
+      ActionPolicy.new(rule_context).authorize_target!(rule.target, :activate)
       RuleActivation.disable!(rule)
       render json: { rule: rule_payload(rule) }
     end

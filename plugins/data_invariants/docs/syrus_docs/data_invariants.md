@@ -49,7 +49,9 @@ exact invocation. View grants for saved results do not authorize actions.
 
 Administrators have all actions. Other operators need separate target grants
 for editing, testing, activation, running checks and changing cursors.
-The credential must also be in scope for the operator and permit chat access.
+Except when disabling a rule, the credential must be in scope for the
+operator and permit chat access. Operators with activation access can stop
+checks even if the credential is missing or restricted to another surface.
 These tools cannot change connections, credentials or grants. Coworkers and
 workflow agents cannot use these actions.
 
@@ -109,7 +111,10 @@ again to resume. A transient connection failure leaves the rule enabled.
 The scheduler looks for due rules about once a minute. The first tick after
 activation can schedule a check. Later ticks use the rule interval, skip
 overlapping scheduled runs and add up to 30 seconds of random delay by default. Scheduled
-checks use the operator who published that version. Manual requests use
+checks use the operator who published that version. Activation requires
+that operator to have run access and credential access in the original
+publishing context. If that check fails, the active version stays in place.
+The worker checks access again before running. Manual requests use
 the requesting operator and leave the schedule unchanged.
 
 Use an administrator bearer token with the following endpoints. Replace
