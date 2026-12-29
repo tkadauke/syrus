@@ -65,9 +65,9 @@ module WorkEngine
         def execute
           return skipped("plan is not marked safe for automatic execution") unless plan.auto_executable
 
-          return skipped("break-glass repair active") if BreakGlass::Fence.covers_plan?(plan)
-
-          with_audit { perform }
+          BreakGlass::Fence.synchronize(BreakGlass::Fence.plan_jobs(plan)) do |active|
+            active ? skipped("break-glass repair active") : with_audit { perform }
+          end
         rescue StandardError => e
           if transient_database_lock_error?(e)
             result = skipped("deferred due to transient database lock: #{e.message}")
