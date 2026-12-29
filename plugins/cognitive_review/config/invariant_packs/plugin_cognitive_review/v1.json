@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "id": "plugin_cognitive_review",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "cognitive_review_discussion_entries",
+      "sql": "SELECT x.id AS row_id FROM cognitive_review_discussion_entries x LEFT JOIN cognitive_review_notes p ON p.id = x.note_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "cognitive_review_notes",
+      "sql": "SELECT x.id AS row_id FROM cognitive_review_notes x WHERE x.start_line > x.end_line",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "owner": "achievements",
+  "tables": {
+    "achievements_acknowledgments": "plugin_achievements/v1/achievements_acknowledgments",
+    "achievements_observations": "plugin_achievements/v1/achievements_observations",
+    "achievements_progresses": "plugin_achievements/v1/achievements_progresses",
+    "achievements_reconciliations": "plugin_achievements/v1/achievements_reconciliations",
+    "achievements_replays": "plugin_achievements/v1/achievements_replays",
+    "achievements_unlocks": "plugin_achievements/v1/achievements_unlocks"
+  }
+}

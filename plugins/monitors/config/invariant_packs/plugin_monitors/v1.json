@@ -1,0 +1,268 @@
+{
+  "format": 1,
+  "id": "plugin_monitors",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "monitors_artifacts",
+      "sql": "SELECT x.id AS row_id FROM monitors_artifacts x WHERE x.byte_size < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "monitors_deploy_events",
+      "sql": "SELECT x.id AS row_id FROM monitors_deploy_events x LEFT JOIN monitors_targets p ON p.id = x.target_id WHERE p.id IS NULL OR x.new_revision IS NULL OR TRIM(x.new_revision) = ''",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "monitors_incidents",
+      "sql": "SELECT x.id AS row_id FROM monitors_incidents x WHERE x.consecutive_passes < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "monitors_investigations",
+      "sql": "SELECT x.id AS row_id FROM monitors_investigations x LEFT JOIN monitors_incidents p ON p.id = x.incident_id WHERE p.id IS NULL",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "monitors_monitor_versions",
+      "sql": "SELECT x.id AS row_id FROM monitors_monitor_versions x WHERE x.number < 1",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "monitors_monitors",
+      "sql": "SELECT x.id AS row_id FROM monitors_monitors x WHERE x.interval_minutes < 1",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "monitors_runs",
+      "sql": "SELECT x.id AS row_id FROM monitors_runs x WHERE x.in_flight_monitor_id IS NOT NULL AND (x.monitor_id IS NULL OR x.monitor_id <> x.in_flight_monitor_id)",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "monitors_shared_module_versions",
+      "sql": "SELECT x.id AS row_id FROM monitors_shared_module_versions x WHERE x.number < 1",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "monitors_shared_modules",
+      "sql": "SELECT x.id AS row_id FROM monitors_shared_modules x WHERE x.name IS NULL OR TRIM(x.name) = ''",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "monitors_step_results",
+      "sql": "SELECT x.id AS row_id FROM monitors_step_results x WHERE x.duration_ms < 0",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "monitors_targets",
+      "sql": "SELECT x.id AS row_id FROM monitors_targets x WHERE x.name IS NULL OR TRIM(x.name) = ''",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "monitors_template_versions",
+      "sql": "SELECT x.id AS row_id FROM monitors_template_versions x WHERE x.number < 1",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "monitors_templates",
+      "sql": "SELECT x.id AS row_id FROM monitors_templates x WHERE x.name IS NULL OR TRIM(x.name) = ''",
+      "identity_columns": [
+        "row_id"
+      ],
+      "consistency": "snapshot",
+      "pagination": {
+        "columns": [
+          "row_id"
+        ],
+        "page_size": 250
+      },
+      "settings": {
+        "evidence_columns": [],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    }
+  ]
+}

@@ -13,7 +13,10 @@ module AgentMemory
     "updated_at"    => "Filters::Chips::UpdatedAt"
   }.freeze
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "agent_memory" do
+    provides "data_invariants:rule_pack" => "AgentMemory"
     experimental false
     requires_syrus nil
     display_name "Agent Memory"

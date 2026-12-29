@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "owner": "credential_store",
+  "tables": {
+    "credential_store_credential_access_events": "plugin_credential_store/v1/credential_store_credential_access_events",
+    "credential_store_credentials": "plugin_credential_store/v1/credential_store_credentials"
+  }
+}

@@ -1,7 +1,10 @@
 module Whiteboard
   extend Syrus::Host::PluginApi
 
+  INVARIANT_PACK_ROOT = File.expand_path("../config/invariant_packs", __dir__).freeze
+
   syrus_plugin "whiteboard" do
+    provides "data_invariants:rule_pack" => "Whiteboard"
     experimental false
     requires_syrus nil
     display_name "Whiteboard"

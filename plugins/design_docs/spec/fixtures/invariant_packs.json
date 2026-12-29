@@ -1,0 +1,111 @@
+{
+  "design_doc_agent_runs": {
+    "valid": {
+      "started_at": 1,
+      "finished_at": 2
+    },
+    "invalid": {
+      "started_at": 2,
+      "finished_at": 1
+    }
+  },
+  "design_doc_anchors": {
+    "valid": {
+      "start_offset": 1,
+      "end_offset": 2
+    },
+    "invalid": {
+      "start_offset": 2,
+      "end_offset": 1
+    }
+  },
+  "design_doc_collaborators": {
+    "valid": {
+      "design_doc_id": 2
+    },
+    "invalid": {
+      "design_doc_id": 3
+    },
+    "related": {
+      "design_docs": {
+        "id": 2
+      }
+    }
+  },
+  "design_doc_comments": {
+    "valid": {
+      "design_doc_thread_id": 2
+    },
+    "invalid": {
+      "design_doc_thread_id": 3
+    },
+    "related": {
+      "design_doc_threads": {
+        "id": 2
+      }
+    }
+  },
+  "design_doc_repositories": {
+    "valid": {
+      "design_doc_id": 2
+    },
+    "invalid": {
+      "design_doc_id": 3
+    },
+    "related": {
+      "design_docs": {
+        "id": 2
+      }
+    }
+  },
+  "design_doc_suggestions": {
+    "valid": {
+      "design_doc_id": 2
+    },
+    "invalid": {
+      "design_doc_id": 3
+    },
+    "related": {
+      "design_docs": {
+        "id": 2
+      }
+    }
+  },
+  "design_doc_threads": {
+    "valid": {
+      "design_doc_id": 2
+    },
+    "invalid": {
+      "design_doc_id": 3
+    },
+    "related": {
+      "design_docs": {
+        "id": 2
+      }
+    }
+  },
+  "design_doc_versions": {
+    "valid": {
+      "version_number": 1
+    },
+    "invalid": {
+      "version_number": 0
+    }
+  },
+  "design_docs": {
+    "valid": {
+      "owner_user_id": 2
+    },
+    "invalid": {
+      "owner_user_id": 0
+    }
+  },
+  "design_doc_fts": {
+    "valid": {
+      "design_doc_id": 2
+    },
+    "invalid": {
+      "design_doc_id": null
+    }
+  }
+}

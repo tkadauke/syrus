@@ -25,6 +25,27 @@ Fix a rejected reader or restore damaged release files before retrying. If an
 operator has independently published a version, reconcile that change before
 choosing a new namespace. Never change a released file in place.
 
+## Plugin contributions
+
+Declare `provides "data_invariants:rule_pack" => "MyPlugin"` inside the
+owning plugin's manifest and set `MyPlugin::INVARIANT_PACK_ROOT` to the
+absolute path of its `config/invariant_packs` directory. The hosted point
+is optional. The contributor needs no dependency on Data Invariants.
+The registry supplies the owner name and filters out unavailable plugins.
+
+Put a format 1 MySQL release under `plugin_<owner>/v1.json` with its checksum.
+Use the table name as the rule ID. Map each table to `pack/v1/rule` in
+`coverage.json` and provide clean and corrupt rows in
+`spec/fixtures/invariant_packs.json`. Fixtures use ID 101 for the control
+and 1 for the corrupt row. The optional `related` map seeds referenced rows.
+The SQL projects only the row ID, keeping credentials and query text out of
+evidence. Run `bundle exec rspec plugins/data_invariants/spec/plugin_packs_spec.rb`
+to check release integrity, ownership, availability and fixture results.
+
+For SQLite FTS tables, use a separate `search_<owner>` release with adapter
+`sqlite`. Load it with `RulePack.load` and inspect `search_rules` for offline
+verification. The loader refuses installation on live targets.
+
 ## Format 1
 
 Ship `config/rule_packs/<id>/v<version>.json` inside this plugin with a
