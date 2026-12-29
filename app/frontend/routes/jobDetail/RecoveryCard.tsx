@@ -122,7 +122,12 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
           </p>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {choices.map((option) => (
-              <Button key={option.choice} disabled={command.isPending} onClick={() => command.mutate({ method: "post", path: option.path })}>
+              <Button
+                key={option.choice}
+                className="h-auto! min-h-[var(--control-height-md)] py-2 wrap-anywhere"
+                disabled={command.isPending}
+                onClick={() => command.mutate({ method: "post", path: option.path })}
+              >
                 {option.label}
               </Button>
             ))}
