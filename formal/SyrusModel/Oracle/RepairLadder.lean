@@ -1,4 +1,5 @@
 import SyrusModel.RepairSelection
+import SyrusModel.RepairScope
 import SyrusModel.Oracle.Protocol
 
 /-!
@@ -100,8 +101,26 @@ def selection : Model :=
      histories.flatMap fun history => choices.flatMap fun a => choices.flatMap fun b =>
        choices.map fun c => (⟨history, [a, b, c]⟩ : SelectionInput))
 
+structure ScopeInput where
+  events : List Nat
+  deriving ToJson, FromJson
+
+structure ScopeOutput where
+  exhausted : Bool
+  deriving ToJson, FromJson
+
+/-- Three terminal Workflows, each a success or failure in the target or
+another definition. Both definitions share the same trigger in Ruby. -/
+def repairScope : Model :=
+  Model.ofFn "repair_scope" .fixture (fun (i : ScopeInput) =>
+    let rows := i.events.map fun e => (⟨e / 2, e % 2 == 1⟩ : RepairScope.Terminal)
+    ({ exhausted := RepairScope.exhausted 0 1 rows } : ScopeOutput))
+    (let events := List.range 4
+     events.flatMap fun a => events.flatMap fun b =>
+       events.map fun c => (⟨[a, b, c]⟩ : ScopeInput))
+
 /-- This module's models, in fixture order. -/
-def repairLadderModels : List Model := [repairLadder, selection]
+def repairLadderModels : List Model := [repairLadder, selection, repairScope]
 
 #guard repairLadderModels.all fun m => (m.fixtureCases m.fixtureInputs).toOption.isSome
 
