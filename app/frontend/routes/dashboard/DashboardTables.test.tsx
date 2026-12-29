@@ -578,9 +578,11 @@ describe("dashboard DataTable migrations", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 
-  it("preserves landing-queue grouping and expandable blocker rows", () => {
-    setDesktop(true)
+  it.each([true, false])("preserves landing-queue grouping and expandable blocker rows on desktop=%s", (desktop) => {
+    setDesktop(desktop)
     const approved = job({
+      state: "approved",
+      summary_state: "landing",
       epic: { display_number: "EPIC-1", id: 1, jobs_count: 2, landed_jobs_count: 0, number: 1, path: "/epics/1" },
       landing_queue_entry_key: "epic:1",
       landing_queue_position: 1
@@ -605,7 +607,8 @@ describe("dashboard DataTable migrations", () => {
                 pr_path: null,
                 repository,
                 started_at: null,
-                state: "open",
+                state: "failed",
+                work_status: { state: "failed", effective_state: "repairing", outcome: null },
                 title: "Blocking job"
               }
             ],
@@ -628,6 +631,8 @@ describe("dashboard DataTable migrations", () => {
 
     expect(screen.getByRole("button", { name: "1 blocker" })).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Blocking job")).toBeInTheDocument()
+    expect(screen.getByText("Repairing")).toBeInTheDocument()
+    expect(screen.getByText("Landing")).toBeInTheDocument()
   })
 
   it("preserves epic checkbox selection and sortable headers", () => {
