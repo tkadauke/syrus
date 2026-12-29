@@ -2,6 +2,8 @@ module Filters
   module Chips
     module Epics
       class Attention < Base
+        include App::DependencyStatusSql
+
         filter_name "attention"
         label "Preset"
         bucket :preset
@@ -72,7 +74,7 @@ module Filters
         end
 
         def apply_blocked_by_dependency
-          scope.where(id: unresolved_epic_dependency_ids)
+          scope.where(epic_dependency_blocking_exists_sql("epics"))
         end
 
         def apply_recently_done
@@ -83,15 +85,6 @@ module Filters
           Epic.joins(jobs: :runs)
               .where("runs.updated_at >= ?", cutoff)
               .select(:id)
-        end
-
-        def unresolved_epic_dependency_ids
-          EpicDependency.joins(<<~SQL.squish)
-            INNER JOIN epics dependency_epics
-              ON dependency_epics.id = epic_dependencies.depends_on_epic_id
-          SQL
-                        .where.not(dependency_epics: { state: "done" })
-                        .select(:epic_id)
         end
       end
     end
