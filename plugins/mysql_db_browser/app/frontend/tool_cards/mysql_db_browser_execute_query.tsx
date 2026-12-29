@@ -186,6 +186,10 @@ function QueryRows({ outcome }: { outcome: Extract<QueryOutcome, { kind: "select
 }
 
 function collapsedSummary(context: ToolCardContext) {
+  // The stream caches nonempty summaries before the card locale gate runs.
+  // Leave it empty until the mounted card can translate the result.
+  if (!i18n.hasLoadedNamespace("mysql_db_browser")) return null
+
   const outcome = parseOutcome(context)
   if (!outcome) return null
 
