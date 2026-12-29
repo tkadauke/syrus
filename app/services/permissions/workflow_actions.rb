@@ -16,7 +16,13 @@ module Permissions
     WRITE = %i[internal_write].freeze
     EXECUTE = %i[isolated_workspace_write isolated_execution].freeze
 
+    REPAIR = %i[internal_write operational destructive].freeze
+
     OPERATIONS = {
+      **%w[job_transition workflow_transition step_transition run_transition release_lock
+        retire_work_unit cancel_stale_work reenqueue_work set_column].index_with do |name|
+        Operation.new(CONTROL, name, REPAIR, :critical, true)
+      end,
       "read_live_state" => Operation.new(OBSERVATION, "read_live_state", READ, :low, false),
       "read_run_worker_health" => Operation.new(OBSERVATION, "read_worker_health", READ, :low, false),
       "read_preview_log" => Operation.new(OBSERVATION, "read_preview_log", READ, :low, false),
