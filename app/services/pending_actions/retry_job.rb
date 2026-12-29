@@ -3,15 +3,21 @@ module PendingActions
     action_key "retry_job"
 
     def execute
-      job = action_job
       mode_name = payload.fetch("mode", "auto")
+      job = mode_name == "agent_retry" ? execution_repair_job! : action_job
       mode_arguments = { job: job, source_workflow_id: payload["source_workflow_id"], reason: payload["reason"] }
+      mode_arguments.merge!(choice: payload.dig("preflight", "choice"), actor: user) if mode_name == "agent_retry"
       mode_arguments[:explicit_operator_intent] = true if mode_name == "implementation"
       mode_arguments[:retry_context] = payload["context"] if payload["context"].present? && %w[failed_step retry_from_source implementation].include?(mode_name)
       mode = RetryJobs::Mode.for(mode_name).new(**mode_arguments)
       preflight = mode.preflight
       unless preflight.eligible?
         raise PreconditionMoot.new(preflight.message, reason_code: "retry_unavailable")
+      end
+
+      if mode_name == "agent_retry" && mode.probe?
+        mode.enqueue_probe(actor: user, origin: "mcp_retry_job")
+        return job.workflows.find(payload.fetch("source_workflow_id"))
       end
 
       progress!("Creating #{payload.fetch('mode', 'auto').humanize(capitalize: false)} retry for #{job.slug}...")
@@ -50,7 +56,9 @@ module PendingActions
     def presentation_label
       label = "Retry #{presentation_job_slug} (#{payload.fetch('mode', 'auto').humanize})"
       details = payload["preflight"].to_h
-      if details["checkpoint_sha"].present?
+      if payload["mode"] == "agent_retry"
+        "#{label}: #{details['label']}"
+      elsif details["checkpoint_sha"].present?
         "#{label}: checkpoint #{details['checkpoint_sha'].to_s.first(12)} onto #{details['base_ref']}"
       elsif details["failed_step_kind"].present?
         "#{label}: #{details['failed_step_kind']} in workflow #{details['source_workflow_id']}"

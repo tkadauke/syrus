@@ -305,6 +305,7 @@ class McpToolRegistry
           required_roles: [ AgentRole::CHAT_CODING, AgentRole::CHAT_LOCAL ],
           mutation: true),
         operational_chat(Mcp::Tools::EmergencyLandTool, feature_flag: :emergency_land, required_roles: [ AgentRole::CHAT_CODING ], mutation: true),
+        mutation_chat(Mcp::Tools::RefreshPushCredentialsTool, feature_flag: :coding_mode, required_roles: [ AgentRole::CHAT_CODING ], mutation: true),
         mutation_chat(Mcp::Tools::OpenInCodingModeTool, feature_flag: :coding_mode, required_roles: [ AgentRole::CHAT_CODING ], mutation: true),
         mutation_chat(Mcp::Tools::SubmitCodingChangesTool, feature_flag: :coding_mode, required_roles: [ AgentRole::CHAT_CODING ], mutation: true),
         read_chat(Mcp::Tools::RuntimeListSessionsTool, feature_flag: :coding_mode, required_roles: RUNTIME_SESSION_ROLES),

@@ -51,17 +51,7 @@ module WorkflowOutcomeOverrides
           review_kind = source.details.to_h["panel_review_kind"].presence || source.kind
           artifact_key = Step::Kind.fetch(review_kind).review_gate.fetch(:artifact_key)
           ReviewEvidence::ArtifactUpdate.call!(workflow:, artifact_key:) do |entries|
-            vote_index = entries.index do |entry|
-              !entry["aggregate"] && entry["iteration"].to_i == source.iteration &&
-                ReviewVerdict.evidence_digest(entry) == override.evidence_digest
-            end
-            raise Resumer::ResumeFailed, "review evidence is no longer available" unless vote_index
-
-            entries[vote_index] = apply_override(entries.fetch(vote_index), review_kind, source)
-            aggregate_index = matching_aggregate_index(entries, source)
-            entries[aggregate_index] = recompute_aggregate(entries, aggregate_index, source) if aggregate_index
-            effective_verdict = aggregate_index ? entries.fetch(aggregate_index)["verdict"] : entries.fetch(vote_index)["effective_verdict"]
-
+            effective_verdict = apply_evidence(entries, source, review_kind)
             if effective_verdict == "approved"
               supersede_repair_continuation!(source, descendants, loop_continuation, active_runs)
               continuation = loop_continuation
@@ -70,6 +60,23 @@ module WorkflowOutcomeOverrides
         end
         StepDispatcher.create_run_and_enqueue(continuation, workflow) if continuation&.queued? && continuation.runs.none?
         override
+      end
+
+      def apply_evidence(entries, source, review_kind)
+        aggregate_index = matching_aggregate_index(entries, source)
+        if aggregate_index && entries.fetch(aggregate_index)["outcome_override_id"]
+          raise Resumer::ResumeFailed, I18n.t("repairs.choice_stale")
+        end
+
+        vote_index = entries.index do |entry|
+          !entry["aggregate"] && entry["iteration"].to_i == source.iteration &&
+            ReviewVerdict.evidence_digest(entry) == override.evidence_digest
+        end
+        raise Resumer::ResumeFailed, "review evidence is no longer available" unless vote_index
+
+        entries[vote_index] = apply_override(entries.fetch(vote_index), review_kind, source)
+        entries[aggregate_index] = recompute_aggregate(entries, aggregate_index, source) if aggregate_index
+        aggregate_index ? entries.fetch(aggregate_index)["verdict"] : entries.fetch(vote_index)["effective_verdict"]
       end
 
       def apply_override(vote, review_kind, source)
@@ -111,7 +118,7 @@ module WorkflowOutcomeOverrides
         cursor = steps_by_id[source.next_step_id]
         descendants = []
         visited = Set.new
-        while cursor&.loop_id == source.loop_id
+        while cursor && source.loop_id.present? && cursor.loop_id == source.loop_id
           raise Resumer::ResumeFailed, "review repair loop contains a cycle" unless visited.add?(cursor.id)
 
           descendants << cursor

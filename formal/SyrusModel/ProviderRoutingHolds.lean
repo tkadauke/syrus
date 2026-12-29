@@ -276,5 +276,40 @@ def beforeRelease : State :=
 theorem before_release_replaced_by_stale_reevaluation :
     (oldReevaluateWrite (release beforeRelease) 0 true).active = some 1 := by decide
 
+/-- The locked snapshot includes the selected provider, account generation
+and source Run in a single identity. Only a live, unchanged choice may run. -/
+inductive RetryVariant where
+  | alternate (different allowed closed : Bool)
+  | budget (previous limit : Nat)
+  | recheck (passed : Bool)
+
+def variantAllows : RetryVariant → Bool
+  | .alternate different allowed closed => different && allowed && closed
+  | .budget previous limit => decide (0 < previous ∧ previous < limit ∧ limit ≤ 1000)
+  | .recheck passed => passed
+
+def startRetry (s : State) (offered locked : Nat) (ready configured : Bool)
+    (v : RetryVariant) : Bool :=
+  s.active.isNone && ready && configured && offered == locked && variantAllows v
+
+theorem alternate_requires_route (s : State) (i j : Nat) (ready configured different allowed closed : Bool)
+    (h : startRetry s i j ready configured (.alternate different allowed closed)) :
+    s.active = none ∧ configured ∧ i = j ∧ different ∧ allowed ∧ closed := by
+  simp [startRetry, variantAllows] at h
+  exact ⟨h.1.1.1.1, h.1.1.2, h.1.2, h.2.1.1, h.2.1.2, h.2.2⟩
+
+theorem budget_increases (old limit : Nat) (h : variantAllows (.budget old limit)) :
+    old < limit ∧ limit ≤ 1000 := by
+  simp [variantAllows] at h
+  exact h.2
+
+/-- Reopening atomically withdraws the failed-Run offer. Even a second
+successful probe of that Run cannot reopen it again. -/
+theorem probe_once (s : State) (i j : Nat) (ready configured passed : Bool)
+    (h : startRetry s i j ready configured (.recheck passed)) :
+    passed ∧ i = j ∧ startRetry s i j false configured (.recheck true) = false := by
+  simp [startRetry, variantAllows] at h
+  exact ⟨h.2, h.1.2, by simp [startRetry]⟩
+
 end ProviderRoutingHolds
 end SyrusModel
