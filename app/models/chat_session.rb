@@ -120,11 +120,6 @@ class ChatSession < ApplicationRecord
   after_create :add_owner_participant
   after_create :copy_initial_hidden_at_to_owner_participant
   after_create :ensure_agent_record!
-  # prepend: dependent-association callbacks (declared above) also run
-  # as before_destroy; the pending JobDependency placeholders must be
-  # released BEFORE `dependent: :destroy` deletes the proposals they
-  # reference, or the proposal delete raises InvalidForeignKey.
-  before_destroy :release_unresolved_proposal_dependencies, prepend: true
   before_destroy :destroy_legacy_pending_actions, prepend: true
   # Filesystem + FTS cleanup is deliberately NOT done here: it runs
   # post-commit on the worker via ChatSessionCleanupJob, so a rollback
@@ -874,17 +869,6 @@ class ChatSession < ApplicationRecord
     return unless @initial_repository
 
     chat_attachments.create!(attachable: @initial_repository, suppress_header_broadcast: true)
-  end
-
-  # Pending JobDependency rows can reference this chat's proposals via
-  # unresolved_chat_proposal_id (a placeholder awaiting a proposal that
-  # will now never materialize). Such rows can never resolve once the
-  # proposal is gone — dependency_succeeded? would stay false forever
-  # and wedge the dependent Job — so they are removed, not nullified:
-  # a JobDependency must reference exactly one target, and a
-  # target-less row is both invalid and permanently blocking.
-  def release_unresolved_proposal_dependencies
-    JobDependency.where(unresolved_chat_proposal_id: proposals.select(:id)).delete_all
   end
 
   def enqueue_cleanup_job
