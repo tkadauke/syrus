@@ -39,9 +39,7 @@ describe("InvestigationPanel", () => {
           error: {
             code: "investigation_already_started",
             message: "Failure already has an investigation (5).",
-            issues: [
-              { code: "investigation_already_started", path: [], fields: { investigation_id: 5 }, message: "Failure already has an investigation (5)." }
-            ]
+            issues: [{ code: "investigation_already_started", path: [], fields: { investigation_id: 5 }, message: "Failure already has an investigation (5)." }]
           }
         },
         422
