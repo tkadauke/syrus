@@ -244,9 +244,16 @@ running Workflow while it lands.
 
 Dashboard Kanban boards for Jobs, Epics, and Workflows load cards per lane and
 show a Load more control whenever older cards exist beyond the loaded window.
-On Epic cards and in the table, a blue **Landing** badge means at least one
-child Job is landing. The blue segment of the progress bar shows the share
-of Jobs currently landing.
+
+Job cards, list rows, and landing queue entries show the same current status.
+For example, an approved Job shows **Landing** once it holds the landing lane.
+A merged external PR shows **Merged**. Closing it without merging shows **Closed**.
+Priority, queue reasons, and the latest Workflow appear separately.
+
+An Epic shows **Landing** while a visible child Job is landing. Focus, hover
+over, or tap the progress bar to see the count for each stage, including
+stages that share a color.
+
 The Jobs and Epics dashboards also include a desktop-only Dependencies graph
 view for dependency relationships.
 The Jobs list supports bulk lifecycle and ownership actions. During a bulk
