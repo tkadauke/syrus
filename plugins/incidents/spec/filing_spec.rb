@@ -158,4 +158,86 @@ RSpec.describe "Incident intake", type: :request do
     post "#{path}/#{id}/decide", params: { revision: original.revision, outcome: "accepted" }, as: :json
     expect(response).to have_http_status(:conflict)
   end
+
+  it "loads coworker scope labels in one query regardless of repository count" do
+    grant = Incidents::ChatToolSet.coworker_grants.sole
+    2.times do |index|
+      repository = index.zero? ? repo : other
+      queries = []
+      capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].match?(/SELECT.*FROM .repositories./i) }
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        options = grant.fetch(:scope_options_callback).call(user: user)
+        expect(options.map(&grant.fetch(:scope_label_callback))).to include(repository.slug)
+      end
+      expect(queries.size).to eq(1)
+    end
+  end
+
+  describe "attaching evidence to an existing incident" do
+    before do
+      sign_in_as(user)
+      post "#{path}/file", params: draft.merge(revision: preview(draft)["revision"]), as: :json
+      expect(response).to be_successful
+      sign_in_as(peer)
+    end
+
+    let(:target) { Incidents::Incident.sole }
+    let(:original) { Incidents::DecisionRequest.find(tool("propose_incident", draft).fetch("proposal_id")) }
+    let(:selection) do
+      { incident_id: target.display_id, evidence: "Selected excerpt", replaces_id: original.id,
+        replaces_revision: original.revision, idempotency_key: "attach-once" }
+    end
+    let(:confirmed) do
+      post "#{path}/preview_attachment", params: selection, as: :json
+      expect(response).to be_successful, response.body
+      expect(response.parsed_body["readers"]).to eq(2)
+      selection.merge(revision: response.parsed_body.fetch("revision"))
+    end
+
+    it "records only the excerpt once and shares the terminal result without changing lifecycle or responders" do
+      post "#{path}/attach", params: confirmed.merge(evidence: "Changed"), as: :json
+      expect(response).to have_http_status(:conflict)
+      2.times do
+        post "#{path}/attach", params: confirmed, as: :json
+        expect(response).to be_successful, response.body
+      end
+      expect(Incidents::Incident.sole.decision_state).to eq("active")
+      expect(Incidents::Responder.sole.user_id).to eq(user.id)
+      expect(Incidents::DecisionRequest.where(incident: target).sole.evidence).to eq("Selected excerpt")
+      get path
+      expect(response.parsed_body["decisions"]).to be_empty
+      get "#{path}/#{original.id}"
+      expect(response.parsed_body.dig("decision", "decision", "outcome")).to eq("attached")
+      expect(tool("incident_proposal_status", { proposal_id: original.id })).to include("status" => "attached", "incident_id" => target.id)
+      get path, params: { incident_id: target.display_id }
+      expect(response.parsed_body["decisions"].first).to include("action" => "attach_evidence", "evidence" => "Selected excerpt")
+      post "#{path}/attach", params: confirmed.merge(idempotency_key: "another"), as: :json
+      expect(response).to have_http_status(:conflict)
+    end
+
+    it "attaches a direct excerpt without a proposal and rejects generic requests for this action" do
+      attrs = { incident_id: target.display_id, evidence: "Only this text" }
+      post path, params: draft.merge(attrs).merge(operation: "attach_evidence"), as: :json
+      expect(response.status).to eq(422)
+      post "#{path}/preview_attachment", params: attrs, as: :json
+      revision = response.parsed_body.fetch("revision")
+      post "#{path}/attach", params: attrs.merge(revision: revision, idempotency_key: "direct"), as: :json
+      expect(response).to be_successful
+      expect(Incidents::DecisionRequest.where(incident: target).sole).to have_attributes(replaces_id: nil, evidence: "Only this text")
+    end
+
+    it "rejects automated, stale and revoked confirmations without deciding the proposal" do
+      post "#{path}/attach", params: confirmed, as: :json,
+        headers: { "Authorization" => "Bearer #{McpInvocationContext.issue_for_app_run(run)}" }
+      expect(response).to have_http_status(:forbidden)
+      RepositoryMembership.create!(repository: repo, user: Factories.user(admin: false), role: "read")
+      post "#{path}/attach", params: confirmed, as: :json
+      expect(response).to have_http_status(:conflict)
+      RepositoryMembership.find_by!(repository: repo, user: peer).update!(role: "read")
+      post "#{path}/attach", params: confirmed, as: :json
+      expect(response).to have_http_status(:forbidden)
+      expect(original.reload.decision).to be_nil
+      expect(Incidents::DecisionRequest.where(incident: target)).to be_empty
+    end
+  end
 end

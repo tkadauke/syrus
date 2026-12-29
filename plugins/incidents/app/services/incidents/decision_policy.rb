@@ -8,7 +8,7 @@ module Incidents
     end
 
     def self.for(action)
-      { "file" => Filing, "resolve" => Resolution, "reopen" => Reopening,
+      { "file" => Filing, "attach_evidence" => Attachment, "resolve" => Resolution, "reopen" => Reopening,
         "sign_off" => Review, "expand_audience" => Expansion }.fetch(action) { raise Decisions::Invalid }
     end
 
@@ -26,8 +26,8 @@ module Incidents
 
     # Hold the grants used by accessible_to and writable_by through the audit
     # insert. A role downgrade need not change the set of readers.
-    def lock_access!(user)
-      ids = access_repository_ids
+    def lock_access!(user, additional_ids: [])
+      ids = access_repository_ids | additional_ids
       Syrus::Host::RepositoryRecord.where(id: ids).order(:id).lock.pluck(:id)
       Syrus::Host::RepositoryMembershipRecord.where(repository_id: ids).order(:id).lock.pluck(:id)
       teams = Syrus::Host::TeamRepositoryRecord.where(repository_id: ids).order(:id).lock.pluck(:team_id)
@@ -60,6 +60,7 @@ module Incidents
     def audience_preview(_snapshot) = nil
     def workflow_scope?(repository_id) = repository_ids.include?(repository_id)
     def requires_incident? = true
+    def proposable? = true
 
     def snapshot
       [ incident.attributes.except("created_at", "updated_at").sort,
@@ -154,6 +155,20 @@ module Incidents
       private
 
       def target = Syrus::Host::RepositoryRecord.find(target_id)
+    end
+
+    class Attachment < DecisionPolicy
+      # Only EvidenceAttachment can record the reviewed excerpt and target together.
+      def proposable? = false
+
+      def eligible?(user)
+        visible?(user) && Policy.new(user).repositories_for(incident)
+          .where(id: Syrus::Host::RepositoryRecord.writable_by(user).select(:id)).exists?
+      end
+
+      def authorize!(user)
+        raise Decisions::Forbidden unless eligible?(user)
+      end
     end
 
     class Filing < DecisionPolicy

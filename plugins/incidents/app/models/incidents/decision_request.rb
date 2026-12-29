@@ -17,7 +17,7 @@ module Incidents
       return self unless decision&.outcome == "superseded"
 
       replacement = DecisionRequest.find_by(replaces_id: id)
-      return self unless replacement&.decision&.outcome == "accepted"
+      return self unless %w[accepted attached].include?(replacement&.decision&.outcome)
       return self if scope && (replacement.policy.repository_ids - scope).any?
 
       replacement.policy.visible?(user) ? replacement : self

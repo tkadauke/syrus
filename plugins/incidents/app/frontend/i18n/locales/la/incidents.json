@@ -86,5 +86,11 @@
   "guidance": {
     "migration": "Describe quid transferatur, quomodo mutatio probetur et quando systema prius restituatur.",
     "exercise": "Describe vitium simulandum, quomodo coerceatur et quomodo restitutio probetur."
-  }
+  },
+  "attach_evidence": "Testimonia adiungere",
+  "attached": "Testimonia adiuncta",
+  "selectEvidence": "Testimonia ad {{id}} eligere",
+  "excerpt": "Retine tantum testimonia quae communicare vis",
+  "previewEvidence": "Testimonia inspicere",
+  "shareEvidence": "Omnes lectores huius casus ({{readers}}) hunc textum legere poterunt."
 }
