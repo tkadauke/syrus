@@ -964,7 +964,7 @@ RSpec.describe App::ChatMessagePayload do
   end
 
   it "returns Epic proposal slug dependencies with unresolved and resolved labels" do
-    resolved_epic = Factories.epic(user: user, repository: repository)
+    resolved_epic = Factories.epic(user: Factories.user, repository: repository)
     proposal = chat.proposals.create!(
       repository: repository,
       kind: "epic",
@@ -979,7 +979,8 @@ RSpec.describe App::ChatMessagePayload do
     payload = described_class.messages([ message ], repository: repository).first.fetch(:proposal)
 
     expect(payload.fetch(:has_dependencies)).to be(true)
-    expect(payload.fetch(:dependency_slugs)).to eq([ "foundation-epic", "epic:#{resolved_epic.id}" ])
+    expect(payload.fetch(:dependency_slugs)).to eq([ "foundation-epic" ])
+    expect(payload.fetch(:depends_on_epic_ids)).to eq([ resolved_epic.id ])
     expect(payload.fetch(:dependencies)).to include(
       {
         slug: "foundation-epic",
@@ -991,6 +992,7 @@ RSpec.describe App::ChatMessagePayload do
         materialized_path: nil
       },
       {
+        epic_id: resolved_epic.id,
         slug: "epic:#{resolved_epic.id}",
         title: resolved_epic.slug,
         display_label: resolved_epic.slug,

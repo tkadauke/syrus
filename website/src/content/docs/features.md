@@ -1647,8 +1647,9 @@ In Chat, you can choose each prerequisite by Job ID or proposal slug before
 confirming either card. Edit the Job, an individual Epic child, or the whole
 Epic to set the mode for each upstream Job. Leave **success** selected for
 ordinary prerequisites. Choose **deployment stage** to enter a stage name
-from the upstream repository. Changing the mode clears the stage. Save to
-review the conditions on the card before confirming.
+from the upstream repository. Changing the mode clears the stage. You can
+edit filed Epic prerequisites separately under **Epic dependencies**.
+Save to review the conditions on the card before confirming.
 
 For example, a client Job can wait for an API proposal
 to reach production even when the two repositories have different stages.

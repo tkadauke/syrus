@@ -1180,6 +1180,41 @@ describe("ProposalCard routing", () => {
     expect(stage).toHaveValue("canary")
   })
 
+  it("keeps a resolved Epic separate from a Job with the same slug on the card and in edits", async () => {
+    const fetchSpy = vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(mediaPayload)))
+    const card = proposal({
+      kind: "epic",
+      epic_bundle: true,
+      has_dependencies: true,
+      dependency_slugs: ["epic:42"],
+      depends_on_epic_ids: [42],
+      dependencies: [
+        { slug: "epic:42", title: "Publish", state: "proposed", confirmed: false },
+        { epic_id: 42, slug: "epic:42", title: "EPIC-42", display_label: "EPIC-42", state: "open", confirmed: true, materialized_path: "/epics/42" }
+      ],
+      dependency_requirements: [{ proposal_slug: "epic:42", satisfaction_mode: "landed" }]
+    })
+    renderProposalCard(card)
+    expect(screen.getByText("mode: landed").parentElement).toHaveTextContent("Publish")
+    expect(screen.getByRole("link", { name: "EPIC-42" })).toHaveAttribute("href", "/epics/42")
+    cleanup()
+
+    renderProposalEditModal(card)
+    expect(screen.getByLabelText("Mode for epic:42")).toHaveValue("landed")
+    expect(screen.getByText("Publish")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Remove epic:42" }))
+    expect(screen.getByRole("button", { name: "Remove EPIC-42" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => {
+      const patch = fetchSpy.mock.calls.find(([, init]) => init?.method === "PATCH")
+      expect(JSON.parse(String(patch?.[1]?.body)).proposal).toMatchObject({
+        dependency_slugs: [],
+        dependency_requirements: [],
+        depends_on_epic_ids: [42]
+      })
+    })
+  })
+
   it("offers success for a new unfiled Job on a whole Epic and leaves Epic targets alone", async () => {
     vi.spyOn(window, "fetch").mockImplementation((input) =>
       Promise.resolve(
