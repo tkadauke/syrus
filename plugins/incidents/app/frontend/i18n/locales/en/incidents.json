@@ -1,0 +1,14 @@
+{
+  "title": "Incidents",
+  "L1": "Critical",
+  "L2": "Major",
+  "L3": "Limited",
+  "L4": "Planned",
+  "impact": "Impact",
+  "objective": "Objective",
+  "repositories": "Affected repositories you can read",
+  "empty": "No incidents to show.",
+  "unavailable": "Incidents unavailable.",
+  "latest": "Latest",
+  "older": "Older incidents"
+}

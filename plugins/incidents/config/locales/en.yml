@@ -1,0 +1,5 @@
+en:
+  incidents:
+    title: Incidents
+    last_repository: Link another repository before removing the last repository from an incident.
+    retirement_failed: Could not verify incident links. Try deleting the repository again later.
