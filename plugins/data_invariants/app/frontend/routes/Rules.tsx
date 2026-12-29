@@ -114,16 +114,17 @@ function TargetForm({ target, local, options, onSelection }: { target?: Target; 
   const [replica, setReplica] = useState("")
   const [confirmed, setConfirmed] = useState(false)
   const choices = options.connections?.filter((item) => item.engine === adapter) ?? []
+  const replicas = choices.filter((item) => String(item.id) !== ref)
   const reset = !!target?.reset_required && !!ref
   const canReset = ["edit", "test", "activate", "cursor"].every((action) => target?.actions.includes(action))
   const invalid =
-    (!!ref && !choices.some((item) => String(item.id) === ref)) || (target?.replica && !!ref && !choices.some((item) => String(item.id) === replica))
+    (!!ref && !choices.some((item) => String(item.id) === ref)) || (target?.replica && !!ref && !replicas.some((item) => String(item.id) === replica))
   const picker = (secondary: boolean) => (
     <label>
       {t(secondary ? "replicaPicker" : "reference")}
       <Select
         value={secondary ? replica : ref}
-        disabled={!choices.length}
+        disabled={secondary ? !replicas.length : !choices.length}
         aria-describedby="connection-hint"
         onChange={(e) => {
           setConfirmed(false)
@@ -136,7 +137,7 @@ function TargetForm({ target, local, options, onSelection }: { target?: Target; 
         }}
       >
         <option value="">{t("selectConnection")}</option>
-        {choices.map((item) => (
+        {(secondary ? replicas : choices).map((item) => (
           <option key={item.id} value={item.id}>
             {[item.label, "#" + item.id, item.engine, item.database, item.schema].filter(Boolean).join(" · ")}
           </option>
