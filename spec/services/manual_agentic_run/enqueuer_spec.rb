@@ -72,6 +72,42 @@ RSpec.describe ManualAgenticRun::Enqueuer do
     expect(ManualAgenticRun::GithubAccess.for(Run.new(step: workflow.steps.find_by!(kind: "summarize_amend")))).not_to be_enabled
   end
 
+  context "when repairing a failed tree" do
+    let(:failed) do
+      Workflow.create!(job:, trigger_kind: "initial", state: "failed", last_workspace_hostname: "owner",
+        last_workspace_storage_key: "disk")
+    end
+
+    def dispatch(queues)
+      # Solid Queue's process database is absent in the single-database test environment.
+      allow(InstanceVersion).to receive(:worker_queue_live?) { |name| queues.include?(name) }
+      allow_any_instance_of(RunQueueResolver).to receive(:live_worker_payloads).and_return([ {
+        hostname: "owner", capability_diagnostics: {}, queues:, capabilities: { "os" => [ "linux" ], "toolchain" => [ "gh_broker" ] }
+      } ])
+      described_class.call(user: operator, job:, base: "failed_workflow_workspace", failed_workflow_id: failed.id,
+        instructions: "Inspect.", reason: "Repair.", github_access: true, publication_target: ManualAgenticRun.publication_target(job),
+        expected_outcomes: { pull_request: { state: "open" } })
+    end
+
+    it "routes the first step to the retained storage before any worker filesystem check" do
+      result = dispatch(%w[resume-disk runs_gh_broker])
+      expect(result.workflow.reload).to have_attributes(worker_hostname: "owner", worker_storage_key: "disk")
+      expect(result.workflow.artifact("local_source_path")).to be_nil
+      expect(RunQueueResolver.resolve(run: result.run)).to have_attributes(queue_name: "resume-disk", sticky_resume: true)
+    end
+
+    it "targets the host dispatch queue when the failed workflow only recorded a hostname" do
+      failed.update!(last_workspace_storage_key: nil)
+      result = dispatch(%w[worker-owner runs_gh_broker])
+      expect(RunQueueResolver.resolve(run: result.run)).to have_attributes(queue_name: "worker-owner", sticky_resume: true)
+    end
+
+    it "uses the capable pool when the holding worker is gone" do
+      result = dispatch(%w[runs_gh_broker])
+      expect(RunQueueResolver.resolve(run: result.run)).to have_attributes(queue_name: "runs_gh_broker", sticky_resume: false)
+    end
+  end
+
   it "returns the original locks when reservation fails before the intervention is recorded" do
     waiting = attach_work_unit(Workflow.create!(job:, trigger_kind: "initial", agent_provider: "claude"))
     allow(RecoveryIntervention).to receive(:create!).and_raise(ActiveRecord::RecordInvalid)

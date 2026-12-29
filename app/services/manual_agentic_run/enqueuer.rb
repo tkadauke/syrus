@@ -63,6 +63,11 @@ module ManualAgenticRun
         workflow = WorkUnits::Launcher.instantiate(
           kind: repair_kind, job: @job, artifacts: payload, agent_provider: @agent_provider
         )
+        if @github_access && payload["failed_workflow_id"]
+          source = @job.workflows.failed.find(payload.fetch("failed_workflow_id"))
+          WorkflowWorkspaceLifecycle.record_identity!(workflow, hostname: source.last_workspace_hostname,
+            storage_key: source.last_workspace_storage_key, actor: "break_glass") unless source.cleaned_up_at
+        end
         record_intervention!(workflow)
       end
     end
@@ -90,7 +95,7 @@ module ManualAgenticRun
     end
 
     def base_payload
-      { "failed_workflow_id" => @failed_workflow_id }.compact
+      { "failed_workflow_id" => @failed_workflow_id, "github_access" => @github_access }.compact
     end
 
     def artifacts(base_result)

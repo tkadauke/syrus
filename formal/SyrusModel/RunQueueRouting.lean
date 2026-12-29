@@ -5,6 +5,8 @@ This is the pure decision at the center of `RunQueueResolver`. A `Worker` is a
 snapshot observation: heartbeat liveness, drain state, advertised queues and
 capability satisfaction have already been read. `resolve` first tries a live
 compatible affinity queue and otherwise tries the selected capability queue.
+For a repair with only a recorded host, the host dispatch queue supplies
+the affinity observation when no legacy resume queue is live.
 
 The domain is capability-constrained work, for which Ruby performs a live
 capability check. Default Linux work on the shared queue and environment-smoke

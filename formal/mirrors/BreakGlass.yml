@@ -316,7 +316,7 @@ models:
   - path: app/services/mcp/tools/manual_agentic_run_tool.rb
     owner: ManualAgenticRunTool
     method: call
-    sha: 5e3380e4f99c4969
+    sha: c0a23be9ab966833
   - path: app/services/mcp/tools/manual_agentic_run_tool.rb
     owner: ManualAgenticRunTool
     method: confirmation_message

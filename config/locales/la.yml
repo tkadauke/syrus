@@ -1343,6 +1343,7 @@ la:
     retry_from_source: "Ex fonte iterum tempta"
     source_warning: "Iterum ex %{source} ad %{sha}. Nova copia mutationes nondum publicatas vel mandatas et statum sessionis localis non continet."
     state_authority: "Permitte agenti hoc opus approbare, status executionis mutare, laborem revocare aut iterum in ordinem ponere, claustra solvere, unitates operis finire et ramum aut numerum PR mutare."
+    failed_tree: "ex exemplari mutabili operis %{workflow} aut, si area operis deest, ex fonte probato sine mutationibus localibus"
     state_requires_access: "Mutationes status aditum extraordinarium ad GitHub requirunt."
     publish_to: "Ramum %{branch} pro %{repo}#%{number} publica."
     target_changed: "Destinatio publicationis confirmata deest aut mutata est. Novam confirmationem pete."
