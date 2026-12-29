@@ -558,3 +558,26 @@ body {
   .dashboard-progress { font-size: 11px; }
   .dashboard-progress-detail { font-size: 10px; }
 }
+
+/* Only a populated desktop conversation mounts the title row. Keep the
+   drawer, landing page and other routes on their usual header sizing. */
+.chat-title-row,
+.app-chrome:has(.chat-title-row) :is(.sidebar-header, .workspace-header) {
+  box-sizing: border-box;
+  height: 52px;
+  flex-shrink: 0;
+  padding-block: 0;
+  align-content: center;
+}
+
+/* Preserve spacing around secondary strips when present. */
+.chat-column:has(> .chat-title-row + .chat-message-list) {
+  row-gap: 0;
+}
+
+.workspace-header .workspace-tab-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  pointer-events: none;
+}
