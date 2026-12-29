@@ -29,6 +29,9 @@ module App
         recovery_timeline: recovery_timeline,
         recovery: recovery_action,
         failed_step: failed_step_action,
+        agent_retries: repair_availability.offered_choices.map do |choice|
+          choice.presentation.merge("path" => "/api/v1/app/jobs/#{job.id}/workflows/#{latest_workflow.id}/retry_step?mode=agent_retry&choice=#{choice.identity}")
+        end,
         rerun_graders: grader_action,
         retry_from_source: source_action,
         failed_step_blocker: failed_step_blocker&.as_json,

@@ -197,5 +197,28 @@ theorem before_cross_workflow_invalidation :
       workflow := some 2, status := .pending, appliedTo := none, reused := false
     }).status = .invalidated := by decide
 
+inductive ReviewDecision where
+  | skip (optional unavailable : Bool)
+  | panel (negative settled : Bool)
+
+def reviewAllows : ReviewDecision → Bool
+  | .skip optional unavailable => optional && unavailable
+  | .panel negative settled => negative && settled
+
+def reviewAction (decision : ReviewDecision) (requested current workflow : Nat) : List Action :=
+  if reviewAllows decision && requested == current then [.reconcileReview requested workflow] else []
+
+theorem review_schedule_safe (initial : World) (before after : List Action)
+    (decision : ReviewDecision) (requested current workflow : Nat) (h : Safe initial) :
+    Safe (run initial (before ++ reviewAction decision requested current workflow ++ after)) :=
+  every_schedule_safe initial _ h
+
+theorem required_never_skipped (unavailable : Bool) (i j w : Nat) :
+    reviewAction (.skip false unavailable) i j w = [] := by
+  simp [reviewAction, reviewAllows]
+
+theorem stale_review_noop (d : ReviewDecision) (i j w : Nat) (h : i ≠ j) :
+    reviewAction d i j w = [] := by simp [reviewAction, h]
+
 end OutcomeOverrideOnce
 end SyrusModel
