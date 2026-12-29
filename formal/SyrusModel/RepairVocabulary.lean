@@ -30,6 +30,7 @@ inductive Operation where
   deriving DecidableEq, Repr
 
 inductive Gate where
+  | immutableBatch
   | sourceNeeded | sourceResolves | eligibilityAllows | pinnedTarget
   | workflowFailed | latestWorkflow | workspacePresent | changeNeeded
   | ordinaryWorkflow | divergenceUnresolved | failedStep | remediationAllows
@@ -60,6 +61,9 @@ def gates : Operation → List Gate
       .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows, .pinnedTarget,
       .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
       .capableWorker, .sourceNeeded, .eligibilityAllows, .sourceResolves]
+  | .rerunGraders => [.workflowFailed, .openJob, .latestWorkflow, .changeNeeded,
+      .ordinaryWorkflow, .divergenceUnresolved, .immutableBatch, .noActiveJobRun,
+      .noActiveLock, .trainDispatchable, .eligibilityAllows, .capableWorker]
   | .resumeSession => [.openJob, .resumeSupported, .workflowFailed, .latestWorkflow,
       .workspacePresent, .noActiveJobRun, .noActiveLock, .sessionPresent]
   | .answerQuestion => [.parkedQuestion]
@@ -71,6 +75,19 @@ def gates : Operation → List Gate
   | .hold => [.openJob, .unpaused, .relaunchPending]
   | .releaseLock => [.boundLock, .inactiveOrStale, .noLiveRun]
   | _ => [.executorPresent]
+
+theorem rerun_independent_of_workspace : Gate.workspacePresent ∉ gates .rerunGraders := by decide
+
+/-- A missing ref may be created only from a verified exact commit. The
+    create-only lease also rejects a competing writer's different SHA. -/
+def verifiedRef (expected : Nat) (remote fetched : Option Nat) (created : Bool) : Bool :=
+  match remote with
+  | some sha => sha == expected
+  | none => fetched == some expected && created
+
+theorem republish_requires_exact_object (expected : Nat) (object : Option Nat) (created : Bool)
+    (h : verifiedRef expected none object created) : object = some expected ∧ created := by
+  simpa [verifiedRef] using h
 
 def firstFailure : List Gate → State → Option Gate
   | [], _ => none

@@ -10,6 +10,66 @@ models:
       serialized offer with the real executor, and pins later-child operations hidden.
       Source placement and rollback are exercised by spec/services/retry_jobs/retry_from_source_spec.rb.
   mirrors:
+  - path: app/services/mcp/tools/retry_job_tool.rb
+    owner: RetryJobTool
+    method: retry_payload
+    sha: 994bbc4eac044cc2
+  - path: app/services/workflow_source_snapshots/ref_publisher.rb
+    owner: RefPublisher
+    method: publish!
+    sha: 8824c00b866d8d05
+  - path: app/services/workflow_source_snapshots/ref_publisher.rb
+    owner: RefPublisher
+    method: matching_remote_ref?
+    sha: de5ced976bf43c50
+  - path: app/services/workflow_source_snapshots/ref_publisher.rb
+    owner: RefPublisher
+    method: remote_ref_sha
+    sha: d1b722b0c86a0899
+  - path: app/services/workflow_source_snapshots/rerun_publisher.rb
+    owner: RerunPublisher
+    method: self.ensure!
+    sha: 0a85ef1df3bf6d15
+  - path: app/services/workflow_source_snapshots/rerun_publisher.rb
+    owner: RerunPublisher
+    method: initialize
+    sha: 28bbd098007d8cb2
+  - path: app/services/workflow_source_snapshots/rerun_publisher.rb
+    owner: RerunPublisher
+    method: push_ref!
+    sha: 7523cbdf8a98a493
+  - path: app/services/retry_jobs/modes/rerun_graders.rb
+    owner: RerunGraders
+    method: recovery_action
+    sha: fac5c45491496872
+  - path: app/services/retry_jobs/modes/rerun_graders.rb
+    owner: RerunGraders
+    method: preflight
+    sha: d1d94843aa3bfb3a
+  - path: app/services/retry_jobs/modes/rerun_graders.rb
+    owner: RerunGraders
+    method: execute
+    sha: 27632c1f234d93f2
+  - path: app/services/retry_jobs/modes/rerun_graders.rb
+    owner: RerunGraders
+    method: refused
+    sha: 02c6ec184e2bed5b
+  - path: app/services/app/job_retry_actions.rb
+    owner: JobRetryActions
+    method: grader_action
+    sha: 4de8eac2267b5291
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: rerun_graders
+    sha: 0091bea71d79df34
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: grader_rerun
+    sha: f476f8f4ca822abf
+  - path: app/services/retry_failed_step_enqueuer.rb
+    owner: RetryFailedStepEnqueuer
+    method: initialize
+    sha: ee3c99bfb7632018
   - path: app/frontend/routes/jobDetail/JobHeader.tsx
     function: HeaderActions
     sha: 66e8765d8ebe1946
@@ -30,10 +90,10 @@ models:
     sha: c69bfe192f6266fd
   - path: app/frontend/routes/jobDetail/JobHeader.tsx
     function: headerActions
-    sha: 9f701016092cc454
+    sha: 69fa1d9329784717
   - path: app/frontend/routes/jobDetail/JobHeader.tsx
     function: primaryHeaderActionKeys
-    sha: b78ad068b6c1602e
+    sha: 7e554579f86ddeb2
   - path: app/services/app/job_retry_actions.rb
     owner: JobRetryActions
     method: source_action
@@ -57,11 +117,11 @@ models:
   - path: app/services/pending_actions/retry_job.rb
     owner: RetryJob
     method: repair_availability_entry
-    sha: 10b0954777fdb2b3
+    sha: 0c81456a9b3262a4
   - path: app/services/retry_jobs/mode.rb
     owner: Mode
     constant: MODES
-    sha: ec05983371c10ac8
+    sha: a8faf341fb7d27ee
   - path: app/services/retry_jobs/modes/retry_from_source.rb
     owner: RetryFromSource
     method: recovery_action
@@ -265,7 +325,7 @@ models:
   - path: app/services/app/job_retry_actions.rb
     owner: JobRetryActions
     method: as_json
-    sha: b25b8c51ff95b0f1
+    sha: 9a48dec7482c4e25
   - path: app/services/app/job_retry_actions.rb
     owner: JobRetryActions
     method: recovery_action
@@ -361,7 +421,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call_with_locked_job
-    sha: 3f2ae9d535c659b9
+    sha: 909f0c72527cd80f
   - path: app/services/retry_jobs/modes/failed_step.rb
     owner: FailedStep
     method: execute
@@ -373,7 +433,7 @@ models:
   - path: app/controllers/api/v1/app/job_run_commands_controller.rb
     owner: JobRunCommandsController
     method: retry_step
-    sha: b44926287a858a9b
+    sha: 4b663ad7b8c8cd99
   - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
     owner: JobLifecycleController
     method: run_again

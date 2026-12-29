@@ -1,6 +1,22 @@
 models:
 - model: RepairReuse.lean
   mirrors:
+  - path: app/services/repairs/grader_rerun.rb
+    owner: GraderRerun
+    method: self.for
+    sha: 6bfd2221b860a881
+  - path: app/services/repairs/grader_rerun.rb
+    owner: GraderRerun
+    method: self.same_snapshot?
+    sha: c0897604e5fe353d
+  - path: app/services/repairs/grader_rerun.rb
+    owner: GraderRerun
+    method: self.rerunnable?
+    sha: 429d40894f57968a
+  - path: app/services/repairs/grader_rerun.rb
+    owner: GraderRerun
+    method: identity
+    sha: f44b835d13f9f5b5
   - path: app/services/steps/grader_fanout.rb
     owner: GraderFanout
     method: partition_evidence_driven_repair_graders

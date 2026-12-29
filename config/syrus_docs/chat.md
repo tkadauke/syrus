@@ -139,6 +139,14 @@ pending-confirmation path where applicable, since batching several
 approvals/unapprovals behind one operator confirmation is exactly the
 higher-risk case this infrastructure exists for.
 
+Choose **Rerun failed graders** on the Job or use `retry_job` with
+`mode: "rerun_graders"` to retry failed, timed-out and infrastructure-failed
+distributed shards at the same commit. Passing shards keep their results.
+This works after workspace cleanup and after the grade loop exhausts its
+attempts. Syrus checks the snapshot ref and restores a missing ref from the
+exact commit when available. A conflicting ref or an unavailable commit
+stops the rerun.
+
 `retry_job` accepts an explicit retry mode for both single and grouped calls.
 Use `auto` (the default) to select the canonical recovery operation without
 changing the base, `failed_step` to resume, rerun, or repair the failed step or
@@ -166,8 +174,8 @@ succeeds; an upstream failure fails that dependent without launching it.
 Members still report outcomes independently, and a later failure does not
 roll back an earlier successful refresh.
 
-Recovery operations are intentionally distinct. A measured failure or a
-no-progress grader loop requires specific `context`; without it `retry_job`
+Agent repairs after a measured failure or a no-progress grader loop require
+specific `context`. Without it `retry_job`
 returns `guidance_required`, the persistent failures, and editable suggested
 guidance without creating a pending action. Recovery recommendations come from
 the failed Step handler's declaration after workflow-shape and retry-policy

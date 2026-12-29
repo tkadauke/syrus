@@ -173,6 +173,14 @@ and launched in dependency order. A selected dependent waits for its upstream
 refresh workflow to succeed and is not launched if that upstream refresh
 fails. Each Job keeps its own success or failure outcome.
 
+Choose **Rerun failed graders** on the Job or use `retry_job` with
+`mode: "rerun_graders"` to retry failed, timed-out and infrastructure-failed
+distributed shards at the same commit. Passing shards keep their results.
+This works after workspace cleanup and after the grade loop exhausts its
+attempts. Syrus checks the snapshot ref and restores a missing ref from the
+exact commit when available. A conflicting ref or an unavailable commit
+stops the rerun.
+
 Syrus may initially recommend the narrower failed-step recovery after a
 post-implementation failure. If that is insufficient, an operator can
 explicitly request and confirm `implementation` as an escalation to a fresh

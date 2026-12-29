@@ -25,7 +25,7 @@ models:
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: call_with_locked_job
-    sha: 3f2ae9d535c659b9
+    sha: 909f0c72527cd80f
   - path: app/services/retry_failed_step_enqueuer.rb
     owner: RetryFailedStepEnqueuer
     method: stage_source_retry!

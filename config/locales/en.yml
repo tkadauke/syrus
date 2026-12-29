@@ -1371,6 +1371,7 @@ en:
     unauthorized: "A valid MCP bridge token is required."
     name_required: "Give the token a name."
   repairs:
+    rerun_graders: "Rerun failed graders"
     retry_from_source: "Retry from source"
     source_warning: "Retry from %{source} at %{sha}. The fresh checkout excludes unpublished commits, uncommitted changes and local session state."
     close_no_change:
