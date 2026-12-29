@@ -290,6 +290,58 @@ RSpec.describe "Concurrent incident decisions", :ci_only do
     end
   end
 
+  it "serializes a new team reader behind the signed expansion and its audit event" do
+    target = Factories.repository(user: users.first)
+    team = Team.create!(name: SecureRandom.uuid)
+    TeamRepository.create!(repository: target, team: team, role: "read")
+    reader = Factories.user(admin: false)
+    row = Current.set(session: sessions.first) do
+      Incidents::Decisions.propose!(action: "expand_audience", incident_id: incident.id, idempotency_key: SecureRandom.uuid,
+        proposal: { repository_id: target.id }, rationale: "Coordinate", evidence: "Shared failure")
+    end
+
+    # SQLite serializes all writers, so also require the parent row lock
+    # that protects an initially empty team on databases with row locks.
+    scope = Team.where(id: [ team.id ])
+    allow(Team).to receive(:where).and_call_original
+    allow(Team).to receive(:where).with(id: [ team.id ]).and_return(scope)
+    expect(scope).to receive(:lock).and_call_original
+
+    checked = Queue.new
+    observed = Queue.new
+    approval_barrier = nil
+    allow_any_instance_of(Incidents::DecisionPolicy::Expansion).to receive(:apply!).and_wrap_original do |original, actor|
+      checked << true
+      approval_barrier.wait(:inserting)
+      # A serialized insert waits for commit, so this barrier times out.
+      # An unguarded insert can complete and observe the missing signature.
+      approval_barrier.wait(:inserted)
+      original.call(actor)
+    end
+    approve = lambda do |barrier|
+      approval_barrier = barrier
+      Current.set(session: sessions.first) do
+        Incidents::Decisions.decide!(id: row.id, revision: row.revision, outcome: "accepted")
+      end
+    end
+    add_reader = lambda do |barrier|
+      checked.pop
+      barrier.wait(:inserting)
+      team.team_memberships.create!(user: reader, role: "member")
+      observed << Incidents::DecisionRequest.find(row.id).decision&.outcome
+      barrier.wait(:inserted)
+    end
+    cleanup = lambda do
+      team.destroy!
+      complete_memory_offboarding!(reader)
+      cleanup_for(row, target).call
+    end
+    run_concurrent_writers([ approve, add_reader ], cleanup:) do
+      expect(observed.pop).to eq("accepted")
+      expect(incident.incident_repositories.exists?(repository_id: target.id)).to be(true)
+    end
+  end
+
   it "rejects expansion when a simultaneous downgrade holds the target repository lock first" do
     target = Factories.repository(user: users.first)
     grant = RepositoryMembership.create!(repository: target, user: users.last, role: "write")
