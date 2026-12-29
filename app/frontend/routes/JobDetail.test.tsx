@@ -1846,6 +1846,54 @@ describe("JobDetailView", () => {
     expect(screen.queryByText("tkadauke/syrus #1101 (queued)")).not.toBeInTheDocument()
   })
 
+  it("shows active repair and landing work on linked Jobs in both directions", () => {
+    const target = {
+      id: 401,
+      kind: "issue",
+      state: "failed",
+      summary_state: "failed",
+      work_status: { state: "failed", effective_state: "repairing", active_work: "repairing", outcome: null } as const,
+      repository_slug: "acme/widgets",
+      issue_number: 1,
+      issue_title: "Repair target",
+      branch_name: null,
+      pr_number: null,
+      job_path: "/jobs/401"
+    }
+    const dependency = {
+      id: 12,
+      source: "manual",
+      manual: true,
+      pending: false,
+      succeeded: false,
+      unresolved_slug: null,
+      depends_on_epic: null,
+      depends_on_job: target
+    }
+    const dependent = {
+      ...target,
+      id: 402,
+      state: "approved",
+      summary_state: "approved",
+      issue_number: 2,
+      issue_title: "Train member",
+      job_path: "/jobs/402",
+      work_status: { state: "approved", effective_state: "landing", active_work: "landing", outcome: null } as const
+    }
+    renderJobDetail(
+      jobPayload({
+        job: { ...baseJob(), state: "queued", summary_state: "queued" },
+        dependencies: [dependency],
+        unsatisfied_dependencies: [dependency],
+        dependents: [{ id: 13, source: "manual", job: dependent }]
+      })
+    )
+
+    expect(screen.getAllByText("Repairing")).toHaveLength(2)
+    const landing = within(screen.getByTestId("job-dependents")).getByText("Landing")
+    expect(landing.querySelector('[data-work-motion="dock"]')).toBeInTheDocument()
+  })
+
   it("hides the dependency blocked panel while the job is landing", () => {
     const dependency = {
       id: 12,

@@ -13,16 +13,17 @@ module App
 
       # Scope both directions together, leaving the full association intact for
       # execution eligibility and unsatisfied dependency calculations.
-      def visible_linked_job_ids
-        @visible_linked_job_ids ||= begin
+      def visible_linked_job_statuses
+        @visible_linked_job_statuses ||= begin
           ids = job_detail_dependencies.filter_map(&:depends_on_job_id) | job_detail_dependents.map(&:job_id)
-          Job.visible_to(@user).where(id: ids).pluck(:id).to_set
+          jobs = Job.visible_to(@user).where(id: ids).with_latest_workflow_snapshot
+          App::WorkStatus.jobs_by_id(jobs)
         end
       end
 
       def dependency_json(dependency)
         job_target = dependency.depends_on_job
-        return if job_target && !visible_linked_job_ids.include?(job_target.id)
+        return if job_target && !visible_linked_job_statuses.key?(job_target.id)
 
         epic_target = dependency.depends_on_epic
         {
@@ -41,7 +42,7 @@ module App
       end
 
       def dependent_json(dependency)
-        return unless visible_linked_job_ids.include?(dependency.job_id)
+        return unless visible_linked_job_statuses.key?(dependency.job_id)
 
         {
           id: dependency.id,
@@ -56,7 +57,7 @@ module App
           kind: job.kind,
           state: job.state,
           summary_state: App::Presentation.job_summary_state(job),
-          work_status: App::WorkStatus.job(job),
+          work_status: visible_linked_job_statuses.fetch(job.id),
           epic_id: job.epic_id,
           repository_slug: job.repository.slug,
           issue_number: job.issue_number,
