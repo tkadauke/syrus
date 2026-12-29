@@ -310,7 +310,7 @@ function MobileEpicRow({
         </div>
       </div>
       {showProgress ? (
-        <div className="col-span-2 -mx-4">
+        <div className="col-span-2">
           <EpicProgressBar epic={epic} fullWidth />
         </div>
       ) : null}
@@ -356,18 +356,14 @@ function EpicCell({
   if (column === "state") {
     const showProgress = epicProgressVisible(epic)
     return (
-      <DataTable.Cell className={showProgress ? "relative pb-5 align-top" : "align-top"}>
+      <DataTable.Cell className="align-top">
         <div className="flex flex-wrap gap-1">
           <EpicStatePill epic={epic} />
           <EpicStuckBadge stuck={epic.stuck} />
           <EpicCommitsBehindBadge commits={epic.max_commits_behind_base} />
         </div>
         <EpicExecutionBlockedHint names={epic.execution_blocked_on} />
-        {showProgress ? (
-          <div className="absolute inset-x-0 bottom-0">
-            <EpicProgressBar epic={epic} fullWidth />
-          </div>
-        ) : null}
+        {showProgress && <EpicProgressBar epic={epic} fullWidth />}
       </DataTable.Cell>
     )
   }

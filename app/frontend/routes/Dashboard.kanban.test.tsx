@@ -11,7 +11,6 @@ import {
   expectDashboardFetch,
   mockDashboardFetch
 } from "../test/app/dashboardPayloads"
-import { expectRunningPill } from "../test/app/jobPayloads"
 import { mockClipboardWrite } from "../test/app/viewport"
 import { installAppTestLifecycle } from "../test/app/lifecycle"
 
@@ -68,7 +67,7 @@ describe("App dashboard Kanban", () => {
     expect(await screen.findByRole("heading", { name: "Running" })).toBeInTheDocument()
     expect(screen.getByText("Repair aqueduct")).toBeInTheDocument()
     expect(screen.getByText("Repair aqueduct").closest(".select-none")).toBeInTheDocument()
-    expectRunningPill(screen.getByText("running"))
+    expect(screen.getByText("Running", { selector: "[data-work-tone] span span" }).querySelector("[data-work-motion=spin]")).toBeInTheDocument()
     expect(screen.getByLabelText("Active workflow trigger: rebase")).toHaveTextContent("rebase")
     expect(screen.getByRole("link", { name: "Repair aqueduct" })).toHaveAttribute("href", "/app-shell/jobs/42")
     expect(screen.getByRole("link", { name: "PR #34" })).toHaveAttribute("href", "https://github.com/acme/widgets/pull/34")
@@ -284,11 +283,10 @@ describe("App dashboard Kanban", () => {
     )
 
     const card = within(await screen.findByLabelText("EPIC-7 Raise the forum"))
-    expect(card.getByText("landing").closest("[data-status-pill]")).toHaveClass("bg-info-surface")
-    const bar = card.getByRole("progressbar")
-    expect(bar.title).toContain("1 Landing")
-    expect(bar.firstElementChild).toHaveClass("bg-info")
-    expect(bar.firstElementChild).toHaveStyle({ width: "25%" })
+    expect(card.getByText("Landing").closest("[data-work-tone]")).toHaveClass("bg-info-surface")
+    const bar = card.getByLabelText("Landing · 1 of 4, Running · 3 of 4").firstElementChild!
+    expect(bar.firstElementChild).toHaveStyle({ width: "25%", backgroundColor: "var(--color-info)" })
+    expect(bar.lastElementChild).toHaveStyle({ width: "75%", backgroundColor: "var(--color-info)" })
   })
 
   it("shows the repository beside the Epic slug and the title on the next line", async () => {
