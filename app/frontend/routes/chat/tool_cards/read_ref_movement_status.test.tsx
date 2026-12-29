@@ -32,7 +32,7 @@ describe("read_ref_movement_status tool card", () => {
     render(<>{readRefMovementStatusToolCard.renderExpanded(context({ parsedResult }))}</>)
 
     expect(screen.getByRole("link", { name: /JOB-325/ })).toHaveAttribute("href", "/jobs/4225")
-    expect(screen.getByText("landing")).toBeInTheDocument()
+    expect(screen.getByText("Landing")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: /WF-900/ })).toHaveAttribute("href", "/jobs/4225?tab=workflows#workflow-900")
     expect(screen.getByText("upstream_export")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: /PR #12/ })).toHaveAttribute("href", "https://github.com/upstream/syrus/pull/12")

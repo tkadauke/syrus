@@ -1,10 +1,11 @@
+import { toolStatus, type ToolStatus, ToolStatusPill } from "../toolWorkStatus"
 import { isPlainObject, type ToolCardContext, type ToolCardExample, type ToolCardRenderer } from "@app/pluginToolCards"
 import i18n from "../../../i18n"
-import { Badge, CardShell, displayValue, EmptyState, EntityReference, SectionLabel, StatePill } from "../toolCardUi"
+import { Badge, CardShell, displayValue, EmptyState, EntityReference, SectionLabel } from "../toolCardUi"
 import { stringFromInput, ToolFailureSummaryCard, toolFailureCollapsedSummary, toolFailureDetected, type ToolFailureConfig } from "../toolFailureSummaryCard"
 
 // Core-owned tool card for ingest_pull_request (the tool-card work).
-type JobSummary = { id: string | null; slug: string | null; state: string | null; kind: string | null; epicId: string | null }
+type JobSummary = { id: string | null; slug: string | null; status: ToolStatus | null; kind: string | null; epicId: string | null }
 
 type IngestResult = {
   prNumber: string
@@ -20,7 +21,7 @@ function parseJob(value: unknown): JobSummary | "incomplete" | null {
   const job = {
     id: displayValue(value.id),
     slug: displayValue(value.slug),
-    state: displayValue(value.state),
+    status: value.state ? toolStatus("job", value) : null,
     kind: displayValue(value.kind),
     epicId: displayValue(value.epic_id)
   }
@@ -104,7 +105,7 @@ function renderExpanded(context: ToolCardContext) {
         <div className="flex flex-wrap items-center gap-2">
           {result.job.id ? <EntityReference kind="job" id={result.job.id} /> : null}
           {result.job.slug ? <span className="break-all font-mono font-medium">{result.job.slug}</span> : null}
-          {result.job.state ? <StatePill state={result.job.state} /> : null}
+          {result.job.status && <ToolStatusPill status={result.job.status} />}
           {result.job.kind ? <Badge>{result.job.kind}</Badge> : null}
           {result.job.epicId ? <EntityReference kind="epic" id={result.job.epicId} /> : null}
         </div>

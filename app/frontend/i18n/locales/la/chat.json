@@ -2694,7 +2694,7 @@
   "tool_card_list_epics_failed": "Epics enumerari non potuerunt",
   "tool_card_list_epics_summary_one": "{{count}} Epic",
   "tool_card_list_epics_summary_other": "{{count}} Epics",
-  "tool_card_list_epics_progress": "{{done}}/{{count}} perfecta",
+  "tool_card_list_epics_progress": "{{closed}}/{{count}} clausa",
   "tool_card_list_epics_error": "Epics enumerari non potuerunt.",
   "tool_card_list_epics_column_epic": "Epic",
   "tool_card_list_epics_column_details": "Titulus et descriptio",

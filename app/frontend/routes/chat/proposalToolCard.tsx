@@ -1,3 +1,4 @@
+import { toolStatus, type ToolStatus, ToolStatusPill } from "./toolWorkStatus"
 import { type ReactNode } from "react"
 import type { ToolCardContext } from "../../pluginToolCards"
 import { workerCapabilityEntries } from "../../lib/workerCapabilities"
@@ -15,7 +16,7 @@ import i18n from "../../i18n"
 // (no title, a child_jobs list of proposals rather than a materialized
 // result) and is handled by its own tool_cards/propose_epic_with_jobs.tsx.
 export type MaterializedOutcome =
-  | { kind: "job"; jobId: string; jobTitle: string | null; jobState: string | null }
+  | { kind: "job"; jobId: string; jobTitle: string | null; jobStatus: ToolStatus | null }
   | { kind: "epic"; epicId: string; childJobs: MaterializedChildJob[] }
   | { kind: "rejected"; reason: string }
   | null
@@ -79,7 +80,9 @@ function parseMaterialized(value: unknown): MaterializedOutcome {
 
   if (kind === "job") {
     const jobId = displayValue(value.job_id)
-    return jobId ? { kind: "job", jobId, jobTitle: displayValue(value.job_title), jobState: displayValue(value.job_state) } : null
+    return jobId
+      ? { kind: "job", jobId, jobTitle: displayValue(value.job_title), jobStatus: value.job_state ? toolStatus("job", value, value.job_state) : null }
+      : null
   }
 
   if (kind === "epic") {
@@ -262,7 +265,7 @@ export function MaterializedOutcomeDetail({ materialized }: { materialized: Mate
           Materialized as <EntityReference id={materialized.jobId} kind="job" />
           {materialized.jobTitle ? ` · ${materialized.jobTitle}` : ""}
         </span>
-        {materialized.jobState ? <StatePill state={materialized.jobState} /> : null}
+        {materialized.jobStatus && <ToolStatusPill status={materialized.jobStatus} />}
       </div>
     )
   }
