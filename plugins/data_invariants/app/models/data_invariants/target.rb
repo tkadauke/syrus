@@ -15,14 +15,30 @@ module DataInvariants
       if: -> { EXTERNAL_ADAPTERS.include?(adapter) }
     validate :active_credential, if: -> { credential_id.present? && EXTERNAL_ADAPTERS.include?(adapter) }
 
+    validates :replica_credential_id, absence: true, if: -> { adapter == "syrus" }
+    validates :replica_credential_id, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
+    validate :valid_limits
+
+    def read_credential_id = replica_credential_id || credential_id
+    def limits = RuntimeBudget::DEFAULTS.merge(runtime_limits || {})
+
     def database(context:) = Database.for(self, context: context)
 
     def credential_available?
-      credential = CredentialStore::Credential.active.select(:expires_at).find_by(id: credential_id)
+      credential = CredentialStore::Credential.active.select(:expires_at).find_by(id: read_credential_id)
       credential && !credential.expired?
     end
 
     private
+
+    def valid_limits
+      return if runtime_limits.nil?
+      valid = Hash === runtime_limits && runtime_limits.all? do |key, value|
+        RuntimeBudget::DEFAULTS.key?(key) && Integer === value &&
+          value.between?(key == "jitter_seconds" ? 0 : 1, 2**31 - 1)
+      end
+      errors.add(:runtime_limits, :invalid) unless valid
+    end
 
     # Check the handle without loading or decrypting the payload.
     def active_credential

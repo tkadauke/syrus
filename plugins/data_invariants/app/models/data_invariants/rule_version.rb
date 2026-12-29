@@ -2,6 +2,8 @@ module DataInvariants
   class RuleVersion < Syrus::Host::Record
     self.table_name = "data_invariants_rule_versions"
 
+    self.filter_attributes += %i[sql evaluation]
+
     belongs_to :rule, inverse_of: :versions, optional: false
     attribute :evaluation, :json, default: -> { {} }
 

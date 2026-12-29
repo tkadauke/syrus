@@ -1674,10 +1674,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.json "page_checkpoint"
+    t.json "runtime_usage"
+    t.datetime "first_started_at"
     t.index ["rule_id", "trigger_kind", "id"], name: "idx_on_rule_id_trigger_kind_id_a3525f0d05"
     t.index ["rule_version_id"], name: "index_data_invariants_checks_on_rule_version_id"
     t.index ["state", "updated_at"], name: "index_data_invariants_checks_on_state_and_updated_at"
+    t.index ["target_id", "first_started_at"], name: "index_data_invariants_checks_on_target_id_and_first_started_at"
     t.index ["target_id", "state"], name: "index_data_invariants_checks_on_target_id_and_state"
+    t.index ["updated_at"], name: "index_data_invariants_checks_on_updated_at"
   end
 
   create_table "data_invariants_occurrences", force: :cascade do |t|
@@ -1732,6 +1736,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_072524) do
     t.datetime "updated_at", null: false
     t.integer "max_concurrent_checks", default: 1, null: false
     t.integer "max_pending_checks", default: 20, null: false
+    t.json "runtime_limits"
+    t.bigint "replica_credential_id"
     t.index ["name"], name: "index_data_invariants_targets_on_name", unique: true
     t.check_constraint "(adapter = 'syrus' AND credential_id IS NULL) OR (adapter IN ('mysql', 'postgresql') AND credential_id IS NOT NULL AND credential_id > 0)", name: "data_invariants_target_connection"
   end

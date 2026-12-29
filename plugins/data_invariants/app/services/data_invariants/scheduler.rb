@@ -56,7 +56,7 @@ module DataInvariants
           interval = rule.interval_seconds
         end
 
-        delay = rand(0..[ 30, interval / 2 ].min)
+        delay = rand(0..[ rule.target.limits.fetch("jitter_seconds"), interval / 2 ].min)
         submit!(rule, version, trigger, version.evaluation["author_id"], now + delay)
       end
     end
@@ -90,6 +90,29 @@ module DataInvariants
 
       ActiveRecord.after_all_transactions_commit { enqueue(check) }
       check
+    end
+
+    # Keep the original queued check and cursor reservation. A duplicate
+    # delivery cannot bypass the backoff or multiply pending checks.
+    def self.defer!(check, code)
+      Check.transaction do
+        # A running check must not cross the disable sweep back into queued.
+        # Admission already holds the queued check lock and never changes state.
+        Syrus::Host::PluginRecords.find_by_name("data_invariants")&.lock! if check.started_at
+        check.lock!
+        next unless check.current_attempt?
+        next check.acknowledge_stop! if check.stopping?
+        next unless %w[queued running].include?(check.state)
+
+        usage = check.runtime_usage.to_h
+        count = usage.fetch("deferrals", 0)
+        next check.stop!("skipped", code) if count >= 3
+
+        check.update!(state: "queued", scheduled_at: Time.current + rand(30..60), started_at: nil,
+          runtime_usage: usage.merge("deferrals" => count + 1), failure: { code: code })
+        ActiveRecord.after_all_transactions_commit { enqueue(Check.find(check.id)) }
+      end
+      false
     end
 
     # A lost snapshot cannot be continued on another connection. Only
