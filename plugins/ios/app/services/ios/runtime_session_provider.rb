@@ -45,6 +45,7 @@ module Ios
     class << self
       def provider_key = "ios_simulator"
       def display_name = "iOS Simulator"
+      def visual_review_start_required? = true
 
       def detect(_repository, config)
         config = (config || {}).to_h.symbolize_keys
@@ -139,6 +140,16 @@ module Ios
       result = call_handler(runtime_session, "snapshot", {}, deadline: CALL_DEADLINE)
       bytes = Base64.strict_decode64(result.fetch("png_base64"))
       content_type = result["content_type"].presence || "image/png"
+      # Run evidence is committed by runtime_capture_artifact after the
+      # result fence. A plain runtime_snapshot only lets the reviewer see it.
+      if runtime_session.run_id && !runtime_session.chat_session_id
+        unless content_type == "image/png" && Ios::Simulator::Screen.png_dimensions(bytes)
+          return { error: "invalid_screenshot", message: "Simulator returned an invalid PNG screenshot" }
+        end
+
+        return { inline_image: true, content: [ { type: "image", data: result.fetch("png_base64"), mimeType: content_type } ] }
+      end
+
       document = Ios::ArtifactSinks::ChatMedia.new(runtime_session.chat_session, runtime_session: runtime_session)
         .capture(bytes: bytes, content_type: content_type, title: "ios_simulator screenshot")
 

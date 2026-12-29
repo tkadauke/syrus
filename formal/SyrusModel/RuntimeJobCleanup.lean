@@ -25,7 +25,10 @@ without `require_current`, a startup finishing after cleanup marks the
 stopped session `running` (`before_no_current_check_reports_running`).
 
 `VisualReviewRuntimeSession#start!` (the visual-review step's own Job-owned
-sessions) starts the provider without a runtime operation. Its
+sessions) starts the provider without a runtime operation. Both startup
+paths assign any required relay before the provider creates its resource.
+Assignment records affinity without changing the lifecycle state, so it is
+part of the interval before provider start in this model. The visual review's
 `mark_running!` re-reads the Job under the session lock after the start and,
 for a terminal Job, stops the resource instead of marking it running
 (`visual_review_start_leaves_nothing_running`); before, it wrote `running`

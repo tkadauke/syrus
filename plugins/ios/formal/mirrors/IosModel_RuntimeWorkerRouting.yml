@@ -36,7 +36,7 @@ models:
     method: capability_probes
     sha: d895fe79019a58d1
   - scope: core
-    path: app/services/mcp/tools/runtime_start_tool.rb
-    owner: RuntimeStartTool
+    path: app/services/runtime_relay.rb
+    owner: RuntimeRelay
     method: assign_relay_worker!
-    sha: df244f184c72aee7
+    sha: d24d162a6e3a083e
