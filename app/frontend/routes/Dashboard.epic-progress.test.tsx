@@ -105,14 +105,14 @@ describe("EpicsTable apparent landing status", () => {
   it("shows the epic's own in_progress state when no child Job is landing", () => {
     stubDesktopMatchMedia()
     renderEpicsTable(epicItem({ landing: false }))
-    expect(screen.getByText("in progress")).toBeInTheDocument()
+    expect(screen.getByText("in progress")).toHaveClass("bg-gray-100")
     expect(screen.queryByText("landing")).not.toBeInTheDocument()
   })
 
   it("shows landing as the apparent status when a child Job is landing", () => {
     stubDesktopMatchMedia()
     renderEpicsTable(epicItem({ landing: true }))
-    expect(screen.getByText("landing")).toBeInTheDocument()
+    expect(screen.getByText("landing").closest("[data-status-pill]")).toHaveClass("bg-info-surface")
     expect(screen.queryByText("in progress")).not.toBeInTheDocument()
   })
 })
