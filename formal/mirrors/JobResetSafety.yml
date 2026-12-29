@@ -34,7 +34,7 @@ models:
   - path: app/services/landing_queue_processor.rb
     owner: LandingQueueProcessor
     method: land
-    sha: 1ee8f0cd1910407d
+    sha: 8f48b2b4234a3437
   - path: app/services/restart_jobs/operation.rb
     owner: Operation
     method: self.preflight
