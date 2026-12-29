@@ -71,6 +71,7 @@ inductive Operation where
   deriving DecidableEq, Repr
 
 inductive Gate where
+  | reusableAuthority | managesExecution
   | latestFailedTrain | repositoryFree | orderedMembers | approvedHeads | namedConflict
   | operatorChoice | immutableBatch
   | sourceNeeded | sourceResolves | eligibilityAllows | pinnedTarget
@@ -117,7 +118,7 @@ def gates : Operation → List Gate
     [.operatorChoice, .openJob, .workflowFailed, .latestWorkflow, .workspacePresent, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows, .noActiveJobRun,
       .noActiveBranchRun, .noActiveLock, .trainDispatchable, .capableWorker, .eligibilityAllows]
-  | .retryStep => [.openJob, .workflowFailed, .latestWorkflow, .workspacePresent, .changeNeeded,
+  | .retryStep => [.openJob, .workflowFailed, .reusableAuthority, .latestWorkflow, .workspacePresent, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .failedStep, .remediationAllows,
       .noActiveJobRun, .noActiveBranchRun, .noActiveLock, .trainDispatchable,
       .capableWorker]
@@ -128,7 +129,7 @@ def gates : Operation → List Gate
   | .rerunGraders => [.workflowFailed, .openJob, .latestWorkflow, .changeNeeded,
       .ordinaryWorkflow, .divergenceUnresolved, .immutableBatch, .noActiveJobRun,
       .noActiveLock, .trainDispatchable, .eligibilityAllows, .capableWorker]
-  | .resumeSession => [.openJob, .resumeSupported, .workflowFailed, .latestWorkflow,
+  | .resumeSession => [.openJob, .resumeSupported, .workflowFailed, .reusableAuthority, .latestWorkflow,
       .workspacePresent, .noActiveJobRun, .noActiveLock, .sessionPresent]
   | .answerQuestion => [.parkedQuestion]
   | .newAttempt => [.newAttemptEligible]
@@ -136,7 +137,7 @@ def gates : Operation → List Gate
   | .reopen => [.closed, .ordinaryJob, .transitionAllowed]
   | .closeNoChange => [.openJob, .transitionAllowed, .noDeliveryEvidence, .noPullRequest, .workflowFailed, .latestWorkflow, .noChangeEvidence]
   | .abandon => [.openJob, .transitionAllowed, .noDeliveryEvidence]
-  | .hold => [.openJob, .unpaused, .relaunchPending]
+  | .hold => [.managesExecution, .openJob, .unpaused, .relaunchPending]
   | .releaseLock => [.boundLock, .inactiveOrStale, .noLiveRun]
   | _ => [.executorPresent]
 
@@ -248,6 +249,14 @@ theorem resume_requires_workflow_and_session (s : State)
   rw [offered_iff_accepted] at h
   simp [executorAccepts, gates] at h
   grind
+
+theorem privileged_repair_requires_confirmation (s : State) (h : s.passes .reusableAuthority = false) :
+    executorAccepts .retryStep s = false ∧ executorAccepts .resumeSession s = false := by
+  simp [executorAccepts, gates, h]
+
+theorem reassignment_blocks_hold (read current : State) (h : current.passes .managesExecution = false) :
+    executorAccepts .hold (lockedObservation read current true) = false := by
+  simp [executorAccepts, gates, lockedObservation, h]
 
 theorem existing_pull_request_prevents_successful_closure (s : State)
     (pr : s.passes .noPullRequest = false) : offered .closeNoChange s = false := by

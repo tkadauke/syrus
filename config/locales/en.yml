@@ -1423,6 +1423,8 @@ en:
       existing_pull_request: "A follow-up without changes cannot resolve an existing pull request."
       no_change_evidence_missing: "No current failure confirms that there are no changes."
       already_paused: "This Job is already paused."
+      fresh_confirmation_required: "Start a new confirmed repair to use GitHub access again."
+      execution_forbidden: "You cannot manage execution for this Job."
       no_relaunch: "There is no pending relaunch to hold."
       no_stale_lock: "No stale lock can be released."
       available: "Available"

@@ -1363,6 +1363,8 @@ de:
       existing_pull_request: "Ein Folgelauf ohne Änderungen kann einen bestehenden Pull Request nicht abschließen."
       no_change_evidence_missing: "Kein aktueller Fehler bestätigt fehlende Änderungen."
       already_paused: "Dieser Job ist bereits pausiert."
+      fresh_confirmation_required: "Starte eine neue bestätigte Reparatur, um den GitHub-Zugriff erneut zu nutzen."
+      execution_forbidden: "Du darfst die Ausführung dieses Jobs nicht verwalten."
       no_relaunch: "Kein Neustart steht an."
       no_stale_lock: "Keine veraltete Sperre verfügbar."
       available: "Verfügbar"
