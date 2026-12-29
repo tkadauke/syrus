@@ -42,6 +42,9 @@ models:
     owner: Availability
     method: active_retry_run?
     sha: f1391b55cf4bfc71
+  - path: app/frontend/routes/jobDetail/RecoveryCard.tsx
+    function: RecoveryCard
+    sha: 19df34898ab86057
   - path: app/services/mcp/tools/retry_job_tool.rb
     owner: RetryJobTool
     method: retry_payload
