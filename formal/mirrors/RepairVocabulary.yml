@@ -339,7 +339,7 @@ models:
   - path: app/services/pending_actions/retry_job.rb
     owner: RetryJob
     method: execute
-    sha: 55d437da2b6ad626
+    sha: a765d00be6859f4b
   - path: app/services/pending_actions/retry_job.rb
     owner: RetryJob
     method: repair_availability_entry
@@ -659,7 +659,7 @@ models:
   - path: app/controllers/api/v1/app/job_run_commands_controller.rb
     owner: JobRunCommandsController
     method: retry_step
-    sha: 4b3bd82ebb2b0df1
+    sha: 46a623383ddff293
   - path: app/controllers/api/v1/app/job_lifecycle_controller.rb
     owner: JobLifecycleController
     method: run_again

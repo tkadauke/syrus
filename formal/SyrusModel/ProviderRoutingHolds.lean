@@ -319,7 +319,12 @@ details. Queue, external completion, and locked retry are separate events.
 Unrelated probes can complete in either order. The locked choice folds in
 account generation, provider, model and budget. Ready covers authorization,
 source, worker, remediation and ownership checks. Configuration includes the
-live account and availability policy. Failures before commit stutter. -/
+live account and availability policy. The Step lineage lock followed by a
+locking latest-Run read serializes registration and claim through commit.
+The failed bit denotes this exact failed Workflow, Step and latest Run.
+A competing retry removes that source even if its replacement fails again.
+Queue authorization includes a valid preflight. Rejected requests and
+transaction rollbacks leave state unchanged. External I/O holds no lock. -/
 structure RetryState where
   routing : State
   latest : Option Nat
@@ -329,13 +334,16 @@ structure RetryState where
 
 inductive RetryEvent where
   | route (action : Action)
-  | queue (probe : Nat)
+  | queue (probe : Nat) (authorized : Bool)
+  | competingRetry
   | finish (probe offered : Nat) (passed : Bool)
   | claim (probe locked : Nat) (ready configured : Bool)
 
 def retryStep (s : RetryState) : RetryEvent → RetryState
   | .route action => { s with routing := step s.routing action }
-  | .queue id => { s with latest := some id }
+  | .queue id authorized =>
+    if s.failed && authorized then { s with latest := some id } else s
+  | .competingRetry => { s with failed := false }
   | .finish id choice ok =>
     { s with passed := fun n => if n == id then (if ok then some choice else none) else s.passed n }
   | .claim id locked ready configured =>
@@ -350,6 +358,8 @@ def RetryState.valid (s : RetryState) : Prop :=
 theorem retry_preserves (s : RetryState) (e : RetryEvent) (h : s.valid) :
     (retryStep s e).valid := by
   cases e with
+  | queue id authorized => simp only [retryStep]; split <;> exact h
+  | competingRetry => exact ⟨h.1, by simp [retryStep]⟩
   | claim id locked ready configured =>
     simp only [retryStep]
     split
@@ -375,6 +385,17 @@ theorem claim_requires_current_pass (s : RetryState) (id locked : Nat) (ready co
     simp [startRetry, variantAllows] at gate
     cases hp : s.passed id <;> simp [hp] at gate <;> grind
   · contradiction
+
+theorem superseded_claim_noop (s : RetryState) (id locked : Nat) (ready configured : Bool)
+    (stale : s.latest ≠ some id) :
+    retryStep s (.claim id locked ready configured) = s := by
+  simp [retryStep, stale]
+
+theorem late_pass_noop (s : RetryState) (id locked : Nat) (ready configured : Bool)
+    (gone : s.failed = false) :
+    retryStep s (.claim id locked ready configured) = s ∧
+      retryStep s (.queue id true) = s := by
+  simp [retryStep, startRetry, gone]
 
 end ProviderRoutingHolds
 end SyrusModel

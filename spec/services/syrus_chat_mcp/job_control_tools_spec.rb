@@ -980,6 +980,27 @@ RSpec.describe "Mcp::Tools job control tools", :full_chat_access do
     expect(workflow.reload.artifact("replay_context")).to include("Fix the race")
   end
 
+  it "treats a credential check as moot if the source changes during confirmation" do
+    job = make_retryable_job(state: "failed")
+    step = job.latest_workflow.steps.first
+    step.update!(state: "failed", details: { "failure_code" => "provider_auth_expired" })
+    provider = AgentProviders.for(step.latest_run.agent_provider)
+    allow(provider).to receive(:configured_for_user?).and_return(true)
+    allow(provider).to receive(:configured_for_account?).and_return(true)
+    allow(App::ProviderAvailability).to receive(:for_user).and_return({ open: false })
+    args = { job_id: job.id, mode: "agent_retry" }
+    choices = payload(call_tool("retry_job", **args))[:choices]
+    choice = choices.find { |option| option[:operation] == "recheck_external" }
+    response = call_tool("retry_job", **args, choice: choice.fetch(:choice))
+    pending = chat_session.pending_actions.find(payload(response)[:pending_action_id])
+    allow_any_instance_of(RetryJobs::Modes::AgentRetry).to receive(:enqueue_probe).and_wrap_original do |original, **args|
+      step.runs.create!(job:, trigger_kind: "initial", state: "failed")
+      original.call(**args)
+    end
+
+    expect { PendingActions::RetryJob.new(pending).execute }.to raise_error(PendingActions::PreconditionMoot)
+  end
+
   it "lists agent choices before confirmation and binds the selected turn limit" do
     job = make_retryable_job(state: "failed")
     step = job.latest_workflow.steps.first
