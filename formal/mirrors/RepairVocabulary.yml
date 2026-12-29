@@ -10,6 +10,14 @@ models:
       serialized offer with the real executor, and pins later-child operations hidden.
       Source placement and rollback are exercised by spec/services/retry_jobs/retry_from_source_spec.rb.
   mirrors:
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: resumable_run
+    sha: c66c6bbb221f997d
+  - path: app/services/repairs/availability.rb
+    owner: Availability
+    method: active_retry_run?
+    sha: f1391b55cf4bfc71
   - path: app/policies/job_policy.rb
     owner: JobPolicy
     method: manage_execution?

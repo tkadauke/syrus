@@ -21,7 +21,7 @@ RSpec.describe "incident fan-out pending tools" do
 
   it "groups workspace cleanup and one shared state transition" do
     jobs = [ Factories.job(user: admin, repository: repository), Factories.job(user: admin, repository: repository) ]
-    workflows = jobs.map { |job| job.initial_run.step.workflow }
+    workflows = jobs.map { |job| Workflow.create!(job:, trigger_kind: "retry", state: "failed") }
 
     cleanup = group_for(call_tool(Mcp::Tools::AdminCleanupWorkspaceTool, workflow_ids: workflows.map(&:id), reason: "Clean abandoned workspaces."))
     transition = group_for(call_tool(Mcp::Tools::ForceStateTransitionTool, job_ids: jobs.map(&:id), event: "force_fail", reason: "Repair shared state drift."))

@@ -819,6 +819,7 @@ RSpec.describe PollExternalPrJob, :ci_only do
       expect(external_pr_job.reload.last_seen_comment_at).to be_within(1.second).of(first_created_at)
       expect(PrReviewComment.find_by!(github_comment_id: 2).handling_workflow_id).to be_nil
 
+      external_pr_job.runs.active.update_all(state: "succeeded", finished_at: Time.current)
       external_pr_job.workflows.update_all(state: "succeeded")
       WorkUnits::TerminalWorkflowSync.for_job(external_pr_job)
 
@@ -841,6 +842,7 @@ RSpec.describe PollExternalPrJob, :ci_only do
       stub_review_comments([])
       described_class.perform_now(external_pr_job.id)
 
+      external_pr_job.runs.active.update_all(state: "succeeded", finished_at: Time.current)
       external_pr_job.workflows.update_all(state: "succeeded")
       WorkUnits::TerminalWorkflowSync.for_job(external_pr_job)
       stub_issue_comments([ first, second ])
@@ -864,6 +866,7 @@ RSpec.describe PollExternalPrJob, :ci_only do
       stub_review_comments([])
       described_class.perform_now(external_pr_job.id)
 
+      external_pr_job.runs.active.update_all(state: "succeeded", finished_at: Time.current)
       external_pr_job.workflows.update_all(state: "succeeded")
       WorkUnits::TerminalWorkflowSync.for_job(external_pr_job)
       stub_issue_comments([ older, newer ])

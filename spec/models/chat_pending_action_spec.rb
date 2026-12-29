@@ -633,6 +633,9 @@ RSpec.describe ChatPendingAction, :ci_only do
       action: "repair", recovery_mode: "failed_step", reason: "Retry the failed step."
     )
 
+    workflow.runs.active.update_all(state: "succeeded", finished_at: Time.current)
+    step.update_columns(state: "succeeded", finished_at: Time.current)
+    workflow.update_columns(state: "succeeded", finished_at: Time.current)
     allow_any_instance_of(Workflow).to receive(:cleanup_workspace!).and_return(true)
     cleanup_action = admin_session.pending_actions.create!(
       action: "admin_cleanup_workspace",

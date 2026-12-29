@@ -8,6 +8,8 @@ RSpec.describe App::Presentation do
     let(:job) { Factories.job_record(user: user, repository: repository) }
 
     it "labels and details a reconcile_job_state repair action instead of leaving the card blank" do
+      job.update!(pr_number: 42)
+      Workflow.create!(job:, trigger_kind: "initial", state: "succeeded")
       action = chat_session.pending_actions.create!(
         action: "reconcile_job_state",
         reason: "Job is stuck ready with a merged PR.",

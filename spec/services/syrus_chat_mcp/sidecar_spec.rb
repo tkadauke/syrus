@@ -151,8 +151,9 @@ RSpec.describe Mcp::Sidecar do
         stop_loop
         list_loops
         hold_job
+        hold_job_relaunches
       ])
-      expect(tool_names.size).to eq(40)
+      expect(tool_names.size).to eq(41)
       expect(tool_names).not_to include("complete_implement_step")
     end
 

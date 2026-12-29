@@ -13,6 +13,10 @@ models:
   mirrors:
   - path: app/services/pending_actions/base.rb
     owner: Base
+    method: repair_availability_entry
+    sha: 018a9d69f556852b
+  - path: app/services/pending_actions/base.rb
+    owner: Base
     method: validate_availability
     sha: 3ea7057d9c862b1e
   - path: app/services/pending_actions/base.rb

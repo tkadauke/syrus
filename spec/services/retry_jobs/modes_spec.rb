@@ -27,7 +27,7 @@ RSpec.describe "RetryJobs modes" do
     result = RetryFailedStepEnqueuer::Result.new(run: instance_double(Run), workflow: workflow,
       step: instance_double(Step), error: nil)
     allow(RetryFailedStepEnqueuer).to receive(:call).with(
-      workflow:, failed_step: nil, disable_session_resume: false, restart_grade_loop: false
+      workflow:, availability_operation: :retry_step, failed_step: nil, disable_session_resume: false, restart_grade_loop: false
     ).and_return(result)
 
     expect(RetryJobs::Modes::FailedStep.new(job: job, source_workflow_id: workflow.id).execute).to eq(result)
@@ -43,7 +43,7 @@ RSpec.describe "RetryJobs modes" do
     result = RetryFailedStepEnqueuer::Result.new(run: instance_double(Run), workflow: workflow,
       step: instance_double(Step), error: nil)
     allow(RetryFailedStepEnqueuer).to receive(:call)
-      .with(workflow:, failed_step: step, disable_session_resume: true, restart_grade_loop: false).and_return(result)
+      .with(workflow:, availability_operation: :retry_step, failed_step: step, disable_session_resume: true, restart_grade_loop: false).and_return(result)
 
     mode = RetryJobs::Modes::FailedStep.new(job:, source_workflow_id: workflow.id,
       recovery_action: "retry_fresh_session")
@@ -61,7 +61,7 @@ RSpec.describe "RetryJobs modes" do
       step: target, disable_session_resume?: true, restart_grade_loop?: true, problem_code: "loop_exhausted_after_grader_failure")
     result = RetryFailedStepEnqueuer::Result.new(run: instance_double(Run), workflow:, step: target, error: nil)
     allow(RetryFailedStepEnqueuer).to receive(:call).with(
-      workflow:, failed_step: target, disable_session_resume: true, restart_grade_loop: true
+      workflow:, availability_operation: :retry_step, failed_step: target, disable_session_resume: true, restart_grade_loop: true
     ).and_return(result)
 
     mode = RetryJobs::Modes::FailedStep.new(job:, source_workflow_id: workflow.id)
@@ -81,7 +81,7 @@ RSpec.describe "RetryJobs modes" do
         step: target, disable_session_resume?: true, restart_grade_loop?: false, problem_code: "timeout")
       result = RetryFailedStepEnqueuer::Result.new(run: instance_double(Run), workflow:, step: target, error: nil)
       allow(RetryFailedStepEnqueuer).to receive(:call).with(
-        workflow:, failed_step: target, disable_session_resume: true, restart_grade_loop: false
+        workflow:, availability_operation: :retry_step, failed_step: target, disable_session_resume: true, restart_grade_loop: false
       ).and_return(result)
 
       expect(RetryJobs::Modes::FailedStep.new(job:, source_workflow_id: workflow.id).execute(plan:)).to eq(result)
@@ -104,7 +104,7 @@ RSpec.describe "RetryJobs modes" do
     allow(App::ProviderAvailability).to receive(:for_user).with(job.user, "codex").and_return(nil)
     result = RetryFailedStepEnqueuer::Result.new(run:, workflow:, step: target, error: nil)
     allow(RetryFailedStepEnqueuer).to receive(:call).with(
-      workflow:, failed_step: target, disable_session_resume: true, restart_grade_loop: false,
+      workflow:, availability_operation: :retry_step, failed_step: target, disable_session_resume: true, restart_grade_loop: false,
       agent_provider: "codex"
     ).and_return(result)
 
