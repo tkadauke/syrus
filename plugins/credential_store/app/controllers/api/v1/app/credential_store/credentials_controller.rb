@@ -76,22 +76,7 @@ module Api
 
           def update
             credential = find_visible_credential
-            return unless authorize_credential!(credential)
-
-            attrs = credential_attrs(require_payload: false)
-            return if reject_managed_allowed_tools!(attrs, credential: credential)
-            unless authorization.can_manage_scope?(attrs[:scope_type], attrs[:scope_id])
-              render_error("forbidden", "You cannot move credentials into that scope.", status: :forbidden)
-              return
-            end
-            attrs[:last_rotated_at] = Time.current if attrs.key?(:payload)
-            before = audit_snapshot(credential)
-            if credential.update(attrs)
-              record_change!(credential, "update", before: before, after: audit_snapshot(credential), payload_replaced: attrs.key?(:payload))
-              render json: credential_mutation_payload(credential, "Credential updated.")
-            else
-              render_error("validation_failed", credential.errors.full_messages.to_sentence, status: :unprocessable_content)
-            end
+            credential.with_lock { update_credential(credential) }
           end
 
           def rotate
@@ -136,6 +121,37 @@ module Api
           end
 
           private
+
+          def update_credential(credential)
+            return unless authorize_credential!(credential)
+
+            attrs = credential_attrs(require_payload: false)
+            if params[:credential].key?(:invariant_access) && !params[:credential].key?(:scope_type) && !params[:credential].key?(:scope_id)
+              attrs.merge!(scope_type: credential.scope_type, scope_id: credential.scope_id)
+            end
+            return if reject_managed_allowed_tools!(attrs, credential: credential)
+            unless authorization.can_manage_scope?(attrs[:scope_type], attrs[:scope_id])
+              render_error("forbidden", "You cannot move credentials into that scope.", status: :forbidden)
+              return
+            end
+            if params[:credential].key?(:invariant_access)
+              tools = ::CredentialStore::DatabaseConnections::InvariantAccess.tools_for(credential, params[:credential][:invariant_access])
+              unless tools
+                render_error("managed_credential_allowed_tools", I18n.t("credential_store.api.managed_credential_allowed_tools"),
+                  status: :unprocessable_content)
+                return
+              end
+              attrs[:allowed_tools] = tools
+            end
+            attrs[:last_rotated_at] = Time.current if attrs.key?(:payload)
+            before = audit_snapshot(credential)
+            if credential.update(attrs)
+              record_change!(credential, "update", before: before, after: audit_snapshot(credential), payload_replaced: attrs.key?(:payload))
+              render json: credential_mutation_payload(credential, "Credential updated.")
+            else
+              render_error("validation_failed", credential.errors.full_messages.to_sentence, status: :unprocessable_content)
+            end
+          end
 
           def enrollment_params
             @enrollment_params ||= params.require(:enrollment).permit(:credential_id, :scope_type, :scope_id, :host, :port, :known_host).to_h.symbolize_keys
