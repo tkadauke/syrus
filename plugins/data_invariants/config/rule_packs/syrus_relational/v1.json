@@ -1,0 +1,441 @@
+{
+  "format": 1,
+  "id": "syrus_relational",
+  "version": 1,
+  "adapter": "mysql",
+  "rules": [
+    {
+      "id": "approval_backing",
+      "sql": "SELECT j.id AS job_id, j.updated_at AS changed_at, j.state, j.approved_at, j.approved_via\nFROM jobs j\nWHERE j.state IN ('approved','landing') AND (j.approved_at IS NULL OR j.approved_via IS NULL)",
+      "identity_columns": [
+        "job_id"
+      ],
+      "parameters": [],
+      "consistency": "snapshot",
+      "cursor": {
+        "strategy": "updated_at",
+        "columns": [
+          "changed_at",
+          "job_id"
+        ],
+        "overlap": 3600,
+        "reconcile_interval_seconds": 3600
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "approved_at",
+          "approved_via"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      },
+      "pagination": {
+        "columns": [
+          "job_id"
+        ],
+        "page_size": 250
+      }
+    },
+    {
+      "id": "leaked_lock",
+      "sql": "SELECT l.id AS lock_id, l.updated_at AS changed_at, l.work_unit_id, l.lock_key, u.state, u.finished_at\nFROM work_unit_locks l JOIN work_units u ON u.id = l.work_unit_id\nWHERE l.released_at IS NULL AND u.state IN ('succeeded','failed','cancelled')\n  AND UNIX_TIMESTAMP(COALESCE(u.finished_at,u.updated_at)) <= UNIX_TIMESTAMP(NOW(6)) - ?",
+      "identity_columns": [
+        "work_unit_id",
+        "lock_key"
+      ],
+      "parameters": [
+        {
+          "name": "grace_seconds",
+          "type": "integer",
+          "value": 900
+        }
+      ],
+      "consistency": "snapshot",
+      "cursor": {
+        "strategy": "updated_at",
+        "columns": [
+          "changed_at",
+          "lock_id"
+        ],
+        "overlap": 4500,
+        "reconcile_interval_seconds": 3600
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "finished_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "landing_lane",
+      "sql": "SELECT l.id AS lock_id, l.updated_at AS changed_at, l.work_unit_id, l.lock_key, u.state, u.workflow_id\nFROM work_unit_locks l JOIN work_units u ON u.id = l.work_unit_id\nLEFT JOIN workflows w ON w.id = u.workflow_id\nWHERE l.released_at IS NULL AND l.lock_key LIKE 'landing:%'\n  AND UNIX_TIMESTAMP(CASE\n    WHEN u.state = 'blocked' AND u.blocked_reason IN ('agent_cannot_proceed','ci_repair_disabled','manual_pause','no_capable_worker','provider_availability') THEN COALESCE(u.blocked_at,u.updated_at)\n    WHEN u.state IN ('queued','running') AND w.state NOT IN ('queued','running') THEN COALESCE(w.finished_at,w.updated_at)\n  END) <= UNIX_TIMESTAMP(NOW(6)) - ?",
+      "identity_columns": [
+        "work_unit_id",
+        "lock_key"
+      ],
+      "parameters": [
+        {
+          "name": "grace_seconds",
+          "type": "integer",
+          "value": 900
+        }
+      ],
+      "consistency": "snapshot",
+      "cursor": {
+        "strategy": "updated_at",
+        "columns": [
+          "changed_at",
+          "lock_id"
+        ],
+        "overlap": 4500,
+        "reconcile_interval_seconds": 3600
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "workflow_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      }
+    },
+    {
+      "id": "terminal_work_unit_active_locks",
+      "sql": "SELECT u.id AS work_unit_id, u.updated_at AS changed_at, u.state, COUNT(*) AS lock_count\nFROM work_units u JOIN work_unit_locks l ON l.work_unit_id = u.id\nWHERE u.state IN ('succeeded','failed','cancelled') AND l.released_at IS NULL\nGROUP BY u.id, u.updated_at, u.state",
+      "identity_columns": [
+        "work_unit_id"
+      ],
+      "parameters": [],
+      "consistency": "snapshot",
+      "cursor": {
+        "strategy": "updated_at",
+        "columns": [
+          "changed_at",
+          "work_unit_id"
+        ],
+        "overlap": 3600,
+        "reconcile_interval_seconds": 3600
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "lock_count"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      },
+      "pagination": {
+        "columns": [
+          "work_unit_id"
+        ],
+        "page_size": 250
+      }
+    },
+    {
+      "id": "terminal_work_unit_active_children",
+      "sql": "SELECT p.id AS work_unit_id, p.updated_at AS changed_at, p.state, MIN(c.id) AS child_id\nFROM work_units c JOIN work_units p ON p.id = c.parent_work_unit_id\nWHERE p.state IN ('succeeded','failed','cancelled') AND c.state IN ('queued','running','blocked')\n  AND NOT (p.state = 'succeeded' AND c.kind IN ('landing_validation','merge_train_validation','job_bundle_validation'))\nGROUP BY p.id, p.updated_at, p.state",
+      "identity_columns": [
+        "work_unit_id"
+      ],
+      "parameters": [],
+      "consistency": "snapshot",
+      "cursor": {
+        "strategy": "updated_at",
+        "columns": [
+          "changed_at",
+          "work_unit_id"
+        ],
+        "overlap": 3600,
+        "reconcile_interval_seconds": 3600
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "child_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      },
+      "pagination": {
+        "columns": [
+          "work_unit_id"
+        ],
+        "page_size": 250
+      }
+    },
+    {
+      "id": "cleanup_blocked_by_active_descendants",
+      "sql": "SELECT w.id AS workflow_id, w.updated_at AS changed_at, w.state, MIN(s.id) AS step_id\nFROM workflows w JOIN steps s ON s.workflow_id = w.id LEFT JOIN runs r ON r.step_id = s.id\nWHERE w.state IN ('succeeded','failed','cancelled','blocked')\n  AND (r.state IN ('queued','running') OR s.state = 'running'\n    OR (s.state = 'queued' AND (w.state <> 'failed' OR\n      (s.kind = 'pr_open' AND r.state = 'failed' AND w.trigger_kind IN\n        ('initial','retry','checkpoint_resume','base_refresh_retry','coding_handoff','local_mode_handoff','skill')))))\nGROUP BY w.id, w.updated_at, w.state",
+      "identity_columns": [
+        "workflow_id"
+      ],
+      "parameters": [],
+      "consistency": "snapshot",
+      "cursor": {
+        "strategy": "updated_at",
+        "columns": [
+          "changed_at",
+          "workflow_id"
+        ],
+        "overlap": 3600,
+        "reconcile_interval_seconds": 3600
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "step_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      },
+      "pagination": {
+        "columns": [
+          "workflow_id"
+        ],
+        "page_size": 250
+      }
+    },
+    {
+      "id": "zombie_workflow",
+      "sql": "SELECT w.id AS workflow_id, w.updated_at AS changed_at, w.state, w.job_id\nFROM workflows w LEFT JOIN steps s ON s.workflow_id = w.id LEFT JOIN runs r ON r.step_id = s.id\nLEFT JOIN work_units u ON u.workflow_id = w.id AND u.state = 'blocked' AND TRIM(u.blocked_reason) <> ''\nWHERE w.state IN ('queued','running') AND u.id IS NULL\nGROUP BY w.id, w.updated_at, w.state, w.job_id\nHAVING MAX(CASE WHEN s.state IN ('queued','running') OR r.state IN ('queued','running') THEN 1 ELSE 0 END) = 0\n  AND GREATEST(UNIX_TIMESTAMP(w.updated_at), COALESCE(UNIX_TIMESTAMP(MAX(s.updated_at)),0),\n    COALESCE(UNIX_TIMESTAMP(MAX(r.updated_at)),0)) <= UNIX_TIMESTAMP(NOW(6)) - ?",
+      "identity_columns": [
+        "workflow_id"
+      ],
+      "parameters": [
+        {
+          "name": "idle_seconds",
+          "type": "integer",
+          "value": 7200
+        }
+      ],
+      "consistency": "snapshot",
+      "cursor": {
+        "strategy": "updated_at",
+        "columns": [
+          "changed_at",
+          "workflow_id"
+        ],
+        "overlap": 10800,
+        "reconcile_interval_seconds": 3600
+      },
+      "settings": {
+        "evidence_columns": [
+          "state",
+          "job_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      },
+      "pagination": {
+        "columns": [
+          "workflow_id"
+        ],
+        "page_size": 250
+      }
+    },
+    {
+      "id": "job_workflow_drift",
+      "sql": "SELECT j.id AS job_id, j.updated_at AS changed_at, w.id AS workflow_id, w.state\nFROM jobs j LEFT JOIN workflows w ON w.job_id = j.id\nLEFT JOIN workflows newer ON newer.job_id = j.id AND (newer.created_at,newer.id) > (w.created_at,w.id)\nLEFT JOIN workflows live ON live.job_id = j.id AND live.state IN ('queued','running')\nWHERE j.state = 'running' AND newer.id IS NULL AND live.id IS NULL\n  AND UNIX_TIMESTAMP(COALESCE(w.finished_at,w.updated_at,j.updated_at)) <= UNIX_TIMESTAMP(NOW(6)) - CASE WHEN w.state = 'blocked' THEN ? ELSE ? END",
+      "identity_columns": [
+        "job_id"
+      ],
+      "parameters": [
+        {
+          "name": "blocked_seconds",
+          "type": "integer",
+          "value": 259200
+        },
+        {
+          "name": "idle_seconds",
+          "type": "integer",
+          "value": 7200
+        }
+      ],
+      "consistency": "snapshot",
+      "cursor": {
+        "strategy": "updated_at",
+        "columns": [
+          "changed_at",
+          "job_id"
+        ],
+        "overlap": 262800,
+        "reconcile_interval_seconds": 3600
+      },
+      "settings": {
+        "evidence_columns": [
+          "workflow_id",
+          "state"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      },
+      "pagination": {
+        "columns": [
+          "job_id"
+        ],
+        "page_size": 250
+      }
+    },
+    {
+      "id": "failed_blocker",
+      "sql": "SELECT b.id AS job_id, b.updated_at AS changed_at, COALESCE(MIN(d.id),MIN(c.id)) AS dependent_id, MAX(w.finished_at) AS failed_at\nFROM jobs b LEFT JOIN job_dependencies e ON e.depends_on_job_id = b.id\nLEFT JOIN jobs d ON d.id = e.job_id AND d.state IN ('backlog','needs_triage','triaging','blocked_by_epic','queued','implemented','approved')\nLEFT JOIN jobs c ON c.parent_job_id = b.id AND c.state IN ('backlog','needs_triage','triaging','blocked_by_epic','queued','implemented','approved')\nLEFT JOIN workflows w ON w.job_id = b.id AND w.state = 'failed'\nWHERE b.state = 'failed' AND (d.id IS NOT NULL OR c.id IS NOT NULL)\nGROUP BY b.id, b.updated_at\nHAVING UNIX_TIMESTAMP(COALESCE(MAX(w.finished_at),b.updated_at)) <= UNIX_TIMESTAMP(NOW(6)) - ?",
+      "identity_columns": [
+        "job_id"
+      ],
+      "parameters": [
+        {
+          "name": "min_age_seconds",
+          "type": "integer",
+          "value": 3600
+        }
+      ],
+      "consistency": "snapshot",
+      "cursor": {
+        "strategy": "updated_at",
+        "columns": [
+          "changed_at",
+          "job_id"
+        ],
+        "overlap": 7200,
+        "reconcile_interval_seconds": 3600
+      },
+      "settings": {
+        "evidence_columns": [
+          "dependent_id",
+          "failed_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      },
+      "pagination": {
+        "columns": [
+          "job_id"
+        ],
+        "page_size": 250
+      }
+    },
+    {
+      "id": "abandoned_job_blocker",
+      "sql": "SELECT b.id AS job_id, b.updated_at AS changed_at, b.closure_reason, MIN(d.id) AS dependent_id\nFROM jobs b JOIN job_dependencies e ON e.depends_on_job_id = b.id JOIN jobs d ON d.id = e.job_id\nLEFT JOIN job_deployment_stage_statuses st ON st.job_id = b.id AND st.stage_name = e.required_deployment_stage_name\nWHERE b.state = 'closed' AND d.state IN ('backlog','needs_triage','triaging','blocked_by_epic','queued','implemented','approved') AND UNIX_TIMESTAMP(b.updated_at) <= UNIX_TIMESTAMP(NOW(6)) - ?\n  AND e.satisfaction_mode <> 'closed' AND (e.satisfaction_mode <> 'deployment_stage' OR st.id IS NULL)\n  AND COALESCE(b.closure_reason,'') NOT IN ('pr_merged','promotion_landed','external_pr_merged','emergency_landed',\n    'hotfix_sync_landed','not_needed','no_changes')\n  AND (e.satisfaction_mode = 'landed' OR COALESCE(b.closure_reason,'') NOT IN\n    ('investigation_reported','already_implemented','implemented_elsewhere'))\nGROUP BY b.id, b.updated_at, b.closure_reason",
+      "identity_columns": [
+        "job_id"
+      ],
+      "parameters": [
+        {
+          "name": "min_age_seconds",
+          "type": "integer",
+          "value": 3600
+        }
+      ],
+      "consistency": "snapshot",
+      "cursor": {
+        "strategy": "updated_at",
+        "columns": [
+          "changed_at",
+          "job_id"
+        ],
+        "overlap": 7200,
+        "reconcile_interval_seconds": 3600
+      },
+      "settings": {
+        "evidence_columns": [
+          "closure_reason",
+          "dependent_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      },
+      "pagination": {
+        "columns": [
+          "job_id"
+        ],
+        "page_size": 250
+      }
+    },
+    {
+      "id": "abandoned_epic_blocker",
+      "sql": "SELECT p.id AS epic_id, p.updated_at AS changed_at, MIN(d.id) AS dependent_id, MAX(j.updated_at) AS last_closed_at\nFROM epics p JOIN job_dependencies e ON e.depends_on_epic_id = p.id JOIN jobs d ON d.id = e.job_id\nJOIN jobs j ON j.epic_id = p.id\nWHERE p.state <> 'done' AND d.state IN ('backlog','needs_triage','triaging','blocked_by_epic','queued','implemented','approved')\nGROUP BY p.id, p.updated_at\nHAVING MAX(CASE WHEN j.state = 'closed' THEN 0 ELSE 1 END) = 0 AND UNIX_TIMESTAMP(MAX(j.updated_at)) <= UNIX_TIMESTAMP(NOW(6)) - ?",
+      "identity_columns": [
+        "epic_id"
+      ],
+      "parameters": [
+        {
+          "name": "min_age_seconds",
+          "type": "integer",
+          "value": 3600
+        }
+      ],
+      "consistency": "snapshot",
+      "cursor": {
+        "strategy": "updated_at",
+        "columns": [
+          "changed_at",
+          "epic_id"
+        ],
+        "overlap": 7200,
+        "reconcile_interval_seconds": 3600
+      },
+      "settings": {
+        "evidence_columns": [
+          "dependent_id",
+          "last_closed_at"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      },
+      "pagination": {
+        "columns": [
+          "epic_id"
+        ],
+        "page_size": 250
+      }
+    },
+    {
+      "id": "stranded_landing_job",
+      "sql": "SELECT j.id AS job_id, j.updated_at AS changed_at, MIN(u.id) AS work_unit_id\nFROM jobs j JOIN work_unit_members m ON m.job_id = j.id JOIN work_units u ON u.id = m.work_unit_id\nWHERE j.state = 'landing' AND u.state IN ('queued','running','blocked')\n  AND u.kind IN ('auto_merge','merge_train','job_bundle','external_pr_merge')\nGROUP BY j.id, j.updated_at\nHAVING MIN(CASE WHEN u.state = 'blocked' AND u.blocked_reason IN ('agent_cannot_proceed','ci_repair_disabled','manual_pause','no_capable_worker','provider_availability') THEN 1 ELSE 0 END) = 1",
+      "identity_columns": [
+        "job_id"
+      ],
+      "parameters": [],
+      "consistency": "snapshot",
+      "cursor": {
+        "strategy": "updated_at",
+        "columns": [
+          "changed_at",
+          "job_id"
+        ],
+        "overlap": 3600,
+        "reconcile_interval_seconds": 3600
+      },
+      "settings": {
+        "evidence_columns": [
+          "work_unit_id"
+        ],
+        "timeout_ms": 5000,
+        "max_rows": 5000,
+        "max_bytes": 2097152
+      },
+      "pagination": {
+        "columns": [
+          "job_id"
+        ],
+        "page_size": 250
+      }
+    }
+  ]
+}
