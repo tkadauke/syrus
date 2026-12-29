@@ -368,6 +368,22 @@ RSpec.describe DataInvariants::Database do
       expect(Mysql2::Client).to have_received(:new).once
     end
 
+    it "rejects admin activation when the publishing chat can no longer use MySQL" do
+      chat = ChatSession.create!(user: user)
+      connection.update!(agentic_access_enabled: true)
+      version = DataInvariants::RuleVersions.publish!(**options.merge(context: McpToolContext.from_chat_session(chat)))
+      activate = -> { DataInvariants::RuleActivation.new(rule, context).activate!(version_id: version.id, operation: "full_reset") }
+      connection.update!(agentic_access_enabled: false)
+      expect(&activate).to raise_error(DataInvariants::RuleActivation::Invalid)
+      connection.update!(agentic_access_enabled: true)
+      credential.update!(allowed_tools: [ "mysql_db_browser_admin" ])
+      expect(&activate).to raise_error(DataInvariants::RuleActivation::Invalid)
+      expect(rule.reload.state).to eq("draft")
+      credential.update!(allowed_tools: %w[mysql_db_browser_admin mysql_db_browser_execute_query])
+      activate.call
+      expect(rule.reload).to be_enabled
+    end
+
     it "checks the published version with its brokered login, clock and read-only snapshot" do
       version = DataInvariants::RuleVersions.publish!(**options)
       DataInvariants::RuleActivation.new(rule, context).activate!(version_id: version.id, operation: "full_reset")
