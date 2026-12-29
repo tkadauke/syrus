@@ -2578,6 +2578,17 @@ RSpec.describe "App API job detail", :ci_only, type: :request do
       expect(node_ids).to contain_exactly("job_#{job_a.id}")
     end
 
+    it "distinguishes merged and unexplained closed graph nodes" do
+      job_a.update_columns(state: "closed", closure_reason: "pr_merged")
+      job_b.update_columns(state: "closed", closure_reason: nil)
+
+      get "/api/v1/app/jobs/graph"
+
+      statuses = parse_body.fetch("nodes").index_by { |node| node["id"] }
+      expect(statuses.dig("job_#{job_a.id}", "work_status", "outcome")).to eq("merged")
+      expect(statuses.dig("job_#{job_b.id}", "work_status", "outcome")).to eq("neutral")
+    end
+
     it "includes derivable navigation fields without duplicating labels and URLs" do
       job_a
 
