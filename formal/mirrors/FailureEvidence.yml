@@ -16,7 +16,7 @@ models:
   - path: app/models/problem.rb
     owner: Problem
     method: initialize
-    sha: 4b128c94197d3f7a
+    sha: 8f28c1ca360a45cd
   - path: app/models/problem.rb
     owner: Problem
     method: self.provenance_name

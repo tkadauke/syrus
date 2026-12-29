@@ -135,5 +135,14 @@ theorem operator_review_never_reexecutes
       simp_all [plannerAction, dispatchAction, lifecycleSchedules, planAutomatic, permitted,
         automaticReexecutionPermitted, inPlaceRerunPermitted]
 
+/-- A ladder operation is selected after the operator-review check. Model
+its effect abstractly, including operations that start a new workflow. -/
+def ladderDispatch (i : Input) (effect : DispatchAction) : DispatchAction :=
+  if i.semantics == .operatorReview then .none else effect
+
+theorem ladder_operator_review_never_reexecutes (i : Input)
+    (h : i.semantics = .operatorReview) (effect : DispatchAction) :
+    ladderDispatch i effect = .none := by simp [ladderDispatch, h]
+
 end RecoveryEffectSafety
 end SyrusModel

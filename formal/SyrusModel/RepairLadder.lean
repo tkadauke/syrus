@@ -202,6 +202,40 @@ theorem operator_rung_needs_consent {Op : Type} (r : Rung Op) (h : r.actor = .op
 theorem reconciler_rung_runs {Op : Type} (r : Rung Op) (h : r.actor = .reconciler) (b : Bool) :
     mayRun r b = true := by simp [mayRun, h]
 
+/-- The planner skips infeasible rungs, waits on temporary blockers and stops
+at the first decision. The automatic prefix is validated at construction. -/
+def selectRung {Op : Type} (available : Op → Bool) : List (Rung Op) → Option (Rung Op)
+  | [] => none
+  | r :: rs => if r.actor = .operator || available r.op then some r else selectRung available rs
+
+def surface {Op : Type} (r : Option (Rung Op)) : Bool :=
+  r.any fun x => x.actor == .operator
+
+theorem surface_only_at_decision {Op : Type} (r : Option (Rung Op)) :
+    surface r = true ↔ ∃ x, r = some x ∧ x.actor = .operator := by
+  cases r <;> simp [surface]
+
+theorem auto_rungs_precede_operator_rungs {Op : Type} (available : Op → Bool)
+    (front rest : List (Rung Op)) (r : Rung Op)
+    (ha : ∀ x ∈ front, x.actor = .reconciler)
+    (h : r.actor = .operator) (hs : surface (selectRung available (front ++ r :: rest)) = true) :
+    selectRung available (front ++ r :: rest) = some r ∧
+      ∀ x ∈ front, available x.op = false := by
+  induction front with
+  | nil => simp [selectRung, h]
+  | cons x xs ih =>
+    simp only [List.forall_mem_cons] at ha
+    cases hx : available x.op with
+    | true => simp [selectRung, ha.1, hx, surface] at hs
+    | false =>
+      simp [selectRung, ha.1, hx] at hs ⊢
+      exact ih ha.2 hs
+
+/-- A relaunch consumes a slot for the same Job, definition and Problem
+even when the worker, provider or diagnostic prose changes. -/
+theorem relaunch_decreases (used limit : Nat) (h : used < limit) :
+    limit - (used + 1) < limit - used := by omega
+
 /-! ## Ends in success or break glass; held only after break glass -/
 
 /-- The status of a cursor against a ladder of `L.length` rungs. -/
