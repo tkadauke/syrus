@@ -46,6 +46,25 @@ RSpec.describe Mcp::Tools::DeleteProposalTool, :full_chat_access do
     expect(cascade).to all(satisfy { |proposal| !proposal.key?(:id) })
   end
 
+  it "keeps a filed cross-repository dependent blocked after withdrawal and repair" do
+    other = Factories.repository(user: user, owner: "acme", name: "consumer")
+    upstream = chat_session.proposals.create!(slug: "release", title: "Release", body: "Ship.")
+    downstream = chat_session.proposals.create!(slug: "consumer", title: "Consumer", body: "Use it.", repository: other)
+    ChatProposalDependency.create!(proposal: downstream, depends_on: upstream)
+    ChatProposalFiler.new(user: user, repository: other).file!([ downstream ])
+    job = downstream.reload.job
+    gate = job.dependencies.sole
+
+    expect(call_tool(upstream.slug)[:result][:isError]).to be_falsey
+    Maintenance::RepairStaleParsedPendingDependenciesOnNonIssueJobs.call
+
+    expect(upstream.reload).to be_withdrawn
+    expect(downstream.reload).to be_confirmed
+    expect(gate.reload).to have_attributes(satisfaction_mode: "success", pending_reference_state: "orphaned")
+    expect(job.reload).not_to be_stack_ready_for_execution
+    expect(job.runs).to be_empty
+  end
+
   it "discards child proposals when deleting an epic bundle" do
     parent = ChatProposal.create!(chat_session: chat_session, slug: "epic-draft", kind: "epic", title: "My Epic", body: "Epic.")
     child1 = ChatProposal.create!(chat_session: chat_session, slug: "job-draft-1", title: "Job 1", body: "Job 1.", parent_proposal: parent)
