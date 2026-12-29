@@ -150,16 +150,24 @@ module Api
           deny! unless ActionController::Parameters === value
 
           options = value.to_unsafe_h.to_h
+          cursor = options["cursor"]
+          if Hash === cursor
+            %w[overlap reconcile_interval_seconds].each { |key| decode_integer(cursor, key) }
+          end
           binds = options["parameters"]
           if Array === binds
             binds.each do |bind|
-              next unless Hash === bind && bind["type"] == "integer" && String === bind["value"]
-              next unless /\A-?(?:0|[1-9]\d{0,19})\z/.match?(bind["value"])
-
-              bind["value"] = Integer(bind["value"], 10)
+              decode_integer(bind, "value") if Hash === bind && bind["type"] == "integer"
             end
           end
           options
+        end
+
+        def decode_integer(fields, key)
+          value = fields[key]
+          return unless String === value && /\A-?(?:0|[1-9]\d{0,19})\z/.match?(value)
+
+          fields[key] = Integer(value, 10)
         end
 
         def invoke(name, **args)
