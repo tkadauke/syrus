@@ -502,13 +502,19 @@ module Api
         def epic_blocked_reason(dependency)
           return nil unless dependency
 
+          hidden = { key: "stack_dependencies_not_ready" }
           if dependency.pending?
+            cards = ChatProposal.visible_dependency_targets(Current.user, chats: Current.user.accessible_chat_sessions.active)
+            return hidden unless cards.exists?(id: dependency.unresolved_chat_proposal_id)
+
             proposal = dependency.unresolved_chat_proposal
             key = proposal.proposed? ? "waiting_for_proposal" : "unavailable_proposal"
             return { key: key, params: { slug: proposal.slug } }
           end
 
           if dependency.depends_on_job_id.present?
+            return hidden unless Job.visible_to(Current.user).exists?(id: dependency.depends_on_job_id)
+
             params = { slug: dependency.depends_on_job.slug, stage: dependency.required_deployment_stage_name }.compact
             return { key: JOB_GATE_REASONS.fetch(dependency.satisfaction_mode), params: params }
           end
