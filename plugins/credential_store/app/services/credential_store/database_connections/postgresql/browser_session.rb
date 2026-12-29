@@ -4,14 +4,15 @@ module CredentialStore
   class DatabaseConnections::Postgresql::BrowserSession < DatabaseConnections::Session
     class QueryError < DatabaseConnections::Unavailable; end
 
-    def initialize(client, check, password)
-      super(client, check)
+    def initialize(profile, check, password)
+      super(nil, check)
+      @profile = profile
       @password = password
       @binds = []
     end
 
     def release
-      @password = nil
+      @profile = @password = nil
       @binds.clear
       super
     end
@@ -25,44 +26,44 @@ module CredentialStore
       "$#{@binds.length}"
     end
 
-    def stream(sql, binds = @binds)
-      budget = [ authorize!, DatabaseConnections::TIMEOUT ].min
-      raise DatabaseConnections::Unavailable unless DatabaseConnections::Postgresql::ReadStatement.allowed?(sql)
+    def stream(sql, binds = @binds, limit: nil)
+      engine = DatabaseConnections::Postgresql
+      raise DatabaseConnections::Unavailable unless engine::ReadStatement.allowed?(sql)
 
-      complete = false
-      begin
-        Timeout.timeout(budget) do
-          @client.send_query_params(sql, binds)
-          @client.set_single_row_mode
-          while (result = @client.get_result)
-            begin
-              result.check
-              yield result.fields, result.values.first
-            ensure
-              result.clear
-            end
-          end
-          complete = true
-        end
-      rescue Timeout::Error, PG::QueryCanceled
-        raise QueryError, "PostgreSQL query timed out or cancelled", cause: nil
-      rescue PG::Error, ArgumentError
-        raise QueryError, "PostgreSQL query failed", cause: nil
-      ensure
-        unless complete
-          cancel
-          release
-        end
-      end
+      budget = [ authorize!, DatabaseConnections::TIMEOUT ].min
+      request = { options: engine.options(@profile, @password), schemas: engine.schemas(@profile),
+        sql:, binds:, limit: limit || 16_032 }
+      result = read_isolated(request, budget)
+      raise QueryError, "PostgreSQL query timed out or cancelled" if result[:error] == "timeout"
+      raise QueryError, "PostgreSQL row exceeds the result limit" if result[:error] == "oversized"
+      raise QueryError, "PostgreSQL query failed" if result[:error]
+      raise QueryError, "Catalog result too large" if limit.nil? && result[:truncated]
+
+      fields = result.fetch(:fields)
+      yield fields, nil
+      result.fetch(:rows).each { |row| yield fields, row }
+      result.fetch(:truncated)
     end
 
     private
 
-    def cancel
-      @client.cancel
-    rescue PG::Error, IOError
-      # A disconnected backend is already being discarded by the lease.
-      nil
+    # Only a fixed entry point and the installed driver path go on argv.
+    # The lease, statement and binds travel over stdin. Allow for JSON escaping
+    # and separators in the bounded response, and never relay driver stderr.
+    def read_isolated(request, budget)
+      paths = Gem.loaded_specs.fetch("pg").full_require_paths.join(File::PATH_SEPARATOR)
+      capture = Syrus::Host::ProcessRunner.new(
+        command: [ RbConfig.ruby, "-I", paths, PostgresqlReader::ENTRY_POINT ], env: {}, stdin_data: JSON.generate(request),
+        mounts: Syrus::Host::ProcessRunner.probe_mounts, network: "agent", kind: "diagnostic",
+        run: Thread.current[:syrus_current_run], chat_session: Thread.current[:syrus_current_chat_session],
+        timeout: budget, kill_grace_seconds: 0.2
+      ).capture(limit: 8_000_000)
+      return { error: "timeout" } if capture.result.timed_out?
+      return { error: "failed" } unless capture.success? && !capture.stdout_truncated
+
+      JSON.parse(capture.stdout, symbolize_names: true)
+    rescue JSON::JSONError, SystemCallError
+      { error: "failed" }
     end
   end
 end

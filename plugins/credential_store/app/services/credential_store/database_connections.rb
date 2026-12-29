@@ -97,11 +97,11 @@ module CredentialStore
     def with_postgresql_browser(id)
       raise Unavailable unless [ Postgresql::ADMIN, "postgresql.read" ].include?(consumer)
 
-      open_session(id) do |client, engine, _, password, check|
+      with_lease(id) do |profile, engine, password, check|
         raise Unavailable unless engine == Postgresql
 
-        engine.read_only(client)
-        session = Postgresql::BrowserSession.new(client, check, password)
+        engine.load_driver
+        session = Postgresql::BrowserSession.new(profile, check, password)
         yield session
       ensure
         session&.release
@@ -263,6 +263,12 @@ module CredentialStore
     end
 
     def open_session(id, mysql_only: false, &block)
+      with_lease(id, mysql_only:) do |profile, engine, password, check|
+        engine.with_client(profile, password) { |client| block.call(client, engine, profile, password, check) }
+      end
+    end
+
+    def with_lease(id, mysql_only: false)
       profile = resolve(id)
       unless profile
         record_denial(id)
@@ -280,16 +286,13 @@ module CredentialStore
         remaining = deadline - Time.current
         remaining if remaining.positive?
       end
-      connect = lambda do |password|
-        engine.with_client(profile, password) { |client| block.call(client, engine, profile, password, check) }
-      end
       if profile.credential_store_credential_id
-        broker(profile).with_payload { |password, _| connect.call(password) }
+        broker(profile).with_payload { |password, _| yield profile, engine, password, check }
       else
         legacy = Syrus::Host::MysqlConnection.find_by(id: profile.id, credential_store_credential_id: nil)
         raise Unavailable, "Database connection unavailable" unless legacy && legacy.updated_at == profile.updated_at
 
-        connect.call(legacy.password)
+        yield profile, engine, legacy.password, check
       end
     rescue Broker::Error => e
       raise Unavailable, e.message, cause: nil

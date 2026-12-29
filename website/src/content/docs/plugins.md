@@ -535,7 +535,9 @@ In **Admin → DB Browser**, open an authorized saved PostgreSQL profile to
 browse schemas, preview and filter rows, build same-schema joins or run SQL.
 The browser qualifies table names by schema within the configured database.
 Wide rows can shorten a preview page. **Next** continues after the last
-displayed row. If one row exceeds the limit, select fewer columns in the builder.
+displayed row. PostgreSQL checks the 1,000,000-byte result limit before
+shortening values for display. If the first row exceeds that limit, the read
+fails. Select fewer columns in the builder or shorten values in SQL.
 PostgreSQL runs each read in a read-only transaction. Use a SELECT, a
 read-only CTE or EXPLAIN without ANALYZE. Writes, locking reads and Live
 diagnostics are unavailable. Chat and workflow agents use `postgresql_read`

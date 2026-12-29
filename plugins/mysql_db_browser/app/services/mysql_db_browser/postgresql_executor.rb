@@ -57,7 +57,7 @@ module MysqlDbBrowser
       rows = []
       bytes = 0
       truncated = false
-      session.stream(sql) do |fields, row|
+      reader_truncated = session.stream(sql, limit:) do |fields, row|
         bytes = fields.sum(&:bytesize) unless columns
         columns ||= fields
         next unless row
@@ -70,7 +70,7 @@ module MysqlDbBrowser
         end
         rows << values
       end
-      { available: true, columns:, rows:, row_count: rows.length, truncated: }
+      { available: true, columns:, rows:, row_count: rows.length, truncated: truncated || reader_truncated }
     end
   end
 end
