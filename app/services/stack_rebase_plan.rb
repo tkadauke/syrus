@@ -30,7 +30,14 @@ class StackRebasePlan
     jobs.uniq
   end
 
-  def self.traversable_parent_boundary?(job, parent)
+  def self.rebaseable_child?(child, parent, epic_edges: nil)
+    child.open? &&
+      child.branch_name.present? &&
+      (child.pr_number.present? || child.external_pr_number.present?) &&
+      traversable_parent_boundary?(child, parent, epic_edges:)
+  end
+
+  def self.traversable_parent_boundary?(job, parent, epic_edges: nil)
     return true if parent.epic_id == job.epic_id
 
     Feature.early_epic_dependency_execution_enabled? &&
@@ -40,7 +47,8 @@ class StackRebasePlan
       !parent.epic.done? &&
       parent.epic.resolved_epic_dependency_policy == "linear" &&
       job.epic.resolved_epic_dependency_policy == "linear" &&
-      EpicDependency.exists?(epic_id: job.epic_id, depends_on_epic_id: parent.epic_id)
+      (epic_edges ? epic_edges.include?([ job.epic_id, parent.epic_id ]) :
+        EpicDependency.exists?(epic_id: job.epic_id, depends_on_epic_id: parent.epic_id))
   end
 
   # A landed parent's branch is deleted when its PR merges, so a child
@@ -91,20 +99,9 @@ class StackRebasePlan
 
   def walk_children(parent)
     parent.stack_children.order(:id).flat_map do |child|
-      next [] unless rebaseable_child?(child, parent)
+      next [] unless self.class.rebaseable_child?(child, parent)
 
       [ child, *walk_children(child) ]
     end
-  end
-
-  def rebaseable_child?(child, parent)
-    child.open? &&
-      child.branch_name.present? &&
-      (child.pr_number.present? || child.external_pr_number.present?) &&
-      traversable_epic_boundary?(child, parent)
-  end
-
-  def traversable_epic_boundary?(child, parent)
-    self.class.traversable_parent_boundary?(child, parent)
   end
 end
