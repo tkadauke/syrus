@@ -1,3 +1,5 @@
+require_relative "../../../../lib/credential_store/postgresql_reader"
+
 module CredentialStore
   class DatabaseConnections::Postgresql
     TYPE = "credential_store.postgresql_connection".freeze
@@ -21,24 +23,17 @@ module CredentialStore
       connect(profile, password, &block)
     end
 
-    def self.connect(profile, password)
-      client = PG.connect(host: profile.host, port: profile.port, user: profile.username, password:,
+    def self.options(profile, password)
+      { host: profile.host, port: profile.port, user: profile.username, password:,
         dbname: profile.default_database, sslmode: "verify-full", gssencmode: "disable",
         sslrootcert: ENV.fetch("PGSSLROOTCERT", OpenSSL::X509::DEFAULT_CERT_FILE),
-        connect_timeout: DatabaseConnections::TIMEOUT, options: "-c statement_timeout=5000 -c lock_timeout=5000")
-      names = schemas(profile)
-      if names.any?
-        path = names.map { |name| client.quote_ident(name) }.join(", ")
-        client.exec_params("SELECT pg_catalog.set_config('search_path', $1, false)", [ path ])
-        raise DatabaseConnections::Unavailable unless client.exec("SELECT pg_catalog.current_schema()").getvalue(0, 0) == names.first
-      end
-      yield client, self
-    rescue BrowserSession::QueryError
-      raise
+        connect_timeout: DatabaseConnections::TIMEOUT, options: "-c statement_timeout=5000 -c lock_timeout=5000" }
+    end
+
+    def self.connect(profile, password)
+      PostgresqlReader.connect(options(profile, password), schemas(profile)) { |client| yield client, self }
     rescue PG::Error, DatabaseConnections::Unavailable
       raise DatabaseConnections::Unavailable, "PostgreSQL connection unavailable", cause: nil
-    ensure
-      client&.finish
     end
 
     def self.load_driver
