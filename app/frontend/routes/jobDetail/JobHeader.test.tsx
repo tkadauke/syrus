@@ -242,7 +242,7 @@ describe("HeaderActions Reset Job interaction", () => {
 })
 
 describe("HeaderActions guided failed-step retry", () => {
-  function guidedPayload() {
+  function guidedPayload(): JobDetailPayload {
     const base = jobDetailPayload() as JobDetailPayload
     return {
       ...base,
