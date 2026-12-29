@@ -1172,6 +1172,10 @@ a pass, a failure, a timeout, a crashed script or a cancellation. Their results
 are kept apart from the steps' and show the variables the steps had set. A
 teardown failure is recorded but never changes the outcome of the run.
 
+Signed-in members can acknowledge a confirmed failure. Starting an investigation
+or accepting a proposal requires write access to the target’s linked repository.
+If you lose write access, the proposal stays pending for another operator.
+
 Administrators can also work with monitors from chat. Twelve typed tools read
 monitors, runs and targets, dry-run a definition, create and update monitors,
 pause and resume a monitor or one step, run one now, acknowledge a failure
