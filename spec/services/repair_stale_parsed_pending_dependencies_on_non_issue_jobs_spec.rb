@@ -63,6 +63,18 @@ RSpec.describe Maintenance::RepairStaleParsedPendingDependenciesOnNonIssueJobs d
     expect(workflow.reload).to be_queued
   end
 
+  it "keeps a withdrawn rollout prerequisite blocked through callback and maintenance cleanup" do
+    job = direct_job
+    proposal = ChatSession.create!(user: user, repository: repository).proposals.create!(
+      slug: "release", title: "Release", body: "Ship."
+    )
+    gate = JobDependency.create!(job: job, source: "manual", unresolved_chat_proposal: proposal, satisfaction_mode: "landed")
+    proposal.update!(state: "withdrawn")
+    described_class.call
+    expect(gate.reload.pending_reference_state).to eq("orphaned")
+    expect(gate).not_to be_execution_dependency_satisfied
+  end
+
   it "removes stale manual pending proposal dependencies and starts queued workflows" do
     job = direct_job
     _workflow, first_step = queued_workflow_for(job)

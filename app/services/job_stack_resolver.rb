@@ -20,14 +20,20 @@ class JobStackResolver
 
   def resolve!(apply: true)
     @apply = apply
-    return force_main! if @job.stack_base_forces_main?
-    return ready_result(@job.parent_job) if @job.dependencies_overridden_at.present?
+    if @job.dependencies_overridden_at.present?
+      return force_main! if @job.stack_base_forces_main?
+      return ready_result(@job.parent_job)
+    end
 
     dependencies = @job.dependencies.includes(:depends_on_job).to_a
+    # A usable PR branch can satisfy the normal stack rule only. It cannot
+    # substitute for closure, durable landing or deployment evidence.
+    unresolved = dependencies.reject(&:dependency_succeeded?)
+    waiting = unresolved.select { |edge| edge.unresolved_chat_proposal_id || edge.satisfaction_mode != "success" }
+    return blocked_result(STACK_BLOCK_REASON, pending_blocker(waiting)) if waiting.any?
+    return force_main! if @job.stack_base_forces_main?
     return update_parent!(@job.parent_job) if dependencies.empty? && stackable_parent_ready?(@job.parent_job)
     return force_main! if dependencies.empty?
-
-    unresolved = dependencies.reject(&:dependency_succeeded?)
 
     if unresolved.empty?
       # All deps are satisfied for execution. Some may be satisfied via "approved in same

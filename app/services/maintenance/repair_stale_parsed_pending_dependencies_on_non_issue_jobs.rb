@@ -93,6 +93,7 @@ module Maintenance
     def stale_proposal_dependencies
       JobDependency
         .pending
+        .where(satisfaction_mode: "success")
         .left_joins(:unresolved_chat_proposal)
         .where.not(unresolved_chat_proposal_id: nil)
         .where(

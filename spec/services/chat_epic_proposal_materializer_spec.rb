@@ -752,6 +752,30 @@ RSpec.describe ChatEpicProposalMaterializer do
     expect(proposal.reload).to be_proposed
   end
 
+  %w[landed closed].each do |mode|
+    it "keeps a pending #{mode} gate through resolution and evaluates a failed upstream by mode" do
+      upstream = chat_session.proposals.create!(slug: "upstream", title: "Upstream", body: "Build.", kind: "job")
+      bundle = epic_proposal
+      child = child_for(bundle, "consumer")
+      child.update!(dependency_requirements: [ { proposal_slug: upstream.slug, satisfaction_mode: mode } ])
+      depend_on(child, upstream)
+
+      described_class.new(user: user).file!(bundle)
+      gate = child.reload.job.dependencies.sole
+      expect(gate).to have_attributes(unresolved_chat_proposal: upstream, satisfaction_mode: mode)
+      expect(gate).not_to be_execution_dependency_satisfied
+
+      ChatProposalFiler.new(user: user, repository: repository).file!([ upstream ])
+      upstream.reload.job.update_columns(state: "implemented", branch_name: "feature", pr_number: 42)
+      upstream.job.runs.first!.update!(head_sha: "b" * 40)
+      expect(gate.reload).to have_attributes(depends_on_job: upstream.job, satisfaction_mode: mode)
+      expect(child.job.reload).not_to be_stack_ready_for_execution
+      upstream.job.update_columns(state: "closed", closure_reason: "cancelled")
+      expect(gate.reload.execution_dependency_satisfied?).to eq(mode == "closed")
+      expect(gate.dependency_terminal_unsuccessful_for_execution?).to eq(mode == "landed")
+    end
+  end
+
   it "creates pending Job dependencies for unresolved cross-card Job proposal references" do
     prerequisite = chat_session.proposals.create!(
       slug: "upstream-job",

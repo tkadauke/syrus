@@ -17,9 +17,8 @@ class ProposalDependencyValidator
 
   def validate!
     return unless target
-    validate_dependency_shape!
-    return unless terminal?
-    return if dependency_succeeded?
+    dependency = validate_dependency_shape!
+    return unless dependency.dependency_terminal_unsuccessful_for_execution?
 
     raise ArgumentError, invalid_message
   end
@@ -41,31 +40,17 @@ class ProposalDependencyValidator
     )
     if target.is_a?(Job)
       dependency.depends_on_job = target
+    elsif target.is_a?(ChatProposal)
+      dependency.unresolved_chat_proposal = target
     elsif target.is_a?(Epic)
       dependency.depends_on_epic = target
     end
 
     policy = JobDependency::SatisfactionModes.for(dependency)
     policy.validate!
-    return if dependency.errors.empty?
+    return dependency if dependency.errors.empty?
 
     raise ArgumentError, dependency.errors.full_messages.to_sentence
-  end
-
-  def terminal?
-    target.is_a?(Job) ? target.closed? : target.archived?
-  end
-
-  def dependency_succeeded?
-    dependency = JobDependency.new(
-      job: dependent_job,
-      source: "manual",
-      satisfaction_mode: satisfaction_mode,
-      required_deployment_stage_name: required_deployment_stage_name
-    )
-    dependency.depends_on_job = target if target.is_a?(Job)
-    dependency.depends_on_epic = target if target.is_a?(Epic)
-    dependency.dependency_succeeded?
   end
 
   def invalid_message

@@ -33,7 +33,8 @@ module Mcp::Tools
       Jobs may share a common dependency (fan-out) or a common dependent
       (fan-in). For a fresh Epic, omit jobs[].depends_on for a straight
       top-to-bottom chain: when a non-first child omits depends_on,
-      depends_on_job_ids, and depends_on_epic_ids, Syrus defaults it to depend
+      depends_on_job_ids, depends_on_epic_ids and dependency_requirements,
+      Syrus defaults it to depend
       on the immediately preceding child slug in the jobs array before
       validation. Explicit dependency values are respected as written. This is
       validated and rejected before the proposal card is created — fix the
@@ -58,6 +59,11 @@ module Mcp::Tools
       the anchor is not in the Epic or when the Job that would be pushed back
       has already started (running, or past queued). Omit it to append at the
       tail.
+      Use jobs[].dependency_requirements to set each gate by job_id or
+      proposal_slug, even before confirmation. Choose success (default),
+      landed, closed (any outcome), or deployment_stage with
+      required_deployment_stage_name from the upstream repository. Open
+      Jobs on one Epic merge train must use success because they land together.
       Proposals cannot be updated after creation. To revise a proposal,
       call delete_proposal with its slug, then call this tool again with a
       new slug. Reusing a withdrawn slug is an error.
@@ -149,9 +155,9 @@ module Mcp::Tools
                     required_deployment_stage_name: { type: "string" }
                   }
                 },
-                description: "Optional per-dependency requirements for this child. Bare depends_on_job_ids and depends_on slugs default to success. Deployment-stage gates against sibling or unconfirmed proposal slugs are rejected."
+                description: "Optional per-dependency requirements for this child. Bare depends_on_job_ids and depends_on slugs default to success. Use job_id or proposal_slug (including unfiled cards) with success, landed, closed or deployment_stage plus required_deployment_stage_name from the upstream repository. Open siblings land together and require success."
               },
-              depends_on: { type: "array", items: { type: "string" }, description: "Sibling job slugs or job proposal slugs from other cards in this chat session. Child Jobs must form a single linear chain: no two children may share a dependency or a dependent, and a fan-in, fan-out, or otherwise unordered graph is rejected before the card is created. For a fresh Epic with a straight top-to-bottom chain, omit depends_on on each non-first job and Syrus defaults it to the immediately preceding job slug in the jobs array when depends_on_job_ids and depends_on_epic_ids are also omitted. Explicit values are never overwritten. When epic.epic_id targets a non-empty existing Epic, use depends_on_job_ids to name the existing tail Job instead of relying on array-order inference across the persisted-Epic boundary." },
+              depends_on: { type: "array", items: { type: "string" }, description: "Sibling job slugs or job proposal slugs from other cards in this chat session. Child Jobs must form a single linear chain: no two children may share a dependency or a dependent, and a fan-in, fan-out, or otherwise unordered graph is rejected before the card is created. For a fresh Epic with a straight top-to-bottom chain, omit depends_on on each non-first job and Syrus defaults it to the immediately preceding job slug in the jobs array when no other dependencies or requirements are supplied. Explicit values are never overwritten. When epic.epic_id targets a non-empty existing Epic, use depends_on_job_ids to name the existing tail Job instead of relying on array-order inference across the persisted-Epic boundary." },
               provider: { type: "string", description: "Optional implementing-provider override for this child Job (e.g. \"muse\"). Omit or pass \"default\" to inherit the repository/user default provider at confirmation time." },
               priority: { type: "string", enum: Job::PRIORITIES, description: "Operator-only scheduling decision. Pass only when the operator explicitly specified urgent, high, medium, or low for this child; never infer it from severity, impact, recency, incident status, your own recommendation, or relative ordering among children. Otherwise omit this field and accept the system default (medium)." },
               question_eagerness: { type: "string", enum: QuestionEagerness::Base::LEVELS, description: "Optional operator-agreed question eagerness override. Leave unset unless discussed with the operator; question_eagerness_reason is required when set." },
@@ -219,10 +225,6 @@ module Mcp::Tools
         end
 
         normalized_jobs = job_attrs.map { |job| normalize_job(job, default_repo: epic_repository.slug) }
-        explicit_branching_error = explicit_sibling_branching_message(normalized_jobs)
-        return Mcp::Tools.invalid(explicit_branching_error) if explicit_branching_error
-
-        default_linear_sibling_dependencies(normalized_jobs, target_epic, inserting: normalized_epic[:insert_after_given])
         normalized_jobs.each do |job|
           job[:dependency_requirements] = ProposalJobDependencyRequirements.normalize(
             job[:raw_dependency_requirements],
@@ -232,6 +234,10 @@ module Mcp::Tools
           job[:depends_on_job_ids] = job[:dependency_requirements].filter_map { |requirement| requirement["job_id"] }
           job[:depends_on] = normalize_string_list(job[:depends_on]) | job[:dependency_requirements].filter_map { |requirement| requirement["proposal_slug"] }
         end
+        explicit_branching_error = explicit_sibling_branching_message(normalized_jobs)
+        return Mcp::Tools.invalid(explicit_branching_error) if explicit_branching_error
+
+        default_linear_sibling_dependencies(normalized_jobs, target_epic, inserting: normalized_epic[:insert_after_given])
         validation_error = validate_payload(chat_session, user, normalized_epic, normalized_jobs, target_epic)
         return Mcp::Tools.invalid(validation_error) if validation_error
         dependency_error = validate_epic_dependencies(chat_session, user, normalized_epic[:depends_on])
@@ -409,6 +415,9 @@ module Mcp::Tools
         return "epic slug must not duplicate a child job slug" if slugs.include?(epic[:slug])
 
         all_incoming_slugs = [ epic[:slug] ] + slugs
+        confirmed = chat_session.proposals.confirmed.where(slug: all_incoming_slugs).pick(:slug)
+        return "proposal #{confirmed} is already confirmed" if confirmed
+
         withdrawn_collision = chat_session.proposals.withdrawn.where(slug: all_incoming_slugs).pluck(:slug).first
         if withdrawn_collision
           return "slug '#{withdrawn_collision}' was already used and withdrawn in this session; use a different slug for the revised proposal"
@@ -431,25 +440,14 @@ module Mcp::Tools
         end
 
         jobs.each do |job|
-          sibling_stage_gate = job[:dependency_requirements].find do |requirement|
-            requirement["satisfaction_mode"] == "deployment_stage" && slugs.include?(requirement["proposal_slug"])
-          end
-          if sibling_stage_gate
-            return "proposal item #{job[:slug]} cannot use deployment-stage gating for unresolved sibling proposal #{sibling_stage_gate.fetch("proposal_slug")}"
-          end
-          ProposalJobDependencyRequirements.validate!(user: user, requirements: job[:dependency_requirements])
+          ProposalJobDependencyRequirements.validate!(
+            user: user, chat_session: chat_session, requirements: job[:dependency_requirements],
+            sibling_slugs: slugs, target_epic_id: target_epic&.id
+          )
         rescue ArgumentError => e
           return "proposal item #{job[:slug]} #{e.message}"
         end
 
-        dependency_slugs = jobs.flat_map { |job| job[:depends_on] }.uniq
-        cross_card_slugs = dependency_slugs - slugs
-        known_cross_card_proposals = chat_session.proposals.where(slug: cross_card_slugs).where(kind: %w[syrus_issue job]).to_a
-        known_cross_card_slugs = known_cross_card_proposals.map(&:slug)
-        unknown = cross_card_slugs - known_cross_card_slugs
-        return "unknown depends_on slug(s): #{unknown.join(', ')}" if unknown.any?
-        target_error = invalid_dependency_target_message(known_cross_card_proposals.filter_map(&:job))
-        return target_error if target_error
         visible_jobs = job_scope_for(user)
         visible_epics = epic_scope_for(user)
         unknown_job_ids = epic[:depends_on_job_ids] - visible_jobs.where(id: epic[:depends_on_job_ids]).pluck(:id)
@@ -460,11 +458,6 @@ module Mcp::Tools
         unknown_epic_ids -= visible_epics.where(id: unknown_epic_ids).pluck(:id)
         return "unknown job depends_on_epic_ids: #{unknown_epic_ids.join(', ')}" if unknown_epic_ids.any?
         target_error = invalid_dependency_target_message(visible_epics.where(id: jobs.flat_map { |job| job[:depends_on_epic_ids] }.uniq))
-        return target_error if target_error
-        unknown_job_dep_ids = jobs.flat_map { |job| job[:depends_on_job_ids] }.uniq
-        unknown_job_dep_ids -= visible_jobs.where(id: unknown_job_dep_ids).pluck(:id)
-        return "unknown job depends_on_job_ids: #{unknown_job_dep_ids.join(', ')}" if unknown_job_dep_ids.any?
-        target_error = invalid_dependency_target_message(visible_jobs.where(id: jobs.flat_map { |job| job[:depends_on_job_ids] }.uniq))
         return target_error if target_error
         return "depends_on would create a cycle" if cyclic?(jobs)
         return insert_after_error(epic, jobs, target_epic) if epic[:insert_after_given]

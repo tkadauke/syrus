@@ -1216,6 +1216,13 @@ module Api
 
           attrs = proposal_update_params
           ApplicationRecord.transaction do
+            proposal.lock!
+            raise ArgumentError, t("api.chats.errors.proposal_inactive") unless proposal.proposed?
+
+            unless attrs.keys.intersect?(%w[dependency_requirements dependency_slugs depends_on_job_ids])
+              attrs[:dependency_slugs] = proposal.dependencies.pluck(:slug)
+              attrs[:depends_on_job_ids] = proposal.depends_on_job_ids
+            end
             raw_dependency_requirements = if attrs.key?(:dependency_requirements)
               attrs[:dependency_requirements]
             else
@@ -1228,13 +1235,21 @@ module Api
             dependency_requirements = ProposalJobDependencyRequirements.normalize(
               raw_dependency_requirements,
               depends_on_job_ids: Array(attrs[:depends_on_job_ids]),
-              depends_on_slugs: Array(attrs[:dependency_slugs])
+              depends_on_slugs: proposal.direct_job_proposal? ? Array(attrs[:dependency_slugs]) : []
             )
             depends_on_job_ids = dependency_requirements.filter_map { |requirement| requirement["job_id"] }
             dependency_slugs = Array(attrs[:dependency_slugs]) | dependency_requirements.filter_map { |requirement| requirement["proposal_slug"] }
-            depends_on_job_ids = dependency_ids!(Current.user.jobs, depends_on_job_ids, "depends_on_job_ids")
-            depends_on_epic_ids = dependency_ids!(Current.user.epics, Array(attrs[:depends_on_epic_ids]), "depends_on_epic_ids")
-            ProposalJobDependencyRequirements.validate!(user: Current.user, requirements: dependency_requirements)
+            depends_on_job_ids = dependency_ids!(Job.visible_to(Current.user), depends_on_job_ids, "depends_on_job_ids")
+            depends_on_epic_ids = dependency_ids!(
+              Current.user.epics, Array(attrs.fetch(:depends_on_epic_ids, proposal.depends_on_epic_ids)), "depends_on_epic_ids"
+            )
+            parent = proposal.parent_proposal
+            target_id = attrs.fetch(:target_epic_id, proposal.target_epic_id)
+            ProposalJobDependencyRequirements.validate!(
+              user: Current.user, chat_session: chat_session, requirements: dependency_requirements,
+              target_epic_id: parent&.target_epic_id || Integer(target_id, exception: false),
+              sibling_slugs: parent ? parent.child_proposals.proposed.pluck(:slug) : []
+            )
             validate_proposal_dependency_targets!(Current.user.epics.where(id: depends_on_epic_ids))
             update_attrs = {
               title: attrs[:title],

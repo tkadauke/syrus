@@ -176,6 +176,10 @@ de:
         terminal_states_mutually_exclusive: "Eine Außerkraftsetzung kann nicht zugleich verbraucht und ungültig gemacht sein"
 
   services:
+    proposal_dependencies:
+      same_train: "%{target} gehört zum selben Merge Train dieses Epics. Das Warten auf %{mode} würde die Landung blockieren. Verwende success oder teile die Arbeit auf mehrere Epics auf."
+      unavailable: "Abhängigkeit %{target} fehlt oder ist nicht zugänglich. Prüfe den Zugriff und aktualisiere die Abhängigkeit vor dem Einreichen."
+      invalid: "%{mode} (%{stage}) für %{target} kann nicht angewendet werden. %{reason}"
     force_push:
       remote_holds_unrebased_work: "force_push: Der Remote-Branch enthält Arbeit, die dieses Rebase nicht mitbringt"
     recovery_decision:
