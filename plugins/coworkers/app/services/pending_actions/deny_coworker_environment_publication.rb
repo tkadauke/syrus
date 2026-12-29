@@ -3,8 +3,10 @@ module PendingActions
     action_key "deny_coworker_environment_publication"
     def perform
       require_feature!
-      raise Coworkers::EnvironmentRevision::InvalidTransition, "only a candidate can be denied" unless revision.candidate?
-      lifecycle.reject!(revision, code: "administrator_denied_publication", actor:)
+      candidate = revision
+      raise Coworkers::EnvironmentRevision::InvalidTransition, "only a candidate can be denied" unless candidate.candidate?
+      lifecycle.reject!(candidate, code: "administrator_denied_publication", actor:)
+      candidate
     end
   end
 end
