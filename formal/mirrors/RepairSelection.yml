@@ -1,0 +1,69 @@
+models:
+- model: RepairSelection.lean
+  conformance:
+    mode: fixture
+    oracle: repair_selection
+    spec: spec/formal/repair_ladder_conformance_spec.rb
+    domain: >-
+      All three-rung availability vectors (skip, wait or run), with zero to
+      two charges at positions zero through three. Compare the production
+      history fold and lazy selector, including the first operator decision.
+      The database scope, retry-kind mapping and availability checks produce
+      inputs. Their integration is exercised in the relaunch circuit specs.
+  mirrors:
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: self.open?
+    sha: c19c419abc82df77
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: self.problem
+    sha: 60ec462f157f56fb
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: used
+    sha: 5fa98bf564497a97
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: open?
+    sha: 433815ef565d06d6
+  - path: app/services/work_engine/repair_planner.rb
+    owner: Base
+    method: ladder_plan
+    sha: 7a51c689cc914bbe
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: initialize
+    sha: cccba13404333cb9
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    constant: OPERATION_BY_KIND
+    sha: 106b3f8ca6b23ee1
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: self.open_job_ids
+    sha: 94e38f2438c00998
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: self.histories_for
+    sha: 0de4e28a95ffe061
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: self.history_used
+    sha: cd2b622959c77216
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: position_for
+    sha: 5c4d0572bf1e8fe1
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: definition
+    sha: ee6377b104ac7c51
+  - path: app/models/repair_ladder.rb
+    owner: RepairLadder
+    method: select_rung
+    sha: daac3e5e62213ba0
+  - path: app/services/work_engine/relaunch_circuit.rb
+    owner: RelaunchCircuit
+    method: self.train_hold_reason
+    sha: 093389dd2380cb95
