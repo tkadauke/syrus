@@ -59,7 +59,7 @@ module App
 
     def initialize(repository:)
       @repository = repository
-      @proposal_by_chat_and_slug = {}
+      @epic_proposals_by_chat = {}
       @jobs_by_user_and_id = {}
       @epics_by_user_and_id = {}
       @documents_by_id = {}
@@ -493,8 +493,9 @@ module App
       scoped_repository = proposal.effective_repository || @repository
       epic_slugs = proposal.epic_dependency_slugs
       epic_ids = proposal.epic_prerequisite_ids
-      dependency_records = ordered_dependencies(proposal).reject { |dependency| epic_slugs.include?(dependency.slug) }
-      epic_dependency_records = epic_dependency_json(proposal, epic_slugs)
+      epic_slug_set = epic_slugs.to_set
+      epic_cards, dependency_records = ordered_dependencies(proposal).partition { |card| epic_slug_set.include?(card.slug) }
+      epic_dependency_records = epic_dependency_json(proposal, epic_slugs, epic_cards)
       job_id_dependency_records = job_id_dependency_json(proposal)
       epic_id_dependency_records = epic_id_dependency_json(proposal, epic_ids)
       visible_dependencies = unique_visible_dependencies(
@@ -577,9 +578,21 @@ module App
       }
     end
 
-    def epic_dependency_json(proposal, slugs)
+    def epic_dependency_json(proposal, slugs, linked_cards)
+      return [] if slugs.empty?
+
+      cards = @epic_proposals_by_chat[proposal.chat_session_id] ||= {}
+      linked_cards.each { |card| cards[card.slug] = card if card.chat_session_id == proposal.chat_session_id }
+
+      # Older proposals can store tokens without corresponding dependency edges.
+      missing = slugs.reject { |slug| cards.key?(slug) }
+      if missing.any?
+        found = proposal.chat_session.proposals.where(slug: missing).preload(:epic, :message_anchors).index_by(&:slug)
+        missing.each { |slug| cards[slug] = found[slug] }
+      end
+
       slugs.map do |token|
-        dependency = proposal_for_slug(proposal.chat_session, token)
+        dependency = cards[token]
         if dependency&.confirmed? && dependency.epic
           {
             slug: token,
@@ -775,19 +788,6 @@ module App
 
     def anchor_message_id(proposal)
       self.class.anchor_message_id(proposal)
-    end
-
-    def proposal_for_slug(chat_session, slug)
-      key = [ chat_session.id, slug.to_s ]
-      @proposal_by_chat_and_slug.fetch(key) do
-        scope = chat_session.proposals
-        proposal = if scope.loaded?
-          scope.detect { |candidate| candidate.slug == slug }
-        else
-          scope.includes(:epic, :message_anchors).find_by(slug: slug)
-        end
-        @proposal_by_chat_and_slug[key] = proposal
-      end
     end
 
     def cached_user_jobs(user, ids)

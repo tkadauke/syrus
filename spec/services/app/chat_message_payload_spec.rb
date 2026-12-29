@@ -979,6 +979,23 @@ RSpec.describe App::ChatMessagePayload do
     expect(payload.fetch(:dependencies).sole.fetch(:anchor_message_id)).to be_present
   end
 
+  it "batches unlinked Epic tokens within the proposal chat and preserves missing slugs" do
+    other_chat = ChatSession.create!(user: user, repository: repository)
+    other_chat.proposals.create!(kind: "epic", slug: "missing", title: "Other", body: "Other.")
+    slugs = %w[storage missing api]
+    parent = chat.proposals.create!(kind: "epic", slug: "ship", title: "Ship", body: "Ship.",
+      epic_depends_on_tokens: JSON.generate(slugs))
+    %w[storage api].each do |slug|
+      chat.proposals.create!(kind: "epic", slug: slug, title: slug, body: "Prepare.")
+    end
+
+    queries = capture_sql do
+      card = described_class.proposal(parent.reload, chat_session: chat, repository: repository)
+      expect(card[:dependencies].pluck(:slug, :state)).to eq(slugs.zip(%w[proposed unresolved proposed]))
+    end
+    expect(queries.grep(/FROM ["`]?chat_proposals["`]?.*WHERE .*["`]?slug["`]? (?:=|IN)/i).size).to eq(1)
+  end
+
   it "returns Epic proposal slug dependencies with unresolved and resolved labels" do
     resolved_epic = Factories.epic(user: Factories.user, repository: repository)
     proposal = chat.proposals.create!(
