@@ -2,6 +2,23 @@ module DataInvariants
   # The operator's authority is independent of the agent's invocation approval.
   # View grants never convey SQL access or control over a check.
   class ActionPolicy
+    # Scheduled checks use the publisher's original surface. Never fall back
+    # to administrator credentials when a publishing chat is gone.
+    def self.execution_context(target, user_id:, chat_id:)
+      if chat_id
+        chat = Syrus::Host::ChatSessionRecord.find_by(id: chat_id, user_id: user_id)
+        return unless chat
+
+        context = Syrus::Host::ToolContext.from_server_context(chat_session: chat)
+      else
+        user = Syrus::Host::Users.where(id: user_id).first
+        return unless user&.admin?
+
+        context = Syrus::Host::ToolContext.new(surface: :admin, role: nil, user: user)
+      end
+      context if new(context).allowed?(:run, target: target)
+    end
+
     def initialize(context)
       @context = context
     end
@@ -22,12 +39,22 @@ module DataInvariants
       authorize!(target, *actions)
     end
 
-    def authorize!(target, *actions)
+    def authorize_target!(target, *actions)
       raise ActiveRecord::RecordNotFound unless actions.any? && actions.all? { |action| allowed?(action, target: target) }
+    end
+
+    def authorize!(target, *actions)
+      authorize_target!(target, *actions)
+      authorize_credential!(target)
+    end
+
+    def authorize_credential!(target)
       return unless target.read_credential_id
 
       credential = CredentialStore::Broker.resolve_credential!(context: @context, credential_ref: target.read_credential_id)
       raise ActiveRecord::RecordNotFound unless CredentialStore::Broker.surface_allowed?(credential, surface: @context.surface)
+
+      credential
     rescue CredentialStore::Broker::Error
       raise ActiveRecord::RecordNotFound
     end

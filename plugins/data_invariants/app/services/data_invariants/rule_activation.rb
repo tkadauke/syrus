@@ -55,12 +55,18 @@ module DataInvariants
         raise Invalid unless database.source_current?(source) && DataInvariants.enabled?
         raise Invalid unless [ @rule.current_version.id, @rule.active_version_id ].include?(version.id)
 
+        publisher = ActionPolicy.execution_context(target, user_id: config["author_id"], chat_id: config["author_chat_id"])
+        raise Invalid unless publisher
+
+        database.authorize_execution!(publisher)
         pending = cursor_decision(version, operation, from_check_id)
         @rule.checks.disable_active!(code: "version_activated")
         @rule.assign_attributes(config.slice(*Rule::VERSION_SETTINGS))
         @rule.assign_attributes(enabled: true, active_version_id: version.id, invalid_reason: nil, pending_cursor: pending)
         @rule.save!(context: :activation)
       end
+    rescue ActiveRecord::RecordNotFound, Database::Rejected
+      raise Invalid
     end
 
     def reset_cursor!(version_id:, operation:, from_check_id: nil)
