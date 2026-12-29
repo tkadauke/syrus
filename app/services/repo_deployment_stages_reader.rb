@@ -16,9 +16,14 @@ class RepoDeploymentStagesReader
     key = cache_key(repository)
     return new(repository: repository, user: repository.user).resolve unless key
 
-    fetch_process_cache(key, now: Time.current) do
+    plans = Current.filing_deployment_plans
+    return plans[key] if plans&.key?(key)
+
+    result = fetch_process_cache(key, now: Time.current, refresh: !plans.nil?) do
       new(repository: repository, user: repository.user).resolve
     end
+    plans[key] = result if plans
+    result
   end
 
   def self.clear_cache!(repository = nil)
@@ -39,12 +44,12 @@ class RepoDeploymentStagesReader
   end
   private_class_method :cache_key
 
-  def self.fetch_process_cache(key, now:)
+  def self.fetch_process_cache(key, now:, refresh:)
     entry = @cache_mutex.synchronize do
       cached = @process_cache[key]
       cached if cached && cached[:expires_at] > now
     end
-    return entry[:value] if entry
+    return entry[:value] if entry && !refresh
 
     value = yield
     @cache_mutex.synchronize do

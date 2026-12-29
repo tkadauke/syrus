@@ -1,6 +1,14 @@
 module ChatProposalDependencyHelpers
   private
 
+  # Both the gate check and the subsequent model validation must see the
+  # same fresh upstream plan. A retry starts a new scope even on this filer.
+  def filing_transaction(&block)
+    ApplicationRecord.transaction do
+      Current.set(filing_deployment_plans: {}, &block)
+    end
+  end
+
   # Lock external cards too. An upstream confirmation must either see the
   # pending row or finish before we decide which target to store.
   def wire_job_prerequisites!(proposal, job)
@@ -62,10 +70,6 @@ module ChatProposalDependencyHelpers
   end
 
   def validate_job_gate!(job, target, satisfaction_mode:, required_deployment_stage_name:)
-    if required_deployment_stage_name
-      repository = target.is_a?(Job) ? target.repository : target.effective_repository
-      RepoDeploymentStagesReader.clear_cache!(repository)
-    end
     ProposalJobDependencyRequirements.validate_train_target!(job.epic_id, target, satisfaction_mode)
     validate_dependency_target!(
       target, satisfaction_mode: satisfaction_mode,
@@ -74,6 +78,7 @@ module ChatProposalDependencyHelpers
   rescue ArgumentError => e
     raise unless required_deployment_stage_name
 
+    repository = target.is_a?(Job) ? target.repository : target.effective_repository
     raise ArgumentError, I18n.t(
       "services.proposal_dependencies.invalid", mode: satisfaction_mode, stage: required_deployment_stage_name,
       target: "#{target.slug} (#{repository.slug})", reason: e.message
