@@ -155,6 +155,7 @@
   "savePolicy": "Save Job policy",
   "instructionLabel": "Operator request for version {{version}} · {{outcome}}",
   "fileJob": "File Job",
+  "newJobPrompt": "Instructions if a new Job is created",
   "reviewJob": "File or reuse a Job in {{repository}} for violation #{{id}}? Requested outcome — {{outcome}}.",
   "confirmJob": "Confirm filing",
   "cancelJob": "Cancel",
