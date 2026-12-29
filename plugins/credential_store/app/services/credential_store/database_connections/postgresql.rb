@@ -18,6 +18,17 @@ module CredentialStore
       [ profile.default_schema, *profile.search_path ].compact.uniq
     end
 
+    def self.with_invariant_session(profile, password, timeout_ms, check)
+      load_driver
+      settings = options(profile, password)
+      settings[:connect_timeout] = [ settings[:connect_timeout], timeout_ms.fdiv(1000).ceil ].min
+      settings[:options] += " -c client_encoding=UTF8 -c search_path=public -c default_transaction_read_only=on"
+      PG.connect(**settings) do |client|
+        client.set_notice_processor { |_| nil }
+        yield DatabaseConnections::InvariantSession::Postgresql.new(client, check)
+      end
+    end
+
     def self.with_client(profile, password, &block)
       load_driver
       connect(profile, password, &block)

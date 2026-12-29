@@ -16,42 +16,16 @@ module DataInvariants
         CredentialStore::DatabaseConnections::Postgresql.schemas(profile) == [ "public" ]
     end
 
-    def self.with_password(context, profile)
-      id = profile.credential_store_credential_id
-      unless CredentialStore::Credential.where(id: id).pick(:credential_type) == SHARED_POSTGRESQL
-        return with_login(context, id) do |endpoint, password, revision|
-          raise Database::Unavailable unless endpoint.matches?(profile)
-
-          yield password, revision
-        end
-      end
-
-      revision = nil
-      validate = lambda do |credential|
-        revision = credential.updated_at
-        CredentialStore::DatabaseConnections.grant_denial(credential, "data_invariants", profile.host)
-      end
-      CredentialStore::Broker.with_credential_payload(context:, credential: id, type: SHARED_POSTGRESQL,
-        credential_validator: validate, purpose: "Read Data Invariants target", tool_name: "data_invariants",
-        target: { host: profile.host }) do |password, _|
-        yield password, revision
-      end
-    end
-
     # Only the legacy credential broker can read this login. Never return
     # its payload to migration callers or store it on a saved profile.
-    def self.with_login(context, id)
+    def self.legacy_endpoint(context, id)
       stored = CredentialStore::Credential.where(id: id).pick(:safe_metadata)
       host = stored["host"] if Hash === stored
       raise Database::Unavailable unless String === host && /\A[a-zA-Z0-9.:-]+\z/.match?(host)
 
-      revision = nil
-      capture = lambda do |credential|
-        revision = credential.updated_at
-        nil
-      end
+      endpoint = nil
       CredentialStore::Broker.with_credential_payload(context:, credential: id,
-        credential_validator: capture, type: "data_invariants.postgresql", purpose: "Read Data Invariants target",
+        type: "data_invariants.postgresql", purpose: "Read Data Invariants target",
         tool_name: "data_invariants", target: { host: host }) do |payload, metadata|
         settings = metadata.fetch(:safe_metadata)
         raise Database::Unavailable unless settings.fetch("host") == host
@@ -65,8 +39,10 @@ module DataInvariants
         port = Integer(settings.fetch("port", 5432))
         raise Database::Unavailable unless port.between?(1, 65_535)
 
-        yield Endpoint.new(host, port, database, login.fetch("username")), login.fetch("password"), revision
+        endpoint = Endpoint.new(host, port, database, login.fetch("username"))
+        nil
       end
+      endpoint
     end
   end
 end

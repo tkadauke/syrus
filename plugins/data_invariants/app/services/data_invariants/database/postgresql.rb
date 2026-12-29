@@ -11,11 +11,7 @@ module DataInvariants
         end
         raise Unavailable unless credential.credential_type == "data_invariants.postgresql"
 
-        endpoint = nil
-        ProfileBinding.with_login(context, credential.id) do |login, _, _|
-          endpoint = login
-          nil
-        end
+        endpoint = ProfileBinding.legacy_endpoint(context, credential.id)
         if profile
           raise Unavailable unless ProfileBinding.public_schema?(profile) && endpoint.matches?(profile)
           return profile
@@ -27,17 +23,7 @@ module DataInvariants
           allow_writes: false, created_at: nil, updated_at: nil)
       end
 
-      def source_current?(source)
-        profile = saved_profile(lock: true)
-        revision = CredentialStore::Credential.where(id: credential_id).lock.pick(:updated_at)
-        revision && source == resolved_source(profile, revision)
-      rescue Unavailable
-        false
-      end
-
       private
-
-      def credential_tool(_actor) = "data_invariants"
 
       def driver_failure(error)
         return InvalidSql if PG::SyntaxError === error
@@ -52,34 +38,7 @@ module DataInvariants
 
       def placeholder(index) = "$#{index}"
       def schema_expression = "CURRENT_SCHEMA()"
-      def clock_sql = "SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) AS epoch"
-
-      def saved_profile(lock: false)
-        profile = super
-        raise Unavailable unless ProfileBinding.public_schema?(profile)
-
-        profile
-      end
-
-      def resolved_source(profile, revision)
-        fingerprint = source_fingerprint(profile.host, profile.port, profile.default_database, profile.username)
-        Source.new(fingerprint, [ profile.id, revision ])
-      end
-
-      def with_client(timeout_ms)
-        raise Unavailable unless binding_current?
-
-        profile = saved_profile
-        ProfileBinding.with_password(context, profile) do |password, revision|
-          options = CredentialStore::DatabaseConnections::Postgresql.options(profile, password)
-          options[:connect_timeout] = [ options.fetch(:connect_timeout), timeout_ms.fdiv(1000).ceil ].min
-          options[:options] = "-c client_encoding=UTF8 -c search_path=public"
-          PG.connect(**options) do |client|
-            client.set_notice_processor { |_| nil }
-            yield client, resolved_source(profile, revision)
-          end
-        end
-      end
+      def clock_sql = CredentialStore::DatabaseConnections::InvariantSession::Postgresql::CLOCK
 
       # Preserve numeric and temporal cursor ordering without a catalog query.
       def result_types
@@ -97,7 +56,7 @@ module DataInvariants
       # automatic blocking flush and wait in short, cancellable intervals.
       def flush(client, budget, deadline)
         until client.flush
-          budget.wait_for_io(deadline) { |seconds| client.socket_io.wait_writable(seconds) }
+          budget.wait_for_io(deadline) { |seconds| client.wait_writable(seconds) }
         end
       end
 
@@ -129,12 +88,7 @@ module DataInvariants
         client.setnonblocking(true)
         budget.query(timeout_ms) do |ms|
           command(client, budget, timeout_ms, "SET statement_timeout = #{ms}")
-          command(client, budget, timeout_ms, <<~SQL)
-            SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) AS epoch,
-                   pg_is_in_recovery() AS replica,
-                   EXTRACT(EPOCH FROM pg_last_xact_replay_timestamp()) AS replay_epoch,
-                   pg_last_wal_replay_lsn() AS position
-          SQL
+          command(client, budget, timeout_ms, CredentialStore::DatabaseConnections::InvariantSession::Postgresql::OBSERVATION)
         end
       rescue PG::InsufficientPrivilege, PG::UndefinedFunction
         budget.query(timeout_ms) do |ms|
