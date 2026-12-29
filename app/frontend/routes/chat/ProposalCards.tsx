@@ -59,6 +59,7 @@ import { linkifySlugs } from "../../lib/linkifySlugs"
 import { useT } from "../../hooks/useT"
 import { dependencyModeLabel, dependencyModes, initialJobDependencyPills, insertionText } from "./proposalDisplay"
 import i18n from "../../i18n"
+import { jobSlug } from "../jobDetail/formatting"
 import { errorMessage } from "../../lib/errorMessage"
 import { workerCapabilityEntries } from "../../lib/workerCapabilities"
 import { appendSearch, primaryButton, secondaryButton, snapshotKindLabel, truncateSnapshotName, withRoutePrefix } from "./utils"
@@ -361,7 +362,7 @@ export function ProposalEditModal({
                 query={jobQuery}
                 results={jobResults.map((result) => ({
                   key: String(result.id),
-                  label: `JOB-${result.id}`,
+                  label: jobSlug(result.id),
                   detail: result.issue_title || result.title || "",
                   requirement: { job_id: result.id, satisfaction_mode: "success" }
                 }))}
