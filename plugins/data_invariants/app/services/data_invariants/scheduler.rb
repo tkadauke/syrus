@@ -56,8 +56,7 @@ module DataInvariants
           interval = rule.interval_seconds
         end
 
-        delay = rand(0..[ rule.target.limits.fetch("jitter_seconds"), interval / 2 ].min)
-        submit!(rule, version, trigger, version.evaluation["author_id"], now + delay)
+        submit!(rule, version, trigger, version.evaluation["author_id"], now, interval: interval)
       end
     end
 
@@ -68,8 +67,9 @@ module DataInvariants
       end
     end
 
-    def self.submit!(rule, version, trigger, user_id, at, operation = nil, from = nil)
+    def self.submit!(rule, version, trigger, user_id, at, operation = nil, from = nil, interval: nil)
       target = Target.lock.find(rule.target_id)
+      at += rand(0..[ target.limits.fetch("jitter_seconds"), interval / 2 ].min) if interval
       # Serialize insertion with the disable transaction's sweep of active checks.
       plugin = Syrus::Host::PluginRecords.find_by_name("data_invariants")&.lock!
       attrs = {}

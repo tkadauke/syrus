@@ -1,4 +1,5 @@
 require "rails_helper"
+require_relative "support/postgresql_commands"
 require "sqlite3"
 require "pg"
 
@@ -486,11 +487,12 @@ RSpec.describe DataInvariants::Incremental, type: :request do
 
   context "timestamp selection with independent identity pagination" do
     let(:engine) { "postgresql" }
+    include_context "responsive PostgreSQL connection"
     let(:cursor) { { "strategy" => "updated_at", "columns" => %w[updated_at id], "overlap" => 1 } }
 
     before do
       query[:sql] = "SELECT id, updated_at FROM accounts"
-      allow(client).to receive(:exec)
+      allow(client).to receive(:send_query)
       allow(client).to receive(:type_map_for_results=)
       allow(client).to receive(:set_single_row_mode)
       allow(client).to receive(:send_query_params) do |sql, params|
