@@ -507,10 +507,19 @@ can access. L1–L3 describe impact, while L4 describes planned work such as a
 migration or drill. The reference and previous readable addresses survive
 renames. Disabling the plugin preserves these records.
 
-Review **Filing requests** in Incidents before a reference is assigned.
+Choose **File incident** from Incidents or a repository’s Incidents tab.
+Record impact and any known historical times, or choose an L4 migration
+or exercise and specify its window, success criteria, abort conditions and
+rollback plan. The filing operator becomes a responder and defaults to lead.
+Preview the evidence, audience and similar active incidents before filing.
+
+Chat agents, coworkers and workflows can propose, revise, withdraw and
+check drafts within their repository scope. Review the editable chat card
+or open **Filing requests** in Incidents. Both show the same decision.
+Unattended proposals wait for an operator, even after the session ends.
 Open **Filing history** for completed requests or **Older requests** for the next page.
 A signed-in operator with read and write access to all proposed repositories
-can file once or deny with a reason. On the incident page, human responders
+can file once or dismiss with a reason. On the incident page, human responders
 can confirm resolution, review sign-off or reopening. Sharing history with
 another repository also requires write access there. Each decision records
 the actor and evidence. A changed audience or incident requires fresh

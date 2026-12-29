@@ -15,8 +15,12 @@ module Incidents
     provides sidebar_pages: "Incidents::SidebarPages", repo_page_tabs: "Incidents::RepoPageTabs"
     slug_type prefix: "INC", display_label: "Incident", preview_available: true,
               client_path: "/incidents/INC-:id", resolver: "Incidents::SlugType"
-    toolkit permissions: "Incidents::PermissionProvider"
+    toolkit chat_tools: "Incidents::ChatToolSet", workflow_tools: "Incidents::WorkflowToolSet", permissions: "Incidents::PermissionProvider"
     route :get, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#index"
+    route :get, "/api/v1/app/incident_decisions/options", to: "api/v1/app/incident_decisions#options"
+    route :get, "/api/v1/app/incident_decisions/:id", to: "api/v1/app/incident_decisions#show"
+    route :post, "/api/v1/app/incident_decisions/preview", to: "api/v1/app/incident_decisions#preview"
+    route :post, "/api/v1/app/incident_decisions/file", to: "api/v1/app/incident_decisions#file"
     route :post, "/api/v1/app/incident_decisions", to: "api/v1/app/incident_decisions#create"
     route :post, "/api/v1/app/incident_decisions/:id/decide", to: "api/v1/app/incident_decisions#decide"
     route :get, "/api/v1/app/incidents", to: "api/v1/app/incidents#index"

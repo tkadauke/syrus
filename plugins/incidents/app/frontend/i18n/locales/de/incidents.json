@@ -51,7 +51,40 @@
     "evidence": "Belege",
     "repository": "Neues Repository",
     "before": "Leser vorher",
-    "after": "Leser danach"
+    "after": "Leser danach",
+    "lead_user_id": "Leitung (Benutzer-ID)",
+    "readers": "Leser",
+    "started_at": "Beginn der Auswirkungen",
+    "detected_at": "Erkannt am",
+    "symptoms": "Beobachtete Symptome",
+    "cause": "Ursache",
+    "environment": "Umgebung",
+    "source_links": "Quellenlinks",
+    "template": "Art des Ereignisses",
+    "window_start": "Beginn des Zeitfensters",
+    "window_end": "Ende des Zeitfensters",
+    "abort_conditions": "Abbruchbedingungen",
+    "rollback_plan": "Rollback-Plan",
+    "success_criteria": "Erfolgskriterien",
+    "outcome": "Ergebnis"
   },
-  "expand_audience": "Vorfallsverlauf mit einem weiteren Repository teilen"
+  "expand_audience": "Vorfallsverlauf mit einem weiteren Repository teilen",
+  "preview": "Meldung prüfen",
+  "review": "Prüfen und bearbeiten",
+  "dismiss": "Verwerfen",
+  "edit": "Bearbeiten",
+  "cancel": "Abbrechen",
+  "matches": "Ähnliche aktive Vorfälle",
+  "scheduled": "Terminiert",
+  "migration": "Migration",
+  "exercise": "Test oder Übung",
+  "noAccess": "Du brauchst Schreibzugriff auf ein betroffenes Repository.",
+  "invalid": "Wähle ein Repository und prüfe Leitung, Pflichtfelder und Zeiten.",
+  "unknown": "Lass unbekannte Zeiten und Ursachen leer. Gib Zeiten in deiner Zeitzone an.",
+  "unknownCause": "Ursache unbekannt",
+  "chatAgent": "Chat-Agent · Benutzer Nr. {{user}}",
+  "guidance": {
+    "migration": "Beschreibe, was du migrierst, wie du die Umstellung prüfst und wann du das alte System wiederherstellst.",
+    "exercise": "Beschreibe, welchen Fehler du simulierst, wie du ihn eingrenzt und wie du die Wiederherstellung prüfst."
+  }
 }

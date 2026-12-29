@@ -51,7 +51,40 @@
     "evidence": "Testimonia",
     "repository": "Repositorium novum",
     "before": "Lectores antea",
-    "after": "Lectores postea"
+    "after": "Lectores postea",
+    "lead_user_id": "Dux (numerus usoris)",
+    "readers": "Lectores",
+    "started_at": "Initium effectus",
+    "detected_at": "Tempus detectionis",
+    "symptoms": "Indicia observata",
+    "cause": "Causa",
+    "environment": "Ambitus",
+    "source_links": "Nexus fontium",
+    "template": "Genus eventus",
+    "window_start": "Initium intervalli",
+    "window_end": "Finis intervalli",
+    "abort_conditions": "Condiciones intermissionis",
+    "rollback_plan": "Consilium restitutionis",
+    "success_criteria": "Normae successus",
+    "outcome": "Exitus"
   },
-  "expand_audience": "Historiam casus cum alio repositorio communica"
+  "expand_audience": "Historiam casus cum alio repositorio communica",
+  "preview": "Relationem inspicere",
+  "review": "Inspicere et emendare",
+  "dismiss": "Reicere",
+  "edit": "Emendare",
+  "cancel": "Desistere",
+  "matches": "Casus similes activi",
+  "scheduled": "Constitutus",
+  "migration": "Migratio",
+  "exercise": "Probatio vel exercitatio",
+  "noAccess": "Iure scribendi in repositorio affecto opus est.",
+  "invalid": "Elige repositorium et ducem, campos necessarios temporaque examina.",
+  "unknown": "Tempora et causam ignota omitte. Tempore locali utere.",
+  "unknownCause": "Causa ignota",
+  "chatAgent": "Agens colloquii · Usor {{user}}",
+  "guidance": {
+    "migration": "Describe quid transferatur, quomodo mutatio probetur et quando systema prius restituatur.",
+    "exercise": "Describe vitium simulandum, quomodo coerceatur et quomodo restitutio probetur."
+  }
 }

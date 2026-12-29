@@ -7,12 +7,18 @@ module Incidents
     validates :outcome, inclusion: { in: %w[accepted denied withdrawn superseded] }, if: :terminal?
     validates :outcome, inclusion: { in: %w[requested] }, unless: :terminal?
     validates :actor_kind, inclusion: { in: %w[human agent] }
-    validates :run_id, presence: true, if: -> { actor_kind == "agent" }
-    validates :actor_kind, inclusion: { in: %w[human] }, if: -> { %w[accepted denied withdrawn].include?(outcome) }
+    validate :agent_origin
+    validates :actor_kind, inclusion: { in: %w[human] }, if: -> { %w[accepted denied].include?(outcome) }
     validates :reason, presence: true, if: -> { outcome == "denied" }
 
+    def agent_origin
+      return unless actor_kind == "agent"
+
+      errors.add(:base, :invalid) unless run_id.present? ^ chat_session_id.present?
+    end
+
     def attribution
-      slice(:actor_kind, :user_id, :run_id, :created_at, :outcome, :reason, :result_incident_id)
+      slice(:actor_kind, :user_id, :run_id, :coworker_id, :created_at, :outcome, :reason, :result_incident_id)
     end
   end
 end

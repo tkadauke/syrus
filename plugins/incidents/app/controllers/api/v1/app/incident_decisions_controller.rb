@@ -21,6 +21,29 @@ module Api
           render json: { decisions: rows, state: incident&.decision_state, next_before: page.next_before }
         end
 
+        def options
+          repos = ::Incidents::Policy.new(@human).repositories.where(id: Syrus::Host::RepositoryRecord.writable_by(@human).select(:id))
+          members = ::Incidents::Filing.leads(repos.ids)
+          render json: { user_id: @human.id, leads: members,
+            repositories: repos.order(:owner, :name).map { |repo| { id: repo.id, slug: repo.slug } } }
+        end
+
+        def show
+          row = ::Incidents::DecisionRequest.find_by!(action: "file", id: params[:id])
+          row.policy.authorize!(@human)
+          render json: { decision: serialize(row.filed_revision(@human)) }
+        end
+
+        def preview
+          render json: filing.preview
+        end
+
+        def file
+          event = filing.file!(revision: params.require(:revision), key: params.require(:idempotency_key),
+            replaces_id: params[:replaces_id], replaces_revision: params[:replaces_revision])
+          render json: { event: event.attribution }
+        end
+
         def create
           attrs = params.expect(proposal: {}).to_h
           incident = ::Incidents::Policy.new(@human).find!(params[:incident_id]) if params[:incident_id].present?
@@ -38,6 +61,11 @@ module Api
 
         private
 
+        def filing
+          ::Incidents::Filing.new(proposal: params.expect(proposal: {}).to_h,
+            rationale: params.require(:rationale), evidence: params.require(:evidence))
+        end
+
         def require_human
           response.headers["Cache-Control"] = "private, no-store"
           @human = ::Incidents::Decisions.human!
@@ -47,6 +75,7 @@ module Api
           data = row.slice(:id, :action, :revision, :rationale, :evidence)
           preview = row.audience_preview || {}
           data[:proposal] = row.proposal.except("repository_ids", "repository_id").merge(preview.except("repositories"))
+          data[:repository_ids] = row.proposal["repository_ids"] if row.action == "file"
           data[:repositories] = preview["repositories"]
           data[:requester] = row.requester.attribution
           data[:decision] = row.decision&.attribution
