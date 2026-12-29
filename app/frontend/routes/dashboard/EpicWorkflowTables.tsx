@@ -1,5 +1,5 @@
 import {
-  epicApparentState,
+  EpicStatePill,
   SortableColumnHeader,
   TimestampCell,
   useMediaQuery,
@@ -7,7 +7,6 @@ import {
   EpicExecutionBlockedHint,
   EpicProgressBar,
   EpicStuckBadge,
-  NeutralStatePill,
   OwnerBadge,
   RepositorySlugLink,
   workflowLabel
@@ -286,7 +285,7 @@ function MobileEpicRow({
       <Checkbox aria-label={t("select_item", { title: epic.title })} checked={selected} className="mt-1" onChange={() => onToggleOne(epic.id)} />
       <div className="min-w-0 pb-3">
         <div className="mb-1 flex flex-wrap gap-1">
-          <NeutralStatePill state={epicApparentState(epic)} />
+          <EpicStatePill epic={epic} />
           <EpicStuckBadge stuck={epic.stuck} />
           <EpicCommitsBehindBadge commits={epic.max_commits_behind_base} />
         </div>
@@ -359,7 +358,7 @@ function EpicCell({
     return (
       <DataTable.Cell className={showProgress ? "relative pb-5 align-top" : "align-top"}>
         <div className="flex flex-wrap gap-1">
-          <NeutralStatePill state={epicApparentState(epic)} />
+          <EpicStatePill epic={epic} />
           <EpicStuckBadge stuck={epic.stuck} />
           <EpicCommitsBehindBadge commits={epic.max_commits_behind_base} />
         </div>
