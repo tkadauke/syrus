@@ -67,7 +67,8 @@ const HEADER_ACTION_ORDER: Record<string, number> = {
   move_to_backlog: 900,
   pin: 910,
   stop_landing: 990,
-  cancel: 1000
+  cancel: 1000,
+  abandon: 1010
 }
 
 // Job detail header extracted from JobDetail.tsx: the header action bar
@@ -700,6 +701,13 @@ export function headerActions(payload: JobDetailPayload, t: ReturnType<typeof us
       tone: "danger"
     })
   }
+  if (actions.can_manage_execution && actions.recovery_decision && actions.repair_availability?.abandon?.available)
+    available.push({
+      key: "abandon",
+      label: t("repair_abandon"),
+      input: { method: "post", path: `/api/v1/app/jobs/${payload.job.id}/repair`, body: { operation: "abandon" }, confirm: t("repair_abandon_confirm") },
+      tone: "danger"
+    })
   if (actions.can_reopen) available.push({ key: "reopen", label: t("reopen"), input: { method: "post", path: paths.app_reopen_path }, tone: "success" })
   if (actions.can_mark_valid)
     available.push({ key: "mark_valid", label: t("mark_valid"), input: { method: "post", path: paths.app_mark_valid_path }, tone: "secondary" })

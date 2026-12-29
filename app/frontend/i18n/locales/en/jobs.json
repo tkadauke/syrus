@@ -10,6 +10,7 @@
   "recovery_locks_released": "Locks released",
   "recovery_scheduled_retry": "Scheduled retry",
   "recovery_queued_relaunch": "Queued relaunch",
+  "recovery_runaway_explanation": "Runaway protection has blocked further automatic retries.",
   "recovery_runaway_protection": "Runaway protection",
   "recovery_inactive_holder": "Inactive lock holder",
   "repair_unpause": "Unpause Job",

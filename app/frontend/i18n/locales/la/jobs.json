@@ -10,6 +10,7 @@
   "recovery_locks_released": "Vincula soluta",
   "recovery_scheduled_retry": "Conatus iterandus constitutus",
   "recovery_queued_relaunch": "Initium iterandum in ordine",
+  "recovery_runaway_explanation": "Praesidium contra iterationes infinitas novos conatus automaticos prohibuit.",
   "recovery_runaway_protection": "Praesidium contra iterationem infinitam",
   "recovery_inactive_holder": "Possessor vinculi iners",
   "repair_unpause": "Opus resume",

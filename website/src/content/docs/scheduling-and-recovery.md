@@ -116,8 +116,9 @@ duplicate work.
 When a failed attempt produced no changes or had no commits to publish,
 **Close as not needed** records a successful outcome and satisfies success
 dependencies. It is unavailable when the Job already has a pull request,
-even if a follow-up produced no changes. **Abandon Job** cancels active
-work and closes the Job as cancelled. Neither repair is available after landing or deployment.
+even if a follow-up produced no changes. In the Job header, choose
+**More actions (⋯)** → **Abandon Job** and confirm to cancel active
+work and close the Job as cancelled. Neither repair is available after landing or deployment.
 Only the current execution owner or an administrator can close a Job.
 Syrus checks this again when you confirm a closure in chat.
 After either closure, reopen the Job before retrying a failed step or resuming a session.
