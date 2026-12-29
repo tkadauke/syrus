@@ -17,6 +17,7 @@ RSpec.describe "Mcp::Tools epic kanban tools", :full_chat_access do
       name: "syrus-chat-sidecar",
       tools: [
         Mcp::Tools::ListEpicsTool,
+        Mcp::Tools::ReadEpicTool,
         Mcp::Tools::StartEpicTool,
         Mcp::Tools::MoveEpicToBacklogTool,
         Mcp::Tools::ArchiveEpicTool,
@@ -42,6 +43,28 @@ RSpec.describe "Mcp::Tools epic kanban tools", :full_chat_access do
 
   def error_text(response)
     response.dig(:result, :content, 0, :text)
+  end
+
+  it "excludes inaccessible fork Jobs from both Epic summaries and details while preserving admin access" do
+    owner = Factories.user
+    upstream = Factories.repository(user: owner)
+    upstream.repository_memberships.create!(user: user, role: "read")
+    fork = Factories.repository(user: owner, upstream_repository: upstream)
+    epic = Factories.epic(repository: upstream, state: "in_progress")
+    visible = Factories.job_record(repository: upstream, epic: epic, state: "queued")
+    hidden = Factories.job_record(repository: fork, epic: epic, state: "landing", commits_behind_base: 7)
+    visible.dependencies.create!(depends_on_job: hidden, source: "manual")
+
+    summary = payload(call_tool("list_epics")).fetch(:epics).sole
+    detail = payload(call_tool("read_epic", id: epic.id))
+    expect(summary).to include(child_job_count: 1, open_job_count: 1, work_status: include(effective_state: "in_progress"))
+    expect(detail.fetch(:child_jobs).pluck(:id)).to eq([ visible.id ])
+    expect(detail.fetch(:child_jobs).sole.fetch(:depends_on_jobs)).to be_empty
+    expect(detail.fetch(:epic)).to include(work_status: summary.fetch(:work_status), furthest_behind_job: nil)
+
+    user.update!(global_role: "admin")
+    expect(payload(call_tool("list_epics")).fetch(:epics).sole).to include(child_job_count: 2, work_status: include(effective_state: "landing"))
+    expect(payload(call_tool("read_epic", id: epic.id)).fetch(:child_jobs).pluck(:id)).to contain_exactly(visible.id, hidden.id)
   end
 
   describe "list_epics" do
