@@ -16,6 +16,19 @@ RSpec.describe JobDependency do
     )
   end
 
+  it "serializes creates, edits and removals with a repair of the dependent Job" do
+    job = issue_job(1)
+    dependency = described_class.new(job:, depends_on_job: issue_job(2), source: "manual")
+    writes = [ -> { dependency.save! }, -> { dependency.update!(satisfaction_mode: "landed") }, -> { dependency.destroy! } ]
+    writes.each do |write|
+      described_class.transaction do
+        expect(Syrus::LockOrder::Checker.holds?(job)).to be_falsey
+        write.call
+        expect(Syrus::LockOrder::Checker.holds?(job)).to be(true)
+      end
+    end
+  end
+
   # Separate after_save_commit and after_destroy_commit lines for the same
   # method used to leave only the destroy one registered.
   it "rechecks the dependent Job's start blocks when a dependency is added, changed, or removed" do
