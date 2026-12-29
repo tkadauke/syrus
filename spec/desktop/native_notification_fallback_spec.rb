@@ -24,6 +24,12 @@ RSpec.describe "desktop native-notification fallback gating" do
   let(:preload) { read("electron/windows/webAppPreload.cts") }
   let(:main) { read("electron/main.ts") }
 
+  it "uses localized failure and teardown titles for saved monitor kinds" do
+    notifications = read("electron/nativeNotifications.ts")
+    expect(notifications).to include('monitor_incident_opened: "notification.monitor_failure_alert"',
+      'monitor_teardown_failed: "notification.monitor_teardown_failed"')
+  end
+
   it "exposes a notifications.reportLive bridge member on window.syrusShell" do
     expect(preload).to match(/notifications: \{\s*\n\s*reportLive: \(live: boolean\) => \{/)
     expect(preload).to include('void ipcRenderer.invoke("shell:notifications-live", live)')

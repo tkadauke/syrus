@@ -81,14 +81,15 @@ function summaryOf(toolName: MonitorToolName, context: ToolCardContext, parsed: 
 function facts(parsed: Record<string, unknown>) {
   const monitor = isPlainObject(parsed.monitor) ? parsed.monitor : null
   const target = isPlainObject(parsed.target) ? parsed.target : null
-  const incident = isPlainObject(parsed.incident) ? parsed.incident : null
+  const failure = isPlainObject(parsed.failure) ? parsed.failure : null
+  const legacy = isPlainObject(parsed.incident) ? parsed.incident : null
   const rows: Array<[string, string | null]> = [
     [t("tool_row_name"), displayValue(parsed.name) ?? displayValue(monitor?.name)],
     [t("tool_row_monitor"), displayValue(monitor?.id)],
     [t("tool_row_target"), displayValue(target?.name)],
     [t("tool_row_step"), displayValue(parsed.step_id)],
     [t("tool_row_until"), displayValue(parsed.until)],
-    [t("tool_row_incident"), displayValue(incident?.id)],
+    [t("tool_row_failure"), displayValue(parsed.failure_id ?? failure?.failure_id ?? failure?.id ?? parsed.incident_id ?? legacy?.id)],
     [t("tool_row_reason"), displayValue(parsed.reason)],
     [t("tool_row_version"), displayValue(parsed.version_number)],
     [t("tool_row_run"), displayValue(parsed.run_id)]
@@ -102,6 +103,9 @@ export function monitorToolCard(toolName: MonitorToolName): ToolCardRenderer {
     toolName,
     readOnly: !writes && toolName !== "monitor_dry_run",
     collapsedSummary(context) {
+      // Stream building can precede the plugin locale gate. Leave the summary
+      // empty so ToolGroup computes it after loading the active translations.
+      if (!i18n.hasResourceBundle(i18n.language, "monitors")) return null
       const refusal = refusalOf(context)
       if (refusal) return t("tool_refused_summary", { code: refusal.code })
       const parsed = result(context)
@@ -168,8 +172,8 @@ const EXAMPLE_RESULTS: Record<MonitorToolName, Record<string, unknown>> = {
   },
   monitor_resume: { operation: "resume", monitor: { id: 1, name: "Staging health" }, pending_action_id: 504, state: "pending" },
   monitor_run_now: { operation: "run_now", monitor: { id: 1, name: "Staging health" }, version_number: 2, pending_action_id: 505, state: "pending" },
-  monitor_acknowledge: { operation: "acknowledge", incident: { id: 9 }, reason: "Known deploy window", pending_action_id: 506, state: "pending" },
-  monitor_investigate: { operation: "investigate", incident: { id: 9 }, repository: "acme/app", pending_action_id: 507, state: "pending" }
+  monitor_acknowledge: { operation: "acknowledge", failure_id: 9, failure: { id: 9 }, reason: "Known deploy window", pending_action_id: 506, state: "pending" },
+  monitor_investigate: { operation: "investigate", failure_id: 9, failure: { id: 9 }, repository: "acme/app", pending_action_id: 507, state: "pending" }
 }
 
 export function monitorToolCardExamples(toolName: MonitorToolName): ToolCardExample[] {

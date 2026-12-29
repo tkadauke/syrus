@@ -1,7 +1,7 @@
 module Monitors
-  # The investigation of one incident: the investigation-only Job, the typed
+  # The investigation of one monitor failure: the investigation-only Job, the typed
   # verdict its agent reported, the one fix it proposed and what the operator
-  # decided. An incident has at most one investigation (the unique index on
+  # decided. A failure has at most one investigation (the unique index on
   # incident_id), and an investigation is never retried: when it reports
   # inconclusive or fails, the operator is told and decides.
   #
@@ -19,7 +19,10 @@ module Monitors
     STARTED_BY = %w[alert_policy operator].freeze
     FAILURE_CODES = %w[repository_unlinked job_not_created job_failed job_closed_without_verdict].freeze
 
-    belongs_to :incident, class_name: "Monitors::Incident", inverse_of: :investigation
+    belongs_to :failure, class_name: "Monitors::Failure", foreign_key: :incident_id, inverse_of: :investigation
+    alias_attribute :failure_id, :incident_id
+    alias_method :incident, :failure
+    alias_method :incident=, :failure=
     belongs_to :job, class_name: "Job", optional: true
     belongs_to :fix_job, class_name: "Job", optional: true
 
