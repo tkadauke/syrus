@@ -24,8 +24,8 @@ module WorkEngine
       end
     end
 
-    def self.open?(job, kinds:)
-      open_job_ids([ job.id ], kinds:).include?(job.id)
+    def self.open?(job, definition:)
+      open_job_ids([ job.id ], definition:).include?(job.id)
     end
 
     # Group dispatchers can launch directly without taking the solo queue
@@ -34,15 +34,18 @@ module WorkEngine
     def self.train_hold_reason(members, definition:, rebuild:)
       return if rebuild
 
-      held = open_job_ids(members.map(&:id), kinds: [ WorkDefinitions.for(definition).workflow_trigger_kind ], definition:)
+      held = open_job_ids(members.map(&:id), definition:)
       member = members.find { |job| held.include?(job.id) }
       "#{member.slug} is blocked: landing_repair_exhausted" if member
     end
 
     # Only the queue listing shares this snapshot. Dispatch always reads again.
-    def self.open_job_ids(job_ids, kinds:, definition: nil)
-      scope = Workflow.where(job_id: job_ids, trigger_kind: kinds, state: %w[failed succeeded])
-      scope = scope.left_joins(:work_unit).where("COALESCE(work_units.kind, workflows.trigger_kind) = ?", definition) if definition
+    def self.open_job_ids(job_ids, definition:)
+      # Filter before MAX so another definition cannot supply the failure
+      # or reset the circuit. Bundles and Epic trains share a trigger.
+      trigger_kind = WorkDefinitions.for(definition).workflow_trigger_kind
+      scope = Workflow.left_joins(:work_unit).where(job_id: job_ids, trigger_kind:, state: %w[failed succeeded])
+        .where("COALESCE(work_units.kind, workflows.trigger_kind) = ?", definition)
       latest_ids = scope.group(:job_id).select("MAX(workflows.id)")
       latest = Workflow.where(id: latest_ids, state: "failed").preload(:work_unit).index_by(&:id)
       return Set.new if latest.empty?

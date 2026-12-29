@@ -196,15 +196,15 @@ models:
   - path: app/services/rebase_attempt_guard.rb
     owner: RebaseAttemptGuard
     method: self.cap_reached?
-    sha: cafc478ca0f551b5
+    sha: 3317c3bbfa56fb18
   - path: app/services/rebase_attempt_guard.rb
     owner: RebaseAttemptGuard
     method: self.permanently_blocked?
-    sha: f4fa6f814f7155ea
+    sha: bf3fe81233bab5bf
   - path: app/services/rebase_attempt_guard.rb
     owner: RebaseAttemptGuard
     method: self.cooling_down?
-    sha: 855a9a5bde6c71ce
+    sha: d5ecae186951d168
   - path: app/services/merge_train_failure_handler.rb
     owner: MergeTrainFailureHandler
     method: schedule_preserved_train_relaunch!
