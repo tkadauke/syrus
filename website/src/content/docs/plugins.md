@@ -1312,7 +1312,9 @@ Close the rule’s open Jobs before switching destination repositories.
 Reopening a Job clears its displayed completion and recurrence. The next
 closure starts a fresh cooldown. If a Job reopens in a former destination,
 its group waits until that Job closes. Other groups can still file within
-the active Job limit.
+the active Job limit. If a reopened Job and its successor are both open,
+both count toward the limit. New episodes still attach to the current
+Job for their group even when the limit is reached.
 
 Use `list_data_invariant_job_links` with an optional `rule_id` or
 `violation_id`. Both the link grant and Job visibility are required.
