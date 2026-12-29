@@ -65,6 +65,12 @@ checkout, Job, Epic, repository, and schedule commands. See
 [Syrus CLI](/docs/cli) for installation, login, command reference, and
 terminal workflows.
 
+When a plugin confirmation saves the change but fails to publish the manifest,
+`POST /api/v1/app/admin/plugin_installer/changes/:id/confirm` returns HTTP 200
+with the confirmed change, `restart_required: false` and `error.code` set to
+`plugin_change_saved`. The CLI reports the publication error. Check publication
+in **Admin → Plugins** before restarting. Syrus retries publication automatically.
+
 ## Mobile Devices
 
 First-party native apps (the iOS app under `ios/`) register their APNs device
