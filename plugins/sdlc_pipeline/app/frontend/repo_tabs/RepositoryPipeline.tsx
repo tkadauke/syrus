@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
-import { Button, Input, Modal, Notice, PageHeading, Section, Select, Text } from "@app/components/ui"
+import { Button, Input, Modal, Notice, PageHeading, Pill, Section, Select, Text } from "@app/components/ui"
 import { CloseIcon } from "@app/components/CloseIcon"
 import { FilterBar } from "@app/components/FilterBar"
 import { RepositoryPageShell } from "@app/components/RepositoryPageShell"
+import { WorkStatusPill, WorkStatusStripe } from "@app/components/WorkStatus"
+import { resolveJobStatus } from "@app/lib/workStatus"
 import { TonePill } from "@app/components/StatusPill"
 import { useT } from "@app/hooks/useT"
 import { routePrefix } from "@app/lib/routing"
@@ -22,7 +24,7 @@ import { layoutRail, railLabels } from "./historyRailScale"
 
 const POLL_INTERVAL_MS = 30_000
 const ITEM_CARD_CLASSES =
-  "block rounded-[var(--radius-control)] border border-border bg-surface p-2.5 shadow-sm transition-colors hover:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+  "relative shrink-0 overflow-hidden rounded-[var(--radius-control)] border border-border bg-surface p-2.5 ps-3.5 [overflow-wrap:anywhere] shadow-sm transition-colors hover:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
 const STAGE_HEADER_CLASSES =
   "w-full border-b border-border bg-surface/95 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
 const SHOW_ALL_CLASSES =
@@ -56,18 +58,28 @@ function duration(seconds: number | null, t: Translate) {
 
 function ItemCard({ item, onTrace, releaseTail = false }: { item: PipelineItem; onTrace?: () => void; releaseTail?: boolean }) {
   const { t } = useT("sdlc_pipeline")
-  const opacity = releaseTail ? Math.max(0.68, 1 - (item.age_seconds / (30 * 86_400)) * 0.32) : 1
+  const status = resolveJobStatus(item)
+  const ageFade = releaseTail ? Math.max(0.68, 1 - (item.age_seconds / (30 * 86_400)) * 0.32) : 1
   return (
-    <div className={`${ITEM_CARD_CLASSES} ${item.needs_attention ? "border-l-4 border-l-danger" : ""}`} style={{ opacity }}>
-      <div className="flex items-center gap-2">
+    <div className={ITEM_CARD_CLASSES}>
+      <WorkStatusStripe status={status} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono text-2xs font-semibold text-text-secondary">{item.slug}</span>
-        {item.pinned ? <TonePill tone="blue">{t("pinned")}</TonePill> : null}
-        <span className="ml-auto text-2xs text-text-subtle">{duration(item.age_seconds, t)}</span>
+        <WorkStatusPill status={status} striped />
       </div>
-      <div className="mt-1 text-[length:var(--text-caption)] font-semibold leading-5 text-text-primary">{item.title}</div>
+      <div className="mt-1 text-[length:var(--text-caption)] font-semibold leading-5 text-text-primary" style={{ opacity: ageFade }}>
+        {item.title}
+      </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-2xs text-text-muted">
-        {item.needs_attention ? <TonePill tone="amber">{item.attention_reason || t("attention")}</TonePill> : null}
+        {item.pinned ? <TonePill tone="blue">{t("pinned")}</TonePill> : null}
+        {status.attention ? (
+          <Pill tone="warning" wrap className="max-w-full">
+            <span aria-hidden="true">⚠ </span>{t("attention")}
+            {item.attention_reason && <span className="ml-1">{item.attention_reason}</span>}
+          </Pill>
+        ) : null}
         <span>{t(`evidence_${item.evidence.type}`)}</span>
+        <span className="ml-auto">{duration(item.age_seconds, t)}</span>
       </div>
       <div className="mt-2 flex flex-wrap gap-2 text-2xs font-medium">
         {onTrace ? (
@@ -635,6 +647,11 @@ function PipelineOverview({
       return { tick, index, kind, count: deltas.length }
     })
   }, [history.deltas, history.ticks])
+  const frameItems = useMemo(() => new Map(stages.flatMap((stage) => stage.highlighted_items.map((item) => [item.id, item] as const))), [stages])
+  function traceStatus(id: number) {
+    const item = frameItems.get(id)
+    return historical && item ? <WorkStatusPill status={resolveJobStatus(item)} /> : null
+  }
   const trace = history.traces.find((candidate) => candidate.job_id === traceJobId)
   const tracedItem =
     history.checkpoint.placements.find((placement) => placement.job_id === traceJobId)?.item ||
@@ -683,8 +700,9 @@ function PipelineOverview({
         <div className="py-2">
           {trace && tracedItem ? (
             <Section.Root className="mt-3 p-3">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Section.Title>{t("trace_heading", { job: tracedItem.slug })}</Section.Title>
+                {traceStatus(trace.job_id)}
                 <Button className="ml-auto" onClick={() => setTraceJobId(null)} size="sm" variant="secondary">
                   {t("close")}
                 </Button>
@@ -711,7 +729,10 @@ function PipelineOverview({
               </div>
               {epicTraceJobs.map((jobTrace) => (
                 <div className="mt-2" key={jobTrace.job_id}>
-                  <Text variant="caption">{t("job_trace_heading", { job: jobTrace.job_id })}</Text>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Text variant="caption">{t("job_trace_heading", { job: jobTrace.job_id })}</Text>
+                    {traceStatus(jobTrace.job_id)}
+                  </div>
                   {jobTrace.segments.map((segment) => (
                     <Text className="mt-1" key={`${segment.stage}-${segment.entered_at}`} variant="caption" tone="muted">
                       {t("trace_segment", {
