@@ -10,6 +10,7 @@ module DataInvariants
 
   syrus_plugin "data_invariants" do
     hosts :rule_pack
+    provides work_policy: "DataInvariants::MonitorBridge", provisional: %i[invariant_reports]
     provides "data_invariants:rule_pack" => "DataInvariants"
     requires_syrus nil
     experimental true

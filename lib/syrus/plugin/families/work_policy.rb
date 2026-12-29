@@ -2,6 +2,7 @@
 
 require "syrus/plugin/context/work_context"
 require "syrus/plugin/context/repair_context"
+require "syrus/plugin/context/invariant_context"
 
 module Syrus
   module Plugin
@@ -17,6 +18,18 @@ module Syrus
       VETOES = Family::ReturnContract.new(
         description: "Array<Veto> or nil",
         matcher: ->(value) { value.nil? || (value.is_a?(Array) && value.all? { |item| item.is_a?(Veto) }) },
+        explicit: true
+      )
+
+      INVARIANT_REPORTS = Family::ReturnContract.new(
+        description: "Array of invariant report hashes",
+        matcher: lambda do |reports|
+          reports.is_a?(Array) && reports.all? do |report|
+            report.is_a?(Hash) && %i[key title message path].all? { |field| report[field].is_a?(String) } &&
+              report[:count].is_a?(Integer) && report[:count].positive? && report[:latest].is_a?(Integer) &&
+              report[:violations].is_a?(Array) && report[:violations].all? { |row| row.is_a?(Hash) }
+          end
+        end,
         explicit: true
       )
 
@@ -38,6 +51,8 @@ module Syrus
       absorbs :work_gate, :system_alert_provider, :repair_classifier
       capability :work_gate, composition: :collect, absent: [], decline: [], tier: :provisional,
         context: Context::WorkContext, returns: WorkPolicy::VETOES
+      capability :invariant_reports, composition: :collect, absent: [], decline: [], tier: :provisional,
+        context: Context::InvariantContext, returns: WorkPolicy::INVARIANT_REPORTS
       capability :system_alerts, composition: :collect, absent: [], decline: [], tier: :provisional,
         context: Context::JobContext, returns: Array
       capability :repair_classifier, composition: :first_claim, absent: nil, decline: nil, tier: :provisional,

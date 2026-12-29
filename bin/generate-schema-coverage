@@ -16,6 +16,8 @@ Dir.chdir(Rails.root) do
   load "db/schema.rb"
   Rails.application.eager_load!
   files = SchemaCoverage.build(db)
+  extra = Dir["db/invariant_candidates/*.json"].map { |path| File.basename(path) } - files.keys
+  abort "Unexpected candidate files: #{extra.join(", ")}" if extra.any?
   files.each do |name, bytes|
     path = Rails.root.join("db/invariant_candidates", name)
     if ARGV.include?("--check")

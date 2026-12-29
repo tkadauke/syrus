@@ -1,0 +1,143 @@
+{
+  "syrus_operational/v1/landing_progress": [
+    "jobs",
+    "repositories",
+    "runs",
+    "work_intents",
+    "work_unit_locks",
+    "work_unit_members",
+    "work_units",
+    "workflows"
+  ],
+  "syrus_operational/v1/paused_rebase_holds": [
+    "app_settings",
+    "epic_dependencies",
+    "epics",
+    "features",
+    "jobs",
+    "work_unit_members",
+    "work_units",
+    "workflows"
+  ],
+  "syrus_operational/v1/proved_unreachable": [
+    "work_engine_reconciler_activity_events"
+  ],
+  "syrus_operational/v1/provider_outages": [
+    "agentic_step_kinds",
+    "run_diagnostics",
+    "run_failure_classifications",
+    "runs",
+    "steps"
+  ],
+  "syrus_operational/v1/retry_storms": [
+    "jobs",
+    "run_diagnostics",
+    "run_failure_classifications",
+    "runs",
+    "steps"
+  ],
+  "syrus_operational/v1/wait_cycles": [
+    "work_units",
+    "workflow_artifact_values",
+    "workflows"
+  ],
+  "syrus_operational_postgresql/v1/landing_progress": [
+    "jobs",
+    "repositories",
+    "runs",
+    "work_intents",
+    "work_unit_locks",
+    "work_unit_members",
+    "work_units",
+    "workflows"
+  ],
+  "syrus_operational_postgresql/v1/paused_rebase_holds": [
+    "app_settings",
+    "epic_dependencies",
+    "epics",
+    "features",
+    "jobs",
+    "work_unit_members",
+    "work_units",
+    "workflows"
+  ],
+  "syrus_operational_postgresql/v1/proved_unreachable": [
+    "work_engine_reconciler_activity_events"
+  ],
+  "syrus_operational_postgresql/v1/provider_outages": [
+    "agentic_step_kinds",
+    "run_diagnostics",
+    "run_failure_classifications",
+    "runs",
+    "steps"
+  ],
+  "syrus_operational_postgresql/v1/retry_storms": [
+    "jobs",
+    "run_diagnostics",
+    "run_failure_classifications",
+    "runs",
+    "steps"
+  ],
+  "syrus_operational_postgresql/v1/wait_cycles": [
+    "work_units",
+    "workflow_artifact_values",
+    "workflows"
+  ],
+  "syrus_relational/v1/abandoned_epic_blocker": [
+    "epics",
+    "job_dependencies",
+    "jobs"
+  ],
+  "syrus_relational/v1/abandoned_job_blocker": [
+    "job_dependencies",
+    "job_deployment_stage_statuses",
+    "jobs"
+  ],
+  "syrus_relational/v1/approval_backing": [
+    "jobs"
+  ],
+  "syrus_relational/v1/cleanup_blocked_by_active_descendants": [
+    "runs",
+    "steps",
+    "workflows"
+  ],
+  "syrus_relational/v1/failed_blocker": [
+    "job_dependencies",
+    "jobs",
+    "workflows"
+  ],
+  "syrus_relational/v1/job_workflow_drift": [
+    "jobs",
+    "workflows"
+  ],
+  "syrus_relational/v1/landing_lane": [
+    "work_unit_locks",
+    "work_units",
+    "workflows"
+  ],
+  "syrus_relational/v1/leaked_lock": [
+    "work_unit_locks",
+    "work_units"
+  ],
+  "syrus_relational/v1/stranded_landing_job": [
+    "jobs",
+    "work_unit_members",
+    "work_units"
+  ],
+  "syrus_relational/v1/terminal_work_unit_active_children": [
+    "work_units"
+  ],
+  "syrus_relational/v1/terminal_work_unit_active_locks": [
+    "work_unit_locks",
+    "work_units"
+  ],
+  "syrus_relational/v1/zombie_workflow": [
+    "runs",
+    "steps",
+    "work_units",
+    "workflows"
+  ],
+  "syrus_smoke/v1/invalid_job_id": [
+    "jobs"
+  ]
+}

@@ -25,6 +25,9 @@ module Api
               detection_count: record&.detection_count || 0
             )
           end
+          if report.scope.all? && only_param.nil?
+            Invariants::MonitorBridge.append(payload, Invariants::MonitorBridge.reports(current_api_user))
+          end
           if truthy?(params[:include_resolved])
             payload[:recently_resolved] = InvariantViolation.resolved.order(resolved_at: :desc, id: :desc).limit(RESOLVED_LIMIT).map(&:as_json)
           end

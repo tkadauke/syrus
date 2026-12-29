@@ -15,3 +15,8 @@ la:
         schema_drift: "Verifica tabulam, columnas et genera clavium. Restitue schema aut versionem emendatam publica, deinde proba et activa."
         missing_credentials: "Restitue documenta accessus, deinde regulam proba et activa."
         invalid_query: "Emenda SQL et versionem novam publica, deinde eam proba et activa."
+  data_invariants:
+    monitor:
+      title: "Invariabilia datorum"
+      summary: "Violationes apertae in basi datorum Syrus: %{count}"
+      episode: "Violatio %{id} regulae %{rule} aperta est."
