@@ -284,6 +284,21 @@ RSpec.describe "API: /api/v1/app/credential_store/credentials", type: :request d
     expect(updated.metadata).to include("payload_replaced" => false)
   end
 
+  it "limits invariant grants to credential managers and retains the existing scope" do
+    credential = create_credential(credential_type: "mysql_db_browser.connection", allowed_tools: [ "mysql_db_browser_admin" ])
+    path = "/api/v1/app/credential_store/credentials/#{credential.id}"
+    sign_in_as(other_user)
+    patch path, params: { credential: { invariant_access: "preview" } }, as: :json
+    expect(response).to have_http_status(:not_found)
+    expect(credential.reload.allowed_tools).to eq([ "mysql_db_browser_admin" ])
+
+    sign_in_as(operator)
+    patch path, params: { credential: { invariant_access: "preview" } }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(credential.reload).to have_attributes(scope_id: operator.id, scope_type: "user",
+      allowed_tools: %w[mysql_db_browser_admin data_invariants])
+  end
+
   it "refuses to edit allowed tools for a plugin-managed credential" do
     credential = create_credential(
       credential_type: "k8s_cluster.kubeconfig",

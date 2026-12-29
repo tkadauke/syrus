@@ -25,6 +25,7 @@ module CredentialStore
         target_constraints: credential.target_constraints || {},
         allowed_surfaces: credential.allowed_surfaces || [],
         allowed_tools: credential.allowed_tools || [],
+        invariant_access: DatabaseConnections::InvariantAccess.mode_for(credential),
         plugin_managed: ConsumerRegistry.plugin_managed_type?(credential.credential_type),
         effective_typed_consumers: ConsumerRegistry.typed_for(credential.credential_type).map(&:name),
         explicit_wrapper_grants: explicit_wrapper_grants(credential),

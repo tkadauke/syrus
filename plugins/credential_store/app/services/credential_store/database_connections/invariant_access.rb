@@ -6,6 +6,26 @@ module CredentialStore
       Snapshot = Data.define(:profile, :type, :revision)
       LEGACY = "data_invariants.postgresql".freeze
 
+      GRANTS = {
+        "off" => [],
+        "preview" => [ "data_invariants" ],
+        "checks" => [ "data_invariants", SCHEDULED ]
+      }.freeze
+
+      def self.mode_for(credential)
+        return unless [ Mysql::TYPE, Postgresql::TYPE, LEGACY ].include?(credential.credential_type)
+
+        GRANTS.keys.reverse.find { |mode| (GRANTS.fetch(mode) - Array(credential.allowed_tools)).empty? }
+      end
+
+      # Only the two read grants are editable. Never replace browser permissions
+      # or accept caller-supplied tool names for a managed credential.
+      def self.tools_for(credential, mode)
+        return unless GRANTS.key?(mode) && mode_for(credential)
+
+        (Array(credential.allowed_tools) - GRANTS.fetch("checks")) + GRANTS.fetch(mode)
+      end
+
       def initialize(context, profiles, id, background)
         @context, @profiles, @id, @background = context, profiles, id, background
         @api = Syrus::Host::ToolContext.new(surface: :api, role: nil, user: context.user,

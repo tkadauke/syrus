@@ -90,6 +90,24 @@ RSpec.describe CredentialStore::DatabaseConnections do
     end
   end
 
+  it "rechecks profile values before the next statement even if the timestamp is unchanged" do
+    profile.update!(default_schema: "public")
+    credential.update!(allowed_tools: %w[data_invariants database.scheduled_read])
+    reader = connections("data_invariants").invariant_access(profile.id, background: true)
+    allow(client).to receive(:set_notice_processor)
+    expect(PG).to receive(:connect).and_yield(client)
+    expect(client).to receive(:send_query).with("BEGIN READ ONLY")
+    expect(client).not_to receive(:send_query_params)
+    expect do
+      reader.with_session(reader.resolve, timeout_ms: 500, target_id: 3, operation: :scan) do |session|
+        session.send_query("BEGIN READ ONLY")
+        profile.update_column(:default_database, "other")
+        session.send_query_params("SELECT 1", [])
+      end
+    end.to raise_error(described_class::Unavailable)
+    expect(credential.access_events.order(:id).pluck(:action)).to eq(%w[lease revoke])
+  end
+
   it "keeps invariant sessions read-only and rejects access after grant withdrawal and lease release" do
     profile.update!(default_schema: "public", agentic_access_enabled: true)
     reader = connections("data_invariants").invariant_access(profile.id, background: true)

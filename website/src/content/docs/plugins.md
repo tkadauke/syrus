@@ -1559,6 +1559,16 @@ result unknown and blocks cursor advancement, episode resolution and Job filing.
 Rotating a password preserves progress. For a different database, reset identity
 and activate with a full cursor reset.
 
+In **Credential Store**, edit the credential for the saved connection and
+choose **Data Invariants access**. New browser connections start with access
+off. Choose **Validation and previews only** to test rules, or **Validation,
+previews and background checks** to activate and run them. Save changes.
+The latter adds the API surface to a restricted list and grants the shared
+`database.scheduled_read` permission. Choosing **Off** removes both invariant
+read permissions, including the shared scheduled grant. Review allowed
+surfaces separately if you also want to remove API access. The setting
+applies to every profile using that credential.
+
 For a legacy login without a saved profile, you can
 approve creation with `"create"` in the primary or replica mapping and keep
 the returned ID for rollback. Migrated PostgreSQL profiles use the
