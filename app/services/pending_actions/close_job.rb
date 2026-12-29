@@ -4,7 +4,7 @@ module PendingActions
     repairs_job!
 
     def execute
-      job = accessible_action_job
+      job = execution_repair_job!
       definition = Job::ClosureReason.fetch(Job::ClosureReason.normalize(payload.fetch("closure_reason")))
       references = Array(payload["references"])
       note = payload["note"].to_s.strip.presence
@@ -48,7 +48,7 @@ module PendingActions
 
     private
 
-    def repair_action_job_or_nil = accessible_action_job_or_nil
+    def repair_action_job_or_nil = execution_repair_job!
 
     def repair_availability_entry
       operation = payload["operation"]

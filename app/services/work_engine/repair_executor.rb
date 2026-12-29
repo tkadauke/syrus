@@ -645,6 +645,7 @@ module WorkEngine
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
+          Lineage.lock!(workflow)
           return skipped("Workflow is no longer active") unless workflow.running? || workflow.queued?
           return skipped("workspace is already present") if File.directory?(WorkflowWorkspace.path_for(workflow))
           # The plan may predate a heartbeat from the owning worker; re-check
@@ -1312,8 +1313,9 @@ module WorkEngine
         def perform
           step = target_step
           return skipped("Barrier Step no longer exists") unless step
+          Lineage.lock!(step)
           return skipped("Barrier Step is #{step.state}, not cancelled") unless step.cancelled?
-          return skipped("Barrier Step already has Runs") if step.runs.exists?
+          return skipped("Barrier Step already has Runs") if step.runs.lock.exists?
           return skipped("Step is not a retry-until barrier") unless retry_until_barrier?(step)
           # The classifier ignores superseded barriers; a grade-loop restart
           # that committed after its read must not get the old loop's
@@ -1334,7 +1336,7 @@ module WorkEngine
             updated_at: Time.current
           )
 
-          run = StepDispatcher.create_run_and_enqueue(step.reload, workflow)
+          run = StepDispatcher.create_run_and_enqueue(step.reload(lock: true), workflow)
           run ? success("reopened cancelled retry-until barrier #{step_label(step)} with #{run_label(run)}") : skipped("retry-until barrier remained deferred")
         end
 
@@ -1545,6 +1547,7 @@ module WorkEngine
         def perform
           workflow = target_workflow
           return skipped("Workflow no longer exists") unless workflow
+          Lineage.lock!(workflow)
           return skipped("Workflow is #{workflow.state}, not running") unless workflow.running?
           return skipped("Workflow still has active descendants") if workflow.active_descendants?
           return skipped("A Step is waiting for an in-place retry") if AutoRetryAttempt.pending_in_place_step_retry_in?(workflow)
@@ -1575,7 +1578,7 @@ module WorkEngine
             end
           end
 
-          workflow.reload
+          workflow.reload(lock: true)
           return skipped("Workflow completion remains blocked") if workflow.running?
 
           success("marked #{workflow_label(workflow)} #{workflow.state}")

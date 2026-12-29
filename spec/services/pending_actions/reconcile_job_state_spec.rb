@@ -59,23 +59,26 @@ RSpec.describe PendingActions::ReconcileJobState do
       }.to raise_error(ActiveRecord::RecordInvalid) { |error| expect(error.record.errors[:payload]).to be_present }
     end
 
-    it "runs the real, unstubbed WorkEngine reconciler and applies a repair end to end" do
-      job = Factories.job(user: admin, repository: admin_repository, agent_provider: "claude")
-      run = job.initial_run
-      workflow = run.workflow
-      step = run.step
-      workflow.update_columns(state: "running", started_at: 5.minutes.ago)
-      step.update_columns(state: "running", started_at: 5.minutes.ago)
-      run.update_columns(state: "running", started_at: 5.minutes.ago, last_heartbeat_at: 1.minute.ago)
-      job.update_columns(state: "closed", finished_at: 2.minutes.ago, closure_reason: "operator_cancelled")
-      action = pending_action_for(admin, admin_repository, "job_id" => job.id, "mode" => "auto")
+    [ false, true ].each do |in_epic|
+      it "cancels active work on a closed Job #{in_epic ? 'with' : 'without'} an Epic through the real reconciler" do
+        job = Factories.job(user: admin, repository: admin_repository, agent_provider: "claude")
+        job.update_columns(epic_id: Factories.epic(repository: admin_repository).id) if in_epic
+        run = job.initial_run
+        workflow = run.workflow
+        step = run.step
+        workflow.update_columns(state: "running", started_at: 5.minutes.ago)
+        step.update_columns(state: "running", started_at: 5.minutes.ago)
+        run.update_columns(state: "running", started_at: 5.minutes.ago, last_heartbeat_at: 1.minute.ago)
+        job.update_columns(state: "closed", finished_at: 2.minutes.ago, closure_reason: "operator_cancelled")
+        action = pending_action_for(admin, admin_repository, "job_id" => job.id, "mode" => "auto")
 
-      expect(action.confirm!(user: admin)).to be true
+        expect(action.confirm!(user: admin)).to be true
 
-      expect(workflow.reload).to be_cancelled
-      expect(run.reload).to be_cancelled
-      expect(action.reload).to be_confirmed
-      expect(action.result).to eq(job.reload)
+        expect(workflow.reload).to be_cancelled
+        expect(run.reload).to be_cancelled
+        expect(action.reload).to be_confirmed
+        expect(action.result).to eq(job.reload)
+      end
     end
   end
 
