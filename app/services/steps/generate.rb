@@ -7,8 +7,8 @@ module Steps
   # `generates`/`codegen_ignore`) drives it the same diff-scoped way Format
   # uses `formatters:`: an entry runs only when this iteration's diff
   # touches its `sources` glob (an entry with no `sources` configured
-  # always runs), regenerating and committing whatever it produces — the
-  # commit only happens if the regenerated output actually differs from
+  # always runs). Landing uses default-branch declarations and allows only
+  # their generated outputs. A commit is only needed if the output differs from
   # what's committed, so this doubles as the `regen == committed` check the
   # `GeneratedStep` doc comment describes. Entries marked `codegen_ignore`
   # are skipped here: that flag exists precisely because their generator is
@@ -34,19 +34,80 @@ module Steps
         return
       end
 
-      commands = commands_for(load_syrus_yml, files)
-      if commands.empty?
+      landing = workflow.landing_workflow?
+      entries = entries_for(landing ? landing_config : load_syrus_yml, files)
+      if entries.empty?
         log("[generate] no applicable generators — skipping")
         return
       end
 
-      run_commands(commands)
-      commit_agent_changes("Generate: apply deterministic code generation")
+      message = "Generate: apply deterministic code generation"
+      if landing
+        generate_for_landing(entries, message)
+      else
+        run_commands(entries.map(&:command))
+        commit_agent_changes(message)
+      end
     end
 
     private
 
-    def commands_for(config, files)
+    def landing_config
+      result = RepoDefaultBranchSyrusYml.for_job(job)
+      raise StepFailed, "Cannot verify default-branch generator configuration" unless result.determined?
+
+      result.config
+    end
+
+    def generate_for_landing(entries, message)
+      git = streaming_git
+      chdir = workspace.path.to_s
+      head = git.run("rev-parse", "HEAD", chdir: chdir).strip
+      raise StepFailed, "Landing generation requires a clean checkout" if landing_changes(git).any?
+
+      run_commands(entries.map(&:command))
+      raise StepFailed, "Landing generator changed HEAD" unless git.run("rev-parse", "HEAD", chdir: chdir).strip == head
+
+      changes = landing_changes(git)
+      return if changes.empty?
+
+      outputs = entries.flat_map(&:generates)
+      unless changes.keys.all? { |path| RepositoryContent::Glob.match?(outputs, path) }
+        raise StepFailed, "Landing generator changed an undeclared output"
+      end
+
+      # Already staged deletions no longer have a path in the index.
+      paths = changes.reject { |_, status| status == "D " }.keys
+      if paths.any?
+        git.run("--literal-pathspecs", "add", "--pathspec-from-file=-", "--pathspec-file-nul",
+          stdin_data: paths.join("\0") + "\0", chdir: chdir)
+      end
+
+      # Verify the exact tree to be committed, including any changes made
+      # by filters during staging. A commit hook must not widen it later.
+      tree = git.run("write-tree", chdir: chdir).strip
+      staged = git.capture("diff", "--name-only", "--no-renames", "-z", head, tree, "--", chdir: chdir)
+      unless staged.success? && !staged.stdout_truncated && staged.stdout.split("\0").all? { |path| changes.key?(path) }
+        raise StepFailed, "Cannot verify staged landing generator outputs"
+      end
+      return if staged.stdout.empty?
+
+      git.configure_author(BotIdentity.for(job), chdir: chdir)
+      git.run("commit", "-m", message, chdir: chdir)
+      committed = git.run("show", "-s", "--format=%T %P", "HEAD", chdir: chdir).strip
+      raise StepFailed, "Landing commit differs from verified generator outputs" unless committed == "#{tree} #{head}"
+    end
+
+    # Read complete, unquoted paths including both sides of a rename. The
+    # streaming runner's redacted output tail cannot serve as an allowlist.
+    def landing_changes(git)
+      result = git.capture("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", chdir: workspace.path.to_s)
+      raise StepFailed, "Cannot verify landing generator outputs" unless result.success? && !result.stdout_truncated
+
+      result.stdout.split("\0").to_h { |row| [ row.byteslice(3..), row.byteslice(0, 2) ] }
+    end
+
+    def entries_for(config, files)
       generated = config&.generated
 
       case generated
@@ -54,13 +115,13 @@ module Steps
         log("[generate] generated explicitly disabled in .syrus.yml")
         []
       when Array
-        explicit_commands(generated, files)
+        explicit_entries(generated, files)
       else
         []
       end
     end
 
-    def explicit_commands(generated, files)
+    def explicit_entries(generated, files)
       generated.each_with_index.filter_map do |entry, index|
         if entry.codegen_ignore
           log("[generate] skipped #{entry.command.inspect} (codegen_ignore)")
@@ -70,7 +131,7 @@ module Steps
         if files_match?(entry.sources, files)
           next if reusable_target_health?("//:generate/#{index}")
 
-          entry.command
+          entry
         else
           log("[generate] skipped #{entry.command.inspect} (no matching sources changed)")
           next
