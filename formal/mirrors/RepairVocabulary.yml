@@ -17,7 +17,7 @@ models:
   - path: app/services/repairs/train.rb
     owner: Train
     method: initialize
-    sha: deaff4298ffed2b5
+    sha: e5b8650ed7c3f6ff
   - path: app/services/repairs/train.rb
     owner: Train
     method: authorized?
