@@ -44,7 +44,8 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
   }
   const repairs = <RepairControls command={command} payload={payload} />
   if (!decision || !["failed", "blocked", "cancelled"].includes(payload.job.state)) return repairs
-  const closure = decision.mode === "closure"
+  const abandon = decision.recommended_action === "abandon"
+  const closure = decision.mode === "closure" || abandon
   const operatorDirected = decision.recommended_action === "operator_only"
   const action =
     payload.actions.recovery_action ||
@@ -73,9 +74,11 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-warning-text">{t("recovery_eyebrow")}</p>
           <h2 className="mt-1 text-lg font-semibold text-text-primary">
-            {operatorDirected ? t("recovery_operator_title") : decision.headline || t(`recovery_title_${decision.kind}`)}
+            {operatorDirected || abandon ? t("recovery_operator_title") : decision.headline || t(`recovery_title_${decision.kind}`)}
           </h2>
-          <p className="mt-2 text-sm text-text-secondary">{operatorDirected ? t("recovery_operator_explanation") : decision.explanation}</p>
+          <p className="mt-2 text-sm text-text-secondary">
+            {abandon ? t("recovery_runaway_explanation") : operatorDirected ? t("recovery_operator_explanation") : decision.explanation}
+          </p>
           {operatorDirected && workflowLabel ? (
             <p className="mt-3 text-sm font-medium text-text-secondary">{t("recovery_affected_workflow", { workflow: workflowLabel })}</p>
           ) : null}
@@ -102,7 +105,7 @@ export function RecoveryCard({ command, payload }: { command: ReturnType<typeof 
         ) : null}
         <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm font-medium text-text-primary">
-            {operatorDirected ? t("recovery_available_options") : t("recovery_next_step", { action: actionLabel })}
+            {operatorDirected || abandon ? t("recovery_available_options") : t("recovery_next_step", { action: actionLabel })}
           </p>
           {closure ? null : operatorDirected && !action ? null : nonActionable ? (
             <span className="text-sm font-medium text-text-secondary">{actionLabel}</span>
@@ -151,10 +154,9 @@ function RepairControls({ command, payload }: { command: ReturnType<typeof useJo
   const { repair_availability: entries, releasable_work_unit_id: unit, recovery_decision: decision } = payload.actions
   if (!payload.actions.can_manage_execution || !entries) return null
 
-  const operations = ["close_no_change", "abandon", "hold", "release_lock"].filter((operation) => {
+  const operations = ["close_no_change", "hold", "release_lock"].filter((operation) => {
     if (!entries[operation]?.available) return false
     if (operation === "release_lock") return Boolean(unit)
-    if (operation === "abandon") return Boolean(decision)
     return true
   })
   const paused = entries.hold?.reason_code === "already_paused"
@@ -171,7 +173,7 @@ function RepairControls({ command, payload }: { command: ReturnType<typeof useJo
         <CommandButton
           key={operation}
           command={command}
-          tone={operation === "abandon" ? "danger-outline" : decision?.recommended_action === operation ? "primary" : "secondary"}
+          tone={decision?.recommended_action === operation ? "primary" : "secondary"}
           input={{
             method: "post",
             path: `/api/v1/app/jobs/${payload.job.id}/repair`,
