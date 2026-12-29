@@ -1358,7 +1358,10 @@ requestable-role recommendations and defaults, autonomy and authority-duration
 ceilings, classifier, fingerprint normalizer, redactor, aliases, and presets.
 It may reference a local resource schema by type. `capability_descriptor(key)`
 returns the immutable descriptor for reuse in MCP tool definitions, avoiding a
-second copy of authorization policy. Duplicate operation keys within a provider
+second copy of authorization policy. Set `reuse_completed_result: false` for
+reads that must recheck resource grants on every call. Otherwise an identical
+request can receive the previous approved result without invoking the handler.
+Duplicate operation keys within a provider
 and duplicate resource-type ownership across enabled providers fail closed.
 Disabled providers contribute neither capabilities nor scopes to
 `Permissions::Catalog`; enabling a plugin registers metadata, never authority.

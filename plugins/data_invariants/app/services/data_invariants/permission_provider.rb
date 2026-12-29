@@ -23,7 +23,7 @@ module DataInvariants
     views = VIEW_OPERATIONS.transform_values do |resource|
       { effects: %i[confidential_read], deniable_reason: :instance_wide_observability,
         capability: "data_invariants.view_#{resource}@v1", resource_scope: :data_invariant,
-        resource_scope_resolver: method(:view_scope) }
+        reuse_completed_result: false, resource_scope_resolver: method(:view_scope) }
     end
     views.merge(
       "observe" => { effects: %i[confidential_read], deniable_reason: :instance_wide_observability },
