@@ -1,0 +1,17 @@
+{
+  "id": "break-glass-exclusive",
+  "area": "ownership",
+  "title": "An operator reservation excludes conflicting starts and automatic mutations",
+  "kind": "property",
+  "issue_kinds": [],
+  "classifiers": [],
+  "class": "a",
+  "safety_or_liveness": "safety",
+  "producer": "BreakGlass::Fence, ManualAgenticRun::Enqueuer, RepairExecutor and AutoRetryJob",
+  "prod_applied": 0,
+  "prod_skipped": 0,
+  "simulator": [],
+  "status": "done",
+  "done_by": "BreakGlass.exclusive, reserved_world, blocked_reservation and LockSafety reserved_exclusion",
+  "notes": "Induction over all schedules projected onto one affected Job and one enforced overlapping key. Assumes stable subject ancestry and complete member discovery, current locking reads under the common Job lock, atomic transaction rollback, unique active keys and reacquisition on start. The waiting key set is arbitrary. Conflicts and exceptions roll back or stutter. The World corollary assumes HoldsOwnLocks, distinct units and enforcement as in unit-lock-mutual-exclusion. The proof excludes advisory keys, retry scheduling bookkeeping, external effects, journal persistence and liveness. The break_glass_fence fixture checks the Ruby decisions."
+}
