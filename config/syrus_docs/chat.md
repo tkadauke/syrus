@@ -459,17 +459,19 @@ recent-chat sidebar settings to include labeled, non-navigable archive rows.
 
 The recent-chat sidebar also summarizes Jobs created from confirmed proposals
 in a chat and Jobs for which that chat is the earliest active discussion
-attachment. Queued or running implementation work shows a spinner (with a
-count for concurrent Jobs); landing and CI-repair workflows are excluded.
-Fresh terminal failures and implemented/PR-ready results show failure or
-success glyphs until that participant opens the chat. Hovering or focusing a
+attachment. A clock marks queued work and a spinner marks running work.
+The active count excludes landing and CI-repair workflows. Fresh failures
+and review or approval results keep their status icons until that participant
+opens the chat. Hovering or focusing a
 row's indicator cluster opens a portaled breakdown of agent, Job, Epic, goal,
 pending-action, and scratch-pad activity. On touch devices, tapping the
 indicator cluster toggles that breakdown; touching elsewhere in the row opens
 the chat without opening the breakdown. Collapsed groups roll up Job activity
 so work remains visible. Within each running, failed, or PR-ready section, Jobs
 from the same Epic share one compact Epic summary with its title, segmented
-state progress, and current-step counts. Healthy and finished Epics start
+state progress, and current-step counts. Open the progress bar to read
+the count at each stage. Landing, approved, merged, and no-change outcomes
+have separate labels. Healthy and finished Epics start
 collapsed; Epics with failed or attention-marked Jobs start expanded. Epic and
 Job slugs retain their entity preview, copy, and navigation interactions, and
 long Job lists scroll inside a bounded popover. Unread messages use the existing
