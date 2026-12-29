@@ -6,7 +6,13 @@ carries the resolved WorkUnit kind (falling back to the trigger for old
 Workflows). The caller supplies the definition chosen by the launcher.
 We project before finding the latest failure or success. Job filtering,
 registry resolution, stack topology and snapshot consistency are inputs,
-since they are independent of projection. The example decision counts
+since they are independent of projection. The listing groups jobs needing
+rebase by the same selector as dispatch. A reachable descendant exists
+exactly when a direct child passes the traversal predicate. The listing
+preloads those children, parents and Epic edges. Dispatch reads them anew.
+The model assumes equivalent evidence at a fixed snapshot and makes no
+claim across snapshots or about independent cooldown and provider guards.
+The example decision counts
 ordinary queue failures for one Problem with no recorded repair attempts.
 RepairSelection handles the general position fold after scope selection.
 -/
