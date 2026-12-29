@@ -2879,8 +2879,11 @@ RSpec.describe App::DashboardPayload, :ci_only do
       attach_work_unit(lane, state: "running", kind: "auto_merge")
       repair = Workflow.create!(job: jobs.last, trigger_kind: "ci_failure", state: "running")
       attach_work_unit(repair, state: "running", kind: "ci_failure")
+      repair.work_unit.block!(reason: "provider_availability")
+      step = repair.steps.create!(kind: "grader", position: 1, state: "running")
+      step.runs.create!(job: jobs.last, user: jobs.last.user, trigger_kind: repair.trigger_kind, state: "running")
       expected = {
-        "merged" => 1, "closed" => 2, "completed" => 1, "gave_up" => 1, "approved" => 1,
+        "merged" => 1, "closed" => 1, "cancelled" => 1, "completed" => 1, "gave_up" => 1, "approved" => 1,
         "landing_failed" => 1, "failed" => 1, "paused" => 1, "landing" => 1, "repairing" => 1
       }
       payload = described_class.new(user: user, params: ActionController::Parameters.new(subject: "epic"))

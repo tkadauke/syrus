@@ -265,7 +265,7 @@ describe("App dashboard Kanban", () => {
   })
 
   it("highlights landing Epic cards and only the landing share of their progress bar", async () => {
-    const item = dashboardEpicItem({ state: "in_progress", landing: true, jobs_count: 4, job_state_counts: { landing: 1, running: 3 } })
+    const item = dashboardEpicItem({ state: "in_progress", landing: true, jobs_count: 4, job_state_counts: { landing: 1, running: 1, closed: 1, cancelled: 1 } })
     mockDashboardFetch(
       dashboardPayload({
         subject: "epic",
@@ -284,9 +284,10 @@ describe("App dashboard Kanban", () => {
 
     const card = within(await screen.findByLabelText("EPIC-7 Raise the forum"))
     expect(card.getByText("Landing").closest("[data-work-tone]")).toHaveClass("bg-info-surface")
-    const bar = card.getByLabelText("Landing · 1 of 4, Running · 3 of 4").firstElementChild!
+    const bar = card.getByLabelText("Landing · 1 of 4, Running · 1 of 4, Closed · 1 of 4, Cancelled · 1 of 4").firstElementChild!
     expect(bar.firstElementChild).toHaveStyle({ width: "25%", backgroundColor: "var(--color-info)" })
-    expect(bar.lastElementChild).toHaveStyle({ width: "75%", backgroundColor: "var(--color-info)" })
+    expect(bar.children[1]).toHaveStyle({ width: "25%", backgroundColor: "var(--color-info)" })
+    expect(bar.lastElementChild).toHaveStyle({ width: "25%", backgroundColor: "var(--color-neutral)" })
   })
 
   it("shows the repository beside the Epic slug and the title on the next line", async () => {
