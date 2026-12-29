@@ -43,6 +43,28 @@ describe("propose_epic_with_jobs tool card", () => {
     }
   })
 
+  it("shows a wrapping Job requirement instead of None when the Epic only depends on an unfiled Job", () => {
+    const parsedResult = {
+      slug: "dashboard",
+      state: "proposed",
+      dependency_requirements: [
+        { proposal_slug: "publish-dashboard-api", satisfaction_mode: "deployment_stage", required_deployment_stage_name: "production" }
+      ]
+    }
+    render(<>{proposeEpicWithJobsToolCard.renderExpanded(context({ parsedResult }))}</>)
+
+    expect(screen.queryByText("None")).not.toBeInTheDocument()
+    const gate = screen.getByText("publish-dashboard-api — deployment stage · stage: production").parentElement
+    expect(gate).toHaveClass("max-w-full", "[overflow-wrap:anywhere]")
+    expect(gate).not.toHaveClass("whitespace-nowrap")
+  })
+
+  it("shows None for an Epic without prerequisites", () => {
+    const parsedResult = { slug: "dashboard", state: "proposed", dependency_requirements: [] }
+    render(<>{proposeEpicWithJobsToolCard.renderExpanded(context({ parsedResult }))}</>)
+    expect(screen.getByText("None")).toBeInTheDocument()
+  })
+
   it("renders titles, markdown, dependencies, execution, media, and a materialized child", () => {
     const parsedResult = {
       id: 10,
