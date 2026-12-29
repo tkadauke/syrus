@@ -26,9 +26,15 @@ RSpec.describe "RuntimeLivenessVerdict model conformance", :ci_only do
     inconclusive: RuntimeError.new("probe unavailable")
   }.each do |verdict, provider_result|
     it "does not apply a #{verdict} probe after a real newer operation begins" do
+      # Keep fixture creation outside the writer timeout. The probe must
+      # snapshot the old operation before the new one starts.
+      session
+      probe_started = Queue.new
+      operation_started = Queue.new
       probe_finished = Queue.new
       allow_any_instance_of(stub_runtime_provider_class).to receive(:session_live?) do
-        @barrier.wait(:provider_calls)
+        probe_started << true
+        operation_started.pop
         raise provider_result if provider_result.is_a?(StandardError)
 
         provider_result
@@ -36,16 +42,15 @@ RSpec.describe "RuntimeLivenessVerdict model conformance", :ci_only do
 
       result = nil
       callers = [
-        lambda do |barrier|
-          @barrier = barrier
+        lambda do |_barrier|
           result = RuntimeSessions::LivenessReconciler.reconcile!(session, use_cache: false)
         ensure
           probe_finished << true
         end,
-        lambda do |barrier|
-          @barrier = barrier
+        lambda do |_barrier|
+          probe_started.pop
           RuntimeSessions::Operation.new(session:, kind: :build, timeout: 1.minute).call do
-            barrier.wait(:provider_calls)
+            operation_started.close # Release this probe and any retry.
             probe_finished.pop
             :built
           end
