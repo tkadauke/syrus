@@ -16,6 +16,9 @@ spec pins those observations to the real queries. Operations reserved for a
 later repair child have the `executorPresent` gate, which that spec proves is
 false today. Concurrent changes after an offer remain fenced by each executor's
 authoritative transaction and are outside this snapshot model.
+For a credential probe, a lost registration race yields repair_unavailable
+on the Job page and a moot confirmation in chat. Both represent a refused
+transition. ProviderRoutingHolds models registration and claim separately.
 For grader reruns, capableWorker combines the per-shard resolver decisions
 against one inventory per evaluation. Each target keeps its own requirements.
 RunQueueRouting.batch_requires_eligible_worker covers explicit capabilities.

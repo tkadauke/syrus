@@ -16,7 +16,9 @@ module PendingActions
       end
 
       if mode_name == "agent_retry" && mode.probe?
-        mode.enqueue_probe(actor: user, origin: "mcp_retry_job")
+        unless mode.enqueue_probe(actor: user, origin: "mcp_retry_job")
+          raise PreconditionMoot.new(I18n.t("repairs.choice_stale"), reason_code: "retry_unavailable")
+        end
         return job.workflows.find(payload.fetch("source_workflow_id"))
       end
 
