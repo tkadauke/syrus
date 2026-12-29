@@ -60,22 +60,23 @@ module Api
             smart_folder: url_filter.active? ? nil : smart_folder,
             user: Current.user
           ).apply(policy_scope(Job))
-          job_attrs = scope.order(updated_at: :desc, id: :desc).limit(GRAPH_MAX_NODES).pluck(:id, :issue_title, :state, :epic_id)
-          job_ids = job_attrs.map(&:first)
+          jobs = ::App::GraphWorkStatus.jobs(scope.order(updated_at: :desc, id: :desc).limit(GRAPH_MAX_NODES))
+          job_ids = jobs.map(&:id)
+          statuses = ::App::WorkStatus.jobs_by_id(jobs)
 
           dependency_rows = JobDependency.resolved
             .where(job_id: job_ids, depends_on_job_id: job_ids)
             .pluck(:job_id, :depends_on_job_id)
 
-          nodes = job_attrs.map do |id, title, state, epic_id|
-            slug = ::App::Presentation.job_slug(id)
+          nodes = jobs.map do |job|
             {
-              id: "job_#{id}",
+              id: "job_#{job.id}",
               kind: "job",
-              slug: slug,
-              title: title.to_s,
-              state: state.to_s,
-              epic_id: epic_id,
+              slug: ::App::Presentation.job_slug(job.id),
+              title: job.issue_title.to_s,
+              state: job.state,
+              work_status: statuses.fetch(job.id),
+              epic_id: job.epic_id,
               is_focal: false
             }
           end

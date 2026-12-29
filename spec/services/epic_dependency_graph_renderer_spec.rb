@@ -4,6 +4,28 @@ RSpec.describe EpicDependencyGraphRenderer do
   let(:user) { Factories.user }
   let(:repo) { Factories.repository(user: user, owner: "acme", name: "widgets") }
 
+  def render_graph(epic, jobs: Job.visible_to(user))
+    described_class.new(epic, jobs: jobs, epics: Epic.accessible_to(user)).render
+  end
+
+  it "derives landing and blocker outcomes only from visible Jobs" do
+    epic = Factories.epic(user: user, repository: repo, title: "Release")
+    member = epic_job(epic, 1, "Publish")
+    blocker = epic_job(nil, 2, "Build")
+    JobDependency.create!(job: member, depends_on_job: blocker, source: "manual", created_by_user: user)
+    member.update_columns(state: "landing")
+    blocker.update_columns(state: "closed", closure_reason: "pr_merged")
+
+    expect(render_graph(epic).nodes).to contain_exactly(
+      hash_including(kind: "epic", work_status: hash_including(effective_state: "landing")),
+      hash_including(kind: "job", work_status: hash_including(outcome: "merged"))
+    )
+    hidden = render_graph(epic, jobs: Job.where.not(id: member.id))
+    expect(hidden.nodes).to contain_exactly(hash_including(work_status: hash_including(effective_state: epic.state)))
+    expect(hidden.edges).to be_empty
+    expect(render_graph(epic, jobs: Job.where.not(id: blocker.id)).job_blocker_count).to eq(0)
+  end
+
   def epic_job(epic, number, title)
     Factories.job_record(
       user: user,
@@ -18,7 +40,7 @@ RSpec.describe EpicDependencyGraphRenderer do
     epic = Factories.epic(user: user, repository: repo, title: "Forum restoration")
     epic_job(epic, 1, "Survey ruins")
 
-    result = described_class.new(epic).render
+    result = render_graph(epic)
 
     expect(result).to be_empty
     expect(result.external_dependencies?).to be false
@@ -37,7 +59,7 @@ RSpec.describe EpicDependencyGraphRenderer do
     blocker = Factories.epic(user: user, repository: repo, title: "Aqueduct repair")
     EpicDependency.create!(epic: epic, depends_on_epic: blocker, derived: false)
 
-    result = described_class.new(epic).render
+    result = render_graph(epic)
 
     expect(result.node_count).to eq(2)
     expect(result.epic_dependency_count).to eq(1)
@@ -60,7 +82,7 @@ RSpec.describe EpicDependencyGraphRenderer do
       { epic_id: epic.id, depends_on_epic_id: blocker.id, derived: true, created_at: now, updated_at: now }
     ])
 
-    result = described_class.new(epic).render
+    result = render_graph(epic)
 
     expect(result.epic_dependency_count).to eq(1)
     expect(result.edges).to contain_exactly(
@@ -76,7 +98,7 @@ RSpec.describe EpicDependencyGraphRenderer do
     JobDependency.create!(job: local_job, depends_on_job: blocker, source: "manual", created_by_user: user)
     EpicDependency.delete_all
 
-    result = described_class.new(epic).render
+    result = render_graph(epic)
 
     expect(result.node_count).to eq(2)
     expect(result.epic_dependency_count).to eq(0)
@@ -102,7 +124,7 @@ RSpec.describe EpicDependencyGraphRenderer do
     )
     JobDependency.create!(job: local_job, depends_on_job: blocker, source: "manual", created_by_user: user)
 
-    result = described_class.new(epic).render
+    result = render_graph(epic)
 
     expect(result.node_count).to eq(2)
     expect(result.epic_dependency_count).to eq(0)
@@ -135,7 +157,7 @@ RSpec.describe EpicDependencyGraphRenderer do
     JobDependency.create!(job: local_b, depends_on_job: blocker, source: "manual", created_by_user: user)
     JobDependency.create!(job: local_b, depends_on_job: epicless, source: "manual", created_by_user: user)
 
-    result = described_class.new(epic).render
+    result = render_graph(epic)
 
     expect(result.node_count).to eq(5)
     expect(result.epic_dependency_count).to eq(2)
@@ -161,7 +183,7 @@ RSpec.describe EpicDependencyGraphRenderer do
     second = epic_job(epic, 11, "Rebuild columns")
     JobDependency.create!(job: second, depends_on_job: first, source: "manual", created_by_user: user)
 
-    result = described_class.new(epic).render
+    result = render_graph(epic)
 
     expect(result).to be_empty
     expect(result.nodes.map { |n| n[:id] }).not_to include("job_#{first.id}", "job_#{second.id}")
